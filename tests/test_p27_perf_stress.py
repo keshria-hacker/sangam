@@ -42,13 +42,24 @@ def test_lazy_prefixes_cover_every_lazy_route(monkeypatch):
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
     for module, _prefixes in lazy_routes.LAZY_ROUTE_MODULES:
         source = (routes_dir / f"{module}.py").read_text(encoding="utf-8")
-        paths = re.findall(
-            r'@(?:router|public_router)\.(?:get|post|put|patch|delete)'
-            r'\(\s*"([^"]+)"', source)
-        assert paths, module
-        for path in paths:
-            # P32-PERF: skills_v2 registers on the /skills-prefixed
-            # skills router, so its decorator paths are relative.
+        found = re.findall(
+            r'@(router|public_router|api_router|gateway_router'
+            r'|ollama_router|gemini_router|mcp_router)'
+            r'\.(?:get|post|put|patch|delete)\(\s*"([^"]+)"', source)
+        assert found, module
+        # P33-PERF: protocol routers mount at the app root with
+        # their own prefixes; shared/public routes serve on both
+        # /api mounts. skills_v2 (P32) is /skills-prefixed.
+        router_prefix = {"gateway_router": "/v1",
+                         "ollama_router": "/api",
+                         "gemini_router": "/v1beta"}
+        for kind, path in found:
+            if kind in router_prefix or kind == "mcp_router":
+                full_path = router_prefix.get(kind, "") + path
+                concrete = re.sub(r"\{[^}]+\}", "sample", full_path)
+                owners = lazy_routes.modules_for_path(concrete)
+                assert module in owners, (module, path, owners)
+                continue
             full_path = f"/skills{path}" if module == "skills_v2_routes" else path
             concrete = re.sub(r"\{[^}]+\}", "sample", full_path)
             owners = lazy_routes.modules_for_path(f"/api{concrete}")

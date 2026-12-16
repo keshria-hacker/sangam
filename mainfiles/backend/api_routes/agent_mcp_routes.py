@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,8 +30,11 @@ from ..agent_mcp import PARSE_ERROR, handle_mcp_message
 from ..auth import get_current_user
 from ..database import get_db
 from ..agent_access import _get_owned  # Q3-PERF: light helper, agents routes are lazy
+from backend.protocol_routers import mcp_router  # noqa: F401 — re-exported; identity pinned (P33-PERF)
 
-mcp_router = APIRouter()
+# P33-PERF: the router object lives in backend.protocol_routers
+# (imported below) so main can mount it before this module
+# registers lazily.
 
 
 def _client_name(request: Request) -> str:

@@ -31,7 +31,16 @@ order; artifacts' eager helper importers now use the light
 ``backend.artifact_staging`` module; devices/knowledge/gotify
 tables live in domain modules backend.api now eager-imports;
 skills_v2 registers on the skills router, which the same
-middleware + OpenAPI hook cover). All lazy modules' paths live under
+middleware + OpenAPI hook cover). P33-PERF extends it to 94 modules
+(1,169 routes; preferences, files, gateway_v1 and agent_mcp — the
+recorded eager reasons were re-checked: preferences serves no
+startup profile fetch (settings sections, ghost completion and
+auto-title only), files' one eager helper now lives in the light
+``backend.file_preview``, and gateway_v1/agent_mcp mount on router
+objects that now live in the light ``backend.protocol_routers``,
+so main mounts them at startup while the handlers register on
+first protocol request; budgets tables are eager-imported by
+backend.api). All lazy modules' paths live under
 prefixes nothing at first paint needs and run no top-level side
 effects beyond route registration; agents owns one public
 (link-shared card) route, served identically because the
@@ -377,6 +386,42 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("devices_routes", ("devices",)),
     ("artifacts_routes", ("artifacts",)),
     ("skills_v2_routes", ("skills/*",)),
+    # P33-PERF: 4 more modules (37 routes). Recorded eager reasons
+    # re-checked, not assumed: preferences was "profile at
+    # startup" — no startup caller fetches /user/profile (settings
+    # section only; ghost completion, auto-title, retrieval tuning
+    # and data export/import are likewise on-demand), and its
+    # prefixes stay specific so /user/settings and the avatar image
+    # (chat_perfection) never load it (exact ``$`` prefix below).
+    # files' eager helper (read_file_preview, used by chats) moved
+    # to backend.file_preview (Q3/P32 precedent). gateway_v1 and
+    # agent_mcp were "own routers in main" — the router objects
+    # (and GeminiError, whose handler main registers) now live in
+    # backend.protocol_routers, so main mounts empty routers at
+    # startup and the handlers register on first protocol request;
+    # exact prefixes keep /api/chat/stream (chat core) from loading
+    # the Ollama gateway. Kept eager still: fit/run_memory
+    # (literals eager /models/{provider} and /runs/{run_id} would
+    # shadow — moving the shadowers too would still shadow when
+    # the bare collection loads first), runs/media_jobs (live
+    # polling / eager helper importer in tools.builtin),
+    # notifications (badge fetch on load), models/providers/
+    # features/settings/chats/projects/chat-stream/media
+    # (first-paint core or eager helper importers).
+    ("preferences_routes", ("chats/*/auto-title-tags",
+                            "composer/complete", "user/profile$",
+                            "knowledge/retrieval-tuning",
+                            "knowledge/retrieval-preview",
+                            "user/personalization",
+                            "user/data-export", "user/data-import")),
+    ("files_routes", ("files",)),
+    # Leading ``/`` = app-root only (see modules_for_path): a bare
+    # "v1" prefix would also match the /api/v1/* alias tail and
+    # load the gateway on ordinary versioned API traffic.
+    ("gateway_v1_routes", ("/v1", "/v1beta", "api/tags$", "api/chat$",
+                           "api/generate$", "gateway/info",
+                           "gateway/aliases")),
+    ("agent_mcp_routes", ("/mcp",)),
 )
 
 _lock = threading.Lock()
@@ -428,6 +473,13 @@ def _candidate_tails(path: str) -> list[str]:
 
 
 def _prefix_matches(prefix: str, tail: str) -> bool:
+    # P33-PERF: a trailing ``$`` makes the prefix exact-only, for
+    # routes whose segment is shared with a deeper core route
+    # (/user/profile vs /user/profile/avatar, /api/chat vs
+    # /api/chat/stream) where segment-or-under would load the
+    # module on core traffic.
+    if prefix.endswith("$"):
+        return tail == prefix[:-1]
     if "*" not in prefix:
         return tail == prefix or tail.startswith(prefix + "/")
     prefix_parts = prefix.split("/")
@@ -444,9 +496,15 @@ def modules_for_path(path: str) -> list[str]:
     for name, prefixes in LAZY_ROUTE_MODULES:
         if name in _loaded:
             continue
-        for tail in tails:
-            if any(_prefix_matches(prefix, tail)
-                   for prefix in prefixes):
+        for prefix in prefixes:
+            # P33-PERF: a leading ``/`` pins the prefix to the
+            # app root (the first tail, unstripped), for protocol
+            # routers mounted outside /api — otherwise "v1" would
+            # match the /api/v1/* alias tail of ordinary traffic.
+            candidates = tails[:1] if prefix.startswith("/") else tails
+            pattern = prefix[1:] if prefix.startswith("/") else prefix
+            if any(_prefix_matches(pattern, tail)
+                   for tail in candidates):
                 out.append(name)
                 break
     return out

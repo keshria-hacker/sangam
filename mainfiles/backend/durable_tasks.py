@@ -47,6 +47,7 @@ from sqlalchemy import Text, desc, or_, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import AsyncSessionLocal, Base
+from .jsonutil import dumps_bounded_value
 
 logger = logging.getLogger("sangam.durable_tasks")
 
@@ -146,10 +147,18 @@ async def enqueue_task(db: Any, *, user_id: str, kind: str,  # noqa: PLR0913 —
         raise ValueError(f"unknown task kind: {kind!r}")
     if max_attempts < 1:
         raise ValueError("max_attempts must be at least 1")
+    # P33-STRESS: an oversized payload used to be sliced into
+    # invalid JSON and silently run as {} — refuse it honestly
+    # instead of queueing a task whose input is already lost.
+    payload_json = json.dumps(payload or {}, default=str)
+    if len(payload_json) > _PAYLOAD_JSON_CAP:
+        raise ValueError(
+            f"task payload is too large ({len(payload_json)} chars, "
+            f"limit {_PAYLOAD_JSON_CAP})")
     row = DurableTask(
         id=_new_id(), user_id=user_id, kind=kind,
         title=(title or "")[:200],
-        payload_json=json.dumps(payload or {}, default=str)[:_PAYLOAD_JSON_CAP],
+        payload_json=payload_json,
         status="queued", max_attempts=int(max_attempts))
     db.add(row)
     await db.commit()
@@ -397,7 +406,7 @@ async def save_document_progress(db: Any, *, task_id: str, user_id: str,  # noqa
         state["title"] = str(title)[:200]
     state["updated_at"] = datetime.now(UTC).isoformat()
     payload["document_state"] = state
-    row.payload_json = json.dumps(payload, default=str)[:_PAYLOAD_JSON_CAP]
+    row.payload_json = dumps_bounded_value(payload, _PAYLOAD_JSON_CAP)  # P33-STRESS: valid JSON checkpoint
     await db.commit()
     return True
 

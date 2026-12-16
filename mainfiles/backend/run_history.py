@@ -23,7 +23,6 @@ only — never the unsent composer prompt (D-P33-1).
 """
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -34,6 +33,7 @@ from anyio import CancelScope
 
 from .contracts import RunState, run_store
 from .database import AsyncSessionLocal
+from .jsonutil import dumps_bounded_list
 from .models import AgentRun
 
 logger = logging.getLogger("sangam.run_history")
@@ -174,7 +174,7 @@ async def checkpoint_run(run_id: str | None, user_id: str,
             row = await db.get(AgentRun, run_id)
             if row is not None and row.user_id == user_id \
                     and row.status == _RUNNING:
-                row.steps_json = json.dumps(steps or [])[:_STEPS_JSON_CAP]
+                row.steps_json = dumps_bounded_list(steps or [], _STEPS_JSON_CAP)
                 row.tokens = max(0, int(tokens or 0))
                 row.cost_usd = max(0.0, float(cost_usd or 0.0))
                 await db.commit()
@@ -280,7 +280,7 @@ async def finish_run(*, run_id: str, user_id: str,
                 row.error = (error or "")[:_ERROR_CAP] or None
                 row.tokens = max(0, int(tokens or 0))
                 row.cost_usd = max(0.0, float(cost_usd or 0.0))
-                row.steps_json = json.dumps(steps or [])[:_STEPS_JSON_CAP]
+                row.steps_json = dumps_bounded_list(steps or [], _STEPS_JSON_CAP)
                 await db.commit()
     except Exception:  # noqa: BLE001 — recording never breaks the run
         logger.warning("Could not record run %s finish (%s)", run_id, status, exc_info=True)

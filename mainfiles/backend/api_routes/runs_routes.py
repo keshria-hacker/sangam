@@ -36,7 +36,7 @@ from ..browser_agent import (
 from ..contracts import PaginationParams, RunState, paginate, run_store
 from ..database import get_db
 from ..enforced_loop import latest_review_verdict
-from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
+from backend.jsonutil import dumps_bounded_list, loads_or  # P30/P33: corrupt-blob-safe stored JSON
 from ..models import AgentRun
 from ..run_guardrails import RunResumeLink
 from ..run_verification import latest_verification_verdict
@@ -69,7 +69,7 @@ async def record_run(payload: RunIn, db: AsyncSession = Depends(get_db),
         status=payload.status,
         tokens=payload.tokens,
         cost_usd=payload.cost_usd,
-        steps_json=json.dumps(payload.steps or [])[:50000],
+        steps_json=dumps_bounded_list(payload.steps or [], 50000),
         error=payload.error,
         created_at=datetime.now(UTC),
     )
@@ -535,7 +535,7 @@ async def _hunk_decision(run, payload: dict, scope: str, db, user):
         "content": f"Hunk {decision} in {path} ({hunk_id})",
         "ts": datetime.now(UTC).isoformat(),
     })
-    run.steps_json = json.dumps(steps)[:50000]
+    run.steps_json = dumps_bounded_list(steps, 50000)
     await db.commit()
     return {"ok": True, "id": run.id, "scope": scope,
             "decision": decision, **result}
@@ -603,7 +603,7 @@ async def restore_run_endpoint(run_id: str, payload: dict | None = None,
     )
     steps.append({"kind": "restore", "content": summary[:2000],
                   "ts": datetime.now(UTC).isoformat()})
-    run.steps_json = json.dumps(steps)[:50000]
+    run.steps_json = dumps_bounded_list(steps, 50000)
     await db.commit()
     return {"ok": True, "id": run_id, "scope": scope, **result}
 
@@ -662,7 +662,7 @@ async def review_run(run_id: str, db: AsyncSession = Depends(get_db),
                       "reviewer": "fresh-context"},
         "ts": datetime.now(UTC).isoformat(),
     })
-    run.steps_json = json.dumps(steps)[:50000]
+    run.steps_json = dumps_bounded_list(steps, 50000)
     await db.commit()
     return {"run_id": run.id, "verdict": result["verdict"],
             "findings": result["findings"],
@@ -752,7 +752,7 @@ async def verify_run_endpoint(run_id: str, payload: VerifyIn,
                       "verifier": "run-verification"},
         "ts": datetime.now(UTC).isoformat(),
     })
-    run.steps_json = json.dumps(steps)[:50000]
+    run.steps_json = dumps_bounded_list(steps, 50000)
     await db.commit()
     return {"run_id": run.id, "verdict": result["verdict"],
             "findings": result["findings"],

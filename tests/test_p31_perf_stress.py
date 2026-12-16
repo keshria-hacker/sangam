@@ -55,7 +55,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 90  # P32-PERF +6 modules
+    assert len(names) == 94  # P33-PERF +4 modules  # P32-PERF +6 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -145,7 +145,7 @@ def test_no_route_shadowed_in_any_lazy_order():
 
     for source_router, lazy_total, eager_total in (
             # Public: 7 routes at import, one without methods.
-            (router, 1090, 169), (public_router, 15, 1)):  # P32-PERF
+            (router, 1113, 146), (public_router, 15, 1)):  # P33-PERF
         routes = [r for r in source_router.routes
                   if getattr(r, "methods", None)]
         eager = [r for r in routes if module_of(r) not in lazy_names]
@@ -223,7 +223,7 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import public_router, router
 from backend.database import Base
-assert len(router.routes) == 170, len(router.routes)  # P32-PERF
+assert len(router.routes) == 147, len(router.routes)  # P33-PERF
 assert len(public_router.routes) == 2, len(public_router.routes)  # P32-PERF
 assert len(Base.metadata.tables) == 184
 for mod in ("distribution_routes", "polish_routes",
