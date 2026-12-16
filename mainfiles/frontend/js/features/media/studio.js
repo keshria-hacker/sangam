@@ -149,7 +149,9 @@ export async function renderStudioSection(container) {
           headers: jobEtag ? { 'X-Sangam-If-None-Match': jobEtag } : {},
         });
         delay = 2000;
-        if (res.status !== 304) { // unchanged job state: keep watching
+        if (res.status === 304) {
+          // unchanged job state: keep watching
+        } else {
           jobEtag = res.headers.get('etag') || jobEtag;
           const data = await res.json();
           if (!data || typeof data.status !== 'string') { finish(); return; }

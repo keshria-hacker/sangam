@@ -175,8 +175,14 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # AI-assist/bundle-import schemas; paths unchanged at 2,334,
     # tables unchanged at 184. P40-PERF alone was byte-identical
     # to the Phase 39 hash, so no perf drift hides in the new hash.
+    # Re-based at the Phase 41 seam: P41-AUTO-AGENT added
+    # idempotency_key fields to trigger/integration/memory/
+    # notebook/budget/writing schemas; paths unchanged at
+    # 2,334, tables unchanged at 184. P41-PERF alone was
+    # byte-identical to the Phase 40 hash, so no perf drift
+    # hides in the new hash.
     assert hashlib.sha256(blob).hexdigest() == (
-        "19c27929bb17c93b0801fad4c34c2d1dd693c04b109efd8e5e2e5ec0c72c1786")
+        "3136c1d42a166b10787ceec53d927d5d68cf3171186af4042f0e47446ec8a843")
     assert len(Base.metadata.tables) == 184
 
 
