@@ -449,14 +449,14 @@ export async function renderEmailPage(bodyEl) {
           <span class="settings-hint">to ${escapeHtml((d.to || []).join(', ') || '—')}
           · ${escapeHtml(d.status)} · ${escapeHtml(d.source)}</span></span>
         <span class="email-nav">
-          ${d.status !== 'sent' ? `<button type="button" class="btn-secondary btn-sm" data-draft-action
+          ${d.status !== 'sent' && d.status !== 'sending' ? `<button type="button" class="btn-secondary btn-sm" data-draft-action
             data-draft-edit="${d.id}" aria-label="Edit draft ${escapeHtml(d.subject || '(no subject)')}">Edit</button>
           <button type="button" class="btn-secondary btn-sm" data-draft-action
             data-draft-send="${d.id}" aria-label="Send draft ${escapeHtml(d.subject || '(no subject)')}">Send…</button>` : ''}
           <button type="button" class="btn-secondary btn-sm" data-draft-action
             data-draft-duplicate="${d.id}" aria-label="Copy draft ${escapeHtml(d.subject || '(no subject)')}">Copy</button>
-          <button type="button" class="btn-secondary btn-sm" data-draft-action
-            data-draft-delete="${d.id}" aria-label="Delete draft ${escapeHtml(d.subject || '(no subject)')}">Delete</button>
+          ${d.status !== 'sending' ? `<button type="button" class="btn-secondary btn-sm" data-draft-action
+            data-draft-delete="${d.id}" aria-label="Delete draft ${escapeHtml(d.subject || '(no subject)')}">Delete</button>` : ''}
         </span>
       </div>`).join('')
       : `<p class="settings-hint">${($('[data-draft-search]')?.value || '').trim()

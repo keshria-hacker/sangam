@@ -1104,12 +1104,62 @@ def build_mime(acct: EmailAccount, draft: EmailDraft) -> MimeMessage:
     return mime
 
 
-async def send_draft(db: Any, acct: EmailAccount,
+# P39-STRESS: a draft claimed for sending whose process died
+# mid-send stays "sending". SMTP socket timeout is 30 s, so a claim
+# older than this is a crash leftover, not a live send: it is
+# settled to "failed" with the outcome stated as unknown (the mail
+# may have been accepted) instead of silently re-sending.
+STALE_SENDING_SECONDS = 300
+
+
+async def send_draft(db: Any, acct: EmailAccount,  # noqa: PLR0915 — claim + settle around one SMTP send
                      draft: EmailDraft) -> dict:
     """Send ONE draft over SMTP. Caller (route) enforces the explicit
-    confirm flag; there is no other caller and no model send tool."""
+    confirm flag; there is no other caller and no model send tool.
+
+    P39-STRESS exactly-once: the old check-then-send let two
+    concurrent confirms (double-click in two tabs, a retried
+    request) both pass ``status != "sent"`` and both deliver. The
+    draft is now claimed with one conditional UPDATE
+    (``draft``/``failed`` at the exact ``updated_at`` read ->
+    ``sending``) after every pre-effect validation, so a refusal
+    burns nothing, an edit landing mid-send loses the claim
+    instead of sending stale content, and only the claim winner
+    talks to SMTP. Settle writes are conditional on ``sending``.
+    """
+    from sqlalchemy import update as _update  # noqa: PLC0415
+
+    draft_id = draft.id  # captured: rollback expires the row
     if draft.status == "sent":
         raise EmailError("This draft was already sent")
+    if draft.status == "sending":
+        claimed_at = draft.updated_at
+        stale = claimed_at is None or (
+            _now() - claimed_at).total_seconds() > STALE_SENDING_SECONDS
+        if not stale:
+            raise EmailError(
+                "This draft is already being sent; wait for it to "
+                "finish instead of sending it again")
+        settled = await db.execute(
+            _update(EmailDraft)
+            .where(EmailDraft.id == draft_id,
+                   EmailDraft.status == "sending")
+            .values(status="failed",
+                    send_error="Send outcome unknown (Sangam stopped "
+                               "mid-send). Check your Sent folder "
+                               "before retrying.",
+                    updated_at=_now())
+            .execution_options(synchronize_session=False))
+        await db.commit()
+        if settled.rowcount:
+            draft.status = "failed"
+        raise EmailError(
+            "A previous send of this draft did not finish, so its "
+            "outcome is unknown. Check your Sent folder; edit the "
+            "draft to retry.")
+    if draft.status not in ("draft", "failed"):
+        raise EmailError(f"This draft cannot be sent (status: "
+                         f"{draft.status})")
     if not _safe_json_list(draft.to_json):
         raise EmailError("Draft has no recipients")
     if not acct.smtp_configured:
@@ -1122,17 +1172,58 @@ async def send_draft(db: Any, acct: EmailAccount,
         raise EmailError("Stored app password could not be decrypted") \
             from None
     mime = build_mime(acct, draft)
+    read_status, read_updated = draft.status, draft.updated_at
+    claim = _update(EmailDraft).where(
+        EmailDraft.id == draft_id,
+        EmailDraft.status == read_status)
+    claim = claim.where(
+        EmailDraft.updated_at.is_(None) if read_updated is None
+        else EmailDraft.updated_at == read_updated)
+    claimed = await db.execute(
+        claim.values(status="sending", updated_at=_now())
+        .execution_options(synchronize_session=False))
+    if not claimed.rowcount:
+        await db.rollback()
+        current = await db.scalar(
+            select(EmailDraft.status).where(EmailDraft.id == draft_id))
+        if current == "sent":
+            raise EmailError("This draft was already sent")
+        if current == "sending":
+            raise EmailError(
+                "This draft is already being sent; wait for it to "
+                "finish instead of sending it again")
+        raise EmailError(
+            "This draft changed while it was being sent; review "
+            "it and send again")
+    await db.commit()
+    draft.status = "sending"
     try:
         await asyncio.to_thread(_smtp_send, acct, password, mime)
     except Exception as exc:  # noqa: BLE001
-        draft.status = "failed"
-        draft.send_error = f"{type(exc).__name__}: {exc}"[:300]
+        error = f"{type(exc).__name__}: {exc}"[:300]
+        await db.execute(
+            _update(EmailDraft)
+            .where(EmailDraft.id == draft_id,
+                   EmailDraft.status == "sending")
+            .values(status="failed", send_error=error,
+                    updated_at=_now())
+            .execution_options(synchronize_session=False))
         await db.commit()
-        raise EmailError(f"SMTP send failed: {draft.send_error}") from None
-    draft.status = "sent"
-    draft.sent_at = _now()
-    draft.send_error = None
+        draft.status = "failed"
+        draft.send_error = error
+        raise EmailError(f"SMTP send failed: {error}") from None
+    sent_at = _now()
+    await db.execute(
+        _update(EmailDraft)
+        .where(EmailDraft.id == draft_id,
+               EmailDraft.status == "sending")
+        .values(status="sent", sent_at=sent_at, send_error=None,
+                updated_at=_now())
+        .execution_options(synchronize_session=False))
     await db.commit()
+    draft.status = "sent"
+    draft.sent_at = sent_at
+    draft.send_error = None
     return {"ok": True, "id": draft.id, "status": "sent",
             "sent_at": _iso(draft.sent_at)}
 

@@ -21,6 +21,7 @@ Extract-save claims the intent so concurrent saves of one page
 store one file. Answers are secret-scrubbed before return/storage.
 """
 import asyncio
+import json
 import time
 from datetime import UTC, datetime
 from itertools import zip_longest
@@ -29,7 +30,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend import graph_enrichers
@@ -79,8 +80,10 @@ from ..crawl_job import (  # noqa: F401 — top-level on purpose: importing
     crawl_page_out,
     fetch_page_http,
     is_crawl_cancelled,
+    release_crawl,
     request_crawl_cancel,
     run_crawl,
+    try_claim_crawl,
 )
 from ..database import get_db
 from ..knowledge_graph import build_knowledge_graph
@@ -1078,14 +1081,21 @@ async def start_crawl(
     """
     import uuid as _uuid
 
-    from ..contracts import RunState, run_store
-    from ..ingest_url import IngestUrlError, slug_from_url, validate_url
-    from ..rag import index_document
+    from ..ingest_url import IngestUrlError, validate_url
 
     seed_url = (payload or {}).get("seed_url")
     seed_url = seed_url.strip() if isinstance(seed_url, str) else ""
     resume_job_id = (payload or {}).get("resume_job_id") or ""
     resume_job_id = str(resume_job_id).strip() or None
+    # P39-STRESS bounded inputs: this route takes a raw dict, so
+    # every field is bounded here (a 10k-keyword list was scored
+    # against every discovered URL; garbage caps 500'd).
+    if len(seed_url) > 2000:
+        raise HTTPException(status_code=422,
+                            detail="seed_url must be at most 2000 characters")
+    if resume_job_id and len(resume_job_id) > 200:
+        raise HTTPException(status_code=422,
+                            detail="resume_job_id is too long")
     if not seed_url and not resume_job_id:
         raise HTTPException(status_code=422, detail="seed_url is required")
     if not payload.get("approved"):
@@ -1098,20 +1108,40 @@ async def start_crawl(
             validate_url(seed_url)
         except IngestUrlError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    max_depth = int(payload.get("max_depth", DEFAULT_MAX_DEPTH))
-    max_pages = int(payload.get("max_pages", DEFAULT_MAX_PAGES))
+    try:
+        max_depth = int(payload.get("max_depth", DEFAULT_MAX_DEPTH))
+        max_pages = int(payload.get("max_pages", DEFAULT_MAX_PAGES))
+    except (TypeError, ValueError, OverflowError):
+        raise HTTPException(
+            status_code=422,
+            detail="max_depth and max_pages must be whole numbers") from None
     if not (0 <= max_depth <= 5):
         raise HTTPException(status_code=422, detail="max_depth must be 0..5")
     if not (1 <= max_pages <= 200):
         raise HTTPException(status_code=422, detail="max_pages must be 1..200")
-    keywords = [str(k) for k in (payload.get("keywords") or []) if str(k).strip()]
+    raw_keywords = payload.get("keywords") or []
+    if not isinstance(raw_keywords, list) or len(raw_keywords) > 20:
+        raise HTTPException(
+            status_code=422,
+            detail="keywords must be a list of at most 20 words")
+    keywords = [str(k)[:100] for k in raw_keywords if str(k).strip()]
     include_external = bool(payload.get("include_external", False))
     use_browser = bool(payload.get("use_browser", False))
     # P3-8: schema extraction (a schema dict -> typed JSON per page,
     # alongside the text/Markdown output) and deep-crawl resume.
     extract_schema = payload.get("extract_schema")
-    if extract_schema is not None and not isinstance(extract_schema, dict):
-        raise HTTPException(status_code=422, detail="extract_schema must be an object")
+    if extract_schema is not None:
+        fields = extract_schema.get("fields") \
+            if isinstance(extract_schema, dict) else None
+        if not isinstance(extract_schema, dict) or (
+                fields is not None and (
+                    not isinstance(fields, list) or len(fields) > 50
+                    or not all(isinstance(f, dict) for f in fields))) or \
+                len(json.dumps(extract_schema, default=str)) > 10_000:
+            raise HTTPException(
+                status_code=422,
+                detail="extract_schema must be an object with at most "
+                       "50 fields and 10000 characters")
     resume_state = None
     resumed_urls: set[str] = set()
     if resume_job_id:
@@ -1124,18 +1154,47 @@ async def start_crawl(
                 status_code=422, detail="Crawl job has no saved frontier to resume from"
             )
         job = existing
-        job.status = "running"
-        job.error = ""
-        # A resume may raise the caps: the interrupted job's budget
-        # is what stopped it, so the caller can pass a larger
-        # max_pages/max_depth for the continuation (validated above
-        # like a fresh crawl); without them the job's own caps stand.
-        if payload.get("max_pages") is not None:
-            job.max_pages = max_pages
-        if payload.get("max_depth") is not None:
-            job.max_depth = max_depth
-        await db.commit()
-        await db.refresh(job)
+        # P39-STRESS exactly-once resume: claim in-process first
+        # (a live crawl of this job blocks a second resume), then
+        # conditionally in the DB from the exact status read. A
+        # "running" row absent from the registry is a crash
+        # leftover and is reclaimable; the registry decides which
+        # concurrent resume wins.
+        claimed_job_id = job.id  # captured: rollback expires the row
+        if not try_claim_crawl(claimed_job_id):
+            raise HTTPException(
+                status_code=409,
+                detail="This crawl is already running; wait for it "
+                       "to finish or cancel it first")
+        try:
+            values: dict = {"status": "running", "error": ""}
+            # A resume may raise the caps: the interrupted job's
+            # budget is what stopped it, so the caller can pass a
+            # larger max_pages/max_depth for the continuation
+            # (validated above like a fresh crawl); without them
+            # the job's own caps stand.
+            if payload.get("max_pages") is not None:
+                values["max_pages"] = max_pages
+            if payload.get("max_depth") is not None:
+                values["max_depth"] = max_depth
+            claimed = await db.execute(
+                update(CrawlJob)
+                .where(CrawlJob.id == job.id,
+                       CrawlJob.user_id == user.id,
+                       CrawlJob.status == existing.status)
+                .values(**values)
+                .execution_options(synchronize_session=False))
+            if not claimed.rowcount:
+                await db.rollback()
+                raise HTTPException(  # noqa: TRY301 — release in except below
+                    status_code=409,
+                    detail="This crawl is already running; wait for "
+                           "it to finish or cancel it first")
+            await db.commit()
+            await db.refresh(job)
+        except BaseException:
+            release_crawl(claimed_job_id)
+            raise
         resumed_urls = {str(p.get("url")) for p in resume_state.get("pages", [])}
         seed_url = job.seed_url
         max_depth, max_pages = job.max_depth, job.max_pages
@@ -1151,6 +1210,32 @@ async def start_crawl(
         db.add(job)
         await db.commit()
         await db.refresh(job)
+        try_claim_crawl(job.id)
+    try:
+        return await _run_claimed_crawl(
+            db, user, job, seed_url=seed_url, max_depth=max_depth,
+            max_pages=max_pages, keywords=keywords,
+            include_external=include_external, use_browser=use_browser,
+            allow_local=allow_local, extract_schema=extract_schema,
+            resume_state=resume_state, resumed_urls=resumed_urls,
+            resumed=bool(resume_job_id))
+    finally:
+        release_crawl(job.id)
+
+
+async def _run_claimed_crawl(db, user, job, *, seed_url, max_depth,  # noqa: PLR0913, PLR0915 — extracted crawl body, inputs named
+                             max_pages, keywords, include_external,
+                             use_browser, allow_local, extract_schema,
+                             resume_state, resumed_urls, resumed):
+    """Execute one claimed crawl to its terminal state (P39-STRESS
+    split so the claim release wraps execution AND page
+    persistence; a resume cannot start while pages still land)."""
+    import uuid as _uuid  # noqa: PLC0415
+
+    from backend.contracts import RunState, run_store  # noqa: PLC0415
+    from backend.ingest_url import slug_from_url  # noqa: PLC0415
+    from backend.rag import index_document  # noqa: PLC0415
+
     run_record = run_store.create(
         kind="crawl", owner_id=user.id, title=f"Crawl {seed_url}", run_id=job.id
     )
@@ -1181,6 +1266,11 @@ async def start_crawl(
             extract_schema=extract_schema,
         )
     except Exception as exc:  # noqa: BLE001 — crawl failure mirrors failed
+        await db.execute(
+            update(CrawlJob)
+            .where(CrawlJob.id == job.id, CrawlJob.status == "running")
+            .values(status="failed", error=str(exc)[:500])
+            .execution_options(synchronize_session=False))
         job.status = "failed"
         job.error = str(exc)[:500]
         await db.commit()
@@ -1230,6 +1320,14 @@ async def start_crawl(
         response_pages.append({k: v for k, v in page.items() if k != "text"})
         response_pages[-1]["file_id"] = record.id
     # A cancelled crawl keeps the pages it already fetched (D-R4).
+    # Conditional on still-running: a terminal state written by
+    # anyone else is never clobbered back.
+    await db.execute(
+        update(CrawlJob)
+        .where(CrawlJob.id == job.id, CrawlJob.status == "running")
+        .values(status="cancelled" if cancelled else "done",
+                pages_indexed=len(summary["pages"]))
+        .execution_options(synchronize_session=False))
     job.status = "cancelled" if cancelled else "done"
     job.pages_indexed = len(summary["pages"])
     await db.commit()
@@ -1253,7 +1351,7 @@ async def start_crawl(
         "indexed": len(summary["pages"]),
         "errors": summary["errors"],
         "cancelled": cancelled,
-        "resumed": bool(resume_job_id),
+        "resumed": resumed,
         "resume_state": resume_state_out,
     }
 

@@ -104,7 +104,7 @@ from backend.security_poc import run_poc_review
 from backend.security_scan import scan_code
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .common import router
@@ -1081,6 +1081,24 @@ async def execute_dry_run_plan(campaign_id: str, plan_id: str,
     except (ValueError, RecursionError):
         raise HTTPException(status_code=422,
                             detail="stored plan is unreadable") from None
+    # P39-STRESS: claim the plan conditionally in the same
+    # transaction as its operations. The old read-check-write let
+    # two concurrent executes both run the (destructive) ops; now
+    # only the claim winner runs them, and a failure below rolls
+    # the claim back with everything else.
+    claimed = await db.execute(
+        update(HuntDryRunPlan)
+        .where(HuntDryRunPlan.id == plan.id,
+               HuntDryRunPlan.campaign_id == campaign.id,
+               HuntDryRunPlan.user_id == user.id,
+               HuntDryRunPlan.status == "planned")
+        .values(status="executed", executed_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False))
+    if not claimed.rowcount:
+        await db.rollback()
+        raise HTTPException(status_code=422,
+                            detail="plan already executed; a plan runs once")
+    plan.status = "executed"
     executed: list[str] = []
     for operation in operations:
         op = str(operation.get("op") or "")
@@ -1119,9 +1137,6 @@ async def execute_dry_run_plan(campaign_id: str, plan_id: str,
             raise HTTPException(
                 status_code=422, detail=f"unknown operation {op!r}")
         executed.append(op)
-    if "delete_campaign" not in executed:
-        plan.status = "executed"
-        plan.executed_at = datetime.now(UTC)
     await db.commit()
     return {"plan_id": plan.id, "campaign_id": campaign.id,
             "executed_operations": executed,
