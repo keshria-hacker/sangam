@@ -150,7 +150,7 @@ def test_new_lazy_tables_registered_at_import():
                  "/api/teams/{team_id}/board", "/api/research/jobs",
                  "/api/lessons/player", "/api/memory/notes"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 183  # P30: +budget_reservations
+    assert len(Base.metadata.tables) == 184  # P32: +run_idempotency_claims
     for table in ("email_accounts", "engineering_pipelines", "habits",
                   "hook_approvals", "life_entries",
                   "phone_approval_tokens", "research_jobs",

@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Text
+from sqlalchemy import Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -323,6 +323,291 @@ class BudgetReservation(Base):
     settled_at: Mapped[datetime | None] = mapped_column(nullable=True)
 
 
+# P32-AUTO-AGENT: one durable claim per client intent on the run
+# paths whose run row is not created up-front (automation run-now,
+# agent delegate, crew start — the P31 leftover). The claim is
+# inserted BEFORE any spend or side effect, under a unique
+# (user, scope, key-hash) constraint, so exactly one execution
+# wins a double-click / lost-response retry / concurrent replay;
+# every other attempt reads the claim back and returns the
+# original run instead of starting a second one. Only the hash
+# of the client key is stored (the key itself is a bearer-ish
+# intent token and never belongs in a table or a log), scoped
+# with the operation and target so one key reused across
+# operations can never return the wrong operation's run.
+# A claim whose holder died before recording its run (status
+# still running, no resource, older than the stale window) is
+# taken over rather than stuck forever; a claim WITH a resource
+# is never taken over — the run it names is the truth, however
+# long it takes. Completed claims prune after the retention
+# window so the table cannot grow without bound.
+IDEMPOTENCY_STALE_AFTER = timedelta(minutes=30)
+IDEMPOTENCY_RETENTION = timedelta(days=7)
+_RESERVED_IDEMPOTENCY_PREFIXES = ("sangam-resume-scope:", "sched:",
+                                  "sangam-idem:")
+
+
+class RunIdempotencyClaim(Base):
+    """One client intent's claim on a new-run entry path (P32)."""
+
+    __tablename__ = "run_idempotency_claims"
+    __table_args__ = (
+        UniqueConstraint("user_id", "scope", "key_hash",
+                         name="uq_run_idempotency_claim"),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[str] = mapped_column(Text, index=True)
+    scope: Mapped[str] = mapped_column(Text)
+    key_hash: Mapped[str] = mapped_column(Text)
+    # The run this intent started (automation run / agent run /
+    # crew id), once known. Crew claims carry it from the start
+    # (the route mints the crew id), so a replay during
+    # decomposition already names the crew.
+    resource_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # running -> done | failed (exactly once, conditional update).
+    status: Mapped[str] = mapped_column(Text, default="running")
+    # The operation's own outcome word (automation status, crew
+    # status, delegated status) + a scrubbed plain detail, so a
+    # replay can answer truthfully even if the run row itself was
+    # later deleted with its parent.
+    outcome: Mapped[str] = mapped_column(Text, default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC))
+
+
+def clean_client_idempotency_key(value: Any) -> str | None:
+    """Shared client-key rule for the claim paths (P19/P31/P32).
+
+    Blank means no key; internal namespaces are not user keys.
+    """
+    if value is not None and not str(value).strip():
+        return None
+    if value and str(value).startswith(
+            _RESERVED_IDEMPOTENCY_PREFIXES):
+        raise ValueError(
+            "idempotency_key uses a reserved prefix; "
+            "choose a different key")
+    return value
+
+
+def _idempotency_key_hash(user_id: str, scope: str, key: str) -> str:
+    return hashlib.sha256(
+        f"{scope}\0{user_id}\0{key}".encode()).hexdigest()
+
+
+def _claim_dict(row: RunIdempotencyClaim) -> dict:
+    return {"id": row.id, "scope": row.scope,
+            "resource_id": row.resource_id, "status": row.status,
+            "outcome": row.outcome or "", "detail": row.detail or "",
+            "created_at": row.created_at}
+
+
+async def claim_run_idempotency(
+        user_id: str, scope: str, key: str | None,
+        *, resource_id: str | None = None) -> tuple[dict | None, bool]:
+    """Claim one client intent, or read back the existing claim.
+
+    Returns ``(claim, is_new)``; ``(None, True)`` when no key was
+    supplied (the caller runs unclaimed, exactly as before).
+    Fails closed with ``RuntimeError`` when the claim cannot be
+    decided — starting an unclaimed duplicate is the bug this
+    closes, so the caller refuses plainly instead. Own session:
+    the caller's transaction is never committed underneath it.
+    """
+    key = clean_client_idempotency_key(key)
+    if not key:
+        return None, True
+    import asyncio as _asyncio  # noqa: PLC0415
+    import uuid as _uuid  # noqa: PLC0415
+
+    from sqlalchemy import delete, select  # noqa: PLC0415
+    from sqlalchemy.exc import IntegrityError  # noqa: PLC0415
+
+    from .database import AsyncSessionLocal  # noqa: PLC0415
+
+    key_hash = _idempotency_key_hash(user_id, scope, key)
+    for attempt in range(6):
+        try:
+            async with AsyncSessionLocal() as db:
+                now = datetime.now(UTC)
+                # Bounded growth: completed claims past retention
+                # go; running claims never prune here (stale
+                # takeover below is their only exit).
+                await db.execute(
+                    delete(RunIdempotencyClaim).where(
+                        RunIdempotencyClaim.user_id == user_id,
+                        RunIdempotencyClaim.status.in_(
+                            ("done", "failed")),
+                        RunIdempotencyClaim.created_at
+                        < (now - IDEMPOTENCY_RETENTION).replace(
+                            tzinfo=None)))
+                claim = RunIdempotencyClaim(
+                    id=f"idem-{_uuid.uuid4().hex[:16]}",
+                    user_id=user_id, scope=scope, key_hash=key_hash,
+                    resource_id=resource_id, status="running",
+                    created_at=now)
+                db.add(claim)
+                await db.commit()
+                return _claim_dict(claim), True
+        except IntegrityError:
+            # A concurrent attempt with the same intent won the
+            # insert; read its claim back (or take it over when
+            # its holder died before recording any run).
+            try:
+                async with AsyncSessionLocal() as db:
+                    row = (await db.execute(
+                        select(RunIdempotencyClaim).where(
+                            RunIdempotencyClaim.user_id == user_id,
+                            RunIdempotencyClaim.scope == scope,
+                            RunIdempotencyClaim.key_hash == key_hash)
+                    )).scalar_one_or_none()
+                    if row is None:
+                        continue  # pruned/taken over; retry insert
+                    created = row.created_at
+                    if created is not None and created.tzinfo is None:
+                        created = created.replace(tzinfo=UTC)
+                    stale = (
+                        row.status == "running"
+                        and not row.resource_id
+                        and created is not None
+                        and created < datetime.now(UTC)
+                        - IDEMPOTENCY_STALE_AFTER)
+                    if not stale:
+                        return _claim_dict(row), False
+                    removed = await db.execute(
+                        delete(RunIdempotencyClaim).where(
+                            RunIdempotencyClaim.id == row.id,
+                            RunIdempotencyClaim.status == "running",
+                            RunIdempotencyClaim.resource_id.is_(None)))
+                    await db.commit()
+                    if removed.rowcount:
+                        continue  # claim it fresh above
+                    return _claim_dict(row), False
+            except Exception as exc:  # noqa: BLE001 — decided below
+                text = str(exc).lower()
+                if ("lock" in text or "busy" in text) and attempt < 5:
+                    await _asyncio.sleep(0.05 * (attempt + 1))
+                    continue
+                logger.warning("idempotency claim read-back failed",
+                               exc_info=True)
+                raise RuntimeError(
+                    "Sangam could not check whether this run "
+                    "already started, so it did not start it "
+                    "again. Try again in a moment.") from exc
+        except Exception as exc:  # noqa: BLE001 — decided below
+            text = str(exc).lower()
+            if ("lock" in text or "busy" in text) and attempt < 5:
+                await _asyncio.sleep(0.05 * (attempt + 1))
+                continue
+            logger.warning("idempotency claim failed", exc_info=True)
+            raise RuntimeError(
+                "Sangam could not record this run's start, so it "
+                "did not start it. Try again in a moment.") from exc
+    raise RuntimeError(  # pragma: no cover — loop returns/raises
+        "Sangam could not record this run's start, so it did not "
+        "start it. Try again in a moment.")
+
+
+async def complete_run_idempotency(
+        claim_id: str | None, status: str, *,
+        resource_id: str | None = None, outcome: str = "",
+        detail: str = "") -> None:
+    """Close a claim exactly once with its run's outcome.
+
+    Best-effort with busy retries: the run already happened, so a
+    bookkeeping failure is logged, never raised over it. The
+    detail is secret-scrubbed before storage — an exception
+    message can carry a labelled credential.
+    """
+    if not claim_id:
+        return
+    import asyncio as _asyncio  # noqa: PLC0415
+
+    from sqlalchemy import update  # noqa: PLC0415
+
+    from .database import AsyncSessionLocal  # noqa: PLC0415
+    from .response_events import redact_secrets  # noqa: PLC0415
+
+    values: dict[str, Any] = {
+        "status": status, "outcome": outcome or "",
+        "detail": redact_secrets(str(detail or ""))[:500],
+        "updated_at": datetime.now(UTC)}
+    if resource_id:
+        values["resource_id"] = resource_id
+    for attempt in range(5):
+        try:
+            async with AsyncSessionLocal() as db:
+                await db.execute(
+                    update(RunIdempotencyClaim)
+                    .where(RunIdempotencyClaim.id == claim_id,
+                           RunIdempotencyClaim.status == "running")
+                    .values(**values))
+                await db.commit()
+            return  # noqa: TRY300 — retry loop, not else
+        except Exception as exc:  # noqa: BLE001 — logged, not raised
+            text = str(exc).lower()
+            if ("lock" in text or "busy" in text) and attempt < 4:
+                await _asyncio.sleep(0.05 * (attempt + 1))
+                continue
+            logger.warning("idempotency claim completion failed",
+                           exc_info=True)
+            return
+
+
+async def set_run_idempotency_resource(
+        claim_id: str | None, resource_id: str) -> None:
+    """Name the run a running claim started (delegate path)."""
+    if not claim_id or not resource_id:
+        return
+    from sqlalchemy import update  # noqa: PLC0415
+
+    from .database import AsyncSessionLocal  # noqa: PLC0415
+
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                update(RunIdempotencyClaim)
+                .where(RunIdempotencyClaim.id == claim_id,
+                       RunIdempotencyClaim.status == "running")
+                .values(resource_id=resource_id,
+                        updated_at=datetime.now(UTC)))
+            await db.commit()
+    except Exception:  # noqa: BLE001 — replay falls back to detail
+        logger.warning("idempotency claim resource update failed",
+                       exc_info=True)
+
+
+async def release_run_idempotency(claim_id: str | None) -> None:
+    """Release a claim whose run never started.
+
+    Pre-effect refusals (validation, budget hard-stop, an
+    unrecordable run) must not burn the intent: fixing the cause
+    and retrying with the same key runs for real. Only a still-
+    running claim releases; a completed one is history.
+    """
+    if not claim_id:
+        return
+    from sqlalchemy import delete  # noqa: PLC0415
+
+    from .database import AsyncSessionLocal  # noqa: PLC0415
+
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                delete(RunIdempotencyClaim).where(
+                    RunIdempotencyClaim.id == claim_id,
+                    RunIdempotencyClaim.status == "running"))
+            await db.commit()
+    except Exception:  # noqa: BLE001 — stale takeover is the exit
+        logger.warning("idempotency claim release failed",
+                       exc_info=True)
+
+
 def _budget_key(scope: str, scope_id: str | None) -> tuple[str, str]:
     if scope not in BUDGET_SCOPES:
         raise ValueError(f"unknown budget scope: {scope!r}")
@@ -385,6 +670,12 @@ def worst_case_estimate(prompt_text: str, *, steps: int = 1,
         if prices is not None:
             cost = round(prices[0] * input_tokens
                          + prices[1] * output_tokens, 10)
+            # P32-AUTO-AGENT: a non-finite estimate is unknown,
+            # never NaN — NaN compared false against every cap.
+            import math as _math  # noqa: PLC0415
+
+            if not _math.isfinite(cost) or cost < 0:
+                cost = None
     return {"estimated_tokens": input_tokens + output_tokens,
             "estimated_input_tokens": input_tokens,
             "estimated_output_tokens": output_tokens,

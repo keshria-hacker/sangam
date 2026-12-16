@@ -118,29 +118,45 @@ async function wireDelegatePanel(bodyEl) {
   }
   refreshRuns();
 
+  // P32-AUTO-AGENT: one idempotency key per delegate intent
+  // (scoped to the exact task), kept while the outcome is
+  // unknown so a lost response retried by hand returns the run
+  // that already started; rotated after a definitive answer.
+  let delegateIntent = null;
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const agentId = select.value;
     const task = form.querySelector('[name="task"]').value.trim();
     if (!agentId) { status.textContent = 'Choose an agent first — if none is listed, create one above.'; return; }
     if (!task) { status.textContent = 'Write the task first.'; return; }
+    const goal = form.querySelector('[name="goal"]')?.value.trim() || null;
+    const checklist = (form.querySelector('[name="checklist"]')?.value || '')
+      .split('\n').map((s) => s.trim()).filter(Boolean);
+    const scope = JSON.stringify([agentId, task, goal, checklist]);
+    if (!delegateIntent || delegateIntent.scope !== scope) {
+      delegateIntent = { scope, key: globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
     const btn = form.querySelector('[type="submit"]');
     btn.disabled = true;
     status.textContent = 'Handing it over…';
     try {
       const res = await apiFetch(`/agents/${agentId}/delegate`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task,
-          goal: form.querySelector('[name="goal"]')?.value.trim() || null,
-          checklist: (form.querySelector('[name="checklist"]')?.value || '')
-            .split('\n').map((s) => s.trim()).filter(Boolean) }),
+        body: JSON.stringify({ task, goal, checklist,
+          idempotency_key: delegateIntent.key }),
       });
       const data = await res.json();
+      delegateIntent = null;
       status.textContent = data.message || 'Delegated.';
       form.querySelector('[name="task"]').value = '';
-      showToast({ type: 'success', title: 'Task delegated' });
+      showToast({ type: 'success', title: data.deduplicated ? 'Already delegated — not started twice' : 'Task delegated' });
       refreshRuns();
     } catch (err) {
+      // Network failure (status === 0): outcome unknown, keep
+      // the intent key (and the typed task) for the retry. A
+      // definitive HTTP answer rotates the key.
+      if (err?.status !== 0) delegateIntent = null;
       status.textContent = err?.message || String(err);
     } finally {
       btn.disabled = false;

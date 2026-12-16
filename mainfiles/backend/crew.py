@@ -855,7 +855,8 @@ async def run_crew(*, user_id: str, task: str, repo: str,  # noqa: PLR0913 — o
                    per_worker_max_tokens: int = 0,
                    decomposition: str = "explicit",
                    worker_runner: Any = None,
-                   completer: Any = None) -> dict[str, Any]:
+                   completer: Any = None,
+                   crew_id: str | None = None) -> dict[str, Any]:
     """Run a whole crew synchronously (teams/run precedent, D-P316-10).
 
     Creates the coordinator AgentRun row (kind ``crew``) + the CrewRun
@@ -880,7 +881,11 @@ async def run_crew(*, user_id: str, task: str, repo: str,  # noqa: PLR0913 — o
     if len(subtasks) > MAX_WORKERS:
         raise CrewError(
             f"at most {MAX_WORKERS} workers per crew, got {len(subtasks)}")
-    crew_id = f"crew-{uuid.uuid4().hex[:12]}"
+    # P32-AUTO-AGENT: the route may mint the crew id up-front so
+    # its idempotency claim names the crew before decomposition
+    # spends anything; a replay then returns this crew, never a
+    # second one.
+    crew_id = crew_id or f"crew-{uuid.uuid4().hex[:12]}"
     crew_short = crew_id.removeprefix("crew-")
     coordinator_run_id = await begin_run(
         user_id=user_id, kind="crew", title=f"Crew: {task[:160]}",
