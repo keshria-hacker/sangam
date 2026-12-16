@@ -1,5 +1,16 @@
 # Sangam changelog
 
+## Phase 40 (2026-12-17, in progress)
+
+- Spreadsheet: regression family (SLOPE/INTERCEPT/
+  CORREL/FORECAST/TREND/GROWTH/LINEST/LOGEST, COVAR
+  family, STANDARDIZE, FISHER pair), hyperbolic and
+  reciprocal trig, and the math/text tail (SQRTPI,
+  FACTDOUBLE, MULTINOMIAL, SERIESSUM, COMBINA,
+  PERMUTATIONA, ROMAN/ARABIC, BASE/DECIMAL, BIT*,
+  UNICHAR/UNICODE) — both engines, LibreOffice-verified
+  both directions, regression arrays spill.
+
 ## Phase 39 (2026-12-16)
 
 - Spreadsheet: classic financial/statistical tail

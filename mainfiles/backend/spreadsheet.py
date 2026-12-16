@@ -2801,7 +2801,11 @@ class _Evaluator:
                         "WRAPROWS", "WRAPCOLS",
                         # P37-OFFICE array results spill too.
                         "MODE.MULT", "TEXTSPLIT",
-                        "REGEXEXTRACT"):
+                        "REGEXEXTRACT",
+                        # P40-OFFICE regression arrays
+                        # spill too.
+                        "TREND", "GROWTH", "LINEST",
+                        "LOGEST"):
                 return True
             if name == "LET" and args:
                 return self._could_spill(args[-1])
@@ -5147,6 +5151,583 @@ class _Evaluator:
     # (docs/planning/phase36/P36-OFFICE.md); where the two
     # differ (MODE with no repeat, TYPE(TRUE), DATEDIF "MD")
     # Excel wins and the record says so.
+    def _p40_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        """P40-OFFICE: regression (SLOPE…LOGEST, COVAR family,
+        STANDARDIZE, FISHER pair), hyperbolic/reciprocal trig,
+        the math tail (SQRTPI…PERMUTATIONA) and ROMAN/ARABIC,
+        BASE/DECIMAL, BIT*, UNICHAR/UNICODE. Values verified
+        against LibreOffice 24.2.7.2; where Excel and
+        LibreOffice differ, Excel wins (error codes, BIT shift
+        ceiling, BASE length cap, UNICHAR surrogates)."""
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def bool_arg(i, default):
+            if i >= len(args) or args[i][0] == "missing":
+                return default
+            value = scalar(i)
+            if isinstance(value, bool):
+                return value
+            return _to_number(value) != 0
+
+        def paired(y_arg, x_arg):
+            """(ys, xs) numeric pairs, row-major. A pair with
+            text/blank on either side is dropped (verified);
+            different shapes are #N/A (Excel)."""
+            yg = self._grid(y_arg, sheet_idx)
+            xg = self._grid(x_arg, sheet_idx)
+            if len(yg) != len(xg) or any(
+                    len(a) != len(b)
+                    for a, b in zip(yg, xg, strict=True)):
+                raise _CellError("#N/A")
+            ys, xs = [], []
+            for y_row, x_row in zip(yg, xg, strict=True):
+                for y_val, x_val in zip(
+                        y_row, x_row, strict=True):
+                    y_num = _agg_number(y_val)
+                    x_num = _agg_number(x_val)
+                    if y_num is not None and x_num is not None:
+                        ys.append(float(y_num))
+                        xs.append(float(x_num))
+            return ys, xs
+
+        def pair_stats(ys, xs):
+            count = len(ys)
+            mean_y = sum(ys) / count if count else 0.0
+            mean_x = sum(xs) / count if count else 0.0
+            sxx = sum((v - mean_x) ** 2 for v in xs)
+            syy = sum((v - mean_y) ** 2 for v in ys)
+            sxy = sum((a - mean_y) * (b - mean_x)
+                      for a, b in zip(ys, xs, strict=True))
+            return count, mean_y, mean_x, sxx, syy, sxy
+
+        def fit(ys, xcols, const):  # noqa: PLR0912,PLR0915 — one pass per QR stage
+            """Least squares by modified Gram-Schmidt. A
+            collinear column is dropped with coefficient and
+            standard error 0, as Excel's LINEST does."""
+            count = len(ys)
+            cols = [list(col) for col in xcols]
+            if const:
+                cols.append([1.0] * count)
+            basis, r_cols, kept = [], [], []
+            for index, col in enumerate(cols):
+                vec = list(col)
+                coeffs = []
+                for unit in basis:
+                    coeff = sum(a * b for a, b in
+                                zip(vec, unit, strict=True))
+                    coeffs.append(coeff)
+                    vec = [a - coeff * b for a, b in
+                           zip(vec, unit, strict=True)]
+                norm = math.sqrt(sum(v * v for v in vec))
+                orig = math.sqrt(sum(v * v for v in col))
+                if norm == 0 or norm <= 1e-10 * orig:
+                    continue
+                basis.append([v / norm for v in vec])
+                r_cols.append(coeffs + [norm])
+                kept.append(index)
+            size = len(kept)
+            # R is upper triangular: R[i][j] from r_cols[j][i].
+            qty = [sum(a * b for a, b in zip(unit, ys,
+                                             strict=True))
+                   for unit in basis]
+            beta_kept = [0.0] * size
+            for i in range(size - 1, -1, -1):
+                rest = qty[i] - sum(
+                    r_cols[j][i] * beta_kept[j]
+                    for j in range(i + 1, size))
+                beta_kept[i] = rest / r_cols[i][i]
+            beta = [0.0] * len(cols)
+            for pos, index in enumerate(kept):
+                beta[index] = beta_kept[pos]
+            fitted = [sum(beta[j] * cols[j][i]
+                          for j in range(len(cols)))
+                      for i in range(count)]
+            ss_resid = sum((a - b) ** 2 for a, b in
+                           zip(ys, fitted, strict=True))
+            df = count - size
+            se_y = math.sqrt(ss_resid / df) if df > 0 else 0.0
+            se = [0.0] * len(cols)
+            if df > 0 and size:
+                # Inverse of R, then diag of R^-1 (R^-1)'.
+                r_inv = [[0.0] * size for _ in range(size)]
+                for col_i in range(size):
+                    for i in range(col_i, -1, -1):
+                        rest = (1.0 if i == col_i else 0.0) - sum(
+                            r_cols[j][i] * r_inv[j][col_i]
+                            for j in range(i + 1, col_i + 1))
+                        r_inv[i][col_i] = rest / r_cols[i][i]
+                for pos, index in enumerate(kept):
+                    var = sum(r_inv[pos][j] ** 2
+                              for j in range(pos, size))
+                    se[index] = se_y * math.sqrt(var)
+            if const:
+                mean_y = sum(ys) / count if count else 0.0
+                ss_total = sum((v - mean_y) ** 2 for v in ys)
+                ss_reg = sum((v - mean_y) ** 2
+                             for v in fitted)
+                num_df = size - 1
+            else:
+                ss_total = sum(v * v for v in ys)
+                ss_reg = sum(v * v for v in fitted)
+                num_df = size
+            if ss_total == 0:
+                r_squared = 1.0 if ss_resid == 0 else 0.0
+            else:
+                r_squared = 1.0 - ss_resid / ss_total
+            if df <= 0 or num_df <= 0:
+                f_stat = "#N/A"
+            elif ss_resid == 0:
+                f_stat = "#DIV/0!"
+            else:
+                f_stat = (ss_reg / num_df) / (ss_resid / df)
+            return {"beta": beta, "se": se, "r2": r_squared,
+                    "se_y": se_y, "f": f_stat, "df": df,
+                    "ss_reg": ss_reg, "ss_resid": ss_resid}
+
+        def regression_data(y_arg, x_arg):
+            """(ys, xcols, y_is_row): numeric rows only. A
+            single-row known_y reads known_x rows as the
+            variables, as Excel does."""
+            yg = self._grid(y_arg, sheet_idx)
+            y_is_row = len(yg) == 1 and len(yg[0]) > 1
+            if y_is_row:
+                y_vals = list(yg[0])
+            elif all(len(row) == 1 for row in yg):
+                y_vals = [row[0] for row in yg]
+            else:
+                raise _CellError("#VALUE!")
+            count = len(y_vals)
+            if x_arg is None:
+                x_rows = [[float(i + 1)] for i in range(count)]
+            else:
+                xg = self._grid(x_arg, sheet_idx)
+                if y_is_row:
+                    if any(len(row) != count for row in xg):
+                        raise _CellError("#N/A")
+                    x_rows = [[row[i] for row in xg]
+                              for i in range(count)]
+                elif len(xg) == count:
+                    x_rows = [list(row) for row in xg]
+                elif count == 1 and len(xg) == 1:
+                    x_rows = [list(xg[0])]
+                else:
+                    raise _CellError("#N/A")
+            ys, kept_rows = [], []
+            for y_val, x_row in zip(y_vals, x_rows,
+                                    strict=True):
+                y_num = _agg_number(y_val)
+                x_nums = [_agg_number(v) for v in x_row]
+                if y_num is None or any(
+                        v is None for v in x_nums):
+                    continue
+                ys.append(float(y_num))
+                kept_rows.append([float(v) for v in x_nums])
+            width = len(x_rows[0]) if x_rows else 1
+            xcols = [[row[j] for row in kept_rows]
+                     for j in range(width)]
+            return ys, xcols, y_is_row
+
+        # ---- regression, simple pairs ----
+        if name in ("SLOPE", "INTERCEPT", "CORREL", "RSQ",
+                    "STEYX", "COVAR", "COVARIANCE.P",
+                    "COVARIANCE.S"):
+            arity(2)
+            ys, xs = paired(args[0], args[1])
+            count, mean_y, mean_x, sxx, syy, sxy = \
+                pair_stats(ys, xs)
+            if name in ("COVAR", "COVARIANCE.P"):
+                if count == 0:
+                    raise _CellError("#DIV/0!")
+                return _guard(sxy / count)
+            if name == "COVARIANCE.S":
+                if count < 2:
+                    raise _CellError("#DIV/0!")
+                return _guard(sxy / (count - 1))
+            if count == 0 or sxx == 0:
+                raise _CellError("#DIV/0!")
+            if name == "SLOPE":
+                return _guard(sxy / sxx)
+            if name == "INTERCEPT":
+                return _guard(mean_y - sxy / sxx * mean_x)
+            if name == "STEYX":
+                if count <= 2:
+                    raise _CellError("#DIV/0!")
+                resid = max(syy - sxy * sxy / sxx, 0.0)
+                return _guard(math.sqrt(resid / (count - 2)))
+            if syy == 0:
+                raise _CellError("#DIV/0!")
+            correl = sxy / math.sqrt(sxx * syy)
+            return _guard(correl if name == "CORREL"
+                          else correl * correl)
+        if name in ("FORECAST", "FORECAST.LINEAR"):
+            arity(3)
+            value = num(0)
+            ys, xs = paired(args[1], args[2])
+            count, mean_y, mean_x, sxx, _syy, sxy = \
+                pair_stats(ys, xs)
+            if count == 0 or sxx == 0:
+                raise _CellError("#DIV/0!")
+            return _guard(mean_y + sxy / sxx
+                          * (value - mean_x))
+        if name == "STANDARDIZE":
+            arity(3)
+            if num(2) <= 0:
+                raise _CellError("#NUM!")
+            return _guard((num(0) - num(1)) / num(2))
+        if name in ("FISHER", "FISHERINV"):
+            arity(1)
+            value = num(0)
+            if name == "FISHER":
+                if not -1 < value < 1:
+                    raise _CellError("#NUM!")
+                return _guard(math.atanh(value))
+            try:
+                return _guard(math.tanh(value))
+            except OverflowError:
+                raise _CellError("#VALUE!") from None
+
+        # ---- regression, array forms ----
+        if name in ("TREND", "GROWTH", "LINEST", "LOGEST"):
+            arity(1, 4)
+            # LINEST/LOGEST const is argument 3; TREND/
+            # GROWTH carry new_x there and const fourth.
+            const = bool_arg(
+                2 if name in ("LINEST", "LOGEST") else 3, True)
+            x_arg = args[1] if len(args) >= 2 and \
+                args[1][0] != "missing" else None
+            ys, xcols, y_is_row = regression_data(
+                args[0], x_arg)
+            if not ys:
+                raise _CellError("#VALUE!")
+            log_form = name in ("GROWTH", "LOGEST")
+            if log_form and any(v <= 0 for v in ys):
+                raise _CellError("#NUM!")
+            target = [math.log(v) for v in ys] \
+                if log_form else ys
+            result = fit(target, xcols, const)
+            beta, se = result["beta"], result["se"]
+            width = len(xcols)
+            intercept = beta[width] if const else 0.0
+            if name in ("LINEST", "LOGEST"):
+                coeffs = list(reversed(beta[:width]))
+                errors = list(reversed(se[:width]))
+                if log_form:
+                    coeffs = [math.exp(v) for v in coeffs]
+                    head = math.exp(intercept) if const else 1.0
+                else:
+                    head = intercept
+                grid = [[_guard(v) for v in coeffs]
+                        + [_guard(head)]]
+                if bool_arg(3, False):
+                    grid.append(
+                        [_guard(v) for v in errors]
+                        + [_guard(se[width]) if const
+                           else "#N/A"])
+                    pad = ["#N/A"] * (width - 1)
+                    grid.append([_guard(result["r2"]),
+                                 _guard(result["se_y"])] + pad)
+                    grid.append([
+                        result["f"] if isinstance(
+                            result["f"], str)
+                        else _guard(result["f"]),
+                        result["df"]] + pad)
+                    grid.append([_guard(result["ss_reg"]),
+                                 _guard(result["ss_resid"])]
+                                + pad)
+                return _array_from_grid(grid)
+
+            def predict(row):
+                total = intercept + sum(
+                    beta[j] * row[j] for j in range(width))
+                if log_form:
+                    try:
+                        return _guard(math.exp(total))
+                    except OverflowError:
+                        raise _CellError("#VALUE!") from None
+                return _guard(total)
+
+            return self._p40_trend(
+                args, sheet_idx, xcols, y_is_row, predict,
+                width)
+        return self._p40_scalar(name, args, sheet_idx)
+
+    def _p40_trend(self, args, sheet_idx, xcols, y_is_row,  # noqa: PLR0913,PLR0917 — the trend's full identity
+                   predict, width):
+        """TREND/GROWTH predictions (P40-OFFICE): new_x
+        defaults to known_x; a single variable keeps
+        new_x's shape, several variables read rows (or
+        columns, for a row known_y) as observations."""
+        if len(args) < 3 or args[2][0] == "missing":
+            rows = [[xcols[j][i] for j in range(width)]
+                    for i in range(len(xcols[0]))]
+            values = [predict(row) for row in rows]
+            return _array_from_grid(
+                [values] if y_is_row
+                else [[v] for v in values])
+        grid = self._grid(args[2], sheet_idx)
+        if width == 1:
+            return _array_from_grid([
+                [predict([float(_agg_number(v))])
+                 if _agg_number(v) is not None else "#VALUE!"
+                 for v in row] for row in grid])
+        if y_is_row:
+            if any(len(row) != len(grid[0]) for row in grid) \
+                    or len(grid) != width:
+                raise _CellError("#N/A")
+            rows = [[grid[j][i] for j in range(width)]
+                    for i in range(len(grid[0]))]
+            return _array_from_grid(
+                [[predict(row) if all(
+                    _agg_number(v) is not None for v in row)
+                  else "#VALUE!" for row in rows]])
+        if any(len(row) != width for row in grid):
+            raise _CellError("#N/A")
+        return _array_from_grid([
+            [predict([float(_agg_number(v)) for v in row])
+             if all(_agg_number(v) is not None for v in row)
+             else "#VALUE!"] for row in grid])
+
+    def _p40_scalar(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        """P40-OFFICE scalar tail: hyperbolic/reciprocal trig,
+        SQRTPI/FACTDOUBLE/MULTINOMIAL/SERIESSUM/COMBINA/
+        PERMUTATIONA, ROMAN/ARABIC, BASE/DECIMAL, BIT* and
+        UNICHAR/UNICODE. Excel error codes win where
+        LibreOffice spells Err:502/#VALUE!."""
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        if name in ("SINH", "COSH", "TANH", "ASINH", "ACOSH",
+                    "ATANH", "SEC", "CSC", "COT", "SECH",
+                    "CSCH", "COTH", "ACOT", "ACOTH", "SQRTPI"):
+            arity(1)
+            value = num(0)
+            try:
+                if name == "SQRTPI":
+                    if value < 0:
+                        raise _CellError("#NUM!")
+                    return _guard(math.sqrt(value * math.pi))
+                if name == "ACOSH" and value < 1:
+                    raise _CellError("#NUM!")
+                if name == "ATANH" and not -1 < value < 1:
+                    raise _CellError("#NUM!")
+                if name == "ACOTH" and -1 <= value <= 1:
+                    raise _CellError("#NUM!")
+                if name in ("CSC", "COT") \
+                        and math.sin(value) == 0:
+                    raise _CellError("#DIV/0!")
+                if name == "SEC" and math.cos(value) == 0:
+                    raise _CellError("#DIV/0!")
+                if name in ("CSCH", "COTH") and value == 0:
+                    raise _CellError("#DIV/0!")
+                plain = {
+                    "SINH": math.sinh, "COSH": math.cosh,
+                    "TANH": math.tanh, "ASINH": math.asinh,
+                    "ACOSH": math.acosh, "ATANH": math.atanh,
+                    "SEC": lambda v: 1 / math.cos(v),
+                    "CSC": lambda v: 1 / math.sin(v),
+                    "COT": lambda v: 1 / math.tan(v),
+                    "SECH": lambda v: 1 / math.cosh(v),
+                    "CSCH": lambda v: 1 / math.sinh(v),
+                    "COTH": lambda v: 1 / math.tanh(v),
+                    # ACOT's range is (0, pi), Excel's.
+                    "ACOT": lambda v: math.pi / 2
+                    - math.atan(v),
+                    "ACOTH": lambda v: math.atanh(1 / v),
+                }
+                return _guard(plain[name](value))
+            except OverflowError:
+                raise _CellError("#VALUE!") from None
+        if name == "FACTDOUBLE":
+            arity(1)
+            count = int(num(0))
+            if count < 0:
+                raise _CellError("#NUM!")
+            result = 1.0
+            for term in range(count, 0, -2):
+                result *= term
+                if not math.isfinite(result):
+                    raise _CellError("#VALUE!")
+            return _guard(result)
+        if name == "MULTINOMIAL":
+            if not args:
+                raise _CellError("#VALUE!")
+            counts = [int(v) for v in
+                      self.numbers(args, sheet_idx)]
+            if any(v < 0 for v in counts):
+                raise _CellError("#NUM!")
+            result, total = 1, 0
+            for count in counts:
+                total += count
+                result *= math.comb(total, count)
+            return _guard(result)
+        if name == "SERIESSUM":
+            arity(4)
+            value, start, step = num(0), num(1), num(2)
+            coeffs = self.numbers(args[3:], sheet_idx)
+            total = 0.0
+            for i, coeff in enumerate(coeffs):
+                power = start + i * step
+                if value == 0 and power < 0 and coeff:
+                    raise _CellError("#DIV/0!")
+                try:
+                    total += coeff * value ** power
+                except OverflowError:
+                    raise _CellError("#VALUE!") from None
+            return _guard(total)
+        if name in ("COMBINA", "PERMUTATIONA"):
+            arity(2)
+            total, pick = int(num(0)), int(num(1))
+            if total < 0 or pick < 0:
+                raise _CellError("#NUM!")
+            if name == "PERMUTATIONA":
+                if total == 0 and pick == 0:
+                    return 1
+                try:
+                    return _guard(float(total) ** pick)
+                except OverflowError:
+                    raise _CellError("#VALUE!") from None
+            if total == 0:
+                if pick == 0:
+                    return 0
+                raise _CellError("#NUM!")
+            return _guard(math.comb(total + pick - 1, pick))
+        if name == "ROMAN":
+            arity(1, 2)
+            number = int(num(0))
+            form = int(num(1)) if len(args) == 2 else 0
+            if not 0 <= form <= 4 or not 0 <= number <= 3999:
+                raise _CellError("#VALUE!")
+            if number == 0:
+                return ""
+            # Greedy denominations; each form adds the
+            # subtractive pairs verified in LibreOffice
+            # (form 1 VL/VC/LD/LM, 2 IL/IC/XD/XM, 3 VD/VM,
+            # 4 ID/IM).
+            table = [(1000, "M"), (900, "CM"), (500, "D"),
+                     (400, "CD"), (100, "C"), (90, "XC"),
+                     (50, "L"), (40, "XL"), (10, "X"),
+                     (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
+            extra = {1: [(950, "LM"), (450, "LD"),
+                         (95, "VC"), (45, "VL")],
+                     2: [(990, "XM"), (490, "XD"),
+                         (99, "IC"), (49, "IL")],
+                     3: [(995, "VM"), (495, "VD")],
+                     4: [(999, "IM"), (499, "ID")]}
+            for level in range(1, form + 1):
+                table.extend(extra[level])
+            table.sort(key=lambda item: -item[0])
+            out = []
+            for value, glyph in table:
+                while number >= value:
+                    out.append(glyph)
+                    number -= value
+            return "".join(out)
+        if name == "ARABIC":
+            arity(1)
+            text = _to_text(scalar(0)).strip().upper()
+            sign = 1
+            if text.startswith("-"):
+                sign, text = -1, text[1:]
+            if not text:
+                return 0
+            values = {"I": 1, "V": 5, "X": 10, "L": 50,
+                      "C": 100, "D": 500, "M": 1000}
+            if any(ch not in values for ch in text) \
+                    or len(text) > 255:
+                raise _CellError("#VALUE!")
+            total, previous = 0, 0
+            for ch in reversed(text):
+                value = values[ch]
+                if value < previous:
+                    # Only a power of ten subtracts (ID is
+                    # 499, VX is not a number).
+                    if value not in (1, 10, 100):
+                        raise _CellError("#VALUE!")
+                    total -= value
+                else:
+                    total += value
+                    previous = value
+            return sign * total
+        if name == "BASE":
+            arity(2, 3)
+            number, radix = int(num(0)), int(num(1))
+            length = int(num(2)) if len(args) == 3 else 0
+            if number < 0 or not 2 <= radix <= 36 \
+                    or length < 0:
+                raise _CellError("#NUM!")
+            if length > 255:
+                raise _CellError("#VALUE!")
+            digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            out = "0" if number == 0 else ""
+            while number:
+                out = digits[number % radix] + out
+                number //= radix
+            return out.rjust(length, "0")
+        if name == "DECIMAL":
+            arity(2)
+            text = _to_text(scalar(0)).strip().upper()
+            radix = int(num(1))
+            if not 2 <= radix <= 36 or len(text) > 255:
+                raise _CellError("#NUM!")
+            if not text:
+                return 0
+            digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            total = 0
+            for ch in text:
+                digit = digits.find(ch)
+                if digit < 0 or digit >= radix:
+                    raise _CellError("#NUM!")
+                total = total * radix + digit
+            return _guard(total)
+        if name in ("BITAND", "BITOR", "BITXOR",
+                    "BITLSHIFT", "BITRSHIFT"):
+            arity(2)
+            left, right = int(num(0)), int(num(1))
+            ceiling = 2 ** 48 - 1
+            if name in ("BITLSHIFT", "BITRSHIFT"):
+                if not 0 <= left <= ceiling:
+                    raise _CellError("#NUM!")
+                shift = right if name == "BITLSHIFT" \
+                    else -right
+                if shift >= 0:
+                    if left and shift > 47:
+                        raise _CellError("#NUM!")
+                    result = left << shift
+                    if result > ceiling:
+                        raise _CellError("#NUM!")
+                    return result
+                return left >> min(-shift, 63)
+            if not 0 <= left <= ceiling \
+                    or not 0 <= right <= ceiling:
+                raise _CellError("#NUM!")
+            return {"BITAND": left & right,
+                    "BITOR": left | right,
+                    "BITXOR": left ^ right}[name]
+        if name == "UNICHAR":
+            arity(1)
+            code = int(num(0))
+            if not 1 <= code <= 0x10FFFF \
+                    or 0xD800 <= code <= 0xDFFF:
+                raise _CellError("#VALUE!")
+            return chr(code)
+        if name == "UNICODE":
+            arity(1)
+            text = _to_text(scalar(0))
+            if not text:
+                raise _CellError("#VALUE!")
+            return ord(text[0])
+        raise _CellError("#NAME?")
+
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -5363,6 +5944,23 @@ class _Evaluator:
                 rank = index / (len(nums) - 1)
             return _guard(_round_half_away(
                 rank, significance))
+        if name in (
+                # P40-OFFICE: the regression family and the
+                # hyperbolic / math / text tail recorded in
+                # P39 — see the branch below.
+                "SLOPE", "INTERCEPT", "CORREL", "RSQ", "STEYX",
+                "FORECAST", "FORECAST.LINEAR", "TREND",
+                "GROWTH", "LINEST", "LOGEST", "COVAR",
+                "COVARIANCE.P", "COVARIANCE.S", "STANDARDIZE",
+                "FISHER", "FISHERINV", "SINH", "COSH", "TANH",
+                "ASINH", "ACOSH", "ATANH", "SEC", "CSC", "COT",
+                "SECH", "CSCH", "COTH", "ACOT", "ACOTH",
+                "SQRTPI", "FACTDOUBLE", "MULTINOMIAL",
+                "SERIESSUM", "COMBINA", "PERMUTATIONA",
+                "ROMAN", "ARABIC", "BASE", "DECIMAL", "BITAND",
+                "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT",
+                "UNICHAR", "UNICODE"):
+            return self._p40_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -7849,6 +8447,19 @@ KNOWN_FUNCTIONS = frozenset({
     "FVSCHEDULE", "CUMIPMT", "CUMPRINC", "ISPMT",
     "PDURATION", "RRI", "DB", "VDB", "DISC", "INTRATE",
     "RECEIVED", "TBILLEQ", "TBILLPRICE", "TBILLYIELD",
+    # P40-OFFICE: regression, hyperbolic/reciprocal trig
+    # and the math/text tail recorded in P39.
+    "SLOPE", "INTERCEPT", "CORREL", "RSQ", "STEYX",
+    "FORECAST", "FORECAST.LINEAR", "TREND", "GROWTH",
+    "LINEST", "LOGEST", "COVAR", "COVARIANCE.P",
+    "COVARIANCE.S", "STANDARDIZE", "FISHER", "FISHERINV",
+    "SINH", "COSH", "TANH", "ASINH", "ACOSH", "ATANH",
+    "SEC", "CSC", "COT", "SECH", "CSCH", "COTH", "ACOT",
+    "ACOTH", "SQRTPI", "FACTDOUBLE", "MULTINOMIAL",
+    "SERIESSUM", "COMBINA", "PERMUTATIONA", "ROMAN",
+    "ARABIC", "BASE", "DECIMAL", "BITAND", "BITOR",
+    "BITXOR", "BITLSHIFT", "BITRSHIFT", "UNICHAR",
+    "UNICODE",
 })
 
 
@@ -7900,8 +8511,21 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "FVSCHEDULE", "CUMIPMT", "CUMPRINC", "ISPMT",
     "PDURATION", "RRI", "DB", "VDB", "DISC", "INTRATE",
     "RECEIVED", "TBILLEQ", "TBILLPRICE", "TBILLYIELD",
+    # P40-OFFICE: dispatch in _everyday_call via
+    # _p40_call; rides this set so an existing defined
+    # name with its spelling keeps winning, as before.
+    "SLOPE", "INTERCEPT", "CORREL", "RSQ", "STEYX",
+    "FORECAST", "FORECAST.LINEAR", "TREND", "GROWTH",
+    "LINEST", "LOGEST", "COVAR", "COVARIANCE.P",
+    "COVARIANCE.S", "STANDARDIZE", "FISHER", "FISHERINV",
+    "SINH", "COSH", "TANH", "ASINH", "ACOSH", "ATANH",
+    "SEC", "CSC", "COT", "SECH", "CSCH", "COTH", "ACOT",
+    "ACOTH", "SQRTPI", "FACTDOUBLE", "MULTINOMIAL",
+    "SERIESSUM", "COMBINA", "PERMUTATIONA", "ROMAN",
+    "ARABIC", "BASE", "DECIMAL", "BITAND", "BITOR",
+    "BITXOR", "BITLSHIFT", "BITRSHIFT", "UNICHAR",
+    "UNICODE",
 })
-
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
     """YEARFRAC (P37-OFFICE), Excel's five bases, verified
@@ -9898,6 +10522,15 @@ _XLFN_FUNCTIONS = frozenset({
     # to ride bare.
     "SKEW.P", "PERCENTRANK.INC", "PERCENTRANK.EXC",
     "PDURATION", "RRI",
+    # P40-OFFICE: verified against LibreOffice 24.2.7.2
+    # — bare these read #NAME? there, with _xlfn. they
+    # calculate; the rest of the P40 family is old
+    # enough to ride bare.
+    "FORECAST.LINEAR", "COVARIANCE.P", "COVARIANCE.S",
+    "SEC", "CSC", "COT", "SECH", "CSCH", "COTH", "ACOT",
+    "ACOTH", "COMBINA", "PERMUTATIONA", "ARABIC", "BASE",
+    "DECIMAL", "BITAND", "BITOR", "BITXOR", "BITLSHIFT",
+    "BITRSHIFT", "UNICHAR", "UNICODE",
 })
 
 
@@ -12554,7 +13187,16 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                          # native SKEWP spelling below and
                          # PDURATION/RRI ride bare.
                          "PERCENTRANK.INC",
-                         "PERCENTRANK.EXC"):
+                         "PERCENTRANK.EXC",
+                         # P40-OFFICE: FORECAST.LINEAR and
+                         # COVARIANCE.P/.S ride
+                         # COM.MICROSOFT.* in ODS (verified
+                         # by LibreOffice conversion); the
+                         # rest of the P40 family is native
+                         # there and rides bare.
+                         "FORECAST.LINEAR",
+                         "COVARIANCE.P",
+                         "COVARIANCE.S"):
                 # CEILING/FLOOR join the COM.MICROSOFT.
                 # spelling (P36-OFFICE, verified): the bare
                 # ODF functions have different negative
