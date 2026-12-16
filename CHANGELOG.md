@@ -2,6 +2,753 @@
 
 ## Unreleased
 
+### Phase 32 COMPLETE — milestone verification (2026-12-16)
+
+- Seven batches merged (defined names/LET/spill, spelling search +
+  extraction honesty, run-now/delegate/crew idempotency, UI round
+  25, rainwater/LPG/stairs/power-bank/video/typing/rent tools +
+  contact sheet, lazy-route perf + settings races, docs accuracy);
+  seam fixes: egress before run-done, pin re-bases, tabs harness
+  memory-clear confirm.
+- Milestone: raw 7,826 passed / 31 failed / 112 skipped of 7,969
+  collected in 24 sections + integration; 6 genuine seam failures
+  fixed and delta-verified (49 passed), 25 known virtual-adapter LAN
+  environment failures (pairing not claimed) — **7,832
+  passed-equivalent / 0 genuine / 112 skipped**; tabs 406 PASS +
+  smoke 155 PASS; first-load 448,154 B gz. Counts 729/4/0; local only.
+
+### Phase 31 COMPLETE — milestone verification (2026-12-16)
+
+- Seven batches merged (office formula parity, extract/RAG depth,
+  automation/agent idempotency, UI round 24, creative/everyday no-AI,
+  lazy-route perf + devices/voice bounds, docs accuracy); seam fixes:
+  deterministic 128 formula-depth cap in both engines, re-based CSS
+  pins, pinned-stream test mock, tabs harness intent keys.
+- Milestone: raw 7,754 passed / 33 failed / 112 skipped of 7,899
+  collected in 24 sections + integration; 8 genuine seam failures
+  fixed and delta-verified (115 passed), 25 known virtual-adapter LAN
+  environment failures (pairing not claimed) — **7,762
+  passed-equivalent / 0 genuine / 112 skipped**; tabs 406 PASS + smoke
+  155 PASS; first-load 448,144 B gz. Counts 729/4/0; local only.
+
+### Phase 31 P31-OFFICE — unknown-by-name formulas closed (2026-12-16)
+
+- The P30 recorded leftovers now calculate in both engines
+  (Python + JS mirror): `IFS`/`SWITCH`/`CHOOSE` (lazy),
+  `OFFSET`/`INDIRECT`/`ADDRESS`/`ROWS`/`COLUMNS`/`ISREF`
+  (dynamic references stay inside this workbook — another
+  file, a URL or a path is `#REF!`, refused in plain words
+  in rule authoring and named in export notes), `TEXT`
+  number/date/time formatting, the financial family
+  (`PMT`/`PV`/`FV`/`NPER`/`RATE`/`IPMT`/`PPMT`/`NPV`/`IRR`/
+  `XNPV`/`XIRR`/`SLN`/`SYD`/`DDB`, bounded solvers, honest
+  `#NUM!`), and the dynamic-array family (`SORT`/`SORTBY`/
+  `UNIQUE`/`FILTER`/`SEQUENCE`/`TRANSPOSE`/`TAKE`/`DROP`/
+  `HSTACK`/`VSTACK`/`TOCOL`/`TOROW`) with shaped array
+  values, broadcast arithmetic and spill references (`AA1#`);
+  a bare multi-cell array stays honest `#VALUE!` (no visual
+  spill yet). XLSX spells `IFS`/`SWITCH` as `_xlfn.` and
+  arrays as `_xlfn._xlws.`; ODS writes `COM.MICROSOFT.IFS`/
+  `SWITCH` and names the dynamic-array limit LibreOffice
+  24.2 cannot calculate. Verified against real LibreOffice
+  conversions both ways; neighbours 354 passed. Counts
+  729/4/0 unchanged; local only.
+### P31-EXTRACT-RAG — search forms, metadata honesty, chunk context (2026-12-16)
+
+- Search now meets the forms documents actually publish:
+  line-break hyphenation (exam-\nple), regular English
+  inflection (cats/cat, cities/city, running/run, John's/John),
+  ordinals (1st/first) and unit/currency symbols (50%, 30°, Ω,
+  ₹) — with prefilter parity and coverage counting a variant
+  as one piece of evidence, never inflating a half-covered
+  query past the strong-grade floor.
+- Extraction metadata is honest: rel token lists read,
+  javascript:/data: canonicals and images dropped, conflicting
+  canonicals stated (first wins), meta-refresh targets named
+  instead of silently refused, repeated authors/tags and
+  Dublin Core/PRISM fields kept, og:image alt kept with its
+  own image, JSON-LD @id references resolved with the content
+  entity preferred over Person/WebPage neighbours, RDFa read,
+  and accessible text (MathML alttext, SVG desc, open dialog,
+  ruby readings, caption tracks) no longer dropped.
+- Chunking keeps context: headings accrue with their
+  paragraph, tables split by rows repeating the header, fenced
+  code repeats its fence/language. Citation validation accepts
+  presentation-only quote differences and ellipsis/range
+  quotes as "normalized" — valid, never claimed verbatim.
+  x-user-defined decodes with the browser PUA mapping.
+  Counts 729/4/0 unchanged; local only.
+### Phase 31 P31-AUTO-AGENT — duplicate-run idempotency everywhere (2026-12-16)
+
+- App Mode, bulk, webhook (`Idempotency-Key` header), replay and
+  both partial re-runs now take an idempotency key like manual
+  runs already did: a double-click, a retried lost response or a
+  webhook re-delivery returns the run that already started instead
+  of running the flow — and spending/sending — twice. Bulk keys
+  derive per input, so a retry after a mid-bulk cap refusal queues
+  only the missing runs. The UI sends one intent key per action
+  (kept across a lost response, rotated after success) and bulk/App
+  submits gained the pending guard manual runs had.
+- Budget reservations no longer leak for 24 h when setup after the
+  reserve fails (agent knowledge/diary, stream disconnect or
+  never-iterated stream, worktree isolation, delegate/trigger
+  start); crew-start decomposition reserves before its model call,
+  and crew failures of any kind settle.
+- Secret scrub: access/consumer/hmac keys, verification/recovery
+  codes and bank identifiers no longer ride into bundles/history.
+  Weaker-model draft shapes (steps/connections, source/target
+  edges, name-as-id, workflow wrapper) repair then validate —
+  still never saved or activated. File paths over Windows'
+  260-character limit are refused plainly on every OS.
+  Counts 729/4/0 unchanged; record:
+  docs/planning/phase31/P31-AUTO-AGENT.md.
+### P31-UI24 — UI round 24: unseen states tell the truth (2026-12-16)
+
+- Home no longer lies offline: failed recent-chats / needs-attention
+  / provider checks say so with an in-place Try again instead of
+  "Nothing yet", a hidden section, or implying a model is connected;
+  the four Home legs load independently instead of blocking each
+  other. Suggestions cap at 10 with a showing-note and dismissing
+  keeps keyboard focus.
+- Doctor: Check again button, honest "Not checked" pills instead of
+  permanent warnings, plain fix words (no other-machine paths, no
+  printed "undefined"), capped lists, and a header that fits phones.
+- Notifications: sequenced loads (no stale list shown as current),
+  failure clears the stale list and retries in place, mark-read
+  keeps focus, cross-link failures toast plainly, long titles wrap.
+- Inspector: no-model state named, live-runs retry + sequencing,
+  proof-ledger failure visible with retry, export fires once,
+  evidence lists capped with showing-notes, cut previews say so.
+- Usage analytics: disabled state routes to Privacy & Data, failed
+  loads and Arena retry in place, lists capped, Arena table scrolls
+  on phones, missing win rate is "Unavailable" not NaN, long model
+  names wrap.
+- Shortcuts: capture cancels on outside click instead of hijacking
+  the next keypress, focus survives save/reset/cancel, Reset all
+  confirms first.
+- Setup presets: load failure retries, empty state honest, busy
+  controls truly disable, preview announced and capped, focus lands
+  on Apply and returns after apply/undo.
+  Counts 729/4/0 unchanged; local only. Record:
+  `docs/planning/phase31/P31-UI24.md`.
+### P31-CREATIVE-EVERYDAY — concrete/solar/appliance/field/list/numbers/music + drawing grid, no AI (2026-12-16)
+
+- Seven new everyday text jobs on the existing surface, all
+  local/deterministic/stateless with exact Decimal maths and
+  plain honesty: concrete mix materials from the user's own
+  ratio (1.54 dry factor and 0.035 m3/bag stated, no strength
+  promised, engineer advised), solar panel yield from entered
+  sun hours (no weather invented, before-losses named, load
+  spare/shortfall at full sun), one appliance's units and
+  running cost at the user's own bill price (units-only
+  without it), seed/fertiliser field amounts from the user's
+  own rate with exact acre/hectare conversion and nutrient
+  percent maths (dose never decided), shopping-list total
+  paise-exact line by line, plain number summary (total/
+  average/middle/most common), and music scale/chord notes
+  spelled by letter order with sargam names.
+- Photo "Drawing grid" local edit (default 3x3, grid 4x2):
+  copy-by-squares lines over the unchanged-size photo, white
+  with a dark edge so they show on light and dark photos.
+  Same agent tools (everyday_tool read-only, edit_photo
+  approval unchanged), no new route/tool/table. Counts
+  729/4/0 unchanged; local only.
+### P31-PERF-STRESS — lazy slice 7, devices/voice bounds (2026-12-16)
+
+- Cold start: distribution, polish, deferred, run-guardrails and
+  workflows (121 routes, 10 of them public) now register lazily —
+  84 modules / 1,037 routes lazy, eager shared routes at import
+  344 -> 233, public 17 -> 7, tables 183 both ways, OpenAPI paths
+  unchanged (2,334; pairing input schemas gained bounds). Every
+  public path (embed script, OpenSearch, shared note, webhooks) is
+  prefix-covered and first-hit pinned; no-shadow proof now covers
+  both routers in both lazy orders. Interleaved import CPU median
+  2.517 -> 2.450 s, peak RSS 120.7 -> 116.8 MB. Also fixed:
+  `/api/tools/search`-style paths spuriously loading a lazy module
+  whose segment they happened to end with.
+- Devices: pairing inputs bounded + strict on the public phone
+  front door (plain 422 for huge/unknown fields), the in-memory
+  pairing cache prunes terminal-expired entries instead of growing
+  and being linearly scanned forever, cache races under concurrent
+  host/phone requests closed, pairing/device lists bounded.
+- Voice engines: Kokoro/faster-whisper models load once per
+  process (status probes used to re-initialise them), load
+  failures retry at most every 30 s, synthesised audio is clipped
+  and size-capped, engine-server responses are streamed and
+  capped with wrong-shape JSON degrading plainly, and temp-file/
+  upload filenames are Windows-safe. Counts 729/4/0 unchanged;
+  local only. Record: docs/planning/phase31/P31-PERF-STRESS.md.
+### Phase 31 P31-DOCS — docs accuracy vs verification-close tree (2026-12-16)
+
+- Docs-only sweep against the measured `eff22c31` tree (1,329 routes,
+  111 modules, 183 tables, Alembic 67, 155 JS, 548 test files (542
+  top-level), 29 tabs, 65 tools, 46 step types / 47-entry catalogue,
+  135 settings, 20 artwork / 68 variants, 179 icons, 46 indexed
+  skills, lazy routes 79 modules / 916 routes (344 eager),
+  first-load 448,144 B gz, coverage 86.39% union — each re-measured,
+  not trusted): README Windows steps now tell the cold-open truth
+  (wait, browser opens by itself, Ctrl+Shift+R once after a pull,
+  "Link your phone" QR states in plain words, pairing not claimed);
+  README version tail and ARCHITECTURE §2/§3.2/§12/§13.4/§15 current
+  pointers moved from Phase 29 close to verification close (latest
+  milestone Phase 30, 7,654 of 7,766); docs/* snapshot pointers,
+  DESIGN UI-round ranges (23 + Q1/Q2) and the OLED token line
+  (`style.css:5237`) refreshed; adapted-code range A1–A130 now runs
+  through Phase 30 + verification with no new row; drift pin added to
+  `tests/test_docs_routes_drift.py`. Counts 729/4/0; honest leftovers
+  unchanged (Windows/phone retest pending, live legs unexercised,
+  4 Partials). Full record: docs/planning/phase31/P31-DOCS.md.
+
+### Q1-CALM — quality/access/usability refinement (2026-12-16)
+
+- No-provider state said the same refusal five-plus times (setup
+  panel, hero card, model chip, placeholder, toast, provider
+  notice) and grew the composer 131px -> 167px with typing fully
+  disabled. Now exactly one calm message at a time (setup panel,
+  then its banner, then the welcome card), naming the non-AI paths
+  that already work; composer stays 131px desktop (245px mobile,
+  same as with a model), typing and draft saving always allowed,
+  send explains plainly and keeps the draft.
+- Agent transcript: plain activity first, developer depth one
+  click deeper — tool-selection relevance scores, raw JSON tool
+  arguments/results and approval arguments moved into details;
+  chat tool cards no longer render open with raw JSON.
+- Strip-approve "network error" root-caused and fixed: the strip
+  claimed the durable approval row, the waking loop's repeat
+  transition rolled back its session and expired the user row, so
+  the next `user.id` read raised MissingGreenlet and tore down the
+  SSE stream after the tool had run. Lost-race transitions now
+  commit; both agent streams capture `user_id` up front; inline
+  approve claims the record and notifies the strip, and the
+  inline card closes when the strip decides (one decision, either
+  surface). Counts 729/4/0 unchanged; local only.
+### Q2 — quality/access/usability refinement (2026-12-16)
+
+- Console noise gone: 87 `console.log` module-load lines (+1 debug)
+  removed; genuine warnings/errors kept; a test gate keeps it clean.
+  Desktop load console logs 34 -> 0 in Chromium.
+- Beginner discovery: the "+" menu now opens with a plain-words
+  "Start here" group (Documents, Automations, Email, Calendar, Image,
+  Files — two clicks, no search or group-guessing), and Pages rows
+  name the features inside them. Sidebar and grouped IA unchanged.
+- Mobile composer calmer: the model name is readable on phones
+  (truncated, never bare dots, plain aria-label); decorative pill
+  icons step aside on narrow screens so controls wrap in 3 rows
+  instead of 4 (292px -> 244px measured; desktop unchanged 131px).
+  No control hidden.
+- Accessibility: full sweep (6 pages + 29 feature tabs) found no
+  unlabelled icon buttons/inputs and verified dialog focus
+  trap/return; h2 -> h4 heading skips fixed on Work/Create/Voice/
+  Poster/Library surfaces with no visual change.
+### Q3-QUALITY — slow paths bounded, SSRF fetches pinned, lazy slice 6 (2026-12-15)
+
+- `/code-graph/tour`: strict input (wrong-typed/unknown fields are a
+  plain 422 fast, not coerced/ignored while the full tour runs),
+  notes deadline-budgeted with partial results stated, tour build
+  off the event loop. `/knowledge/reindex`: unknown parameters are
+  a plain 422; each request is time-budgeted (20 s) and returns a
+  resumable partial batch instead of running unbounded.
+- SSRF TOCTOU residual closed as far as honestly possible:
+  pixel-RAG browser render pins Chromium to the validated address
+  (`--host-resolver-rules` + `--no-proxy-server`) and the driver
+  aborts private-address requests at fetch time (redirects and
+  subresources); yt-dlp runs behind a local validating proxy that
+  resolves, refuses non-public targets, and connects to the
+  validated IP (`--ignore-config`). Narrow residuals stated in
+  `docs/planning/Q3-QUALITY.md`.
+- Cold start: notebooks + agents route modules register lazily
+  (79 modules / 916 routes; eager at import 405 → 344 routes),
+  helpers moved to light modules, OpenAPI canonical JSON
+  byte-identical, interleaved import CPU median 2.50 s → 2.41 s
+  on the throttled VM. Counts 729/4/0 unchanged.
+- Coverage: full suite in 10 sections (sysmon core, Python
+  3.12) — union **86.39%** (100,319/116,118 statements);
+  7,617 passed / 39 failed / 7 errors / 112 skipped, failures
+  classified in `docs/planning/Q3-QUALITY.md` (none Q3-caused;
+  one Q3 test-file encoding pin fixed).
+
+### WB-STARTUP — white-box + black-box cold-open verification (2026-12-15)
+
+- Owner signal: "unable to open perfectly" on his Windows laptop.
+  Reproduced root causes, all fixed on `wb-startup`: the launcher
+  waited ~8 s for a backend that needs 13–22 s cold, printed
+  "Backend failed to start" and never opened the browser (now waits
+  patiently with plain progress); fresh-install MASTER_KEY
+  generation crashed under the system Python; `free_port` killed
+  any unrelated app on 8001/5500; LAN+TLS opened the 5500 page
+  against an HTTPS backend; an expired LAN certificate killed
+  startup; JS/CSS had no Cache-Control so browsers served stale
+  modules for days after a git pull (heuristic caching, reproduced
+  in Chromium); first chat imported all of LiteLLM to price a turn
+  and opened Chroma/tiktoken before the first token (now priced
+  from the bundled table and warmed in the background — first chat
+  0.6 s vs 5–13 s); the welcome screen gave up after ~3 s while the
+  backend was still starting; a BOM'd `.env` lost MASTER_KEY;
+  logging sink creation could crash backend import. P23-era DB
+  upgrade verified with user data surviving (140 → 188 tables,
+  login + chats intact). Counts 729/4/0 unchanged. Real Windows /
+  real phone / firewall retest still pending.
+
+### Phase 30 P30-DOCS — docs accuracy vs Phase 29 tree (2026-12-15)
+
+- Docs-only sweep against the measured Phase 29 tree (1,329 routes,
+  111 modules, 182 tables, Alembic 66, 155 JS, 534 test files (528
+  top-level), 29 tabs, 65 tools, 46 step types / 47-entry catalogue,
+  135 settings, 20 artwork / 68 variants, 179 icons, 46 indexed
+  skills, lazy routes 72 modules / 789 routes (469 eager),
+  first-load 444,790 B gz — each re-measured, not trusted):
+  README endpoint pointer and ARCHITECTURE §3.2 lazy-route current
+  state now name Phase 29; docs/* snapshot pointers refreshed to
+  Phase 29 close (suite 7,582 passed-equivalent of 7,694); DESIGN
+  records UI round 22 and the OLED token line move 5206 → 5213;
+  adapted-code range A1–A130 now runs through Phase 29. Counts
+  729/4/0; honest leftovers unchanged (Windows / link-device retest
+  pending, live legs unexercised, 4 Partials). Full record:
+  docs/planning/phase30/P30-DOCS.md.
+### Phase 30 P30-CREATIVE-EVERYDAY — everyday tools, no AI (2026-12-15)
+
+- Seven new no-AI everyday calculators on the existing text
+  tool (plain labels, exact/paise-exact maths, honest limits):
+  pack unit price (₹99 for 400 g vs ₹230 for 1 kg — which pack
+  is cheaper per kg/litre/piece), shop margin/markup and
+  break-even sales, cash change broken into Indian notes and
+  coins (withdrawn ₹2,000 note never used), inverter battery
+  backup hours, download time (Mbps bits vs GB bytes counted,
+  MBps refused with the 8x warning), bricks for a wall with
+  mortar joints, and wallpaper rolls with pattern repeat
+  honoured. Plus a Newspaper dots (halftone) photo button —
+  black dots on white, prints on a plain printer. No new
+  route/tool/table; counts 729/4/0. Full record:
+  docs/planning/phase30/P30-CREATIVE-EVERYDAY.md.
+### Phase 30 P30-OFFICE — daily-driver formula parity (2026-12-15)
+
+- Spreadsheets now calculate the everyday Excel/LibreOffice
+  functions that used to show `#NAME?`: COUNTIF/SUMIF and the
+  whole criteria family, VLOOKUP/HLOOKUP/INDEX/MATCH/XLOOKUP
+  with IFNA, MEDIAN/LARGE/SMALL/COUNTBLANK/SUMPRODUCT,
+  TEXTJOIN/SUBSTITUTE/REPT/EXACT/PROPER/VALUE, and
+  EDATE/EOMONTH/WEEKDAY/DATEVALUE — in the grid and in exports,
+  and highlight/checking rules may use them. ROUND now rounds
+  halves up like Excel (2.5 → 3), SEARCH understands `*`/`?`
+  wildcards, DATE/TIME overflow rolls instead of erroring, and
+  Excel/LibreOffice file spellings for newer functions
+  (`_xlfn.`, `COM.MICROSOFT.`) are written and read correctly;
+  the ODS export note names XLOOKUP/MAXIFS/MINIFS, which
+  LibreOffice cannot calculate from ODS yet. Verified against
+  real LibreOffice conversions both ways. Full record:
+  docs/planning/phase30/P30-OFFICE.md. Counts 729/4/0.
+### Phase 30 P30-UI23 — UI round 23: unseen states tell the truth (2026-12-15)
+
+- Watched folders: a folder named "Disabled notes" could never be
+  disabled (state was read back from rendered text); submits and
+  card actions fire once, whitespace/poll validation marks the
+  field in plain words, refresh keeps focus. Everyday: notes no
+  longer duplicate on double-click or lose words typed while
+  saving, pin/share/undo fire once, editor drafts survive
+  refresh; CalDAV sync refusals now speak instead of failing
+  silently, and CalDAV/telemetry no longer wipe each other's
+  typed forms. Library: failed skills/packs/discovery loads no
+  longer render as "No skills registered" / "0 skills found",
+  proposal errors stop claiming teams are off, MCP and prompt
+  submits fire once, catalogue secrets clear after adding,
+  prompt categories survive filtering. Actions & filters load
+  failure offers retry and the unreadable-filters warning plus
+  preview sample survive row edits. Chat import same file can be
+  re-picked after a failure; revoke-all hides when nothing can
+  be revoked. First-load unchanged 444,790 B gz. Full record:
+  docs/planning/phase30/P30-UI23.md. Counts 729/4/0.
+### Phase 30 P30-EXTRACT-RAG — unseen fold/charset/shell/chunk states (2026-12-15)
+
+- Search: bidi/format controls no longer split words; Sinhala
+  and other mark scripts stay whole; Malayalam chillu, Indic
+  anusvara, Japanese kana variants, Ethiopic/Georgian/Urdu
+  variant letters, Germanic digraphs (Mueller/Müller), tech
+  names (cpp/C++), NBSP-grouped numbers, fractions and units
+  meet in BM25 and the Chroma prefilter (real-Chroma verified).
+  Rerank no longer crashes on a corrupt distance; citation
+  validation honours the named chunk and refuses one-word
+  quotes.
+- Decoding: ISO-2022 bodies decode by signature, gbk/euc-kr/
+  big5 labels use the browser superset codecs, and legacy
+  bytes under a wrong legacy declaration are recovered by
+  scored readings (genuine declared text untouched).
+- Extraction: Nuxt devalue, Remix, SvelteKit, generic JSON
+  payloads, WordPress rendered shapes and iframe srcdoc read
+  as published and stated (still no JS rendering); structured
+  transcripts, quotations, HowTo supplies/tools, job benefits,
+  product identifiers/reviews, actors and floor size extract.
+- Chunking: separator capture groups no longer pollute the
+  index, empty-matching separators fall back safely, setext
+  headings and long fences split correctly, and hard cuts are
+  grapheme-safe. Full record:
+  docs/planning/phase30/P30-EXTRACT-RAG.md. Counts 729/4/0.
+### Phase 30 P30-AUTO-AGENT — budget reservations (2026-12-15)
+
+- Run budgets (agent/project/global) no longer race: a run now
+  reserves its worst-case estimate atomically before the model
+  call and settles with actual usage at close, exactly once, so
+  concurrent runs cannot together overshoot a hard-stop cap
+  (the Phase 29 estimate-then-record leftover). Automation and
+  inline-trigger runs now record their spend into the global
+  ledger (they only checked it before); crew start reserves an
+  estimate and crew decompose/rerun are gated for the first
+  time; duplicate budget rows bind at the tightest cap; infinite
+  caps are refused at save time. New `budget_reservations` table
+  (183 tables, Alembic `p30auto1a2b3`); budget list shows
+  in-flight reserved totals. Counts 729/4/0. Full record:
+  docs/planning/phase30/P30-AUTO-AGENT.md.
+### Phase 30 P30-PERF-STRESS — lazy routes 77 modules, corrupt-blob sweep (2026-12-15)
+
+- Cold start: image, memory, gateway, compare and
+  chat-perfection routes (64 routes) now register lazily like
+  the P27–P29 slices — 77 modules / 855 routes lazy, 405 eager
+  at import (was 469), import CPU median 3.575 → 3.380 s
+  interleaved A/B, OpenAPI byte-identical to base, no
+  shadowing in either lazy order, background preload and the
+  `SANGAM_LAZY_ROUTES=0` kill switch unchanged.
+- Corrupt stored data: all 98 `*_json` blob readers that a
+  deeply nested stored value could crash with RecursionError
+  now degrade the same way an unparseable blob already did
+  (73 guards widened, 25 unguarded readers moved to the shared
+  `loads_or` helper), AST-pinned so it cannot return.
+- Bounded diffs: skill-proposal and automation-excerpt diffs
+  use the patience-bounded line diff (4,000 alternating lines:
+  1.37 s → 0.03 s CPU, ordinary diffs byte-identical); run
+  verification reads git diff / untracked files only up to its
+  500k cap instead of whole. Full record:
+  docs/planning/phase30/P30-PERF-STRESS.md. Counts 729/4/0.
+
+### Phase 29 COMPLETE — milestone verification (2026-12-15)
+
+- Ten batches merged (docs accuracy, office custom bounds,
+  extract/RAG compound-kana/charsets, atomic automation caps,
+  UI round 22, everyday print/fabric/knitting/garden/tempo/tank/
+  mirror, lazy routes 72 modules / 789 routes, reference
+  design-guide import/lint/export credit A130, calm startup
+  quality, link-device QR in every state). Milestone: 7,582 passed-equivalent / 0 genuine / 112 skipped of 7,694 collected
+  reconciled in 24 sections + integration + late-batch delta;
+  tabs 406 PASS, smoke 155 PASS; counts 729/4/0, local only.
+  Full record: docs/planning/RESUME.md Phase 29 section.
+
+### Phase 29 P29-QUALITY — calm startup output (2026-12-15)
+
+- Starting Sangam no longer looks broken: the dozens of
+  "already registered, overwriting" tool warnings are gone
+  (builtin tools and extensions now register exactly once),
+  log lines show their real numbers instead of a literal `%d`,
+  the `schema` field warning is fixed with the API field name
+  unchanged, and startup ends with one plain line — "Sangam is
+  running — open <address> in your browser" — with the exact
+  address for the start flow used (launcher frontend address, or
+  the bound host/port/https for a direct run). Optional parts
+  that cannot start now say so in plain words and that Sangam
+  will still run. Full record:
+  docs/planning/phase29/P29-QUALITY.md. Counts 729/4/0.
+### Phase 29 P29-LINK-DEVICE — QR code visible in phone linking (2026-12-15)
+
+- Real defect #2: "I can't see any QR code in phone link device
+  setting." The Devices section now opens with a "Link your phone"
+  card in every state: when pairing is ready the QR code, 6-digit
+  code and exact address show immediately; when it is not, the card
+  says why in plain words with the one next step as a button right
+  there — turn on phone linking, check again after the one restart,
+  connect to Wi-Fi, or turn off the encrypted-LAN requirement —
+  instead of a hidden form buried in text. Turning LAN mode on in
+  the page now actually unblocks pairing (it previously never
+  re-checked the server), virtual-adapter-only laptops get a named
+  explanation instead of a QR that cannot open, and an expired or
+  completed QR is replaced by "Show a new QR" / "Phone linked".
+  Pairing on a real phone still needs Abhishek's retest. Counts
+  729/4/0. Full record: docs/planning/phase29/P29-LINK-DEVICE.md.
+
+### Phase 29 P29-REF — design-guide import, lint and token export (2026-12-15)
+
+- Bring your own design guide: in the Design tab, paste a Markdown
+  style guide (or pick its file) and Sangam checks it without AI —
+  tokens found with their source lines, missing sections,
+  conflicting definitions, unreadable text/background contrast and
+  unsafe content named in plain words. Preview saves nothing;
+  saving stores it as a design system (unsafe guides are refused),
+  and its tokens download as CSS variables, token JSON or a design
+  guide again. Five new references were audited for this batch;
+  verdicts and credits in docs/planning/phase29/P29-REF.md.
+  Counts 729/4/0.
+
+### Phase 29 P29-DOCS — docs accuracy vs Phase 28 tree (2026-12-15)
+
+- Docs-only sweep against the measured Phase 28 tree (1,327 routes,
+  111 modules, 182 tables, Alembic 66, 155 JS, 525 test files (519
+  top-level), 29 tabs, 65 tools, 46 step types / 47-entry catalogue,
+  135 settings, 20 artwork / 68 variants, 179 icons, 46 indexed
+  skills, lazy routes 53 modules / 584 routes (674 eager),
+  first-load 444,695 B gz — each re-measured, not trusted):
+  ARCHITECTURE §2/§12 test-tree counts, §3.2 metadata close and
+  §15 current shape now name Phase 28 (suite 7,481 passed of
+  7,593); docs/* snapshot pointers refreshed to Phase 28 close;
+  DESIGN records UI round 21; adapted-code range A1–A129 now runs
+  through Phase 28 (no new row). Counts 729/4/0; honest leftovers
+  unchanged (Windows / link-device retest pending, live legs
+  unexercised, 4 Partials). Full record:
+  docs/planning/phase29/P29-DOCS.md.
+### Phase 29 P29-OFFICE — colour-scale and data-bar custom bounds (2026-12-15)
+
+- Colour-scale stops (low/middle/high, 2- or 3-colour) and
+  data-bar shortest/longest bounds are authorable and editable
+  in the grid in plain words — lowest value, highest value, a
+  number, percent of the span, percentile, or a formula typed
+  with `=` — with plain refusals naming the end; imported
+  custom bounds edit without flattening, and a bound Sangam
+  cannot read stays uneditable. Sibling fidelity: a data bar's
+  negative colour, axis and solid-vs-fading fill now round-trip
+  XLSX as Excel's x14 extension (LibreOffice-verified both
+  ways; the old "not in this Excel file" note is gone), axis
+  and bar lengths are authorable and honoured when drawing
+  (middle-axis bars grow from the centre), and ODS names the
+  fading it cannot carry. Counts 729/4/0.
+### Phase 29 P29-EXTRACT-RAG — compound/kana search, lying charsets, embedded state (2026-12-15)
+
+- Knowledge/memory keyword search now folds compound spellings
+  both ways (well-known/wellknown, Node.js/nodejs, e-mail/email,
+  mother-in-law, snake_case, TCP/IP — the Phase 28 leftover) and
+  hiragana/katakana spellings (とうきょう/トウキョウ), in BM25,
+  coverage and the Chroma prefilter (real-Chroma verified).
+- Decoding is honest in both directions: UTF-8 under a legacy
+  Shift_JIS/GBK/EUC-KR/Big5/cp1251 declaration is read as UTF-8,
+  and legacy bytes under a utf-8 or missing declaration are
+  recovered by scored candidate readings instead of
+  windows-1252 soup; genuine western cp1252 is untouched.
+- Structured shells nested as a page's mainEntity, Book
+  chapters, ClaimReview verdicts, Dataset downloads/variables,
+  discussion comments, QAPage suggested answers and
+  abstract+body extract as published; Next.js/initial-state
+  shells publishing their article in embedded JSON extract with
+  a stated warning — still no JavaScript rendering faked.
+  Citation spans longer than the chunk (or bool) are no longer
+  claimed. Counts 729/4/0.
+### Phase 29 P29-AUTO-AGENT — atomic automation cap claims (2026-12-15)
+
+- The Phase 28 leftover is closed: automation (non-workflow)
+  `max_runs` / `max_model_runs` / `max_model_runs_per_day` slots are
+  claimed with conditional UPDATEs (plus a committed `running`
+  history row the daily window can see) before any check or model
+  call, on the one execution path manual, scheduler and trigger
+  runs share — concurrent runs can no longer both pass a cap and
+  both spend. Invalid stored caps fail closed (daily/budget caps
+  above the save-time maximum, a daily cap with an invalid
+  timezone); cap refusals preserve the pending check change and
+  task text. Budget siblings: the spend ledger accumulates as a DB
+  increment and rejects non-finite amounts, an invalid stored
+  hard-stop budget fails closed, and inline trigger agent tasks get
+  the global budget gate. Counts 729/4/0; local only. Full record:
+  docs/planning/phase29/P29-AUTO-AGENT.md.
+### Phase 29 P29-UI22 — UI round 22: unseen states tell the truth (2026-12-15)
+
+- Setup, profile/retrieval tuning, personalization, eval suites,
+  and the quality loop (surfaces rounds 16–21 had not carried):
+  a failed profile/personalization load no longer renders blank
+  fields whose Save wipes real data (plain reason + Try again, no
+  form; a failed search-provider load locks the choice instead of
+  resetting it); quality criteria/measurement/collect no longer
+  toast fake success after an unchecked fetch; eval Run and every
+  sibling submit/button fire once (no duplicate model spend),
+  >4 models and judge-without-tick mark the field with nothing
+  run; setup key/Ollama fire once, empty/rejected key marks the
+  field, and the suggested prompt never overwrites typed words;
+  malformed variable/folder lines are named instead of vanishing,
+  preview shows typed variables, my-data import asks before
+  replacing settings; avatar re-render keeps unsaved edits;
+  tuning validates ranges and only toasts success when accepted.
+  Pins `tests/test_p29_ui22.py` (5, failing-first); Chromium probe
+  40/40 desktop+mobile, 0 page errors. Counts 729/4/0, local only.
+  Record: docs/planning/phase29/P29-UI22.md.
+### Phase 29 P29-CREATIVE-EVERYDAY — print/curtain/knitting/garden/tempo/tank/mirror (2026-12-15)
+
+- Six new no-AI everyday tools on existing surfaces (no new
+  route/tool/table): print size & pixels at a DPI incl. A-paper,
+  curtain fabric panels/length, knitting/crochet gauge, garden
+  bed plants + soil litres, music tempo (bars/beats/delay ms),
+  water-tank litres + fill time — exact Decimal/Fraction maths,
+  assumptions named, exclusions in notes — plus mirror-half
+  photo art in the image tab. Agent-drivable via `everyday_tool`
+  / `edit_photo`. Counts 729/4/0, local only. Full record:
+  docs/planning/phase29/P29-CREATIVE-EVERYDAY.md.
+### Phase 29 P29-PERF-STRESS — lazy re-exports, bounded artifact diff, corrupt scopes (2026-12-15)
+
+- Lazy routes 53 → 72 modules / 584 → 789 routes (469 eager at
+  import, was 674): analytics, automations, connectors, crew,
+  data-analysis, document-capability, extensions, learn,
+  quality, routing, spec, teams, voice, image-overlays,
+  memory-v2, security, code-agent, ops, chat-depth. The 80
+  handler names `backend.api` re-exports from them resolve
+  through module-level `__getattr__` (PEP 562), loading the
+  owning module on first access; eager kill switch binds
+  everything at startup as before. Import CPU median
+  4.301 → 3.640 s interleaved A/B (9 pairs, new lower in
+  every pair), RSS 130.9 → 124.7 MB, OpenAPI canonical JSON
+  byte-identical to base, 182 tables at import, no shadowing
+  in list or reversed lazy order. Kept eager with reasons:
+  public-route, first-paint/core, eager-helper-imported
+  (agents/notebooks/media-jobs), ordering-sensitive
+  (fit/run-memory/chat-perfection), compare, skills-v2.
+- Artifact version diff uses the patience-bounded line diff
+  (0.22 s → 0.015 s CPU at its 1,500-line cap on alternating
+  edits; ordinary diffs byte-identical).
+- Corrupt PAT `scopes_json`: deeply nested stored blob
+  degraded like an unparseable one in PAT auth, embed checks
+  and the token list instead of 500ing (AST-pinned sweep).
+  Counts 729/4/0; first-load untouched. Full record:
+  docs/planning/phase29/P29-PERF-STRESS.md.
+
+### Phase 28 COMPLETE — milestone verification (2026-12-15)
+
+- Seven batches merged (docs accuracy, office cross-sheet/expression/
+  icon-set depth, extract/RAG ligature forms, atomic daily-cap claim,
+  UI round 21, everyday recipe/paint/travel/pay/tip/subtitle/passport,
+  lazy routes 53 modules / 584 routes). Milestone: 7,481 passed /
+  0 failed / 112 skipped of 7,593 collected reconciled in 24 sections
+  + integration 42/42; tabs 406 PASS, smoke 155 PASS; counts 729/4/0,
+  local only. Full record: docs/planning/RESUME.md Phase 28 section.
+
+### Phase 28 P28-DOCS — docs accuracy vs Phase 27 tree (2026-12-15)
+
+- Docs-only sweep against the measured Phase 27 tree (1,327 routes,
+  111 modules, 182 tables, Alembic 66, 155 JS, 519 test files (513
+  top-level), 29 tabs, 65 tools, 46 step types / 47-entry catalogue,
+  135 settings, 20 artwork / 68 variants, 179 icons, 46 indexed
+  skills, first-load 444,695 B gz — each re-measured, not trusted):
+  ARCHITECTURE TOC anchor, §2 test-tree count and §15 current shape
+  now name Phase 27, and §3.2 no longer says deferred route
+  registration "remains not done" (P27-PERF lazy slice: 30 modules /
+  271 routes, 987 eager); docs/* snapshot pointers refreshed to
+  Phase 27 close (suite 7,409 passed-equivalent); DESIGN records
+  UI round 20; adapted-code range A1–A129 now runs through Phase 27
+  (no new row). Counts 729/4/0; honest leftovers unchanged (Windows /
+  link-device retest pending, live legs unexercised, 4 Partials).
+### Phase 28 P28-OFFICE — cross-sheet choices, expression bounds, newer icons (2026-12-15)
+
+- Checking-rule choices can come from cells on another sheet
+  (`Lists!A1:A5`, quoted names included; the picker and the
+  check read that sheet — they used to read the same cells on
+  the wrong sheet), and formula choice cells contribute their
+  result. A bound typed with `=` is an expression (`=$B$1`,
+  `=TODAY()`, `=TIME(17,0,0)`) in checking rules, cell-is
+  highlight rules and icon thresholds; unreadable imported
+  bounds never block typing. Stars/Triangles/Boxes icon sets
+  author in the grid and travel in XLSX as Excel's x14
+  extension (LibreOffice-verified both ways; Sangam used to
+  drop them on XLSX import). Sibling fidelity: stop-if-true
+  highlight rules and warn-but-allow checking rules import,
+  enforce and round-trip (ODS names the stop it cannot carry),
+  and LibreOffice's ODS bound spellings (`[.$B$1]`,
+  `DATE(2026;1;31)`) import translated. Counts 729/4/0.
+### Phase 28 P28-EXTRACT-RAG — ligature/soft-hyphen search, shells, true-total caps (2026-12-15)
+
+- Knowledge/memory keyword search now prefetches ligature-only
+  spellings (ﷲ for "الله", oﬃce for "office") and
+  soft-hyphen-split words (hel­lo) — the Phase 27 leftovers —
+  plus mathematical/circled letters (𝐡𝐞𝐥𝐥𝐨, Ⓗⓔⓛⓛⓞ),
+  multi-letter folds (straße, æon) and two-accent words
+  (dvořák, łódź), via spelling regex prefilter clauses verified
+  against real Chroma.
+- Structured-data shells extract for whole subtype families
+  (events, organisations, places, creative works, products,
+  medical kinds) and any other named type with a published
+  description; site-chrome and name-only data stay refused, and
+  no JavaScript rendering is faked. Event location lists keep
+  every location.
+- Decoding recognises BOM-less UTF-16 in non-Latin scripts and
+  BOM-less UTF-32, and ignores lying single-byte declarations
+  over UTF-8 bodies; duplicate query parameters no longer
+  dedupe-collide. Extraction caps (text, code, lists, tables,
+  feed entries, JSON, ItemList) are stated with true totals,
+  and citation offsets are validated. Counts 729/4/0, local
+  only. Full record: docs/planning/phase28/P28-EXTRACT-RAG.md.
+### Phase 28 P28-AUTO-AGENT — daily-cap atomic claim + entry-path honesty (2026-12-15)
+
+- The workflow daily run cap is now one atomic database claim
+  (`INSERT ... SELECT` carrying today's count), closing the
+  Phase 27 leftover where concurrent runs could both pass the
+  count and both spend; no schema change. App Mode, bulk and
+  sub-workflow runs — which bypassed the cap entirely, the child
+  invisibly with no run row — claim under the same cap, bulk
+  reports a mid-bulk refusal honestly, and the manual route fails
+  closed on a stored invalid cap like every other path.
+  Licence/payment secret names scrub from bundles/history/tray,
+  more Windows file-name traps refuse plainly, and weaker-model
+  drafts with id-keyed nodes / pair edges repair then validate
+  (still never saved or activated). Counts 729/4/0, local only.
+  Record: `docs/planning/phase28/P28-AUTO-AGENT.md`.
+### Phase 28 P28-UI21 — UI round 21: unseen states tell the truth (2026-12-15)
+
+- Approvals: Allow/Deny/Always disable as one row (contradictory
+  decisions could both fire); empty answers no longer send and
+  toast success; forced refreshes stop wiping picked answers,
+  focus, and in-flight state.
+- Group chat + podcast: create/send/redo and
+  create/generate/save/render fire once (double-click billed every
+  speaker/model twice); validation marks the blamed field; words
+  typed while speakers reply survive; unreadable script lines and
+  empty-script wipes are refused by line number; unsaved script
+  edits ask before being discarded or rendered around.
+- Settings security: token/Sangam-key creation, revoke, alias
+  add/remove, and TOTP enrol/verify/disable fire once (a double
+  create left a live secret nobody saw); alias repointing asks
+  first; gateway failure no longer kills tokens/TOTP; load failure
+  offers retry; shown-once secrets take focus on Copy.
+- Life/everyday: add/habit and every everyday form fire once;
+  habit check double-click no longer ticks then un-ticks; blank
+  money rate/months/exchange no longer silently become
+  0% / 12 / 0; stale format/text/QR results say so (QR Download
+  saved the old code); list loads are sequence-guarded.
+- Devices: partial load failures no longer render as fake empty
+  ("No devices paired yet" / "No certificate yet"); confirms
+  cannot stack; manual Refresh failure speaks; QR library load
+  retries after failure.
+- Theme: invalid accent/token values keep the typed value, marked
+  and focused, instead of a re-render throwing both away; saved
+  name/rename/paste validation marks the field, Enter/Escape work,
+  focus returns to Rename.
+- First-load unchanged at 444,695 B gz (all touched modules
+  lazy); counts 729/4/0, local only. Full record:
+  `docs/planning/phase28/P28-UI21.md`.
+### Phase 28 P28-CREATIVE-EVERYDAY — recipe/home/travel/pay/tip/subtitle-convert/passport (2026-12-15)
+
+- Everyday depth, no-AI first, all on existing surfaces (no new
+  route/tool/table): recipe scaling with exact fractions
+  ("serves 4 to 6: 200 g flour, 1/2 tsp salt"; no-quantity
+  lines kept unchanged), paint litres and tile/box counts for
+  a room (coverage only as entered on the tin), travel
+  speed/time/distance with pace, pay conversion gross only
+  (lakh/crore understood; in-hand/CTC refused plainly — tax
+  and PF vary), tip + split with paise-exact shares that
+  always add to the total, subtitle .srt ↔ .vtt conversion
+  (words/timings exact), and passport-size photo (35×45 mm
+  centre crop at 300 dpi, background unchanged, face position
+  to check). Agent-drivable via `everyday_tool`/`edit_photo`;
+  plain Everyday-tools and Image-tab labels. Counts 729/4/0;
+  record: docs/planning/phase28/P28-CREATIVE-EVERYDAY.md.
+### Phase 28 P28-PERF-STRESS — lazy routes extended, bounded diffs (2026-12-15)
+
+- Cold start: 23 more route modules (313 routes) register lazily
+  on first request + background preload — 53 modules / 584 routes
+  lazy in total, eager routes at import 987 → 674, all 182 tables
+  still registered at import, OpenAPI canonical JSON
+  byte-identical to base. Import CPU median 4.21 → 3.63 s
+  (interleaved A/B, lower in every pair), RSS ~140.3 → ~130.8 MB.
+  Prefixes may carry a `*` segment for routes under a
+  parameterised parent (`/projects/{id}/specs`), so core traffic
+  still triggers no loads it does not use; no route is shadowed
+  in any lazy load order (first-match proof, list + reversed).
+- Publish diff, pipeline snapshot diff and artifact-reproduce
+  summary move from difflib (quadratic on alternating edits:
+  7.0 s CPU at 8k lines) to the bounded line diff; small diffs
+  stay byte-identical. Crew worker diff captures `git diff` and
+  untracked files only up to the 20k-char record cap instead of
+  reading them whole. A deeply nested stored settings blob now
+  degrades plainly on all 17 readers that missed RecursionError.
+  Counts 729/4/0; record:
+  docs/planning/phase28/P28-PERF-STRESS.md.
+
 ### Phase 27 complete (2026-12-15)
 
 - Seven batches merged (docs accuracy, office rule authoring +

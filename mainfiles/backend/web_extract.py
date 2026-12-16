@@ -120,7 +120,8 @@ def _empty_metadata() -> dict:
             "modified": "", "site_name": "", "language": "",
             "canonical_url": "", "type": "", "image": "", "locale": "",
             "keywords": [], "open_graph": {}, "twitter": {},
-            "pdf_url": "", "license_url": "", "alternates": []}
+            "pdf_url": "", "license_url": "", "alternates": [],
+            "redirect_url": ""}
 
 
 def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
@@ -130,7 +131,8 @@ def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
     countable = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", markdown)
     countable = re.sub(r"[#>*`|-]", " ", countable)
     word_count = extra.pop("word_count", count_words(countable))
-    truncated = len(markdown) > MAX_MARKDOWN_CHARS
+    full_chars = len(markdown)
+    truncated = full_chars > MAX_MARKDOWN_CHARS
     if truncated:
         markdown = markdown[:MAX_MARKDOWN_CHARS].rstrip()
     result = {
@@ -155,8 +157,12 @@ def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
     }
     result.update(extra)
     if truncated and not any("truncated" in w for w in result["warnings"]):
+        # P28-EXTRACT-RAG: state the true total, not only the cap.
         result["warnings"] = [*result["warnings"],
-                              "Text was truncated at 100,000 characters."]
+                              f"Text was truncated at "
+                              f"{MAX_MARKDOWN_CHARS:,} characters "
+                              f"(the full text is {full_chars:,} "
+                              f"characters)."]
     return result
 
 
@@ -164,9 +170,16 @@ def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
 
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
          "link", "meta", "param", "source", "track", "wbr"}
-_DROP_ALWAYS = {"script", "style", "noscript", "svg", "iframe", "form",
+_DROP_ALWAYS = {"script", "style", "noscript", "form",
                 "button", "select", "textarea", "input", "nav", "aside",
-                "object", "embed", "canvas", "map", "template", "dialog"}
+                "map", "template"}
+# P32-EXTRACT-RAG: iframe/object/embed left _DROP_ALWAYS — a
+# titled video embed or a PDF object is published content;
+# _blocks/_extract_html_inner surface it as a stated link
+# (never fetched), and an untitled/ad-shaped embed stays out.
+# P31-EXTRACT-RAG: svg/canvas/dialog are not always chrome — a
+# chart's <desc>, a canvas fallback and an *open* dialog are
+# published content; _is_boilerplate/_blocks judge them by state.
 # Boilerplate is matched on whole class/id tokens, never substrings:
 # "commentary" and "shareholder" are content, "share-buttons" is not,
 # and an "article-header" is the story's own head, not site chrome.
@@ -329,6 +342,8 @@ def _is_hidden(node: _Node) -> bool:
 def _is_boilerplate(node: _Node, root_is_body: bool) -> bool:
     if node.tag in _DROP_ALWAYS or _is_hidden(node):
         return True
+    if node.tag == "dialog" and "open" not in node.attrs:
+        return True  # a closed dialog is not visible content
     if root_is_body and node.tag in ("header", "footer"):
         return True
     if node.tag in ("div", "section", "ul", "span"):
@@ -397,6 +412,49 @@ def _sanitize_json(value, depth: int = 0):
     return str(value)[:2_000]
 
 
+def _sanitize_cap_warnings(value, subject: str = "The JSON") -> list:
+    """Warnings for what _sanitize_json caps, with true totals
+    (P28-EXTRACT-RAG: strings/lists/dicts/depth were capped
+    silently, so a truncated value read as the whole value)."""
+    longest_string = largest_list = largest_dict = 0
+    too_deep = False
+    stack = [(value, 0)]
+    seen = 0
+    while stack and seen < 100_000:
+        current, depth = stack.pop()
+        seen += 1
+        if depth > 6:
+            too_deep = True
+            continue
+        if isinstance(current, str):
+            longest_string = max(longest_string, len(current))
+        elif isinstance(current, list):
+            largest_list = max(largest_list, len(current))
+            stack.extend((v, depth + 1) for v in current[:50])
+        elif isinstance(current, dict):
+            largest_dict = max(largest_dict, len(current))
+            stack.extend((v, depth + 1)
+                         for v in list(current.values())[:50])
+    warnings = []
+    if longest_string > 2_000:
+        warnings.append(
+            f"{subject} has a value of {longest_string:,} "
+            f"characters; values are truncated at 2,000 characters.")
+    if largest_list > 50:
+        warnings.append(
+            f"{subject} has a list of {largest_list} items; only "
+            f"the first 50 are included.")
+    if largest_dict > 50:
+        warnings.append(
+            f"{subject} has an object of {largest_dict} fields; "
+            f"only the first 50 are included.")
+    if too_deep:
+        warnings.append(
+            f"{subject} is nested deeper than 6 levels; deeper "
+            f"values are omitted.")
+    return warnings
+
+
 def _microdata_items(root: _Node) -> list:
     """Top-level microdata items (itemscope/itemprop) as plain dicts,
     for product/recipe/event pages that carry no JSON-LD. Nested
@@ -452,7 +510,78 @@ def _microdata_items(root: _Node) -> list:
     return items
 
 
-def _structured_data(  # noqa: PLR0912 — JSON-LD + microdata shapes
+def _rdfa_items(root: _Node) -> list:
+    """Top-level RDFa items (typeof/property) as plain dicts —
+    the third structured-data spelling, beside JSON-LD and
+    microdata (P31-EXTRACT-RAG). Nested typeof becomes a nested
+    dict; repeated properties become lists; values come from
+    content/datetime attributes or text, href only for URL-shaped
+    properties so an author link does not become the author."""
+    def prop_value(node: _Node, name: str):  # noqa: PLR0911 — one return per value source
+        if "typeof" in node.attrs:
+            return item_dict(node)
+        if node.attrs.get("content"):
+            return node.attrs["content"].strip()
+        if node.attrs.get("datetime"):
+            return node.attrs["datetime"].strip()
+        text = _text_of(node)
+        if name in ("url", "image", "sameAs", "contentUrl") \
+                and node.attrs.get("href"):
+            return node.attrs["href"].strip()
+        if text:
+            return text
+        for attr in ("href", "src", "value"):
+            if node.attrs.get(attr):
+                return node.attrs[attr].strip()
+        return ""
+
+    def item_dict(scope: _Node) -> dict:
+        item_type = (scope.attrs.get("typeof") or "").strip()
+        item: dict = {}
+        if item_type:
+            item["@type"] = item_type.split()[0].rstrip(
+                "/").rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+
+        def visit(node: _Node) -> None:
+            for child in node.children:
+                if not isinstance(child, _Node):
+                    continue
+                name = (child.attrs.get("property") or "").strip()
+                if name:
+                    for raw_key in name.split():
+                        key = raw_key.rsplit(":", 1)[-1]
+                        value = prop_value(child, key)
+                        if key in item:
+                            prev = item[key]
+                            item[key] = (prev if isinstance(prev, list)
+                                         else [prev]) + [value]
+                        else:
+                            item[key] = value
+                    if "typeof" in child.attrs:
+                        continue
+                elif "typeof" in child.attrs:
+                    continue
+                visit(child)
+        visit(scope)
+        return item
+
+    items, seen_scopes = [], set()
+
+    def walk(node: _Node, inside_scope: bool) -> None:
+        for child in node.children:
+            if not isinstance(child, _Node):
+                continue
+            is_scope = "typeof" in child.attrs and "itemscope" not in child.attrs
+            if is_scope and not inside_scope \
+                    and id(child) not in seen_scopes:
+                seen_scopes.add(id(child))
+                items.append(item_dict(child))
+            walk(child, inside_scope or is_scope)
+    walk(root, False)
+    return items
+
+
+def _structured_data(  # noqa: PLR0912, PLR0915 — JSON-LD + microdata/RDFa shapes
         root: _Node) -> tuple[list, list, str]:
     """Parsed JSON-LD blocks (@graph flattened) plus microdata items,
     capped; a block that does not parse is a stated warning, never
@@ -460,6 +589,8 @@ def _structured_data(  # noqa: PLR0912 — JSON-LD + microdata shapes
     (before sanitising truncates it) for pages whose visible text
     is only a preview of the full text they themselves publish."""
     items: list = []
+    raw_items: list = []
+    id_map: dict = {}
     warnings: list = []
     article_body = ""
     total = 0
@@ -479,17 +610,86 @@ def _structured_data(  # noqa: PLR0912 — JSON-LD + microdata shapes
                             "page could not be parsed and was skipped.")
             continue
         candidates = parsed if isinstance(parsed, list) else [parsed]
-        for cand in candidates:
-            if isinstance(cand, dict) and isinstance(cand.get("@graph"), list):
-                candidates.extend(cand["@graph"])
-            elif isinstance(cand, dict):
-                total += 1
-                body = cand.get("articleBody")
-                if isinstance(body, str) and len(body) > len(article_body):
-                    article_body = body[:MAX_MARKDOWN_CHARS]
-                if len(items) < MAX_STRUCTURED_ITEMS:
-                    items.append(_sanitize_json(cand))
-    for item in _microdata_items(root):
+        # P31-EXTRACT-RAG: @id references (author: {"@id":
+        # "#author"}) point at sibling entities in the graph;
+        # index every identified entity so references resolve to
+        # the published entity instead of an empty shell.
+        stack = [(parsed, 0)]
+        while stack:
+            value, depth = stack.pop()
+            if depth > 8:
+                continue
+            if isinstance(value, dict):
+                ref = value.get("@id")
+                if isinstance(ref, str) and ref \
+                        and len(value) > 1 and ref not in id_map:
+                    id_map[ref] = value
+                stack.extend((v, depth + 1) for v in value.values())
+            elif isinstance(value, list):
+                stack.extend((v, depth + 1) for v in value)
+        # P29-EXTRACT-RAG: the content entity is often nested —
+        # a WebPage/ItemPage whose mainEntity is the Article or
+        # Product, inside @graph. Flatten mainEntity (bounded
+        # depth, breadth-first so top-level items keep priority)
+        # or the shell was refused despite publishing its content.
+        queue = [(cand, 0) for cand in candidates]
+        seen_ids: set[int] = set()
+        while queue:
+            cand, depth = queue.pop(0)
+            if not isinstance(cand, dict) or id(cand) in seen_ids:
+                continue
+            seen_ids.add(id(cand))
+            if isinstance(cand.get("@graph"), list):
+                queue.extend((entry, depth + 1)
+                             for entry in cand["@graph"])
+                continue
+            total += 1
+            body = cand.get("articleBody")
+            if isinstance(body, str) and len(body) > len(article_body):
+                article_body = body[:MAX_MARKDOWN_CHARS]
+            if len(raw_items) < MAX_STRUCTURED_ITEMS:
+                raw_items.append(cand)
+            if depth < 2:
+                nested = cand.get("mainEntity")
+                if isinstance(nested, dict):
+                    nested = [nested]
+                if isinstance(nested, list):
+                    queue.extend(
+                        (entry, depth + 1) for entry in nested
+                        if isinstance(entry, dict)
+                        and entry.get("@type")
+                        and entry.get("@type")
+                        not in _NON_CONTENT_KINDS)
+    def resolve(value, path=(), depth=0):
+        if depth > 8:
+            return value
+        if isinstance(value, dict):
+            ref = value.get("@id")
+            if isinstance(ref, str) and ref in id_map \
+                    and ref not in path \
+                    and set(value) <= {"@id", "@type"}:
+                return resolve(id_map[ref], (*path, ref), depth + 1)
+            return {k: resolve(v, path, depth + 1)
+                    for k, v in value.items()}
+        if isinstance(value, list):
+            return [resolve(v, path, depth + 1) for v in value]
+        return value
+
+    for cand in raw_items:
+        resolved = resolve(cand)
+        body = resolved.get("articleBody") \
+            if isinstance(resolved, dict) else None
+        if isinstance(body, str) and len(body) > len(article_body):
+            article_body = body[:MAX_MARKDOWN_CHARS]
+        items.append(_sanitize_json(resolved))
+        probe = {k: v for k, v in resolved.items()
+                 if k != "articleBody"} \
+            if isinstance(resolved, dict) else resolved
+        for warning in _sanitize_cap_warnings(
+                probe, subject="The structured data"):
+            if warning not in warnings:
+                warnings.append(warning)
+    for item in _microdata_items(root) + _rdfa_items(root):
         total += 1
         if len(items) < MAX_STRUCTURED_ITEMS:
             items.append(_sanitize_json(item))
@@ -500,25 +700,61 @@ def _structured_data(  # noqa: PLR0912 — JSON-LD + microdata shapes
     return items, warnings, article_body
 
 
+_LD_NON_CONTENT = frozenset({
+    "Person", "Organization", "WebPage", "WebSite", "ImageObject",
+    "BreadcrumbList", "PostalAddress", "GeoCoordinates", "Rating",
+    "AggregateRating", "Offer", "SiteNavigationElement", "WPHeader",
+    "WPFooter", "WPSidebar", "SearchAction", "EntryPoint",
+})
+
+
+def _ld_types(item: dict) -> list:
+    # P32: "@type": "https://schema.org/Article" (or
+    # "schema:Article") is the Article type; the URL form
+    # also defeated the non-content ranking below.
+    value = item.get("@type")
+    values = [value] if isinstance(value, str) else \
+        value if isinstance(value, list) else []
+    return [v.rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+            for v in values if isinstance(v, str) and v.strip()]
+
+
 def _ld_text(items: list, *keys: str) -> str:
-    """First plain-text value for any of ``keys`` across JSON-LD
-    items (author may be a string, a Person dict, or a list)."""
-    for item in items:
-        for key in keys:
+    """Plain-text value for ``keys`` across structured items.
+
+    P31-EXTRACT-RAG: the content entity outranks its neighbours —
+    a Person's name or a WebPage's name is not the article's
+    headline, and a list of authors is joined rather than
+    truncated to the first. Keys are tried in order across the
+    ranked items, so headline beats name wherever each sits."""
+    def rank(item):
+        types = _ld_types(item) if isinstance(item, dict) else []
+        return 1 if types and all(
+            t in _LD_NON_CONTENT for t in types) else 0
+
+    ranked = sorted((i for i in items if isinstance(i, dict)),
+                    key=rank)
+    for key in keys:
+        for item in ranked:
             value = item.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-            if isinstance(value, dict):
-                name = value.get("name") or ""
-                if isinstance(name, str) and name.strip():
-                    return name.strip()
-            if isinstance(value, list):
-                for entry in value:
-                    if isinstance(entry, str) and entry.strip():
-                        return entry.strip()
-                    if isinstance(entry, dict) and str(
-                            entry.get("name") or "").strip():
-                        return str(entry["name"]).strip()
+            names = []
+            entries = value if isinstance(value, list) else [value]
+            for entry in entries:
+                if isinstance(entry, str) and entry.strip():
+                    names.append(entry.strip())
+                elif isinstance(entry, dict):
+                    for field in ("name", "url", "contentUrl"):
+                        field_value = entry.get(field)
+                        if isinstance(field_value, str) \
+                                and field_value.strip():
+                            names.append(field_value.strip())
+                            break
+            if names:
+                # Author/creator lists join; other lists take
+                # their first value (a type list, an image list).
+                if key in ("author", "creator"):
+                    return ", ".join(dict.fromkeys(names))
+                return names[0]
     return ""
 
 
@@ -526,14 +762,44 @@ _FEED_TYPES = {"application/rss+xml", "application/atom+xml",
                "application/feed+json", "application/json"}
 
 
+def _clean_href(href: str) -> str:
+    """Href as a browser reads it: ASCII tab/LF/CR are removed
+    anywhere in a URL (so "java\tscript:" is javascript:,
+    not a relative path), surrounding controls stripped."""
+    return re.sub(r"[\t\r\n]", "", href or "").strip(
+        " \x00\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c"
+        "\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18"
+        "\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f")
+
+
+def _http_url(base_url: str, href: str) -> str:
+    """Resolved href only when it is a real web address —
+    a javascript:/data: canonical or image is not provenance
+    and must never be handed to a consumer as a link. Spaces
+    are percent-encoded, as a browser would request them."""
+    href = _clean_href(href)
+    if not href:
+        return ""
+    absolute = urljoin(base_url, href).replace(" ", "%20")
+    return absolute if absolute.lower().startswith(
+        ("http://", "https://")) else ""
+
+
 def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         root: _Node, base_url: str,
-        structured: list) -> tuple[dict, str, list]:
-    """Returns (metadata, title, discovered feeds)."""
+        structured: list) -> tuple[dict, str, list, list]:
+    """Returns (metadata, title, discovered feeds, warnings)."""
     meta: dict[str, str] = {}
     citation_authors: list = []
+    meta_authors: list = []
+    article_authors: list = []
+    content_language = ""
+    tags: list = []
+    og_images: list[dict] = []
     alternates: list = []
+    warnings: list = []
     license_url = ""
+    redirect_url = ""
     title = ""
     canonical = ""
     lang = ""
@@ -544,58 +810,172 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         elif node.tag == "title" and not title:
             title = _text_of(node)
         elif node.tag == "link":
-            rel = (node.attrs.get("rel") or "").strip().lower()
+            # P31-EXTRACT-RAG: rel is a token list —
+            # rel="alternate canonical" is a canonical, and
+            # rel="canonical alternate" hreflang is an alternate.
+            rels = set((node.attrs.get("rel") or "").lower().split())
             href = (node.attrs.get("href") or "").strip()
-            if rel == "canonical":
-                canonical = href
-            elif rel == "license" and href and not license_url:
-                license_url = urljoin(base_url, href)
-            elif rel == "alternate" and href and node.attrs.get("hreflang"):
+            absolute = _http_url(base_url, href)
+            if "canonical" in rels and absolute:
+                if not canonical:
+                    canonical = absolute
+                elif absolute != canonical and not any(
+                        "canonical" in w for w in warnings):
+                    warnings.append(
+                        "The page names more than one canonical "
+                        "address; the first one is used.")
+            elif "license" in rels and absolute and not license_url:
+                license_url = absolute
+            elif "alternate" in rels and absolute \
+                    and node.attrs.get("hreflang"):
                 if len(alternates) < 20:
                     alternates.append({
                         "language": node.attrs["hreflang"].strip(),
-                        "url": urljoin(base_url, href)})
-            elif rel == "alternate" and href:
+                        "url": absolute})
+            elif "alternate" in rels and absolute:
                 feed_type = (node.attrs.get("type") or "").strip().lower()
                 if feed_type in _FEED_TYPES and len(feeds) < 10:
                     feeds.append({
                         "title": (node.attrs.get("title") or "").strip(),
-                        "url": urljoin(base_url, href),
+                        "url": absolute,
                         "type": feed_type})
         elif node.tag == "meta":
             key = (node.attrs.get("name") or node.attrs.get("property")
                    or "").strip().lower()
             value = (node.attrs.get("content") or "").strip()
-            if key == "citation_author" and value:
+            equiv = (node.attrs.get("http-equiv") or "").strip().lower()
+            if equiv == "content-language" and value \
+                    and not content_language:
+                content_language = value
+            if equiv == "refresh" and value and not redirect_url:
+                # A meta-refresh target is published by the page;
+                # state it (never silently follow or hide it).
+                match = re.search(r"url\s*=\s*['\"]?([^'\";]+)",
+                                  value, re.IGNORECASE)
+                if match:
+                    redirect_url = _http_url(
+                        base_url, match.group(1).strip())
+                    if redirect_url:
+                        warnings.append(
+                            "This page redirects to "
+                            f"{redirect_url}; the text shown is "
+                            "from the page you asked for.")
+            elif key == "citation_author" and value:
                 # Scholarly pages repeat this once per author; the
                 # first-wins rule below would drop every co-author.
                 if value[:200] not in citation_authors:
                     citation_authors.append(value[:200])
+            elif key in ("author", "dc.creator",
+                         "eprints.creators_name") and value:
+                # P31: repeated author fields are co-authors.
+                if value[:200] not in meta_authors \
+                        and not value.startswith(("http://", "https://")):
+                    meta_authors.append(value[:200])
+            elif key == "article:author" and value:
+                # P32: repeated article:author is co-authors, and
+                # a profile URL first must not poison the names
+                # after it (first-wins dropped every one).
+                if value[:200] not in article_authors and not \
+                        value.lower().startswith(
+                            ("http://", "https://")):
+                    article_authors.append(value[:200])
+            elif key == "article:tag" and value:
+                if value[:200] not in tags:
+                    tags.append(value[:200])
+            elif key == "og:image" and value:
+                # P31: og:image repeats, and og:image:alt belongs
+                # to the image it follows — first-wins meta
+                # attached a later image's alt to the first.
+                og_images.append({"image": value[:2_000]})
+            elif key.startswith("og:image:") and value and og_images:
+                og_images[-1][key[3:]] = value[:2_000]
             elif key and value and key not in meta:
                 meta[key] = value[:2_000]
-    open_graph = {k[3:]: (urljoin(base_url, v) if k in ("og:image", "og:url")
-                          else v)
-                  for k, v in meta.items() if k.startswith("og:")}
-    twitter = {k[8:]: (urljoin(base_url, v) if k == "twitter:image" else v)
-               for k, v in meta.items() if k.startswith("twitter:")}
+    open_graph = {k[3:]: v for k, v in meta.items()
+                  if k.startswith("og:")}
+    # P32: every URL-bearing og:/twitter: field resolves like
+    # og:image/og:url always did — a javascript: og:video or
+    # a relative og:audio/twitter:player is not provenance a
+    # consumer can follow, and must not be handed out raw.
+    for og_key in list(open_graph):
+        if og_key in ("url", "video", "audio", "image") or \
+                og_key.endswith((":url", ":secure_url")):
+            resolved = _http_url(base_url, open_graph[og_key])
+            if resolved:
+                open_graph[og_key] = resolved
+            else:
+                del open_graph[og_key]
+    if og_images:
+        first = og_images[0]
+        image_url = _http_url(base_url, first.get("image", ""))
+        if image_url:
+            open_graph["image"] = image_url
+            for sub_key, sub_value in first.items():
+                if sub_key != "image":
+                    open_graph[sub_key] = sub_value
+    twitter = {k[8:]: v for k, v in meta.items()
+               if k.startswith("twitter:")}
+    for tw_key in list(twitter):
+        if tw_key in ("url", "image", "image:src", "player",
+                      "player:stream") or \
+                tw_key.startswith("app:url"):
+            resolved = _http_url(base_url, twitter[tw_key])
+            if resolved:
+                twitter[tw_key] = resolved
+            else:
+                del twitter[tw_key]
     published = (meta.get("article:published_time")
                  or meta.get("citation_publication_date")
                  or meta.get("citation_date") or meta.get("date")
-                 or meta.get("dc.date") or meta.get("publishdate")
+                 or meta.get("dc.date") or meta.get("dc.date.issued")
+                 or meta.get("prism.publicationdate")
+                 or meta.get("eprints.date")
+                 or meta.get("publishdate")
                  or _ld_text(structured, "datePublished", "dateCreated"))
     if not published:
+        # P32: only a time the page itself labels as its
+        # publication date counts — any <time> (an event, a
+        # comment, a deadline) was claimed as published.
         for node in _walk(root):
-            if node.tag == "time" and node.attrs.get("datetime"):
+            if node.tag != "time" or not node.attrs.get("datetime"):
+                continue
+            props = set((node.attrs.get("itemprop") or "").split())
+            if props & {"datePublished", "dateCreated"} or \
+                    "pubdate" in node.attrs:
                 published = node.attrs["datetime"].strip()
                 break
-    author = (", ".join(citation_authors) or meta.get("author")
-              or meta.get("article:author") or "")
+    author = (", ".join(citation_authors)
+              or ", ".join(meta_authors)
+              or ", ".join(article_authors) or "")
     if author.startswith("http"):  # article:author is often a profile URL
         author = ""
     if not author:
         author = _ld_text(structured, "author", "creator")
-    keywords = [k.strip() for k in (meta.get("keywords") or "").split(",")
-                if k.strip()][:20]
+        if author.startswith(("http://", "https://")):
+            author = ""
+    keywords = [k.strip() for k in re.split(
+        r"[,;]", meta.get("keywords") or "") if k.strip()]
+    for subject in re.split(
+            r"[;,]", (meta.get("dc.subject") or "") + ";"
+            + (meta.get("citation_keywords") or "")):
+        if subject.strip() and subject.strip() not in keywords:
+            keywords.append(subject.strip())
+    for tag in tags:
+        if tag not in keywords:
+            keywords.append(tag)
+    # P32: JSON-LD keywords (string or list) are published
+    # metadata, like the meta fields above.
+    for item in structured:
+        if not isinstance(item, dict):
+            continue
+        value = item.get("keywords")
+        entries = value if isinstance(value, list) else \
+            re.split(r"[,;]", value) if isinstance(value, str) else []
+        for entry in entries:
+            if isinstance(entry, str) and entry.strip() \
+                    and entry.strip() not in keywords:
+                keywords.append(entry.strip()[:200])
+    keywords = keywords[:20]
     metadata = _empty_metadata()
     metadata.update({
         "description": (meta.get("description") or meta.get("og:description")
@@ -606,28 +986,41 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         "modified": (meta.get("article:modified_time")
                      or meta.get("og:updated_time")
                      or meta.get("dc.date.modified")
+                     or meta.get("prism.modificationdate")
                      or _ld_text(structured, "dateModified")),
         "site_name": meta.get("og:site_name") or "",
-        "language": lang,
-        "canonical_url": urljoin(base_url, canonical) if canonical else "",
-        "type": meta.get("og:type") or _ld_text(structured, "@type"),
+        # P32: DC.language / citation_language / content-
+        # language / JSON-LD inLanguage state the language
+        # when <html lang> does not.
+        "language": (lang or meta.get("dc.language")
+                     or meta.get("citation_language")
+                     or content_language
+                     or _ld_text(structured, "inLanguage")),
+        "canonical_url": canonical,
+        "type": meta.get("og:type") or (
+            _ld_text(structured, "@type").rsplit("/", 1)[-1]
+            .rsplit(":", 1)[-1]),
         "image": (open_graph.get("image") or twitter.get("image")
-                  or _ld_text(structured, "image")),
+                  or _http_url(base_url,
+                               _ld_text(structured, "image"))),
         "locale": meta.get("og:locale") or "",
         "keywords": keywords,
-        "pdf_url": (urljoin(base_url, meta["citation_pdf_url"])
-                    if meta.get("citation_pdf_url") else ""),
+        "pdf_url": _http_url(base_url,
+                             meta.get("citation_pdf_url") or ""),
         "license_url": license_url,
         "alternates": alternates,
         "open_graph": open_graph,
         "twitter": twitter,
+        "redirect_url": redirect_url,
     })
-    if metadata["image"] and not metadata["image"].startswith(
-            ("http://", "https://")):
-        metadata["image"] = urljoin(base_url, metadata["image"])
-    page_title = (title or meta.get("og:title") or meta.get("twitter:title")
+    page_title = (title or meta.get("citation_title")
+                  or meta.get("dc.title") or meta.get("prism.title")
+                  or meta.get("eprints.title")
+                  or meta.get("og:title") or meta.get("twitter:title")
                   or _ld_text(structured, "headline", "name"))
-    return metadata, page_title, feeds
+    return metadata, page_title, feeds, warnings
+
+
 
 
 # ------------------------------------------------------------- markdown
@@ -732,7 +1125,35 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
             parts.append(f"{label} ({stamp})" if stamp and label
                          and stamp not in label else inner)
         elif tag == "q":
-            parts.append(f"“{inner.strip()}”" if inner.strip() else "")
+            # P32: a <q cite> source is attribution, like the
+            # blockquote cite kept since P21 — not decoration.
+            cite = _http_url(base_url, child.attrs.get("cite") or "")
+            quoted = f"“{inner.strip()}”" if inner.strip() else ""
+            parts.append(f"{quoted} (Source: {cite})"
+                         if quoted and cite else quoted)
+        elif tag == "dfn":
+            title = (child.attrs.get("title") or "").strip()
+            label = inner.strip()
+            parts.append(f"{label} ({title})" if title and label
+                         and title.casefold() not in label.casefold()
+                         else inner)
+        elif tag == "ruby":
+            # P31: the reading (rt) is published beside the base
+            # text; glued together (漢kan字ji) neither is
+            # searchable as written.
+            rendered = []
+            for sub in child.children:
+                if isinstance(sub, str):
+                    rendered.append(sub.strip())
+                elif sub.tag == "rt":
+                    reading = _text_of(sub)
+                    if reading:
+                        rendered.append(f"({reading})")
+                elif sub.tag != "rp":
+                    rendered.append(
+                        _inline(_wrap(sub), base_url,
+                                root_is_body).strip())
+            parts.append(" ".join(r for r in rendered if r))
         elif tag == "math":
             tex = next(("".join(_walk_text(n)).strip() for n in _walk(child)
                         if n.tag == "annotation" and "tex" in (
@@ -749,16 +1170,18 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
                 label = "Video" if tag == "video" else "Audio"
                 parts.append(f"[{label}]({urljoin(base_url, media)})")
         elif tag == "a":
-            href = (child.attrs.get("href") or "").strip()
+            href = _clean_href(child.attrs.get("href") or "")
             label = " ".join(inner.split())
             if not label:
                 # P26: an icon/empty link whose only name is its
                 # aria-label lost both label and href.
                 label = " ".join(
                     (child.attrs.get("aria-label") or "").split())
-            if href and not href.startswith(("#", "javascript:")) \
+            if href and not href.lower().startswith(
+                    ("#", "javascript:", "data:", "vbscript:")) \
                     and label and len(label) <= 200:
-                parts.append(f"[{label}]({urljoin(base_url, href)})")
+                parts.append(
+                    f"[{label}]({urljoin(base_url, href).replace(' ', '%20')})")
             else:
                 parts.append(inner)
         elif tag == "img":
@@ -799,9 +1222,16 @@ def _make_table(caption: str, headers: list, rows: list,
     records (duplicate/blank headers disambiguated), and CSV text
     with proper quoting. Rows are capped; the cap is stated."""
     footer_rows = footer_rows or []
-    width = max([len(headers), *(len(r) for r in rows),
-                 *(len(r) for r in footer_rows)], default=0)
-    width = min(width, MAX_TABLE_COLS)
+    # P28-EXTRACT-RAG: every cap carries its true total —
+    # column_count is the shown grid width, total_columns the
+    # table's real width; likewise the longest cell and the
+    # footer row count, so no cap is a silent drop.
+    total_columns = max([len(headers), *(len(r) for r in rows),
+                         *(len(r) for r in footer_rows)], default=0)
+    width = min(total_columns, MAX_TABLE_COLS)
+    longest_cell = max(
+        [len(str(c)) for r in [*rows, *footer_rows] for c in r],
+        default=0)
     headers = (list(headers) + [""] * width)[:width]
     total_rows = len(rows)
     capped = [[str(c)[:MAX_TABLE_CELL_CHARS] for c in
@@ -832,8 +1262,34 @@ def _make_table(caption: str, headers: list, rows: list,
                         for r in footer_rows[:10]],
         "row_count": total_rows,
         "column_count": width,
+        "total_columns": total_columns,
+        "longest_cell_chars": longest_cell,
+        "footer_row_count": len(footer_rows),
         "truncated": total_rows > MAX_TABLE_ROWS,
     }
+
+
+def _table_cap_warnings(data: dict, subject: str = "A table") -> list:
+    """Cap warnings with true totals for one table (P28)."""
+    warnings = []
+    if data["truncated"]:
+        warnings.append(
+            f"{subject} has {data['row_count']} rows; only the "
+            f"first {MAX_TABLE_ROWS} are included.")
+    if data.get("total_columns", 0) > MAX_TABLE_COLS:
+        warnings.append(
+            f"{subject} has {data['total_columns']} columns; only "
+            f"the first {MAX_TABLE_COLS} are included.")
+    if data.get("longest_cell_chars", 0) > MAX_TABLE_CELL_CHARS:
+        warnings.append(
+            f"A table cell has {data['longest_cell_chars']:,} "
+            f"characters; cell text is truncated at "
+            f"{MAX_TABLE_CELL_CHARS:,} characters.")
+    if data.get("footer_row_count", 0) > 10:
+        warnings.append(
+            f"{subject} has {data['footer_row_count']} footer "
+            f"rows; only the first 10 are included.")
+    return warnings
 
 
 def _span(node: _Node, attr: str) -> int:
@@ -1026,27 +1482,44 @@ def _list_items(node: _Node, base_url: str, root_is_body: bool,
     return items
 
 
-def _collect_lists(main: _Node, base_url: str, root_is_body: bool) -> list:
-    """Top-level lists only; nested lists ride inside their item."""
+def _collect_lists(main: _Node, base_url: str, root_is_body: bool):
+    """Top-level lists only; nested lists ride inside their item.
+
+    Returns (lists, total_lists, total_items, kept_items) so the
+    caps can be stated with true totals (P28-EXTRACT-RAG: the
+    50-list and 200-item caps were silent drops)."""
     lists = []
+    totals = [0, 0]  # lists, items
 
     def visit(node: _Node, is_root: bool) -> None:
-        if len(lists) >= MAX_LISTS:
-            return
         if not is_root and _is_boilerplate(node, root_is_body):
             return
         if node.tag in ("ul", "ol", "dl") and not is_root:
-            items = _list_items(node, base_url, root_is_body,
-                                [MAX_LIST_ITEMS])
-            if items:
-                lists.append({"ordered": node.tag == "ol", "items": items})
+            item_count = sum(
+                1 for desc in _walk(node)
+                if desc is not node and desc.tag in ("li", "dd"))
+            if item_count:
+                totals[0] += 1
+                totals[1] += item_count
+                if len(lists) < MAX_LISTS:
+                    items = _list_items(node, base_url, root_is_body,
+                                        [MAX_LIST_ITEMS])
+                    if items:
+                        lists.append({"ordered": node.tag == "ol",
+                                      "items": items})
             return  # nested lists already captured inside items
         for child in node.children:
             if isinstance(child, _Node):
                 visit(child, False)
 
     visit(main, True)
-    return lists
+
+    def kept(items: list) -> int:
+        return sum(1 + kept(item.get("children") or [])
+                   for item in items)
+
+    kept_items = sum(kept(entry["items"]) for entry in lists)
+    return lists, totals[0], totals[1], kept_items
 
 
 def _list_markdown(node: _Node, base_url: str, root_is_body: bool,
@@ -1116,10 +1589,33 @@ def _code_language(node: _Node) -> str:
 # lost the bold words and fragmented into three blocks.
 _INLINE_TAGS = frozenset({
     "a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data",
-    "dfn", "em", "font", "i", "img", "kbd", "mark", "picture", "q",
+    "dfn", "em", "font", "i", "img", "kbd", "mark", "math",
+    "picture", "q",
     "rp", "rt", "ruby", "s", "samp", "small", "span", "strong",
     "sub", "sup", "time", "u", "var", "video", "audio", "wbr",
 })
+
+
+def _embed_link(node: _Node, base_url: str) -> tuple[str, str]:
+    """(label, http(s) url) for a titled iframe / typed object /
+    embed, else ("", "") — P32-EXTRACT-RAG. An untitled iframe
+    is ad/tracker-shaped chrome and stays out; a stated embed
+    is surfaced as a link, never fetched (no JS rendering)."""
+    title = " ".join((node.attrs.get("title") or "").split())
+    if node.tag == "iframe":
+        url = _http_url(base_url, node.attrs.get("src") or "")
+        return (title, url) if title and url else ("", "")
+    if node.tag == "object":
+        url = _http_url(base_url, node.attrs.get("data") or "")
+        fallback = _text_of(node)
+        if url and (node.attrs.get("type") or fallback or title):
+            return (title or fallback or "Embedded content", url)
+        return "", ""
+    if node.tag == "embed":
+        url = _http_url(base_url, node.attrs.get("src") or "")
+        if url and (node.attrs.get("type") or title):
+            return (title or "Embedded content", url)
+    return "", ""
 
 
 def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
@@ -1163,11 +1659,12 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
             inner = _blocks(child, base_url, root_is_body, depth + 1)
             text = "\n\n".join(inner) or " ".join(
                 _inline(child, base_url, root_is_body).split())
-            cite = (child.attrs.get("cite") or "").strip()
-            if cite.startswith(("http://", "https://")):
-                # P21-EXTRACT: keep the quote's source attribution.
-                text = f"{text}\n— Source: {urljoin(base_url, cite)}" \
-                    if text else f"Source: {urljoin(base_url, cite)}"
+            cite = _http_url(base_url, child.attrs.get("cite") or "")
+            if cite:
+                # P21-EXTRACT: keep the quote's source attribution
+                # (P32: a relative cite resolves like any link).
+                text = f"{text}\n— Source: {cite}" \
+                    if text else f"Source: {cite}"
             if text:
                 blocks.append("\n".join(f"> {line}" if line else ">"
                                         for line in text.splitlines()))
@@ -1215,8 +1712,33 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
             text = " ".join(_inline(child, base_url, root_is_body).split())
             if text:
                 blocks.append(text)
+        elif tag == "svg":
+            # P31: a chart's published description is content;
+            # an icon's one-word title is chrome and stays out.
+            desc = next((_text_of(n) for n in _walk(child)
+                         if n.tag == "desc"), "")
+            svg_title = next((_text_of(n) for n in _walk(child)
+                              if n.tag == "title"), "")
+            text = desc or (svg_title
+                            if len(svg_title.split()) >= 3 else "")
+            if text:
+                blocks.append(text)
+        elif tag == "canvas":
+            text = _text_of(child)
+            if len(text.split()) >= 3:
+                blocks.append(text)
         elif tag == "details":
             blocks.extend(_blocks(child, base_url, root_is_body, depth + 1))
+        elif tag in ("iframe", "object", "embed"):
+            label, url = _embed_link(child, base_url)
+            if url:
+                blocks.append(f"[{label}]({url})")
+            elif tag == "object":
+                # Fallback text is published content even when
+                # the object itself has no followable address.
+                text = _text_of(child)
+                if len(text.split()) >= 3:
+                    blocks.append(text)
         elif tag == "summary":
             # P21-EXTRACT: the summary is the details' heading; its
             # bare text used to be dropped by the container walk.
@@ -1413,6 +1935,132 @@ _LOCAL_BUSINESS_KINDS = frozenset({
     "ShoppingCenter", "SportsActivityLocation", "TravelAgency",
 })
 
+# P28-EXTRACT-RAG: subtype families that publish the same shape
+# as their parent type. Enumerating one type per phase left every
+# sibling shell refused (SportsEvent, TouristAttraction,
+# GovernmentOrganization, AudioObject, Drug, FinancialProduct…);
+# families plus a generic name+description fallback below close
+# the class instead of whack-a-mole. Site-chrome and value-object
+# types are never page content, however much description they
+# carry.
+_EVENT_KINDS = frozenset({
+    "Event", "SportsEvent", "ExhibitionEvent", "BusinessEvent",
+    "ChildrensEvent", "ComedyEvent", "DanceEvent", "DeliveryEvent",
+    "EducationEvent", "Festival", "FoodEvent", "LiteraryEvent",
+    "MusicEvent", "PublicationEvent", "SaleEvent", "ScreeningEvent",
+    "SocialEvent", "TheaterEvent", "VisualArtsEvent", "Hackathon",
+    "CourseInstance", "BroadcastEvent",
+})
+_ORG_KINDS = frozenset({
+    "Organization", "Corporation", "NGO", "GovernmentOrganization",
+    "EducationalOrganization", "NewsMediaOrganization",
+    "ResearchOrganization", "SportsTeam", "PerformingGroup",
+    "DanceGroup", "TheaterGroup", "LibrarySystem", "Consortium",
+    "FundingAgency", "Airline", "WorkersUnion", "PoliticalParty",
+    "School", "CollegeOrUniversity", "ElementarySchool",
+    "HighSchool", "MiddleSchool", "Preschool", "ArchiveOrganization",
+    "Project", "ResearchProject",
+})
+_PLACE_KINDS = frozenset({
+    "Place", "TouristAttraction", "TouristDestination",
+    "LandmarksOrHistoricalBuildings", "Museum", "Park", "Cemetery",
+    "CivicStructure", "GovernmentBuilding", "PlaceOfWorship",
+    "Church", "Mosque", "HinduTemple", "BuddhistTemple", "Synagogue",
+    "StadiumOrArena", "Aquarium", "Zoo", "Beach", "Mountain",
+    "LakeBodyOfWater", "RiverBodyOfWater", "Waterfall", "Volcano",
+    "Landform", "AdministrativeArea", "City", "State", "Country",
+    "Continent", "Residence", "House", "ApartmentComplex",
+    "SingleFamilyResidence", "GatedResidenceCommunity", "Library",
+    "Playground", "RVPark", "Campground", "Bridge", "Airport",
+    "BusStation", "TrainStation", "SubwayStation",
+})
+_CREATIVE_KINDS = frozenset({
+    "AudioObject", "ImageObject", "MediaObject", "Photograph",
+    "Painting", "Sculpture", "CreativeWork", "CreativeWorkSeries",
+    "TVSeason", "TVEpisode", "RadioSeries", "RadioEpisode",
+    "BookSeries", "MovieSeries", "VideoGame", "Game",
+    "SoftwareSourceCode", "Thesis", "Manuscript", "Periodical",
+    "Newspaper", "Map", "ComicStory", "ShortStory", "Poem", "Play",
+    "Screenplay", "ClaimReview", "SpecialAnnouncement",
+    "LearningResource", "Syllabus", "DigitalDocument",
+    "PresentationDigitalDocument", "TextDigitalDocument",
+    "SpreadsheetDigitalDocument", "NoteDigitalDocument", "CoverArt",
+    "MusicVideoObject", "VideoGallery", "ImageGallery", "Clip",
+    "WebPage", "ProfilePage", "CollectionPage", "AboutPage",
+    "ContactPage", "ItemPage", "MedicalWebPage", "DataCatalog",
+    "HowToSection", "DefinedTerm", "Quotation", "Message",
+    "EmailMessage", "Conversation",
+})
+_PRODUCT_KINDS = frozenset({
+    "Product", "IndividualProduct", "ProductGroup", "ProductModel",
+    "SomeProducts", "FinancialProduct", "BankAccount",
+    "LoanOrCredit", "CreditCard", "MortgageLoan",
+    "InvestmentOrDeposit", "InsurancePlan", "Drug",
+    "DietarySupplement", "MedicalDevice", "Vehicle", "Car",
+    "Motorcycle", "Bicycle", "Boat", "HouseProduct",
+})
+_MEDICAL_KINDS = frozenset({
+    "MedicalCondition", "InfectiousDisease", "MedicalProcedure",
+    "MedicalTherapy", "MedicalTest", "AnatomicalStructure",
+    "MedicalSignOrSymptom", "MedicalGuideline", "MedicalStudy",
+    "MedicalEntity", "MedicalCause", "MedicalRiskFactor",
+    "MedicalIndication", "MedicalContraindication",
+})
+_SOFTWARE_KINDS = frozenset({
+    "SoftwareApplication", "MobileApplication", "WebApplication",
+    "VideoGameApplication",
+})
+_NON_CONTENT_KINDS = frozenset({
+    "WebSite", "BreadcrumbList", "SiteNavigationElement",
+    "WPHeader", "WPFooter", "WPSidebar", "SearchAction",
+    "EntryPoint", "PostalAddress", "GeoCoordinates", "GeoShape",
+    "OpeningHoursSpecification", "AggregateRating", "Rating",
+    "Offer", "AggregateOffer", "PriceSpecification",
+    "QuantitativeValue", "MonetaryAmount", "UnitPriceSpecification",
+    "ContactPoint", "Question", "Answer", "ListItem", "HowToStep",
+    "HowToDirection", "HowToTip", "PropertyValue", "DefinedTermSet",
+    "Order", "Invoice", "ParcelDelivery", "Ticket", "Permit",
+    "Reservation", "FlightReservation", "HotelReservation",
+    "SearchResultsPage", "CheckoutPage", "Thing", "Intangible",
+    "StructuredValue", "Enumeration", "Action", "InteractAction",
+})
+_KNOWN_KINDS = frozenset(
+    _EVENT_KINDS | _ORG_KINDS | _PLACE_KINDS | _CREATIVE_KINDS
+    | _PRODUCT_KINDS | _MEDICAL_KINDS | _SOFTWARE_KINDS
+    | _LOCAL_BUSINESS_KINDS | {
+        "FAQPage", "QAPage", "Recipe", "HowTo", "ItemList",
+        "JobPosting", "Course", "Book", "VideoObject", "Review",
+        "Article", "NewsArticle", "BlogPosting", "ScholarlyArticle",
+        "TechArticle", "Report", "DiscussionForumPosting",
+        "SocialMediaPosting", "LiveBlogPosting", "Person", "Movie",
+        "TVSeries", "MusicAlbum", "MusicRecording", "MusicGroup",
+        "PodcastEpisode", "PodcastSeries", "Service", "Dataset",
+        "RealEstateListing", "Apartment",
+    })
+
+
+def _place_text(value) -> str:
+    """A location/address value as one line, keeping every place
+    in a list (P28-EXTRACT-RAG: an Event with a hall and a
+    virtual location dropped the virtual one, and a named place
+    with an address lost its name)."""
+    if isinstance(value, list):
+        places = []
+        for entry in value:
+            text = _place_text(entry)
+            if text and text not in places:
+                places.append(text)
+        return "; ".join(places)
+    if isinstance(value, dict):
+        name = _ld_plain(value.get("name"))
+        address = _ld_address(value)
+        if name and address and name not in address:
+            return f"{name}, {address}"
+        return name or address or _ld_plain(value.get("url")) \
+            or _ld_plain(value)
+    return _ld_plain(value)
+
+
 
 def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
         items: list) -> str:
@@ -1426,6 +2074,11 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
     P27-EXTRACT-RAG adds Article/Person/Organization/Movie/Music/
     Podcast/Service/Dataset/RealEstate/Discussion/ItemList shells
     and JobPosting salary, aggregate rating and Event offers.
+    P28-EXTRACT-RAG adds subtype families (Event/Organization/
+    Place/CreativeWork/Product/Medical kinds) and a generic
+    fallback: any other named type with a published description
+    or facts extracts, while site-chrome/value-object types and
+    name-only data stay refused.
     Only fields actually present — nothing is composed or guessed,
     and a price/date is rendered exactly as published. Used when
     the visible page is a shell/preview but the page itself
@@ -1436,7 +2089,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
             continue
         raw_kind = item.get("@type")
         if isinstance(raw_kind, list):
-            raw_kind = next((k for k in raw_kind if isinstance(k, str)), "")
+            # A type list names several types; the first one this
+            # extractor knows decides the shape (["Thing",
+            # "Product"] is a product, not a generic thing).
+            raw_kind = next(
+                (k for k in raw_kind
+                 if isinstance(k, str) and k in _KNOWN_KINDS),
+                next((k for k in raw_kind if isinstance(k, str)), ""))
         kind = str(raw_kind or "")
         if kind in ("FAQPage", "QAPage"):
             entities = item.get("mainEntity")
@@ -1449,16 +2108,36 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     or _ld_plain(entity.get("text"))
                 # P26: a suggested answer is still the page's own
                 # published answer when no accepted one exists.
-                answer = _ld_plain(entity.get("acceptedAnswer")) \
-                    or _ld_plain(entity.get("suggestedAnswer"))
-                if question and answer:
-                    sections.append(f"## {question}\n\n{answer}")
-        elif kind in ("Recipe", "HowTo"):
+                # P29-EXTRACT-RAG: beside an accepted answer the
+                # suggested ones are still published content
+                # (QAPage), not duplicates to drop.
+                answers = []
+                for key in ("acceptedAnswer", "suggestedAnswer"):
+                    value = entity.get(key)
+                    if isinstance(value, dict):
+                        value = [value]
+                    if isinstance(value, list):
+                        answers.extend(
+                            text for text in
+                            (_ld_plain(entry) for entry in value)
+                            if text and text not in answers)
+                    elif _ld_plain(value) \
+                            and _ld_plain(value) not in answers:
+                        answers.append(_ld_plain(value))
+                if question and answers:
+                    parts = [f"## {question}"]
+                    detail = _ld_plain(entity.get("text"))
+                    if detail and detail != question:
+                        parts.append(detail)
+                    parts.extend(answers)
+                    sections.append("\n\n".join(parts))
+        elif kind in ("Recipe", "HowTo", "HowToSection"):
             name = _ld_plain(item.get("name"))
             description = _ld_plain(item.get("description"))
             ingredients = item.get("recipeIngredient") or []
             steps_raw = (item.get("recipeInstructions")
-                         or item.get("step") or [])
+                         or item.get("step")
+                         or item.get("itemListElement") or [])
             if isinstance(steps_raw, (str, dict)):
                 steps_raw = [steps_raw]
             steps: list[str] = []
@@ -1487,6 +2166,19 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 calories = _ld_plain(nutrition.get("calories"))
                 if calories:
                     facts.append(f"Calories: {calories}")
+            # P30-EXTRACT-RAG: a HowTo's supplies and tools are
+            # published content, like a recipe's ingredients.
+            for label, key in (("Supplies", "supply"),
+                               ("Tools", "tool")):
+                entries = item.get(key) or []
+                if isinstance(entries, (str, dict)):
+                    entries = [entries]
+                names = [text for text in
+                         (_ld_plain(entry) for entry in entries)
+                         if text]
+                if names:
+                    facts.append(
+                        f"{label}: " + ", ".join(names))
             parts = []
             if name:
                 parts.append(f"# {name}")
@@ -1524,47 +2216,82 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     lines.append(f"{len(lines) + 1}. {label}"
                                  + (f" ({url})" if url else ""))
             if len(lines) >= 2:
+                # P28-EXTRACT-RAG: the 50-item cap states its
+                # true total (numberOfItems as published, else
+                # the entries the page carried).
+                total_items = item.get("numberOfItems")
+                if not isinstance(total_items, int) \
+                        or total_items < len(lines):
+                    total_items = max(len(entries), len(lines))
+                if total_items > len(lines):
+                    lines.append(
+                        f"Showing {len(lines)} of {total_items} items.")
                 heading = f"# {name}\n\n" if name else ""
                 sections.append(heading + "\n".join(lines))
-        elif kind in ("Product", "Event", "JobPosting", "Course",
-                      "Book", "VideoObject", "Review",
-                      "SoftwareApplication", "MobileApplication",
-                      "WebApplication",
-                      "Article", "NewsArticle", "BlogPosting",
-                      "ScholarlyArticle", "TechArticle", "Report",
-                      "DiscussionForumPosting", "SocialMediaPosting",
-                      "LiveBlogPosting",
-                      "Person", "Organization", "Corporation", "NGO",
-                      "Movie", "TVSeries", "MusicAlbum",
-                      "MusicRecording", "MusicGroup",
-                      "PodcastEpisode", "PodcastSeries",
-                      "Service", "Dataset", "RealEstateListing",
-                      "Apartment", "Vehicle", "Car") \
-                or kind in _LOCAL_BUSINESS_KINDS:
+        elif kind in _KNOWN_KINDS or (
+                kind and kind not in _NON_CONTENT_KINDS):
             name = _ld_plain(item.get("name") or item.get("title")
-                             or item.get("headline"))
+                             or item.get("headline")
+                             or item.get("claimReviewed"))
             description = _ld_plain(item.get("description"))
             facts: list[str] = []
-            if kind == "Product":
-                brand = _ld_plain(item.get("brand"))
-                if brand:
-                    facts.append(f"Brand: {brand}")
+            extra_parts: list[str] = []
+            if kind in _PRODUCT_KINDS:
+                for label, key in (("Brand", "brand"),
+                                   ("Provider", "provider"),
+                                   ("Category", "category"),
+                                   ("Active ingredient",
+                                    "activeIngredient"),
+                                   ("Model", "model"),
+                                   ("GTIN", "gtin13"),
+                                   ("GTIN", "gtin"),
+                                   ("SKU", "sku"),
+                                   ("MPN", "mpn")):
+                    value = _ld_plain(item.get(key))
+                    if value and not any(
+                            f.startswith(f"{label}:")
+                            for f in facts):
+                        facts.append(f"{label}: {value}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
-            elif kind == "Event":
+                # P30-EXTRACT-RAG: published reviews on the
+                # product shell are content, with a stated cap.
+                reviews = item.get("review")
+                if isinstance(reviews, dict):
+                    reviews = [reviews]
+                if isinstance(reviews, list) and reviews:
+                    lines = []
+                    for review in reviews[:10]:
+                        if not isinstance(review, dict):
+                            continue
+                        text = _ld_plain(review.get("reviewBody"))
+                        if not text:
+                            continue
+                        author = _ld_plain(review.get("author"))
+                        lines.append(
+                            f"- {author}: {text}" if author
+                            else f"- {text}")
+                    if lines:
+                        if len(reviews) > len(lines):
+                            lines.append(
+                                f"Showing {len(lines)} of "
+                                f"{len(reviews)} reviews.")
+                        extra_parts.append(
+                            "## Reviews\n\n" + "\n".join(lines))
+            elif kind in _EVENT_KINDS:
                 for label, key in (("Starts", "startDate"),
                                    ("Ends", "endDate")):
                     when = _ld_plain(item.get(key))
                     if when:
                         facts.append(f"{label}: {when}")
-                location = item.get("location")
-                place = _ld_address(location) \
-                    or _ld_plain(location)
-                if not place and isinstance(location, dict):
-                    # VirtualLocation publishes a URL, not an address.
-                    place = _ld_plain(location.get("url"))
+                place = _place_text(item.get("location"))
                 if place:
                     facts.append(f"Location: {place}")
+                for label, key in (("Organiser", "organizer"),
+                                   ("Performer", "performer")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
                 facts.extend(_offer_facts(item.get("offers")))
             elif kind == "JobPosting":
                 org = _ld_plain(item.get("hiringOrganization"))
@@ -1575,7 +2302,11 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     facts.append(f"Location: {place}")
                 for label, key in (("Employment type", "employmentType"),
                                    ("Posted", "datePosted"),
-                                   ("Apply by", "validThrough")):
+                                   ("Apply by", "validThrough"),
+                                   ("Benefits", "jobBenefits"),
+                                   ("Qualifications", "qualifications"),
+                                   ("Responsibilities",
+                                    "responsibilities")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -1655,8 +2386,37 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                           "SocialMediaPosting", "LiveBlogPosting"):
                 # A short published body is still the page's own
                 # content (the long-articleBody path runs earlier).
+                # P29-EXTRACT-RAG: abstract and body are both
+                # published content; a discussion post's text and
+                # its comments are the page, not decoration.
+                body_text = _ld_plain(item.get("articleBody")) \
+                    or _ld_plain(item.get("text"))
                 description = description or _ld_plain(
-                    item.get("articleBody"))
+                    item.get("abstract")) or body_text
+                if body_text and body_text != description:
+                    extra_parts.append(body_text)
+                comments = item.get("comment")
+                if isinstance(comments, dict):
+                    comments = [comments]
+                if isinstance(comments, list) and comments:
+                    lines = []
+                    for comment in comments[:20]:
+                        if not isinstance(comment, dict):
+                            continue
+                        text = _ld_plain(comment.get("text"))
+                        if not text:
+                            continue
+                        author = _ld_plain(comment.get("author"))
+                        lines.append(
+                            f"- {author}: {text}" if author
+                            else f"- {text}")
+                    if lines:
+                        if len(comments) > len(lines):
+                            lines.append(
+                                f"Showing {len(lines)} of "
+                                f"{len(comments)} comments.")
+                        extra_parts.append(
+                            "## Comments\n\n" + "\n".join(lines))
                 for label, key in (("Author", "author"),
                                    ("Published", "datePublished"),
                                    ("Publisher", "publisher"),
@@ -1671,19 +2431,22 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
-            elif kind in ("Organization", "Corporation", "NGO"):
-                place = _ld_address(item.get("address"))
+            elif kind in _ORG_KINDS:
+                place = _place_text(item.get("address")
+                                    or item.get("location"))
                 if place:
                     facts.append(f"Address: {place}")
                 for label, key in (("Phone", "telephone"),
                                    ("Email", "email"),
-                                   ("Founded", "foundingDate")):
+                                   ("Founded", "foundingDate"),
+                                   ("Sport", "sport")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
                 facts.extend(_rating_facts(item))
             elif kind in ("Movie", "TVSeries"):
                 for label, key in (("Director", "director"),
+                                   ("Actor", "actor"),
                                    ("Released", "datePublished")):
                     value = _ld_plain(item.get(key))
                     if value:
@@ -1722,23 +2485,112 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
             elif kind == "Dataset":
                 for label, key in (("Creator", "creator"),
                                    ("Published", "datePublished"),
-                                   ("Coverage", "temporalCoverage")):
+                                   ("Coverage", "temporalCoverage"),
+                                   ("Area", "spatialCoverage"),
+                                   ("Licence", "license")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
-            elif kind in ("RealEstateListing", "Apartment",
-                          "Vehicle", "Car"):
-                place = _ld_address(item.get("address"))
+                # P29-EXTRACT-RAG: what the dataset measures and
+                # where its files are is the content of the page.
+                variables = item.get("variableMeasured")
+                if isinstance(variables, list):
+                    variables = ", ".join(
+                        _ld_plain(v) for v in variables if _ld_plain(v))
+                else:
+                    variables = _ld_plain(variables)
+                if variables:
+                    facts.append(f"Variables: {variables}")
+                distributions = item.get("distribution")
+                if isinstance(distributions, dict):
+                    distributions = [distributions]
+                for dist in distributions or []:
+                    if not isinstance(dist, dict):
+                        continue
+                    url = _ld_plain(dist.get("contentUrl"))
+                    fmt = _ld_plain(dist.get("encodingFormat"))
+                    if url:
+                        facts.append(
+                            "Download: " + url
+                            + (f" ({fmt})" if fmt else ""))
+            elif kind in ("RealEstateListing", "Apartment"):
+                place = _place_text(item.get("address"))
                 if place:
                     facts.append(f"Address: {place}")
                 for label, key in (("Rooms", "numberOfRooms"),
+                                   ("Bathrooms",
+                                    "numberOfBathroomsTotal"),
                                    ("Brand", "brand"),
                                    ("Model", "model")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                floor_size = item.get("floorSize")
+                if isinstance(floor_size, dict):
+                    size = _ld_plain(floor_size.get("value"))
+                    unit = _ld_plain(floor_size.get("unitText"))
+                    if size:
+                        facts.append(
+                            f"Floor size: {size}"
+                            + (f" {unit}" if unit else ""))
                 facts.extend(_offer_facts(item.get("offers")))
-            else:  # SoftwareApplication and kin
+            elif kind in _PLACE_KINDS:
+                place = _place_text(item.get("address")
+                                    or item.get("location"))
+                if place:
+                    facts.append(f"Address: {place}")
+                for label, key in (("Phone", "telephone"),
+                                   ("Hours", "openingHours"),
+                                   ("Price range", "priceRange")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+                facts.extend(_rating_facts(item))
+            elif kind in _MEDICAL_KINDS:
+                for label, key in (
+                        ("Symptoms", "signOrSymptom"),
+                        ("Treatment", "possibleTreatment"),
+                        ("Active ingredient", "activeIngredient"),
+                        ("Dosage form", "dosageForm")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+            elif kind == "ClaimReview":
+                # P29-EXTRACT-RAG: the claim is the heading (set
+                # above from claimReviewed); the verdict is the
+                # content a fact-check shell exists to show.
+                rating = item.get("reviewRating")
+                if isinstance(rating, dict):
+                    verdict = _ld_plain(rating.get("alternateName"))
+                    value = _ld_plain(rating.get("ratingValue"))
+                    if verdict:
+                        facts.append(f"Verdict: {verdict}")
+                    if value:
+                        facts.append(f"Rating: {value}")
+                for label, key in (("Author", "author"),
+                                   ("Published", "datePublished")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+            elif kind in _CREATIVE_KINDS:
+                for label, key in (("Author", "author"),
+                                   ("Creator", "creator"),
+                                   ("Published", "datePublished"),
+                                   ("Publisher", "publisher"),
+                                   ("Genre", "genre")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+                duration = _ld_duration(item.get("duration"))
+                if duration:
+                    facts.append(f"Duration: {duration}")
+                for key in ("contentUrl", "embedUrl"):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"Media: {value}")
+                        break
+                facts.extend(_rating_facts(item))
+            elif kind in _SOFTWARE_KINDS:
                 for label, key in (
                         ("Category", "applicationCategory"),
                         ("Operating system", "operatingSystem"),
@@ -1748,6 +2600,78 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         facts.append(f"{label}: {value}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
+            else:
+                # Generic published thing: common facts only,
+                # exactly as published; name alone still refuses
+                # below (no description and no facts, no section).
+                for label, key in (
+                        ("Author", "author"), ("Creator", "creator"),
+                        ("Provider", "provider"),
+                        ("Publisher", "publisher"),
+                        ("Funder", "funder"),
+                        ("Published", "datePublished"),
+                        ("Starts", "startDate"), ("Ends", "endDate"),
+                        ("Phone", "telephone"), ("Email", "email"),
+                        ("Genre", "genre"), ("Category", "category"),
+                        ("Sport", "sport"),
+                        ("Active ingredient", "activeIngredient")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
+                place = _place_text(item.get("address")
+                                    or item.get("location"))
+                if place:
+                    facts.append(f"Location: {place}")
+                duration = _ld_duration(item.get("duration"))
+                if duration:
+                    facts.append(f"Duration: {duration}")
+                facts.extend(_offer_facts(item.get("offers")))
+                facts.extend(_rating_facts(item))
+            # P30-EXTRACT-RAG: a published transcript is the
+            # content of a video/podcast shell, and a quotation's
+            # text is its content (the speaker is the heading).
+            transcript = _ld_plain(item.get("transcript"))
+            if transcript and transcript != description:
+                extra_parts.append(
+                    "## Transcript\n\n" + transcript)
+            if kind == "Quotation":
+                description = description or _ld_plain(
+                    item.get("text"))
+                name = name or _ld_plain(
+                    item.get("spokenByCharacter")) \
+                    or _ld_plain(item.get("author")) \
+                    or "Quotation"
+            # P29-EXTRACT-RAG: chapters/episodes/tracks in
+            # hasPart (or episode/track) are published content
+            # a Book/series shell was refused for lacking.
+            for part_key in ("hasPart", "episode", "track"):
+                part_items = item.get(part_key)
+                if isinstance(part_items, dict):
+                    part_items = [part_items]
+                if not isinstance(part_items, list) \
+                        or not part_items:
+                    continue
+                lines = []
+                for part in part_items[:20]:
+                    if not isinstance(part, dict):
+                        continue
+                    part_name = _ld_plain(
+                        part.get("name") or part.get("headline"))
+                    part_text = _ld_plain(part.get("text")) \
+                        or _ld_plain(part.get("description")) \
+                        or _ld_plain(part.get("abstract"))
+                    if part_name and part_text:
+                        lines.append(f"## {part_name}\n\n{part_text}")
+                    elif part_name:
+                        lines.append(f"- {part_name}")
+                    elif part_text:
+                        lines.append(part_text)
+                if lines:
+                    if len(part_items) > 20:
+                        lines.append(
+                            f"Showing 20 of {len(part_items)} parts.")
+                    extra_parts.append("\n\n".join(lines))
+                break
             parts = []
             if name:
                 parts.append(f"# {name}")
@@ -1755,11 +2679,209 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 parts.append(description)
             if facts:
                 parts.append("\n".join(f"- {fact}" for fact in facts))
+            parts.extend(extra_parts)
             # Name alone is a label, not content: require a
             # description or published facts beside it.
             if name and len(parts) > 1:
                 sections.append("\n\n".join(parts))
     return "\n\n".join(sections)
+
+
+# P29-EXTRACT-RAG: app shells that publish their content in an
+# embedded JSON payload (__NEXT_DATA__, window.__INITIAL_STATE__
+# / __PRELOADED_STATE__ / __APOLLO_STATE__) were refused js_only
+# even though the article is in the served HTML. Reading the
+# payload as published is not JS rendering and none is faked:
+# only title+body-shaped objects with a real body count, nav/
+# user/config subtrees are skipped, and the warning states
+# where the text came from. Devalue/RSC payloads (Nuxt
+# __NUXT_DATA__, Next flight data) are not plain JSON objects
+# and stay refused rather than guessed at.
+_EMBEDDED_SKIP_KEYS = frozenset({
+    "user", "session", "auth", "token", "password", "email",
+    "menu", "nav", "navigation", "config", "settings", "theme",
+    "locale", "translations", "i18n",
+})
+_EMBEDDED_TITLE_KEYS = ("title", "headline", "name")
+_EMBEDDED_BODY_KEYS = ("articleBody", "body", "content", "text",
+                       "description", "abstract", "excerpt", "html")
+_EMBEDDED_ASSIGN_RE = re.compile(
+    r"(?:window\.|self\.)?(?:__(?:INITIAL_STATE|PRELOADED_STATE|"
+    r"APOLLO_STATE|NEXT_DATA|NUXT)__|__remixContext)"
+    r"\s*=\s*(\{.*\})\s*;?\s*$",
+    re.DOTALL)
+
+
+def _devalue_unflatten(values: list):  # noqa: PLR0911 — one return per tag kind
+    """Decode a devalue payload (Nuxt __NUXT_DATA__) as data.
+
+    The format is a flat JSON array: entry 0 is the root, and
+    object/array entries hold indices into the array instead of
+    nested values. Special types are tagged arrays (["Date",
+    iso], ["Set", ...indices], ["Map", k, v, ...]); negative
+    indices are undefined/NaN/infinity sentinels. Bounded and
+    cycle-safe; unknown tags degrade to their payload, never
+    to executed code. This reads what the page published —
+    no JavaScript is run."""
+    if not values or len(values) > 100_000:
+        return None
+    memo: dict[int, object] = {}
+    budget = [50_000]
+
+    def resolve(index, depth):  # noqa: PLR0911 — one return per tag kind
+        if not isinstance(index, int) or isinstance(index, bool) \
+                or depth > 30 or budget[0] <= 0:
+            return None
+        if index < 0:
+            return None  # undefined / NaN / infinity sentinel
+        if index >= len(values):
+            return None
+        if index in memo:
+            return memo[index]
+        budget[0] -= 1
+        value = values[index]
+        if isinstance(value, dict):
+            out: dict = {}
+            memo[index] = out
+            for key, ref in list(value.items())[:1000]:
+                out[key] = resolve(ref, depth + 1) \
+                    if isinstance(ref, int) else ref
+            return out
+        if isinstance(value, list):
+            if value and isinstance(value[0], str) \
+                    and value[0] in ("Date", "RegExp", "BigInt",
+                                     "URL", "undefined"):
+                memo[index] = str(value[1]) if len(value) > 1 else ""
+                return memo[index]
+            if value and value[0] in ("Set", "Map"):
+                refs = value[1:1001]
+                if value[0] == "Set":
+                    out_list = [resolve(ref, depth + 1)
+                                for ref in refs]
+                else:
+                    out_list = [
+                        resolve(refs[i + 1], depth + 1)
+                        for i in range(0, len(refs) - 1, 2)]
+                memo[index] = out_list
+                return out_list
+            out_list = []
+            memo[index] = out_list
+            out_list.extend(
+                resolve(ref, depth + 1)
+                if isinstance(ref, int) else ref
+                for ref in value[:1000])
+            return out_list
+        memo[index] = value
+        return value
+
+    return resolve(0, 0)
+
+
+def _embedded_state_markdown(  # noqa: PLR0912, PLR0915 — one linear payload walk
+        root: _Node) -> tuple[str, list]:
+    """Markdown from embedded app-state JSON, plus cap warnings."""
+    payloads = []
+    for node in _walk(root):
+        if node.tag != "script":
+            continue
+        raw = "".join(_walk_text(node)).strip()
+        if not raw or len(raw) > 2_000_000:
+            continue
+        script_id = (node.attrs.get("id") or "").strip()
+        media_type = (node.attrs.get("type") or "").split(";")[0] \
+            .strip().lower()
+        candidate = ""
+        # P30-EXTRACT-RAG: any application/json payload the page
+        # embeds (not only the named state blobs), SvelteKit's
+        # fetched-data scripts, and Nuxt's devalue payload are
+        # the same published-data shape. JSON-LD is excluded —
+        # the structured-data path owns it.
+        if media_type == "application/json" or (
+                script_id in ("__NEXT_DATA__", "__INITIAL_STATE__",
+                              "__PRELOADED_STATE__",
+                              "__APOLLO_STATE__", "__NUXT_DATA__")
+                and media_type in ("application/json", "")):
+            candidate = raw
+        else:
+            match = _EMBEDDED_ASSIGN_RE.match(raw)
+            if match:
+                candidate = match.group(1)
+        if not candidate:
+            continue
+        try:
+            payload = json.loads(candidate)
+        except (ValueError, RecursionError):
+            continue
+        if script_id == "__NUXT_DATA__" \
+                and isinstance(payload, list):
+            payload = _devalue_unflatten(payload)
+            if payload is None:
+                continue
+        if "data-sveltekit-fetched" in node.attrs \
+                and isinstance(payload, dict) \
+                and isinstance(payload.get("body"), str):
+            with contextlib.suppress(ValueError, RecursionError):
+                payload = json.loads(payload["body"])
+        payloads.append(payload)
+    if not payloads:
+        return "", []
+    candidates: list[tuple[int, str, str]] = []
+    seen_bodies: set[str] = set()
+    budget = [20_000]
+
+    def visit(value, depth: int) -> None:
+        if depth > 12 or budget[0] <= 0:
+            return
+        budget[0] -= 1
+        if isinstance(value, dict):
+            def _embedded_text(entry):
+                # WordPress REST shape: {"rendered": "..."}.
+                if isinstance(entry, dict):
+                    entry = entry.get("rendered")
+                return entry if isinstance(entry, str) else ""
+
+            title = next(
+                (text.strip() for key in _EMBEDDED_TITLE_KEYS
+                 if 3 <= len(text := _embedded_text(
+                     value.get(key)).strip()) <= 300), "")
+            body = next(
+                (text for key in _EMBEDDED_BODY_KEYS
+                 if len(text := _embedded_text(
+                     value.get(key))) >= 100), "")
+            if title and body:
+                text = body
+                if "<" in text:
+                    text = _strip_html_fragment(
+                        re.sub(r"</p\s*>", "\n\n", text,
+                               flags=re.IGNORECASE))
+                text = text.strip()
+                words = count_words(text)
+                fingerprint = " ".join(text.split())[:200]
+                if words >= 15 and fingerprint not in seen_bodies:
+                    seen_bodies.add(fingerprint)
+                    candidates.append((words, title, text))
+            for key, entry in value.items():
+                if str(key).lower() not in _EMBEDDED_SKIP_KEYS:
+                    visit(entry, depth + 1)
+        elif isinstance(value, list):
+            for entry in value[:200]:
+                visit(entry, depth + 1)
+
+    for payload in payloads:
+        visit(payload, 0)
+    if not candidates:
+        return "", []
+    candidates.sort(key=lambda c: c[0], reverse=True)
+    shown = candidates[:3]
+    sections = [f"# {title}\n\n{body}"
+                for _words, title, body in shown]
+    warnings = []
+    if len(candidates) > len(shown):
+        warnings.append(
+            f"The page's embedded data carries {len(candidates)} "
+            f"articles; only the {len(shown)} longest are included.")
+    return "\n\n".join(sections), warnings
+
 
 
 def _noscript_text(root: _Node) -> str:
@@ -1859,7 +2981,9 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
         warnings.append(
             "This page is nested very deeply; its structure was "
             "flattened so the text could still be read.")
-    meta, page_title, feeds = _metadata(root, base_url, structured)
+    meta, page_title, feeds, meta_warnings = _metadata(
+        root, base_url, structured)
+    warnings.extend(meta_warnings)
     main, root_is_body = _main_root(root)
     blocks = _blocks(main, base_url, root_is_body)
     markdown = "\n\n".join(b for b in blocks if b.strip()).strip()
@@ -1909,6 +3033,22 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                 "The visible page showed little readable text; the "
                 "content was taken from the page's own structured "
                 "data (JSON-LD).")
+    if word_count < 50:
+        # P29-EXTRACT-RAG: embedded app-state payloads publish
+        # the article in the served HTML; read it as published
+        # (stated), still without running any JavaScript.
+        embedded_md, embedded_warnings = \
+            _embedded_state_markdown(root)
+        embedded_words = count_words(embedded_md)
+        if embedded_words >= 15 and embedded_words > word_count:
+            markdown = embedded_md
+            word_count = embedded_words
+            from_fallback = True
+            warnings.append(
+                "The visible page showed little readable text; "
+                "the content was taken from data embedded in "
+                "the page itself, not from running JavaScript.")
+            warnings.extend(embedded_warnings)
     if word_count < 10:
         noscript = _noscript_text(root)
         if count_words(noscript) >= 10:
@@ -1920,6 +3060,31 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                 "This page needs JavaScript for its main content; "
                 "the text shown is the page's own no-JavaScript "
                 "fallback, which may be incomplete.")
+    if word_count < 50:
+        # P30-EXTRACT-RAG: an iframe srcdoc document is served
+        # in the page itself; read it as published (stated)
+        # instead of refusing the shell around it.
+        for node in _walk(root):
+            if node.tag != "iframe":
+                continue
+            srcdoc = node.attrs.get("srcdoc") or ""
+            if len(srcdoc) < 100:
+                continue
+            try:
+                inner = _extract_html_inner(srcdoc, base_url)
+            except ExtractError:
+                continue
+            inner_words = inner.get("word_count") or count_words(
+                inner.get("markdown") or "")
+            if inner_words >= 15 and inner_words > word_count:
+                markdown = inner["markdown"]
+                word_count = inner_words
+                from_fallback = True
+                warnings.append(
+                    "The visible page showed little readable "
+                    "text; the content was taken from a document "
+                    "embedded in the page itself (iframe).")
+                break
     lowered = (html or "").lower()
     has_paywall = (any(p in lowered for p in _PAYWALL_PHRASES)
                    or "paywall" in lowered)
@@ -1927,6 +3092,13 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
         raise ExtractError("paywall")
     shell = _js_shell(root)
     if word_count < 10:
+        if meta.get("redirect_url"):
+            raise ExtractError(
+                "empty",
+                "That page only redirects to "
+                f"{meta['redirect_url']}, so there was no "
+                "article text to extract there. Open that "
+                "address to read it.")
         if any(p in lowered for p in _JS_PHRASES) \
                 or lowered.count("<script") >= 3 or shell:
             raise ExtractError("js_only")
@@ -1954,11 +3126,16 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                 if desc.tag in ("img", "picture"):
                     captions[id(desc)] = caption
 
+    # P31: an <img> inside <picture> is the picture's fallback,
+    # not a second image.
+    picture_img_ids = {id(desc) for node in _walk_clean(main, root_is_body)
+                       if node.tag == "picture"
+                       for desc in _walk(node) if desc.tag == "img"}
     headings, links, images, tables, code_blocks = [], [], [], [], []
     seen_links, seen_images = set(), set()
     totals = {"headings": 0, "links": 0, "images": 0, "tables": 0,
               "code_blocks": 0}
-    code_truncated = False
+    longest_code = 0
     for node in _walk_clean(main, root_is_body):
         if node.tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
             text = _text_of(node)
@@ -1970,11 +3147,24 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                         "level": int(node.tag[1]), "text": text,
                         "id": anchor,
                         "url": f"{base_url}#{anchor}" if anchor else ""})
+        elif node.tag in ("iframe", "object", "embed"):
+            label, url = _embed_link(node, base_url)
+            if url and url not in seen_links:
+                seen_links.add(url)
+                totals["links"] += 1
+                if len(links) < MAX_LINKS:
+                    links.append({
+                        "text": label, "url": url, "kind": "embed",
+                        "rel": [], "title": label})
         elif node.tag == "a":
-            href = (node.attrs.get("href") or "").strip()
-            if href and not href.startswith(("#", "javascript:", "data:")):
+            # P32: tab-obfuscated javascript:/data: is still
+            # javascript:/data: once a browser reads it.
+            href = _clean_href(node.attrs.get("href") or "")
+            if href and not href.lower().startswith(
+                    ("#", "javascript:", "data:", "vbscript:")):
                 absolute = (href if href.lower().startswith(("mailto:", "tel:"))
-                            else urljoin(base_url, href))
+                            else urljoin(base_url, href)
+                            .replace(" ", "%20"))
                 if absolute not in seen_links:
                     seen_links.add(absolute)
                     totals["links"] += 1
@@ -1987,7 +3177,8 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                             "kind": _link_kind(href, absolute, base_url),
                             "rel": (node.attrs.get("rel") or "").split(),
                             "title": (node.attrs.get("title") or "").strip()})
-        elif node.tag in ("img", "picture"):
+        elif node.tag in ("img", "picture") \
+                and id(node) not in picture_img_ids:
             if node.tag == "picture":
                 img = next((n for n in _walk(node) if n.tag == "img"), None)
                 source = next((n for n in _walk(node) if n.tag == "source"
@@ -2036,22 +3227,37 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                         images.append({"alt": "", "url": absolute,
                                        "caption": "", "width": None,
                                        "height": None})
+            # P31: caption/subtitle tracks are published text
+            # resources; surface them as links, never fetched.
+            for desc in _walk(node):
+                if desc.tag != "track":
+                    continue
+                kind = (desc.attrs.get("kind") or "").strip().lower()
+                if kind not in ("captions", "subtitles"):
+                    continue
+                track_url = _http_url(
+                    base_url, (desc.attrs.get("src") or "").strip())
+                if track_url and track_url not in seen_links:
+                    seen_links.add(track_url)
+                    totals["links"] += 1
+                    if len(links) < MAX_LINKS:
+                        links.append({
+                            "text": (desc.attrs.get("label") or "").strip()
+                            or kind.capitalize(),
+                            "url": track_url, "kind": kind,
+                            "rel": [], "title": ""})
         elif node.tag == "table":
             data = _table_data(node)
             if data["headers"] or data["rows"]:
                 totals["tables"] += 1
                 if len(tables) < MAX_TABLES:
                     tables.append(data)
-                if data["truncated"]:
-                    warnings.append(
-                        f"A table has {data['row_count']} rows; only the "
-                        f"first {MAX_TABLE_ROWS} are included.")
+                warnings.extend(_table_cap_warnings(data))
         elif node.tag == "pre":
             code = "".join(_walk_text(node)).strip("\n")
             if code.strip():
                 totals["code_blocks"] += 1
-                if len(code) > MAX_CODE_CHARS:
-                    code_truncated = True
+                longest_code = max(longest_code, len(code))
                 if len(code_blocks) < MAX_CODE_BLOCKS:
                     code_blocks.append({
                         "language": _code_language(node),
@@ -2067,10 +3273,21 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
             warnings.append(
                 f"The page has {totals[key]} {label}; only the "
                 f"first {cap} are included.")
-    if code_truncated:
+    if longest_code > MAX_CODE_CHARS:
         warnings.append(
-            f"A code block was truncated at {MAX_CODE_CHARS:,} characters.")
-    lists = _collect_lists(main, base_url, root_is_body)
+            f"A code block has {longest_code:,} characters; code "
+            f"blocks are truncated at {MAX_CODE_CHARS:,} characters.")
+    lists, total_lists, total_items, kept_items = _collect_lists(
+        main, base_url, root_is_body)
+    if total_lists > MAX_LISTS:
+        warnings.append(
+            f"The page has {total_lists} lists; only the first "
+            f"{MAX_LISTS} are included.")
+    if total_items > kept_items and total_lists <= MAX_LISTS:
+        warnings.append(
+            f"The page's lists have {total_items} items; only "
+            f"{kept_items} are included (at most {MAX_LIST_ITEMS} "
+            f"per list).")
     return _result(
         "page", base_url,
         page_title or (headings[0]["text"] if headings else ""),
@@ -2136,10 +3353,27 @@ def _entry(**fields) -> dict:
     return entry
 
 
+def _entry_cap_warnings(summary_truncated: int,
+                        content_truncated: int) -> list:
+    """Feed entry text caps stated with counts (P28-EXTRACT-RAG:
+    summaries/contents were sliced at 2,000/20,000 silently)."""
+    warnings = []
+    if summary_truncated:
+        warnings.append(
+            f"{summary_truncated} entry summary(s) were truncated "
+            f"at 2,000 characters.")
+    if content_truncated:
+        warnings.append(
+            f"{content_truncated} entry content(s) were truncated "
+            f"at 20,000 characters.")
+    return warnings
+
+
 def _feed_result(  # noqa: PLR0913 — one result shape for every feed kind
         url: str, title: str, description: str, entries: list,
         language: str = "", *, kind: str = "feed",
-        total_entries: int | None = None) -> dict:
+        total_entries: int | None = None,
+        extra_warnings: list | None = None) -> dict:
     # Callers build only the first MAX_FEED_ENTRIES entries and pass
     # the true total (P21-STRESS: building every entry of a 20k-item
     # feed just to discard all but 100); the warning stays exact.
@@ -2147,7 +3381,7 @@ def _feed_result(  # noqa: PLR0913 — one result shape for every feed kind
     if not entries:
         raise ExtractError("empty",
                            "That feed has no entries Sangam can read.")
-    warnings = []
+    warnings = list(extra_warnings or [])
     total = len(entries) if total_entries is None else total_entries
     if total > MAX_FEED_ENTRIES:
         warnings.append(f"The feed has {total} entries; only the "
@@ -2205,6 +3439,7 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
         language = root.attrib.get(
             "{http://www.w3.org/XML/1998/namespace}lang", "")
         total = 0
+        summary_cut = content_cut = 0
         for entry in root:
             if _local(entry.tag) != "entry":
                 continue
@@ -2242,9 +3477,12 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
                         "url": urljoin(url, child.attrib["href"]),
                         "type": child.attrib.get("type", "")})
             summary = _strip_html_fragment(
-                _child_text(entry, "summary"))[:2_000]
+                _child_text(entry, "summary"))
             content = _strip_html_fragment(
-                _child_text(entry, "content"))[:20_000]
+                _child_text(entry, "content"))
+            summary_cut += len(summary) > 2_000
+            content_cut += len(content) > 20_000
+            summary, content = summary[:2_000], content[:20_000]
             entries.append({
                 "title": _child_text(entry, "title") or "Untitled",
                 "url": urljoin(url, link) if link else "",
@@ -2255,8 +3493,11 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
                 "content": content,
                 "categories": categories[:20],
                 "attachments": attachments[:10]})
-        return _feed_result(url, title, description, entries, language,
-                            total_entries=total)
+        return _feed_result(
+            url, title, description, entries, language,
+            total_entries=total,
+            extra_warnings=_entry_cap_warnings(summary_cut,
+                                               content_cut))
     if root_kind in ("urlset", "sitemapindex"):
         total = 0
         for node in root:
@@ -2300,6 +3541,7 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
     description = _child_text(scope, "description")
     language = _child_text(scope, "language")
     items = [c for c in root.iter() if _local(c.tag) == "item"]
+    summary_cut = content_cut = 0
     for item in items[:MAX_FEED_ENTRIES]:
         link = _child_text(item, "link")
         if not link:
@@ -2327,9 +3569,12 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
                     seen_attachments.add(key)
                     attachments.append(attachment)
         summary = _strip_html_fragment(
-            _child_text(item, "description", "summary"))[:2_000]
+            _child_text(item, "description", "summary"))
         content = _strip_html_fragment(
-            _child_text(item, "encoded", "content"))[:20_000]
+            _child_text(item, "encoded", "content"))
+        summary_cut += len(summary) > 2_000
+        content_cut += len(content) > 20_000
+        summary, content = summary[:2_000], content[:20_000]
         entries.append({
             "title": _child_text(item, "title") or "Untitled",
             "url": urljoin(url, link) if link else "",
@@ -2340,8 +3585,10 @@ def _extract_feed_inner(  # noqa: PLR0912, PLR0915 — RSS/Atom/RDF/sitemap/OPML
             "content": content,
             "categories": categories[:20],
             "attachments": attachments[:10]})
-    return _feed_result(url, title, description, entries, language,
-                        total_entries=len(items))
+    return _feed_result(
+        url, title, description, entries, language,
+        total_entries=len(items),
+        extra_warnings=_entry_cap_warnings(summary_cut, content_cut))
 
 
 def extract_feed(text: str, url: str) -> dict:
@@ -2390,6 +3637,7 @@ def extract_json_document(text: str, url: str) -> dict:
                  or "home_page_url" in parsed):
         entries = []
         total = 0
+        summary_cut = content_cut = 0
         for item in parsed["items"]:
             if not isinstance(item, dict):
                 continue
@@ -2404,8 +3652,11 @@ def extract_json_document(text: str, url: str) -> dict:
             content = str(item.get("content_text")
                           or _strip_html_fragment(
                               str(item.get("content_html") or "")))
-            content = " ".join(content.split())[:20_000]
+            content = " ".join(content.split())
             summary = " ".join(str(item.get("summary") or "").split())
+            summary_cut += len(summary) > 2_000
+            content_cut += len(content) > 20_000
+            content = content[:20_000]
             categories, attachments = _json_feed_lists(item, url)
             entries.append({
                 "title": str(item.get("title") or "Untitled"),
@@ -2420,10 +3671,12 @@ def extract_json_document(text: str, url: str) -> dict:
                 "content": content,
                 "categories": categories,
                 "attachments": attachments})
-        return _feed_result(url, str(parsed.get("title") or ""),
-                            str(parsed.get("description") or ""), entries,
-                            str(parsed.get("language") or ""),
-                            total_entries=total)
+        return _feed_result(
+            url, str(parsed.get("title") or ""),
+            str(parsed.get("description") or ""), entries,
+            str(parsed.get("language") or ""), total_entries=total,
+            extra_warnings=_entry_cap_warnings(summary_cut,
+                                               content_cut))
     title = ""
     if isinstance(parsed, dict):
         title = str(parsed.get("title") or parsed.get("name") or "")
@@ -2433,17 +3686,50 @@ def extract_json_document(text: str, url: str) -> dict:
                         ensure_ascii=False)
     markdown = f"# {title}\n\n```json\n{pretty}\n```"
     return _result("json", url, title, markdown,
-                   structured_data=[_sanitize_json(parsed)])
+                   structured_data=[_sanitize_json(parsed)],
+                   warnings=_sanitize_cap_warnings(parsed))
 
 
-def extract_markdown_document(text: str, url: str) -> dict:
+def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per element kind
+        text: str, url: str) -> dict:
     """A Markdown document URL: title/headings/links/images read
     from the Markdown itself, body kept verbatim."""
     body = (text or "").strip().lstrip("\ufeff").strip()
     if not body:
         raise ExtractError("empty")
+    # P32-EXTRACT-RAG: YAML frontmatter is the document's own
+    # metadata (title/author/date/tags), not body text — it
+    # was ignored for metadata and chunked/searchable as if
+    # the author had written "author: Asha" in the article.
+    # Only a closed block of simple key: value lines counts;
+    # anything else stays verbatim body.
+    frontmatter: dict[str, str] = {}
+    if body.startswith("---\n") or body.startswith("---\r\n"):
+        lines = body.splitlines()
+        for end in range(1, min(len(lines), 100)):
+            if lines[end].strip() in ("---", "..."):
+                parsed = {}
+                for line in lines[1:end]:
+                    match = re.match(
+                        r"([A-Za-z][\w-]*)\s*:\s*(.*)$", line)
+                    if match:
+                        parsed[match.group(1).lower()] = \
+                            match.group(2).strip().strip("\"'")
+                if parsed:
+                    frontmatter = parsed
+                    body = "\n".join(lines[end + 1:]).strip()
+                break
+            if lines[end].strip() and not re.match(
+                    r"[A-Za-z][\w-]*\s*:|\s+-\s", lines[end]):
+                break
+    if not body:
+        raise ExtractError("empty")
     headings, links, images = [], [], []
     seen_links, seen_images = set(), set()
+    # P28-EXTRACT-RAG: caps stated with true totals (headings were
+    # uncapped here, links/images capped silently).
+    totals = {"headings": 0, "links": 0, "images": 0}
+    title = ""
     in_fence = False
     for line in body.splitlines():
         if line.strip().startswith("```"):
@@ -2453,31 +3739,61 @@ def extract_markdown_document(text: str, url: str) -> dict:
             continue
         match = re.match(r"(#{1,6})\s+(.+?)\s*#*$", line)
         if match:
-            headings.append({"level": len(match.group(1)),
-                             "text": match.group(2).strip(),
-                             "id": "", "url": ""})
+            totals["headings"] += 1
+            if len(match.group(1)) == 1 and not title:
+                title = match.group(2).strip()
+            if len(headings) < MAX_HEADINGS:
+                headings.append({"level": len(match.group(1)),
+                                 "text": match.group(2).strip(),
+                                 "id": "", "url": ""})
     for alt, target in re.findall(r"!\[([^\]]*)\]\(([^)\s]+)", body):
         absolute = urljoin(url, target)
-        if absolute not in seen_images and len(images) < MAX_IMAGES:
+        if absolute not in seen_images:
             seen_images.add(absolute)
-            images.append({"alt": alt, "url": absolute, "caption": "",
-                           "width": None, "height": None})
+            totals["images"] += 1
+            if len(images) < MAX_IMAGES:
+                images.append({"alt": alt, "url": absolute, "caption": "",
+                               "width": None, "height": None})
     for label, target in re.findall(
             r"(?<!!)\[([^\]]+)\]\(([^)\s]+)", body):
         if target.startswith(("#", "javascript:", "data:")):
             continue
         absolute = (target if target.lower().startswith(("mailto:", "tel:"))
                     else urljoin(url, target))
-        if absolute not in seen_links and len(links) < MAX_LINKS:
+        if absolute not in seen_links:
             seen_links.add(absolute)
-            links.append({"text": label, "url": absolute,
-                          "kind": _link_kind(target, absolute, url),
-                          "rel": [], "title": ""})
-    title = next((h["text"] for h in headings if h["level"] == 1), "")
+            totals["links"] += 1
+            if len(links) < MAX_LINKS:
+                links.append({"text": label, "url": absolute,
+                              "kind": _link_kind(target, absolute, url),
+                              "rel": [], "title": ""})
+    if frontmatter.get("title"):
+        title = frontmatter["title"]
     if not title:
         title = urlparse(url).path.rsplit("/", 1)[-1] or url
+    metadata = _empty_metadata()
+    metadata.update({
+        "description": frontmatter.get("description", ""),
+        "author": frontmatter.get("author", ""),
+        "published": frontmatter.get("date", ""),
+        "language": frontmatter.get("lang")
+        or frontmatter.get("language", ""),
+        "keywords": [k.strip(" []") for k in re.split(
+            r"[,;]", frontmatter.get("tags")
+            or frontmatter.get("keywords", ""))
+            if k.strip(" []")][:20],
+    })
+    warnings = [
+        f"The document has {totals[key]} {label}; only the first "
+        f"{cap} are included."
+        for key, cap, label in (
+            ("headings", MAX_HEADINGS, "headings"),
+            ("links", MAX_LINKS, "links"),
+            ("images", MAX_IMAGES, "images"))
+        if totals[key] > cap]
     return _result("markdown", url, title, body, headings=headings,
-                   links=links, images=images)
+                   links=links, images=images, warnings=warnings,
+                   metadata=metadata)
 
 
 def extract_csv_document(text: str, url: str) -> dict:
@@ -2515,9 +3831,7 @@ def extract_csv_document(text: str, url: str) -> dict:
         warnings.append(f"{ragged} short or long row(s) were padded or "
                         "trimmed to the header width.")
     table = _make_table("", [h.strip() for h in headers], body)
-    if table["truncated"]:
-        warnings.append(f"The file has {table['row_count']} rows; only "
-                        f"the first {MAX_TABLE_ROWS} are included.")
+    warnings.extend(_table_cap_warnings(table, subject="The file"))
     title = urlparse(url).path.rsplit("/", 1)[-1] or url
     markdown = f"# {title}\n\n{_table_markdown(table)}"
     return _result("csv", url, title, markdown, tables=[table],

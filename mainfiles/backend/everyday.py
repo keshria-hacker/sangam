@@ -2317,6 +2317,2455 @@ def _marks(text: str) -> dict:
         "need 75%.")
 
 
+# ---------------- P28: recipe / home / travel / pay / tip / convert
+def _fraction_shown(frac) -> str:
+    """Exact plain fraction: 3, 3/4, or 2 1/4 (never a float)."""
+    if frac.denominator == 1:
+        return str(frac.numerator)
+    whole, rest = divmod(abs(frac.numerator), frac.denominator)
+    sign = "-" if frac < 0 else ""
+    if whole and rest:
+        return f"{sign}{whole} {rest}/{frac.denominator}"
+    return f"{frac.numerator}/{frac.denominator}"
+
+
+def _recipe(text: str) -> dict:  # noqa: PLR0912, PLR0915 — scale table
+    """Scale a recipe exactly (P28).
+
+    "serves 4 to 6: 200 g flour, 2 eggs, 1/2 tsp salt" scales
+    every leading quantity by the exact fraction 3/2; "double:" /
+    "half:" likewise. A line with no quantity ("salt to taste")
+    is kept word for word and counted in the note — never given
+    an invented amount. Ranges scale at both ends.
+    """
+    from fractions import Fraction  # noqa: PLC0415 — small stdlib
+
+    raw = (text or "").strip()
+    head, sep, body = raw.partition(":")
+    if not sep or not body.strip():
+        raise EverydayError(
+            "Write it like: serves 4 to 6: 200 g flour, 2 eggs — "
+            "or double: 200 g flour, 2 eggs.")
+    head = " ".join(head.lower().split())
+    serves = re.fullmatch(
+        r"(?:serves|for)\s+(\d+)\s+(?:to|instead of)\s+(\d+)", head)
+    # "for 8 instead of 4" reads new-first; "serves 4 to 6" old-first.
+    if serves and head.startswith("for"):
+        serves = (int(serves.group(2)), int(serves.group(1)))
+    elif serves:
+        serves = (int(serves.group(1)), int(serves.group(2)))
+    if serves:
+        old, new = serves
+        if old <= 0 or new <= 0 or old > 10000 or new > 10000:
+            raise EverydayError("Servings must be above zero.")
+        scale = Fraction(new, old)
+        lead = f"Serves {old} to {new} (×{_fraction_shown(scale)})"
+    elif head in ("double", "twice"):
+        scale, lead = Fraction(2), "Doubled (×2)"
+    elif head in ("half", "halve"):
+        scale, lead = Fraction(1, 2), "Halved (×1/2)"
+    elif head in ("triple",):
+        scale, lead = Fraction(3), "Tripled (×3)"
+    else:
+        raise EverydayError(
+            "Start with serves 4 to 6:, double:, half: or triple: "
+            "— then the ingredients.")
+    qty = (r"(\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)"
+           r"(?:\s*-\s*(\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?))?")
+
+    def value(token: str) -> Fraction:
+        token = token.strip()
+        if " " in token:
+            whole, part = token.split(None, 1)
+            return Fraction(int(whole)) + Fraction(part)
+        return Fraction(token)
+
+    items = [item.strip() for chunk in body.splitlines()
+             for item in chunk.split(",") if item.strip()]
+    if not items or len(items) > 200:
+        raise EverydayError("Give up to 200 ingredients to scale.")
+    lines, unchanged = [], 0
+    for item in items:
+        match = re.match(rf"^{qty}\s*(.*)$", item)
+        if not match or not match.group(3).strip():
+            lines.append(item)
+            unchanged += 1
+            continue
+        try:
+            first = value(match.group(1)) * scale
+            shown = _fraction_shown(first)
+            if match.group(2):
+                shown += "-" + _fraction_shown(
+                    value(match.group(2)) * scale)
+        except (ValueError, ZeroDivisionError) as exc:
+            raise EverydayError(
+                f"That quantity is not readable: {item}") from exc
+        lines.append(f"{shown} {match.group(3).strip()}")
+    if unchanged == len(items):
+        raise EverydayError(
+            "No quantities found to scale — write them first, "
+            "like 200 g flour, 2 eggs.")
+    note = ("Quantities scaled exactly. Cooking time and pan "
+            "size do not scale the same way — check those "
+            "yourself.")
+    if unchanged:
+        note += (f" {unchanged} line(s) had no quantity and are "
+                 "unchanged.")
+    return {"ok": True, "action": "recipe",
+            "scale": f"{scale.numerator}/{scale.denominator}",
+            "output": lead + ":\n" + "\n".join(lines),
+            "note": note}
+
+
+def _home(text: str) -> dict:  # noqa: PLR0912, PLR0915 — paint/tiles table
+    """Paint litres and tile counts for a room (P28).
+
+    Paint: "room 12 ft x 10 ft, height 9 ft, paint covers 100
+    sq ft per litre, 2 coats" (optional "minus 40 sq ft for
+    doors and windows", "include ceiling"). Tiles: "floor 12 ft
+    x 10 ft, tile 2 ft x 2 ft, 10% extra, 8 per box". Exact
+    Decimal; coverage is the figure on the user's tin — Sangam
+    does not invent one. Feet or metres, converted exactly.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    unit = r"(ft|feet|foot|m|metres?|meters?)"
+
+    def feet(value: str, unit_name: str) -> Decimal:
+        amount = Decimal(value.replace(",", ""))
+        if unit_name.startswith("m"):
+            amount /= Decimal("0.3048")  # exact foot definition
+        if amount <= 0 or amount > 10000:
+            raise EverydayError("Room sizes must be above zero.")
+        return amount
+
+    paint = re.fullmatch(
+        rf"room\s+{num}\s*{unit}\s*x\s*{num}\s*{unit}\s*,\s*"
+        rf"height\s+{num}\s*{unit}"
+        rf"(?:\s*,\s*minus\s+{num}\s*sq\s*(ft|m)"
+        rf"(?:\s+for\s+doors\s+and\s+windows)?)?"
+        rf"(?:\s*,\s*(include\s+ceiling))?"
+        rf"\s*,\s*paint\s+covers\s+{num}\s*sq\s*(ft|m)"
+        rf"\s+per\s+litre"
+        rf"(?:\s*,\s*(\d+)\s+coats?)?", raw)
+    if paint:
+        length = feet(paint.group(1), paint.group(2))
+        width = feet(paint.group(3), paint.group(4))
+        height = feet(paint.group(5), paint.group(6))
+        walls = 2 * (length + width) * height
+        if paint.group(9):
+            walls += length * width
+        openings = Decimal(0)
+        if paint.group(7):
+            openings = Decimal(paint.group(7).replace(",", ""))
+            if paint.group(8) == "m":
+                openings /= Decimal("0.3048") ** 2
+            if openings < 0 or openings >= walls:
+                raise EverydayError(
+                    "Doors and windows cannot be bigger than "
+                    "the walls.")
+        area = walls - openings
+        covers = Decimal(paint.group(10).replace(",", ""))
+        if paint.group(11) == "m":
+            covers /= Decimal("0.3048") ** 2
+        coats = int(paint.group(12) or 1)
+        if covers <= 0 or covers > 10 ** 6 or not 1 <= coats <= 10:
+            raise EverydayError(
+                "Enter the coverage from the tin (sq ft per "
+                "litre) and 1 to 10 coats.")
+        litres = area * coats / covers
+        return {"ok": True, "action": "home",
+                "wall_area_sq_ft": float(_paise(area)),
+                "coats": coats, "litres": float(_paise(litres)),
+                "output": f"Walls are about "
+                          f"{_plain_number(area)} sq ft"
+                          + (" (ceiling included)"
+                             if paint.group(9) else "")
+                          + f". At {_plain_number(covers)} sq ft "
+                          f"per litre, {coats} coat(s) need "
+                          f"{_plain_number(litres)} litres — buy "
+                          "a little more than that.",
+                "note": "Doors and windows are "
+                        + ("taken off as you entered."
+                           if openings else
+                           "not taken off unless you add "
+                           "'minus 40 sq ft for doors and "
+                           "windows'.")
+                        + " Coverage is the figure you entered "
+                        "from the tin; rough or new walls drink "
+                        "more paint."}
+    tiles = re.fullmatch(
+        rf"floor\s+{num}\s*{unit}\s*x\s*{num}\s*{unit}\s*,\s*"
+        rf"tile\s+{num}\s*{unit}\s*x\s*{num}\s*{unit}"
+        rf"(?:\s*,\s*{num}\s*%\s+extra)?"
+        rf"(?:\s*,\s*(\d+)\s+per\s+box)?", raw)
+    if tiles:
+        floor = (feet(tiles.group(1), tiles.group(2))
+                 * feet(tiles.group(3), tiles.group(4)))
+        tile = (feet(tiles.group(5), tiles.group(6))
+                * feet(tiles.group(7), tiles.group(8)))
+        extra = Decimal(tiles.group(9).replace(",", "")) \
+            if tiles.group(9) else Decimal(0)
+        if extra < 0 or extra > 100:
+            raise EverydayError("Extra tiles: 0 to 100 percent.")
+        exact = floor / tile * (1 + extra / 100)
+        count = int(exact.to_integral_value(rounding="ROUND_CEILING"))
+        result = {"ok": True, "action": "home",
+                  "floor_area_sq_ft": float(_paise(floor)),
+                  "tiles": count,
+                  "output": f"Floor is {_plain_number(floor)} "
+                            f"sq ft. You need {count} tiles"
+                            + (f" (including "
+                               f"{_plain_number(extra)}% extra)."
+                               if extra else "."),
+                  "note": "Counted by area. Edge tiles must be "
+                          "cut to fit, and some break — extra "
+                          "tiles (like 10% extra) cover that. "
+                          "Grout gaps are not counted."}
+        if tiles.group(10):
+            per_box = int(tiles.group(10))
+            if not 1 <= per_box <= 10000:
+                raise EverydayError("Tiles per box is out of range.")
+            boxes = -(-count // per_box)
+            result["boxes"] = boxes
+            result["output"] += (f" At {per_box} per box that "
+                                 f"is {boxes} box(es).")
+        return result
+    raise EverydayError(
+        "Write it like: room 12 ft x 10 ft, height 9 ft, paint "
+        "covers 100 sq ft per litre, 2 coats — or floor 12 ft "
+        "x 10 ft, tile 2 ft x 2 ft, 10% extra, 8 per box.")
+
+
+def _duration_minutes(raw: str):
+    """'2 hours 30 minutes' / '2h 30m' / '2.5 hours' / '90 minutes'."""
+    from decimal import Decimal  # noqa: PLC0415
+
+    match = re.fullmatch(
+        r"(?:([\d,]+(?:\.\d+)?)\s*(?:hours?|hrs?|h))?\s*"
+        r"(?:([\d,]+(?:\.\d+)?)\s*(?:minutes?|mins?|m))?", raw)
+    if not match or not (match.group(1) or match.group(2)):
+        return None
+    minutes = Decimal(0)
+    if match.group(1):
+        minutes += Decimal(match.group(1).replace(",", "")) * 60
+    if match.group(2):
+        minutes += Decimal(match.group(2).replace(",", ""))
+    return minutes
+
+
+def _travel(text: str) -> dict:  # noqa: PLR0915 — three-shape table
+    """Travel speed, time and distance (P28).
+
+    "120 km in 2 hours 30 minutes" (average speed + pace),
+    "120 km at 60 km/h" (time), "60 km/h for 45 minutes"
+    (distance). Exact Decimal; a mile is exactly 1.609344 km.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    dist = rf"{num}\s*(km|kilometres?|kilometers?|miles?|mi)"
+    speed = rf"{num}\s*(km/h|kmph|mph|miles?\s+per\s+hour)"
+    note = ("Average over the whole time entered — stops and "
+            "traffic are inside that average, not added.")
+
+    def km(value: str, unit_name: str) -> Decimal:
+        amount = Decimal(value.replace(",", ""))
+        if unit_name.startswith(("mi", "mile")):
+            amount *= Decimal("1.609344")
+        if amount <= 0 or amount > Decimal(10) ** 9:
+            raise EverydayError("Enter a distance above zero.")
+        return amount
+
+    def kmh(value: str, unit_name: str) -> Decimal:
+        amount = Decimal(value.replace(",", ""))
+        if unit_name.startswith(("mph", "mile")):
+            amount *= Decimal("1.609344")
+        if amount <= 0 or amount > 100000:
+            raise EverydayError("Enter a speed above zero.")
+        return amount
+
+    match = re.fullmatch(rf"{dist}\s+in\s+(.+)", raw)
+    if match:
+        distance = km(match.group(1), match.group(2))
+        minutes = _duration_minutes(match.group(3))
+        if minutes is None or minutes <= 0:
+            raise EverydayError(
+                "Give the time like 2 hours 30 minutes.")
+        per_hour = distance * 60 / minutes
+        pace = minutes / distance
+        pace_min = int(pace)
+        pace_sec = int(_paise((pace - pace_min) * 60))
+        if pace_sec == 60:
+            pace_min, pace_sec = pace_min + 1, 0
+        return {"ok": True, "action": "travel",
+                "distance_km": float(_paise(distance)),
+                "minutes": float(_paise(minutes)),
+                "km_per_hour": float(_paise(per_hour)),
+                "output": f"{_plain_number(distance)} km in "
+                          f"{_plain_number(minutes)} minutes is "
+                          f"{_plain_number(per_hour)} km/h on "
+                          f"average ({pace_min} min "
+                          f"{pace_sec:02d} sec per km).",
+                "note": note}
+    match = re.fullmatch(rf"{dist}\s+at\s+{speed}", raw)
+    if match:
+        distance = km(match.group(1), match.group(2))
+        per_hour = kmh(match.group(3), match.group(4))
+        minutes = distance * 60 / per_hour
+        hours = int(minutes // 60)
+        rest = int(_paise(minutes - hours * 60))
+        if rest == 60:
+            hours, rest = hours + 1, 0
+        shown = (f"{hours} hour" + ("s" if hours != 1 else "")
+                 if hours else "")
+        if rest or not hours:
+            shown = (shown + " " if shown else "") + \
+                f"{rest} minute" + ("s" if rest != 1 else "")
+        return {"ok": True, "action": "travel",
+                "distance_km": float(_paise(distance)),
+                "km_per_hour": float(_paise(per_hour)),
+                "minutes": float(_paise(minutes)),
+                "output": f"{_plain_number(distance)} km at "
+                          f"{_plain_number(per_hour)} km/h takes "
+                          f"{shown}.",
+                "note": "At that steady average speed. " + note}
+    match = re.fullmatch(rf"{speed}\s+for\s+(.+)", raw)
+    if match:
+        per_hour = kmh(match.group(1), match.group(2))
+        minutes = _duration_minutes(match.group(3))
+        if minutes is None or minutes <= 0:
+            raise EverydayError(
+                "Give the time like 45 minutes or 2 hours.")
+        distance = per_hour * minutes / 60
+        return {"ok": True, "action": "travel",
+                "km_per_hour": float(_paise(per_hour)),
+                "minutes": float(_paise(minutes)),
+                "distance_km": float(_paise(distance)),
+                "output": f"At {_plain_number(per_hour)} km/h for "
+                          f"{_plain_number(minutes)} minutes you "
+                          f"cover {_plain_number(distance)} km.",
+                "note": "At that steady average speed. " + note}
+    raise EverydayError(
+        "Write it like: 120 km in 2 hours 30 minutes, 120 km "
+        "at 60 km/h, or 60 km/h for 45 minutes.")
+
+
+def _rupees(value: str, scale_word: str | None):
+    """Exact rupees from '6,00,000' / '6 lakh' / '1.5 crore'."""
+    from decimal import Decimal  # noqa: PLC0415
+
+    amount = Decimal(value.replace(",", ""))
+    if scale_word == "lakh":
+        amount *= 100000
+    elif scale_word == "crore":
+        amount *= 10000000
+    return amount
+
+
+def _pay(text: str) -> dict:  # noqa: PLR0912, PLR0915 — period table
+    """Pay conversion, gross only (P28).
+
+    "₹6,00,000 a year", "₹500 an hour, 8 hours a day, 22 days
+    a month", "₹50,000 a month, 22 days a month, 8 hours a
+    day". Exact Decimal paise. In-hand/take-home and CTC are
+    refused plainly: tax, PF and employer costs vary by person
+    and company, so Sangam will not guess them.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    raw = " ".join(raw.replace("₹", " rs ")
+                   .replace("rs.", "rs").split())
+    if any(word in raw for word in
+           ("in-hand", "in hand", "take home", "take-home", "ctc")):
+        raise EverydayError(
+            "Sangam cannot work out in-hand pay or CTC: income "
+            "tax, PF and employer costs differ for every person "
+            "and company. Give the gross pay instead, like "
+            "₹50,000 a month, and check in-hand on the payslip.")
+    num = r"([\d,]+(?:\.\d+)?)\s*(lakh|crore)?"
+    # Hours/days clauses in either order, then the pay itself.
+    hours_match = re.search(
+        r",\s*([\d,]+(?:\.\d+)?)\s+hours?\s+a\s+day", raw)
+    days_match = re.search(
+        r",\s*([\d,]+(?:\.\d+)?)\s+days?\s+a\s+month", raw)
+    main = re.sub(r",\s*[\d,]+(?:\.\d+)?\s+hours?\s+a\s+day",
+                  "", raw)
+    main = re.sub(r",\s*[\d,]+(?:\.\d+)?\s+days?\s+a\s+month",
+                  "", main)
+    match = re.fullmatch(
+        rf"(?:rs\s*)?{num}\s+(?:a|an|per)\s+"
+        r"(year|month|day|hour)", main)
+    if not match:
+        raise EverydayError(
+            "Write it like: ₹6,00,000 a year, ₹50,000 a month, "
+            "or ₹500 an hour, 8 hours a day, 22 days a month.")
+    amount = _rupees(match.group(1), match.group(2))
+    period = match.group(3)
+    hours = Decimal(hours_match.group(1).replace(",", "")) \
+        if hours_match else None
+    days = Decimal(days_match.group(1).replace(",", "")) \
+        if days_match else None
+    if amount <= 0 or amount > Decimal(10) ** 12:
+        raise EverydayError("Enter pay above zero.")
+    if hours is not None and not 0 < hours <= 24:
+        raise EverydayError("Hours a day must be 1 to 24.")
+    if days is not None and not 0 < days <= 31:
+        raise EverydayError("Days a month must be 1 to 31.")
+    result: dict = {"ok": True, "action": "pay"}
+    if period == "year":
+        result["yearly"] = float(_paise(amount))
+        result["monthly"] = float(_paise(amount / 12))
+        lead = (f"₹{amount:,.2f} a year is "
+                f"₹{_paise(amount / 12):,.2f} a month")
+    elif period == "month":
+        result["monthly"] = float(_paise(amount))
+        result["yearly"] = float(_paise(amount * 12))
+        lead = (f"₹{amount:,.2f} a month is "
+                f"₹{_paise(amount * 12):,.2f} a year")
+        if days:
+            result["daily"] = float(_paise(amount / days))
+            lead += (f", ₹{_paise(amount / days):,.2f} a day "
+                     f"over {_plain_number(days)} days")
+            if hours:
+                result["hourly"] = float(
+                    _paise(amount / days / hours))
+                lead += (f" and "
+                         f"₹{_paise(amount / days / hours):,.2f} "
+                         "an hour")
+    elif period == "day":
+        result["daily"] = float(_paise(amount))
+        lead = f"₹{amount:,.2f} a day"
+        if days:
+            result["monthly"] = float(_paise(amount * days))
+            result["yearly"] = float(_paise(amount * days * 12))
+            lead += (f" over {_plain_number(days)} days a month "
+                     f"is ₹{_paise(amount * days):,.2f} a month, "
+                     f"₹{_paise(amount * days * 12):,.2f} a year")
+    else:  # hour
+        result["hourly"] = float(_paise(amount))
+        lead = f"₹{amount:,.2f} an hour"
+        if hours:
+            result["daily"] = float(_paise(amount * hours))
+            lead += (f" for {_plain_number(hours)} hours a day "
+                     f"is ₹{_paise(amount * hours):,.2f} a day")
+            if days:
+                monthly = amount * hours * days
+                result["monthly"] = float(_paise(monthly))
+                result["yearly"] = float(_paise(monthly * 12))
+                lead += (f", ₹{_paise(monthly):,.2f} a month "
+                         f"over {_plain_number(days)} days, "
+                         f"₹{_paise(monthly * 12):,.2f} a year")
+    result["output"] = lead + "."
+    result["note"] = ("Gross pay only, before income tax, PF and "
+                      "other deductions — in-hand pay will be "
+                      "less and differs for every person, so "
+                      "check the payslip. Rounded to the paise.")
+    return result
+
+
+def _tip(text: str) -> dict:
+    """Tip and split a bill, shares summing exactly (P28).
+
+    "₹1,250 bill, 10% tip, split 4", "₹900 bill, split between
+    4 people", "₹1,000 bill, ₹100 tip, split 3". Exact Decimal
+    paise: when the total does not divide evenly the first
+    people pay one paise more, so the shares add to the total.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    raw = " ".join(raw.replace("₹", " rs ")
+                   .replace("rs.", "rs").split())
+    num = r"([\d,]+(?:\.\d+)?)\s*(lakh|crore)?"
+    match = re.fullmatch(
+        rf"(?:rs\s*)?{num}\s+bill"
+        rf"(?:\s*,\s*(?:([\d,]+(?:\.\d+)?)\s*%\s*tip"
+        rf"|(?:rs\s*)?{num}\s+tip))?"
+        r"(?:\s*,\s*split(?:\s+between)?\s+(\d+)"
+        r"(?:\s+(?:people|persons|ways))?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: ₹1,250 bill, 10% tip, split 4.")
+    bill = _paise(_rupees(match.group(1), match.group(2)))
+    if bill <= 0 or bill > Decimal(10) ** 12:
+        raise EverydayError("Enter a bill above zero.")
+    if match.group(3):
+        percent = Decimal(match.group(3).replace(",", ""))
+        if percent < 0 or percent > 100:
+            raise EverydayError("Tip must be 0 to 100 percent.")
+        tip = _paise(bill * percent / 100)
+    elif match.group(4):
+        tip = _paise(_rupees(match.group(4), match.group(5)))
+        if tip < 0 or tip > bill:
+            raise EverydayError(
+                "The tip cannot be more than the bill.")
+    else:
+        tip = Decimal("0.00")
+    people = int(match.group(6) or 1)
+    if not 1 <= people <= 100:
+        raise EverydayError("Split between 1 and 100 people.")
+    total = bill + tip
+    paise_total = int(total * 100)
+    base, extra = divmod(paise_total, people)
+    shares = [Decimal(base + (1 if index < extra else 0)) / 100
+              for index in range(people)]
+    result = {"ok": True, "action": "tip",
+              "bill": float(bill), "tip": float(tip),
+              "total": float(total), "people": people,
+              "shares": [float(share) for share in shares],
+              "output": f"Bill ₹{bill:,.2f} + tip ₹{tip:,.2f} "
+                        f"= ₹{total:,.2f}."
+                        + (f" Split {people} ways: "
+                           + ", ".join(f"₹{share:,.2f}"
+                                       for share in shares)
+                           + " each." if people > 1 else ""),
+              "note": "Worked out exactly to the paise from the "
+                      "figures you entered; check whether the "
+                      "bill already includes a service charge."}
+    if extra:
+        result["note"] += (f" The total does not divide evenly, "
+                           f"so the first {extra} person(s) pay "
+                           "one paise more and the shares still "
+                           "add up exactly.")
+    return result
+
+
+def _subtitle_convert(text: str, mode: str) -> dict:
+    """Convert subtitles .srt <-> .vtt (P28).
+
+    Paste either format; mode "vtt"/"srt" picks the target, any
+    other mode (the shared UI select) converts to the other
+    format. Words and timings are carried exactly (",5" is
+    500 ms); cue numbers/identifiers and timing settings are
+    not carried, and the note says so.
+    """
+    cues = []
+    for match in _SRT_CUE_RE.finditer(text or ""):
+        stamps = []
+        for hour, minute, second, milli in (
+                match.groups()[0:4], match.groups()[4:8]):
+            stamps.append(int(hour) * 3600 + int(minute) * 60
+                          + int(second)
+                          + int(milli.ljust(3, "0")) / 1000)
+        cues.append((stamps[0], stamps[1],
+                     match.group(9).strip()))
+    if not cues:
+        raise EverydayError(
+            "No subtitle cues found — paste an .srt or .vtt "
+            "file's text, with its 00:00:01,000 --> "
+            "00:00:03,000 lines.")
+    if len(cues) > 5000:
+        raise EverydayError(
+            "That file has over 5,000 subtitles — split it first.")
+    is_vtt = (text or "").lstrip().upper().startswith("WEBVTT")
+    target = (mode or "").strip().lower()
+    if target not in ("srt", "vtt"):
+        target = "srt" if is_vtt else "vtt"
+    blocks = []
+    for number, (begin, end, words) in enumerate(cues, 1):
+        if target == "vtt":
+            stamp = _srt_time(begin).replace(",", ".")
+            stamp_end = _srt_time(end).replace(",", ".")
+            blocks.append(f"{stamp} --> {stamp_end}\n{words}")
+        else:
+            blocks.append(f"{number}\n{_srt_time(begin)} --> "
+                          f"{_srt_time(end)}\n{words}")
+    return {"ok": True, "action": "subtitle_convert",
+            "output": ("WEBVTT\n\n" if target == "vtt" else "")
+                      + "\n\n".join(blocks) + "\n",
+            "format": target, "cues": len(cues),
+            "note": f"Converted to .{target}; words and timings "
+                    "unchanged. Cue numbers, names and timing "
+                    "settings are not carried across."}
+
+
+
+# --------------------------------------- P29: creative/everyday depth
+_LENGTH_UNIT = r"(ft|feet|foot|inch|inches|in|cm|m|metres?|meters?)"
+
+
+def _length_cm(value: str, unit: str):
+    """Exact length in cm (1 inch = 2.54 cm, 1 foot = 30.48 cm)."""
+    from decimal import Decimal  # noqa: PLC0415
+
+    amount = Decimal(value.replace(",", ""))
+    factor = {"ft": "30.48", "feet": "30.48", "foot": "30.48",
+              "inch": "2.54", "inches": "2.54", "in": "2.54",
+              "cm": "1", "m": "100", "metre": "100",
+              "metres": "100", "meter": "100", "meters": "100"}
+    cm = amount * Decimal(factor[unit])
+    if cm <= 0 or cm > 100000:
+        raise EverydayError("Enter a size above zero (up to 1 km).")
+    return cm
+
+
+def _print_size(text: str) -> dict:
+    """Print size <-> pixels at a DPI, plus A-paper (P29).
+
+    "3000x2000 pixels at 300 dpi", "6x4 inch at 300 dpi",
+    "15x10 cm at 300 dpi", "a4 at 300 dpi". Exact Decimal
+    (1 inch = 2.54 cm); pixels rounded half-up to whole pixels
+    and named as rounded. Printer margins/bleed not included.
+    """
+    from decimal import ROUND_HALF_UP, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    note = ("Print size only: printer margins and bleed (extra "
+            "picture past the edge) are not included, and DPI "
+            "does not change how big it looks on a screen.")
+
+    def dpi_of(value: str) -> Decimal:
+        dpi = Decimal(value.replace(",", ""))
+        if dpi < 10 or dpi > 2400:
+            raise EverydayError("DPI must be between 10 and 2400.")
+        return dpi
+
+    def whole(value) -> int:
+        return int(value.quantize(Decimal("1"),
+                                  rounding=ROUND_HALF_UP))
+
+    pixels = re.fullmatch(
+        rf"{num}\s*x\s*{num}\s*(?:pixels?|px)\s+at\s+"
+        rf"{num}\s*dpi", raw)
+    if pixels:
+        width_px, height_px = (Decimal(pixels.group(1).replace(",", "")),
+                               Decimal(pixels.group(2).replace(",", "")))
+        if not (1 <= width_px <= 100000 and 1 <= height_px <= 100000):
+            raise EverydayError("Pixel sizes must be 1 to 100,000.")
+        dpi = dpi_of(pixels.group(3))
+        width_in, height_in = width_px / dpi, height_px / dpi
+        return {"ok": True, "action": "print_size",
+                "width_in": float(_paise(width_in)),
+                "height_in": float(_paise(height_in)),
+                "output": f"{_plain_number(width_px)}x"
+                          f"{_plain_number(height_px)} pixels at "
+                          f"{_plain_number(dpi)} dpi prints at "
+                          f"{_plain_number(width_in)} x "
+                          f"{_plain_number(height_in)} inch "
+                          f"({_plain_number(width_in * Decimal('2.54'))}"
+                          f" x "
+                          f"{_plain_number(height_in * Decimal('2.54'))}"
+                          " cm).",
+                "note": note}
+    paper = re.fullmatch(rf"(a3|a4|a5|a6)\s+at\s+{num}\s*dpi", raw)
+    sizes = {"a3": (297, 420), "a4": (210, 297),
+             "a5": (148, 210), "a6": (105, 148)}
+    if paper:
+        dpi = dpi_of(paper.group(2))
+        width_mm, height_mm = sizes[paper.group(1)]
+        width_px = whole(Decimal(width_mm) / Decimal("25.4") * dpi)
+        height_px = whole(Decimal(height_mm) / Decimal("25.4") * dpi)
+        return {"ok": True, "action": "print_size",
+                "width_px": width_px, "height_px": height_px,
+                "output": f"{paper.group(1).upper()} is {width_mm} x "
+                          f"{height_mm} mm. At "
+                          f"{_plain_number(dpi)} dpi that is "
+                          f"{width_px:,} x {height_px:,} pixels "
+                          "(rounded to whole pixels).",
+                "note": note}
+    want = re.fullmatch(
+        rf"{num}\s*x\s*{num}\s*(inch|inches|in|cm)\s+at\s+"
+        rf"{num}\s*dpi", raw)
+    if want:
+        width_cm = _length_cm(want.group(1), want.group(3))
+        height_cm = _length_cm(want.group(2), want.group(3))
+        dpi = dpi_of(want.group(4))
+        width_px = whole(width_cm / Decimal("2.54") * dpi)
+        height_px = whole(height_cm / Decimal("2.54") * dpi)
+        return {"ok": True, "action": "print_size",
+                "width_px": width_px, "height_px": height_px,
+                "output": f"{_plain_number(Decimal(want.group(1).replace(',', '')))}"
+                          f"x{_plain_number(Decimal(want.group(2).replace(',', '')))} "
+                          f"{want.group(3)} at {_plain_number(dpi)} "
+                          f"dpi needs {width_px:,} x {height_px:,} "
+                          "pixels (rounded to whole pixels).",
+                "note": note}
+    raise EverydayError(
+        "Write it like: 3000x2000 pixels at 300 dpi, 6x4 inch "
+        "at 300 dpi, or a4 at 300 dpi.")
+
+
+def _fabric(text: str) -> dict:  # noqa: PLR0915 — curtain table
+    """Curtain fabric panels and length (P29).
+
+    "window 6 ft wide, 7 ft drop, fabric 54 inch wide,
+    fullness 2, hem 6 inch". Panels rounded up; fullness
+    defaults to 2 and is named when assumed; no hem is added
+    unless entered. Pattern repeat, shrinkage and seam
+    allowances are not included (note says so).
+    """
+    from decimal import ROUND_CEILING, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"window\s+{num}\s*{_LENGTH_UNIT}\s+wide\s*,\s*"
+        rf"{num}\s*{_LENGTH_UNIT}\s+drop\s*,\s*"
+        rf"fabric\s+{num}\s*{_LENGTH_UNIT}\s+wide"
+        rf"(?:\s*,\s*fullness\s+{num})?"
+        rf"(?:\s*,\s*hem\s+{num}\s*{_LENGTH_UNIT})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: window 6 ft wide, 7 ft drop, fabric "
+            "54 inch wide, fullness 2, hem 6 inch.")
+    window = _length_cm(match.group(1), match.group(2))
+    drop = _length_cm(match.group(3), match.group(4))
+    fabric_wide = _length_cm(match.group(5), match.group(6))
+    assumed = match.group(7) is None
+    fullness = Decimal(match.group(7).replace(",", "")) \
+        if match.group(7) else Decimal(2)
+    if fullness < 1 or fullness > 4:
+        raise EverydayError(
+            "Fullness is usually 1.5 to 2.5 (1 is flat, 4 is "
+            "very gathered). Enter 1 to 4.")
+    hem = _length_cm(match.group(8), match.group(9)) \
+        if match.group(8) else Decimal(0)
+    panels = int((window * fullness / fabric_wide).to_integral_value(
+        rounding=ROUND_CEILING))
+    if panels > 1000:
+        raise EverydayError("That is over 1,000 panels — check "
+                            "the sizes.")
+    total_cm = panels * (drop + hem)
+    metres = total_cm / 100
+    return {"ok": True, "action": "fabric", "panels": panels,
+            "fabric_metres": float(_paise(metres)),
+            "output": f"At fullness {_plain_number(fullness)}"
+                      + (" (assumed — add 'fullness 1.5' to "
+                         "change it)" if assumed else "")
+                      + f" you need {_plain_number(window * fullness / 100)}"
+                        f" m of curtain width: {panels} panel(s) "
+                        f"of your fabric, each "
+                        f"{_plain_number((drop + hem) / 100)} m "
+                        f"long — {_plain_number(metres)} m of "
+                        "fabric in total.",
+            "note": "Hem is "
+                    + ("included as you entered it. "
+                       if hem else
+                       "not added — add 'hem 6 inch' if you "
+                       "want it counted. ")
+                    + "Pattern repeat matching, shrinkage and "
+                      "seam allowances are not included; buy a "
+                      "little extra."}
+
+
+def _knitting(text: str) -> dict:
+    """Knitting/crochet gauge -> stitches and rows (P29).
+
+    "20 stitches and 28 rows per 10 cm, want 50 cm wide and
+    60 cm long". Counts rounded to whole stitches/rows, with
+    the exact figure shown when rounding happens. Pattern
+    repeats and edge stitches are not included.
+    """
+    from decimal import ROUND_HALF_UP, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"{num}\s+stitches(?:\s+and\s+{num}\s+rows)?\s+per\s+"
+        rf"{num}\s*(cm|inch|inches|in)\s*,\s*want\s+"
+        rf"{num}\s*{_LENGTH_UNIT}\s+wide"
+        rf"(?:\s+and\s+{num}\s*{_LENGTH_UNIT}\s+long)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: 20 stitches and 28 rows per 10 cm, "
+            "want 50 cm wide and 60 cm long.")
+    stitches_gauge = Decimal(match.group(1).replace(",", ""))
+    rows_gauge = Decimal(match.group(2).replace(",", "")) \
+        if match.group(2) else None
+    basis_cm = _length_cm(match.group(3), match.group(4))
+    want_wide = _length_cm(match.group(5), match.group(6))
+    want_long = _length_cm(match.group(7), match.group(8)) \
+        if match.group(7) else None
+    if stitches_gauge <= 0 or stitches_gauge > 1000 or \
+            (rows_gauge is not None and not 0 < rows_gauge <= 1000):
+        raise EverydayError("Gauge counts must be above zero.")
+    if (rows_gauge is None) != (want_long is None):
+        raise EverydayError(
+            "Give both the rows gauge and the length you want, "
+            "or neither — like: 20 stitches and 28 rows per "
+            "10 cm, want 50 cm wide and 60 cm long.")
+
+    def count(gauge, want):
+        exact = gauge * want / basis_cm
+        whole = int(exact.quantize(Decimal("1"),
+                                   rounding=ROUND_HALF_UP))
+        if whole < 1 or whole > 1000000:
+            raise EverydayError("That count is out of range — "
+                                "check the gauge and size.")
+        shown = _plain_number(exact)
+        return whole, (f"{whole} ({shown} before rounding)"
+                       if Decimal(shown.replace(",", "")) != whole
+                       else f"{whole}")
+
+    stitches, stitches_shown = count(stitches_gauge, want_wide)
+    result = {"ok": True, "action": "knitting",
+              "stitches": stitches,
+              "output": f"Cast on about {stitches_shown} stitches "
+                        f"for {_plain_number(want_wide)} cm wide.",
+              "note": "From your gauge swatch as entered. "
+                      "Pattern repeats and edge stitches are "
+                      "not included — adjust to the nearest "
+                      "whole repeat your pattern needs, and "
+                      "wash/block the swatch the way the "
+                      "finished piece will be treated."}
+    if rows_gauge is not None and want_long is not None:
+        rows, rows_shown = count(rows_gauge, want_long)
+        result["rows"] = rows
+        result["output"] += (
+            f" Work about {rows_shown} rows for "
+            f"{_plain_number(want_long)} cm long.")
+    return result
+
+
+def _garden(text: str) -> dict:
+    """Garden bed plant count and soil volume (P29).
+
+    "bed 10 ft x 4 ft, spacing 12 inch, soil depth 6 inch".
+    Square grid, first plants half a spacing from the edge
+    (count = whole spacings that fit). Soil is exact volume;
+    it settles, so the note says buy a little more.
+    """
+    from decimal import ROUND_FLOOR, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"bed\s+{num}\s*{_LENGTH_UNIT}\s*x\s*"
+        rf"{num}\s*{_LENGTH_UNIT}\s*,\s*spacing\s+"
+        rf"{num}\s*{_LENGTH_UNIT}"
+        rf"(?:\s*,\s*soil\s+depth\s+{num}\s*{_LENGTH_UNIT})?",
+        raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: bed 10 ft x 4 ft, spacing 12 inch, "
+            "soil depth 6 inch.")
+    length = _length_cm(match.group(1), match.group(2))
+    width = _length_cm(match.group(3), match.group(4))
+    spacing = _length_cm(match.group(5), match.group(6))
+    along = int((length / spacing).to_integral_value(
+        rounding=ROUND_FLOOR))
+    across = int((width / spacing).to_integral_value(
+        rounding=ROUND_FLOOR))
+    if along < 1 or across < 1:
+        raise EverydayError(
+            "That spacing is bigger than the bed — no whole "
+            "spacing fits. Check the sizes.")
+    if along * across > 1000000:
+        raise EverydayError("That is over a million plants — "
+                            "check the spacing.")
+    result = {"ok": True, "action": "garden", "along": along,
+              "across": across, "plants": along * across,
+              "output": f"{along} along x {across} across = "
+                        f"{along * across} plants in a square "
+                        "grid.",
+              "note": "Square grid with the first plants half "
+                      "a spacing from the edge. Paths, bed "
+                      "edges and how wide each plant spreads "
+                      "are yours to allow for."}
+    if match.group(7):
+        depth = _length_cm(match.group(7), match.group(8))
+        litres = length * width * depth / 1000
+        cubic_feet = litres / Decimal("28.316846592")
+        result["soil_litres"] = float(_paise(litres))
+        result["output"] += (
+            f" Soil {_plain_number(depth)} cm deep is "
+            f"{_plain_number(litres)} litres "
+            f"({_plain_number(cubic_feet)} cubic feet).")
+        result["note"] += (" Soil settles after watering, so "
+                           "buy a little more than this.")
+    return result
+
+
+def _tempo(text: str) -> dict:
+    """Music tempo: bpm <-> bars, beats and delay times (P29).
+
+    "120 bpm, 32 bars, 4 beats per bar", "120 bpm", or
+    "420 beats in 3 minutes 30 seconds". Exact Fraction maths;
+    a steady tempo is assumed and named.
+    """
+    from fractions import Fraction  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+
+    def bpm_of(value: str):
+        bpm = Fraction(value.replace(",", ""))
+        if bpm < 10 or bpm > 400:
+            raise EverydayError("Tempo must be 10 to 400 bpm.")
+        return bpm
+
+    def shown(value) -> str:
+        return _plain_number(value.numerator / value.denominator) \
+            if isinstance(value, Fraction) else _plain_number(value)
+
+    def span(seconds) -> str:
+        total = Fraction(seconds)
+        if total.denominator == 1:
+            return _span_shown(int(total))
+        return f"{shown(total)} seconds"
+
+    bars = re.fullmatch(
+        rf"{num}\s*bpm\s*,\s*(\d+)\s+bars?\s*,\s*"
+        rf"(\d+)\s+beats?\s+per\s+bar", raw)
+    plain = re.fullmatch(rf"{num}\s*bpm", raw)
+    if bars or plain:
+        bpm = bpm_of((bars or plain).group(1))
+        beat_ms = Fraction(60000, 1) / bpm
+        result = {"ok": True, "action": "tempo",
+                  "bpm": float(_paise(bpm.numerator
+                                      / bpm.denominator)),
+                  "beat_ms": float(_paise(beat_ms.numerator
+                                          / beat_ms.denominator)),
+                  "output": f"At {shown(bpm)} bpm one beat is "
+                            f"{shown(beat_ms)} ms (eighth note "
+                            f"{shown(beat_ms / 2)} ms, sixteenth "
+                            f"{shown(beat_ms / 4)} ms).",
+                  "note": "Steady tempo assumed; a live player "
+                          "will drift a little either way."}
+        if bars:
+            bar_count, per_bar = int(bars.group(2)), int(bars.group(3))
+            if not 1 <= bar_count <= 100000 or not 1 <= per_bar <= 32:
+                raise EverydayError(
+                    "Bars 1 to 100,000, beats per bar 1 to 32.")
+            beats = bar_count * per_bar
+            seconds = Fraction(beats * 60, 1) / bpm
+            result["beats"] = beats
+            result["seconds"] = float(_paise(
+                seconds.numerator / seconds.denominator))
+            result["output"] += (
+                f" {bar_count} bars of {per_bar} beats is "
+                f"{beats} beats — {span(seconds)}.")
+        return result
+    back = re.fullmatch(
+        rf"{num}\s+beats?\s+in\s+(?:{num}\s+minutes?\s*)?"
+        rf"(?:{num}\s+seconds?)?", raw)
+    if back and (back.group(2) or back.group(3)):
+        beats = Fraction(back.group(1).replace(",", ""))
+        seconds = Fraction(0)
+        if back.group(2):
+            seconds += Fraction(back.group(2).replace(",", "")) * 60
+        if back.group(3):
+            seconds += Fraction(back.group(3).replace(",", ""))
+        if beats <= 0 or seconds <= 0:
+            raise EverydayError("Beats and time must be above zero.")
+        bpm = beats * 60 / seconds
+        if bpm < 10 or bpm > 400:
+            raise EverydayError(
+                "That works out outside 10 to 400 bpm — check "
+                "the beats and time.")
+        return {"ok": True, "action": "tempo",
+                "bpm": float(_paise(bpm.numerator / bpm.denominator)),
+                "output": f"{shown(beats)} beats in {span(seconds)} "
+                          f"is {shown(bpm)} bpm.",
+                "note": "Average tempo over the whole time; "
+                        "steady tempo assumed."}
+    raise EverydayError(
+        "Write it like: 120 bpm, 32 bars, 4 beats per bar — "
+        "or 420 beats in 3 minutes 30 seconds.")
+
+
+def _tank(text: str) -> dict:  # noqa: PLR0915 — tank shapes
+    """Water-tank litres and fill time (P29).
+
+    "tank 4 ft x 3 ft x 3 ft", "round tank diameter 4 ft,
+    height 3 ft", optional ", fills at 20 litres per minute".
+    Exact cm maths (round tank uses pi, marked "about").
+    Enter inside measurements — walls, lid and outlet space
+    make the usable amount less, and the note says so.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    fill = rf"(?:\s*,\s*fills\s+at\s+{num}\s+litres?\s+per\s+minute)?"
+    box = re.fullmatch(
+        rf"tank\s+{num}\s*{_LENGTH_UNIT}\s*x\s*"
+        rf"{num}\s*{_LENGTH_UNIT}\s*x\s*"
+        rf"{num}\s*{_LENGTH_UNIT}{fill}", raw)
+    round_tank = re.fullmatch(
+        rf"round\s+tank\s+diameter\s+{num}\s*{_LENGTH_UNIT}"
+        rf"\s*,\s*height\s+{num}\s*{_LENGTH_UNIT}{fill}", raw)
+    if not box and not round_tank:
+        raise EverydayError(
+            "Write it like: tank 4 ft x 3 ft x 3 ft — or round "
+            "tank diameter 4 ft, height 3 ft. Add ', fills at "
+            "20 litres per minute' for fill time.")
+    about = ""
+    if box:
+        litres = (_length_cm(box.group(1), box.group(2))
+                  * _length_cm(box.group(3), box.group(4))
+                  * _length_cm(box.group(5), box.group(6)) / 1000)
+        rate = box.group(7)
+    else:
+        diameter = _length_cm(round_tank.group(1),
+                              round_tank.group(2))
+        height = _length_cm(round_tank.group(3),
+                            round_tank.group(4))
+        litres = (Decimal("3.141592653589793238462643383279")
+                  * (diameter / 2) ** 2 * height / 1000)
+        rate = round_tank.group(5)
+        about = "about "
+    if litres > 10 ** 9:
+        raise EverydayError("That tank is out of range — check "
+                            "the sizes.")
+    result = {"ok": True, "action": "tank",
+              "litres": float(_paise(litres)),
+              "output": f"That tank holds {about}"
+                        f"{_plain_number(litres)} litres when "
+                        "filled right to the top.",
+              "note": "Worked out from the sizes you entered — "
+                      "enter the inside measurements. Walls, "
+                      "the lid and the outlet space mean the "
+                      "usable water is a little less."}
+    if rate:
+        per_minute = Decimal(rate.replace(",", ""))
+        if per_minute <= 0 or per_minute > 10 ** 6:
+            raise EverydayError(
+                "Fill rate must be above zero litres per minute.")
+        minutes = litres / per_minute
+        result["fill_minutes"] = float(_paise(minutes))
+        result["output"] += (
+            f" At {_plain_number(per_minute)} litres per "
+            f"minute it fills from empty in "
+            f"{_plain_number(minutes)} minutes.")
+        result["note"] += (" Fill time assumes the rate stays "
+                           "the same the whole way.")
+    return result
+
+
+# P30-CREATIVE-EVERYDAY: unit price, shop margin/break-even, cash
+# change, inverter hours, download time, bricks, wallpaper. Exact
+# Decimal/Fraction maths, paise-exact money, honest limits named.
+_RUPEE = r"(?:₹|rs\.?|rupees?)\s*"
+
+
+def _money_in(value: str):
+    from decimal import Decimal  # noqa: PLC0415
+
+    amount = Decimal(value.replace(",", ""))
+    if amount <= 0 or amount > 10 ** 12:
+        raise EverydayError("Enter an amount above zero.")
+    return amount
+
+
+def _unit_price(text: str) -> dict:
+    """Pack price per kg/litre/piece, and which pack is cheaper.
+
+    "₹99 for 400 g vs ₹230 for 1 kg", "₹60 for 500 ml", pieces.
+    Exact Decimal; packs of different kinds are refused, and the
+    note says price says nothing about quality.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    pack = rf"{_RUPEE}{num}\s+for\s+{num}\s*(kg|g|grams?|litres?|l|ml|pieces?|pcs?)"
+    match = re.fullmatch(rf"{pack}(?:\s+vs\s+{pack})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: ₹99 for 400 g vs ₹230 for 1 kg — "
+            "or one pack, like ₹60 for 500 ml.")
+    kinds = {"kg": ("weight", Decimal(1)), "g": ("weight", Decimal("0.001")),
+             "gram": ("weight", Decimal("0.001")),
+             "grams": ("weight", Decimal("0.001")),
+             "litre": ("liquid", Decimal(1)),
+             "litres": ("liquid", Decimal(1)),
+             "l": ("liquid", Decimal(1)),
+             "ml": ("liquid", Decimal("0.001")),
+             "piece": ("pieces", Decimal(1)),
+             "pieces": ("pieces", Decimal(1)),
+             "pcs": ("pieces", Decimal(1)),
+             "pc": ("pieces", Decimal(1))}
+    packs = []
+    for start in (1, 4):
+        if match.group(start) is None:
+            continue
+        price = _money_in(match.group(start))
+        qty = Decimal(match.group(start + 1).replace(",", ""))
+        kind, factor = kinds[match.group(start + 2)]
+        if qty <= 0:
+            raise EverydayError("Pack size must be above zero.")
+        packs.append((kind, price / (qty * factor)))
+    if len(packs) == 2 and packs[0][0] != packs[1][0]:
+        raise EverydayError(
+            "Those packs measure different things (weight, "
+            "liquid or pieces) — compare like with like.")
+    kind = packs[0][0]
+    per = [p[1] for p in packs]
+    unit_name = {"weight": "kg", "liquid": "litre",
+                 "pieces": "piece"}[kind]
+    key = {"weight": "per_kg", "liquid": "per_litre",
+           "pieces": "per_piece"}[kind]
+    result = {"ok": True, "action": "unit_price",
+              key: [float(_paise(p)) for p in per],
+              "note": "Price per amount only — it says nothing "
+                      "about quality, freshness or how much of "
+                      "the pack you will actually use."}
+    if kind == "weight":
+        result["per_100g"] = float(_paise(per[0] / 10))
+    shown = [f"₹{_plain_number(p)} a {unit_name}" for p in per]
+    if len(per) == 1:
+        extra = (f" (₹{_plain_number(per[0] / 10)} per 100 g)"
+                 if kind == "weight" else "")
+        result["output"] = f"That pack works out at {shown[0]}{extra}."
+        return result
+    if per[0] == per[1]:
+        result["cheaper"] = 0
+        result["saving_percent"] = 0
+        result["output"] = (f"Both packs cost the same per "
+                            f"{unit_name}: {shown[0]}.")
+        return result
+    cheaper = 1 if per[0] < per[1] else 2
+    dearer = max(per)
+    saving = (dearer - min(per)) / dearer * 100
+    result["cheaper"] = cheaper
+    result["saving_percent"] = float(_paise(saving))
+    result["output"] = (
+        f"First pack {shown[0]}, second pack {shown[1]}. "
+        f"The {'first' if cheaper == 1 else 'second'} pack is "
+        f"cheaper per {unit_name} by {_plain_number(saving)}%.")
+    return result
+
+
+def _shop(text: str) -> dict:
+    """Shop margin/markup and break-even units (P30).
+
+    "cost ₹80, sell ₹100", "cost ₹80, want 20% margin",
+    "fixed ₹10,000 a month, price ₹100, cost ₹80 each".
+    Margin is profit as a share of the selling price; markup is
+    profit as a share of cost — the note keeps them apart, the
+    classic shopkeeper mix-up. Paise-exact.
+    """
+    from decimal import ROUND_CEILING, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    note = ("Margin is profit as a share of the selling price; "
+            "markup is profit as a share of cost. Tax, delivery "
+            "and card fees are not included.")
+    even = re.fullmatch(
+        rf"fixed\s+{_RUPEE}{num}(?:\s+a\s+month)?\s*,\s*price\s+"
+        rf"{_RUPEE}{num}\s*,\s*cost\s+{_RUPEE}{num}\s+each", raw)
+    if even:
+        fixed, price, cost = (_money_in(even.group(i))
+                              for i in (1, 2, 3))
+        if price <= cost:
+            raise EverydayError(
+                "The price must be above the cost of each item, "
+                "or no number of sales covers the fixed cost.")
+        units = int((fixed / (price - cost)).to_integral_value(
+            rounding=ROUND_CEILING))
+        return {"ok": True, "action": "shop",
+                "break_even_units": units,
+                "output": f"Each sale keeps "
+                          f"₹{_plain_number(price - cost)}. "
+                          f"You cover ₹{_plain_number(fixed)} of "
+                          f"fixed cost after {units:,} sale(s).",
+                "note": "Fixed cost is what you pay even with no "
+                        "sales (rent, salary, electricity). "
+                        "Break-even is covering costs, not yet "
+                        "making a profit."}
+    want = re.fullmatch(
+        rf"cost\s+{_RUPEE}{num}\s*,\s*want\s+{num}%?\s*"
+        rf"(margin|markup)", raw)
+    if want:
+        cost = _money_in(want.group(1))
+        percent = Decimal(want.group(2).replace(",", ""))
+        if percent < 0 or percent > 1000:
+            raise EverydayError("Enter a percent from 0 to 1000.")
+        if want.group(3) == "margin":
+            if percent >= 100:
+                raise EverydayError(
+                    "A margin of 100% or more is impossible — "
+                    "margin is a share of the selling price. "
+                    "Did you mean markup?")
+            sell = cost / (1 - percent / 100)
+        else:
+            sell = cost * (1 + percent / 100)
+        sell = _paise(sell)
+        return {"ok": True, "action": "shop",
+                "sell_price": float(sell),
+                "output": f"Sell at ₹{_plain_number(sell)} for a "
+                          f"{_plain_number(percent)}% "
+                          f"{want.group(3)} on "
+                          f"₹{_plain_number(cost)} cost "
+                          f"(profit ₹{_plain_number(sell - cost)}).",
+                "note": note}
+    plain = re.fullmatch(
+        rf"cost\s+{_RUPEE}{num}\s*,\s*sell\s+{_RUPEE}{num}", raw)
+    if plain:
+        cost, sell = _money_in(plain.group(1)), _money_in(plain.group(2))
+        profit = sell - cost
+        margin = profit / sell * 100
+        markup = profit / cost * 100
+        word = "Profit" if profit >= 0 else "Loss"
+        return {"ok": True, "action": "shop",
+                "profit": float(_paise(profit)),
+                "margin_percent": float(_paise(margin)),
+                "markup_percent": float(_paise(markup)),
+                "output": f"{word} ₹{_plain_number(abs(profit))} "
+                          f"on each sale — margin "
+                          f"{_plain_number(margin)}%, markup "
+                          f"{_plain_number(markup)}%.",
+                "note": note}
+    raise EverydayError(
+        "Write it like: cost ₹80, sell ₹100 — or cost ₹80, "
+        "want 20% margin — or fixed ₹10,000 a month, price "
+        "₹100, cost ₹80 each.")
+
+
+def _cash(text: str) -> dict:
+    """Change broken into Indian notes and coins (P30).
+
+    "bill ₹763, paid ₹2,000" or "break ₹1,237.50 into notes".
+    Paise-exact greedy breakdown over ₹500/200/100/50/20/10/5/2/1
+    and a 50-paise coin; the withdrawn ₹2,000 note is never used,
+    and an amount needing smaller coins is refused plainly.
+    """
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    bill = re.fullmatch(
+        rf"bill\s+{_RUPEE}{num}\s*,\s*paid\s+{_RUPEE}{num}", raw)
+    broke = re.fullmatch(
+        rf"break\s+{_RUPEE}{num}\s+into\s+notes", raw)
+    if bill:
+        due, paid = _money_in(bill.group(1)), _money_in(bill.group(2))
+        if paid < due:
+            raise EverydayError(
+                f"Paid ₹{_plain_number(paid)} is less than the "
+                f"bill ₹{_plain_number(due)} — "
+                f"₹{_plain_number(due - paid)} still to pay.")
+        change = paid - due
+    elif broke:
+        change = _money_in(broke.group(1))
+    else:
+        raise EverydayError(
+            "Write it like: bill ₹763, paid ₹2,000 — or break "
+            "₹1,237 into notes.")
+    paise = int((change * 100).to_integral_value())
+    if change * 100 != paise:
+        raise EverydayError("Enter an amount exact to the paise.")
+    notes = {}
+    for value in (50000, 20000, 10000, 5000, 2000, 1000, 500,
+                  200, 100, 50):
+        count, paise = divmod(paise, value)
+        if count:
+            key = str(value // 100) if value >= 100 else "0.50"
+            notes[key] = count
+    if paise:
+        raise EverydayError(
+            "That amount needs coins smaller than 50 paise, "
+            "which are not in use — round it to the nearest "
+            "50 paise.")
+    if change == 0:
+        shown = "No change — paid exactly."
+    else:
+        parts = []
+        for key, count in notes.items():
+            label = "50 paise coin" if key == "0.50" else f"₹{key}"
+            parts.append(f"{count} x {label}")
+        shown = (f"Change ₹{_plain_number(change)}: "
+                 + ", ".join(parts) + ".")
+    return {"ok": True, "action": "cash",
+            "change": float(_paise(change)), "notes": notes,
+            "output": shown,
+            "note": "Fewest notes and coins, using ₹500 down to "
+                    "₹1 and a 50 paise coin. The withdrawn "
+                    "₹2,000 note is not used, and whether the "
+                    "shop has these notes is not checked."}
+
+
+def _inverter(text: str) -> dict:
+    """Inverter battery backup hours (P30).
+
+    "battery 150 Ah, 12 V, load 200 W", optional "2 batteries",
+    optional ", efficiency 80%". Watt-hours are exact; without
+    an efficiency the answer is the before-losses figure and the
+    note says real backup is less.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"(?:(\d+)\s+batteries\s+|battery\s+){num}\s*ah\s*,\s*"
+        rf"{num}\s*v\s*,\s*load\s+{num}\s*w"
+        rf"(?:\s*,\s*efficiency\s+{num}%)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: battery 150 Ah, 12 V, load 200 W — "
+            "add ', efficiency 80%' if you know it.")
+    count = int(match.group(1) or 1)
+    if not 1 <= count <= 100:
+        raise EverydayError("Enter 1 to 100 batteries.")
+    ah = Decimal(match.group(2).replace(",", ""))
+    volts = Decimal(match.group(3).replace(",", ""))
+    load = Decimal(match.group(4).replace(",", ""))
+    if ah <= 0 or volts <= 0 or load <= 0:
+        raise EverydayError(
+            "Battery Ah, volts and load must be above zero.")
+    if ah > 100000 or volts > 1000 or load > 1000000:
+        raise EverydayError("Those numbers look too large — "
+                            "check the battery label.")
+    watt_hours = count * ah * volts
+    hours = watt_hours / load
+    shown_eff = ""
+    if match.group(5):
+        efficiency = Decimal(match.group(5).replace(",", ""))
+        if efficiency <= 0 or efficiency > 100:
+            raise EverydayError(
+                "Efficiency must be between 1% and 100%.")
+        hours = hours * efficiency / 100
+        shown_eff = f" at {_plain_number(efficiency)}% efficiency"
+    return {"ok": True, "action": "inverter",
+            "watt_hours": float(_paise(watt_hours)),
+            "hours": float(_paise(hours)),
+            "output": f"{count} x {_plain_number(ah)} Ah at "
+                      f"{_plain_number(volts)} V stores "
+                      f"{_plain_number(watt_hours)} watt-hours. "
+                      f"At a {_plain_number(load)} W load that "
+                      f"is {_plain_number(hours)} hours"
+                      f"{shown_eff}.",
+            "note": "Real backup is less: inverter losses, an "
+                    "old battery, and not draining the battery "
+                    "fully all cut it. A fridge or motor also "
+                    "draws extra when it starts."}
+
+
+def _download(text: str) -> dict:
+    """Download time from size and speed, and back (P30).
+
+    "2 GB at 50 Mbps", "500 MB at 10 Mbps", "50 Mbps for
+    10 minutes". Decimal data units (1 GB = 1000 MB, as the
+    units tool states); MBps is refused with the 8x warning,
+    the classic speed-test mix-up.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    note = ("At the full speed you entered the whole time — "
+            "real speed varies, and apps add a little overhead, "
+            "so expect somewhat longer.")
+    if re.search(r"\d\s*(?:MBps|MB/s)", text or ""):
+        raise EverydayError(
+            "That speed is in MBps (megabytes a second), 8 "
+            "times faster than Mbps. Speed tests show Mbps — "
+            "enter that number, like 50 Mbps.")
+    sizes = {"kb": Decimal(1000), "mb": Decimal(1000) ** 2,
+             "gb": Decimal(1000) ** 3, "tb": Decimal(1000) ** 4}
+    speeds = {"kbps": Decimal(1000), "mbps": Decimal(1000) ** 2,
+              "gbps": Decimal(1000) ** 3}
+    match = re.fullmatch(
+        rf"{num}\s*(kb|mb|gb|tb)\s+at\s+{num}\s*(kbps|mbps|gbps)",
+        raw)
+    if match:
+        size = Decimal(match.group(1).replace(",", ""))
+        speed = Decimal(match.group(3).replace(",", ""))
+        if size <= 0 or speed <= 0:
+            raise EverydayError("Size and speed must be above zero.")
+        seconds = (size * sizes[match.group(2)] * 8
+                   / (speed * speeds[match.group(4)]))
+        if seconds > 10 ** 9:
+            raise EverydayError("That download is out of range.")
+        whole = int(seconds.to_integral_value())
+        span = (_span_shown(whole)
+                if seconds == whole
+                else f"about {_plain_number(seconds)} seconds")
+        return {"ok": True, "action": "download",
+                "seconds": float(_paise(seconds)),
+                "output": f"{_plain_number(size)} "
+                          f"{match.group(2).upper()} at "
+                          f"{_plain_number(speed)} "
+                          f"{match.group(4)[:-3].upper()}bps "
+                          f"takes {span}.",
+                "note": note + " Speeds are in bits (Mbps); "
+                        "file sizes are in bytes (MB) — 8 bits "
+                        "make a byte, already counted here."}
+    back = re.fullmatch(
+        rf"{num}\s*(kbps|mbps|gbps)\s+for\s+{num}\s*"
+        rf"(seconds?|minutes?|hours?)", raw)
+    if back:
+        speed = Decimal(back.group(1).replace(",", ""))
+        span_n = Decimal(back.group(3).replace(",", ""))
+        if speed <= 0 or span_n <= 0:
+            raise EverydayError("Speed and time must be above zero.")
+        factor = {"second": 1, "seconds": 1, "minute": 60,
+                  "minutes": 60, "hour": 3600, "hours": 3600}
+        seconds = span_n * factor[back.group(4)]
+        gigabytes = (speed * speeds[back.group(2)] * seconds
+                     / 8 / sizes["gb"])
+        return {"ok": True, "action": "download",
+                "gigabytes": float(_paise(gigabytes)),
+                "output": f"At {_plain_number(speed)} "
+                          f"{back.group(2)[:-3].upper()}bps for "
+                          f"{_plain_number(span_n)} "
+                          f"{back.group(4)} you can download "
+                          f"about {_plain_number(gigabytes)} GB.",
+                "note": note}
+    raise EverydayError(
+        "Write it like: 2 GB at 50 Mbps — or 50 Mbps for "
+        "10 minutes. Speed is Mbps (bits), size is GB (bytes).")
+
+
+def _bricks(text: str) -> dict:
+    """Bricks for a wall, with mortar joints (P30).
+
+    "wall 10 ft long, 9 ft high, brick 9 x 4.5 x 3 inch,
+    mortar 10 mm", optional ", 5% extra", ", 2 layers".
+    Face-module area maths (brick length/height plus one joint
+    each), rounded up; doors, windows and corners excluded.
+    """
+    from decimal import ROUND_CEILING, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"wall\s+{num}\s*{_LENGTH_UNIT}\s+long\s*,\s*"
+        rf"{num}\s*{_LENGTH_UNIT}\s+high\s*,\s*brick\s+"
+        rf"{num}\s*x\s*{num}\s*x\s*{num}\s*(mm|{_LENGTH_UNIT[1:-1]})\s*,\s*"
+        rf"mortar\s+{num}\s*(mm|cm)"
+        rf"(?:\s*,\s*{num}% extra)?"
+        rf"(?:\s*,\s*(\d+)\s+layers?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: wall 10 ft long, 9 ft high, brick "
+            "9 x 4.5 x 3 inch, mortar 10 mm.")
+    wall_long = _length_cm(match.group(1), match.group(2))
+    wall_high = _length_cm(match.group(3), match.group(4))
+    def brick_cm(value: str):
+        if match.group(8) == "mm":
+            cm = Decimal(value.replace(",", "")) / 10
+            if cm <= 0 or cm > 100:
+                raise EverydayError("Enter a brick size above zero.")
+            return cm
+        return _length_cm(value, match.group(8))
+
+    brick_long = brick_cm(match.group(5))
+    brick_high = brick_cm(match.group(7))
+    joint = Decimal(match.group(9).replace(",", ""))
+    joint_cm = joint / 10 if match.group(10) == "mm" else joint
+    if joint_cm < 0 or joint_cm > 5:
+        raise EverydayError(
+            "Mortar joint is usually 8 to 12 mm. Enter 0 to "
+            "50 mm.")
+    layers = int(match.group(12) or 1)
+    if not 1 <= layers <= 10:
+        raise EverydayError("Enter 1 to 10 layers.")
+    exact = (wall_long * wall_high
+             / ((brick_long + joint_cm) * (brick_high + joint_cm))
+             * layers)
+    bricks = int(exact.to_integral_value(rounding=ROUND_CEILING))
+    extra_shown = ""
+    if match.group(11):
+        extra = Decimal(match.group(11).replace(",", ""))
+        if extra < 0 or extra > 100:
+            raise EverydayError("Extra must be 0% to 100%.")
+        bricks = int((Decimal(bricks) * (1 + extra / 100))
+                     .to_integral_value(rounding=ROUND_CEILING))
+        extra_shown = f" including {_plain_number(extra)}% extra"
+    if bricks > 10 ** 7:
+        raise EverydayError("That wall is out of range — "
+                            "check the sizes.")
+    return {"ok": True, "action": "bricks", "bricks": bricks,
+            "output": f"About {bricks:,} bricks for that wall "
+                      f"({layers} layer(s)){extra_shown}.",
+            "note": "Counted by wall area with the mortar joint "
+                    "you entered. Doors, windows, corners, "
+                    "plaster and broken bricks are not taken "
+                    "off — add extra for breakage, and check "
+                    "with your mason before ordering."}
+
+
+def _wallpaper(text: str) -> dict:
+    """Wallpaper strips and rolls, pattern repeat honoured (P30).
+
+    "wall 12 ft wide, 9 ft high, roll 53 cm wide, 10 m long",
+    optional ", pattern repeat 64 cm" (strip length rounded up
+    to whole repeats). Doors/windows excluded in the note.
+    """
+    from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"wall\s+{num}\s*{_LENGTH_UNIT}\s+wide\s*,\s*"
+        rf"{num}\s*{_LENGTH_UNIT}\s+high\s*,\s*roll\s+"
+        rf"{num}\s*{_LENGTH_UNIT}\s+wide\s*,\s*"
+        rf"{num}\s*{_LENGTH_UNIT}\s+long"
+        rf"(?:\s*,\s*pattern\s+repeat\s+{num}\s*{_LENGTH_UNIT})?",
+        raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: wall 12 ft wide, 9 ft high, roll "
+            "53 cm wide, 10 m long.")
+    wall_wide = _length_cm(match.group(1), match.group(2))
+    wall_high = _length_cm(match.group(3), match.group(4))
+    roll_wide = _length_cm(match.group(5), match.group(6))
+    roll_long = _length_cm(match.group(7), match.group(8))
+    strip = wall_high
+    repeat_shown = ""
+    if match.group(9):
+        repeat = _length_cm(match.group(9), match.group(10))
+        strip = (wall_high / repeat).to_integral_value(
+            rounding=ROUND_CEILING) * repeat
+        repeat_shown = (f" Each strip is cut at "
+                        f"{_plain_number(strip / 100)} m so the "
+                        f"pattern repeat lines up.")
+    if strip > roll_long:
+        raise EverydayError(
+            "One strip is longer than the whole roll — check "
+            "the wall height and roll length.")
+    strips = int((wall_wide / roll_wide).to_integral_value(
+        rounding=ROUND_CEILING))
+    per_roll = int((roll_long / strip).to_integral_value(
+        rounding=ROUND_FLOOR))
+    rolls = int((Decimal(strips) / per_roll).to_integral_value(
+        rounding=ROUND_CEILING))
+    if rolls > 10000:
+        raise EverydayError("That is out of range — check the sizes.")
+    return {"ok": True, "action": "wallpaper",
+            "strips": strips, "strips_per_roll": per_roll,
+            "rolls": rolls, "strip_metres": float(_paise(strip / 100)),
+            "output": f"You need {strips} strip(s) across the "
+                      f"wall, {per_roll} strip(s) from each "
+                      f"roll — {rolls} roll(s) in total."
+                      f"{repeat_shown}",
+            "note": "Doors and windows are not taken off, and "
+                    "trimming top and bottom is not added. "
+                    "Buy rolls from the same batch so the "
+                    "shade matches."}
+
+
+def _concrete(text: str) -> dict:
+    """Concrete mix materials from slab size and mix ratio (P31).
+
+    "concrete 10 ft x 9 ft x 4 inch, mix 1:2:3" (cement:sand:
+    stone). Wet volume exact from entered sizes; dry volume uses
+    the standard 1.54 bulking factor and a 50 kg bag as 0.035 m3,
+    both stated in the note. The ratio is the user's — Sangam
+    does not choose a grade or promise strength.
+    """
+    from decimal import ROUND_CEILING, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    part = r"(\d+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"concrete\s+{num}\s*{_LENGTH_UNIT}\s*x\s*"
+        rf"{num}\s*{_LENGTH_UNIT}\s*x\s*"
+        rf"{num}\s*{_LENGTH_UNIT}\s*,\s*mix\s+"
+        rf"{part}\s*:\s*{part}\s*:\s*{part}", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: concrete 10 ft x 9 ft x 4 inch, "
+            "mix 1:2:3 — length, width, thickness, then the "
+            "cement:sand:stone mix your mason or engineer gave.")
+    sides = [_length_cm(match.group(i), match.group(i + 1))
+             for i in (1, 3, 5)]
+    cement, sand, stone = (Decimal(match.group(i))
+                           for i in (7, 8, 9))
+    if cement != 1 or sand <= 0 or stone <= 0 \
+            or sand > 20 or stone > 20:
+        raise EverydayError(
+            "Mix is written starting with 1 part cement, like "
+            "1:2:3 (cement:sand:stone). Sangam will not choose "
+            "the mix for you — use the ratio you were given.")
+    wet = sides[0] * sides[1] * sides[2] / Decimal(1000000)
+    if wet > 10000:
+        raise EverydayError("That slab is out of range — "
+                            "check the sizes.")
+    dry = wet * Decimal("1.54")
+    total_parts = cement + sand + stone
+    cement_m3 = dry * cement / total_parts
+    bags_exact = cement_m3 / Decimal("0.035")
+    bags = int(bags_exact.to_integral_value(
+        rounding=ROUND_CEILING))
+    sand_m3 = dry * sand / total_parts
+    stone_m3 = dry * stone / total_parts
+    return {"ok": True, "action": "concrete",
+            "wet_cubic_metres": float(_paise(wet)),
+            "cement_bags": bags,
+            "cement_bags_exact": float(_paise(bags_exact)),
+            "sand_cubic_metres": float(_paise(sand_m3)),
+            "stone_cubic_metres": float(_paise(stone_m3)),
+            "output": f"That slab is {_plain_number(wet)} cubic "
+                      f"metres of wet concrete. For a "
+                      f"1:{_plain_number(sand)}:"
+                      f"{_plain_number(stone)} mix you need "
+                      f"about {bags} bag(s) of cement "
+                      f"({_plain_number(bags_exact)} before "
+                      f"rounding up), {_plain_number(sand_m3)} "
+                      f"cubic metres of sand and "
+                      f"{_plain_number(stone_m3)} cubic metres "
+                      f"of stone.",
+            "note": "Dry material is taken as 1.54 times the wet "
+                    "volume and one 50 kg cement bag as 0.035 "
+                    "cubic metres — the usual site rule, stated "
+                    "so you can check it. Water, steel, shuttering "
+                    "and wastage are not included, and the mix "
+                    "ratio is yours: this does not promise "
+                    "strength. For a roof or load-bearing slab, "
+                    "get an engineer's design first."}
+
+
+def _solar(text: str) -> dict:
+    """Solar panel daily yield from entered sun hours (P31).
+
+    "solar 1 kW, 5 sun hours, efficiency 80%", optional
+    ", load 200 W". Sun hours and efficiency are the user's —
+    Sangam has no weather feed and will not invent either.
+    Without efficiency the figure is named before-losses.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"solar\s+{num}\s*(kw|w)(?:\s+panel)?\s*,\s*"
+        rf"{num}\s+sun\s+hours?"
+        rf"(?:\s*,\s*efficiency\s+{num}%)?"
+        rf"(?:\s*,\s*load\s+{num}\s*w)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: solar 1 kW, 5 sun hours, "
+            "efficiency 80% — sun hours are the full-sun hours "
+            "a day where you live; Sangam cannot guess them.")
+    watts = Decimal(match.group(1).replace(",", ""))
+    if match.group(2) == "kw":
+        watts *= 1000
+    sun_hours = Decimal(match.group(3).replace(",", ""))
+    if watts <= 0 or watts > 1000000:
+        raise EverydayError("Enter the panel size above zero, "
+                            "like 550 W or 1 kW.")
+    if sun_hours <= 0 or sun_hours > 24:
+        raise EverydayError(
+            "Sun hours must be above 0 and at most 24 — most "
+            "places get 3 to 6 full-sun hours a day.")
+    efficiency = Decimal(100)
+    shown_eff = " before losses"
+    if match.group(4):
+        efficiency = Decimal(match.group(4).replace(",", ""))
+        if efficiency <= 0 or efficiency > 100:
+            raise EverydayError(
+                "Efficiency must be between 1% and 100%.")
+        shown_eff = f" at {_plain_number(efficiency)}% efficiency"
+    units_day = watts * sun_hours * efficiency / 100 / 1000
+    peak = watts * efficiency / 100
+    result = {"ok": True, "action": "solar",
+              "units_per_day": float(_paise(units_day)),
+              "units_per_month": float(_paise(units_day * 30)),
+              "peak_watts": float(_paise(peak)),
+              "note": "Only as good as the sun hours and "
+                      "efficiency you entered: weather, shade, "
+                      "dust, panel angle and season change real "
+                      "output, and inverter/battery losses, "
+                      "subsidy and tariff are not included. "
+                      "One unit is one kilowatt-hour."}
+    output = (f"About {_plain_number(units_day)} unit(s) a day"
+              f"{shown_eff} — roughly "
+              f"{_plain_number(units_day * 30)} units in "
+              f"30 days.")
+    if match.group(5):
+        load = Decimal(match.group(5).replace(",", ""))
+        if load <= 0 or load > 1000000:
+            raise EverydayError("Enter the load above zero, "
+                                "in watts.")
+        spare = peak - load
+        result["spare_watts"] = float(_paise(spare))
+        if spare >= 0:
+            output += (f" At full sun the panel makes about "
+                       f"{_plain_number(peak)} W, so a "
+                       f"{_plain_number(load)} W load leaves "
+                       f"{_plain_number(spare)} W spare.")
+        else:
+            output += (f" At full sun the panel makes about "
+                       f"{_plain_number(peak)} W — not enough "
+                       f"alone for a {_plain_number(load)} W "
+                       f"load ({_plain_number(-spare)} W short).")
+    result["output"] = output
+    return result
+
+
+def _appliance(text: str) -> dict:
+    """One appliance's units and running cost (P31).
+
+    "appliance 75 W, 10 hours a day, 30 days, ₹7.50 per unit".
+    The per-unit price is the user's own bill price; without it
+    only units are given and no price is invented.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"appliance\s+{num}\s*w\s*,\s*{num}\s+hours?\s+a\s+day"
+        rf"\s*,\s*{num}\s+days?"
+        rf"(?:\s*,\s*{_RUPEE}{num}\s+per\s+unit)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: appliance 75 W, 10 hours a day, "
+            "30 days, ₹7.50 per unit — watts from the label, "
+            "price from your own bill.")
+    watts = Decimal(match.group(1).replace(",", ""))
+    hours = Decimal(match.group(2).replace(",", ""))
+    days = Decimal(match.group(3).replace(",", ""))
+    if watts <= 0 or watts > 100000:
+        raise EverydayError("Enter the watts above zero, "
+                            "from the appliance label.")
+    if hours <= 0 or hours > 24:
+        raise EverydayError("Hours a day must be above 0 "
+                            "and at most 24.")
+    if days != int(days) or not 1 <= days <= 3660:
+        raise EverydayError("Enter whole days, 1 to 3660.")
+    units = watts * hours * days / 1000
+    result = {"ok": True, "action": "appliance",
+              "units": float(_paise(units)), "cost": None}
+    output = (f"That uses {_plain_number(units)} unit(s) in "
+              f"{_plain_number(days)} day(s).")
+    if match.group(4):
+        price = _money_in(match.group(4))
+        cost = _paise(units * price)
+        result["cost"] = float(cost)
+        output += (f" At ₹{_plain_number(price)} per unit "
+                   f"that is ₹{_plain_number(cost)}.")
+        result["note"] = (
+            "At the flat per-unit price you entered — slab "
+            "rates, fixed charges and tax on your bill are not "
+            "included. Label watts are usually the maximum; a "
+            "fridge or AC cycles on and off, so real use is "
+            "often less.")
+    else:
+        result["note"] = (
+            "Units only — add your bill's price, like "
+            "', ₹7.50 per unit', for the cost. Sangam has no "
+            "tariff feed and will not invent a price. Label "
+            "watts are usually the maximum; a fridge or AC "
+            "cycles on and off, so real use is often less.")
+    result["output"] = output
+    return result
+
+
+def _field(text: str) -> dict:
+    """Seed/fertiliser amounts from the user's own rate (P31).
+
+    "seed 10 kg per acre, field 2 acre", optional ", bag 45 kg";
+    "urea 46% nitrogen, want 46 kg nitrogen". The rate and the
+    wanted nutrient are the user's (packet/soil advice) —
+    Sangam does the field arithmetic and never decides a dose.
+    """
+    from decimal import ROUND_CEILING, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    nutrient = re.fullmatch(
+        rf"([a-z][a-z \-]*?)\s+{num}%\s+"
+        rf"(nitrogen|phosphorus|potassium|potash)\s*,\s*"
+        rf"want\s+{num}\s*kg\s+"
+        rf"(nitrogen|phosphorus|potassium|potash)", raw)
+    if nutrient:
+        if nutrient.group(3) != nutrient.group(5):
+            raise EverydayError(
+                "The percent and the wanted amount must be "
+                "the same nutrient.")
+        percent = Decimal(nutrient.group(2).replace(",", ""))
+        want = Decimal(nutrient.group(4).replace(",", ""))
+        if percent <= 0 or percent > 100:
+            raise EverydayError(
+                "The nutrient percent on the bag must be "
+                "above 0 and at most 100.")
+        if want <= 0 or want > 1000000:
+            raise EverydayError("Enter the wanted nutrient "
+                                "above zero, in kg.")
+        product = want / (percent / 100)
+        name = nutrient.group(1).strip()
+        return {"ok": True, "action": "field",
+                "product_kg": float(_paise(product)),
+                "output": f"At {_plain_number(percent)}% "
+                          f"{nutrient.group(3)}, you need "
+                          f"{_plain_number(product)} kg of "
+                          f"{name} for {_plain_number(want)} kg "
+                          f"of {nutrient.group(3)}.",
+                "note": "Arithmetic from the bag percent and "
+                        "the amount you entered only. How much "
+                        "nutrient your field needs depends on a "
+                        "soil test and local agriculture advice "
+                        "— Sangam does not decide the dose."}
+    match = re.fullmatch(
+        rf"(seed|fertiliser|fertilizer)\s+{num}\s*kg\s+per\s+"
+        rf"(acre|hectare)\s*,\s*field\s+{num}\s+"
+        rf"(acre|hectare)(?:\s*,\s*bag\s+{num}\s*kg)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: seed 10 kg per acre, field 2 acre "
+            "— the rate from your packet or agriculture "
+            "advice; Sangam will not guess a dose. Or: urea "
+            "46% nitrogen, want 46 kg nitrogen.")
+    kind = match.group(1)
+    rate = Decimal(match.group(2).replace(",", ""))
+    rate_unit, field_unit = match.group(3), match.group(5)
+    field = Decimal(match.group(4).replace(",", ""))
+    if rate <= 0 or rate > 100000:
+        raise EverydayError("Enter the rate above zero, "
+                            "in kg per acre or hectare.")
+    if field <= 0 or field > 1000000:
+        raise EverydayError("Enter the field size above zero.")
+    # Exact: 1 acre = 4046.8564224 m2, 1 hectare = 10000 m2.
+    if rate_unit != field_unit:
+        if field_unit == "hectare":
+            field = field * Decimal(10000) \
+                / Decimal("4046.8564224")
+        else:
+            field = field * Decimal("4046.8564224") \
+                / Decimal(10000)
+    total = rate * field
+    result = {"ok": True, "action": "field",
+              "total_kg": float(_paise(total)),
+              "note": "From the rate you entered only — check "
+                      "the packet and local agriculture advice "
+                      "for your soil and crop; Sangam does not "
+                      "decide the dose."}
+    output = (f"You need {_plain_number(total)} kg of "
+              f"{kind} for that field at "
+              f"{_plain_number(rate)} kg per {rate_unit}.")
+    if match.group(6):
+        bag = Decimal(match.group(6).replace(",", ""))
+        if bag <= 0 or bag > 1000:
+            raise EverydayError("Enter the bag size above "
+                                "zero, in kg.")
+        bags = int((total / bag).to_integral_value(
+            rounding=ROUND_CEILING))
+        result["bags"] = bags
+        output += (f" That is {bags} bag(s) of "
+                   f"{_plain_number(bag)} kg, rounded up.")
+    result["output"] = output
+    return result
+
+
+def _list_total(text: str) -> dict:
+    """Shopping-list total, paise-exact line by line (P31).
+
+    "rice 2 x ₹60, dal ₹120, oil 1.5 x ₹140". Each line is
+    rounded to the paise and the total is the sum of the
+    rounded lines, so the parts always add to the total.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    item = re.compile(
+        r"([a-z][a-z \-]*?)\s+"
+        r"(?:([\d,]+(?:\.\d+)?)\s*x\s*)?"
+        r"(?:₹|rs\.?|rupees?)\s*([\d,]+(?:\.\d+)?)")
+    lines = []
+    pos = 0
+    while pos < len(raw):
+        if raw[pos] in ",; ":
+            pos += 1
+            continue
+        match = item.match(raw, pos)
+        if not match:
+            raise EverydayError(
+                "Write each item like: rice 2 x ₹60, dal ₹120 "
+                "— name, how many x price, or just the price.")
+        qty = Decimal((match.group(2) or "1").replace(",", ""))
+        price = _money_in(match.group(3))
+        if qty <= 0 or qty > 10000:
+            raise EverydayError(
+                "How many must be above zero for each item.")
+        lines.append((match.group(1).strip(), qty, price,
+                      _paise(qty * price)))
+        if len(lines) > 200:
+            raise EverydayError("That list is over 200 items.")
+        pos = match.end()
+    if not lines:
+        raise EverydayError(
+            "Write each item like: rice 2 x ₹60, dal ₹120.")
+    total = sum((line[3] for line in lines), Decimal(0))
+    shown = "; ".join(
+        f"{name} ₹{_plain_number(line_total)}"
+        for name, _qty, _price, line_total in lines)
+    return {"ok": True, "action": "list_total",
+            "items": len(lines), "total": float(total),
+            "output": f"{len(lines)} item(s) add up to "
+                      f"₹{_plain_number(total)}: {shown}.",
+            "note": "Only the items and prices you entered — "
+                    "tax, delivery and discounts are not added "
+                    "unless you enter them as items."}
+
+
+def _numbers(text: str) -> dict:
+    """Plain summary of a list of numbers (P31).
+
+    "4, 8, 15, 16, 23, 42" -> count, total, average, middle
+    (median), smallest, largest, most common. Exact Decimal;
+    words instead of numbers are refused plainly.
+    """
+    from collections import Counter  # noqa: PLC0415
+    from decimal import Decimal, InvalidOperation  # noqa: PLC0415
+
+    raw = (text or "").strip()
+    if re.search(r"\d,\d{3}\b", raw):
+        tokens = [t.strip(",") for t in re.split(r"[\s;]+", raw)
+                  if t.strip(",")]
+        tokens = [t.replace(",", "") for t in tokens]
+    else:
+        tokens = [t for t in re.split(r"[,\s;]+", raw) if t]
+    if not tokens:
+        raise EverydayError(
+            "Type the numbers, like: 4, 8, 15, 16, 23, 42.")
+    if len(tokens) > 10000:
+        raise EverydayError("That is over 10,000 numbers.")
+    values = []
+    for token in tokens:
+        try:
+            value = Decimal(token)
+        except InvalidOperation:
+            raise EverydayError(
+                f"'{token}' is not a number — type numbers "
+                f"only, like: 4, 8, 15, 16.") from None
+        if abs(value) > 10 ** 12:
+            raise EverydayError("Those numbers look too large.")
+        values.append(value)
+    ordered = sorted(values)
+    count = len(values)
+    total = sum(values, Decimal(0))
+    average = total / count
+    middle = ordered[count // 2] if count % 2 else \
+        (ordered[count // 2 - 1] + ordered[count // 2]) / 2
+    counts = Counter(values)
+    top = max(counts.values())
+    most = sorted(v for v, c in counts.items() if c == top) \
+        if top > 1 else []
+    most_shown = (", ".join(_plain_number(v) for v in most)
+                  if most else "none repeats")
+    return {"ok": True, "action": "numbers", "count": count,
+            "total": float(_paise(total)),
+            "average": float(_paise(average)),
+            "middle": float(_paise(middle)),
+            "smallest": float(_paise(ordered[0])),
+            "largest": float(_paise(ordered[-1])),
+            "most_common": [float(_paise(v)) for v in most],
+            "output": f"{count} number(s): total "
+                      f"{_plain_number(total)}, average "
+                      f"{_plain_number(average)}, middle "
+                      f"{_plain_number(middle)}, smallest "
+                      f"{_plain_number(ordered[0])}, largest "
+                      f"{_plain_number(ordered[-1])}, most "
+                      f"common {most_shown}.",
+            "note": "Average can be pulled by one very big or "
+                    "small number; the middle value (median) "
+                    "is the one in the centre when sorted."}
+
+
+def _music(text: str) -> dict:
+    """Music scale and chord notes, spelled correctly (P31).
+
+    "C major scale", "A minor scale", "G major chord". Notes
+    follow letter order, so F# major ends on E# (same key as F,
+    correct spelling). Natural minor; sargam names included.
+    """
+    raw = " ".join((text or "").strip().lower().split())
+    match = re.fullmatch(
+        r"([a-g])(#|b)?\s+(major|minor)\s+(scale|chord)", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: C major scale, A minor scale, "
+            "or G major chord.")
+    root_letter = match.group(1).upper()
+    accidental = {"#": 1, "b": -1}.get(match.group(2) or "", 0)
+    kind, shape = match.group(3), match.group(4)
+    natural = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7,
+               "A": 9, "B": 11}
+    letters = "ABCDEFG"
+    start = letters.index(root_letter)
+    root_pc = (natural[root_letter] + accidental) % 12
+    if shape == "scale":
+        intervals = (0, 2, 4, 5, 7, 9, 11) if kind == "major" \
+            else (0, 2, 3, 5, 7, 8, 10)
+        steps = range(7)
+    else:
+        intervals = (0, 4, 7) if kind == "major" else (0, 3, 7)
+        steps = (0, 2, 4)
+    notes = []
+    for step, interval in zip(steps, intervals, strict=True):
+        letter = letters[(start + step) % 7]
+        diff = (root_pc + interval - natural[letter] + 6) % 12 - 6
+        sign = {0: "", 1: "#", 2: "##", -1: "b",
+                -2: "bb"}[diff]
+        notes.append(letter + sign)
+    root_name = root_letter + (match.group(2) or "")
+    output = (f"{root_name} {kind} {shape}: "
+              + " ".join(notes) + ".")
+    if shape == "scale":
+        sargam = ("Sa Re Ga Ma Pa Dha Ni" if kind == "major"
+                  else "Sa Re komal Ga Ma Pa komal Dha komal Ni")
+        output += f" In sargam from Sa: {sargam}."
+    return {"ok": True, "action": "music", "notes": notes,
+            "output": output,
+            "note": "Note spelling follows letter order, so a "
+                    "scale can end on a note like E# (the same "
+                    "key as F, spelled for its place in the "
+                    "scale). Minor here is natural minor."}
+
+
+
+# P32-CREATIVE-EVERYDAY: rainwater, LPG, stairs, power bank,
+# video size, typing speed, rent rise. Exact Decimal maths;
+# every price/rate/efficiency is the user's own entered number.
+def _rainwater(text: str) -> dict:
+    """Roof rainwater litres from entered rainfall (P32).
+
+    "rain 50 mm on roof 10 ft x 12 ft, collect 80%". Exact:
+    1 mm of rain on 1 square metre is 1 litre. How much is
+    really collected is the user's own percent — without it
+    only the gross figure is given, nothing invented.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"rain\s+{num}\s*mm\s+on\s+roof\s+{num}\s*{_LENGTH_UNIT}"
+        rf"\s*x\s*{num}\s*{_LENGTH_UNIT}"
+        rf"(?:\s*,\s*collect\s+{num}%)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: rain 50 mm on roof 10 ft x 12 ft, "
+            "collect 80% — rainfall and roof size are yours; "
+            "Sangam has no weather feed.")
+    rain_mm = Decimal(match.group(1).replace(",", ""))
+    if rain_mm <= 0 or rain_mm > 2000:
+        raise EverydayError(
+            "Enter the rainfall above 0 mm, like 50 mm.")
+    side_a = _length_cm(match.group(2), match.group(3)) / 100
+    side_b = _length_cm(match.group(4), match.group(5)) / 100
+    area = side_a * side_b
+    litres = area * rain_mm
+    result = {"ok": True, "action": "rainwater",
+              "roof_square_metres": float(_paise(area)),
+              "litres": float(_paise(litres)),
+              "collected_litres": None}
+    output = (f"That roof is {_plain_number(area)} square "
+              f"metres, so {_plain_number(rain_mm)} mm of rain "
+              f"puts about {_plain_number(litres)} litres on it "
+              f"(1 mm on 1 square metre is 1 litre).")
+    if match.group(6):
+        collect = Decimal(match.group(6).replace(",", ""))
+        if collect <= 0 or collect > 100:
+            raise EverydayError(
+                "Collect percent must be between 1% and 100%.")
+        collected = litres * collect / 100
+        result["collected_litres"] = float(_paise(collected))
+        output += (f" Collecting {_plain_number(collect)}% "
+                   f"gives about {_plain_number(collected)} "
+                   f"litres in the tank.")
+        result["note"] = (
+            "At the collect percent you entered: splash, leaks, "
+            "a dirty first flush and a full tank all take some. "
+            "Filter and store it properly before any drinking "
+            "use — this is volume arithmetic only.")
+    else:
+        result["note"] = (
+            "That is all the rain on the roof, before losses. "
+            "Add your own collect percent, like ', collect "
+            "80%', for what reaches the tank — Sangam will not "
+            "guess it. Filter before any drinking use.")
+    result["output"] = output
+    return result
+
+
+def _lpg(text: str) -> dict:
+    """LPG cylinder days and daily cost from entered use (P32).
+
+    "lpg 14.2 kg, use 300 g a day, refill ₹950". The gas weight,
+    daily use and refill price are the user's; without a price
+    only days are given and no price is invented.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"lpg\s+{num}\s*kg\s*,\s*use\s+{num}\s*(kg|g)\s+a\s+day"
+        rf"(?:\s*,\s*refill\s+{_RUPEE}{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: lpg 14.2 kg, use 300 g a day, "
+            "refill ₹950 — gas weight from the cylinder, use "
+            "from your own kitchen.")
+    gas_g = Decimal(match.group(1).replace(",", "")) * 1000
+    use_g = Decimal(match.group(2).replace(",", ""))
+    if match.group(3) == "kg":
+        use_g *= 1000
+    if gas_g <= 0 or gas_g > 1000000:
+        raise EverydayError(
+            "Enter the gas weight above zero, like 14.2 kg "
+            "(the gas only, not the cylinder's own weight).")
+    if use_g <= 0 or use_g > 100000:
+        raise EverydayError(
+            "Enter how much gas you use a day, above zero, "
+            "like 300 g a day.")
+    days = gas_g / use_g
+    result = {"ok": True, "action": "lpg",
+              "days": float(_paise(days)),
+              "cost_per_day": None, "cost_30_days": None}
+    output = (f"At {_plain_number(use_g)} g a day that "
+              f"cylinder lasts about {_plain_number(days)} "
+              f"days.")
+    if match.group(4):
+        price = _money_in(match.group(4))
+        per_day = _paise(price / days)
+        month = _paise(price / days * 30)
+        result["cost_per_day"] = float(per_day)
+        result["cost_30_days"] = float(month)
+        output += (f" A ₹{_plain_number(price)} refill is "
+                   f"₹{_plain_number(per_day)} a day, about "
+                   f"₹{_plain_number(month)} for 30 days.")
+        result["note"] = (
+            "From your entered use and refill price only: "
+            "subsidy, delivery charges, burner efficiency and "
+            "leaks are not included, and real use varies with "
+            "what you cook. If you smell gas, close the "
+            "regulator and call your distributor — do not "
+            "light anything.")
+    else:
+        result["note"] = (
+            "Days only — add your refill price, like "
+            "', refill ₹950', for the daily cost. Sangam has "
+            "no price feed and will not invent one. Real use "
+            "varies with what you cook.")
+    result["output"] = output
+    return result
+
+
+def _stairs(text: str) -> dict:
+    """Stair steps, exact riser and run from entered sizes (P32).
+
+    "stairs rise 3 m, step height 17 cm, tread 25 cm". Steps
+    round up so every riser is equal; the top floor is the
+    last step, so treads are one fewer than risers. This is
+    arithmetic, not a building approval.
+    """
+    import math as _math  # noqa: PLC0415
+    from decimal import ROUND_CEILING, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"stairs\s+rise\s+{num}\s*{_LENGTH_UNIT}\s*,\s*step\s+"
+        rf"height\s+{num}\s*{_LENGTH_UNIT}"
+        rf"(?:\s*,\s*tread\s+{num}\s*{_LENGTH_UNIT})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: stairs rise 3 m, step height "
+            "17 cm, tread 25 cm — total floor-to-floor rise, "
+            "the step height you want, and tread depth.")
+    rise_cm = _length_cm(match.group(1), match.group(2))
+    want_cm = _length_cm(match.group(3), match.group(4))
+    if want_cm < 5 or want_cm > 30:
+        raise EverydayError(
+            "Step height looks out of range — enter between "
+            "5 cm and 30 cm, like 17 cm, and check the size.")
+    if rise_cm <= want_cm:
+        raise EverydayError(
+            "The total rise must be more than one step height "
+            "— check the sizes.")
+    steps = int((rise_cm / want_cm).to_integral_value(
+        rounding=ROUND_CEILING))
+    if steps > 500:
+        raise EverydayError("That staircase is out of range — "
+                            "check the sizes.")
+    riser_cm = rise_cm / steps
+    result = {"ok": True, "action": "stairs", "steps": steps,
+              "riser_cm": float(_paise(riser_cm)),
+              "run_metres": None, "angle_degrees": None,
+              "note": "Arithmetic from your sizes only, not a "
+                      "building approval: headroom, landing, "
+                      "railing, structure and local rules need "
+                      "your mason or engineer, especially "
+                      "before cutting a slab."}
+    output = (f"That needs {steps} equal steps of "
+              f"{_plain_number(riser_cm)} cm each.")
+    if match.group(5):
+        tread_cm = _length_cm(match.group(5), match.group(6))
+        if tread_cm < 10 or tread_cm > 60:
+            raise EverydayError(
+                "Tread depth looks out of range — enter "
+                "between 10 cm and 60 cm, like 25 cm.")
+        run_m = tread_cm * (steps - 1) / 100
+        angle = Decimal(str(_math.degrees(_math.atan(
+            float(riser_cm / tread_cm)))))
+        result["run_metres"] = float(_paise(run_m))
+        result["angle_degrees"] = float(_paise(angle))
+        output += (f" With {_plain_number(tread_cm)} cm treads "
+                   f"the stair runs {_plain_number(run_m)} "
+                   f"metres along the floor ({steps - 1} "
+                   f"treads — the top floor is the last step), "
+                   f"at about {_plain_number(angle)} degrees.")
+    result["output"] = output
+    return result
+
+
+def _powerbank(text: str) -> dict:
+    """Power-bank watt-hours and phone charges (P32).
+
+    "power bank 20000 mAh, 3.7 V, phone 5000 mAh, 3.85 V,
+    efficiency 85%". mAh alone misleads — volts decide the
+    energy — so both are required and efficiency is the
+    user's; without it the figure is named before-losses.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"power\s*bank\s+{num}\s*mah\s*,\s*{num}\s*v"
+        rf"(?:\s*,\s*phone\s+{num}\s*mah\s*,\s*{num}\s*v)?"
+        rf"(?:\s*,\s*efficiency\s+{num}%)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: power bank 20000 mAh, 3.7 V, "
+            "phone 5000 mAh, 3.85 V, efficiency 85% — mAh "
+            "and volts from both labels.")
+    bank_mah = Decimal(match.group(1).replace(",", ""))
+    bank_v = Decimal(match.group(2).replace(",", ""))
+    if bank_mah <= 0 or bank_mah > 1000000:
+        raise EverydayError(
+            "Enter the power bank size above zero, in mAh.")
+    if bank_v <= 0 or bank_v > 60:
+        raise EverydayError(
+            "Enter the power bank voltage above zero, like "
+            "3.7 V from its label.")
+    watt_hours = bank_mah / 1000 * bank_v
+    efficiency = Decimal(100)
+    shown_eff = " before losses"
+    if match.group(5):
+        efficiency = Decimal(match.group(5).replace(",", ""))
+        if efficiency <= 0 or efficiency > 100:
+            raise EverydayError(
+                "Efficiency must be between 1% and 100%.")
+        shown_eff = (f" at {_plain_number(efficiency)}% "
+                     f"efficiency")
+    usable = watt_hours * efficiency / 100
+    result = {"ok": True, "action": "powerbank",
+              "watt_hours": float(_paise(watt_hours)),
+              "usable_watt_hours": float(_paise(usable)),
+              "phone_charges": None,
+              "note": "mAh alone misleads — the voltage decides "
+                      "the energy, which is why both labels "
+                      "are needed. Cable, heat, battery age "
+                      "and using the phone while charging all "
+                      "take some, so real charges are fewer "
+                      "than the before-losses figure."}
+    output = (f"That power bank holds "
+              f"{_plain_number(watt_hours)} watt-hours"
+              f"{shown_eff if match.group(5) else ''}"
+              + (f", {_plain_number(usable)} usable."
+                 if match.group(5) else "."))
+    if match.group(3):
+        phone_mah = Decimal(match.group(3).replace(",", ""))
+        phone_v = Decimal(match.group(4).replace(",", ""))
+        if phone_mah <= 0 or phone_mah > 100000:
+            raise EverydayError(
+                "Enter the phone battery above zero, in mAh.")
+        if phone_v <= 0 or phone_v > 60:
+            raise EverydayError(
+                "Enter the phone voltage above zero, like "
+                "3.85 V from its label.")
+        phone_wh = phone_mah / 1000 * phone_v
+        charges = usable / phone_wh
+        result["phone_charges"] = float(_paise(charges))
+        output += (f" That is about {_plain_number(charges)} "
+                   f"full phone charge(s){shown_eff}.")
+    result["output"] = output
+    return result
+
+
+def _video_size(text: str) -> dict:
+    """Video file size from entered bitrate and length (P32).
+
+    "video 8 Mbps, 10 minutes, audio 128 kbps, card 32 GB".
+    Decimal sizes (1 GB = 1000 MB), stated in the note; the
+    bitrate is the user's — real files vary.
+    """
+    from decimal import ROUND_FLOOR, Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"video\s+{num}\s*mbps\s*,\s*{num}\s*"
+        rf"(minutes?|mins?|hours?|hrs?|seconds?|secs?)"
+        rf"(?:\s*,\s*audio\s+{num}\s*kbps)?"
+        rf"(?:\s*,\s*card\s+{num}\s*gb)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: video 8 Mbps, 10 minutes — "
+            "bitrate from your camera or app settings, then "
+            "how long the video is.")
+    mbps = Decimal(match.group(1).replace(",", ""))
+    length = Decimal(match.group(2).replace(",", ""))
+    unit = match.group(3)
+    seconds = length * (3600 if unit.startswith("h") else
+                        60 if unit.startswith("m") else 1)
+    if mbps <= 0 or mbps > 10000:
+        raise EverydayError(
+            "Enter the bitrate above zero, in Mbps.")
+    if seconds <= 0 or seconds > 7 * 24 * 3600:
+        raise EverydayError(
+            "Enter the video length above zero (up to a week).")
+    total_mbps = mbps
+    if match.group(4):
+        kbps = Decimal(match.group(4).replace(",", ""))
+        if kbps <= 0 or kbps > 10000:
+            raise EverydayError(
+                "Enter the audio bitrate above zero, in kbps.")
+        total_mbps += kbps / 1000
+    megabytes = total_mbps * seconds / 8
+    result = {"ok": True, "action": "video_size",
+              "megabytes": float(_paise(megabytes)),
+              "gigabytes": float(_paise(megabytes / 1000)),
+              "videos_that_fit": None,
+              "note": "At the bitrate you entered: real video "
+                      "bitrate varies scene by scene and the "
+                      "file wrapper adds a little, so treat "
+                      "this as a close estimate. Sizes here "
+                      "are decimal (1 GB = 1000 MB) and a "
+                      "card's usable space is a bit less "
+                      "than its printed size."}
+    output = (f"That video is about "
+              f"{_plain_number(megabytes)} MB "
+              f"({_plain_number(megabytes / 1000)} GB).")
+    if match.group(5):
+        card_gb = Decimal(match.group(5).replace(",", ""))
+        if card_gb <= 0 or card_gb > 100000:
+            raise EverydayError(
+                "Enter the card size above zero, in GB.")
+        fits = int((card_gb * 1000 / megabytes).to_integral_value(
+            rounding=ROUND_FLOOR))
+        result["videos_that_fit"] = fits
+        output += (f" About {fits} such video(s) fit on a "
+                   f"{_plain_number(card_gb)} GB card.")
+    result["output"] = output
+    return result
+
+
+def _typing(text: str) -> dict:
+    """Typing speed and accuracy from entered counts (P32).
+
+    "typed 1500 characters in 5 minutes, 15 errors". One word
+    is 5 characters including spaces — the usual convention,
+    stated in the note; test rules differ.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"typed\s+{num}\s+characters?\s+in\s+{num}\s*"
+        rf"(minutes?|mins?|seconds?|secs?)"
+        rf"(?:\s*,\s*{num}\s+errors?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: typed 1500 characters in "
+            "5 minutes, 15 errors.")
+    chars = Decimal(match.group(1).replace(",", ""))
+    length = Decimal(match.group(2).replace(",", ""))
+    minutes = length / 60 if match.group(3).startswith("s") \
+        else length
+    if chars != int(chars) or not 1 <= chars <= 10000000:
+        raise EverydayError(
+            "Enter whole characters typed, above zero.")
+    if minutes <= 0 or minutes > 24 * 60:
+        raise EverydayError(
+            "Enter the time above zero, like 5 minutes.")
+    wpm = chars / 5 / minutes
+    result = {"ok": True, "action": "typing",
+              "words_per_minute": float(_paise(wpm)),
+              "accuracy_percent": None,
+              "net_words_per_minute": None,
+              "note": "One word is counted as 5 characters "
+                      "including spaces — the usual typing-"
+                      "test convention. Some tests count "
+                      "differently, so their number may not "
+                      "match this one."}
+    output = f"That is {_plain_number(wpm)} words a minute."
+    if match.group(4):
+        errors = Decimal(match.group(4).replace(",", ""))
+        if errors != int(errors) or errors < 0:
+            raise EverydayError(
+                "Enter whole errors, zero or more.")
+        if errors > chars:
+            raise EverydayError(
+                "Errors cannot be more than the characters "
+                "typed — check the numbers.")
+        accuracy = (chars - errors) / chars * 100
+        net = (chars - errors) / 5 / minutes
+        result["accuracy_percent"] = float(_paise(accuracy))
+        result["net_words_per_minute"] = float(_paise(net))
+        output += (f" With {_plain_number(errors)} error(s) "
+                   f"accuracy is {_plain_number(accuracy)}% "
+                   f"and net speed {_plain_number(net)} words "
+                   f"a minute.")
+    result["output"] = output
+    return result
+
+
+def _rent_rise(text: str) -> dict:
+    """Rent year by year at the entered yearly rise (P32).
+
+    "rent ₹15000 a month, rise 5% a year, 3 years". Each
+    year's monthly rent is rounded to the paise and totals
+    are sums of the rounded parts, so they always add up.
+    Arithmetic only — no advice on what rent should be.
+    """
+    from decimal import Decimal  # noqa: PLC0415
+
+    raw = " ".join((text or "").strip().lower().split())
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"rent\s+{_RUPEE}{num}\s+a\s+month\s*,\s*rise\s+"
+        rf"{num}%\s+a\s+year\s*,\s*{num}\s+years?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: rent ₹15000 a month, rise 5% a "
+            "year, 3 years — the rise from your agreement.")
+    monthly = _money_in(match.group(1))
+    rise = Decimal(match.group(2).replace(",", ""))
+    years = Decimal(match.group(3).replace(",", ""))
+    if rise < 0 or rise > 100:
+        raise EverydayError(
+            "Yearly rise must be between 0% and 100%.")
+    if years != int(years) or not 1 <= years <= 30:
+        raise EverydayError("Enter whole years, 1 to 30.")
+    monthly_by_year = []
+    current = _paise(monthly)
+    for _year in range(int(years)):
+        monthly_by_year.append(current)
+        current = _paise(current * (1 + rise / 100))
+    total = sum((m * 12 for m in monthly_by_year), Decimal(0))
+    shown = "; ".join(
+        f"year {i + 1} ₹{_plain_number(m)} a month"
+        for i, m in enumerate(monthly_by_year))
+    return {"ok": True, "action": "rent_rise",
+            "monthly_by_year": [float(m) for m in monthly_by_year],
+            "total": float(total),
+            "output": f"{shown}. Total rent over "
+                      f"{_plain_number(years)} year(s): "
+                      f"₹{_plain_number(total)}.",
+            "note": "From the rent and yearly rise you entered "
+                    "only: deposit, maintenance, brokerage, "
+                    "tax and what your agreement actually says "
+                    "are not included. This does not say what "
+                    "rent is fair — that is for you and the "
+                    "owner to agree."}
+
+
 def _regex_test(text: str, mode: str, pattern: str) -> dict:
     from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
 
@@ -2389,6 +4838,72 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _electricity(text)
     if action == "marks":
         return _marks(text)
+    if action == "recipe":
+        return _recipe(text)
+    if action == "home":
+        return _home(text)
+    if action == "travel":
+        return _travel(text)
+    if action == "pay":
+        return _pay(text)
+    if action == "tip":
+        return _tip(text)
+    if action == "subtitle_convert":
+        return _subtitle_convert(text, mode)
+    if action == "print_size":
+        return _print_size(text)
+    if action == "fabric":
+        return _fabric(text)
+    if action == "knitting":
+        return _knitting(text)
+    if action == "garden":
+        return _garden(text)
+    if action == "tempo":
+        return _tempo(text)
+    if action == "tank":
+        return _tank(text)
+    if action == "unit_price":
+        return _unit_price(text)
+    if action == "shop":
+        return _shop(text)
+    if action == "cash":
+        return _cash(text)
+    if action == "inverter":
+        return _inverter(text)
+    if action == "download":
+        return _download(text)
+    if action == "bricks":
+        return _bricks(text)
+    if action == "wallpaper":
+        return _wallpaper(text)
+    if action == "concrete":
+        return _concrete(text)
+    if action == "solar":
+        return _solar(text)
+    if action == "appliance":
+        return _appliance(text)
+    if action == "field":
+        return _field(text)
+    if action == "list_total":
+        return _list_total(text)
+    if action == "numbers":
+        return _numbers(text)
+    if action == "music":
+        return _music(text)
+    if action == "rainwater":
+        return _rainwater(text)
+    if action == "lpg":
+        return _lpg(text)
+    if action == "stairs":
+        return _stairs(text)
+    if action == "powerbank":
+        return _powerbank(text)
+    if action == "video_size":
+        return _video_size(text)
+    if action == "typing":
+        return _typing(text)
+    if action == "rent_rise":
+        return _rent_rise(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -2602,7 +5117,16 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "subtitle_shift", "units", "number_words",
                   "percent", "subtitle_check", "ratio", "roman",
                   "time_calc", "fraction", "fuel", "electricity",
-                  "marks"):
+                  "marks", "recipe", "home", "travel", "pay",
+                  "tip", "subtitle_convert", "print_size",
+                  "fabric", "knitting", "garden", "tempo",
+                  "tank", "unit_price", "shop", "cash",
+                  "inverter", "download", "bricks",
+                  "wallpaper", "concrete", "solar",
+                  "appliance", "field", "list_total",
+                  "numbers", "music", "rainwater", "lpg",
+                  "stairs", "powerbank", "video_size",
+                  "typing", "rent_rise"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -2613,7 +5137,21 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "percent, check subtitles, work out a ratio or picture "
         "size, convert Roman numerals, work out clock time, "
         "work out fractions, fuel and mileage, electricity "
-        "units, marks and attendance, or test a pattern.")
+        "units, marks and attendance, scale a recipe, paint "
+        "and tiles, travel speed and time, pay, tip and "
+        "split, convert subtitles, work out print size, "
+        "curtain fabric, knitting gauge, a garden bed, music "
+        "tempo, water-tank litres, pack unit price, shop "
+        "margin and break-even, cash change into notes, "
+        "inverter battery hours, download time, bricks for "
+        "a wall, wallpaper rolls, concrete mix materials, "
+        "solar panel yield, appliance running cost, seed and "
+        "fertiliser field amounts, a shopping list total, a "
+        "number summary, music scale and chord notes, "
+        "rainwater from a roof, LPG cylinder days, stair "
+        "steps, power bank phone charges, video file size, "
+        "typing speed, rent rise year by year, or test a "
+        "pattern.")
 
 
 # ---------------------------------------------------- P18: colour

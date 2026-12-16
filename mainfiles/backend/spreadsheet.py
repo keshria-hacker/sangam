@@ -26,9 +26,23 @@ rules can be authored/edited/deleted in the grid and theme
 colours resolve on XLSX import; P27-OFFICE: formula and icon-set
 highlight rules and every checking rule can be authored too,
 "allow_blank": false is stored explicitly and blocks clearing,
-and indexed colours resolve on XLSX import; the four layout/rule
-keys are absent when empty, so older workbooks stay
-byte-identical),
+and indexed colours resolve on XLSX import; P28-OFFICE:
+choice lists may read another sheet ("'My Lists'!$A$1:$A$4"),
+bounds may be expressions ("$B$1", "TODAY()"), newer icon sets
+(3Stars/3Triangles/5Boxes) author and travel in XLSX as the x14
+extension, checking rules may warn instead of stop
+("error_style": "warning"|"information") and highlight rules
+may stop lower rules ("stop_if_true"); P29-OFFICE: colour-scale
+stops and data-bar bounds are authorable in plain words (lowest/
+highest, number, percent, percentile, formula), data bars carry
+"axis_position"/"axis_colour"/"gradient" (fading) and travel in
+XLSX as Excel's x14 extension; the layout/rule keys are
+absent when empty, so older workbooks stay byte-identical),
+plus workbook-level "names": [{"name", "ref", optional "sheet"
+for a sheet-local name, optional "hidden"}] (P32-OFFICE: defined
+names survive XLSX/ODS import and export and evaluate in
+formulas; "ref" is the expression text without "=", a range, a
+constant or a formula),
 "rows", "cols", "freeze_rows", "freeze_cols",
 "filter": [{"col", "text"}, ...] | None (every condition must match;
 the P12 single {"col", "text"} dict still reads), "print_areas":
@@ -102,6 +116,7 @@ MAX_NOTE_CHARS = 2_000
 # P24-OFFICE layout/rule caps: an imported file can declare a merge
 # or rule per cell, so each list is bounded like charts are; extras
 # past the cap drop (the data itself always imports).
+MAX_DEFINED_NAMES = 500
 MAX_MERGES_PER_SHEET = 200
 MAX_VALIDATIONS_PER_SHEET = 100
 MAX_CONDITIONAL_PER_SHEET = 100
@@ -244,6 +259,55 @@ def _clean_range(text: object) -> str | None:
         return None
     return (f"{make_ref(min(r1, r2), min(c1, c2))}:"
             f"{make_ref(max(r1, r2), max(c1, c2))}")
+
+
+def _parse_list_source(text: object) -> tuple[str | None, str | None]:
+    """A choice-list source -> (sheet name or None, cleaned range).
+
+    Accepts every spelling files carry: ``D1:D3`` (this sheet),
+    ``Lists!$A$1:$A$3``, ``'My Lists'!A1:A3`` and the mangled
+    ``My Lists!$A$1:My Lists!$A$3`` older ODS exports produced
+    (P28-OFFICE). The range is None when it cannot be read."""
+    rest = str(text or "").strip()
+    sheet: str | None = None
+    quoted = re.match(r"^'((?:[^']|'')+)'!(.*)$", rest, re.DOTALL)
+    if quoted:
+        sheet = quoted.group(1).replace("''", "'")
+        rest = quoted.group(2)
+    elif "!" in rest:
+        sheet, rest = rest.split("!", 1)
+        sheet = sheet.strip() or None
+    start, sep, end = rest.partition(":")
+    if sep and "!" in end:  # second end repeats the sheet name
+        end = end.rsplit("!", 1)[-1]
+    cleaned = _clean_range(
+        (start + (f":{end}" if sep else "")).replace("$", ""))
+    return sheet, cleaned
+
+
+def _quote_sheet_name(name: str) -> str:
+    """A sheet name as Excel spells it in a reference."""
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) \
+            and not _REF_RE.match(name):
+        return name
+    return "'" + name.replace("'", "''") + "'"
+
+
+def _canonical_list_source(text: object) -> str | None:
+    """The stored spelling of a choice-list source, or None when
+    unreadable. Same-sheet sources stay plain (``D1:D3``);
+    cross-sheet sources are absolute (``'My Lists'!$A$1:$A$4``),
+    exactly as Excel writes them."""
+    sheet, cleaned = _parse_list_source(text)
+    if cleaned is None:
+        return None
+    if sheet is None:
+        return cleaned
+    start, _, end = cleaned.partition(":")
+    r1, c1 = parse_ref(start)
+    r2, c2 = parse_ref(end or start)
+    return (f"{_quote_sheet_name(sheet)}!"
+            f"${col_to_letters(c1)}${r1}:${col_to_letters(c2)}${r2}")
 
 
 def _clean_charts(raw: object) -> list[dict]:  # noqa: PLR0912 — one branch per malformed shape
@@ -411,6 +475,17 @@ def _clean_validations(raw: object) -> list[dict]:
             rule["operator"] = item["operator"]
         if item.get("source") == "range" and item["kind"] == "list":
             rule["source"] = "range"
+            # One stored spelling (P28-OFFICE): quoted sheet name,
+            # absolute range. An unreadable source keeps its text
+            # rather than losing the rule.
+            canonical = _canonical_list_source(values[0]) \
+                if values else None
+            if canonical:
+                rule["values"] = [canonical]
+        # Warn-but-allow / just-tell styles (P28-OFFICE); absent
+        # means the usual stop, as older workbooks expect.
+        if item.get("error_style") in ("warning", "information"):
+            rule["error_style"] = item["error_style"]
         # Explicit false is stored too (P27-OFFICE): absent means
         # "never said" (empty passes, as older workbooks expect),
         # false means the cell cannot be left empty.
@@ -503,6 +578,10 @@ def _clean_conditional(raw: object) -> list[dict]:  # noqa: PLR0912,PLR0915 — 
             axis_colour = _clean_colour(item.get("axis_colour"))
             if axis_colour and axis_colour != "#000000":
                 rule["axis_colour"] = axis_colour
+            # A fading (gradient) bar (P29-OFFICE); absent means
+            # the solid bar Sangam has always drawn.
+            if item.get("gradient") is True:
+                rule["gradient"] = True
         elif kind == "icon_set":
             name = str(item.get("icon_set") or "")
             thresholds_in = item.get("thresholds")
@@ -544,6 +623,10 @@ def _clean_conditional(raw: object) -> list[dict]:  # noqa: PLR0912,PLR0915 — 
                 else RULE_OPERATORS
             if item.get("operator") in operators:
                 rule["operator"] = item["operator"]
+        # Stop-if-true (P28-OFFICE): a matching rule ends the
+        # checking for that cell; lower rules never apply there.
+        if item.get("stop_if_true") is True:
+            rule["stop_if_true"] = True
         if kind in ("cell_is", "text", "formula", "duplicate",
                     "unique", "top10", "average"):
             for key in ("fill", "font"):
@@ -594,6 +677,68 @@ def _clean_freeze(value: object) -> int:
 def _clean_sheet_name(name: object, fallback: str) -> str:
     text = re.sub(r"[\[\]:*?/\\]", " ", str(name or "")).strip()[:31]
     return text or fallback
+
+
+# P32-OFFICE: a defined name (TaxRate, Prices) — a letter, _ or \
+# first, then letters/digits/_/. (unicode letters included, as
+# Excel allows). It must not read as a cell reference (A1, R1C1),
+# a boolean, a function Sangam knows, or one of Excel's built-in
+# _xlnm.* names (print area/titles ride their own keys already).
+# Combining marks (Devanagari vowel signs and friends) are
+# part of a name but not \w in Python re, so they are
+# listed by block.
+_NAME_RE = re.compile(r"(?:[^\W\d_]|[\\_])(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*\Z")
+_R1C1_NAME_RE = re.compile(r"[Rr](?:\d+[Cc]\d*|[Cc]\d+)?\Z|[Cc]\Z")
+
+
+def _valid_defined_name(name: object) -> str | None:
+    text = str(name or "").strip()
+    if not text or len(text) > 255 or text.endswith(".") \
+            or not _NAME_RE.match(text) \
+            or _REF_RE.match(text) or _R1C1_NAME_RE.match(text) \
+            or text.upper() in ("TRUE", "FALSE") \
+            or text.upper() in KNOWN_FUNCTIONS \
+            or text.lower().startswith(("_xlnm.", "_xlfn.")):
+        return None
+    return text
+
+
+def _clean_names(raw: object, sheet_names: list[str]) -> list[dict]:
+    """Defined names a workbook carries (P32-OFFICE), bounded and
+    deduped per scope; a sheet-local name whose sheet is gone
+    drops with its sheet, like a rule on a deleted sheet would.
+    The expression is kept as written (a broken #REF! name stays
+    a name and reads #REF!, as in Excel)."""
+    if not isinstance(raw, list):
+        return []
+    canonical = {name.lower(): name for name in sheet_names}
+    names, seen = [], set()
+    for entry in raw[:MAX_DEFINED_NAMES * 2]:
+        if len(names) >= MAX_DEFINED_NAMES \
+                or not isinstance(entry, dict):
+            continue
+        name = _valid_defined_name(entry.get("name"))
+        ref = str(entry.get("ref") or "").strip()
+        if ref.startswith("="):
+            ref = ref[1:].strip()
+        if name is None or not ref or len(ref) > MAX_FORMULA_CHARS:
+            continue
+        sheet = entry.get("sheet")
+        if sheet is not None:
+            sheet = canonical.get(str(sheet).strip().lower())
+            if sheet is None:
+                continue
+        key = ((sheet or "").lower(), name.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned = {"name": name, "ref": ref}
+        if sheet:
+            cleaned["sheet"] = sheet
+        if entry.get("hidden") is True:
+            cleaned["hidden"] = True
+        names.append(cleaned)
+    return names
 
 
 def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one branch per malformed shape; validation reads top-down
@@ -712,8 +857,13 @@ def normalize_workbook(data: object) -> dict:  # noqa: PLR0912,PLR0915 — one b
         })
     active = data.get("active") if isinstance(data.get("active"), int) \
         and not isinstance(data.get("active"), bool) else 0
+    # P32-OFFICE: defined names, present only when non-empty so
+    # older workbooks serialise exactly as before.
+    names = _clean_names(data.get("names"),
+                         [sheet["name"] for sheet in sheets])
     return {"sangam_sheet": 1, "active": max(0, min(active, len(sheets) - 1)),
-            "sheets": sheets}
+            "sheets": sheets,
+            **({"names": names} if names else {})}
 
 
 def serialize_workbook(wb: dict) -> str:
@@ -740,14 +890,18 @@ def parse_workbook(content: str) -> dict:
 
 
 # --------------------------------------------------------------- tokenising
+# P32-OFFICE: identifiers and unquoted sheet names may carry
+# unicode letters (a defined name or sheet in any language), and
+# a reference must not be the head of a longer name -- Q1Sales is
+# a defined name, not Q1 plus junk. (TAX2024 is a cell.)
 _TOKEN_RE = re.compile(r"""
     \s*(?:
       (?P<string>"(?:[^"]|"")*")
-    | (?P<sheet>'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)
+    | (?P<sheet>'(?:[^']|'')+'!|(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*!)
     | (?P<number>\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)
-    | (?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})
-    | (?P<ident>[A-Za-z_][A-Za-z0-9_.]*)
-    | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#])
+    | (?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\w.\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]))
+    | (?P<ident>(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*)
+    | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#!\[\]])
     )""", re.VERBOSE)
 
 
@@ -770,8 +924,22 @@ def _tokenize(formula: str) -> list[tuple[str, str]]:
 # ------------------------------------------------------------------- parser
 # AST nodes are tuples: (kind, ...) — num/str/bool/ref/range/call/unary/bin.
 class _Parser:
+    # Deterministic nesting cap (P31 seam): relying on RecursionError
+    # made the limit depend on the host stack — 900 unary minuses
+    # evaluated on one machine and errored on another. Excel caps
+    # nesting at 64; 128 leaves real formulas ample room.
+    MAX_DEPTH = 128
+
     def __init__(self, tokens):
-        self.tokens, self.i = tokens, 0
+        self.tokens, self.i, self.depth = tokens, 0, 0
+
+    def _enter(self):
+        self.depth += 1
+        if self.depth > self.MAX_DEPTH:
+            raise _CellError("#VALUE!")
+
+    def _leave(self):
+        self.depth -= 1
 
     def peek(self):
         return self.tokens[self.i]
@@ -823,27 +991,59 @@ class _Parser:
         node = self.unary()
         if self.peek() == ("op", "^"):
             self.next()
-            node = ("bin", "^", node, self.power())
+            self._enter()
+            try:
+                rhs = self.power()
+            finally:
+                self._leave()
+            node = ("bin", "^", node, rhs)
         return node
 
     def unary(self):
         if self.peek() in [("op", "-"), ("op", "+")]:
             op = self.next()[1]
-            return ("unary", op, self.unary())
+            self._enter()
+            try:
+                return ("unary", op, self.unary())
+            finally:
+                self._leave()
         node = self.primary()
+        # Calling a result, LAMBDA(x,x*2)(21) (P32-OFFICE):
+        # lambda values are not evaluated yet, but the formula
+        # parses and reads #NAME? instead of degrading to text
+        # on export.
+        while self.peek() == ("op", "(") \
+                and node[0] in ("call", "name"):
+            self.next()
+            args = []
+            self._enter()
+            try:
+                if self.peek() != ("op", ")"):
+                    args.append(self.comparison())
+                    while self.peek() == ("op", ","):
+                        self.next()
+                        args.append(self.comparison())
+            finally:
+                self._leave()
+            self.expect(")")
+            node = ("apply", node, args)
         while self.peek() == ("op", "%"):
             self.next()
             node = ("unary", "%", node)
         return node
 
-    def primary(self):  # noqa: PLR0912,PLR0911 — one branch per primary form in the grammar
+    def primary(self):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per primary form in the grammar
         kind, value = self.next()
         if kind == "number":
             return ("num", float(value) if any(c in value for c in ".eE") else int(value))
         if kind == "string":
             return ("str", value[1:-1].replace('""', '"'))
         if kind == "op" and value == "(":
-            node = self.comparison()
+            self._enter()
+            try:
+                node = self.comparison()
+            finally:
+                self._leave()
             self.expect(")")
             return node
         if kind == "op" and value == "#":  # a literal #REF! left by a delete
@@ -852,12 +1052,39 @@ class _Parser:
             if self.peek() == ("op", "!"):
                 self.next()
             raise _CellError("#REF!")
+        if kind == "op" and value == "[":
+            # An external-workbook reference ([Book.xlsx]Sheet!A1,
+            # P31-OFFICE): Sangam never opens another file from a
+            # formula, so it reads as the honest #REF!.
+            while self.peek() not in (("op", "]"), ("end", "")):
+                self.next()
+            if self.peek() == ("op", "]"):
+                self.next()
+            if self.peek()[0] == "sheet":
+                self.next()
+            if self.peek()[0] == "ref":
+                self.next()
+                if self.peek() == ("op", ":"):
+                    self.next()
+                    if self.peek()[0] in ("sheet", "ref"):
+                        self.next()
+                    if self.peek()[0] == "ref":
+                        self.next()
+            raise _CellError("#REF!")
         sheet = None
         if kind == "sheet":
             sheet = value[:-1]
             if sheet.startswith("'"):
                 sheet = sheet[1:-1].replace("''", "'")
             kind, value = self.next()
+            if kind == "op" and value == "#":
+                # Data!#REF! — a defined name whose cells were
+                # deleted (P32-OFFICE) reads #REF!, as in Excel.
+                while self.peek()[0] == "ident":
+                    self.next()
+                if self.peek() == ("op", "!"):
+                    self.next()
+                raise _CellError("#REF!")
         if kind == "ref":
             if self.peek() == ("op", "("):  # e.g. LOG10( — a function, not a ref
                 return self.call(value, sheet)
@@ -869,14 +1096,26 @@ class _Parser:
                 if k2 != "ref":
                     raise _CellError("#REF!")
                 return ("range", sheet, value, v2)
+            if self.peek() == ("op", "#"):
+                # A spill reference (AA1#, P31-OFFICE): the whole
+                # array that cell's formula produces.
+                self.next()
+                return ("spill", sheet, value)
             return ("ref", sheet, value)
         if kind == "ident":
             upper = value.upper()
-            if upper in ("TRUE", "FALSE") and self.peek() != ("op", "("):
+            if upper in ("TRUE", "FALSE"):
+                if self.peek() == ("op", "("):
+                    # ODS spells booleans TRUE()/FALSE() (P30).
+                    self.next()
+                    self.expect(")")
                 return ("bool", upper == "TRUE")
             if self.peek() == ("op", "("):
                 return self.call(value, sheet)
-            raise _CellError("#NAME?")
+            # A bare name (P32-OFFICE): a LET variable or a defined
+            # name, resolved by the evaluator; an unknown name is
+            # #NAME? there, where the workbook is known.
+            return ("name", sheet, value)
         raise _CellError("#VALUE!")
 
     def call(self, name, sheet):
@@ -884,16 +1123,32 @@ class _Parser:
             raise _CellError("#NAME?")
         self.expect("(")
         args = []
-        if self.peek() != ("op", ")"):
-            args.append(self.comparison())
-            while self.peek() == ("op", ","):
-                self.next()
+        self._enter()
+        try:
+            if self.peek() != ("op", ")"):
                 args.append(self.comparison())
+                while self.peek() == ("op", ","):
+                    self.next()
+                    args.append(self.comparison())
+        finally:
+            self._leave()
         self.expect(")")
-        return ("call", name.upper(), args)
+        # P30-OFFICE: Excel stores newer functions with an
+        # _xlfn. prefix and LibreOffice ODS with COM.MICROSOFT.;
+        # both spell the same function Sangam evaluates.
+        upper = name.upper()
+        for prefix in ("_XLFN._XLWS.", "_XLFN.", "COM.MICROSOFT."):
+            if upper.startswith(prefix):
+                upper = upper[len(prefix):]
+                break
+        return ("call", upper, args)
 
 
+@lru_cache(maxsize=4096)
 def _parse_formula(formula: str):
+    # Cached (P32-OFFICE): spill-anchor scanning parses every
+    # formula once, and evaluation then reuses the same tree.
+    # Trees are never mutated. Errors are not cached.
     try:
         return _Parser(_tokenize(formula[1:])).parse()
     except RecursionError:
@@ -1003,6 +1258,529 @@ def _guard(value):
     return value
 
 
+# P30-OFFICE: daily-driver formula parity. Excel/LibreOffice
+# wildcard patterns (* any run, ? one character, ~ escapes the
+# next character) drive SEARCH, COUNTIF-style criteria and exact
+# MATCH/VLOOKUP text lookups; criteria text may carry a comparison
+# (">=100", "<>apple", "a*").
+def _wildcard_regex(pattern: str) -> str:
+    out, i = [], 0
+    while i < len(pattern):
+        char = pattern[i]
+        if char == "~" and i + 1 < len(pattern) \
+                and pattern[i + 1] in "*?~":
+            out.append(re.escape(pattern[i + 1]))
+            i += 2
+        elif char == "*":
+            out.append(".*")
+            i += 1
+        elif char == "?":
+            out.append(".")
+            i += 1
+        else:
+            out.append(re.escape(char))
+            i += 1
+    return "".join(out)
+
+
+def _wildcard_match(pattern: str, text: str) -> bool:
+    return re.fullmatch(_wildcard_regex(pattern), text,
+                        re.IGNORECASE | re.DOTALL) is not None
+
+
+def _criteria_operand(text: str):
+    """The value a criteria string compares against: a number,
+    a date, a boolean, or the text itself."""
+    stripped = text.strip()
+    if _NUM_RE.match(stripped):
+        return _to_number(stripped)
+    if _DATE_RE.match(stripped):
+        with contextlib.suppress(ValueError):
+            return date.fromisoformat(stripped)
+    if stripped.upper() in ("TRUE", "FALSE"):
+        return stripped.upper() == "TRUE"
+    return text
+
+
+def _criteria_match(value, criteria) -> bool:  # noqa: PLR0911 — one return per criteria shape
+    """One COUNTIF/SUMIF-style test, Excel semantics: a bare
+    criteria is equality (wildcards for text), a leading
+    comparison compares, "" / "=" mean empty, "<>" non-empty."""
+    if isinstance(criteria, str):
+        text = criteria
+        op = "="
+        for prefix in (">=", "<=", "<>", ">", "<", "="):
+            if text.startswith(prefix):
+                op, text = prefix, text[len(prefix):]
+                break
+        if text == "" and op in ("=", "<>"):
+            empty = value is None or value == ""
+            return empty if op == "=" else not empty
+        operand = _criteria_operand(text)
+    else:
+        op, operand = "=", criteria
+    if value is None or value == "":
+        # A blank is only "not equal to" a real operand, as in
+        # Excel; it never satisfies an ordering comparison here
+        # (COUNTIF(range,">0") does not count blanks).
+        return op == "<>"
+    if op in ("=", "<>") and isinstance(operand, str) \
+            and isinstance(value, str):
+        matched = _wildcard_match(operand, value)
+        return matched if op == "=" else not matched
+    if isinstance(operand, (int, float)) \
+            and not isinstance(operand, bool):
+        number = _agg_number(value)
+        if number is not None:
+            return _Evaluator.compare(op, number, operand)
+        if op in ("=", "<>"):
+            return op == "<>"
+    if isinstance(operand, date) and isinstance(value, date):
+        return _Evaluator.compare(op, value, operand)
+    return _Evaluator.compare(op, value, operand)
+
+
+def _lookup_equal(left, right, wildcards: bool = False) -> bool:
+    """Exact-match lookup equality: text ignores case (and may
+    carry wildcards), a number matches numeric text, dates and
+    booleans match their own kind."""
+    if isinstance(left, str) and isinstance(right, str):
+        if wildcards:
+            return _wildcard_match(left, right)
+        return left.lower() == right.lower()
+    left_num, right_num = _agg_number(left), _agg_number(right)
+    if left_num is not None and right_num is not None:
+        return left_num == right_num
+    if isinstance(left, date) and isinstance(right, date):
+        return left == right
+    if isinstance(left, bool) and isinstance(right, bool):
+        return left == right
+    return False
+
+
+def _round_half_away(value, digits: int):
+    """Excel ROUND: halves go away from zero (2.5 -> 3), read
+    through the decimal spelling so 2.675 rounds to 2.68."""
+    from decimal import ROUND_HALF_UP  # noqa: PLC0415 — local
+
+    number = _to_number(value)
+    if not isinstance(number, float) or number.is_integer():
+        quantum = Decimal(1).scaleb(-digits)
+        return float(Decimal(number).quantize(
+            quantum, rounding=ROUND_HALF_UP))
+    quantum = Decimal(1).scaleb(-digits)
+    try:
+        return float(Decimal(repr(number)).quantize(
+            quantum, rounding=ROUND_HALF_UP))
+    except Exception:  # noqa: BLE001 — huge digits: fall back
+        factor = 10.0 ** digits
+        return math.copysign(math.floor(abs(number) * factor + 0.5),
+                             number) / factor
+
+
+def _add_months(day: date, months: int) -> date:
+    total = (day.year * 12 + day.month - 1) + months
+    year, month = divmod(total, 12)
+    month += 1
+    if not 1 <= year <= 9999:
+        raise _CellError("#NUM!")
+    # Clamp to the target month's last day (31 Jan + 1 month is
+    # the end of February, as EDATE/EOMONTH do).
+    if month == 12:
+        next_first = date(year + 1, 1, 1) if year < 9999 else None
+    else:
+        next_first = date(year, month + 1, 1)
+    last = (next_first - timedelta(days=1)).day \
+        if next_first else 31
+    return date(year, month, min(day.day, last))
+
+
+def _as_date(value) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str) and _DATE_RE.match(value.strip()):
+        with contextlib.suppress(ValueError):
+            return date.fromisoformat(value.strip())
+    raise _CellError("#VALUE!")
+
+
+class _Array(list):
+    """A flat list of cell values that remembers its shape
+    (P31-OFFICE): ranges, OFFSET/INDIRECT results and the
+    dynamic-array family (SORT/UNIQUE/FILTER/…) compose inside
+    SUM/INDEX/TEXTJOIN with their rows and columns intact. A bare
+    multi-cell array in one cell stays an honest #VALUE! — the
+    grid has no visual spill yet, and AA1# reads the whole array
+    where a formula asks for it."""
+
+    __slots__ = ("rows", "cols")
+
+    def __init__(self, values, rows: int, cols: int):
+        super().__init__(values)
+        self.rows, self.cols = rows, cols
+
+    def grid(self) -> list[list]:
+        return [list(self[r * self.cols:(r + 1) * self.cols])
+                for r in range(self.rows)]
+
+
+def _array_from_grid(grid: list[list]) -> _Array:
+    rows = len(grid)
+    cols = len(grid[0]) if rows else 0
+    if rows * cols > MAX_RANGE_CELLS:
+        raise _CellError("#VALUE!")
+    return _Array([v for row in grid for v in row], rows, cols)
+
+
+# P31-OFFICE TEXT(value, format): the format codes ordinary
+# report sheets use — grouped/percent/currency numbers with
+# sections, quoted literals, fractions, scientific, and
+# date/time codes. English month/day names (language work is
+# held); anything outside the subset passes through as literal
+# text rather than pretending to be a code Sangam knows.
+_MONTHS = ("January", "February", "March", "April", "May",
+           "June", "July", "August", "September", "October",
+           "November", "December")
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday",
+             "Friday", "Saturday", "Sunday")
+_SERIAL_EPOCH = date(1899, 12, 30)
+
+
+def _format_sections(fmt: str) -> list[str]:
+    sections, current, quoted = [], [], False
+    for char in fmt:
+        if char == '"':
+            quoted = not quoted
+            current.append(char)
+        elif char == ";" and not quoted:
+            sections.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    sections.append("".join(current))
+    return sections
+
+
+def _unquoted(fmt: str) -> str:
+    return re.sub(r'"[^"]*"', "", fmt)
+
+
+def _is_date_format(fmt: str) -> bool:
+    text = _unquoted(fmt).lower()
+    text = re.sub(r"\[[^\]]*\]", "", text)
+    if re.search(r"am/pm|a/p", text):
+        return True
+    if re.search(r"[yd]", text):
+        return True
+    if "mmm" in text:
+        return True
+    # h/s only count beside a colon (a time), so a literal
+    # word in a number format does not flip it to a date.
+    return bool(re.search(r"[hs]\s*:|:\s*[ms]", text))
+
+
+def _serial_moment(value) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day)
+    number = _to_number(value)
+    if number < 0:
+        raise _CellError("#VALUE!")
+    try:
+        return datetime(1899, 12, 30) + timedelta(days=number)
+    except OverflowError:
+        raise _CellError("#VALUE!") from None
+
+
+def _text_date_format(value, fmt: str) -> str:  # noqa: PLR0912,PLR0915 — one branch per date/time code
+    moment = _serial_moment(value)
+    serial = (moment.date() - _SERIAL_EPOCH).days \
+        + (moment.hour * 3600 + moment.minute * 60
+           + moment.second) / 86400
+    out, i = [], 0
+    lower = fmt.lower()
+    # An m is minutes when it follows an hour or precedes
+    # seconds; otherwise it is the month (Excel's rule).
+    minute_at = set()
+    for match in re.finditer(
+            r"h+\]?\s*:\s*(m+)|(?<![a-z])(m+)\s*:\s*s+", lower):
+        group = 1 if match.group(1) else 2
+        minute_at.update(range(match.start(group),
+                               match.end(group)))
+    ampm = "am/pm" in lower or "a/p" in lower
+    while i < len(fmt):
+        char = fmt[i]
+        if char == '"':
+            end = fmt.find('"', i + 1)
+            if end < 0:
+                out.append(fmt[i + 1:])
+                break
+            out.append(fmt[i + 1:end])
+            i = end + 1
+            continue
+        if char == "\\" and i + 1 < len(fmt):
+            out.append(fmt[i + 1])
+            i += 2
+            continue
+        if char == "[":
+            end = fmt.find("]", i)
+            inside = fmt[i + 1:end].lower() if end > i else ""
+            if inside in ("h", "m", "s"):
+                total = {"h": serial * 24, "m": serial * 1440,
+                         "s": serial * 86400}[inside]
+                out.append(str(int(total)))
+            i = end + 1 if end > i else i + 1
+            continue
+        if lower.startswith("am/pm", i):
+            out.append("AM" if moment.hour < 12 else "PM")
+            i += 5
+            continue
+        if lower.startswith("a/p", i):
+            out.append("A" if moment.hour < 12 else "P")
+            i += 3
+            continue
+        run = re.match(r"([a-z])\1*", lower[i:])
+        if run and char.isalpha():
+            code, count = run.group(1), len(run.group(0))
+            hour = moment.hour % 12 or 12 if ampm else moment.hour
+            if code == "y":
+                out.append(f"{moment.year:04d}" if count >= 4
+                           else f"{moment.year % 100:02d}")
+            elif code == "d":
+                if count >= 4:
+                    out.append(_WEEKDAYS[moment.weekday()])
+                elif count == 3:
+                    out.append(_WEEKDAYS[moment.weekday()][:3])
+                elif count == 2:
+                    out.append(f"{moment.day:02d}")
+                else:
+                    out.append(str(moment.day))
+            elif code == "m" and i not in minute_at:
+                if count >= 4:
+                    out.append(_MONTHS[moment.month - 1])
+                elif count == 3:
+                    out.append(_MONTHS[moment.month - 1][:3])
+                elif count == 2:
+                    out.append(f"{moment.month:02d}")
+                else:
+                    out.append(str(moment.month))
+            elif code == "m":
+                out.append(f"{moment.minute:02d}" if count >= 2
+                           else str(moment.minute))
+            elif code == "h":
+                out.append(f"{hour:02d}" if count >= 2
+                           else str(hour))
+            elif code == "s":
+                out.append(f"{moment.second:02d}" if count >= 2
+                           else str(moment.second))
+            else:
+                out.append(fmt[i:i + count])
+            i += count
+            continue
+        out.append(char)
+        i += 1
+    return "".join(out)
+
+
+def _group_digits(int_part: str, indian: bool) -> str:
+    if indian:
+        return _indian_group(int_part)
+    parts = []
+    while len(int_part) > 3:
+        parts.insert(0, int_part[-3:])
+        int_part = int_part[:-3]
+    parts.insert(0, int_part)
+    return ",".join(parts)
+
+
+def _text_number_format(value: float, fmt: str) -> str:  # noqa: PLR0912,PLR0915 — one branch per format-code family
+    # Pull literals out first so code scanning never sees them:
+    # quoted text, \x escapes, _x (a space), *x (fill, dropped),
+    # [Red] colours (dropped), [$₹-hi-IN] currency symbols.
+    literals: dict[int, str] = {}
+    cleaned, i = [], 0
+    while i < len(fmt):
+        char = fmt[i]
+        if char == '"':
+            end = fmt.find('"', i + 1)
+            text = fmt[i + 1:end] if end > i else fmt[i + 1:]
+            literals[len(cleaned)] = text
+            cleaned.append("\x00")
+            i = end + 1 if end > i else len(fmt)
+        elif char == "\\" and i + 1 < len(fmt):
+            literals[len(cleaned)] = fmt[i + 1]
+            cleaned.append("\x00")
+            i += 2
+        elif char in "_*" and i + 1 < len(fmt):
+            literals[len(cleaned)] = " " if char == "_" else ""
+            cleaned.append("\x00")
+            i += 2
+        elif char == "[":
+            end = fmt.find("]", i)
+            inside = fmt[i + 1:end] if end > i else ""
+            symbol = re.match(r"\$([^-]+)-", inside)
+            literals[len(cleaned)] = symbol.group(1) \
+                if symbol else ""
+            cleaned.append("\x00")
+            i = end + 1 if end > i else len(fmt)
+        else:
+            cleaned.append(char)
+            i += 1
+    pattern = "".join(cleaned)
+    number = abs(value)
+    if "%" in pattern:
+        number *= 100
+    if "‰" in pattern:
+        number *= 1000
+    fraction = re.search(r"([#0?]*)\s*(\?+)/(\?+)", pattern)
+    scientific = re.search(r"([#0][#0,]*)(?:\.([#0?]+))?[eE]"
+                           r"([+-])(0+)", pattern)
+    if fraction:
+        whole = int(number)
+        rest = number - whole
+        max_den = 10 ** len(fraction.group(3)) - 1
+        best = min(
+            ((abs(rest - n / d), n, d)
+             for d in range(1, max_den + 1)
+             for n in {round(rest * d)}),
+            default=(0, 0, 1))
+        _, num, den = best
+        if num == den:
+            whole, num = whole + 1, 0
+        if fraction.group(1):
+            if num and whole == 0 and "0" not in fraction.group(1):
+                body = f" {num}/{den}"
+            else:
+                body = f"{whole} {num}/{den}" if num \
+                    else f"{whole}"
+            body = body.rjust(len(fraction.group(1))
+                              + len(fraction.group(2)) * 2 + 1)
+        else:
+            body = f"{whole * den + num}/{den}"
+        start, end = fraction.span()
+    elif scientific:
+        decimals = len(scientific.group(2) or "")
+        mantissa = number
+        exponent = 0
+        if mantissa:
+            exponent = math.floor(math.log10(mantissa))
+            mantissa /= 10 ** exponent
+        rounded = _round_half_away(mantissa, decimals)
+        if rounded >= 10:
+            rounded /= 10
+            exponent += 1
+        sign = "+" if exponent >= 0 else "-"
+        if scientific.group(3) == "-" and exponent >= 0:
+            sign = ""
+        body = (f"{rounded:.{decimals}f}E{sign}"
+                f"{abs(exponent):0{len(scientific.group(4))}d}")
+        start, end = scientific.span()
+    else:
+        core = re.search(r"[#0?][#0?,]*(?:\.[#0?]*)?", pattern)
+        if not core:
+            body, start, end = "", 0, 0
+        else:
+            text = core.group(0)
+            int_part, _, frac_part = text.partition(".")
+            scaling = len(int_part) - len(int_part.rstrip(","))
+            # A trailing comma after the decimals scales too.
+            tail = pattern[core.end():]
+            scaling += len(tail) - len(tail.lstrip(","))
+            number /= 1000 ** scaling
+            grouping = "," in int_part.rstrip(",")
+            indian = bool(re.search(r"#,##,##0|##,##0", int_part))
+            min_digits = int_part.count("0")
+            decimals = len(frac_part)
+            rounded = _round_half_away(number, decimals)
+            digits = f"{rounded:.{decimals}f}"
+            whole, _, frac = digits.partition(".")
+            whole = whole.rjust(min_digits, "0")
+            if grouping and len(whole) > 3:
+                whole = _group_digits(whole, indian)
+            # # decimals drop trailing zeros; ? pads with spaces.
+            while frac and frac.endswith("0") \
+                    and frac_part[len(frac) - 1] == "#":
+                frac = frac[:-1]
+            frac = "".join(
+                " " if char == "0"
+                and frac_part[pos] == "?" else char
+                for pos, char in enumerate(frac))
+            body = whole + (f".{frac}" if frac else "")
+            start, end = core.span()
+            end += scaling - (len(int_part)
+                              - len(int_part.rstrip(",")))
+    prefix = "".join(
+        literals.get(pos, char) if char == "\x00" else char
+        for pos, char in enumerate(pattern[:start]))
+    suffix = "".join(
+        literals.get(pos, char) if char == "\x00" else char
+        for pos, char in enumerate(pattern[end:], start))
+    suffix = suffix.lstrip(",") if not fraction \
+        and not scientific else suffix
+    return _guard(prefix + body + suffix)
+
+
+def _text_format(value, fmt: str) -> str:  # noqa: PLR0912,PLR0911 — one branch per section shape
+    sections = _format_sections(fmt)
+    if len(sections) > 4:
+        raise _CellError("#VALUE!")
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, str) or value is None:
+        text = "" if value is None else value
+        if len(sections) == 4:
+            return _guard(sections[3].replace("@", text)
+                          .replace('"', ""))
+        return text
+    if isinstance(value, (date, datetime)):
+        if _is_date_format(sections[0]):
+            return _guard(_text_date_format(value, sections[0]))
+        moment = _serial_moment(value)
+        number = (moment.date() - _SERIAL_EPOCH).days \
+            + (moment.hour * 3600 + moment.minute * 60
+               + moment.second) / 86400
+    else:
+        number = float(_to_number(value))
+    if sections[0].strip().lower() == "general":
+        return _to_text(number if not float(number).is_integer()
+                        else int(number))
+    # Condition sections ([>=100]…) pick the first match;
+    # otherwise sign sections: 1 = all, 2 = pos/zero + neg,
+    # 3-4 = pos + neg + zero (+ text, handled above).
+    chosen, negative = None, number < 0
+    for section in sections:
+        condition = re.match(
+            r"\s*\[(>=|<=|<>|>|<|=)(-?[\d.]+)\]", section)
+        if condition:
+            operand = float(condition.group(2))
+            matched = {"=": number == operand,
+                       "<>": number != operand,
+                       ">": number > operand,
+                       "<": number < operand,
+                       ">=": number >= operand,
+                       "<=": number <= operand}[condition.group(1)]
+            if matched:
+                chosen = section[condition.end():]
+                negative = False
+                break
+    if chosen is None:
+        if len(sections) == 1:
+            chosen = sections[0]
+        elif number > 0 or (number == 0 and len(sections) == 2):
+            chosen, negative = sections[0], False
+        elif number < 0:
+            chosen, negative = sections[1], False
+        else:
+            chosen, negative = sections[2], False
+    if _is_date_format(chosen):
+        return _guard(_text_date_format(number, chosen))
+    rendered = _text_number_format(number, chosen)
+    return f"-{rendered}" if negative else rendered
+
+
 class _Evaluator:
     def __init__(self, wb: dict):
         self.wb = wb
@@ -1026,11 +1804,264 @@ class _Evaluator:
         self._range_cache: dict[tuple, list] = {}
         self._agg_cache: dict[tuple, object] = {}
         self._prefix_cache: dict[tuple, dict] = {}
+        # P32-OFFICE defined names: (scope sheet index or None,
+        # lower name) -> entry. Cleaned here too, so a workbook
+        # handed straight to a rule check resolves the same names
+        # normalize_workbook would keep.
+        self._names: dict[tuple, dict] = {}
+        for entry in _clean_names(
+                wb.get("names"),
+                [s["name"] for s in wb["sheets"]]):
+            scope = self.by_name[entry["sheet"].lower()] \
+                if entry.get("sheet") else None
+            self._names[(scope, entry["name"].lower())] = entry
+        self._visiting_names: set[tuple] = set()
+        # LET variables (P32-OFFICE): a stack of lower-name ->
+        # value frames; inner frames shadow outer ones and any
+        # defined name of the same spelling.
+        self._let_env: list[dict] = []
+        # P32-OFFICE visual spill: per sheet, the overlay values
+        # a successful spill writes into empty cells, which
+        # anchor each came from, and each anchor's outcome
+        # ("done" with its array, or "blocked"). Built lazily at
+        # the outermost entry (visiting empty) so circular
+        # detection is never poisoned by a half-built map.
+        self._spill_overlay: list[dict] = [
+            {} for _ in wb["sheets"]]
+        self._spill_anchor_of: list[dict] = [
+            {} for _ in wb["sheets"]]
+        self._spill_state: list[dict] = [{} for _ in wb["sheets"]]
+        self._spill_candidates: list[list | None] = [
+            None for _ in wb["sheets"]]
+        self._spills_ready = False
 
-    def cell_value(self, sheet_idx: int, ref: str):
+    # ---- P32-OFFICE defined names + LET ----
+    def _name_entry(self, sheet, name: str, sheet_idx: int):
+        """(scope, entry) for a name as written, or (None, None).
+        Sheet-qualified reads that sheet's local name (a global
+        of the same spelling still reads, as Excel allows);
+        unqualified reads the current sheet's local name first,
+        then the workbook name."""
+        lower = name.lower()
+        if sheet is not None:
+            idx = self.by_name.get(sheet.lower())
+            if idx is None:
+                raise _CellError("#REF!")
+            entry = self._names.get((idx, lower))
+            if entry is not None:
+                return idx, entry
+            entry = self._names.get((None, lower))
+            return (None, entry) if entry is not None \
+                else (None, None)
+        entry = self._names.get((sheet_idx, lower))
+        if entry is not None:
+            return sheet_idx, entry
+        entry = self._names.get((None, lower))
+        return (None, entry) if entry is not None else (None, None)
+
+    def _name_value(self, sheet, name: str, sheet_idx: int):
+        if sheet is None:
+            for frame in reversed(self._let_env):
+                if name.lower() in frame:
+                    return frame[name.lower()]
+        scope, entry = self._name_entry(sheet, name, sheet_idx)
+        if entry is None:
+            raise _CellError("#NAME?")
+        key = (scope, name.lower())
+        if key in self._visiting_names:
+            raise _CellError("#CIRC!")
+        # The name's expression reads in its own scope: a local
+        # name on its sheet, a global name on the caller's sheet
+        # (its references are normally sheet-qualified anyway).
+        # LET variables do not leak into it.
+        context = scope if scope is not None else sheet_idx
+        self._visiting_names.add(key)
+        outer_env, self._let_env = self._let_env, []
+        try:
+            return self.node(
+                _parse_formula("=" + entry["ref"]), context)
+        finally:
+            self._let_env = outer_env
+            self._visiting_names.discard(key)
+
+    def _let_call(self, args, sheet_idx):
+        """LET(name, value, ..., calculation) (P32-OFFICE):
+        later values may use earlier names; the calculation may
+        return an array, which then spills like any other."""
+        if len(args) < 3 or len(args) % 2 == 0:
+            raise _CellError("#VALUE!")
+        frame: dict = {}
+        self._let_env.append(frame)
+        try:
+            for i in range(0, len(args) - 1, 2):
+                name_node = args[i]
+                if name_node[0] != "name" or name_node[1] is not None \
+                        or not _NAME_RE.match(name_node[2]) \
+                        or name_node[2].endswith(".") \
+                        or name_node[2].upper() in ("TRUE", "FALSE"):
+                    raise _CellError("#NAME?")
+                frame[name_node[2].lower()] = self.node(
+                    args[i + 1], sheet_idx)
+            return self.node(args[-1], sheet_idx)
+        finally:
+            self._let_env.pop()
+
+    # ---- P32-OFFICE visual spill ----
+    def _could_spill(self, node) -> bool:  # noqa: PLR0911 — one return per node kind
+        """Could this formula's value be a multi-cell array?
+        A syntactic over-approximation, so sheets without array
+        formulas never pay for spill scanning."""
+        kind = node[0]
+        if kind in ("range", "spill", "name", "apply"):
+            return True
+        if kind == "unary":
+            return self._could_spill(node[2])
+        if kind == "bin":
+            return self._could_spill(node[2]) \
+                or self._could_spill(node[3])
+        if kind == "call":
+            name, args = node[1], node[2]
+            if name in ("SORT", "SORTBY", "UNIQUE", "FILTER",
+                        "SEQUENCE", "TRANSPOSE", "TAKE", "DROP",
+                        "HSTACK", "VSTACK", "TOCOL", "TOROW",
+                        "OFFSET", "INDIRECT", "INDEX"):
+                return True
+            if name == "LET" and args:
+                return self._could_spill(args[-1])
+            if name in ("IF", "IFERROR", "IFNA") and len(args) >= 2:
+                return any(self._could_spill(arg)
+                           for arg in args[1:])
+            if name in ("IFS", "SWITCH", "CHOOSE"):
+                return any(self._could_spill(arg)
+                           for arg in args[1:])
+            return False
+        return False
+
+    def _ensure_spills(self):
+        """Build every sheet's spill overlay once, at an
+        outermost entry. Only formulas that could return an
+        array are evaluated as anchors; the rest of the sheet
+        is untouched, so ordinary workbooks pay one parse per
+        formula (cached) and nothing more."""
+        if self._spills_ready or self.visiting:
+            return
+        self._spills_ready = True
+        for idx, sheet in enumerate(self.wb["sheets"]):
+            candidates = []
+            for ref, cell in sheet["cells"].items():
+                raw = cell.get("v", "")
+                if not raw.startswith("="):
+                    continue
+                try:
+                    node = _parse_formula(raw)
+                except _CellError:
+                    continue
+                if self._could_spill(node):
+                    row, col = parse_ref(ref)
+                    candidates.append((row, col, ref))
+            candidates.sort()
+            self._spill_candidates[idx] = candidates
+            for _row, _col, ref in candidates:
+                self._spill_anchor(idx, ref)
+
+    def _spill_anchor(self, idx: int, ref: str):
+        """An anchor's outcome: its _Array when the spill lands,
+        None when the formula is scalar/error, or the string
+        "#SPILL!" when something blocks the spill area."""
+        state = self._spill_state[idx]
+        if ref in state:
+            return state[ref]
+        state[ref] = None  # re-entry while processing: no spill yet
+        sheet = self.wb["sheets"][idx]
+        cell = sheet["cells"].get(ref)
+        raw = cell.get("v", "") if cell else ""
+        if not raw.startswith("="):
+            return None
+        row, col = parse_ref(ref)
+        key = (idx, ref)
+        if key in self.visiting:
+            return None
+        self.visiting.add(key)
+        outer = self.current
+        self.current = (row, col)
+        try:
+            value = _guard(self.node(_parse_formula(raw), idx))
+        except (_CellError, RecursionError):
+            return None
+        finally:
+            self.visiting.discard(key)
+            self.current = outer
+        if isinstance(value, list) and not isinstance(value, _Array):
+            value = _Array(value, len(value), 1)
+        if not isinstance(value, _Array) \
+                or value.rows * value.cols <= 1:
+            return None
+        return self._land_spill(idx, ref, row, col, value)
+
+    def _land_spill(self, idx: int, ref: str, row: int, col: int,
+                    value):
+        """Record an anchor's array: overlay when it lands,
+        "#SPILL!" when blocked. Returns the recorded outcome."""
+        state = self._spill_state[idx]
+        r2, c2 = row + value.rows - 1, col + value.cols - 1
+        if r2 > MAX_ROWS or c2 > MAX_COLS \
+                or self._spill_blocked(idx, row, col, r2, c2):
+            state[ref] = "#SPILL!"
+            return state[ref]
+        state[ref] = value
+        overlay = self._spill_overlay[idx]
+        for dr in range(value.rows):
+            for dc in range(value.cols):
+                if dr == 0 and dc == 0:
+                    continue
+                target = make_ref(row + dr, col + dc)
+                overlay[target] = value[dr * value.cols + dc]
+                self._spill_anchor_of[idx][target] = ref
+        return value
+
+    def _spill_blocked(self, idx: int, r1: int, c1: int,
+                       r2: int, c2: int) -> bool:
+        """Excel's obstruction rule: any filled cell, merged
+        cell, or earlier successful spill inside the area
+        blocks the whole spill (#SPILL!), never a partial one."""
+        sheet = self.wb["sheets"][idx]
+        for r in range(r1, r2 + 1):
+            for c in range(c1, c2 + 1):
+                if (r, c) == (r1, c1):
+                    continue
+                cell = sheet["cells"].get(make_ref(r, c))
+                if cell and cell.get("v"):
+                    return True
+        for area in sheet.get("merges") or []:
+            mr1, mc1, mr2, mc2 = _range_bounds(area)
+            if mr1 <= r2 and mr2 >= r1 and mc1 <= c2 and mc2 >= c1:
+                return True
+        # An earlier anchor (reading order) whose spill already
+        # landed in this area wins; this one is blocked.
+        for row, col, ref in self._spill_candidates[idx] or []:
+            if (row, col) >= (r1, c1):
+                break
+            if row > r2 or col > c2:
+                continue
+            landed = self._spill_anchor(idx, ref)
+            if isinstance(landed, _Array) \
+                    and row + landed.rows - 1 >= r1 \
+                    and col + landed.cols - 1 >= c1:
+                return True
+        return False
+
+    def spill_overlay(self, idx: int) -> dict:
+        """{ref: (value, anchor ref)} for one sheet's spill."""
+        self._ensure_spills()
+        return {ref: (value, self._spill_anchor_of[idx][ref])
+                for ref, value in self._spill_overlay[idx].items()}
+
+    def cell_value(self, sheet_idx: int, ref: str):  # noqa: PLR0912,PLR0915 — cache, spill, circular and literal paths in one read
         row, col = parse_ref(ref)
         if row < 1 or row > MAX_ROWS or col > MAX_COLS:
             raise _CellError("#REF!")
+        if not self.visiting:
+            self._ensure_spills()
         key = (sheet_idx, make_ref(row, col))
         if key in self.cache:
             value = self.cache[key]
@@ -1040,23 +2071,59 @@ class _Evaluator:
         if key in self.visiting:
             raise _CellError("#CIRC!")
         cell = self.wb["sheets"][sheet_idx]["cells"].get(key[1])
-        if cell is None:
-            return None
+        if cell is None or not cell.get("v"):
+            # An empty cell inside a spill reads the spilled
+            # value (P32-OFFICE), as in Excel. During the spill
+            # build a covering anchor may not have run yet, so
+            # run the candidates that could cover this cell.
+            overlay = self._spill_overlay[sheet_idx]
+            if key[1] not in overlay:
+                for cand_row, cand_col, cand_ref in \
+                        self._spill_candidates[sheet_idx] or []:
+                    if cand_row > row or cand_col > col:
+                        continue
+                    if cand_ref not in self._spill_state[sheet_idx]:
+                        self._spill_anchor(sheet_idx, cand_ref)
+                    if key[1] in overlay:
+                        break
+            if key[1] in overlay:
+                return overlay[key[1]]
+            if cell is None:
+                return None
         raw = cell.get("v", "")
         if not raw.startswith("="):
             value = _literal(raw)
             self.cache[key] = value
             return value
+        # A spill anchor reads its top-left value, or #SPILL!
+        # when the spill is blocked (P32-OFFICE).
+        anchor = self._spill_state[sheet_idx].get(key[1])
+        if anchor == "#SPILL!":
+            exc = _CellError("#SPILL!")
+            self.cache[key] = exc
+            raise exc
+        if isinstance(anchor, _Array):
+            self.cache[key] = anchor[0]
+            return anchor[0]
         self.visiting.add(key)
         outer = self.current
         self.current = (row, col)
         try:
             value = _guard(self.node(_parse_formula(raw), sheet_idx))
-            if isinstance(value, list):  # a bare range in a cell
+            if isinstance(value, list):
                 if len(value) == 1:
                     value = value[0]
                 else:
-                    raise _CellError("#VALUE!")  # noqa: TRY301 — cached by the except below, by design
+                    # An array the anchor pass did not land (its
+                    # inputs were spill cells that landed after
+                    # it ran): decide the spill now, same rule.
+                    shaped = value if isinstance(value, _Array) \
+                        else _Array(value, len(value), 1)
+                    landed = self._land_spill(
+                        sheet_idx, key[1], row, col, shaped)
+                    if landed == "#SPILL!":
+                        raise _CellError("#SPILL!")  # noqa: TRY301
+                    value = shaped[0]
         except _CellError as exc:
             self.cache[key] = exc
             raise
@@ -1074,6 +2141,8 @@ class _Evaluator:
 
     def node_at(self, node, sheet_idx: int, row: int, col: int):
         """Evaluate a rule formula for one checked cell."""
+        if not self.visiting:
+            self._ensure_spills()
         outer = self.current
         self.current = (row, col)
         try:
@@ -1216,12 +2285,15 @@ class _Evaluator:
         self._agg_cache[key] = result
         return result
 
-    def node(self, node, sheet_idx: int):  # noqa: PLR0911 — one return per node kind
+    def node(self, node, sheet_idx: int):  # noqa: PLR0911,PLR0912 — one return per node kind
         kind = node[0]
         if kind in ("num", "str", "bool"):
             return _guard(node[1])
         if kind == "ref":
             return self.cell_value(self.sheet_index(node[1], sheet_idx), node[2])
+        if kind == "name":
+            # LET variable or defined name (P32-OFFICE).
+            return self._name_value(node[1], node[2], sheet_idx)
         if kind == "range":
             idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
             key = (idx, r1, c1, r2, c2)
@@ -1234,14 +2306,60 @@ class _Evaluator:
             # is ever replayed. A success also proves no cell in the
             # range was mid-evaluation (visiting), so the values are
             # final for this workbook.
-            values = [self.cell_value(idx, make_ref(r, c))
-                      for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
+            values = _Array(
+                [self.cell_value(idx, make_ref(r, c))
+                 for r in range(r1, r2 + 1)
+                 for c in range(c1, c2 + 1)],
+                r2 - r1 + 1, c2 - c1 + 1)
             self._range_cache[key] = values
             return values
+        if kind == "spill":
+            # AA1# (P31-OFFICE): the whole array AA1's formula
+            # produces. A plain value has no spill; a blocked
+            # spill reads #SPILL! here too (P32-OFFICE).
+            idx = self.sheet_index(node[1], sheet_idx)
+            row, col = parse_ref(node[2])
+            if row < 1 or row > MAX_ROWS or col > MAX_COLS:
+                raise _CellError("#REF!")
+            if self._spill_state[idx].get(make_ref(row, col)) \
+                    == "#SPILL!":
+                raise _CellError("#SPILL!")
+            key = (idx, make_ref(row, col))
+            if key in self.visiting:
+                raise _CellError("#CIRC!")
+            cell = self.wb["sheets"][idx]["cells"].get(key[1])
+            raw = cell.get("v", "") if cell else ""
+            if not raw.startswith("="):
+                raise _CellError("#REF!")
+            self.visiting.add(key)
+            outer = self.current
+            self.current = (row, col)
+            try:
+                value = self.node(_parse_formula(raw), idx)
+            finally:
+                self.visiting.discard(key)
+                self.current = outer
+            if isinstance(value, _Array):
+                return value
+            if isinstance(value, list):
+                return _Array(value, len(value), 1)
+            return _Array([value], 1, 1)
         if kind == "unary":
-            value = _to_number(self.scalar(node[2], sheet_idx))
+            raw = self.node(node[2], sheet_idx)
+            if isinstance(raw, list):
+                values = [_guard(
+                    -_to_number(v) if node[1] == "-"
+                    else _to_number(v) / 100
+                    if node[1] == "%" else _to_number(v))
+                    for v in raw]
+                if isinstance(raw, _Array):
+                    return _Array(values, raw.rows, raw.cols)
+                return values
+            value = _to_number(raw)
             return _guard(-value if node[1] == "-"
                           else value / 100 if node[1] == "%" else value)
+        if kind == "apply":
+            raise _CellError("#NAME?")
         if kind == "bin":
             return self.binary(node[1], node[2], node[3], sheet_idx)
         if kind == "call":
@@ -1256,9 +2374,44 @@ class _Evaluator:
             raise _CellError("#VALUE!")
         return value
 
-    def binary(self, op, left_node, right_node, sheet_idx):  # noqa: PLR0912,PLR0911 — one branch per operator
-        left = self.scalar(left_node, sheet_idx)
-        right = self.scalar(right_node, sheet_idx)
+    def binary(self, op, left_node, right_node, sheet_idx):
+        left = self.node(left_node, sheet_idx)
+        right = self.node(right_node, sheet_idx)
+        if isinstance(left, list) or isinstance(right, list):
+            # Array arithmetic (P31-OFFICE): B1:B4>50 is the
+            # mask FILTER asks for. Shapes broadcast (a row
+            # against a column, a scalar against either);
+            # mismatched shapes are #VALUE!, area is bounded
+            # by the range cap on each side.
+            def shape(value):
+                if isinstance(value, _Array):
+                    return value.rows, value.cols, value.grid()
+                if isinstance(value, list):
+                    return 1, len(value), [list(value)]
+                return 1, 1, [[value]]
+
+            l_rows, l_cols, l_grid = shape(left)
+            r_rows, r_cols, r_grid = shape(right)
+            if l_rows == 1 and l_cols == 1 \
+                    and r_rows == 1 and r_cols == 1:
+                return self._binary_values(
+                    op, l_grid[0][0], r_grid[0][0])
+            rows, cols = max(l_rows, r_rows), max(l_cols, r_cols)
+            if (l_rows not in (1, rows) or r_rows not in (1, rows)
+                    or l_cols not in (1, cols)
+                    or r_cols not in (1, cols)
+                    or rows * cols > MAX_RANGE_CELLS):
+                raise _CellError("#VALUE!")
+            return _Array(
+                [self._binary_values(
+                    op,
+                    l_grid[min(r, l_rows - 1)][min(c, l_cols - 1)],
+                    r_grid[min(r, r_rows - 1)][min(c, r_cols - 1)])
+                 for r in range(rows) for c in range(cols)],
+                rows, cols)
+        return self._binary_values(op, left, right)
+
+    def _binary_values(self, op, left, right):  # noqa: PLR0912,PLR0911 — one branch per operator
         if op == "&":
             return _guard(_to_text(left) + _to_text(right))
         if op in ("=", "<>", "<", "<=", ">", ">="):
@@ -1331,6 +2484,95 @@ class _Evaluator:
         return {"=": a == b, "<>": a != b, "<": a < b, "<=": a <= b,
                 ">": a > b, ">=": a >= b}[op]
 
+    def _grid(self, node, sheet_idx):
+        """A range/ref argument as rows of values (P30-OFFICE
+        lookup and criteria functions need the shape, not just
+        the flattened walk)."""
+        if node[0] == "range":
+            idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
+            return [[self.cell_value(idx, make_ref(r, c))
+                     for c in range(c1, c2 + 1)]
+                    for r in range(r1, r2 + 1)]
+        if node[0] == "ref":
+            return [[self.node(node, sheet_idx)]]
+        value = self.node(node, sheet_idx)
+        if isinstance(value, _Array):
+            return value.grid()
+        if isinstance(value, list):
+            return [value]
+        return [[value]]
+
+    def _grid_sized(self, node, sheet_idx, rows: int, cols: int):
+        """SUMIF/AVERAGEIF sum range: Excel reads it at the
+        criteria range's size from its top-left corner, even
+        when the written range is smaller."""
+        if node[0] in ("range", "ref"):
+            if node[0] == "range":
+                idx, r1, c1, _r2, _c2 = self._range_bounds(
+                    node, sheet_idx)
+            else:
+                idx = self.sheet_index(node[1], sheet_idx)
+                r1, c1 = parse_ref(node[2])
+            if rows * cols > MAX_RANGE_CELLS:
+                raise _CellError("#VALUE!")
+            return [[self.cell_value(idx, make_ref(r1 + dr,
+                                                    c1 + dc))
+                     for dc in range(cols)]
+                    for dr in range(rows)]
+        return self._grid(node, sheet_idx)
+
+    def _criteria_mask(self, pairs, sheet_idx):
+        """(rows, cols, [bool per cell]) for criteria pairs;
+        every range must share one shape, as in Excel."""
+        grids = []
+        shape = None
+        for range_node, criteria_node in pairs:
+            grid = self._grid(range_node, sheet_idx)
+            dims = (len(grid), len(grid[0]) if grid else 0)
+            if shape is None:
+                shape = dims
+            elif dims != shape:
+                raise _CellError("#VALUE!")
+            criteria = self.scalar(criteria_node, sheet_idx)
+            grids.append((grid, criteria))
+        rows, cols = shape
+        mask = [all(_criteria_match(grid[r][c], criteria)
+                    for grid, criteria in grids)
+                for r in range(rows) for c in range(cols)]
+        return rows, cols, mask
+
+    @staticmethod
+    def _lookup_position(lookup, line, mode):
+        """Index into ``line`` or None. Modes: "exact" (text
+        wildcards), "exact_plain", "floor" (largest <= lookup,
+        ascending), "ceil" (smallest >= lookup, descending for
+        MATCH -1 / ascending scan for XLOOKUP next-larger is
+        handled by the caller passing the line as written)."""
+        if mode in ("exact", "exact_plain"):
+            for i, value in enumerate(line):
+                if _lookup_equal(lookup, value,
+                                 wildcards=mode == "exact"):
+                    return i
+            return None
+        # Approximate match assumes the line is sorted (ascending
+        # for "floor", descending for "ceil_desc") and stops at
+        # the first value past the lookup, as Excel's search
+        # does on a sorted line.
+        best = None
+        for i, value in enumerate(line):
+            if value is None or value == "":
+                continue
+            if mode == "floor":
+                if _Evaluator.compare("<=", value, lookup):
+                    best = i
+                else:
+                    break
+            elif _Evaluator.compare(">=", value, lookup):
+                best = i
+            else:
+                break
+        return best
+
     def flat(self, args, sheet_idx) -> list:
         out = []
         for arg in args:
@@ -1343,6 +2585,8 @@ class _Evaluator:
                 if (n := _agg_number(v)) is not None]
 
     def call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per spreadsheet function; a dispatch table would hide arity/laziness
+        if name == "LET":
+            return self._let_call(args, sheet_idx)
         # Lazy forms first: IF / IFERROR must not evaluate the dead branch.
         if name == "IF":
             if len(args) not in (2, 3):
@@ -1366,18 +2610,73 @@ class _Evaluator:
             except _CellError:
                 return True
             return False
+        if name == "IFNA":
+            # Like IFERROR but only #N/A is caught (P30-OFFICE):
+            # a #DIV/0! inside must stay visible.
+            if len(args) != 2:
+                raise _CellError("#VALUE!")
+            try:
+                return self.scalar(args[0], sheet_idx)
+            except _CellError as exc:
+                if exc.code != "#N/A":
+                    raise
+                return self.scalar(args[1], sheet_idx)
+        if name == "ISNA":
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            try:
+                self.scalar(args[0], sheet_idx)
+            except _CellError as exc:
+                return exc.code == "#N/A"
+            return False
+        if name == "NA":
+            if args:
+                raise _CellError("#VALUE!")
+            raise _CellError("#N/A")
+        if name == "IFS":
+            # Lazy pairs (P31-OFFICE): the first true condition's
+            # value, dead branches never evaluated; none true is
+            # #N/A, as in Excel/LibreOffice.
+            if len(args) < 2 or len(args) % 2:
+                raise _CellError("#VALUE!")
+            for i in range(0, len(args), 2):
+                if _to_bool(self.scalar(args[i], sheet_idx)):
+                    return self.node(args[i + 1], sheet_idx)
+            raise _CellError("#N/A")
+        if name == "SWITCH":
+            if len(args) < 3:
+                raise _CellError("#VALUE!")
+            wanted = self.scalar(args[0], sheet_idx)
+            rest = args[1:]
+            pairs = len(rest) // 2
+            for i in range(pairs):
+                if self.compare(
+                        "=", wanted,
+                        self.scalar(rest[2 * i], sheet_idx)):
+                    return self.node(rest[2 * i + 1], sheet_idx)
+            if len(rest) % 2:
+                return self.node(rest[-1], sheet_idx)
+            raise _CellError("#N/A")
+        if name == "CHOOSE":
+            if len(args) < 2:
+                raise _CellError("#VALUE!")
+            pick = int(_to_number(self.scalar(args[0], sheet_idx)))
+            if pick < 1 or pick > len(args) - 1:
+                raise _CellError("#VALUE!")
+            return self.node(args[pick], sheet_idx)
         if name in ("ROW", "COLUMN"):
             # No argument: the cell being read/checked (the classic
             # banded-rows highlight rule =MOD(ROW(),2)=0). With a
-            # reference: that reference's row/column.
+            # reference: that reference's row/column (OFFSET and
+            # INDIRECT references included, P31-OFFICE).
             if not args:
                 if self.current is None:
                     raise _CellError("#VALUE!")
                 return self.current[0 if name == "ROW" else 1]
-            if len(args) == 1 and args[0][0] in ("ref", "range"):
-                ref = args[0][2]
-                row, col = parse_ref(ref)
-                return row if name == "ROW" else col
+            if len(args) == 1:
+                _idx, r1, c1, _r2, _c2 = self._ref_bounds(
+                    args[0], sheet_idx)
+                return r1 if name == "ROW" else c1
             raise _CellError("#VALUE!")
         if name in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA",
                     "AND", "OR", "CONCAT") \
@@ -1408,12 +2707,12 @@ class _Evaluator:
             return not _to_bool(scalar(0))
         if name == "ROUND" and len(args) in (1, 2):
             digits = int(num(1)) if len(args) == 2 else 0
-            return round(float(num(0)), digits)
+            return _round_half_away(num(0), digits)
         if name == "ABS" and len(args) == 1:
             return abs(num(0))
         if name == "SQRT" and len(args) == 1:
             if num(0) < 0:
-                raise _CellError("#VALUE!")
+                raise _CellError("#NUM!")
             return math.sqrt(num(0))
         if name == "POWER" and len(args) == 2:
             return self.binary("^", args[0], args[1], sheet_idx)
@@ -1443,10 +2742,22 @@ class _Evaluator:
                 raise _CellError("#VALUE!")
             return text[start - 1:start - 1 + n]
         if name == "DATE" and len(args) == 3:
+            # Excel rolls overflow: DATE(2024,13,1) is 1 Jan
+            # 2025, DATE(2024,1,32) is 1 Feb (P30-OFFICE).
+            year, month, day = int(num(0)), int(num(1)), int(num(2))
+            if year < 0:
+                raise _CellError("#NUM!")
+            if year < 1900:
+                year += 1900
+            total = year * 12 + month - 1
+            year, month = divmod(total, 12)
+            month += 1
+            if not 1 <= year <= 9999:
+                raise _CellError("#NUM!")
             try:
-                return date(int(num(0)), int(num(1)), int(num(2)))
-            except ValueError:
-                raise _CellError("#VALUE!") from None
+                return date(year, month, 1) + timedelta(days=day - 1)
+            except (ValueError, OverflowError):
+                raise _CellError("#NUM!") from None
         if name in ("YEAR", "MONTH", "DAY") and len(args) == 1:
             value = scalar(0)
             if isinstance(value, str) and _DATE_RE.match(value.strip()):
@@ -1456,6 +2767,17 @@ class _Evaluator:
             return {"YEAR": value.year, "MONTH": value.month, "DAY": value.day}[name]
         if name == "TODAY" and not args:
             return date.today()
+        if name == "NOW" and not args:
+            return datetime.now().replace(microsecond=0)
+        if name == "TIME" and len(args) == 3:
+            # Excel rolls overflow past midnight: TIME(25,70,0)
+            # is 02:10 (P30-OFFICE).
+            hour, minute, second = (int(num(0)), int(num(1)),
+                                    int(num(2)))
+            total = hour * 3600 + minute * 60 + second
+            if total < 0:
+                raise _CellError("#NUM!")
+            return (total % 86400) / 86400
         if name in ("ISBLANK", "ISNUMBER", "ISTEXT") \
                 and len(args) == 1:
             value = scalar(0)
@@ -1469,23 +2791,1062 @@ class _Evaluator:
             needle = _to_text(scalar(0))
             haystack = _to_text(scalar(1))
             start = int(num(2)) if len(args) == 3 else 1
-            if start < 1:
+            if start < 1 or start > len(haystack) + 1:
                 raise _CellError("#VALUE!")
-            found = (haystack.lower().find(needle.lower(),
-                                            start - 1)
-                     if name == "SEARCH"
-                     else haystack.find(needle, start - 1))
+            if name == "SEARCH":
+                # Wildcards, as in Excel (P27 leftover, closed
+                # P30): * any run, ? one character, ~ escapes.
+                match = re.search(_wildcard_regex(needle),
+                                  haystack[start - 1:],
+                                  re.IGNORECASE | re.DOTALL)
+                if match is None:
+                    raise _CellError("#VALUE!")
+                return start + match.start()
+            found = haystack.find(needle, start - 1)
             if found < 0:
                 raise _CellError("#VALUE!")
             return found + 1
+        # ---- P30-OFFICE daily-driver families ----
+        if name in ("COUNTIF", "COUNTIFS", "SUMIF", "SUMIFS",
+                    "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS"):
+            return self._criteria_call(name, args, sheet_idx)
+        if name in ("VLOOKUP", "HLOOKUP", "INDEX", "MATCH",
+                    "XLOOKUP"):
+            return self._lookup_call(name, args, sheet_idx)
+        if name in ("MEDIAN", "LARGE", "SMALL", "COUNTBLANK",
+                    "SUMPRODUCT"):
+            return self._stats_call(name, args, sheet_idx)
+        if name in ("TEXTJOIN", "SUBSTITUTE", "REPT", "EXACT",
+                    "PROPER", "VALUE", "TEXT"):
+            return self._text_call(name, args, sheet_idx)
+        if name in ("EDATE", "EOMONTH", "WEEKDAY", "DATEVALUE"):
+            return self._date_call(name, args, sheet_idx)
+        # ---- P31-OFFICE families ----
+        if name in ("OFFSET", "INDIRECT", "ADDRESS", "ROWS",
+                    "COLUMNS", "ISREF"):
+            return self._reference_call(name, args, sheet_idx)
+        if name in ("PMT", "PV", "FV", "NPER", "RATE", "IPMT",
+                    "PPMT", "NPV", "IRR", "XNPV", "XIRR", "SLN",
+                    "SYD", "DDB"):
+            return self._financial_call(name, args, sheet_idx)
+        if name in ("SORT", "SORTBY", "UNIQUE", "FILTER",
+                    "SEQUENCE", "TRANSPOSE", "TAKE", "DROP",
+                    "HSTACK", "VSTACK", "TOCOL", "TOROW"):
+            return self._array_call(name, args, sheet_idx)
         raise _CellError("#NAME?")
+
+    # ---- P31-OFFICE reference family ----
+    def _ref_bounds(self, node, sheet_idx):  # noqa: PLR0912 — one branch per reference shape
+        """(sheet, r1, c1, r2, c2) for a reference-shaped node —
+        a ref/range, or OFFSET/INDIRECT/INDEX producing one —
+        without reading the cells. Anything else is #VALUE!;
+        a reference outside the sheet is #REF!. Dynamic
+        references only ever point inside this workbook."""
+        if node[0] == "ref":
+            idx = self.sheet_index(node[1], sheet_idx)
+            row, col = parse_ref(node[2])
+            if not (1 <= row <= MAX_ROWS and 1 <= col <= MAX_COLS):
+                raise _CellError("#REF!")
+            return idx, row, col, row, col
+        if node[0] == "range":
+            return self._range_bounds(node, sheet_idx)
+        if node[0] == "name":
+            # A defined name that points at cells is a reference
+            # (ROW(Prices), OFFSET(Prices,...), ISREF(TaxRate));
+            # a LET variable or a constant name is not.
+            if node[1] is None and any(
+                    node[2].lower() in frame
+                    for frame in self._let_env):
+                raise _CellError("#VALUE!")
+            scope, entry = self._name_entry(
+                node[1], node[2], sheet_idx)
+            if entry is None:
+                raise _CellError("#NAME?")
+            context = scope if scope is not None else sheet_idx
+            key = (scope, node[2].lower())
+            if key in self._visiting_names:
+                raise _CellError("#CIRC!")
+            self._visiting_names.add(key)
+            try:
+                return self._ref_bounds(
+                    _parse_formula("=" + entry["ref"]), context)
+            finally:
+                self._visiting_names.discard(key)
+        if node[0] == "call" and node[1] == "OFFSET":
+            return self._offset_bounds(node[2], sheet_idx)
+        if node[0] == "call" and node[1] == "INDIRECT":
+            return self._indirect_bounds(node[2], sheet_idx)
+        if node[0] == "call" and node[1] == "INDEX" \
+                and len(node[2]) in (2, 3):
+            idx, r1, c1, r2, c2 = self._ref_bounds(
+                node[2][0], sheet_idx)
+            rows, cols = r2 - r1 + 1, c2 - c1 + 1
+            row = int(_to_number(
+                self.scalar(node[2][1], sheet_idx)))
+            col = int(_to_number(
+                self.scalar(node[2][2], sheet_idx))) \
+                if len(node[2]) == 3 else None
+            if col is None:
+                if rows == 1 and cols > 1:
+                    row, col = 1, row
+                elif cols == 1:
+                    col = 1
+                else:
+                    col = 0
+            if row < 0 or col < 0 or row > rows or col > cols:
+                raise _CellError("#REF!")
+            return (idx,
+                    r1 if row == 0 else r1 + row - 1,
+                    c1 if col == 0 else c1 + col - 1,
+                    r2 if row == 0 else r1 + row - 1,
+                    c2 if col == 0 else c1 + col - 1)
+        raise _CellError("#VALUE!")
+
+    def _offset_bounds(self, args, sheet_idx):
+        if not 3 <= len(args) <= 5:
+            raise _CellError("#VALUE!")
+        idx, r1, c1, r2, c2 = self._ref_bounds(args[0], sheet_idx)
+        num = lambda i: int(_to_number(  # noqa: E731
+            self.scalar(args[i], sheet_idx)))
+        top, left = r1 + num(1), c1 + num(2)
+        height = num(3) if len(args) >= 4 else r2 - r1 + 1
+        width = num(4) if len(args) == 5 else c2 - c1 + 1
+        if height < 1 or width < 1:
+            raise _CellError("#REF!")
+        if height * width > MAX_RANGE_CELLS:
+            raise _CellError("#VALUE!")
+        if top < 1 or top + height - 1 > MAX_ROWS \
+                or left < 1 or left + width - 1 > MAX_COLS:
+            raise _CellError("#REF!")
+        return idx, top, left, top + height - 1, left + width - 1
+
+    def _indirect_bounds(self, args, sheet_idx):  # noqa: PLR0912 — one branch per address shape
+        if len(args) not in (1, 2):
+            raise _CellError("#VALUE!")
+        text = _to_text(self.scalar(args[0], sheet_idx)).strip()
+        a1 = _to_bool(self.scalar(args[1], sheet_idx)) \
+            if len(args) == 2 else True
+        # Another file, a URL or a path is never opened.
+        if not text or any(mark in text
+                           for mark in ("[", "]", "://", "\\")):
+            raise _CellError("#REF!")
+        sheet, rest = None, text
+        quoted = re.match(r"^'((?:[^']|'')+)'!(.+)$", text,
+                          re.DOTALL)
+        if quoted:
+            sheet = quoted.group(1).replace("''", "'")
+            rest = quoted.group(2)
+        elif "!" in text:
+            sheet, rest = text.split("!", 1)
+            sheet = sheet.strip()
+            if not sheet or "/" in sheet or ":" in sheet:
+                raise _CellError("#REF!")
+        # INDIRECT("TaxRate") / INDIRECT("Data!Prices")
+        # (P32-OFFICE): a defined name that points at cells.
+        # An unknown name is #REF!, as in Excel.
+        if a1 and _valid_defined_name(rest.strip()) is not None:
+            try:
+                return self._ref_bounds(
+                    ("name", sheet, rest.strip()), sheet_idx)
+            except _CellError as exc:
+                if exc.code in ("#NAME?", "#VALUE!"):
+                    raise _CellError("#REF!") from None
+                raise
+        idx = self.sheet_index(sheet, sheet_idx)
+        # The far corner may repeat the sheet (Sheet!A1:Sheet!B2).
+        rest = re.sub(r":(?:'[^']+'|[A-Za-z_][\w.]*)!", ":", rest)
+        if a1:
+            match = re.fullmatch(
+                r"\$?([A-Za-z]{1,3})\$?(\d{1,7})"
+                r"(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?", rest)
+            if not match:
+                raise _CellError("#REF!")
+            r1, c1 = int(match.group(2)), \
+                letters_to_col(match.group(1))
+            r2 = int(match.group(4)) if match.group(4) else r1
+            c2 = letters_to_col(match.group(3)) \
+                if match.group(3) else c1
+        else:
+            def corner(part):
+                found = re.fullmatch(
+                    r"R(\d+|\[(-?\d+)\])?C(\d+|\[(-?\d+)\])?",
+                    part, re.IGNORECASE)
+                if not found or self.current is None and (
+                        found.group(2) is not None
+                        or found.group(4) is not None
+                        or found.group(1) is None
+                        or found.group(3) is None):
+                    raise _CellError("#REF!")
+                row = int(found.group(1)) if found.group(1) \
+                    and found.group(2) is None else \
+                    self.current[0] + int(found.group(2) or 0)
+                col = int(found.group(3)) if found.group(3) \
+                    and found.group(4) is None else \
+                    self.current[1] + int(found.group(4) or 0)
+                return row, col
+
+            parts = rest.split(":")
+            if len(parts) > 2:
+                raise _CellError("#REF!")
+            r1, c1 = corner(parts[0])
+            r2, c2 = corner(parts[1]) if len(parts) == 2 \
+                else (r1, c1)
+        r1, r2 = sorted((r1, r2))
+        c1, c2 = sorted((c1, c2))
+        if r1 < 1 or r2 > MAX_ROWS or c1 < 1 or c2 > MAX_COLS:
+            raise _CellError("#REF!")
+        if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS:
+            raise _CellError("#VALUE!")
+        return idx, r1, c1, r2, c2
+
+    def _ref_value(self, bounds):
+        idx, r1, c1, r2, c2 = bounds
+        if r1 == r2 and c1 == c2:
+            value = self.cell_value(idx, make_ref(r1, c1))
+            return 0 if value is None else value
+        return _Array(
+            [self.cell_value(idx, make_ref(r, c))
+             for r in range(r1, r2 + 1)
+             for c in range(c1, c2 + 1)],
+            r2 - r1 + 1, c2 - c1 + 1)
+
+    def _reference_call(self, name, args, sheet_idx):  # noqa: PLR0911,PLR0912 — one branch per reference shape
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+        if name == "OFFSET":
+            return self._ref_value(
+                self._offset_bounds(args, sheet_idx))
+        if name == "INDIRECT":
+            return self._ref_value(
+                self._indirect_bounds(args, sheet_idx))
+        if name == "ISREF":
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            try:
+                self._ref_bounds(args[0], sheet_idx)
+            except _CellError:
+                return False
+            return True
+        if name in ("ROWS", "COLUMNS"):
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            try:
+                _idx, r1, c1, r2, c2 = self._ref_bounds(
+                    args[0], sheet_idx)
+                return r2 - r1 + 1 if name == "ROWS" \
+                    else c2 - c1 + 1
+            except _CellError as exc:
+                if exc.code != "#VALUE!":
+                    raise
+            grid = self._grid(args[0], sheet_idx)
+            return len(grid) if name == "ROWS" \
+                else len(grid[0]) if grid else 0
+        # ADDRESS(row, col, [abs], [a1], [sheet])
+        if not 2 <= len(args) <= 5:
+            raise _CellError("#VALUE!")
+        row, col = int(num(0)), int(num(1))
+        if not (1 <= row <= MAX_ROWS and 1 <= col <= MAX_COLS):
+            raise _CellError("#REF!")
+        absolute = int(num(2)) if len(args) >= 3 else 1
+        a1 = _to_bool(scalar(3)) if len(args) >= 4 else True
+        if absolute not in (1, 2, 3, 4):
+            raise _CellError("#VALUE!")
+        if a1:
+            text = (f"{'$' if absolute in (1, 3) else ''}"
+                    f"{col_to_letters(col)}"
+                    f"{'$' if absolute in (1, 2) else ''}{row}")
+        else:
+            row_text = f"R{row}" if absolute in (1, 2) \
+                else f"R[{row}]"
+            col_text = f"C{col}" if absolute in (1, 3) \
+                else f"C[{col}]"
+            text = row_text + col_text
+        if len(args) == 5:
+            sheet = _to_text(scalar(4))
+            if sheet:
+                prefix = sheet if re.fullmatch(
+                    r"[A-Za-z_][A-Za-z0-9_.]*", sheet) else \
+                    "'" + sheet.replace("'", "''") + "'"
+                text = f"{prefix}!{text}"
+        return text
+
+    # ---- P31-OFFICE financial family ----
+    def _financial_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per financial shape
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: float(_to_number(scalar(i)))  # noqa: E731
+
+        def opt(i, default=0.0):
+            return num(i) if len(args) > i else default
+
+        def annuity(rate, nper, pmt, pv, fv, kind):  # noqa: PLR0913,PLR0917 — the annuity identity
+            # pv*(1+r)^n + pmt*(1+r*type)*((1+r)^n-1)/r + fv = 0
+            if rate == 0:
+                return pv + pmt * nper + fv
+            factor = (1 + rate) ** nper
+            return pv * factor + pmt * (1 + rate * kind) \
+                * (factor - 1) / rate + fv
+
+        try:
+            if name in ("PMT", "PV", "FV", "NPER"):
+                if not 3 <= len(args) <= 5:
+                    raise _CellError("#VALUE!")
+                rate = num(0)
+                if name == "PMT":
+                    nper, pv, fv, kind = num(1), num(2), \
+                        opt(3), opt(4)
+                    if nper == 0:
+                        raise _CellError("#DIV/0!")
+                    if rate == 0:
+                        return _guard(-(pv + fv) / nper)
+                    factor = (1 + rate) ** nper
+                    return _guard(-(pv * factor + fv) * rate
+                                  / (factor - 1)
+                                  / (1 + rate * kind))
+                if name == "PV":
+                    nper, pmt, fv, kind = num(1), num(2), \
+                        opt(3), opt(4)
+                    if rate == 0:
+                        return _guard(-(fv + pmt * nper))
+                    factor = (1 + rate) ** nper
+                    return _guard(-(fv + pmt * (1 + rate * kind)
+                                    * (factor - 1) / rate)
+                                  / factor)
+                if name == "FV":
+                    nper, pmt, pv, kind = num(1), num(2), \
+                        num(3) if len(args) > 3 else 0.0, opt(4)
+                    if rate == 0:
+                        return _guard(-(pv + pmt * nper))
+                    factor = (1 + rate) ** nper
+                    return _guard(-(pv * factor
+                                    + pmt * (1 + rate * kind)
+                                    * (factor - 1) / rate))
+                # NPER(rate, pmt, pv, [fv], [type])
+                pmt, pv, fv, kind = num(1), num(2), opt(3), opt(4)
+                if rate == 0:
+                    if pmt == 0:
+                        raise _CellError("#DIV/0!")
+                    return _guard(-(pv + fv) / pmt)
+                top = pmt * (1 + rate * kind) / rate - fv
+                bottom = pv + pmt * (1 + rate * kind) / rate
+                if bottom == 0 or top / bottom <= 0:
+                    raise _CellError("#NUM!")
+                return _guard(math.log(top / bottom)
+                              / math.log(1 + rate))
+            if name in ("IPMT", "PPMT"):
+                if not 4 <= len(args) <= 6:
+                    raise _CellError("#VALUE!")
+                rate, per, nper, pv = num(0), num(1), num(2), num(3)
+                fv, kind = opt(4), opt(5)
+                if per < 1 or per > nper:
+                    raise _CellError("#NUM!")
+                pmt = self._financial_call(
+                    "PMT", [args[0], args[2], args[3]]
+                    + args[4:], sheet_idx)
+                if rate == 0:
+                    interest = 0.0
+                else:
+                    factor = (1 + rate) ** (per - 1)
+                    interest = -(pv * factor
+                                 + pmt * (1 + rate * kind)
+                                 * (factor - 1) / rate) \
+                        * rate / (1 + rate * kind)
+                return _guard(interest if name == "IPMT"
+                              else pmt - interest)
+            if name == "RATE":
+                if not 3 <= len(args) <= 6:
+                    raise _CellError("#VALUE!")
+                nper, pmt, pv = num(0), num(1), num(2)
+                fv, kind = opt(3), opt(4)
+                guess = opt(5, 0.1)
+                rate = guess
+                for _ in range(100):
+                    value = annuity(rate, nper, pmt, pv, fv, kind)
+                    if abs(value) < 1e-10:
+                        return _guard(rate)
+                    step = 1e-7
+                    slope = (annuity(rate + step, nper, pmt, pv,
+                                     fv, kind) - value) / step
+                    if slope == 0:
+                        break
+                    rate -= value / slope
+                    if rate <= -1 or not math.isfinite(rate):
+                        break
+                if abs(annuity(rate, nper, pmt, pv, fv, kind)) \
+                        < 1e-6:
+                    return _guard(rate)
+                raise _CellError("#NUM!")
+            if name == "NPV":
+                if len(args) < 2:
+                    raise _CellError("#VALUE!")
+                rate = num(0)
+                values = [n for v in self.flat(args[1:], sheet_idx)
+                          if (n := _agg_number(v)) is not None]
+                return _guard(sum(
+                    v / (1 + rate) ** (i + 1)
+                    for i, v in enumerate(values)))
+            if name in ("IRR", "XIRR"):
+                if name == "IRR":
+                    if len(args) not in (1, 2):
+                        raise _CellError("#VALUE!")
+                    values = [float(n) for v in
+                              self.flat(args[:1], sheet_idx)
+                              if (n := _agg_number(v)) is not None]
+                    spans = [float(i) for i in range(len(values))]
+                    guess = num(1) if len(args) == 2 else 0.1
+                else:
+                    if len(args) not in (2, 3):
+                        raise _CellError("#VALUE!")
+                    values, spans = self._dated_cashflows(
+                        args, sheet_idx)
+                    guess = num(2) if len(args) == 3 else 0.1
+                if not any(v > 0 for v in values) \
+                        or not any(v < 0 for v in values):
+                    raise _CellError("#NUM!")
+                return _guard(self._solve_rate(
+                    values, spans, guess))
+            if name == "XNPV":
+                if len(args) != 3:
+                    raise _CellError("#VALUE!")
+                values, spans = self._dated_cashflows(
+                    args[1:], sheet_idx)
+                rate = num(0)
+                return _guard(sum(
+                    v / (1 + rate) ** span
+                    for v, span in zip(values, spans,
+                                       strict=True)))
+            if name in ("SLN", "SYD", "DDB"):
+                cost, salvage = num(0), num(1)
+                life = num(2)
+                if life == 0:
+                    raise _CellError("#DIV/0!")
+                if name == "SLN":
+                    if len(args) != 3:
+                        raise _CellError("#VALUE!")
+                    return _guard((cost - salvage) / life)
+                if len(args) not in (4, 5):
+                    raise _CellError("#VALUE!")
+                per = num(3)
+                if per < 1 or per > life:
+                    raise _CellError("#NUM!")
+                if name == "SYD":
+                    return _guard((cost - salvage)
+                                  * (life - per + 1)
+                                  / (life * (life + 1) / 2))
+                factor = opt(4, 2.0)
+                rate = factor / life
+                if rate >= 1:
+                    raise _CellError("#NUM!")
+                book = cost * (1 - rate) ** (per - 1)
+                return _guard(max(
+                    min(book * rate, book - salvage), 0))
+        except OverflowError:
+            raise _CellError("#NUM!") from None
+        raise _CellError("#VALUE!")
+
+    def _dated_cashflows(self, args, sheet_idx):
+        values = self.flat(args[:1], sheet_idx)
+        dates = self.flat(args[1:2], sheet_idx)
+        if len(values) != len(dates) or not values:
+            raise _CellError("#VALUE!")
+        numbers = []
+        for value in values:
+            number = _agg_number(value)
+            if number is None:
+                raise _CellError("#VALUE!")
+            numbers.append(float(number))
+        days = [_as_date(day) for day in dates]
+        spans = [(day - days[0]).days / 365 for day in days]
+        if any(span < 0 for span in spans):
+            raise _CellError("#NUM!")
+        return numbers, spans
+
+    @staticmethod
+    def _solve_rate(values, spans, guess):
+        """IRR/XIRR root by bounded Newton with a bisection
+        fallback on (-0.9999, 100]; no sign change is #NUM!."""
+        def npv(rate):
+            return sum(v / (1 + rate) ** span
+                       for v, span in zip(values, spans,
+                                          strict=True))
+
+        rate = guess if guess > -1 else 0.1
+        for _ in range(100):
+            value = npv(rate)
+            if abs(value) < 1e-10:
+                return rate
+            slope = sum(-span * v / (1 + rate) ** (span + 1)
+                        for v, span in zip(values, spans,
+                                           strict=True))
+            if slope == 0:
+                break
+            rate -= value / slope
+            if rate <= -1 or not math.isfinite(rate):
+                break
+        low, high = -0.9999, 100.0
+        low_value, high_value = npv(low), npv(high)
+        if low_value * high_value > 0:
+            raise _CellError("#NUM!")
+        for _ in range(200):
+            middle = (low + high) / 2
+            value = npv(middle)
+            if abs(value) < 1e-12:
+                return middle
+            if low_value * value <= 0:
+                high, high_value = middle, value
+            else:
+                low, low_value = middle, value
+        return (low + high) / 2
+
+    # ---- P31-OFFICE dynamic-array family ----
+    @staticmethod
+    def _sort_key(value):
+        if value is None or value == "":
+            return (3, 0.0, "")
+        if isinstance(value, bool):
+            return (2, float(value), "")
+        if isinstance(value, (int, float)):
+            return (0, float(value), "")
+        if isinstance(value, date):
+            return (0, float((value - _SERIAL_EPOCH).days), "")
+        return (1, 0.0, str(value).lower())
+
+    def _array_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per array shape
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+        if name == "SEQUENCE":
+            if not 1 <= len(args) <= 4:
+                raise _CellError("#VALUE!")
+            rows = int(num(0))
+            cols = int(num(1)) if len(args) >= 2 else 1
+            start = num(2) if len(args) >= 3 else 1
+            step = num(3) if len(args) == 4 else 1
+            if rows < 1 or cols < 1 \
+                    or rows * cols > MAX_RANGE_CELLS:
+                raise _CellError("#VALUE!")
+            return _Array(
+                [_guard(start + i * step)
+                 for i in range(rows * cols)], rows, cols)
+        if name in ("HSTACK", "VSTACK"):
+            if not args:
+                raise _CellError("#VALUE!")
+            grids = [self._grid(arg, sheet_idx) for arg in args]
+            if name == "HSTACK":
+                rows = max(len(g) for g in grids)
+                return _array_from_grid([
+                    [cell for g in grids
+                     for cell in (g[r] if r < len(g)
+                                  else [None] * len(g[0]))]
+                    for r in range(rows)])
+            cols = max(len(g[0]) for g in grids)
+            return _array_from_grid([
+                row + [None] * (cols - len(row))
+                for g in grids for row in g])
+        if not args:
+            raise _CellError("#VALUE!")
+        grid = self._grid(args[0], sheet_idx)
+        rows, cols = len(grid), len(grid[0]) if grid else 0
+        if name == "TRANSPOSE":
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            return _array_from_grid(
+                [[grid[r][c] for r in range(rows)]
+                 for c in range(cols)])
+        if name in ("TOCOL", "TOROW"):
+            if len(args) > 3:
+                raise _CellError("#VALUE!")
+            ignore = int(num(1)) if len(args) >= 2 else 0
+            by_col = _to_bool(scalar(2)) if len(args) == 3 \
+                else False
+            if ignore not in (0, 1, 2, 3):
+                raise _CellError("#VALUE!")
+            flat = [grid[r][c]
+                    for c in range(cols) for r in range(rows)] \
+                if by_col else [v for row in grid for v in row]
+            if ignore in (1, 3):
+                flat = [v for v in flat
+                        if v is not None and v != ""]
+            if not flat:
+                raise _CellError("#CALC!")
+            return _Array(flat, len(flat), 1) \
+                if name == "TOCOL" else _Array(flat, 1, len(flat))
+        if name in ("TAKE", "DROP"):
+            if len(args) not in (2, 3):
+                raise _CellError("#VALUE!")
+
+            def slice_lines(lines, count):
+                if count == 0:
+                    raise _CellError("#CALC!")
+                if name == "TAKE":
+                    return lines[:count] if count > 0 \
+                        else lines[count:]
+                kept = lines[count:] if count > 0 \
+                    else lines[:count]
+                if not kept:
+                    raise _CellError("#CALC!")
+                return kept
+
+            kept_rows = slice_lines(grid, int(num(1)))
+            if len(args) == 3:
+                picks = slice_lines(list(range(cols)),
+                                    int(num(2)))
+                kept_rows = [[row[c] for c in picks]
+                             for row in kept_rows]
+            return _array_from_grid(kept_rows)
+        if name == "SORT":
+            if len(args) > 4:
+                raise _CellError("#VALUE!")
+            index = int(num(1)) if len(args) >= 2 else 1
+            order = int(num(2)) if len(args) >= 3 else 1
+            by_col = _to_bool(scalar(3)) if len(args) == 4 \
+                else False
+            if order not in (1, -1):
+                raise _CellError("#VALUE!")
+            lines = [[grid[r][c] for r in range(rows)]
+                     for c in range(cols)] if by_col else grid
+            if not 1 <= index <= (rows if by_col else cols):
+                raise _CellError("#VALUE!")
+            # Blanks stay last in both directions, as in Excel.
+            keyed = sorted(
+                lines,
+                key=lambda line: (
+                    self._sort_key(line[index - 1])[0] == 3,
+                    self._sort_key(line[index - 1])),
+                reverse=False)
+            if order == -1:
+                filled = [line for line in keyed
+                          if self._sort_key(
+                              line[index - 1])[0] != 3]
+                blanks = [line for line in keyed
+                          if self._sort_key(
+                              line[index - 1])[0] == 3]
+                keyed = list(reversed(filled)) + blanks
+            if by_col:
+                keyed = [[keyed[c][r] for c in range(cols)]
+                         for r in range(rows)]
+            return _array_from_grid(keyed)
+        if name == "SORTBY":
+            if len(args) < 2:
+                raise _CellError("#VALUE!")
+            keys = []
+            i = 1
+            while i < len(args):
+                key_grid = self._grid(args[i], sheet_idx)
+                if len(key_grid) != rows \
+                        or len(key_grid[0]) != 1:
+                    raise _CellError("#VALUE!")
+                order = 1
+                if i + 1 < len(args) and args[i + 1][0] in (
+                        "num", "unary", "str", "bool"):
+                    order = int(num(i + 1))
+                    i += 1
+                if order not in (1, -1):
+                    raise _CellError("#VALUE!")
+                keys.append(([row[0] for row in key_grid], order))
+                i += 1
+            order_rows = list(range(rows))
+            for values, direction in reversed(keys):
+                filled = [r for r in order_rows
+                          if self._sort_key(values[r])[0] != 3]
+                blanks = [r for r in order_rows
+                          if self._sort_key(values[r])[0] == 3]
+                filled.sort(
+                    key=lambda r: self._sort_key(values[r]),
+                    reverse=direction == -1)
+                order_rows = filled + blanks
+            return _array_from_grid([grid[r] for r in order_rows])
+        if name == "UNIQUE":
+            if len(args) > 3:
+                raise _CellError("#VALUE!")
+            by_col = _to_bool(scalar(1)) if len(args) >= 2 \
+                else False
+            once = _to_bool(scalar(2)) if len(args) == 3 \
+                else False
+            lines = [[grid[r][c] for r in range(rows)]
+                     for c in range(cols)] if by_col else grid
+
+            def line_key(line):
+                return tuple(
+                    (self._sort_key(v)[0],
+                     self._sort_key(v)[1],
+                     self._sort_key(v)[2]) for v in line)
+
+            counts: dict = {}
+            for line in lines:
+                counts[line_key(line)] = \
+                    counts.get(line_key(line), 0) + 1
+            seen, kept = set(), []
+            for line in lines:
+                key = line_key(line)
+                if key in seen:
+                    continue
+                seen.add(key)
+                if once and counts[key] != 1:
+                    continue
+                kept.append(line)
+            if not kept:
+                raise _CellError("#CALC!")
+            if by_col:
+                kept = [[kept[c][r] for c in range(len(kept))]
+                        for r in range(rows)]
+            return _array_from_grid(kept)
+        # FILTER(array, include, [if_empty])
+        if len(args) not in (2, 3):
+            raise _CellError("#VALUE!")
+        include = self._grid(args[1], sheet_idx)
+        if len(include) == rows and len(include[0]) == 1:
+            kept = [grid[r] for r in range(rows)
+                    if _to_bool(include[r][0])
+                    if include[r][0] is not None]
+        elif len(include) == 1 and len(include[0]) == cols:
+            picks = [c for c in range(cols)
+                     if include[0][c] is not None
+                     and _to_bool(include[0][c])]
+            kept = [[row[c] for c in picks] for row in grid] \
+                if picks else []
+        else:
+            raise _CellError("#VALUE!")
+        if not kept:
+            if len(args) == 3:
+                return self.node(args[2], sheet_idx)
+            raise _CellError("#CALC!")
+        return _array_from_grid(kept)
+
+    def _criteria_call(self, name, args, sheet_idx):
+        if name in ("COUNTIF", "SUMIF", "AVERAGEIF"):
+            if len(args) not in ((2,) if name == "COUNTIF"
+                                 else (2, 3)):
+                raise _CellError("#VALUE!")
+            rows, cols, mask = self._criteria_mask(
+                [(args[0], args[1])], sheet_idx)
+            if name == "COUNTIF":
+                return sum(mask)
+            grid = self._grid_sized(args[2], sheet_idx, rows, cols) \
+                if len(args) == 3 else self._grid(args[0], sheet_idx)
+            flat = [grid[r][c] for r in range(rows)
+                    for c in range(cols)]
+        else:
+            # SUMIFS/AVERAGEIFS/MAXIFS/MINIFS lead with the value
+            # range; COUNTIFS is pairs only.
+            lead = 0 if name == "COUNTIFS" else 1
+            rest = args[lead:]
+            if not rest or len(rest) % 2:
+                raise _CellError("#VALUE!")
+            pairs = [(rest[i], rest[i + 1])
+                     for i in range(0, len(rest), 2)]
+            rows, cols, mask = self._criteria_mask(pairs, sheet_idx)
+            if name == "COUNTIFS":
+                return sum(mask)
+            grid = self._grid(args[0], sheet_idx)
+            if (len(grid), len(grid[0]) if grid else 0) != (rows, cols):
+                raise _CellError("#VALUE!")
+            flat = [grid[r][c] for r in range(rows)
+                    for c in range(cols)]
+        nums = [n for value, keep in zip(flat, mask, strict=True) if keep
+                and (n := _agg_number(value)) is not None]
+        if name in ("SUMIF", "SUMIFS"):
+            return _guard(sum(nums))
+        if name in ("AVERAGEIF", "AVERAGEIFS"):
+            if not nums:
+                raise _CellError("#DIV/0!")
+            return _guard(sum(nums) / len(nums))
+        if not nums:
+            return 0
+        return max(nums) if name == "MAXIFS" else min(nums)
+
+    def _lookup_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per lookup shape
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+        if name in ("VLOOKUP", "HLOOKUP"):
+            if len(args) not in (3, 4):
+                raise _CellError("#VALUE!")
+            grid = self._grid(args[1], sheet_idx)
+            pick = int(num(2))
+            if pick < 1:
+                raise _CellError("#VALUE!")
+            exact = len(args) == 4 and not _to_bool(scalar(3))
+            if name == "VLOOKUP":
+                if pick > len(grid[0]):
+                    raise _CellError("#REF!")
+                line = [row[0] for row in grid]
+                pos = self._lookup_position(
+                    scalar(0), line, "exact" if exact else "floor")
+                if pos is None:
+                    raise _CellError("#N/A")
+                value = grid[pos][pick - 1]
+            else:
+                if pick > len(grid):
+                    raise _CellError("#REF!")
+                pos = self._lookup_position(
+                    scalar(0), grid[0], "exact" if exact else "floor")
+                if pos is None:
+                    raise _CellError("#N/A")
+                value = grid[pick - 1][pos]
+            return 0 if value is None else value
+        if name == "INDEX":
+            if len(args) not in (2, 3):
+                raise _CellError("#VALUE!")
+            grid = self._grid(args[0], sheet_idx)
+            rows, cols = len(grid), len(grid[0])
+            row = int(num(1))
+            col = int(num(2)) if len(args) == 3 else None
+            if col is None:
+                if rows == 1 and cols > 1:
+                    row, col = 1, row
+                elif cols == 1:
+                    col = 1
+                else:
+                    col = 0
+            if row < 0 or col < 0 or row > rows or col > cols:
+                raise _CellError("#REF!")
+            if row == 0 and col == 0:
+                raise _CellError("#VALUE!")
+            if row == 0:
+                return _Array([grid[r][col - 1]
+                               for r in range(rows)], rows, 1)
+            if col == 0:
+                return _Array(grid[row - 1], 1, cols)
+            value = grid[row - 1][col - 1]
+            return 0 if value is None else value
+        if name == "MATCH":
+            if len(args) not in (2, 3):
+                raise _CellError("#VALUE!")
+            grid = self._grid(args[1], sheet_idx)
+            if len(grid) > 1 and len(grid[0]) > 1:
+                raise _CellError("#N/A")
+            line = [row[0] for row in grid] if len(grid) > 1 \
+                else list(grid[0])
+            kind = int(num(2)) if len(args) == 3 else 1
+            mode = {0: "exact", 1: "floor",
+                    -1: "ceil_desc"}.get(kind)
+            if mode is None:
+                raise _CellError("#VALUE!")
+            pos = self._lookup_position(scalar(0), line, mode)
+            if pos is None:
+                raise _CellError("#N/A")
+            return pos + 1
+        # XLOOKUP(lookup, lookup_array, return_array,
+        # [if_not_found], [match_mode], [search_mode])
+        if not 3 <= len(args) <= 6:
+            raise _CellError("#VALUE!")
+        lookup = scalar(0)
+        look_grid = self._grid(args[1], sheet_idx)
+        return_grid = self._grid(args[2], sheet_idx)
+        vertical = len(look_grid) >= len(look_grid[0])
+        line = [row[0] for row in look_grid] if vertical \
+            else list(look_grid[0])
+        match_mode = int(num(4)) if len(args) >= 5 else 0
+        search_mode = int(num(5)) if len(args) == 6 else 1
+        if match_mode not in (0, -1, 1, 2) \
+                or search_mode not in (1, -1, 2, -2):
+            raise _CellError("#VALUE!")
+        pos = None
+        if match_mode in (0, 2):
+            order = range(len(line) - 1, -1, -1) \
+                if search_mode == -1 else range(len(line))
+            for i in order:
+                if _lookup_equal(lookup, line[i],
+                                 wildcards=match_mode == 2):
+                    pos = i
+                    break
+        else:
+            # Exact or next smaller (-1) / next larger (1): the
+            # nearest value on the asked side, wherever it sits.
+            best = None
+            for i, value in enumerate(line):
+                if value is None or value == "":
+                    continue
+                if _lookup_equal(lookup, value):
+                    best = i
+                    break
+                side = "<=" if match_mode == -1 else ">="
+                if self.compare(side, value, lookup) and (
+                        best is None or self.compare(
+                            ">=" if match_mode == -1 else "<=",
+                            value, line[best])):
+                    best = i
+            pos = best
+        if pos is None:
+            if len(args) >= 4:
+                return scalar(3)
+            raise _CellError("#N/A")
+        if vertical:
+            if pos >= len(return_grid):
+                raise _CellError("#VALUE!")
+            row = return_grid[pos]
+            return row[0] if len(row) == 1 \
+                else _Array(row, 1, len(row))
+        if pos >= len(return_grid[0]):
+            raise _CellError("#VALUE!")
+        column = [row[pos] for row in return_grid]
+        return column[0] if len(column) == 1 \
+            else _Array(column, len(column), 1)
+
+    def _stats_call(self, name, args, sheet_idx):  # noqa: PLR0912 — one branch per stat shape
+        if name == "SUMPRODUCT":
+            if not args:
+                raise _CellError("#VALUE!")
+            grids = [self._grid(arg, sheet_idx) for arg in args]
+            shape = (len(grids[0]), len(grids[0][0]))
+            if any((len(g), len(g[0])) != shape for g in grids):
+                raise _CellError("#VALUE!")
+            total = 0
+            for r in range(shape[0]):
+                for c in range(shape[1]):
+                    product = 1
+                    for grid in grids:
+                        number = _agg_number(grid[r][c])
+                        product *= number if number is not None else 0
+                    total += product
+            return _guard(total)
+        if name == "COUNTBLANK":
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            return sum(1 for v in self.flat(args, sheet_idx)
+                       if v is None or v == "")
+        if name in ("LARGE", "SMALL"):
+            if len(args) != 2:
+                raise _CellError("#VALUE!")
+            nums = sorted(
+                n for v in self.flat(args[:1], sheet_idx)
+                if (n := _agg_number(v)) is not None)
+            k = int(_to_number(self.scalar(args[1], sheet_idx)))
+            if k < 1 or k > len(nums):
+                raise _CellError("#NUM!")
+            return nums[-k] if name == "LARGE" else nums[k - 1]
+        # MEDIAN
+        nums = sorted(n for v in self.flat(args, sheet_idx)
+                      if (n := _agg_number(v)) is not None)
+        if not nums:
+            raise _CellError("#NUM!")
+        middle = len(nums) // 2
+        if len(nums) % 2:
+            return nums[middle]
+        return _guard((nums[middle - 1] + nums[middle]) / 2)
+
+    def _text_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per text shape
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        if name == "TEXT":
+            if len(args) != 2:
+                raise _CellError("#VALUE!")
+            return _text_format(scalar(0), _to_text(scalar(1)))
+        if name == "TEXTJOIN":
+            if len(args) < 3:
+                raise _CellError("#VALUE!")
+            delimiter = _to_text(scalar(0))
+            ignore = _to_bool(scalar(1))
+            parts = [_to_text(v)
+                     for v in self.flat(args[2:], sheet_idx)]
+            if ignore:
+                parts = [p for p in parts if p != ""]
+            return _guard(delimiter.join(parts))
+        if name == "SUBSTITUTE":
+            if len(args) not in (3, 4):
+                raise _CellError("#VALUE!")
+            text, old, new = (_to_text(scalar(0)),
+                              _to_text(scalar(1)),
+                              _to_text(scalar(2)))
+            if old == "":
+                return text
+            if len(args) == 3:
+                return _guard(text.replace(old, new))
+            which = int(_to_number(scalar(3)))
+            if which < 1:
+                raise _CellError("#VALUE!")
+            seen, start = 0, 0
+            while True:
+                found = text.find(old, start)
+                if found < 0:
+                    return text
+                seen += 1
+                if seen == which:
+                    return _guard(text[:found] + new
+                                  + text[found + len(old):])
+                start = found + len(old)
+        if name == "REPT":
+            if len(args) != 2:
+                raise _CellError("#VALUE!")
+            text = _to_text(scalar(0))
+            count = int(_to_number(scalar(1)))
+            if count < 0 or len(text) * count > MAX_RESULT_CHARS:
+                raise _CellError("#VALUE!")
+            return text * count
+        if name == "EXACT":
+            if len(args) != 2:
+                raise _CellError("#VALUE!")
+            return _to_text(scalar(0)) == _to_text(scalar(1))
+        if name == "PROPER":
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            return _guard(re.sub(
+                r"[A-Za-z]+",
+                lambda m: m.group(0).capitalize(),
+                _to_text(scalar(0)).lower()))
+        # VALUE: a number, a percent, a date or a time as text.
+        if len(args) != 1:
+            raise _CellError("#VALUE!")
+        value = scalar(0)
+        if isinstance(value, (int, float)) \
+                and not isinstance(value, bool):
+            return value
+        text = _to_text(value).strip()
+        if text.endswith("%") and _NUM_RE.match(text[:-1].strip()):
+            return _to_number(text[:-1].strip()) / 100
+        if _DATE_RE.match(text):
+            with contextlib.suppress(ValueError):
+                return date.fromisoformat(text)
+        clock = re.fullmatch(r"(\d{1,2}):(\d{2})(?::(\d{2}))?",
+                             text)
+        if clock:
+            hour, minute = int(clock.group(1)), int(clock.group(2))
+            second = int(clock.group(3) or 0)
+            if hour <= 23 and minute <= 59 and second <= 59:
+                return (hour * 3600 + minute * 60 + second) / 86400
+        if _NUM_RE.match(text):
+            return _to_number(text)
+        raise _CellError("#VALUE!")
+
+    def _date_call(self, name, args, sheet_idx):
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        if name == "DATEVALUE":
+            if len(args) != 1:
+                raise _CellError("#VALUE!")
+            text = _to_text(scalar(0)).strip().replace("/", "-")
+            if _DATE_RE.match(text):
+                with contextlib.suppress(ValueError):
+                    return date.fromisoformat(text)
+            raise _CellError("#VALUE!")
+        if name == "WEEKDAY":
+            if len(args) not in (1, 2):
+                raise _CellError("#VALUE!")
+            day = _as_date(scalar(0))
+            kind = int(_to_number(scalar(1))) \
+                if len(args) == 2 else 1
+            # Python: Monday 0 .. Sunday 6.
+            if kind == 1:
+                return (day.weekday() + 1) % 7 + 1
+            if kind == 2:
+                return day.weekday() + 1
+            if kind == 3:
+                return day.weekday()
+            raise _CellError("#NUM!")
+        if len(args) != 2:
+            raise _CellError("#VALUE!")
+        day = _as_date(scalar(0))
+        months = int(_to_number(scalar(1)))
+        shifted = _add_months(day.replace(day=1), months) \
+            if name == "EOMONTH" else _add_months(day, months)
+        if name == "EDATE":
+            return shifted
+        return _add_months(shifted, 1) - timedelta(days=1)
 
 
 def evaluate_workbook(wb: dict) -> list[dict]:
-    """Computed value per filled cell, per sheet. Errors are error-code
-    strings ("#DIV/0!" etc.), never exceptions."""
+    """Computed value per filled cell, per sheet, plus the
+    spilled values in empty cells (P32-OFFICE). Errors are
+    error-code strings ("#DIV/0!" etc.), never exceptions."""
     wb = normalize_workbook(wb)
     ev = _Evaluator(wb)
+    ev._ensure_spills()
     out = []
     for idx, sheet in enumerate(wb["sheets"]):
         values = {}
@@ -1496,8 +3857,21 @@ def evaluate_workbook(wb: dict) -> list[dict]:
                 values[ref] = exc.code
             except RecursionError:
                 values[ref] = "#VALUE!"
+        for ref, value in ev._spill_overlay[idx].items():
+            values.setdefault(ref, value)
         out.append(values)
     return out
+
+
+def spill_overlay(wb: dict) -> list[dict]:
+    """Per sheet, {ref: anchor ref} for cells whose value is
+    spilled from an array formula elsewhere (P32-OFFICE) — so
+    the grid can say where the value comes from."""
+    wb = normalize_workbook(wb)
+    ev = _Evaluator(wb)
+    ev._ensure_spills()
+    return [dict(ev._spill_anchor_of[idx])
+            for idx in range(len(wb["sheets"]))]
 
 
 # --------------------------------------------------------------- formatting
@@ -1555,11 +3929,14 @@ def format_value(value, fmt: str = "general") -> str:  # noqa: PLR0911 — one r
 
 
 # --------------------------------------------------------- structural edits
+# A cell reference with its optional sheet prefix, outside string
+# literals. The lookahead keeps a defined name that starts like
+# a reference (Q1Sales) and a function call (LOG10()
+# from being read as a reference (P32-OFFICE).
 _REF_TOKEN_RE = re.compile(
     r'"(?:[^"]|"")*"'                       # string literal: leave alone
-    r"|'(?:[^']|'')+'!"                     # quoted sheet name
-    r"|[A-Za-z_][A-Za-z0-9_.]*!"            # sheet name
-    r"|(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})(?!\()")  # cell ref, not a call
+    r"|(?P<sheet>'(?:[^']|'')+'!|(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*!)?"
+    r"(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})(?![\w.(\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])")
 
 
 def rewrite_formula(formula: str, fn) -> str:
@@ -1569,7 +3946,36 @@ def rewrite_formula(formula: str, fn) -> str:
         return formula
 
     def repl(m: re.Match) -> str:
-        return fn(m.group("ref")) if m.group("ref") else m.group(0)
+        if not m.group("ref"):
+            return m.group(0)
+        return (m.group("sheet") or "") + fn(m.group("ref"))
+
+    return _REF_TOKEN_RE.sub(repl, formula)
+
+
+def _rewrite_structural(formula: str, edited_sheet: str,
+                        own_sheet: str | None, fn) -> str:
+    """Shift only the references that point at the edited sheet
+    (P32-OFFICE): a qualified reference to another sheet keeps
+    pointing at that sheet's cells when rows move here, and an
+    unqualified reference shifts only in a formula that lives
+    on the edited sheet (``own_sheet``)."""
+    if not formula.startswith("="):
+        return formula
+
+    def repl(m: re.Match) -> str:
+        if not m.group("ref"):
+            return m.group(0)
+        prefix = m.group("sheet")
+        if prefix:
+            target = prefix[:-1]
+            if target.startswith("'"):
+                target = target[1:-1].replace("''", "'")
+            if target.lower() != edited_sheet:
+                return m.group(0)
+        elif own_sheet != edited_sheet:
+            return m.group(0)
+        return (prefix or "") + fn(m.group("ref"))
 
     return _REF_TOKEN_RE.sub(repl, formula)
 
@@ -1665,29 +4071,39 @@ def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR091
             right = c2 - 1
         return f"{make_ref(top, left)}:{make_ref(bottom, right)}"
 
-    def rewrite(raw: str) -> str:
-        return rewrite_formula(raw, lambda ref: _shift_ref(
+    def shift(ref: str) -> str:
+        return _shift_ref(
             ref, 1 if insert_row_at else 0, 1 if insert_col_at else 0,
-            insert_row_at, insert_col_at, delete_row_at, delete_col_at))
+            insert_row_at, insert_col_at, delete_row_at, delete_col_at)
 
+    name = sheet["name"].lower()
     cells = {}
     for ref, cell in sheet["cells"].items():
         spot = moved(*parse_ref(ref))
         if spot is None:
             continue
-        cells[make_ref(*spot)] = {**cell, "v": rewrite(cell["v"])}
+        cells[make_ref(*spot)] = {**cell, "v": _rewrite_structural(
+            cell["v"], name, name, shift)}
     sheet["cells"] = cells
-    # Formulas on other sheets that point here shift too (same-sheet refs
-    # on other sheets are theirs, not ours — only qualified refs to this
-    # sheet). Keep it simple and correct for the common case: qualified.
-    name = sheet["name"].lower()
+    # Formulas on other sheets that point here shift too; their
+    # own unqualified references and references to third sheets
+    # stay put (P32-OFFICE: inserting a row here used to shift
+    # Other!A5 as well).
     for idx, other in enumerate(wb["sheets"]):
         if idx == sheet_idx:
             continue
         for cell in other["cells"].values():
             raw = cell["v"]
             if raw.startswith("=") and "!" in raw:
-                cell["v"] = _rewrite_qualified(raw, name, rewrite)
+                cell["v"] = _rewrite_structural(raw, name, None, shift)
+    # Defined names follow their cells the same way: a local
+    # name of this sheet shifts its plain references, every
+    # name shifts its qualified references to this sheet.
+    for entry in wb.get("names") or []:
+        own = name if (entry.get("sheet") or "").lower() == name \
+            else None
+        entry["ref"] = _rewrite_structural(
+            "=" + entry["ref"], name, own, shift)[1:]
     widths = {}
     for letters, px in sheet["col_widths"].items():
         spot = moved(1, letters_to_col(letters))
@@ -1788,22 +4204,6 @@ def _structural(wb: dict, sheet_idx: int, *, insert_row_at=None,  # noqa: PLR091
     if insert_col_at:
         sheet["cols"] = min(MAX_COLS, sheet["cols"] + 1)
     return normalize_workbook(wb)
-
-
-def _rewrite_qualified(formula: str, sheet_name: str, rewrite) -> str:
-    pattern = re.compile(
-        r"(?P<sheet>'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)"
-        r"(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})")
-
-    def repl(m: re.Match) -> str:
-        name = m.group("sheet")[:-1]
-        if name.startswith("'"):
-            name = name[1:-1].replace("''", "'")
-        if name.lower() != sheet_name:
-            return m.group(0)
-        return m.group("sheet") + rewrite("=" + m.group("ref"))[1:]
-
-    return pattern.sub(repl, formula)
 
 
 def insert_row(wb: dict, sheet_idx: int, at_row: int) -> dict:
@@ -1921,13 +4321,38 @@ def validation_description(rule: dict) -> str:  # noqa: PLR0911 — one return p
     return f"{base} {words} {values[0]}" if values else base
 
 
+def _bound_words(bound: dict) -> str:
+    """One colour-scale/data-bar bound in plain words (P29)."""
+    kind = bound.get("type")
+    value = str(bound.get("value") or "")
+    if kind == "min":
+        return "the lowest value"
+    if kind == "max":
+        return "the highest value"
+    if kind == "percent":
+        return f"{value}% of the span"
+    if kind == "percentile":
+        return f"the {value} percentile"
+    if kind == "formula":
+        return f"={value}"
+    return value
+
+
 def conditional_description(rule: dict) -> str:  # noqa: PLR0911 — one return per rule kind
     """A highlight rule in plain words, for the grid status line."""
     kind = rule["kind"]
     where = f" on {rule['range']}"
     if kind == "colour_scale":
+        stops = rule.get("stops") or []
+        if len(stops) >= 2:
+            return (f"a colour scale from "
+                    f"{_bound_words(stops[0])} to "
+                    f"{_bound_words(stops[-1])}{where}")
         return f"a colour scale{where}"
     if kind == "data_bar":
+        if rule.get("min") and rule.get("max"):
+            return (f"data bars from {_bound_words(rule['min'])} "
+                    f"to {_bound_words(rule['max'])}{where}")
         return f"data bars{where}"
     if kind == "icon_set":
         name = str(rule.get("icon_set") or "").lower()
@@ -2030,31 +4455,76 @@ def _time_minutes(text: object) -> float | None:
             + int(match.group(3) or 0) / 60)
 
 
-def _list_options(sheet: dict, rule: dict) -> list[str]:
+def _workbook_context(sheet: dict,
+                      workbook: dict | None) -> tuple[dict, int]:
+    """(workbook, index of ``sheet`` in it) for rule evaluation.
+
+    Without a workbook the sheet stands alone. With one, the sheet
+    is found by identity, then by name; a sheet the workbook does
+    not carry is placed first so cross-sheet references in its
+    rules still resolve against the workbook's other sheets."""
+    sheets = (workbook or {}).get("sheets") \
+        if isinstance(workbook, dict) else None
+    if not isinstance(sheets, list) or not sheets:
+        return {"sangam_sheet": 1, "active": 0, "sheets": [sheet]}, 0
+    for index, candidate in enumerate(sheets):
+        if candidate is sheet:
+            return workbook, index
+    name = str(sheet.get("name") or "").lower()
+    for index, candidate in enumerate(sheets):
+        if str(candidate.get("name") or "").lower() == name:
+            return workbook, index
+    return {"sangam_sheet": 1, "active": 0,
+            "sheets": [sheet, *sheets]}, 0
+
+
+def _list_options(sheet: dict, rule: dict,
+                  workbook: dict | None = None) -> list[str]:
     if rule.get("source") != "range" or not rule["values"]:
         return list(rule["values"])
-    # Choices read live from the named cells (bounded).
-    ref_text = rule["values"][0].rsplit("!", 1)[-1].replace("$", "")
-    rng = _clean_range(ref_text)
+    # Choices read live from the named cells (bounded), on the
+    # sheet the source names (P28-OFFICE — the sheet prefix used
+    # to be stripped and the wrong sheet read). A source sheet
+    # that cannot be found yields no choices, so the rule never
+    # blocks on a guess.
+    sheet_name, rng = _parse_list_source(rule["values"][0])
     if rng is None:
         return []
+    wb, sheet_idx = _workbook_context(sheet, workbook)
+    source_idx = sheet_idx
+    if sheet_name and sheet_name.lower() != str(
+            sheet.get("name") or "").lower():
+        source_idx = next(
+            (i for i, candidate in enumerate(wb["sheets"])
+             if str(candidate.get("name") or "").lower()
+             == sheet_name.lower()), None)
+        if source_idx is None:
+            return []
+    source = wb["sheets"][source_idx]
     r1, c1, r2, c2 = _range_bounds(rng)
     # P25-PERF: walk the filled cells (<= MAX_CELLS_PER_SHEET after
     # normalising), not the named rectangle — an empty 5,000x200
     # source range scanned 1,000,000 cells (0.60 s) per check.
-    # Row-major order and the cap are unchanged.
+    # Row-major order and the cap are unchanged. Formula cells
+    # contribute their result, as Excel's dropdown shows it.
+    evaluator = _Evaluator(wb)
     found = []
-    for ref, cell in sheet["cells"].items():
+    for ref in source["cells"]:
         try:
             row, col = parse_ref(ref)
         except SpreadsheetError:
             continue
-        if r1 <= row <= r2 and c1 <= col <= c2:
-            raw = cell.get("v", "") if isinstance(cell, dict) else cell
-            if raw and not str(raw).startswith("="):
-                found.append((row, col, raw))
+        if not (r1 <= row <= r2 and c1 <= col <= c2):
+            continue
+        try:
+            value = evaluator.cell_value(source_idx, ref)
+        except _CellError:
+            continue
+        text = _to_text(value)
+        if text:
+            found.append((row, col, text))
     found.sort(key=lambda item: item[:2])
-    return [raw for _row, _col, raw in found[:MAX_RULE_VALUES]]
+    return [text for _row, _col, text in found[:MAX_RULE_VALUES]]
 
 
 def _shift_rule_formula(formula: str, rule: dict,
@@ -2068,12 +4538,59 @@ def _shift_rule_formula(formula: str, rule: dict,
         ref, row - r1, col - c1, None, None, relative_only=True))
 
 
-def validation_check(sheet: dict, ref: str, raw: str) -> str | None:  # noqa: PLR0912,PLR0915 — one branch per rule kind
-    """None when the typed value satisfies the cell's rule, else a
-    plain-language message. Blank passes unless the rule says the
-    cell cannot be left empty (allow_blank=false, P27-OFFICE);
-    a formula is checked by its result marker in the grid, not
-    blocked while typing."""
+def _validation_bound(kind: str, text: str, rule: dict, row: int,  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 — one return per bound shape
+                      col: int, wb: dict, sheet_idx: int):
+    """One checking-rule bound as a comparable value, or None when
+    it cannot be read (P28-OFFICE). A literal bound reads as
+    itself; anything else is an expression (``$B$1``, ``TODAY()``)
+    written for the range's first cell, evaluated live — the same
+    convention formula rules use. An unreadable bound never
+    blocks typing."""
+    if kind in ("whole", "decimal", "text_length"):
+        number = _agg_number(text)
+        if number is not None:
+            return number
+    elif kind == "date":
+        when = _date_of(text)
+        if when is not None:
+            return when
+    elif kind == "time":
+        minutes = _time_minutes(text)
+        if minutes is not None:
+            return minutes
+    try:
+        result = _Evaluator(wb).node_at(_parse_formula(
+            _shift_rule_formula(text, rule, row, col)),
+            sheet_idx, row, col)
+    except (_CellError, RecursionError):
+        return None
+    if kind in ("whole", "decimal", "text_length"):
+        return _agg_number(result)
+    if kind == "date":
+        if isinstance(result, datetime):
+            return result.date()
+        if isinstance(result, date):
+            return result
+        if isinstance(result, str):
+            return _date_of(result)
+        number = _agg_number(result)
+        if number is not None and number > 20_000:
+            return date(1899, 12, 30) + timedelta(days=int(number))
+        return None
+    # time: a day fraction (TIME()), a clock text, or a date-time.
+    if isinstance(result, datetime):
+        return (result.hour * 60 + result.minute
+                + result.second / 60)
+    if isinstance(result, str):
+        return _time_minutes(result)
+    number = _agg_number(result)
+    if number is not None and 0 <= number < 1:
+        return number * 24 * 60
+    return None
+
+
+def _validation_problem(sheet: dict, ref: str, raw: str,  # noqa: PLR0911,PLR0912,PLR0915 — one branch per rule kind
+                        workbook: dict | None) -> str | None:
     text = str(raw or "").strip()
     if text.startswith("="):
         return None
@@ -2089,58 +4606,54 @@ def validation_check(sheet: dict, ref: str, raw: str) -> str | None:  # noqa: PL
         return None
     values = rule["values"]
     operator = rule.get("operator") or "equal"
+    wb, sheet_idx = _workbook_context(sheet, workbook)
     ok: bool | None = None
     if rule["kind"] == "list":
-        options = _list_options(sheet, rule)
+        options = _list_options(sheet, rule, workbook)
         ok = any(text.casefold() == option.casefold()
                  for option in options) if options else None
-    elif rule["kind"] in ("whole", "decimal"):
-        number = _agg_number(text)
-        if number is None or (rule["kind"] == "whole"
-                              and float(number) != int(number)):
-            ok = False
-        elif not values:
-            ok = True
-        else:
-            bounds = [_agg_number(v) for v in values[:2]]
-            ok = None if bounds[0] is None else _compare(
-                operator, number, bounds[0],
-                bounds[1] if len(bounds) > 1 else None)
-    elif rule["kind"] == "date":
-        when, bounds = _date_of(text), [_date_of(v) for v in values[:2]]
-        if not values:
-            ok = when is not None
-        else:
-            ok = bool(when and bounds[0]) and _compare(
-                operator, when, bounds[0],
-                bounds[1] if len(bounds) > 1 else None) \
-                if when and bounds[0] else False
-    elif rule["kind"] == "time":
-        when = _time_minutes(text)
-        bounds = [_time_minutes(v) for v in values[:2]]
-        if not values:
-            ok = when is not None
-        else:
-            ok = bool(when is not None and bounds[0] is not None) \
-                and _compare(operator, when, bounds[0],
-                             bounds[1] if len(bounds) > 1 else None) \
-                if when is not None and bounds[0] is not None else False
-    elif rule["kind"] == "text_length":
-        bounds = [_agg_number(v) for v in values[:2]]
-        ok = None if bounds[0] is None else _compare(
-            operator, len(text), bounds[0],
-            bounds[1] if len(bounds) > 1 else None)
     elif rule["kind"] == "custom" and values:
         probe = copy.deepcopy(sheet)
         probe["cells"][make_ref(row, col)] = {"v": text}
-        wb = {"sangam_sheet": 1, "active": 0, "sheets": [probe]}
+        sheets = list(wb["sheets"])
+        sheets[sheet_idx] = probe
+        probe_wb = {**wb, "sheets": sheets}
         try:
-            result = _Evaluator(wb).node_at(_parse_formula(
+            result = _Evaluator(probe_wb).node_at(_parse_formula(
                 _shift_rule_formula(values[0], rule, row, col)),
-                0, row, col)
+                sheet_idx, row, col)
             ok = _to_bool(result)
         except _CellError:
             ok = None  # a rule Sangam cannot read never blocks typing
+    else:
+        kind = rule["kind"]
+        if kind in ("whole", "decimal"):
+            left = _agg_number(text)
+            if left is not None and kind == "whole" \
+                    and float(left) != int(left):
+                left = None
+        elif kind == "date":
+            left = _date_of(text)
+        elif kind == "time":
+            left = _time_minutes(text)
+        else:  # text_length
+            left = len(text)
+        if left is None:
+            ok = False  # wrong type of value, whatever the bounds
+        elif not values:
+            ok = True
+        else:
+            wanted = 2 if operator in ("between",
+                                       "not_between") else 1
+            bounds = [_validation_bound(
+                kind, value, rule, row, col, wb, sheet_idx)
+                for value in values[:wanted]]
+            if len(bounds) < wanted or any(
+                    bound is None for bound in bounds):
+                ok = None  # unreadable bound never blocks
+            else:
+                ok = _compare(operator, left, bounds[0],
+                              bounds[1] if wanted > 1 else None)
     if ok is not False:
         return None
     message = f"{make_ref(row, col)} must be " \
@@ -2148,6 +4661,38 @@ def validation_check(sheet: dict, ref: str, raw: str) -> str | None:  # noqa: PL
     if rule.get("error") and rule["error"] not in message:
         message += f" {rule['error']}"
     return message
+
+
+def validation_check(sheet: dict, ref: str, raw: str,
+                     workbook: dict | None = None) -> str | None:
+    """None when the typed value satisfies the cell's rule, else a
+    plain-language message and the value is not saved. Blank
+    passes unless the rule says the cell cannot be left empty
+    (allow_blank=false, P27-OFFICE); a formula is checked by its
+    result marker in the grid, not blocked while typing. A
+    warn-but-allow rule (error_style, P28-OFFICE) never blocks —
+    see validation_warning. ``workbook`` lets choice lists and
+    expression bounds read other sheets."""
+    row, col = parse_ref(ref)
+    rule = _rule_at(sheet, row, col)
+    if rule is not None and rule.get("error_style") in (
+            "warning", "information"):
+        return None
+    return _validation_problem(sheet, ref, raw, workbook)
+
+
+def validation_warning(sheet: dict, ref: str, raw: str,
+                       workbook: dict | None = None) -> str | None:
+    """The warning for a value that breaks a warn-but-allow rule
+    (P28-OFFICE): the value is saved, and this message is shown.
+    None for stop rules (validation_check covers those) and for
+    values that satisfy the rule."""
+    row, col = parse_ref(ref)
+    rule = _rule_at(sheet, row, col)
+    if rule is None or rule.get("error_style") not in (
+            "warning", "information"):
+        return None
+    return _validation_problem(sheet, ref, raw, workbook)
 
 
 def _duplicate_counts(values: dict, rule: dict) -> dict[str, int]:
@@ -2170,7 +4715,8 @@ def _duplicate_counts(values: dict, rule: dict) -> dict[str, int]:
 
 def _conditional_match(sheet: dict, values: dict, rule: dict,  # noqa: PLR0913,PLR0917,PLR0912,PLR0911 — the match's full identity, one branch per kind
                        row: int, col: int, evaluator,
-                       counts: dict | None = None) -> bool:
+                       counts: dict | None = None,
+                       sheet_idx: int = 0) -> bool:
     ref = make_ref(row, col)
     value = values.get(ref)
     kind = rule["kind"]
@@ -2195,7 +4741,7 @@ def _conditional_match(sheet: dict, values: dict, rule: dict,  # noqa: PLR0913,P
         try:
             result = evaluator.node_at(_parse_formula(
                 _shift_rule_formula(rule["values"][0], rule,
-                                    row, col)), 0, row, col)
+                                    row, col)), sheet_idx, row, col)
             return _to_bool(result)
         except _CellError:
             return False
@@ -2216,7 +4762,7 @@ def _conditional_match(sheet: dict, values: dict, rule: dict,  # noqa: PLR0913,P
             try:
                 bounds.append(evaluator.node_at(_parse_formula(
                     _shift_rule_formula(text, rule, row, col)),
-                    0, row, col))
+                    sheet_idx, row, col))
             except _CellError:
                 return False
     if not bounds:
@@ -2264,7 +4810,7 @@ def _percentile(sorted_numbers: list[float], percent: float) -> float:
 
 
 def _cfvo_value(bound: dict, numbers: list[float], rule: dict,  # noqa: PLR0911 — one return per bound type
-                evaluator) -> float | None:
+                evaluator, sheet_idx: int = 0) -> float | None:
     """A rule bound resolved against the range's numbers."""
     if not numbers:
         return None
@@ -2291,7 +4837,7 @@ def _cfvo_value(bound: dict, numbers: list[float], rule: dict,  # noqa: PLR0911 
         result = evaluator.node_at(_parse_formula(
             _shift_rule_formula(bound.get("value") or "", rule,
                                 top_row, top_col)),
-            0, top_row, top_col)
+            sheet_idx, top_row, top_col)
     except _CellError:
         return None
     return _agg_number(result)
@@ -2307,7 +4853,7 @@ def _blend(colour_a: str, colour_b: str, fraction: float) -> str:
 
 
 def _graded_styles(rule: dict, values: dict,  # noqa: PLR0912,PLR0915 — one branch per rule kind
-                   evaluator) -> dict[str, dict]:
+                   evaluator, sheet_idx: int = 0) -> dict[str, dict]:
     """ref -> style for the P25 kinds (colour scale, data bar,
     icon set, top-10, average), evaluated over the whole range."""
     pairs = _range_numbers(values, rule)
@@ -2317,7 +4863,7 @@ def _graded_styles(rule: dict, values: dict,  # noqa: PLR0912,PLR0915 — one br
     kind = rule["kind"]
     out: dict[str, dict] = {}
     if kind == "colour_scale":
-        stops = [(_cfvo_value(stop, numbers, rule, evaluator),
+        stops = [(_cfvo_value(stop, numbers, rule, evaluator, sheet_idx),
                   stop["colour"]) for stop in rule["stops"]]
         if any(at is None for at, _c in stops):
             return {}
@@ -2338,28 +4884,50 @@ def _graded_styles(rule: dict, values: dict,  # noqa: PLR0912,PLR0915 — one br
                         break
             out[ref] = {"fill": colour}
     elif kind == "data_bar":
-        low = _cfvo_value(rule["min"], numbers, rule, evaluator)
-        high = _cfvo_value(rule["max"], numbers, rule, evaluator)
+        low = _cfvo_value(rule["min"], numbers, rule, evaluator,
+                          sheet_idx)
+        high = _cfvo_value(rule["max"], numbers, rule, evaluator,
+                           sheet_idx)
         if low is None or high is None or high == low:
             return {}
+        # Axis (P29-OFFICE): "middle" always grows bars either
+        # way from a middle line; "automatic" does so only when
+        # the span crosses zero; no axis named grows from the
+        # left, as Excel and LibreOffice draw it.
+        middle = rule.get("axis_position") == "middle" or (
+            rule.get("axis_position") == "automatic"
+            and low < 0 < high)
         for ref, number in pairs:
-            if low < 0 < high:
-                # Bars grow either way from the middle axis; the
-                # sign says which way, the size how far.
-                fraction = number / high if number >= 0 \
-                    else number / abs(low)
-                fraction = max(-1.0, min(1.0, fraction))
+            if middle:
+                if number >= 0:
+                    fraction = max(0.0, min(
+                        1.0, number / high)) if high > 0 else 1.0
+                else:
+                    fraction = max(-1.0, min(
+                        0.0, number / abs(low))) if low < 0 \
+                        else -1.0
             else:
                 fraction = max(0.0, min(
                     1.0, (number - low) / (high - low)))
-            colour = rule["colour"] if fraction >= 0 else \
-                rule.get("negative_colour") or rule["colour"]
+            colour = rule.get("negative_colour") \
+                if number < 0 and rule.get("negative_colour") \
+                else rule["colour"]
             bar = {"fraction": fraction, "colour": colour}
+            if middle:
+                bar["axis"] = "middle"
+                if rule.get("axis_colour"):
+                    bar["axis_colour"] = rule["axis_colour"]
+            if rule.get("gradient"):
+                bar["gradient"] = True
+            for key in ("min_length", "max_length"):
+                if rule.get(key) is not None:
+                    bar[key] = rule[key]
             if rule.get("show_value") is False:
                 bar["show_value"] = False
             out[ref] = {"bar": bar}
     elif kind == "icon_set":
-        thresholds = [_cfvo_value(t, numbers, rule, evaluator)
+        thresholds = [_cfvo_value(t, numbers, rule, evaluator,
+                                  sheet_idx)
                       for t in rule["thresholds"]]
         if any(at is None for at in thresholds):
             return {}
@@ -2414,19 +4982,26 @@ def _graded_styles(rule: dict, values: dict,  # noqa: PLR0912,PLR0915 — one br
     return out
 
 
-def conditional_styles(sheet: dict, values: dict) -> dict[str, dict]:
+def conditional_styles(sheet: dict, values: dict,
+                       workbook: dict | None = None) -> dict[str, dict]:
     """ref -> {fill, font, bold, italic, bar, icon} for every cell
     a conditional rule lights up. First matching rule wins per
-    property (Excel's priority order); only cells inside rule
-    ranges are considered."""
+    property (Excel's priority order); a stop-if-true rule that
+    matches a cell ends the checking there, so no lower rule
+    applies to it (P28-OFFICE). Only cells inside rule ranges are
+    considered; ``workbook`` lets expression bounds and formula
+    thresholds read other sheets."""
     rules = sheet.get("conditional") or []
     if not rules:
         return {}
-    wb = {"sangam_sheet": 1, "active": 0, "sheets": [sheet]}
+    wb, sheet_idx = _workbook_context(sheet, workbook)
     evaluator = _Evaluator(wb)
     styles: dict[str, dict] = {}
+    stopped: set[str] = set()
 
     def merge(ref: str, style: dict) -> None:
+        if ref in stopped:
+            return
         target = styles.setdefault(ref, {})
         for key, value in style.items():
             if key not in target:
@@ -2436,27 +5011,39 @@ def conditional_styles(sheet: dict, values: dict) -> dict[str, dict]:
         r1, c1, r2, c2 = _range_bounds(rule["range"])
         if (r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS:
             continue  # a whole-column rule must not hang the grid
+        matched: list[str] = []
         if rule["kind"] in ("colour_scale", "data_bar", "icon_set",
                             "top10", "average"):
             for ref, style in _graded_styles(
-                    rule, values, evaluator).items():
+                    rule, values, evaluator, sheet_idx).items():
+                if ref not in stopped:
+                    matched.append(ref)
                 merge(ref, style)
-            continue
-        counts = (_duplicate_counts(values, rule)
-                  if rule["kind"] in ("duplicate", "unique") else None)
-        for row in range(r1, r2 + 1):
-            for col in range(c1, c2 + 1):
-                if not _conditional_match(sheet, values, rule,
-                                          row, col, evaluator, counts):
-                    continue
-                merge(make_ref(row, col),
-                      {key: rule[key] for key in
-                       ("fill", "font", "bold", "italic")
-                       if key in rule})
+        else:
+            counts = (_duplicate_counts(values, rule)
+                      if rule["kind"] in ("duplicate", "unique")
+                      else None)
+            for row in range(r1, r2 + 1):
+                for col in range(c1, c2 + 1):
+                    ref = make_ref(row, col)
+                    if ref in stopped:
+                        continue
+                    if not _conditional_match(
+                            sheet, values, rule, row, col,
+                            evaluator, counts, sheet_idx):
+                        continue
+                    matched.append(ref)
+                    merge(ref, {key: rule[key] for key in
+                                ("fill", "font", "bold", "italic")
+                                if key in rule})
+        if rule.get("stop_if_true"):
+            stopped.update(matched)
     return {ref: style for ref, style in styles.items() if style}
 
-def conditional_style(sheet: dict, values: dict, ref: str) -> dict:
-    return conditional_styles(sheet, values).get(ref, {})
+
+def conditional_style(sheet: dict, values: dict, ref: str,
+                      workbook: dict | None = None) -> dict:
+    return conditional_styles(sheet, values, workbook).get(ref, {})
 
 
 # ------------------------------------------- P26/P27-OFFICE authoring
@@ -2471,16 +5058,18 @@ AUTHORABLE_CONDITIONAL_KINDS = ("cell_is", "text", "formula",
                                 "duplicate", "unique", "top10",
                                 "average", "colour_scale",
                                 "data_bar", "icon_set")
-# The icon sets Excel, LibreOffice and Sangam's writer all carry
-# (verified both ways in P27). Newer Excel sets (3Stars,
-# 3Triangles, 5Boxes) still import, render and export to ODS;
-# the XLSX export names them instead of crashing or dropping
-# them silently.
+# The icon sets Excel, LibreOffice and Sangam's writer all carry.
+# The newer Excel sets (3Stars, 3Triangles, 5Boxes, P28-OFFICE)
+# travel in XLSX as Excel's x14 extension — the spelling
+# LibreOffice writes — and in ODS as calcext, like the rest.
 ICON_SETS = ("3TrafficLights1", "3TrafficLights2", "3Arrows",
              "3ArrowsGray", "3Flags", "3Signs", "3Symbols",
              "3Symbols2", "4TrafficLights", "4Arrows",
              "4ArrowsGray", "4Rating", "4RedToBlack", "5Arrows",
-             "5ArrowsGray", "5Quarters", "5Rating")
+             "5ArrowsGray", "5Quarters", "5Rating",
+             "3Stars", "3Triangles", "5Boxes")
+# Icon sets Excel carries only in the x14 extension.
+X14_ICON_SETS = ("3Stars", "3Triangles", "5Boxes")
 # Functions Sangam's formula engine knows. An authored rule using
 # anything else would never light up, so the builder refuses it
 # by name instead of saving a dead rule.
@@ -2489,14 +5078,36 @@ KNOWN_FUNCTIONS = frozenset({
     "MIN", "MAX", "COUNT", "COUNTA", "AND", "OR", "CONCAT", "NOT",
     "ROUND", "ABS", "SQRT", "POWER", "MOD", "INT", "LEN", "UPPER",
     "LOWER", "TRIM", "LEFT", "RIGHT", "MID", "DATE", "YEAR",
-    "MONTH", "DAY", "TODAY", "ISBLANK", "ISNUMBER", "ISTEXT",
-    "SEARCH", "FIND",
+    "MONTH", "DAY", "TODAY", "NOW", "TIME", "ISBLANK",
+    "ISNUMBER", "ISTEXT", "SEARCH", "FIND",
+    # P30-OFFICE daily-driver families.
+    "IFNA", "ISNA", "COUNTIF", "COUNTIFS", "SUMIF", "SUMIFS",
+    "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "VLOOKUP",
+    "HLOOKUP", "INDEX", "MATCH", "XLOOKUP", "MEDIAN", "LARGE",
+    "SMALL", "COUNTBLANK", "SUMPRODUCT", "TEXTJOIN",
+    "SUBSTITUTE", "REPT", "EXACT", "PROPER", "VALUE", "EDATE",
+    "EOMONTH", "WEEKDAY", "DATEVALUE",
+    # P31-OFFICE: logic, reference, TEXT, financial, arrays.
+    "IFS", "SWITCH", "CHOOSE", "NA", "OFFSET", "INDIRECT",
+    "ADDRESS", "ROWS", "COLUMNS", "ISREF", "TEXT", "PMT", "PV",
+    "FV", "NPER", "RATE", "IPMT", "PPMT", "NPV", "IRR", "XNPV",
+    "XIRR", "SLN", "SYD", "DDB", "SORT", "SORTBY", "UNIQUE",
+    "FILTER", "SEQUENCE", "TRANSPOSE", "TAKE", "DROP", "HSTACK",
+    "VSTACK", "TOCOL", "TOROW",
+    # P32-OFFICE: LET (defined names resolve against the workbook).
+    "LET",
 })
 
 
-def _authored_formula(raw: object) -> tuple[str | None, str | None]:
+def _authored_formula(raw: object,
+                      names: object = None) -> tuple[str | None, str | None]:
     """(stored formula, None) or (None, plain error). The stored
-    form drops the leading "=", as imported rules carry it."""
+    form drops the leading "=", as imported rules carry it.
+    ``names`` is the workbook's defined-name list when the
+    caller has it (P32-OFFICE): a bare name the workbook does
+    not carry would never match, so it is refused by name;
+    without it, bare names are allowed (they resolve against
+    the workbook when the rule runs)."""
     text = str(raw or "").strip()
     if text.startswith("="):
         text = text[1:].strip()
@@ -2512,21 +5123,116 @@ def _authored_formula(raw: object) -> tuple[str | None, str | None]:
         return None, ("That formula could not be read — check it "
                       "and try again. Write it for the first cell "
                       "of the range; other cells adjust.")
-    stack = [node]
-    while stack:
-        item = stack.pop()
+    known_names = None
+    if isinstance(names, list):
+        known_names = {str(entry.get("name") or "").lower()
+                       for entry in names
+                       if isinstance(entry, dict)}
+
+    def check(item, bound: frozenset) -> str | None:  # noqa: PLR0911,PLR0912 — one refusal per node kind
         if not isinstance(item, tuple) or not item:
-            continue
-        if item[0] == "call" and item[1] not in KNOWN_FUNCTIONS:
-            return None, (f"Sangam does not know the {item[1]} "
-                          "function yet, so that rule would never "
-                          "match — use a simpler formula.")
-        stack.extend(part for part in item[1:]
-                     if isinstance(part, (tuple, list)))
+            return None
+        if item[0] == "name":
+            if item[1] is None and item[2].lower() in bound:
+                return None
+            if known_names is not None \
+                    and item[2].lower() not in known_names:
+                return (f"This workbook has no name "
+                        f"\"{item[2]}\", so that rule would never "
+                        "match — check the spelling, or use a "
+                        "cell reference instead.")
+            return None
+        if item[0] == "call":
+            if item[1] == "INDIRECT" and item[2] \
+                    and item[2][0][0] == "str" and any(
+                        mark in item[2][0][1]
+                        for mark in ("[", "://", "\\")):
+                return ("That formula points to another file, "
+                        "which Sangam does not open — point "
+                        "it at a cell in this workbook "
+                        "instead.")
+            if item[1] not in KNOWN_FUNCTIONS:
+                return (f"Sangam does not know the {item[1]} "
+                        "function yet, so that rule would never "
+                        "match — use a simpler formula.")
+            if item[1] == "LET":
+                # Names LET binds are in scope for the values
+                # after them and for the calculation.
+                inner = bound
+                args = item[2]
+                for i in range(0, max(0, len(args) - 1), 2):
+                    name_node = args[i]
+                    if name_node[0] != "name" \
+                            or name_node[1] is not None:
+                        return ("That LET formula could not be "
+                                "read — write it like "
+                                "=LET(x,B1*2,x+1).")
+                    problem = check(args[i + 1], inner)
+                    if problem:
+                        return problem
+                    inner = inner | {name_node[2].lower()}
+                return check(args[-1], inner) if args else None
         for part in item[1:]:
             if isinstance(part, list):
-                stack.extend(part)
+                for sub in part:
+                    problem = check(sub, bound)
+                    if problem:
+                        return problem
+            elif isinstance(part, tuple):
+                problem = check(part, bound)
+                if problem:
+                    return problem
+        return None
+
+    problem = check(node, frozenset())
+    if problem:
+        return None, problem
     return text, None
+
+
+def _authored_bound(kind: object, value: object,  # noqa: PLR0911 — one return per bound kind
+                    label: str, names: object = None) -> tuple[dict | None, str | None]:
+    """One colour-scale stop / data-bar bound from the editor
+    (P29-OFFICE): lowest/highest value, a number, a percent of
+    the span, a percentile, or a formula typed with "=". Returns
+    (bound, None) or (None, plain error naming the end)."""
+    if kind not in CFVO_TYPES:
+        return None, (f"Choose how the {label} is measured: "
+                      "lowest value, highest value, a number, "
+                      "percent of the span, percentile or a "
+                      "formula.")
+    if kind in ("min", "max"):
+        return {"type": kind}, None
+    text = str(value or "").strip()
+    if kind == "formula":
+        if not text:
+            return None, (f"Type a formula for the {label}, "
+                          "like =$D$2/2.")
+        stored, error = _authored_formula(text, names)
+        if error:
+            return None, error
+        return {"type": "formula", "value": stored}, None
+    if not text:
+        return None, f"Type a value for the {label}."
+    number = _agg_number(text)
+    if number is None:
+        return None, f"The {label} must be a number."
+    if kind in ("percent", "percentile") and not 0 <= number <= 100:
+        return None, (f"A percent or percentile for the {label} "
+                      "runs from 0 to 100.")
+    return {"type": kind, "value": _num_text(number)}, None
+
+
+def _bounds_increasing(bounds: list[dict]) -> bool:
+    """False only when same-kind numeric bounds plainly run
+    backwards (a formula or mixed kinds cannot be judged
+    without the cells, so they are left to evaluate live)."""
+    for first, second in zip(bounds, bounds[1:], strict=False):
+        if first["type"] == second["type"] and first["type"] in (
+                "num", "percent", "percentile") and _agg_number(
+                first["value"]) >= _agg_number(second["value"]):
+            return False
+    return True
 
 
 def _authored_value(text: str) -> str:
@@ -2537,7 +5243,8 @@ def _authored_value(text: str) -> str:
     return '"' + text.replace('"', '""') + '"'
 
 
-def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PLR0915 — one refusal per field, in plain words
+def conditional_rule_from_spec(  # noqa: PLR0911,PLR0912,PLR0915 — one refusal per field, in plain words
+        spec: object, names: object = None) -> dict:
     """Build one highlight rule from the simple editor's fields.
 
     Returns {"rule": rule} or {"error": plain message}; never a
@@ -2561,6 +5268,8 @@ def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,P
                 "cells — choose a smaller range so the rule can "
                 "be checked live."}
     rule: dict = {"range": rng, "kind": kind, "values": []}
+    if spec.get("stopIfTrue") is True:
+        rule["stop_if_true"] = True
     if kind == "cell_is":
         operator = spec.get("operator")
         if operator not in RULE_OPERATORS:
@@ -2569,16 +5278,27 @@ def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,P
         if not value:
             return {"error": "Type the value to compare with."}
         rule["operator"] = operator
-        rule["values"] = [_authored_value(value)]
-        if operator in ("between", "not_between"):
-            value2 = str(spec.get("value2") or "").strip()
-            if not value2:
+        # A value typed with "=" is an expression bound (=$B$1,
+        # P28-OFFICE), stored without the "=" as imported rules
+        # carry it; anything else is a literal number/date/text.
+        for text in ([value] if operator not in (
+                "between", "not_between") else
+                [value, str(spec.get("value2") or "").strip()]):
+            if not text:
                 return {"error": "Type the second value too."}
-            low, high = _agg_number(value), _agg_number(value2)
+            if text.startswith("="):
+                stored, error = _authored_formula(text, names)
+                if error:
+                    return {"error": error}
+                rule["values"].append(stored)
+            else:
+                rule["values"].append(_authored_value(text))
+        if operator in ("between", "not_between"):
+            low = _agg_number(value)
+            high = _agg_number(str(spec.get("value2") or ""))
             if low is not None and high is not None and low > high:
                 return {"error": "The first value must be the "
                         "smaller one."}
-            rule["values"].append(_authored_value(value2))
     elif kind == "text":
         operator = spec.get("operator")
         if operator not in TEXT_OPERATORS:
@@ -2589,30 +5309,50 @@ def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,P
         rule["operator"] = operator
         rule["values"] = [value[:MAX_RULE_VALUE_CHARS]]
     elif kind == "formula":
-        stored, error = _authored_formula(spec.get("value"))
+        stored, error = _authored_formula(spec.get("value"), names)
         if error:
             return {"error": error}
         rule["values"] = [stored]
     elif kind == "icon_set":
         name = str(spec.get("iconSet") or "")
         if name not in ICON_SETS:
-            return {"error": "Choose an icon set from the list — "
-                    "newer Excel icon sets from a file keep "
-                    "working, but cannot be made here yet."}
+            return {"error": "Choose an icon set from the list."}
         threshold_type = spec.get("thresholdType")
-        if threshold_type not in ("percent", "num", "percentile"):
+        if threshold_type not in ("percent", "num", "percentile",
+                                  "formula"):
             return {"error": "Choose how the icon thresholds are "
-                    "measured: percent, number or percentile."}
+                    "measured: percent, number, percentile or "
+                    "formula."}
         raw = spec.get("thresholds")
+        # Formula thresholds separate with ";" — a formula may
+        # itself contain commas (SUM(A1,A2)).
+        separator = ";" if threshold_type == "formula" else ","
         parts = ([str(part).strip() for part in raw]
                  if isinstance(raw, list)
                  else [part.strip() for part in
-                       str(raw or "").split(",") if part.strip()])
+                       str(raw or "").split(separator)
+                       if part.strip()])
         count = int(name[0])
         if len(parts) != count:
             return {"error": f"That icon set needs {count} "
                     "thresholds, smallest first, separated by "
-                    "commas."}
+                    + ("semicolons." if separator == ";"
+                       else "commas.")}
+        if threshold_type == "formula":
+            thresholds = []
+            for part in parts:
+                stored, error = _authored_formula(part, names)
+                if error:
+                    return {"error": error}
+                thresholds.append({"type": "formula",
+                                   "value": stored})
+            rule["icon_set"] = name
+            rule["thresholds"] = thresholds
+            if spec.get("reverse") is True:
+                rule["reverse"] = True
+            if spec.get("showValue") is False:
+                rule["show_value"] = False
+            return {"rule": _clean_conditional([rule])[0]}
         numbers = [_agg_number(part) for part in parts]
         if any(number is None for number in numbers):
             return {"error": "Every icon threshold must be a "
@@ -2662,11 +5402,31 @@ def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,P
                                    and not mid):
             return {"error": "Choose a colour for the low and "
                     "high ends of the scale."}
-        rule["stops"] = [{"type": "min", "colour": low}]
+        # Each end's bound is authorable (P29-OFFICE); a spec
+        # without bound fields keeps the old meaning exactly
+        # (lowest, 50th percentile, highest).
+        ends = [("low end", spec.get("lowType") or "min",
+                 spec.get("lowValue"), low)]
         if mid:
-            rule["stops"].append({"type": "percentile",
-                                  "value": "50", "colour": mid})
-        rule["stops"].append({"type": "max", "colour": high})
+            ends.append(("middle", spec.get("midType")
+                         or "percentile",
+                         spec.get("midValue")
+                         if spec.get("midValue") not in (None, "")
+                         else "50", mid))
+        ends.append(("high end", spec.get("highType") or "max",
+                     spec.get("highValue"), high))
+        stops = []
+        for label, bound_kind, bound_value, colour in ends:
+            bound, error = _authored_bound(
+                bound_kind, bound_value, label, names)
+            if error:
+                return {"error": error}
+            stops.append({**bound, "colour": colour})
+        if not _bounds_increasing(stops):
+            return {"error": "The scale bounds must be "
+                    "increasing, low end first — check the "
+                    "values and try again."}
+        rule["stops"] = stops
         return {"rule": _clean_conditional([rule])[0]}
     elif kind == "data_bar":
         colour = _clean_colour(spec.get("barColour"))
@@ -2676,8 +5436,60 @@ def conditional_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,P
         negative = _clean_colour(spec.get("negativeColour"))
         if negative:
             rule["negative_colour"] = negative
-        rule["min"] = {"type": "min"}
-        rule["max"] = {"type": "max"}
+        # Shortest/longest bounds are authorable (P29-OFFICE);
+        # absent fields keep the old lowest-to-highest meaning.
+        bounds = {}
+        for key, label, type_key, value_key, fallback in (
+                ("min", "shortest bar", "barMinType",
+                 "barMinValue", "min"),
+                ("max", "longest bar", "barMaxType",
+                 "barMaxValue", "max")):
+            bound, error = _authored_bound(
+                spec.get(type_key) or fallback,
+                spec.get(value_key), label, names)
+            if error:
+                return {"error": error}
+            bounds[key] = bound
+        if not _bounds_increasing([bounds["min"], bounds["max"]]):
+            return {"error": "The bar bounds must be increasing, "
+                    "shortest bar first — check the values and "
+                    "try again."}
+        rule["min"], rule["max"] = bounds["min"], bounds["max"]
+        axis = spec.get("axisPosition")
+        if axis in ("middle", "automatic"):
+            rule["axis_position"] = axis
+        elif axis not in (None, "", "none"):
+            return {"error": "Choose where the bars start: from "
+                    "the left, from a middle line, or "
+                    "automatically."}
+        if spec.get("axisColour"):
+            axis_colour = _clean_colour(spec.get("axisColour"))
+            if axis_colour is None:
+                return {"error": "Choose a colour for the "
+                        "middle line."}
+            if axis_colour != "#000000":
+                rule["axis_colour"] = axis_colour
+        if spec.get("gradient") is True:
+            rule["gradient"] = True
+        lengths = {}
+        for key, spec_key in (("min_length", "minLength"),
+                              ("max_length", "maxLength")):
+            raw = spec.get(spec_key)
+            if raw in (None, ""):
+                continue
+            if isinstance(raw, str) and raw.strip().isdigit():
+                raw = int(raw.strip())
+            if not isinstance(raw, int) \
+                    or isinstance(raw, bool) \
+                    or not 0 <= raw <= 100:
+                return {"error": "Bar lengths run from 0 to 100 "
+                        "percent of the cell."}
+            lengths[key] = raw
+        if len(lengths) == 2 and lengths["min_length"] > \
+                lengths["max_length"]:
+            return {"error": "The shortest bar cannot be longer "
+                    "than the longest bar."}
+        rule.update(lengths)
         if spec.get("showValue") is False:
             rule["show_value"] = False
         return {"rule": _clean_conditional([rule])[0]}
@@ -2765,7 +5577,8 @@ def _authored_time(text: str) -> str | None:
     return f"{hour:02d}:{minute:02d}"
 
 
-def validation_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PLR0915 — one refusal per field, in plain words
+def validation_rule_from_spec(  # noqa: PLR0911,PLR0912,PLR0915 — one refusal per field, in plain words
+        spec: object, names: object = None) -> dict:
     """Build one checking rule from the simple editor's fields
     (P27-OFFICE). Returns {"rule": rule} or {"error": plain
     message}; mirrors buildValidationRule in spreadsheet_core.js
@@ -2789,14 +5602,26 @@ def validation_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PL
     if kind == "list":
         source = str(spec.get("sourceRange") or "").strip()
         if source:
-            if "!" in source:
-                return {"error": "The choices must be cells on "
-                        "this sheet, like D1:D5."}
-            cleaned = _clean_range(source.replace("$", ""))
+            # Choices may live on another sheet (P28-OFFICE):
+            # Lists!A1:A5 or 'My Lists'!A1:A5. Naming this sheet
+            # itself stores the plain same-sheet form.
+            sheet_name, cleaned = _parse_list_source(source)
             if cleaned is None:
                 return {"error": "Type the cells the choices "
-                        "come from, like D1:D5."}
-            rule["values"] = [cleaned]
+                        "come from, like D1:D5 on this sheet or "
+                        "Lists!A1:A5 on another sheet."}
+            known = spec.get("sheetNames")
+            if sheet_name and isinstance(known, list) and known \
+                    and sheet_name.lower() not in (
+                        str(name).lower() for name in known):
+                return {"error": f"There is no sheet called "
+                        f"{sheet_name} — check the name and try "
+                        "again."}
+            if sheet_name and sheet_name.lower() != str(
+                    spec.get("sheetName") or "").lower():
+                rule["values"] = [_canonical_list_source(source)]
+            else:
+                rule["values"] = [cleaned]
             rule["source"] = "range"
         else:
             raw = spec.get("choices")
@@ -2821,7 +5646,7 @@ def validation_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PL
                         f"{MAX_RULE_VALUES} choices."}
             rule["values"] = choices
     elif kind == "custom":
-        stored, error = _authored_formula(spec.get("value"))
+        stored, error = _authored_formula(spec.get("value"), names)
         if error:
             return {"error": error}
         rule["values"] = [stored]
@@ -2844,6 +5669,14 @@ def validation_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PL
             stored_values: list[str] = []
             numbers: list[float] = []
             for text in texts:
+                if text.startswith("="):
+                    # An expression bound (=$B$1, =TODAY()),
+                    # stored without "=" as imported rules are.
+                    stored, error = _authored_formula(text, names)
+                    if error:
+                        return {"error": error}
+                    stored_values.append(stored)
+                    continue
                 if kind in ("whole", "decimal", "text_length"):
                     number = _agg_number(text)
                     if number is None:
@@ -2873,7 +5706,9 @@ def validation_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PL
                         return {"error": "Type a real time like "
                                 "09:00."}
                     stored_values.append(stored_time)
-            if len(stored_values) == 2 \
+            if len(stored_values) == 2 and len(numbers) == 0 \
+                    and all(not text.startswith("=")
+                            for text in texts) \
                     and stored_values[0] > stored_values[1] \
                     and kind in ("date", "time"):
                 return {"error": "The first value must be the "
@@ -2885,6 +5720,12 @@ def validation_rule_from_spec(spec: object) -> dict:  # noqa: PLR0911,PLR0912,PL
             rule["values"] = stored_values
     if isinstance(spec.get("allowBlank"), bool):
         rule["allow_blank"] = spec["allowBlank"]
+    error_style = spec.get("errorStyle")
+    if error_style in ("warning", "information"):
+        rule["error_style"] = error_style
+    elif error_style not in (None, "", "stop"):
+        return {"error": "Choose what happens when a value "
+                "breaks the rule."}
     for spec_key, rule_key, cap in (
             ("promptTitle", "prompt_title", 100),
             ("prompt", "prompt", 500),
@@ -3166,9 +6007,9 @@ def _rewrite_sort_refs(formula: str, follow, row_map: dict,  # noqa: PLR0913, PL
     # the qualifier used to match separately, leaving the ref bare).
     pattern = re.compile(
         r'"(?:[^"]|"")*"'
-        r"|(?P<sheet>'(?:[^']|'')+'!|[A-Za-z_][A-Za-z0-9_.]*!)?"
+        r"|(?P<sheet>'(?:[^']|'')+'!|(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*!)?"
         r"(?:(?P<range>\$?[A-Za-z]{1,3}\$?\d{1,7}:\$?[A-Za-z]{1,3}\$?\d{1,7})"
-        r"|(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})(?!\())")
+        r"|(?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7})(?![\w.(\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]))")
 
     def repl(m: re.Match) -> str:
         qualifier = m.group("sheet") or ""
@@ -3348,8 +6189,10 @@ def export_csv(wb: dict, sheet_idx: int = 0) -> bytes:
     values = evaluate_workbook(wb)[sheet_idx]
     if not sheet["cells"]:
         return b""
-    max_row = max(parse_ref(r)[0] for r in sheet["cells"])
-    max_col = max(parse_ref(r)[1] for r in sheet["cells"])
+    # Spilled values past the last filled cell are data too
+    # (P32-OFFICE); the rectangle covers them.
+    max_row = max(parse_ref(r)[0] for r in values)
+    max_col = max(parse_ref(r)[1] for r in values)
     if max_row * max_col > MAX_EXPORT_GRID_CELLS:
         raise SpreadsheetError(
             "This sheet's filled cells span too wide an area to "
@@ -3372,7 +6215,7 @@ _XLSX_FORMATS = {"currency": "₹#,##0.00", "number": "#,##0.00",
                  "percent": "0.00%", "date": "dd mmm yyyy"}
 
 
-def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912 — one branch per format/limit
+def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — one branch per format/limit
     """Plain-language fragments naming what an export format cannot
     carry (P24-OFFICE) — never a silent drop. Excel/ODS carry the
     layout and rules, so only their real limits are named."""
@@ -3407,7 +6250,6 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912 — one bran
     if fmt == "xlsx":
         covered_values = 0
         comma_lists = 0
-        negative_bars = 0
         newer_icons = 0
         for sheet in sheets:
             for area in sheet.get("merges") or []:
@@ -3426,15 +6268,12 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912 — one bran
                                 for v in rule["values"]):
                     comma_lists += 1
             for rule in sheet.get("conditional") or []:
-                # Excel keeps a data bar's negative colour and axis
-                # in an extension Sangam's writer cannot emit; the
-                # bars themselves still export (P25-OFFICE).
-                if rule["kind"] == "data_bar" and (
-                        rule.get("negative_colour")
-                        or rule.get("axis_position")):
-                    negative_bars += 1
-                # Newer Excel icon sets (3Stars and friends) have
-                # no spelling Sangam's writer can emit (P27).
+                # A data bar's negative colour, axis and fading
+                # ride Excel's x14 extension (P29-OFFICE), so
+                # they are carried, not named here.
+                # An icon set Sangam does not know has no spelling
+                # its writer can emit (newer Excel sets ride the
+                # x14 extension since P28-OFFICE).
                 if rule["kind"] == "icon_set" and \
                         rule.get("icon_set") not in ICON_SETS:
                     newer_icons += 1
@@ -3449,17 +6288,73 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912 — one bran
                 "Excel lists cannot hold, so that rule was not "
                 "carried into this Excel file — export as ODS to "
                 "keep it")
-        if negative_bars:
-            notes.append(
-                "a data bar's negative colour and axis are not in "
-                "this Excel file (the bars are) — export as ODS "
-                "to keep them")
         if newer_icons:
             notes.append(
-                "a newer Excel icon set is not in this Excel "
-                "file — export as ODS to keep it")
+                "an icon set Sangam does not know is not in this "
+                "Excel file — export as ODS to keep it")
+        if _points_to_another_file(sheets):
+            notes.append(
+                "a formula points to another file, which "
+                "Sangam does not open — it shows #REF! here "
+                "and only works where that file is present")
+        dropped = [entry["name"] for entry in wb.get("names") or []
+                   if not _name_exportable(entry["ref"])]
+        if dropped:
+            notes.append(
+                f"the named range {dropped[0]} could not be "
+                "carried into this Excel file because its "
+                "formula could not be read")
         return notes
+    if fmt == "ods":
+        # P30/P31/P32-OFFICE: LibreOffice (24.2, verified)
+        # cannot calculate XLOOKUP, the dynamic-array family
+        # or LET from an ODS file yet; the formula is written
+        # and Sangam/Excel read it, but name it.
+        texts = [cell.get("v", "") for sheet in sheets
+                 for cell in sheet["cells"].values()]
+        texts += [entry["ref"] for entry in wb.get("names") or []]
+        found = sorted({
+            match.group(1).upper()
+            for text in texts
+            for match in re.finditer(
+                r"(?i)\b(XLOOKUP|MAXIFS|MINIFS|SORT|SORTBY|"
+                r"UNIQUE|FILTER|SEQUENCE|TAKE|DROP|HSTACK|"
+                r"VSTACK|TOCOL|TOROW|LET)\s*\(",
+                text)})
+        if found:
+            joined = " and ".join(found)
+            notes.append(
+                f"{joined} formulas are in this ODS file, "
+                "but LibreOffice may show them as #NAME? — "
+                f"export as Excel for {joined} there")
+        dropped = [entry["name"] for entry in wb.get("names") or []
+                   if not _name_exportable(entry["ref"])]
+        if dropped:
+            notes.append(
+                f"the named range {dropped[0]} could not be "
+                "carried into this ODS file because its "
+                "formula could not be read")
+        if _points_to_another_file(sheets):
+            notes.append(
+                "a formula points to another file, which "
+                "Sangam does not open — it shows #REF! here "
+                "and only works where that file is present")
     return notes
+
+
+def _points_to_another_file(sheets) -> bool:
+    """A formula reaching outside this workbook (P31-OFFICE):
+    an external reference or an INDIRECT naming a file/URL.
+    Sangam refuses both with #REF!; exports name it plainly."""
+    for sheet in sheets:
+        for cell in sheet["cells"].values():
+            raw = cell.get("v", "")
+            if re.search(r'(?i)INDIRECT\s*\(\s*"[^"]*(\[|://)',
+                         raw) or re.search(
+                             r"'\[[^\]]+\][^']*'!"
+                             r"|\[[^\]]+\][A-Za-z_][\w.]*!", raw):
+                return True
+    return False
 
 
 def _chart_layout(wb: dict, sheet_idx: int, chart: dict,
@@ -3538,8 +6433,11 @@ def _xlsx_write_validations(ws, sheet: dict) -> None:
             prompt=rule.get("prompt"),
             errorTitle=rule.get("error_title"),
             error=rule.get("error"),
+            errorStyle=rule.get("error_style") or "stop",
             showInputMessage=bool(rule.get("prompt")),
-            showErrorMessage=bool(rule.get("error")))
+            showErrorMessage=bool(rule.get("error"))
+            or rule.get("error_style") in ("warning",
+                                           "information"))
         ws.add_data_validation(dv)
         dv.add(rule["range"])
 
@@ -3596,8 +6494,12 @@ def _xlsx_write_conditional(ws, sheet: dict) -> None:  # noqa: PLR0912 — one b
                       _xlsx_cfvo(rule["max"])],
                 color=Color(rgb="FF" + rule["colour"][1:].upper())))
         elif rule["kind"] == "icon_set":
-            if rule["icon_set"] not in ICON_SETS:
-                continue  # named in the export note (P27)
+            if rule["icon_set"] not in ICON_SETS \
+                    or rule["icon_set"] in X14_ICON_SETS:
+                # Unknown sets are named in the export note;
+                # newer Excel sets are written as the x14
+                # extension after the save (P28-OFFICE).
+                continue
             xl_rule = Rule(type="iconSet", iconSet=IconSet(
                 iconSet=rule["icon_set"],
                 showValue=rule.get("show_value") is not False,
@@ -3642,8 +6544,219 @@ def _xlsx_write_conditional(ws, sheet: dict) -> None:  # noqa: PLR0912 — one b
             xl_rule = Rule(
                 type="duplicateValues" if rule["kind"] == "duplicate"
                 else "uniqueValues", dxf=dxf)
+        if rule.get("stop_if_true"):
+            xl_rule.stopIfTrue = True
         with contextlib.suppress(Exception):
             ws.conditional_formatting.add(rule["range"], xl_rule)
+
+def _xlsx_add_x14(data: bytes, wb: dict) -> bytes:  # noqa: PLR0915 — icon and data-bar blocks in one pass
+    """Excel's x14 conditional-formatting extension into the
+    saved XLSX — the spelling LibreOffice writes. Newer icon
+    sets (3Stars/3Triangles/5Boxes, P28-OFFICE) live only there,
+    and a data bar's negative colour, axis and fading
+    (gradient) detail too (P29-OFFICE): the standard dataBar
+    rule stays as the fallback every reader sees, its extLst id
+    points at the x14 rule carrying the detail. openpyxl cannot
+    emit either, so the sheet XML is finished by hand: standard
+    rules are renumbered to their authored priority and the x14
+    icon rules slot in at theirs. A workbook with neither is
+    returned byte-identical."""
+    import uuid  # noqa: PLC0415 — only this writer needs it
+    import zipfile  # noqa: PLC0415 — lazy, like the other XLSX code
+    from xml.sax.saxutils import escape as xml_escape  # noqa: PLC0415
+
+    def cfvo_xml(bound: dict) -> str:
+        gte = ' gte="0"' if bound.get("gte") is False else ""
+        value = xml_escape(str(bound.get("value") or "0"))
+        return (f'<x14:cfvo type="{bound["type"]}"{gte}>'
+                f"<xm:f>{value}</xm:f></x14:cfvo>")
+
+    per_sheet: dict[str, tuple[dict[int, int], str, dict]] = {}
+    for sheet_idx, sheet in enumerate(wb["sheets"]):
+        rules = sheet.get("conditional") or []
+        x14_icons = [(index, rule) for index, rule in enumerate(rules)
+                     if rule["kind"] == "icon_set"
+                     and rule.get("icon_set") in X14_ICON_SETS]
+        bars = [(index, rule) for index, rule in enumerate(rules)
+                if rule["kind"] == "data_bar"]
+        if not x14_icons and not bars:
+            continue
+        # openpyxl numbered the standard rules it wrote 1..N in
+        # authored order; map each back to its authored priority.
+        standard = [index for index, rule in enumerate(rules)
+                    if not (rule["kind"] == "icon_set"
+                            and rule.get("icon_set")
+                            not in ICON_SETS)
+                    and not (rule["kind"] == "icon_set"
+                             and rule.get("icon_set")
+                             in X14_ICON_SETS)]
+        renumber = {old + 1: index + 1
+                    for old, index in enumerate(standard)}
+        blocks = []
+        for index, rule in x14_icons:
+            guid = uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"sangam-icon-{sheet['name']}-{index}-"
+                f"{rule['range']}-{rule['icon_set']}")
+            stop = (' stopIfTrue="1"' if rule.get("stop_if_true")
+                    else "")
+            blocks.append(
+                '<x14:conditionalFormatting '
+                'xmlns:xm="http://schemas.microsoft.com/office/'
+                'excel/2006/main">'
+                f'<x14:cfRule type="iconSet" priority="{index + 1}"'
+                f'{stop} id="{{{str(guid).upper()}}}">'
+                f'<x14:iconSet iconSet="{rule["icon_set"]}" '
+                f'reverse="{1 if rule.get("reverse") else 0}" '
+                'showValue="'
+                f'{0 if rule.get("show_value") is False else 1}">'
+                + "".join(cfvo_xml(bound)
+                          for bound in rule["thresholds"])
+                + "</x14:iconSet></x14:cfRule>"
+                f"<xm:sqref>{xml_escape(rule['range'])}</xm:sqref>"
+                "</x14:conditionalFormatting>")
+        bar_ids: dict[int, str] = {}
+        for index, rule in bars:
+            guid = str(uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"sangam-bar-{sheet['name']}-{index}-"
+                f"{rule['range']}")).upper()
+            bar_ids[index + 1] = guid
+            attrs = ""
+            if rule.get("min_length") is not None:
+                attrs += f' minLength="{rule["min_length"]}"'
+            if rule.get("max_length") is not None:
+                attrs += f' maxLength="{rule["max_length"]}"'
+            attrs += (' axisPosition="'
+                      + (rule.get("axis_position") or "none") + '"')
+            attrs += (' gradient="'
+                      + ("1" if rule.get("gradient") else "0") + '"')
+            colours = ('<x14:fillColor rgb="FF'
+                       + rule["colour"][1:].upper() + '"/>')
+            if rule.get("negative_colour"):
+                colours += ('<x14:negativeFillColor rgb="FF'
+                            + rule["negative_colour"][1:].upper()
+                            + '"/>')
+            if rule.get("axis_colour"):
+                colours += ('<x14:axisColor rgb="FF'
+                            + rule["axis_colour"][1:].upper()
+                            + '"/>')
+            blocks.append(
+                '<x14:conditionalFormatting '
+                'xmlns:xm="http://schemas.microsoft.com/office/'
+                'excel/2006/main">'
+                f'<x14:cfRule type="dataBar" id="{{{guid}}}">'
+                f"<x14:dataBar{attrs}>"
+                + cfvo_xml(rule["min"]) + cfvo_xml(rule["max"])
+                + colours
+                + "</x14:dataBar></x14:cfRule>"
+                f"<xm:sqref>{xml_escape(rule['range'])}</xm:sqref>"
+                "</x14:conditionalFormatting>")
+        ext = ('<extLst><ext xmlns:x14="http://schemas.microsoft'
+               '.com/office/spreadsheetml/2009/9/main" '
+               'uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}">'
+               "<x14:conditionalFormattings>"
+               + "".join(blocks)
+               + "</x14:conditionalFormattings></ext></extLst>")
+        per_sheet[f"xl/worksheets/sheet{sheet_idx + 1}.xml"] = (
+            renumber, ext, bar_ids)
+    if not per_sheet:
+        return data
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source, \
+            zipfile.ZipFile(out, "w",
+                            zipfile.ZIP_DEFLATED) as target:
+        for info in source.infolist():
+            payload = source.read(info.filename)
+            if info.filename in per_sheet:
+                renumber, ext, bar_ids = per_sheet[info.filename]
+                text = payload.decode("utf-8")
+                text = re.sub(
+                    r'(<cfRule[^>]* priority=")(\d+)(")',
+                    lambda match, renumber=renumber: match.group(1)
+                    + str(renumber.get(
+                        int(match.group(2)),
+                        int(match.group(2)))) + match.group(3),
+                    text)
+
+                def link_bar(match, bar_ids=bar_ids):
+                    priority = int(match.group(2))
+                    guid = bar_ids.get(priority)
+                    if guid is None:
+                        return match.group(0)
+                    return (match.group(1)
+                            + '<extLst><ext '
+                            'xmlns:x14="http://schemas.microsoft'
+                            '.com/office/spreadsheetml/2009/9/main" '
+                            'uri="{B025F937-C7B1-47D3-B67F-'
+                            'A62EFF666E3E}">'
+                            f"<x14:id>{{{guid}}}</x14:id>"
+                            "</ext></extLst></cfRule>")
+
+                # Each standard dataBar rule points at its x14
+                # twin by id, as LibreOffice and Excel write it.
+                text = re.sub(
+                    r'(<cfRule[^>]*type="dataBar"[^>]*'
+                    r'priority="(\d+)"[^>]*>.*?)</cfRule>',
+                    link_bar, text, flags=re.DOTALL)
+                text = text.replace("</worksheet>",
+                                    ext + "</worksheet>", 1)
+                payload = text.encode("utf-8")
+            target.writestr(info, payload)
+    return out.getvalue()
+
+
+# P30-OFFICE: functions Excel added after the 2007 format are
+# stored with an _xlfn. prefix; written bare, Excel repairs the
+# file or shows #NAME?. Imported formulas may already carry it.
+_XLFN_FUNCTIONS = frozenset({
+    "XLOOKUP", "TEXTJOIN", "CONCAT", "MAXIFS", "MINIFS", "IFS",
+    "IFNA", "SWITCH",
+    # P32-OFFICE: LET evaluates in Sangam and Excel (LibreOffice
+    # 24.2 preserves the spelling but cannot calculate it yet);
+    # LAMBDA stays unknown by name, but its spelling is kept so
+    # a file carrying it round-trips instead of being repaired.
+    "LET", "LAMBDA",
+})
+
+
+def _name_exportable(ref: str) -> bool:
+    """A defined name's expression can ride in a file: it
+    parses, or it is a broken/external reference Excel itself
+    stores (#REF!, [Book.xlsx]Sheet!A1). Anything else is
+    named in the export note instead of breaking the file."""
+    try:
+        _parse_formula("=" + ref)
+    except _CellError:
+        return "#REF!" in ref or "]!" in ref or ref.startswith("[")
+    return True
+# P31-OFFICE: the dynamic-array family rides Excel's
+# _xlfn._xlws. namespace in XLSX.
+_XLWS_FUNCTIONS = frozenset({
+    "SORT", "SORTBY", "UNIQUE", "FILTER", "SEQUENCE", "TAKE",
+    "DROP", "HSTACK", "VSTACK", "TOCOL", "TOROW",
+})
+
+
+def _xlsx_formula(raw: str) -> str:
+    try:
+        tokens = _tokenize(raw[1:])
+    except _CellError:
+        return raw
+    out, changed = [], False
+    for i, (kind, text) in enumerate(tokens):
+        if kind == "ident" and text.upper() in _XLWS_FUNCTIONS \
+                and tokens[i + 1] == ("op", "("):
+            out.append(f"_xlfn._xlws.{text.upper()}")
+            changed = True
+        elif kind == "ident" and text.upper() in _XLFN_FUNCTIONS \
+                and tokens[i + 1] == ("op", "("):
+            out.append(f"_xlfn.{text.upper()}")
+            changed = True
+        elif kind != "end":
+            out.append(text)
+    return "=" + "".join(out) if changed else raw
+
 
 def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, print setup and charts in one pass
     from openpyxl import Workbook  # noqa: PLC0415 — lazy: keep import cost off app startup
@@ -3669,7 +6782,7 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, 
             stamp = None if raw.startswith("=") else \
                 _parse_datetime_text(xml_safe(raw))
             if raw.startswith("="):
-                target.value = xml_safe(raw)
+                target.value = xml_safe(_xlsx_formula(raw))
             elif stamp is not None:
                 target.value = stamp
                 target.number_format = "yyyy-mm-dd hh:mm:ss"
@@ -3781,9 +6894,28 @@ def export_xlsx(wb: dict) -> bytes:  # noqa: PLR0915,PLR0912 — cells, freeze, 
             elif chart["kind"] != "pie":
                 xl_chart.legend = None
             ws.add_chart(xl_chart, f"A{max_row + 2 + n * 16}")
+    # P32-OFFICE: defined names back into Excel's own shapes —
+    # workbook names on the book, sheet-local names on their
+    # sheet. A name whose expression cannot ride is named in
+    # the export note, never written broken.
+    from openpyxl.workbook.defined_name import DefinedName  # noqa: PLC0415
+    sheet_pos = {sheet["name"].lower(): i
+                 for i, sheet in enumerate(wb["sheets"])}
+    for entry in wb.get("names") or []:
+        if not _name_exportable(entry["ref"]):
+            continue
+        defined = DefinedName(
+            entry["name"],
+            attr_text=xml_safe(_xlsx_formula("=" + entry["ref"])[1:]),
+            hidden=True if entry.get("hidden") else None)
+        if entry.get("sheet"):
+            book.worksheets[sheet_pos[entry["sheet"].lower()]] \
+                .defined_names[entry["name"]] = defined
+        else:
+            book.defined_names[entry["name"]] = defined
     buf = io.BytesIO()
     book.save(buf)
-    return buf.getvalue()
+    return _xlsx_add_x14(buf.getvalue(), wb)
 
 
 def _fmt_from_xlsx(number_format: str) -> str | None:
@@ -4183,6 +7315,13 @@ def _validations_from_xlsx(ws) -> list[dict]:  # noqa: PLR0912 — one branch pe
                 rule["source"] = source
             if isinstance(getattr(dv, "allowBlank", None), bool):
                 rule["allow_blank"] = dv.allowBlank
+            # Warn-but-allow / just-tell (P28-OFFICE). A style
+            # whose message is switched off never warns anywhere,
+            # so it is not stored as one.
+            if getattr(dv, "errorStyle", None) in (
+                    "warning", "information") and getattr(
+                    dv, "showErrorMessage", None) is not False:
+                rule["error_style"] = dv.errorStyle
             for key, attr in (("prompt_title", "promptTitle"),
                               ("prompt", "prompt"),
                               ("error_title", "errorTitle"),
@@ -4216,7 +7355,186 @@ def _cfvo_from_xlsx(cfvo, colour=None, theme=None,
     return bound
 
 
-def _conditional_from_xlsx(ws, theme=None, palette=None) -> list[dict]:  # noqa: PLR0912,PLR0915 — one branch per rule kind
+def _xlsx_x14_rules(data: bytes) -> tuple[dict, dict]:  # noqa: PLR0912,PLR0915 — workbook parts, then one branch per rule part
+    """(icon rules, data-bar detail) from Excel's x14 extension:
+    sheet title -> [(priority, rule)] for icon sets that live
+    only there (3Stars and friends, P28-OFFICE), and sheet
+    title -> [overlay] for a data bar's negative colour, axis
+    and fading (P29-OFFICE). openpyxl drops the extension, so
+    the sheet XML is read directly, as LibreOffice and Excel
+    write it."""
+    import zipfile  # noqa: PLC0415 — lazy, as in import_xlsx
+    from xml.etree import ElementTree  # noqa: PLC0415
+
+    found: dict[str, list] = {}
+    bars_found: dict[str, list] = {}
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = set(archive.namelist())
+            if "xl/workbook.xml" not in names:
+                return found, bars_found
+            book = ElementTree.fromstring(
+                archive.read("xl/workbook.xml"))
+            rels = {}
+            if "xl/_rels/workbook.xml.rels" in names:
+                rel_root = ElementTree.fromstring(archive.read(
+                    "xl/_rels/workbook.xml.rels"))
+                for rel in rel_root:
+                    rels[rel.get("Id")] = rel.get("Target") or ""
+            parts = {}
+            for node in book.iter():
+                if _ods_local(node.tag) != "sheet":
+                    continue
+                target = rels.get(
+                    node.get("{http://schemas.openxmlformats.org/"
+                             "officeDocument/2006/relationships}id"),
+                    "")
+                target = target.lstrip("/")
+                if target and not target.startswith("xl/"):
+                    target = "xl/" + target
+                if target in names:
+                    parts[node.get("name") or ""] = target
+            for title, part in parts.items():
+                info = archive.getinfo(part)
+                if info.file_size > 20 * 1024 * 1024:
+                    continue
+                root = ElementTree.fromstring(archive.read(part))
+                rules = []
+                bar_overlays = []
+                for block in root.iter():
+                    if _ods_local(block.tag) != \
+                            "conditionalFormatting" or \
+                            "2009/9/main" not in str(block.tag):
+                        continue
+                    sqref = ""
+                    for child in block:
+                        if _ods_local(child.tag) == "sqref":
+                            sqref = child.text or ""
+                    for cf_rule in block:
+                        if _ods_local(cf_rule.tag) != "cfRule":
+                            continue
+                        if cf_rule.get("type") == "dataBar":
+                            bar = next(
+                                (child for child in cf_rule
+                                 if _ods_local(child.tag)
+                                 == "dataBar"), None)
+                            if bar is None:
+                                continue
+                            overlay: dict = {}
+                            bounds = []
+                            for child in bar:
+                                local = _ods_local(child.tag)
+                                if local == "cfvo":
+                                    bound = {
+                                        "type": child.get("type")
+                                        or "num"}
+                                    if bound["type"] in (
+                                            "num", "percent",
+                                            "percentile",
+                                            "formula"):
+                                        bound["value"] = "".join(
+                                            node.text or ""
+                                            for node in child.iter()
+                                            if _ods_local(node.tag)
+                                            == "f")
+                                    bounds.append(bound)
+                                elif local in (
+                                        "fillColor",
+                                        "negativeFillColor",
+                                        "axisColor"):
+                                    rgb = str(child.get("rgb")
+                                              or "")
+                                    colour = ("#" + rgb[-6:].lower()
+                                              if len(rgb) >= 6
+                                              and all(
+                                                  c in "0123456789"
+                                                  "abcdefABCDEF"
+                                                  for c in rgb[-6:])
+                                              else None)
+                                    if colour:
+                                        overlay[{
+                                            "fillColor": "colour",
+                                            "negativeFillColor":
+                                                "negative_colour",
+                                            "axisColor":
+                                                "axis_colour",
+                                        }[local]] = colour
+                            if len(bounds) >= 2:
+                                overlay["min"] = bounds[0]
+                                overlay["max"] = bounds[1]
+                            axis = bar.get("axisPosition")
+                            if axis in ("middle", "automatic"):
+                                overlay["axis_position"] = axis
+                            if bar.get("gradient") in ("1", "true"):
+                                overlay["gradient"] = True
+                            for part_range in sqref.split():
+                                rng = _clean_range(
+                                    part_range.replace("$", ""))
+                                if rng is not None:
+                                    bar_overlays.append(
+                                        {**overlay, "range": rng})
+                            continue
+                        if cf_rule.get("type") != "iconSet":
+                            continue
+                        icons = next(
+                            (child for child in cf_rule
+                             if _ods_local(child.tag) == "iconSet"),
+                            None)
+                        if icons is None:
+                            continue
+                        thresholds = []
+                        for cfvo in icons:
+                            if _ods_local(cfvo.tag) != "cfvo":
+                                continue
+                            bound = {"type": cfvo.get("type")
+                                     or "percent"}
+                            if bound["type"] in (
+                                    "num", "percent", "percentile",
+                                    "formula"):
+                                bound["value"] = "".join(
+                                    node.text or ""
+                                    for node in cfvo.iter()
+                                    if _ods_local(node.tag) == "f")
+                            if cfvo.get("gte") in ("0", "false"):
+                                bound["gte"] = False
+                            thresholds.append(bound)
+                        try:
+                            priority = int(
+                                cf_rule.get("priority") or 0)
+                        except ValueError:
+                            priority = 0
+                        for part_range in sqref.split():
+                            rng = _clean_range(
+                                part_range.replace("$", ""))
+                            if rng is None:
+                                continue
+                            rule = {"range": rng,
+                                    "kind": "icon_set",
+                                    "values": [],
+                                    "icon_set": icons.get(
+                                        "iconSet") or "",
+                                    "thresholds": thresholds}
+                            if icons.get("reverse") in ("1", "true"):
+                                rule["reverse"] = True
+                            if icons.get("showValue") in (
+                                    "0", "false"):
+                                rule["show_value"] = False
+                            if cf_rule.get("stopIfTrue") in (
+                                    "1", "true"):
+                                rule["stop_if_true"] = True
+                            rules.append((priority, rule))
+                if rules:
+                    found[title] = rules
+                if bar_overlays:
+                    bars_found[title] = bar_overlays
+    except Exception:  # noqa: BLE001 — a bad extension never sinks data
+        return {}, {}
+    return found, bars_found
+
+
+def _conditional_from_xlsx(ws, theme=None, palette=None,  # noqa: PLR0912,PLR0915 — one branch per rule kind
+                           x14_rules=None,
+                           x14_bars=None) -> list[dict]:
     """Every conditional kind Excel writes that Sangam carries:
     cell-is / formula / text / duplicate / unique (P24) plus
     colour scales, data bars, icon sets, top-10 and
@@ -4325,12 +7643,51 @@ def _conditional_from_xlsx(ws, theme=None, palette=None) -> list[dict]:  # noqa:
                     std_dev = getattr(xl_rule, "stdDev", None)
                     if isinstance(std_dev, int) and std_dev:
                         rule["std_dev"] = std_dev
+                if getattr(xl_rule, "stopIfTrue", None):
+                    rule["stop_if_true"] = True
                 priority = getattr(xl_rule, "priority", None)
                 rules.append((
                     priority if isinstance(priority, int)
                     and not isinstance(priority, bool)
                     else len(rules) + 1,
                     len(rules), rule))
+    # x14 icon rules slot in at their authored priority.
+    for offset, (priority, rule) in enumerate(x14_rules or []):
+        rules.append((priority if priority > 0
+                      else len(rules) + 1, 10_000 + offset, rule))
+    # x14 data-bar detail (negative colour, axis, fading,
+    # P29-OFFICE) overlays its standard fallback rule, matched
+    # by range and bounds in priority order; a bar with no
+    # standard twin still imports when it names its colour.
+    def bound_key(bound):
+        return (bound.get("type"), str(bound.get("value") or ""))
+    claimed: set[int] = set()
+    for overlay in x14_bars or []:
+        match = None
+        for _priority, seq, rule in sorted(rules):
+            if seq in claimed or rule["kind"] != "data_bar" \
+                    or rule["range"] != overlay["range"]:
+                continue
+            if "min" in overlay and (
+                    bound_key(rule.get("min") or {})
+                    != bound_key(overlay["min"])
+                    or bound_key(rule.get("max") or {})
+                    != bound_key(overlay["max"])):
+                continue
+            match = (seq, rule)
+            break
+        detail = {key: overlay[key] for key in (
+            "negative_colour", "axis_position", "axis_colour",
+            "gradient") if key in overlay}
+        if match is not None:
+            claimed.add(match[0])
+            match[1].update(detail)
+        elif overlay.get("colour") and "min" in overlay:
+            rules.append((len(rules) + 1, 20_000 + len(rules), {
+                "range": overlay["range"], "kind": "data_bar",
+                "values": [], "colour": overlay["colour"],
+                "min": overlay["min"], "max": overlay["max"],
+                **detail}))
     rules.sort(key=lambda item: (item[0], item[1]))
     return _clean_conditional([rule for _p, _s, rule in rules])
 
@@ -4357,6 +7714,7 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
         raise SpreadsheetError("That Excel file could not be read.") from exc
     theme = _xlsx_theme_colours(data)
     palette = _xlsx_indexed_palette(data)
+    x14_icons, x14_bars = _xlsx_x14_rules(data)
     try:
         book = load_workbook(io.BytesIO(data), data_only=False, read_only=False)
     except Exception as exc:
@@ -4465,13 +7823,41 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                       "hidden_cols": hidden_cols,
                       "validations": _validations_from_xlsx(ws),
                       "conditional": _conditional_from_xlsx(
-                          ws, theme, palette)})
+                          ws, theme, palette,
+                          x14_icons.get(ws.title),
+                          x14_bars.get(ws.title))})
         if getattr(ws, "sheet_state", "visible") != "visible":
             sheet["hidden"] = True
         sheets.append(sheet)
     if not sheets:
         raise SpreadsheetError("That Excel file has no sheets.")
-    return normalize_workbook({"sangam_sheet": 1, "sheets": sheets})
+    # P32-OFFICE: defined names — workbook names on the book,
+    # sheet-local names on each sheet. Excel's built-in
+    # _xlnm.* names (print area/titles, filter database) ride
+    # their own keys already and are not user names.
+    names = []
+
+    def collect(defined, sheet_name):
+        for entry in list(defined.values())[:MAX_DEFINED_NAMES * 2]:
+            name = str(getattr(entry, "name", "") or "")
+            ref = str(getattr(entry, "attr_text", "") or "").strip()
+            if not name or not ref \
+                    or name.lower().startswith("_xlnm."):
+                continue
+            cleaned = {"name": name, "ref": ref}
+            if sheet_name:
+                cleaned["sheet"] = sheet_name
+            if getattr(entry, "hidden", None):
+                cleaned["hidden"] = True
+            names.append(cleaned)
+
+    with contextlib.suppress(Exception):
+        collect(book.defined_names, None)
+    for ws, sheet in zip(book.worksheets, sheets, strict=True):
+        with contextlib.suppress(Exception):
+            collect(ws.defined_names, sheet["name"])
+    return normalize_workbook({"sangam_sheet": 1, "sheets": sheets,
+                               "names": names})
 
 
 def _ods_local(tag: object) -> str:
@@ -4776,6 +8162,31 @@ def _ods_formula_text(inner: str) -> str:
     return odf_formula_to_excel(f"of:={inner}")[1:]
 
 
+def _ods_bound_text(kind: str, arg: str) -> str:
+    """An ODS rule bound -> Sangam text (P28-OFFICE).
+    LibreOffice writes bracket references ([.$B$1]), functions
+    with ';' separators (DATE(2026;1;31), SUM([.$B$1:.$B$2])) and
+    quoted literals; all translate to the Excel spelling Sangam
+    stores, and DATE()/TIME() literals become plain date/time
+    bounds."""
+    text = arg.strip()
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        return _xlsx_bound_text(kind, _ods_unquote(text))
+    return _xlsx_bound_text(kind, _ods_formula_text(text))
+
+
+def _ods_cell_is_bound(arg: str) -> str:
+    """An ODS cell-is bound -> Sangam text: quoted text stays
+    quoted, DATE()/TIME() literals become plain bounds, bracket
+    references and functions translate."""
+    text = arg.strip()
+    if text.startswith('"'):
+        return text
+    if _agg_number(text) is not None or _date_of(text) is not None:
+        return text
+    return _xlsx_bound_text("date", _ods_formula_text(text))
+
+
 def _ods_validation_rule(condition: str) -> dict | None:  # noqa: PLR0911 — one return per condition shape
     """A table:condition -> validation kind/operator/values."""
     text = condition.strip()
@@ -4796,8 +8207,10 @@ def _ods_validation_rule(condition: str) -> dict | None:  # noqa: PLR0911 — on
         inner = text[text.index("(") + 1:text.rindex(")")]
         args = _ods_split_args(inner)
         if args and args[0].startswith("["):
+            source = _canonical_list_source(
+                _ods_formula_text(args[0]))
             return {"kind": "list", "source": "range",
-                    "values": [_ods_formula_text(args[0])]}
+                    "values": [source or _ods_formula_text(args[0])]}
         return {"kind": "list",
                 "values": [_ods_unquote(arg) for arg in args]}
     if "is-true-formula(" in text:
@@ -4811,8 +8224,7 @@ def _ods_validation_rule(condition: str) -> dict | None:  # noqa: PLR0911 — on
         args = _ods_split_args(between.group(2))
         if kind is None or len(args) < 2:
             return None
-        values = [_xlsx_bound_text(kind, _ods_unquote(arg))
-                  for arg in args[:2]]
+        values = [_ods_bound_text(kind, arg) for arg in args[:2]]
         # The "any value of this type" sentinel bounds Sangam's
         # Excel export writes (P27) mean no bounds at all.
         if not between.group(1) and tuple(values) in (
@@ -4828,8 +8240,8 @@ def _ods_validation_rule(condition: str) -> dict | None:  # noqa: PLR0911 — on
     if compare and kind is not None:
         return {"kind": kind,
                 "operator": _ODS_OPERATORS[compare.group(1)],
-                "values": [_xlsx_bound_text(
-                    kind, _ods_unquote(compare.group(2)))]}
+                "values": [_ods_bound_text(
+                    kind, compare.group(2))]}
     if kind is not None and not text:
         # "Whole number" with no bounds: any value of the type passes.
         return {"kind": kind, "values": []}
@@ -4882,21 +8294,18 @@ def _ods_conditional_rule(condition: str) -> dict | None:  # noqa: PLR0911,PLR09
         return {"kind": "cell_is",
                 "operator": "not_between" if between.group(1)
                 else "between",
-                "values": [arg if arg.startswith('"')
-                           else _xlsx_bound_text("date", arg)
-                           if _date_of(arg) else arg
+                "values": [_ods_cell_is_bound(arg)
                            for arg in args[:2]]}
     compare = _ODS_COMPARE_RE.match(text)
     if compare:
-        bound = compare.group(2).strip()
         return {"kind": "cell_is",
                 "operator": _ODS_OPERATORS[compare.group(1)],
-                "values": [bound]}
+                "values": [_ods_cell_is_bound(compare.group(2))]}
     symbol = re.match(r"^(>=|<=|<>|!=|=|>|<)\s*(.+)$", text)
     if symbol:
         return {"kind": "cell_is",
                 "operator": _ODS_OPERATORS[symbol.group(1)],
-                "values": [symbol.group(2).strip()]}
+                "values": [_ods_cell_is_bound(symbol.group(2))]}
     return None
 
 
@@ -5427,6 +8836,11 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
                     continue
                 prefix = "prompt" if local == "help-message" \
                     else "error"
+                if local == "error-message" and _ods_attr(
+                        message, "message-type") in (
+                        "warning", "information"):
+                    parsed["error_style"] = _ods_attr(
+                        message, "message-type")
                 title = _ods_attr(message, "title").strip()
                 body = " ".join(
                     "".join(par.itertext()).strip()
@@ -5506,7 +8920,47 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
                         with contextlib.suppress(ValueError):
                             sheet[field] = _clean_freeze(
                                 int(items.get(pos_key) or 0))
-    return normalize_workbook({"sangam_sheet": 1, "sheets": sheets})
+    # P32-OFFICE: defined names — sheet-local named-expressions
+    # inside each table, workbook ones under the spreadsheet.
+    # A named-range address and a named-expression both convert
+    # through the same ODS formula translator cells use.
+    from .document import odf_formula_to_excel  # noqa: PLC0415
+    names = []
+
+    def collect_named(container_el, sheet_name):
+        for holder in container_el:
+            if _ods_local(holder.tag) != "named-expressions":
+                continue
+            for entry in holder:
+                local = _ods_local(entry.tag)
+                name = _ods_attr(entry, "name").strip()
+                if not name or local not in (
+                        "named-range", "named-expression"):
+                    continue
+                if local == "named-range":
+                    address = _ods_attr(
+                        entry, "cell-range-address").strip()
+                    if not address:
+                        continue
+                    ref = odf_formula_to_excel(
+                        f"of:=[{address}]")[1:]
+                else:
+                    expression = _ods_attr(
+                        entry, "expression").strip()
+                    if not expression:
+                        continue
+                    ref = odf_formula_to_excel(
+                        f"of:={expression}")[1:]
+                cleaned = {"name": name, "ref": ref}
+                if sheet_name:
+                    cleaned["sheet"] = sheet_name
+                names.append(cleaned)
+
+    for table, sheet in zip(tables, sheets, strict=True):
+        collect_named(table, sheet["name"])
+    collect_named(container, None)
+    return normalize_workbook({"sangam_sheet": 1, "sheets": sheets,
+                               "names": names})
 
 
 def _is_ods(data: bytes) -> bool:
@@ -5578,7 +9032,7 @@ _ODS_DATA_STYLE_NAMES = {"percent": "Npct", "currency": "Ncur",
                          "date": "Ndate", "number": "Nnum"}
 
 
-def excel_formula_to_odf(formula: str) -> str | None:
+def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912 — one branch per token shape
     """``=SUM(B2:B3)+Notes!A1`` -> ``of:=SUM([.B2:.B3])+[Notes.A1]``.
 
     The inverse of document.odf_formula_to_excel, token-based so string
@@ -5630,6 +9084,32 @@ def excel_formula_to_odf(formula: str) -> str | None:
         elif kind == "ident" and text.upper() in ("TRUE", "FALSE") \
                 and (i + 1 >= len(tokens) or tokens[i + 1] != ("op", "(")):
             out.append(f"{text.upper()}()")  # ODF spells these as calls
+        elif kind == "ident" and i + 1 < len(tokens) \
+                and tokens[i + 1] == ("op", "("):
+            # P30-OFFICE ODS spellings, verified against real
+            # LibreOffice conversions: TEXTJOIN/CONCAT ride the
+            # COM.MICROSOFT. namespace, Excel's _xlfn. prefix
+            # drops, everything else shares its name.
+            upper = text.upper()
+            for prefix in ("_XLFN._XLWS.", "_XLFN.",
+                           "COM.MICROSOFT."):
+                if upper.startswith(prefix):
+                    upper = upper[len(prefix):]
+                    break
+            if upper in ("TEXTJOIN", "CONCAT", "IFS", "SWITCH"):
+                out.append(f"COM.MICROSOFT.{upper}")
+            elif upper in ("LET", "LAMBDA"):
+                # LibreOffice 24.2 preserves _xlfn.LET but
+                # cannot calculate it yet (the export note names
+                # LET); Sangam/Excel read it back (P32-OFFICE).
+                out.append(f"_xlfn.{upper}")
+            elif upper in _XLWS_FUNCTIONS:
+                # LibreOffice 24.2 cannot calculate these yet
+                # (the export note names it); the spelling is
+                # preserved so Sangam/Excel read it back.
+                out.append(f"_xlfn._xlws.{upper}")
+            else:
+                out.append(upper)
         elif kind == "op" and text == ",":
             out.append(";")  # ODF argument separator
         else:
@@ -5902,18 +9382,61 @@ def _ods_formula_inner(formula: str) -> str | None:
     return converted[4:] if converted else None
 
 
-def _ods_validation_condition(rule: dict) -> str | None:  # noqa: PLR0911 — one return per rule kind
+def _ods_bound_value(kind: str, value: str) -> str | None:
+    """A stored checking-rule bound -> its ODS spelling
+    (P28-OFFICE): literal dates/times as DATE()/TIME() calls,
+    expression bounds as ODF formulas with bracket references,
+    plain numbers as themselves."""
+    text = str(value).strip()
+    if kind == "date":
+        when = _authored_date(text)
+        if when:
+            year, month, day = (int(part) for part in
+                                when.split("-"))
+            return f"DATE({year};{month};{day})"
+    elif kind == "time":
+        clock = _authored_time(text)
+        if clock:
+            hour, minute = (int(part) for part in clock.split(":"))
+            return f"TIME({hour};{minute};0)"
+    elif _agg_number(text) is not None:
+        return text
+    return _ods_formula_inner(text)
+
+
+def _ods_cell_is_value(value: str) -> str | None:
+    """A stored cell-is bound -> its ODS spelling: quoted text
+    and numbers as themselves, date literals as DATE() calls,
+    expressions as ODF formulas."""
+    text = str(value).strip()
+    if text.startswith('"') or _agg_number(text) is not None:
+        return text
+    when = _authored_date(text)
+    if when:
+        year, month, day = (int(part) for part in when.split("-"))
+        return f"DATE({year};{month};{day})"
+    return _ods_formula_inner(text)
+
+
+def _ods_validation_condition(rule: dict) -> str | None:  # noqa: PLR0911,PLR0912 — one return per rule kind
     """A validation rule -> table:condition, LibreOffice's shapes."""
     values = rule["values"]
     kind = rule["kind"]
     if kind == "list":
         if rule.get("source") == "range":
-            ref_text = values[0]
-            sheet_name, sep, tail = ref_text.rpartition("!")
-            start, _, end = tail.partition(":")
-            if sep:
-                bracket = (f"[{sheet_name.strip(chr(39))}.{start}:"
-                           f"{sheet_name.strip(chr(39))}.{end or start}]")
+            # LibreOffice's bracket shape (P28-OFFICE): the sheet
+            # is named once, quoted when it needs it, and the
+            # second end is plain — [$'My Lists'.$A$1:.$A$4].
+            sheet_name, cleaned = _parse_list_source(values[0])
+            if cleaned is None:
+                return None
+            start, _, end = cleaned.partition(":")
+            if sheet_name:
+                quoted = ("'" + sheet_name.replace("'", "''")
+                          + "'") if not re.fullmatch(
+                              r"[A-Za-z][A-Za-z0-9_]*",
+                              sheet_name) else sheet_name
+                bracket = (f"[${quoted}.${start}:.${end or start}]")
             else:
                 bracket = f"[.{start}:.{end or start}]"
             return f"of:cell-content-is-in-list({bracket})"
@@ -5926,16 +9449,20 @@ def _ods_validation_condition(rule: dict) -> str | None:  # noqa: PLR0911 — on
     operator = rule.get("operator") or "equal"
     symbol = _ODS_SYMBOL_OPERATORS.get(operator, "=")
     if kind == "text_length":
-        if operator == "between" and len(values) > 1:
+        bounds = [_ods_bound_value(kind, value)
+                  for value in values[:2]]
+        if any(bound is None for bound in bounds):
+            return None
+        if operator == "between" and len(bounds) > 1:
             return ("of:cell-content-text-length()>="
-                    f"{values[0]} and "
-                    f"cell-content-text-length()<={values[1]}")
-        if operator == "not_between" and len(values) > 1:
+                    f"{bounds[0]} and "
+                    f"cell-content-text-length()<={bounds[1]}")
+        if operator == "not_between" and len(bounds) > 1:
             return ("of:cell-content-text-length()<"
-                    f"{values[0]} or "
-                    f"cell-content-text-length()>{values[1]}")
-        return f"of:cell-content-text-length(){symbol}{values[0]}" \
-            if values else None
+                    f"{bounds[0]} or "
+                    f"cell-content-text-length()>{bounds[1]}")
+        return f"of:cell-content-text-length(){symbol}{bounds[0]}" \
+            if bounds else None
     marker = {"whole": "cell-content-is-whole-number()",
               "decimal": "cell-content-is-decimal-number()",
               "date": "cell-content-is-date()",
@@ -5944,11 +9471,15 @@ def _ods_validation_condition(rule: dict) -> str | None:  # noqa: PLR0911 — on
         return None
     if not values:
         return f"of:{marker}"
-    if operator in ("between", "not_between") and len(values) > 1:
+    bounds = [_ods_bound_value(kind, value)
+              for value in values[:2]]
+    if any(bound is None for bound in bounds):
+        return None
+    if operator in ("between", "not_between") and len(bounds) > 1:
         neg = "not-" if operator == "not_between" else ""
         return (f"of:{marker} and cell-content-is-{neg}between"
-                f"({values[0]},{values[1]})")
-    return f"of:{marker} and cell-content(){symbol}{values[0]}"
+                f"({bounds[0]},{bounds[1]})")
+    return f"of:{marker} and cell-content(){symbol}{bounds[0]}"
 
 
 def _ods_conditional_value(rule: dict) -> str | None:  # noqa: PLR0911 — one return per rule kind
@@ -5979,13 +9510,16 @@ def _ods_conditional_value(rule: dict) -> str | None:  # noqa: PLR0911 — one r
             if rule["values"] else None
         return f"formula-is({inner})" if inner else None
     operator = rule.get("operator") or "equal"
-    if operator in ("between", "not_between") \
-            and len(rule["values"]) > 1:
-        neg = "not-" if operator == "not_between" else ""
-        return f"{neg}between({rule['values'][0]},{rule['values'][1]})"
-    if not rule["values"]:
+    bounds = [_ods_cell_is_value(value)
+              for value in rule["values"][:2]]
+    if any(bound is None for bound in bounds):
         return None
-    return f"{_ODS_SYMBOL_OPERATORS.get(operator, '=')}{rule['values'][0]}"
+    if operator in ("between", "not_between") and len(bounds) > 1:
+        neg = "not-" if operator == "not_between" else ""
+        return f"{neg}between({bounds[0]},{bounds[1]})"
+    if not bounds:
+        return None
+    return f"{_ODS_SYMBOL_OPERATORS.get(operator, '=')}{bounds[0]}"
 
 
 def _ods_map_condition(rule: dict) -> str | None:
@@ -5999,13 +9533,18 @@ def _ods_map_condition(rule: dict) -> str | None:
     if rule["kind"] != "cell_is" or not rule["values"]:
         return None
     operator = rule.get("operator") or "equal"
-    if operator in ("between", "not_between") \
-            and len(rule["values"]) > 1:
+    bounds = [_ods_cell_is_value(value)
+              for value in rule["values"][:2]]
+    if any(bound is None for bound in bounds):
+        return None
+    if operator in ("between", "not_between") and len(bounds) > 1:
         neg = "not-" if operator == "not_between" else ""
         return (f"cell-content-is-{neg}between"
-                f"({rule['values'][0]},{rule['values'][1]})")
+                f"({bounds[0]},{bounds[1]})")
+    if not bounds:
+        return None
     symbol = _ODS_SYMBOL_OPERATORS.get(operator, "=")
-    return f"cell-content(){symbol}{rule['values'][0]}"
+    return f"cell-content(){symbol}{bounds[0]}"
 
 
 def _ods_cfvo_attrs(bound: dict, esc_attr) -> str:
@@ -6065,6 +9604,39 @@ def _ods_graded_xml(rule: dict, esc_attr) -> str | None:
         return (f"<calcext:icon-set{attrs}>" + "".join(entries)
                 + "</calcext:icon-set>")
     return None
+
+
+def _ods_name_xml(entry: dict, wb: dict, esc_attr) -> str | None:
+    """One defined name as ODS named-range / named-expression
+    (P32-OFFICE), the shapes LibreOffice writes. None when the
+    expression cannot ride (named in the export note)."""
+    if not _name_exportable(entry["ref"]):
+        return None
+    try:
+        node = _parse_formula("=" + entry["ref"])
+    except _CellError:
+        return None
+    first_sheet = wb["sheets"][0]["name"]
+    if node[0] in ("ref", "range"):
+        sheet = node[1] or entry.get("sheet") or first_sheet
+        start = node[2]
+        end = node[3] if node[0] == "range" else node[2]
+        address = (f"${_ods_address(sheet, start)}:"
+                   f"${_ods_address(sheet, end)}")
+        base = f"${_ods_address(sheet, '$A$1')}"
+        return (f'<table:named-range '
+                f'table:name="{esc_attr(entry["name"])}" '
+                f'table:base-cell-address="{esc_attr(base)}" '
+                f'table:cell-range-address="{esc_attr(address)}"/>')
+    converted = excel_formula_to_odf("=" + entry["ref"])
+    if converted is None:
+        return None
+    sheet = entry.get("sheet") or first_sheet
+    base = f"${_ods_address(sheet, '$A$1')}"
+    return (f'<table:named-expression '
+            f'table:name="{esc_attr(entry["name"])}" '
+            f'table:base-cell-address="{esc_attr(base)}" '
+            f'table:expression="{esc_attr(converted[4:])}"/>')
 
 
 def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912,PLR0915 — styles, tables, layout, rules and note in one pass
@@ -6142,6 +9714,8 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
     overlapped_validations = False
     icon_details_ignored = False
     std_dev_ignored = False
+    stop_if_true_ignored = False
+    fading_bars_ignored = False
     covered_values = 0
     validation_counter = 0
     # Graphic style for chart frames, defined once.
@@ -6178,9 +9752,13 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
             messages = ""
             for prefix, tag in (("prompt", "help-message"),
                                 ("error", "error-message")):
-                if rule.get(prefix) or rule.get(f"{prefix}_title"):
-                    type_attr = (' table:message-type="stop"'
-                                 if prefix == "error" else "")
+                if rule.get(prefix) or rule.get(f"{prefix}_title") \
+                        or (prefix == "error"
+                            and rule.get("error_style")):
+                    type_attr = (
+                        ' table:message-type="'
+                        + (rule.get("error_style") or "stop") + '"'
+                        if prefix == "error" else "")
                     messages += (
                         f"<table:{tag}{type_attr} "
                         f'table:title="{esc_attr(xml_safe(rule.get(f"{prefix}_title", "")))}" '
@@ -6218,6 +9796,10 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
         conditional_at: dict[tuple, list] = {}
         conditional_formats: list[str] = []
         for rule in sheet.get("conditional") or []:
+            if rule.get("stop_if_true"):
+                # ODS has no stop-if-true spelling LibreOffice
+                # keeps (verified live, P28-OFFICE); named below.
+                stop_if_true_ignored = True
             r1, c1, r2, c2 = _range_bounds(rule["range"])
             graded = _ods_graded_xml(rule, esc_attr)
             if graded is not None:
@@ -6235,6 +9817,12 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
                         rule.get("reverse")
                         or rule.get("show_value") is False):
                     icon_details_ignored = True
+                # ODS has no fading (gradient) data-bar spelling
+                # (P29-OFFICE); bounds, negative colour and axis
+                # ride calcext, the fading is named below.
+                if rule["kind"] == "data_bar" \
+                        and rule.get("gradient"):
+                    fading_bars_ignored = True
                 continue
             value = _ods_conditional_value(rule)
             if value is None:
@@ -6459,10 +10047,18 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
             calcext_xml = ("<calcext:conditional-formats>"
                            + "".join(conditional_formats)
                            + "</calcext:conditional-formats>")
+        local_names = "".join(
+            xml for entry in wb.get("names") or []
+            if entry.get("sheet") == sheet["name"]
+            and (xml := _ods_name_xml(entry, wb, esc_attr)))
+        if local_names:
+            local_names = ("<table:named-expressions>" + local_names
+                           + "</table:named-expressions>")
         tables.append(
             f'<table:table table:name="{esc_attr(sheet["name"])}"'
             f"{table_style}{print_attr}>"
             + column_xml + "".join(rows_xml) + calcext_xml
+            + local_names
             + "</table:table>")
         if sheet.get("filter"):
             # The saved filter as a database range over the used
@@ -6504,6 +10100,13 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
                 '<config:config-item config:name="ActiveSplitRange" '
                 'config:type="short">2</config:config-item>'
                 "</config:config-item-map-entry>")
+    global_names = "".join(
+        xml for entry in wb.get("names") or []
+        if not entry.get("sheet")
+        and (xml := _ods_name_xml(entry, wb, esc_attr)))
+    global_names_xml = ("<table:named-expressions>" + global_names
+                        + "</table:named-expressions>"
+                        if global_names else "")
     data_styles = "".join(_ODS_DATA_STYLES[fmt] for fmt in sorted(used_fmts))
     content_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -6522,6 +10125,7 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
         + "".join(tables)
         + ("<table:database-ranges>" + "".join(database_ranges)
            + "</table:database-ranges>" if database_ranges else "")
+        + global_names_xml
         + "</office:spreadsheet></office:body></office:document-content>")
     styles_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -6567,6 +10171,17 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
             "A reversed icon order or hidden icon values are "
             "written in this ODS file, but LibreOffice may not "
             "show them — export as Excel to keep them everywhere.")
+    if stop_if_true_ignored:
+        notes.append(
+            "A highlight rule that stops checking lower rules "
+            "is written in this ODS file without the stop, so "
+            "lower rules may also colour its cells there — "
+            "export as Excel to keep the stop.")
+    if fading_bars_ignored:
+        notes.append(
+            "A fading (gradient) data bar is written as a solid "
+            "bar in this ODS file — export as Excel to keep the "
+            "fading.")
     if std_dev_ignored:
         notes.append(
             "An above/below-average rule measured in standard "
@@ -6578,6 +10193,13 @@ def export_ods(wb: dict, title: str = "") -> tuple[bytes, str]:  # noqa: PLR0912
             f"{covered_values} value(s) sat inside merged cells, "
             "where only the top-left value shows, so they were not "
             "carried into this ODS file.")
+    dropped_names = [entry["name"] for entry in wb.get("names") or []
+                     if _ods_name_xml(entry, wb, esc_attr) is None]
+    if dropped_names:
+        notes.append(
+            f"The named range {dropped_names[0]} could not be "
+            "carried into this ODS file because its formula "
+            "could not be read.")
     return package("ods", content_xml, styles_xml,
                    xml_safe(title or wb["sheets"][0]["name"]),
                    settings_xml=settings_xml,

@@ -125,7 +125,6 @@ import asyncio
 import json
 import json as _json
 
-from .http_client import async_client  # P9-PERF: shared SSL context
 from .jsonutil import loads_or
 import os
 import re
@@ -1496,9 +1495,13 @@ def _render_value(value: Any, run_input: dict, node_outputs: dict) -> Any:
 # "notes/NUL" succeeds on Linux but fails (or talks to a device) on
 # Windows, so the same flow breaks by OS.
 _WINDOWS_RESERVED_NAMES = frozenset(
-    {"con", "prn", "aux", "nul"}
-    | {f"com{i}" for i in range(1, 10)}
-    | {f"lpt{i}" for i in range(1, 10)})
+    {"con", "prn", "aux", "nul", "conin$", "conout$", "clock$"}
+    | {f"com{i}" for i in range(0, 10)}
+    | {f"lpt{i}" for i in range(0, 10)}
+    # P28-AUTO-AGENT: Windows also reserves the superscript forms
+    # (COM\u00b9 etc.) and the console device names above.
+    | {f"com{c}" for c in "\u00b9\u00b2\u00b3"}
+    | {f"lpt{c}" for c in "\u00b9\u00b2\u00b3"})
 
 
 def _workspace_path(raw: str, *, for_write: bool = False):
@@ -1520,6 +1523,16 @@ def _workspace_path(raw: str, *, for_write: bool = False):
     from .config import settings
 
     normalised = str(raw).replace("\\", "/")
+    if for_write and len(normalised) > 260:
+        # P31-AUTO-AGENT: Windows' classic 260-character path limit
+        # includes the workspace root, so a relative path longer
+        # than that by itself works on Linux and fails on Windows.
+        # Refuse plainly like the other name traps.
+        raise WorkflowError(
+            f"file step path {raw!r} is over 260 characters — "
+            "Windows cannot store a path that long. Use shorter "
+            "folder and file names so the flow works on every "
+            "computer")
     if for_write:
         if normalised.strip() in ("", ".", "./"):
             # P27-AUTO-AGENT: a template that rendered empty (or
@@ -1532,12 +1545,20 @@ def _workspace_path(raw: str, *, for_write: bool = False):
             if part in ("", ".", ".."):
                 continue
             stem = part.split(".", 1)[0].strip().lower()
-            if stem in _WINDOWS_RESERVED_NAMES \
-                    or part != part.rstrip(". ") \
-                    or len(part) > 255 \
+            # P28-AUTO-AGENT: "name .txt" — Windows strips the
+            # space before the dot and stores a different name than
+            # the flow wrote. A multibyte part can be under 255
+            # characters yet over the 255-byte filesystem limit,
+            # which crashed raw on Linux instead of refusing
+            # plainly like the other traps.
+            if (stem in _WINDOWS_RESERVED_NAMES
+                    or part != part.rstrip(". ")
+                    or " ." in part
+                    or len(part) > 255
+                    or len(part.encode("utf-8")) > 255
                     or any(ord(ch) < 32 or ord(ch) == 127
-                           for ch in part) \
-                    or any(ch in part for ch in '<>:"|?*'):
+                           for ch in part)
+                    or any(ch in part for ch in '<>:"|?*')):
                 raise WorkflowError(
                     f"file step path {raw!r} uses a name Windows "
                     "cannot store as written (reserved name, "
@@ -1701,20 +1722,57 @@ async def _run_node(
         # step, so a parent retry/resume re-derives the child's same
         # intent keys and its internal saves are not duplicated.
         _scope = _INTENT_SCOPE.get()
-        outputs, results, error = await execute_definition(
-            child_definition, child_input, db=db, user_id=user_id,
-            intent_scope=(f"{_scope}:{node['id']}" if _scope else None),
-            _subworkflow_chain=(*subworkflow_chain, child_id))
+        # P28-AUTO-AGENT: a sub-workflow step bypassed the child's
+        # daily cap and left no run row at all — invisible spend.
+        # Claim a child run row atomically under the child's cap
+        # (invalid stored cap fails closed) and finalise it like
+        # any run, so history shows what ran and the cap counts it.
+        child_name = child.name
+        from .models import WorkflowRun as _ChildRun  # noqa: PLC0415
+
+        _cap = daily_cap_from_definition(child_definition, child_name)
+        child_run = _ChildRun(
+            id=f"wfr-{uuid.uuid4().hex[:12]}",
+            workflow_id=child_id, user_id=user_id, status="running",
+            input_json=_json.dumps(child_input, default=str),
+            started_at=datetime.now(UTC))
+        claimed = await claim_workflow_run(db, child_run, _cap)
+        if claimed is None:
+            raise await _daily_cap_refusal(
+                db, child_id, child_name, _cap)
+        child_run = claimed
+        await _record_workflow_event(
+            db, child_run, "run.started",
+            f"Workflow {child_name} started as a step of another flow")
+        await db.commit()
+        try:
+            outputs, results, error = await execute_definition(
+                child_definition, child_input, db=db, user_id=user_id,
+                intent_scope=(f"{_scope}:{node['id']}"
+                              if _scope else None),
+                _subworkflow_chain=(*subworkflow_chain, child_id))
+        except Exception as exc:
+            _finalize_run(child_run, {}, {}, str(exc))
+            await _record_workflow_event(
+                db, child_run, "run.failed", str(exc))
+            await db.commit()
+            raise
+        _finalize_run(child_run, outputs, results, error)
+        await _record_workflow_event(
+            db, child_run, f"run.{child_run.status}",
+            child_run.error or "")
+        await db.commit()
         if error:
             if _control_error_kind(error, results) == "awaiting_input":
                 raise WorkflowError(
-                    f"workflow step: '{child.name}' needs human "
+                    f"workflow step: '{child_name}' needs human "
                     f"input at step {error.split(':', 1)[1]}, so it "
                     "cannot finish inside another flow. Run it "
                     "directly instead.")
             raise WorkflowError(
-                f"workflow step: '{child.name}' failed: {error}")
-        return {"workflow": child.name, "workflow_id": child_id,
+                f"workflow step: '{child_name}' failed: {error}")
+        return {"workflow": child_name, "workflow_id": child_id,
+                "run_id": child_run.id,
                 "outputs": outputs,
                 "steps": {nid: r.get("status")
                           for nid, r in results.items()
@@ -1798,7 +1856,6 @@ async def _run_node(
             raise WorkflowError("memory step could not save the memory")
         return {"memory_id": record.id}
     if ntype == "http_fetch":
-        import httpx
 
         from .config import http_fetch_timeout
         from .ingest_url import (
@@ -2014,7 +2071,6 @@ async def _run_node(
                 await asyncio.sleep(0)
         return out
     if ntype == "crawl":
-        import httpx
         from urllib.parse import urljoin, urlparse
 
         from .config import http_fetch_timeout
@@ -3706,10 +3762,74 @@ async def ai_assist(mode: str, description: str,
             "The model did not return a usable draft — try describing "
             "it again, or build it by hand.")
     draft_definition = draft.get("definition") or draft
+    if isinstance(draft_definition, dict) and "nodes" not in draft_definition:
+        # P31-AUTO-AGENT: a weaker model wraps the definition under
+        # workflow/flow/automation instead of definition.
+        for _wrap in ("workflow", "flow", "automation"):
+            if isinstance(draft_definition.get(_wrap), dict):
+                draft_definition = draft_definition[_wrap]
+                break
     if isinstance(draft_definition, str):
         # A weaker model sometimes nests the definition as a JSON
         # string; unwrap it, then validate as usual.
         draft_definition = _loads_tolerant(draft_definition)
+    # P28-AUTO-AGENT weaker-model repair: nodes as an id-keyed
+    # object ({"t": {"type": ...}}) and edges as [from, to] pairs
+    # are shape slips, not new steps — normalise them, then the
+    # same full validation below decides. Still never saved,
+    # never activated.
+    if isinstance(draft_definition, dict):
+        # P31-AUTO-AGENT shape slips: steps/connections for
+        # nodes/edges, name for a node's id, source/target (or
+        # from_node/to_node) for an edge's from/to. Normalise only
+        # when the canonical field is missing — full validation
+        # below still decides, and the draft is never saved or
+        # activated.
+        if "nodes" not in draft_definition and isinstance(
+                draft_definition.get("steps"), list):
+            draft_definition = {
+                **draft_definition, "nodes": draft_definition["steps"]}
+        if "edges" not in draft_definition and isinstance(
+                draft_definition.get("connections"), list):
+            draft_definition = {
+                **draft_definition,
+                "edges": draft_definition["connections"]}
+        _raw_nodes = draft_definition.get("nodes")
+        if isinstance(_raw_nodes, list):
+            draft_definition = {**draft_definition, "nodes": [
+                {**node, "id": node["name"]}
+                if isinstance(node, dict) and "id" not in node
+                and isinstance(node.get("name"), str)
+                and node["name"].strip()
+                else node
+                for node in _raw_nodes]}
+        _nodes = draft_definition.get("nodes")
+        if isinstance(_nodes, dict):
+            draft_definition = {**draft_definition, "nodes": [
+                {"id": str(nid), **node}
+                if isinstance(node, dict) and "id" not in node
+                else node
+                for nid, node in _nodes.items()]}
+        _edges = draft_definition.get("edges")
+        if isinstance(_edges, list):
+            def _edge(edge):
+                if isinstance(edge, (list, tuple)) and len(edge) == 2 \
+                        and all(isinstance(x, str) for x in edge):
+                    return {"from": edge[0], "to": edge[1]}
+                if isinstance(edge, dict) and not (
+                        "from" in edge and "to" in edge):
+                    _from = edge.get("source") or edge.get("from_node")
+                    _to = edge.get("target") or edge.get("to_node")
+                    if isinstance(_from, str) and isinstance(_to, str):
+                        repaired = {**edge, "from": _from, "to": _to}
+                        for _alias in ("source", "target",
+                                       "from_node", "to_node"):
+                            repaired.pop(_alias, None)
+                        return repaired
+                return edge
+
+            draft_definition = {**draft_definition,
+                                "edges": [_edge(e) for e in _edges]}
     # The draft must pass the same validation as a hand-built flow
     # before it ever reaches the canvas.
     validate_definition(draft_definition)
@@ -4131,6 +4251,142 @@ async def _existing_idempotent_run(db: Any, workflow_id: str,
     )).scalars().first()
 
 
+class DailyCapReached(WorkflowError):
+    """The workflow's daily run cap is already used up today.
+
+    Distinct from a plain WorkflowError (a stored cap setting that
+    is not a valid number) so routes can answer 429 for "cap
+    reached" and 422 for "fix the setting".
+    """
+
+
+def daily_cap_from_definition(definition: Any, wf_name: str) -> int | None:
+    """The stored ``max_runs_per_day`` cap, or None when uncapped.
+
+    P27-AUTO-AGENT fail-closed rule, shared by every run path
+    (P28-AUTO-AGENT: the manual route had kept its own fail-open
+    copy): a stored cap save-time validation would refuse raises
+    instead of silently never capping.
+    """
+    settings_block = definition.get("settings") \
+        if isinstance(definition, dict) else None
+    cap = settings_block.get("max_runs_per_day") \
+        if isinstance(settings_block, dict) else None
+    if cap is None:
+        return None
+    if not isinstance(cap, int) or isinstance(cap, bool) \
+            or not 1 <= cap <= 10_000:
+        raise WorkflowError(
+            f"Workflow {wf_name} did not run: its daily cap "
+            "setting is not a valid number. Fix it in the "
+            "automation settings.")
+    return cap
+
+
+async def claim_workflow_run(db: Any, run: Any,
+                             cap: int | None) -> Any:
+    """Insert ``run`` iff today's count is under ``cap`` — atomically.
+
+    P28-AUTO-AGENT (the P27 leftover): count-then-create let two
+    concurrent runs both pass the count and both spend. With a cap,
+    the insert itself carries the count as a ``WHERE`` on an
+    ``INSERT ... SELECT``, so the database decides in one statement
+    under its write lock (SQLite serialises writers; the busy
+    timeout waits instead of erroring). On other dialects the
+    workflow row is locked ``FOR UPDATE`` first, serialising
+    claimants for that workflow inside the transaction. Returns the
+    persisted run row, or None when the cap is already reached
+    (nothing was inserted). Uncapped runs insert as before.
+    Idempotency-key collisions still raise IntegrityError for the
+    caller to resolve to the winner's run.
+    """
+    if cap is None:
+        db.add(run)
+        await db.flush()
+        return run
+    from sqlalchemy import DateTime as _DT  # noqa: PLC0415
+    from sqlalchemy import String as _Str  # noqa: PLC0415
+    from sqlalchemy import Text as _Txt  # noqa: PLC0415
+    from sqlalchemy import func as _func  # noqa: PLC0415
+    from sqlalchemy import insert as _insert  # noqa: PLC0415
+    from sqlalchemy import literal as _literal  # noqa: PLC0415
+    from sqlalchemy import select as _select  # noqa: PLC0415
+    from sqlalchemy.exc import OperationalError  # noqa: PLC0415
+
+    from .models import Workflow, WorkflowRun  # noqa: PLC0415
+
+    # Scalars first: a rollback below expires the ORM objects.
+    values = {
+        "id": run.id, "workflow_id": run.workflow_id,
+        "user_id": run.user_id, "status": run.status,
+        "input_json": run.input_json or "{}",
+        "output_json": run.output_json or "{}",
+        "node_results_json": run.node_results_json or "{}",
+        "error": run.error, "idempotency_key": run.idempotency_key,
+        "replay_of": run.replay_of, "started_at": run.started_at,
+        "finished_at": run.finished_at,
+    }
+    types = {"error": _Txt, "idempotency_key": _Str,
+             "replay_of": _Str, "finished_at": _DT}
+    for attempt in range(5):
+        try:
+            bind = getattr(db, "bind", None)
+            dialect = bind.dialect.name if bind is not None else ""
+            if dialect and dialect != "sqlite":
+                await db.execute(
+                    _select(Workflow.id)
+                    .where(Workflow.id == values["workflow_id"])
+                    .with_for_update())
+            today = datetime.now(UTC).date().isoformat()
+            count = _select(_func.count()).where(
+                WorkflowRun.workflow_id == values["workflow_id"],
+                _func.date(WorkflowRun.started_at) == today,
+            ).scalar_subquery()
+            columns = list(values)
+            stmt = _insert(WorkflowRun).from_select(
+                columns,
+                _select(*[
+                    _literal(values[col], type_=types[col])
+                    if col in types else _literal(values[col])
+                    for col in columns
+                ]).where(count < cap))
+            result = await db.execute(stmt)
+            if result.rowcount != 1:
+                return None
+            return await db.get(WorkflowRun, values["id"])
+        except OperationalError as exc:
+            # A read snapshot taken before a concurrent writer
+            # committed cannot upgrade to a write in SQLite
+            # (busy-snapshot): roll back and re-claim against the
+            # fresh count instead of erroring the run.
+            if "lock" not in str(exc).lower() \
+                    and "busy" not in str(exc).lower():
+                raise
+            await db.rollback()
+            if attempt == 4:
+                raise
+            await asyncio.sleep(0.05 * (attempt + 1))
+    return None  # pragma: no cover — the loop always returns/raises
+
+
+async def _daily_cap_refusal(db: Any, wf_id: str, wf_name: str,
+                             cap: int) -> DailyCapReached:
+    """The plain refusal for a lost claim, with today's real count."""
+    from sqlalchemy import func as _func  # noqa: PLC0415
+
+    from .models import WorkflowRun  # noqa: PLC0415
+
+    today = datetime.now(UTC).date().isoformat()
+    count = (await db.execute(
+        _sa_select(_func.count()).where(
+            WorkflowRun.workflow_id == wf_id,
+            _func.date(WorkflowRun.started_at) == today))).scalar_one()
+    return DailyCapReached(
+        f"Workflow {wf_name} already ran {count} time(s) "
+        f"today (its daily cap is {cap}), so this run was "
+        "not started.")
+
+
 async def run_workflow_row(wf: Any, db: Any, run_input: dict,
                            *, idempotency_key: str | None = None,
                            replay_of: str | None = None,
@@ -4172,44 +4428,38 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
     # save-time validation would refuse fails closed, like every
     # other spend cap. Resume/replay are the owner's explicit
     # action on an existing run and stay uncapped by design.
-    _settings = definition.get("settings")
-    _cap = _settings.get("max_runs_per_day") \
-        if isinstance(_settings, dict) else None
-    if _cap is not None:
-        if not isinstance(_cap, int) or isinstance(_cap, bool) \
-                or not 1 <= _cap <= 10_000:
-            raise WorkflowError(
-                f"Workflow {wf.name} did not run: its daily cap "
-                "setting is not a valid number. Fix it in the "
-                "automation settings.")
-        from sqlalchemy import func as _func
-
-        _today = datetime.now(UTC).date()
-        _count = (await db.execute(
-            _sa_select(_func.count()).where(
-                WorkflowRun.workflow_id == wf.id,
-                _func.date(WorkflowRun.started_at)
-                == _today.isoformat()))).scalar_one()
-        if _count >= _cap:
-            raise WorkflowError(
-                f"Workflow {wf.name} already ran {_count} time(s) "
-                f"today (its daily cap is {_cap}), so this run was "
-                "not started.")
+    # P28-AUTO-AGENT: the count and the run creation are one atomic
+    # claim (claim_workflow_run), so concurrent runs cannot both
+    # pass the count and both spend.
+    wf_name = wf.name
+    wf_user_id = wf.user_id
+    _cap = None if replay_of else daily_cap_from_definition(
+        definition, wf_name)
     run = WorkflowRun(
         id=f"wfr-{uuid.uuid4().hex[:12]}",
-        workflow_id=wf.id,
-        user_id=wf.user_id,
+        workflow_id=wf_id,
+        user_id=wf_user_id,
         status="running",
         input_json=_json.dumps(run_input),
         idempotency_key=idempotency_key,
         replay_of=replay_of,
         started_at=datetime.now(UTC),
     )
-    db.add(run)
     try:
-        await db.flush()
+        claimed = await claim_workflow_run(db, run, _cap)
+        if claimed is None:
+            # P28-AUTO-AGENT: a concurrent request with the same
+            # idempotency key may have claimed the last cap slot —
+            # that run IS this operation, not a cap refusal.
+            if idempotency_key:
+                existing = await _existing_idempotent_run(
+                    db, wf_id, idempotency_key)
+                if existing is not None:
+                    return existing
+            raise await _daily_cap_refusal(db, wf_id, wf_name, _cap)
+        run = claimed
         await _record_workflow_event(db, run, "run.started",
-                                     f"Workflow {wf.name} started"
+                                     f"Workflow {wf_name} started"
                                      + (f" (replay of {replay_of})" if replay_of else "")
                                      + (f". {schedule_note}" if schedule_note else ""))
         # P12-AUTO-AGENT: commit the running row before executing, like
@@ -4274,11 +4524,11 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
 
     try:
         outputs, results, error = await execute_definition(
-            definition, run_input, db=db, user_id=wf.user_id,
+            definition, run_input, db=db, user_id=wf_user_id,
             on_node_done=_persist, should_stop=_boundary_stop,
             stop_probe=workflow_run_stop_probe(run.id),
             intent_scope=run.id,
-            _subworkflow_chain=(wf.id,))
+            _subworkflow_chain=(wf_id,))
     except WorkflowError as exc:
         outputs, results, error = {}, {}, str(exc)
     finally:
@@ -4296,7 +4546,7 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
     # never split — even when the run failed.
     from .notifications import record_workflow_run_notification
 
-    await record_workflow_run_notification(db, run, wf.name)
+    await record_workflow_run_notification(db, run, wf_name)
     await db.commit()
     await db.refresh(run)
     return run
@@ -4849,6 +5099,32 @@ _SECRET_KEY_RE = re.compile(
     # P27-AUTO-AGENT: jwt/signature/salt/keystore and credential-
     # carrying database URLs rode along under no recognised word.
     r"jwt|signature|salt|keystore|"
+    # P28-AUTO-AGENT: licence/activation keys and payment-card
+    # names carried credentials under no recognised secret word
+    # (sort_key/cache_key stay readable — only the credential
+    # compounds match).
+    r"license[_-]?key|activation[_-]?key|product[_-]?key|"
+    # P31-AUTO-AGENT: access/consumer/hmac keys (the labelled-text
+    # form knew access_key since P27; the key name did not),
+    # one-time/recovery codes, and bank account identifiers rode
+    # along like the card names did before P28. sort_key and
+    # status_code stay readable — only the credential compounds
+    # match.
+    r"access[_-]?key|consumer[_-]?key|hmac[_-]?key|"
+    r"(?:verification|recovery|backup|security)[_-]?code|"
+    r"one[_-]?time[_-]?(?:code|password)|"
+    # P32-AUTO-AGENT: passcode / MFA / pairing / access codes and
+    # recovery phrases carried credentials under no recognised
+    # word, and a bare csrf/xsrf value is a token (only the
+    # csrf_token compound matched, via "token"). sort_key and
+    # status_code stay readable — only credential compounds match.
+    r"pass[_-]?code|(?:mfa|two[_-]?factor|2fa)[_-]?code|"
+    r"pairing[_-]?code|access[_-]?code|"
+    r"(?:recovery|backup)[_-]?phrase|"
+    r"(?<![A-Za-z])(?:csrf|xsrf)(?![A-Za-z])|"
+    r"account[_-]?(?:number|no)|routing[_-]?(?:number|no)|"
+    r"sort[_-]?code|(?<![A-Za-z])iban(?![A-Za-z])|"
+    r"card[_-]?(?:number|no)|(?<![A-Za-z])(?:cvv|cvc)(?![A-Za-z])|"
     r"(?:database|redis|mongodb|postgres|mysql|amqp)[_-]?url|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
@@ -4890,6 +5166,16 @@ _SECRET_IN_TEXT_RES = (
                # value IS the credential (webhook=/dsn=/
                # connection_string=/database_url=).
                r"access[_-]?key|jwt|signature|salt|webhook|dsn|"
+               # P28-AUTO-AGENT labelled siblings of the key names.
+               r"license[_-]?key|activation[_-]?key|"
+               # P31-AUTO-AGENT labelled siblings of the key names.
+               r"consumer[_-]?key|hmac[_-]?key|"
+               r"(?:verification|recovery|backup|security)[_-]?code|"
+               # P32-AUTO-AGENT labelled siblings (see key names).
+               r"pass[_-]?code|(?:mfa|two[_-]?factor|2fa)[_-]?code|"
+               r"pairing[_-]?code|access[_-]?code|"
+               r"account[_-]?(?:number|no)|iban|"
+               r"card[_-]?(?:number|no)|cvv|cvc|"
                r"connection[_-]?string|"
                r"(?:database|redis|mongodb|postgres|mysql|amqp)"
                r"[_-]?url)"

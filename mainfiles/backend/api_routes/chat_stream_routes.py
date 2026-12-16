@@ -68,7 +68,7 @@ from ..response_intelligence.refusal import (
 from ..response_postprocessor import post_process_response
 from ..schemas import ChatMessageIn, ChatStreamRequest
 from ..stage_timing import StageTimer
-from .notebooks_routes import notebook_chat_file_filter
+from ..notebook_sources import notebook_chat_file_filter  # Q3-PERF: light helper, notebooks routes are lazy
 from ..summarizer import should_summarize, summarize_chat_for_account
 from ..providers.ollama import (
     OLLAMA_SAMPLING_PARAMETERS,
@@ -582,7 +582,7 @@ async def chat_stream(  # noqa: PLR0912
                 stored_generation = json.loads(response.generation_json or "{}")
                 if isinstance(stored_generation, dict):
                     saved_settings = stored_generation
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 pass
             if saved_settings.get("audio_input") is True:
                 raise HTTPException(422, "Attach the original WAV to a new message to use it again.")
@@ -1205,7 +1205,7 @@ async def chat_stream(  # noqa: PLR0912
                     _settings: dict = {}
                     try:
                         _settings = json.loads(pref.settings_json) if pref.settings_json else {}
-                    except (ValueError, TypeError):
+                    except (ValueError, TypeError, RecursionError):
                         _settings = {}
                     if not isinstance(_settings, dict):
                         _settings = {}

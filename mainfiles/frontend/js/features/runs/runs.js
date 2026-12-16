@@ -29,7 +29,6 @@ import { renderReactArtifact } from '../../shared/react_artifact.js';
 import { getActiveJobs, getJobs, onJobsChange } from '../../core/jobs.js';
 import { onLiveEvent } from '../../shared/live_events.js';
 
-console.log('[Module] runs.js loaded');
 
 const liveSnapshots = new WeakMap();
 const historyViews = new WeakMap();
@@ -315,36 +314,69 @@ export function renderRunsTab(bodyEl) {
       }
     } catch { /* guard is advisory; the lookup still works */ }
   })();
+  // P32-UI25: sequenced + capped; a slow earlier search must not
+  // overwrite a newer one, cut text says so, errors retry in place.
+  let approachesSeq = 0;
+  approachesResults.style.overflowWrap = 'anywhere';
+  const cut = (text, max) => {
+    const value = String(text || '');
+    return escapeHtml(value.slice(0, max)) + (value.length > max ? '…' : '');
+  };
   approachesForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const goal = approachesForm.elements.goal.value.trim();
-    if (!goal) return;
+    const goalField = approachesForm.elements.goal;
+    const goal = goalField.value.trim();
+    if (!goal) {
+      approachesResults.innerHTML = '<p class="settings-hint" role="status">Type a task goal first.</p>';
+      goalField.focus();
+      return;
+    }
+    const submit = approachesForm.querySelector('[type="submit"]');
+    const seq = ++approachesSeq;
+    submit.disabled = true;
     approachesResults.innerHTML = '<p class="settings-hint" role="status">Finding approaches…</p>';
     try {
       const data = await (await apiFetch(`/runs/approaches?goal=${encodeURIComponent(goal)}`)).json();
+      if (seq !== approachesSeq) return;
       const list = Array.isArray(data?.approaches) ? data.approaches : [];
-      const warning = data?.embedding_warning ? `<p class="settings-hint">Memory search warning: ${escapeHtml(String(data.embedding_warning).slice(0, 500))}</p>` : '';
-      approachesResults.innerHTML = warning + (list.length
-        ? `<ol>${list.map((a) => `<li><strong>${escapeHtml(String(a.goal || '').slice(0, 200))}</strong> — ${escapeHtml(String(a.what_worked || '').slice(0, 300))}<br><span class="settings-hint">From run ${escapeHtml(String(a.source_run_id || ''))} · reused ${Number(a.reuse_count) || 0} time(s)${a.last_outcome ? ` · last outcome: ${escapeHtml(String(a.last_outcome))}` : ''}${a.needs_review ? ' · flagged for review' : ''}${a.reflector_note ? `<br>${escapeHtml(String(a.reflector_note).slice(0, 300))}` : ''}</span><br><label class="settings-hint">Reuse on run <input type="text" class="provider-key-input" data-reuse-run="${escapeHtml(String(a.id || ''))}" placeholder="run id" maxlength="64"></label> <button type="button" class="btn-secondary btn-sm" data-reuse-approach="${escapeHtml(String(a.id || ''))}">Mark reused</button> <span role="status" data-reuse-status="${escapeHtml(String(a.id || ''))}"></span></li>`).join('')}</ol>`
+      const warning = data?.embedding_warning ? `<p class="settings-hint">Memory search warning: ${cut(data.embedding_warning, 500)}</p>` : '';
+      const note = list.length > 20
+        ? `<p class="settings-hint">Showing the first 20 of ${list.length} approaches.</p>` : '';
+      approachesResults.innerHTML = warning + note + (list.length
+        ? `<ol>${list.slice(0, 20).map((a) => `<li><strong>${cut(a.goal, 200)}</strong> — ${cut(a.what_worked, 300)}<br><span class="settings-hint">From run ${escapeHtml(String(a.source_run_id || ''))} · reused ${Number(a.reuse_count) || 0} time(s)${a.last_outcome ? ` · last outcome: ${escapeHtml(String(a.last_outcome))}` : ''}${a.needs_review ? ' · flagged for review' : ''}${a.reflector_note ? `<br>${cut(a.reflector_note, 300)}` : ''}</span><br><label class="settings-hint">Reuse on run <input type="text" class="provider-key-input" data-reuse-run="${escapeHtml(String(a.id || ''))}" placeholder="run id" maxlength="64"></label> <button type="button" class="btn-secondary btn-sm" data-reuse-approach="${escapeHtml(String(a.id || ''))}">Mark reused</button> <span role="status" data-reuse-status="${escapeHtml(String(a.id || ''))}"></span></li>`).join('')}</ol>`
         : '<p class="settings-hint">No similar approach found.</p>');
     } catch (err) {
-      approachesResults.innerHTML = `<p class="settings-hint" role="status">Could not find approaches: ${escapeHtml(err?.message || String(err))}</p>`;
+      if (seq !== approachesSeq) return;
+      approachesResults.innerHTML = `<p class="settings-hint" role="alert">Could not find approaches: ${escapeHtml(err?.message || String(err))}</p>`
+        + '<button type="button" class="btn-secondary btn-sm" data-approaches-retry>Try again</button>';
+      approachesResults.querySelector('[data-approaches-retry]')
+        ?.addEventListener('click', () => approachesForm.requestSubmit());
+    } finally {
+      if (seq === approachesSeq) submit.disabled = false;
     }
   });
   approachesResults.addEventListener('click', async (event) => {
     const btn = event.target.closest('[data-reuse-approach]');
     if (!btn) return;
     const approachId = btn.dataset.reuseApproach;
-    const runId = approachesResults.querySelector(`[data-reuse-run="${CSS.escape(approachId)}"]`)?.value.trim();
+    const runField = approachesResults.querySelector(`[data-reuse-run="${CSS.escape(approachId)}"]`);
+    const runId = runField?.value.trim();
     const status = approachesResults.querySelector(`[data-reuse-status="${CSS.escape(approachId)}"]`);
-    if (!runId) { if (status) status.textContent = 'Enter the run id to mark this approach reused on.'; return; }
+    if (!runId) {
+      if (status) status.textContent = 'Enter the run id to mark this approach reused on.';
+      runField?.focus();
+      return;
+    }
     btn.disabled = true;
     try {
       await apiPost(`/runs/${encodeURIComponent(runId)}/reuse-approach`, { approach_id: approachId });
       if (status) status.textContent = `Marked reused on ${runId}; its outcome will update this approach.`;
+      // P32-UI25: marking twice double-counts the reuse.
+      btn.textContent = 'Already marked reused';
     } catch (err) {
       if (status) status.textContent = `Could not mark reused: ${err?.message || String(err)}`;
-    } finally { btn.disabled = false; }
+      btn.disabled = false;
+    }
   });
   // REF-9 (D-REF-17): artifacts, media jobs, and workflow runs live
   // in exactly one place each — these are labelled links to those
@@ -356,6 +388,8 @@ export function renderRunsTab(bodyEl) {
         if (target === 'artifacts') m.showToolSection('work', 'artifacts');
         else if (target === 'media') m.showToolSection('create', 'media-track');
         else if (target === 'workflows') m.showToolSection('work', 'workflows');
+      }).catch(() => {
+        showToast({ type: 'error', title: 'Could not open that section', message: 'Try again in a moment.' });
       });
     });
   });
@@ -417,9 +451,16 @@ export function renderRunsTab(bodyEl) {
   // panel load never breaks the Runs tab.
   const qualityEl = bodyEl.querySelector('#qualityLoop');
   if (qualityEl) {
-    import('./quality.js').then((m) => m.renderQualityPanel(qualityEl)).catch(() => {
-      qualityEl.innerHTML = '<p class="settings-hint">Quality loop unavailable.</p>';
-    });
+    const loadQuality = () => {
+      qualityEl.innerHTML = '<p class="settings-hint">Loading…</p>';
+      import('./quality.js').then((m) => m.renderQualityPanel(qualityEl)).catch(() => {
+        if (!qualityEl.isConnected) return;
+        qualityEl.innerHTML = '<p class="settings-hint" role="alert">Quality loop could not load.</p>'
+          + '<button type="button" class="btn-secondary btn-sm" data-quality-retry>Try again</button>';
+        qualityEl.querySelector('[data-quality-retry]')?.addEventListener('click', loadQuality);
+      });
+    };
+    loadQuality();
   }
   return snapshot.dispose;
 }
@@ -446,7 +487,7 @@ const crewViews = new WeakMap();
 function crewView(bodyEl) {
   let view = crewViews.get(bodyEl);
   if (!view) {
-    view = { openId: null, openStatus: null, busy: false };
+    view = { openId: null, openStatus: null, busy: false, intent: null };
     crewViews.set(bodyEl, view);
   }
   return view;
@@ -484,11 +525,20 @@ function initCrewView(bodyEl) {
 }
 
 async function splitCrewTask(bodyEl, form) {
+  const view = crewView(bodyEl);
+  // P32-UI25: no guard meant a double-click spent twice, and the
+  // late result overwrote sub-tasks typed while waiting.
+  if (view.splitBusy || view.busy) return;
   const task = form.elements.task.value.trim();
   if (!task) {
     crewStatusText(bodyEl, 'Type a task first — the split needs something to split.');
+    form.elements.task.focus();
     return;
   }
+  const subtasksAtStart = form.elements.subtasks.value;
+  const splitButton = bodyEl.querySelector('#crewSplit');
+  view.splitBusy = true;
+  if (splitButton) splitButton.disabled = true;
   crewStatusText(bodyEl, 'Asking the coordinator to split the task…');
   try {
     const data = await (await apiPost('/crew/decompose', { task })).json();
@@ -497,10 +547,21 @@ async function splitCrewTask(bodyEl, form) {
       crewStatusText(bodyEl, 'The model did not return a numbered list — type the sub-tasks yourself, one per line.');
       return;
     }
+    if (form.elements.task.value.trim() !== task) {
+      crewStatusText(bodyEl, 'The task changed while splitting, so that split was not used — split again when ready.');
+      return;
+    }
+    if (form.elements.subtasks.value !== subtasksAtStart) {
+      crewStatusText(bodyEl, `Split into ${subtasks.length} sub-task(s), but kept your typed sub-tasks — clear them and split again to use the model's list.`);
+      return;
+    }
     form.elements.subtasks.value = subtasks.join('\n');
     crewStatusText(bodyEl, `Split into ${subtasks.length} sub-task(s) — edit them, then start the crew run.`);
   } catch (err) {
     crewStatusText(bodyEl, `Split failed: ${err?.message || err}`);
+  } finally {
+    view.splitBusy = false;
+    if (splitButton) splitButton.disabled = false;
   }
 }
 
@@ -513,23 +574,50 @@ async function submitCrewRun(bodyEl, form) {
     .map((line) => line.trim()).filter(Boolean);
   if (!task || !repo) {
     crewStatusText(bodyEl, 'A crew run needs a task and a repo in the workspace.');
+    form.elements[!task ? 'task' : 'repo'].focus();
     return;
   }
+  // P32-AUTO-AGENT: one idempotency key per crew-start intent
+  // (scoped to the exact form), kept while the outcome is
+  // unknown so a lost response retried by hand returns the crew
+  // that already started; rotated after a definitive answer.
+  const scope = JSON.stringify([task, repo, subtasks,
+    form.elements.keep.checked]);
+  if (!view.intent || view.intent.scope !== scope) {
+    view.intent = { scope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+  }
   view.busy = true;
+  const crewStart = bodyEl.querySelector('#crewStart');
+  const crewSplit = bodyEl.querySelector('#crewSplit');
+  if (crewStart) crewStart.disabled = true;
+  if (crewSplit) crewSplit.disabled = true;
   crewStatusText(bodyEl, 'Starting crew run — worktrees are created first, then the workers start…');
   try {
     const crew = await (await apiPost('/crew/runs', {
       task, repo, subtasks: subtasks.length ? subtasks : null,
       keep_worktrees: form.elements.keep.checked,
+      idempotency_key: view.intent.key,
     })).json();
-    crewStatusText(bodyEl, `Crew ${crew.status === 'done' ? 'finished' : crew.status} — ${crew.workers?.length || 0} worker(s).`);
+    view.intent = null;
+    crewStatusText(bodyEl, crew.deduplicated
+      ? `That crew already started (${crew.status}) — not started twice.`
+      : `Crew ${crew.status === 'done' ? 'finished' : crew.status} — ${crew.workers?.length || 0} worker(s).`);
     await loadCrews(bodyEl);
-    if (crew.id) await openCrewDetail(bodyEl, crew.id);
+    // A deduplicated placeholder (crew still decomposing, no row
+    // yet) carries a detail note instead of a loadable record.
+    if (crew.id && !crew.detail) await openCrewDetail(bodyEl, crew.id);
   } catch (err) {
+    // Network failure (status === 0): outcome unknown, keep
+    // the intent key for the retry. A definitive HTTP answer
+    // rotates it, so deliberately starting again still runs.
+    if (err?.status !== 0) view.intent = null;
     crewStatusText(bodyEl, `Crew run failed: ${err?.message || err}`);
     showToast({ type: 'error', title: 'Crew run failed', message: err?.message || String(err) });
   } finally {
     view.busy = false;
+    if (crewStart) crewStart.disabled = false;
+    if (crewSplit) crewSplit.disabled = false;
   }
 }
 
@@ -556,16 +644,19 @@ function teamStatusText(bodyEl, message) {
 // never sent as a criterion with an empty check.
 function parseTeamCriteria(text) {
   const criteria = [];
+  let unparsedCriteria = 0;
   for (const raw of String(text || '').split('\n')) {
     const line = raw.trim().replace(/^[-*]\s+/, '');
     if (!line) continue;
     const match = line.match(/^(.*?)\s*(?:→|->)\s*verify\s*:\s*(.+)$/i)
       || line.match(/^(.*?)\s*verify\s*:\s*(.+)$/i);
-    if (!match) continue;
+    if (!match) { unparsedCriteria += 1; continue; }
     const step = match[1].trim();
     const verify = match[2].trim();
     if (step && verify) criteria.push({ step, verify });
+    else unparsedCriteria += 1;
   }
+  criteria.unparsedCriteria = unparsedCriteria;
   return criteria;
 }
 
@@ -597,6 +688,7 @@ async function submitTeamRun(bodyEl, form) {
   const briefing = form.elements.briefing.value.trim();
   if (!briefing) {
     teamStatusText(bodyEl, 'A team run needs a briefing — say what the team should do.');
+    form.elements.briefing.focus();
     return;
   }
   // P3-63-68-F1 (D-S1-1): persistent mode needs at least one evidence
@@ -611,11 +703,21 @@ async function submitTeamRun(bodyEl, form) {
     criteria = parseTeamCriteria(form.elements.criteria.value);
     if (!criteria.length) {
       teamStatusText(bodyEl, 'Persistent mode needs at least one evidence goal — add a line like "Add the helper -> verify: the new test passes".');
+      form.elements.criteria.focus();
+      return;
+    }
+    // P32-UI25: lines that did not parse were silently dropped, so
+    // the run judged fewer goals than the user wrote.
+    if (criteria.unparsedCriteria) {
+      teamStatusText(bodyEl, `${criteria.unparsedCriteria} evidence-goal line(s) were not used because they are not in "Step -> verify: check" form — fix or remove them, then start again.`);
+      form.elements.criteria.focus();
       return;
     }
   }
   const fixBound = Number(form.elements.fix_bound.value);
   view.busy = true;
+  const teamStart = bodyEl.querySelector('#teamStart');
+  if (teamStart) teamStart.disabled = true;
   teamStatusText(bodyEl, 'Starting team run — Lookout scan first, then plan → spec → execute → verify → fix…');
   try {
     const summary = await (await apiPost('/teams/pipeline', {
@@ -652,20 +754,29 @@ async function submitTeamRun(bodyEl, form) {
     }
   } finally {
     view.busy = false;
+    if (teamStart) teamStart.disabled = false;
   }
 }
 
 async function loadCrews(bodyEl) {
   const list = bodyEl.querySelector('[data-crew-list]');
   if (!list) return;
+  const view = crewView(bodyEl);
+  const seq = (view.listSeq = (view.listSeq || 0) + 1);
+  list.style.overflowWrap = 'anywhere';
   try {
     const data = await (await apiGet('/crew/runs?limit=20')).json();
+    if (seq !== view.listSeq || !list.isConnected) return;
     const crews = Array.isArray(data.crews) ? data.crews : [];
     if (!crews.length) {
       list.innerHTML = '<p class="settings-hint">No crew runs yet.</p>';
       return;
     }
-    list.innerHTML = `<ul role="list">${crews.map((crew) => {
+    const focusedId = list.contains(document.activeElement)
+      ? document.activeElement.dataset?.crewOpen : null;
+    list.innerHTML = (crews.length >= 20
+      ? '<p class="settings-hint">Showing the 20 most recent crew runs.</p>' : '')
+      + `<ul role="list">${crews.map((crew) => {
       const workers = Array.isArray(crew.workers) ? crew.workers : [];
       const done = workers.filter((w) => w.status === 'done').length;
       return `<li data-crew-item="${escapeHtml(crew.id)}">
@@ -674,8 +785,22 @@ async function loadCrews(bodyEl) {
         ${crew.partial ? `<span class="settings-hint">partial — ${escapeHtml(crew.partial_reason || '')}</span>` : ''}
       </li>`;
     }).join('')}</ul>`;
+    // Long unbroken task names must wrap inside the button, not
+    // push the page sideways on phones (measured 794px at 375px).
+    for (const btn of list.querySelectorAll('[data-crew-open]')) {
+      btn.style.maxWidth = '100%';
+      btn.style.whiteSpace = 'normal';
+      btn.style.overflowWrap = 'anywhere';
+      btn.style.textAlign = 'start';
+    }
+    if (focusedId) {
+      list.querySelector(`[data-crew-open="${CSS.escape(focusedId)}"]`)?.focus();
+    }
   } catch (err) {
-    list.innerHTML = `<p class="settings-hint">Could not load crew runs: ${escapeHtml(err?.message || String(err))}</p>`;
+    if (seq !== view.listSeq || !list.isConnected) return;
+    list.innerHTML = `<p class="settings-hint" role="alert">Could not load crew runs: ${escapeHtml(err?.message || String(err))}</p>`
+      + '<button type="button" class="btn-secondary btn-sm" data-crew-retry>Try again</button>';
+    list.querySelector('[data-crew-retry]')?.addEventListener('click', () => void loadCrews(bodyEl));
   }
 }
 
@@ -685,16 +810,69 @@ async function openCrewDetail(bodyEl, crewId) {
   await loadCrewDetail(bodyEl);
 }
 
+// P32-UI25: the 5s poll re-renders a running crew's detail, which
+// wiped review notes being typed for an already-finished worker
+// (and dropped focus). Capture drafts + focus, restore after.
+function captureCrewDrafts(detail) {
+  const drafts = new Map();
+  let focusKey = null;
+  for (const form of detail.querySelectorAll('[data-crew-review-form]')) {
+    const workerId = form.closest('[data-crew-worker]')?.dataset.crewWorker;
+    if (!workerId) continue;
+    drafts.set(workerId, {
+      file: form.elements.file.value,
+      line: form.elements.line.value,
+      comment: form.elements.comment.value,
+      rerun: form.elements.rerun.checked,
+    });
+    if (form.contains(document.activeElement) && document.activeElement.name) {
+      focusKey = [workerId, document.activeElement.name];
+    }
+  }
+  return { drafts, focusKey };
+}
+
+function restoreCrewDrafts(detail, { drafts, focusKey }) {
+  for (const [workerId, draft] of drafts) {
+    const form = detail.querySelector(
+      `[data-crew-worker="${CSS.escape(workerId)}"] [data-crew-review-form]`);
+    if (!form) continue;
+    // Only restore over the fresh defaults when the user had typed
+    // something the re-render would otherwise lose.
+    if (draft.comment || draft.rerun) {
+      form.elements.file.value = draft.file;
+      form.elements.line.value = draft.line;
+      form.elements.comment.value = draft.comment;
+      form.elements.rerun.checked = draft.rerun;
+    }
+  }
+  if (focusKey) {
+    const [workerId, name] = focusKey;
+    detail.querySelector(
+      `[data-crew-worker="${CSS.escape(workerId)}"] [data-crew-review-form] [name="${name}"]`)?.focus();
+  }
+}
+
 async function loadCrewDetail(bodyEl) {
   const view = crewView(bodyEl);
   const detail = bodyEl.querySelector('[data-crew-detail]');
   if (!detail || !view.openId) return;
+  const crewId = view.openId;
+  const seq = (view.crewDetailSeq = (view.crewDetailSeq || 0) + 1);
+  detail.style.overflowWrap = 'anywhere';
   try {
-    const crew = await (await apiGet(`/crew/runs/${encodeURIComponent(view.openId)}`)).json();
+    const crew = await (await apiGet(`/crew/runs/${encodeURIComponent(crewId)}`)).json();
+    if (seq !== view.crewDetailSeq || view.openId !== crewId || !detail.isConnected) return;
     view.openStatus = crew.status;
+    const captured = captureCrewDrafts(detail);
     detail.innerHTML = crewDetailHtml(crew);
+    restoreCrewDrafts(detail, captured);
   } catch (err) {
-    detail.innerHTML = `<p class="settings-hint">Could not load the crew: ${escapeHtml(err?.message || String(err))}</p>`;
+    if (seq !== view.crewDetailSeq || view.openId !== crewId || !detail.isConnected) return;
+    detail.innerHTML = `<p class="settings-hint" role="alert">Could not load the crew: ${escapeHtml(err?.message || String(err))}</p>`
+      + '<button type="button" class="btn-secondary btn-sm" data-crew-detail-retry>Try again</button>';
+    detail.querySelector('[data-crew-detail-retry]')
+      ?.addEventListener('click', () => void loadCrewDetail(bodyEl));
   }
 }
 
@@ -763,6 +941,10 @@ function crewDetailHtml(crew) {
 }
 
 async function submitCrewReview(bodyEl, crewId, workerId) {
+  const view = crewView(bodyEl);
+  // P32-UI25: a double-click sent the note (and optional paid
+  // worker re-run) twice.
+  if (view.reviewBusy) return;
   const detail = bodyEl.querySelector('[data-crew-detail]');
   const form = detail?.querySelector(`[data-crew-worker="${workerId}"] [data-crew-review-form]`);
   if (!form) return;
@@ -771,8 +953,12 @@ async function submitCrewReview(bodyEl, crewId, workerId) {
   const comment = form.elements.comment.value.trim();
   if (!file || !Number.isFinite(line) || line < 1 || !comment) {
     crewStatusText(bodyEl, 'A review note needs a file, a line number, and a note.');
+    form.elements[!file ? 'file' : (!Number.isFinite(line) || line < 1) ? 'line' : 'comment'].focus();
     return;
   }
+  view.reviewBusy = true;
+  const button = form.querySelector('[data-crew-review]');
+  if (button) button.disabled = true;
   crewStatusText(bodyEl, 'Sending review note…');
   try {
     const data = await (await apiPost(`/crew/runs/${encodeURIComponent(crewId)}/review-notes`, {
@@ -787,13 +973,29 @@ async function submitCrewReview(bodyEl, crewId, workerId) {
       showToast({ type: 'info', title: 'Review note rejected', message: 'The line is not a changed line in the worker diff.' });
     }
     await loadCrewDetail(bodyEl);
+    detail?.querySelector(
+      `[data-crew-worker="${CSS.escape(workerId)}"] [data-crew-review]`)?.focus();
   } catch (err) {
     crewStatusText(bodyEl, `Review note failed: ${err?.message || err}`);
     showToast({ type: 'error', title: 'Review note failed', message: err?.message || String(err) });
+    if (button) { button.disabled = false; button.focus(); }
+  } finally {
+    view.reviewBusy = false;
   }
 }
 
 async function cancelCrewRun(bodyEl, crewId) {
+  const view = crewView(bodyEl);
+  if (view.cancelBusy) return;
+  const approved = await showConfirmDialog({
+    title: 'Cancel this crew run?',
+    message: 'Workers that have not started will not start. Work already done stays in the crew record.',
+    confirmLabel: 'Cancel crew',
+  });
+  if (!approved) return;
+  view.cancelBusy = true;
+  const button = bodyEl.querySelector('[data-crew-cancel]');
+  if (button) button.disabled = true;
   try {
     await apiPost(`/crew/runs/${encodeURIComponent(crewId)}/cancel`, {});
     crewStatusText(bodyEl, 'Crew cancelling — no further workers will start.');
@@ -801,6 +1003,9 @@ async function cancelCrewRun(bodyEl, crewId) {
     await loadCrews(bodyEl);
   } catch (err) {
     crewStatusText(bodyEl, `Cancel failed: ${err?.message || err}`);
+    if (button) button.disabled = false;
+  } finally {
+    view.cancelBusy = false;
   }
 }
 
@@ -810,42 +1015,72 @@ async function cancelCrewRun(bodyEl, crewId) {
 // gate when the run still waits, and is recorded durably when it
 // does not. Rows with no run link are never listed — they cannot be
 // attributed to this account.
+const needsYouSeq = new WeakMap();
+
 async function loadNeedsYou(bodyEl) {
   const wrap = bodyEl.querySelector('#needsYou');
   if (!wrap) return;
+  const seq = (needsYouSeq.get(bodyEl) || 0) + 1;
+  needsYouSeq.set(bodyEl, seq);
+  wrap.style.overflowWrap = 'anywhere';
   try {
     const data = await (await apiFetch('/approvals/pending')).json();
+    if (seq !== needsYouSeq.get(bodyEl) || !wrap.isConnected) return;
     const approvals = Array.isArray(data.approvals) ? data.approvals : [];
     if (!approvals.length) {
       wrap.innerHTML = '<p class="settings-hint">Nothing needs your decision right now.</p>';
       return;
     }
-    wrap.innerHTML = `<ul role="list">${approvals.map((a) => `
+    const focusedId = wrap.contains(document.activeElement)
+      ? document.activeElement.dataset?.approve : null;
+    const cutArgs = (text) => {
+      const value = String(text || '');
+      return escapeHtml(value.slice(0, 300)) + (value.length > 300 ? '…' : '');
+    };
+    wrap.innerHTML = (approvals.length > 20
+      ? `<p class="settings-hint">Showing the first 20 of ${approvals.length} decisions waiting.</p>` : '')
+      + `<ul role="list">${approvals.slice(0, 20).map((a) => `
       <li role="listitem">
         <strong>${escapeHtml(a.tool || 'Approval')}</strong>
         ${a.run_title ? ` · run “${escapeHtml(a.run_title)}”` : ''}
-        ${a.args_summary ? `<br><span class="settings-hint">${escapeHtml(String(a.args_summary).slice(0, 300))}</span>` : ''}
+        ${a.args_summary ? `<br><span class="settings-hint">${cutArgs(a.args_summary)}</span>` : ''}
         <button type="button" class="btn-primary btn-sm" data-approve="${escapeHtml(a.id)}" data-approved="true">Allow</button>
         <button type="button" class="btn-secondary btn-sm" data-approve="${escapeHtml(a.id)}" data-approved="false">Deny</button>
       </li>`).join('')}</ul>`;
+    if (focusedId) {
+      wrap.querySelector(`[data-approve="${CSS.escape(focusedId)}"]`)?.focus();
+    }
     for (const button of wrap.querySelectorAll('[data-approve]')) {
       button.addEventListener('click', async () => {
         const approved = button.dataset.approved === 'true';
-        button.disabled = true;
+        // P32-UI25: disabling only the clicked button left its pair
+        // live — Allow then Deny could both fire contradictory
+        // decisions for the same approval.
+        const pair = [...wrap.querySelectorAll(
+          `[data-approve="${CSS.escape(button.dataset.approve)}"]`)];
+        pair.forEach((b) => { b.disabled = true; });
         try {
           const res = await apiPost(`/approvals/${encodeURIComponent(button.dataset.approve)}/decide`, { approved });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
           showToast({ type: 'success', title: approved ? 'Allowed' : 'Denied', message: data.live_run_woken ? 'The waiting run was woken.' : 'Recorded — the run is gone, so nothing was woken.' });
           await loadNeedsYou(bodyEl);
+          if (!wrap.contains(document.activeElement)) {
+            wrap.querySelector('[data-approve]')?.focus();
+          }
         } catch (err) {
           showToast({ type: 'error', title: 'Could not record the decision', message: err?.message || String(err) });
-          button.disabled = false;
+          pair.forEach((b) => { b.disabled = false; });
+          button.focus();
         }
       });
     }
   } catch (error) {
-    wrap.innerHTML = `<p class="settings-hint">Could not load approvals: ${escapeHtml(error?.message || error)}</p>`;
+    if (seq !== needsYouSeq.get(bodyEl) || !wrap.isConnected) return;
+    wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load approvals: ${escapeHtml(error?.message || error)}</p>`
+      + '<button type="button" class="btn-secondary btn-sm" data-needs-retry>Try again</button>';
+    wrap.querySelector('[data-needs-retry]')
+      ?.addEventListener('click', () => void loadNeedsYou(bodyEl));
   }
 }
 

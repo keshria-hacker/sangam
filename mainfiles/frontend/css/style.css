@@ -568,6 +568,13 @@ a{color:var(--accent);}
 .ds-preview-viewport[data-empty="true"] .ds-frame{display:none;}
 .ds-examples{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3);}
 .ds-examples .settings-hint{margin:0;}
+.ds-guide{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6);}
+.ds-guide summary{cursor:pointer; font-weight:600; color:var(--text-secondary);}
+.ds-guide textarea{width:100%; box-sizing:border-box; margin-top:var(--space-4); background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); font-size:var(--text-sm); color:var(--text-primary); resize:vertical;}
+.ds-guide textarea:focus{outline:none; border-color:var(--accent);}
+.ds-guide-row{display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:center; margin-top:var(--space-4);}
+.ds-guide-findings{margin:var(--space-4) 0 0; padding-left:var(--space-8); color:var(--text-secondary); font-size:var(--text-sm);}
+.ds-guide-findings li{margin-top:var(--space-2);}
 .ds-preview-viewport:focus-visible{outline:2px solid var(--accent); outline-offset:-2px;}
 .ds-frame{display:block; width:var(--ds-preview-width,100%); height:100%; min-height:400px; margin-inline:auto; border:none; background:var(--surface-raised);}
 
@@ -605,6 +612,10 @@ a{color:var(--accent);}
 .rl-result{border:1px solid var(--border-soft); border-radius:var(--radius-xs); padding:var(--space-4) var(--space-5); background:var(--surface-raised);}
 .rl-result summary{cursor:pointer; font-size:var(--text-meta); color:var(--text-secondary);}
 .rl-result pre{margin:var(--space-4) 0 0; font-size:var(--text-xs); white-space:pre-wrap; max-height:300px; overflow-y:auto; color:var(--text-tertiary);}
+/* Q1-CALM: developer depth one click deeper — quiet summary,
+   raw record inside. */
+.rl-detail summary{cursor:pointer; font-size:var(--text-meta); color:var(--text-tertiary);}
+.rl-detail pre{margin:var(--space-4) 0 0; font-size:var(--text-xs); white-space:pre-wrap; overflow-wrap:anywhere; max-height:300px; overflow-y:auto; color:var(--text-tertiary);}
 .rl-result.rl-error{border-color:var(--danger);}
 .rl-tool-name{font-family:var(--font-mono); color:var(--text-tertiary);}
 .rl-done{color:var(--success); font-weight:500;}
@@ -1084,7 +1095,11 @@ button[data-notifications-bell]{position:relative;}
 }
 .tab{
   display:flex; align-items:center; gap:var(--space-4); max-width:180px; min-height:32px;
-  padding:var(--space-3) var(--space-6); font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
+  /* BB-TABS: vertical padding is space-1, not space-3 — the comfort
+     floor made .tab-close 28px, so space-3 padding grew every
+     destination tab to 41px and the strip from 43px to 46px the
+     moment one opened (Phase 23 slim strip). 28 + 2 + 2 = 32. */
+  padding:var(--space-1) var(--space-6); font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
   background:transparent; border:none; border-radius:var(--radius-sm) var(--radius-sm) 0 0;
   cursor:pointer; white-space:nowrap; position:relative;
   border:1px solid transparent; border-bottom:none;
@@ -3657,7 +3672,10 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   .model-selector-btn .status-dot{margin-left:auto;}
   .icon-btn{width:40px; height:40px;}
   .icon-btn.ghost{width:36px; height:36px;}
-  .model-name{display:none;}
+  /* Q2: the model name stays readable on phones — truncated with an
+     ellipsis when long, never hidden down to bare dots. The provider
+     sub-label above stays in the dropdown/title on small screens. */
+  .model-name{display:block; max-width:34vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .conn-pulse span:last-child{display:none;}
   .chat-column{padding:var(--space-9) var(--space-7) var(--space-4);}
   .suggestion-grid{grid-template-columns:1fr;}
@@ -3944,11 +3962,17 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .insp-prov-meta{font-size:var(--text-xs); color:var(--text-tertiary);}
 
 /* ---------- Approval gate ---------- */
-.rl-approval{display:flex; align-items:center; gap:var(--space-5); background:var(--bg-elevated);
+/* REQ-LAWS: long argument text (nowrap .rl-args) pushed Approve/Deny
+   off the card — the button was clipped and unclickable in Chromium.
+   Wrap the card, let the text shrink/wrap, keep buttons whole. */
+.rl-approval{display:flex; align-items:center; gap:var(--space-5); flex-wrap:wrap; background:var(--bg-elevated);
   border:1px solid var(--warning); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6);}
-.rl-approval i{color:var(--warning);}
+.rl-approval i{color:var(--warning); flex:none;}
+.rl-approval-main{flex:1 1 220px; min-width:0; overflow-wrap:anywhere;}
+.rl-approval .rl-args{white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere;}
 .rl-approval code{background:var(--surface-raised); padding:var(--space-1) var(--space-3); border-radius:var(--radius-4); font-size:var(--text-meta);}
-.rl-approval-btns{margin-left:auto; display:flex; gap:var(--space-4);}
+.rl-approval-btns{margin-left:auto; display:flex; gap:var(--space-4); flex:none;}
+.rl-undo{margin-top:var(--space-3);}
 
 /* ---------- Knowledge view ---------- */
 .knowledge-view{padding:var(--space-9) var(--space-10); max-width:1200px; margin:0 auto;}
@@ -4083,7 +4107,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .voice-studio{padding:var(--space-10); max-width:1100px; margin-inline:auto;}
 .voice-studio h3{margin:0 0 var(--space-8); font-size:var(--text-title);}
 .vs-section{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-8); margin-bottom:var(--space-8);}
-.vs-section h4{margin:0 0 var(--space-6); font-size:var(--text-sm);}
+.vs-section h3{margin:0 0 var(--space-6); font-size:var(--text-sm);}
 .vs-section textarea{width:100%; background:var(--input-bg); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary); resize:vertical; box-sizing:border-box;}
 .vs-controls{display:flex; gap:var(--space-4); align-items:center; margin:var(--space-6) 0;}
 .vs-controls select{flex:1;}
@@ -4110,7 +4134,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 /* ---------- Library skill preview ---------- */
 .lib-skill-detail{margin-top:var(--space-6); border-top:1px solid var(--border-soft); padding-top:var(--space-6);}
 .lib-skill-detail.hidden{display:none;}
-.lib-preview h5{font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary); margin:var(--space-6) 0 var(--space-3);}
+.lib-preview h4{font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary); margin:var(--space-6) 0 var(--space-3);}
 .lib-skill-md{background:var(--bg-elevated); border-radius:var(--radius-xs); padding:var(--space-6); font-size:var(--text-meta); font-family:var(--font-mono); white-space:pre-wrap; max-height:300px; overflow-y:auto; margin:0;}
 .lib-risks{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-3);}
 .lib-risks li{font-size:var(--text-meta); display:flex; gap:var(--space-4); align-items:center;}
@@ -4374,6 +4398,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.5;}
 .sheet-num{text-align:right; font-variant-numeric:tabular-nums;}
 .sheet-error{color:var(--danger); font-family:var(--font-mono); font-size:var(--text-meta);}
+.sheet-spill{color:var(--text-secondary);}
 .sheet-selected{background:var(--accent-soft);}
 .sheet-active{box-shadow:inset 0 0 0 2px var(--accent);}
 .sheet-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--accent), inset 0 0 0 4px var(--focus-ring);}
@@ -4493,7 +4518,9 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .lib-card-foot{display:flex; align-items:center; justify-content:space-between; gap:var(--space-4); flex-wrap:wrap;}
 .lib-kind{font-size:var(--text-label); font-weight:700; text-transform:uppercase; letter-spacing:.04em; background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-pill); padding:var(--space-1) var(--space-4); color:var(--text-tertiary);}
 .lib-section{margin-top:var(--space-10);}
-.lib-section h4{font-size:var(--text-sm); margin:0 0 var(--space-5); display:flex; align-items:center; gap:var(--space-4);}
+/* Q2 heading order: section titles are h3 (under the sr-only h2 tab
+   title), nested titles h4 — same look as the old h4/h5 pair. */
+.lib-section > h3,.lib-section h4{font-size:var(--text-sm); margin:0 0 var(--space-5); display:flex; align-items:center; gap:var(--space-4);}
 .lib-list{display:flex; flex-direction:column; gap:var(--space-4);}
 .lib-row{display:flex; align-items:center; gap:var(--space-6); background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-7);}
 .lib-row-icon{color:var(--text-tertiary);}
@@ -4888,6 +4915,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .approval-strip-list{display:flex; flex-direction:column; gap:var(--space-3); flex:1; min-width:0;}
 .approval-strip-item{display:flex; gap:var(--space-4); align-items:flex-start; justify-content:space-between; flex-wrap:wrap;}
 .approval-strip-main{display:flex; flex-direction:column; gap:var(--space-1); min-width:0;}
+/* REQ-LAWS: long argument previews must wrap, and the fixed sidebar
+   toggle (top:56px when closed) sat on top of the strip's first
+   words — reserve its lane while the sidebar is closed. */
+.approval-strip-main .settings-hint{overflow-wrap:anywhere; margin:0;}
+.app-shell.sidebar-closed .approval-strip{padding-left:calc(var(--space-24) + var(--space-4));}
 .approval-strip-actions{display:flex; gap:var(--space-2); flex-wrap:wrap;}
 .approval-question{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-3); margin:var(--space-2) 0 0; display:flex; flex-direction:column; gap:var(--space-2);}
 .approval-option{display:flex; gap:var(--space-2); align-items:center;}
@@ -5269,6 +5301,12 @@ body[data-pref-show-input-selections="false"] .model-tool-selection{display:none
 .tab-picker-menu .tab-picker-all{color:var(--text-tertiary); font-weight:600;}
 .tab-picker-menu .tab-picker-all[aria-expanded="true"] i{transform:rotate(180deg);}
 .tab-picker-empty{padding:var(--space-6); font-size:var(--text-sm); color:var(--text-tertiary); margin:0;}
+/* Q2 beginner discovery: Start-here shortcuts sit in the list flow, and
+   each Pages row names the plain features inside it (was tooltip-only). */
+[data-picker-start-group]{display:contents;}
+[data-picker-start-group][hidden]{display:none;}
+.tab-picker-page-text{display:flex; flex-direction:column; gap:var(--space-1); min-width:0;}
+.tab-picker-page-text small{font-size:var(--text-meta); color:var(--text-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .tab-picker-menu button[hidden],.tab-picker-group[hidden]{display:none;}
 .query-mode-toggle{display:inline-flex;align-items:center;gap:var(--space-3);min-height:24px;cursor:pointer;}
 .palette-item{min-height:40px;}
@@ -5589,6 +5627,15 @@ body[data-pref-show-input-selections="false"] .model-tool-selection{display:none
   .welcome-keyhints{display:none;}
   .composer-controls{gap:var(--space-2);}
   .pill-control{padding-left:var(--space-5); padding-right:var(--space-5);}
+  /* Q2 mobile composer calm: controls still wrap and none is hidden
+     (D-P4-A1-4 stands), but the decorative icon + chevron beside each
+     plain label step aside on narrow screens — the label a beginner
+     reads stays, and the pills pack into fewer rows. 44px coarse
+     targets are untouched. Desktop is unchanged. */
+  .composer-controls .pill-control > i{display:none;}
+  .composer-controls .pill-control{gap:var(--space-2); padding-left:var(--space-3); padding-right:var(--space-3);}
+  .composer-controls .query-mode-toggle{padding-left:var(--space-3); padding-right:var(--space-3); gap:var(--space-2);}
+  .composer-controls .model-selector-btn{gap:var(--space-2); padding-left:var(--space-4); padding-right:var(--space-4);}
 }
 @media (pointer:coarse){
   .btn-sm,.pill-control,.token-counter,.query-mode-toggle,.composer-select,.model-selector-btn{min-height:44px;}

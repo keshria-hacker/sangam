@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 27, Phase 26, Phase 25, Phase 24, Phase 23, Phase 22, Phase 21, Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-26-phase-25-phase-24-phase-23-phase-22-phase-21-phase-20-phase-19-phase-18-phase-17-phase-16-phase-15-phase-14-phase-13-phase-12-phase-11-phase-10-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Verification + Q1–Q3 refinement, Phase 30, Phase 29, Phase 28, Phase 27, Phase 26, Phase 25, Phase 24, Phase 23, Phase 22, Phase 21, Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-28-phase-27-phase-26-phase-25-phase-24-phase-23-phase-22-phase-21-phase-20-phase-19-phase-18-phase-17-phase-16-phase-15-phase-14-phase-13-phase-12-phase-11-phase-10-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -174,7 +174,7 @@
 │   ├── history/                # SQLite database (sangam.db)
 │   ├── uploads/                # Uploaded file storage
 │   └── logs/                   # Rotating application logs (loguru)
-├── tests/                      # Unified test tree (513 `test_*.py` files: 507 top-level, 4 integration/, 1 manual/, 1 fixture project — count from `scripts/count_docs_numbers.py`)
+├── tests/                      # Unified test tree (548 `test_*.py` files: 542 top-level, 4 integration/, 1 manual/, 1 fixture project — count from `scripts/count_docs_numbers.py`)
 │   ├── conftest.py             # Shared fixtures
 │   ├── integration/            # HTTP-level API tests
 │   ├── e2e/                    # Playwright golden paths
@@ -226,7 +226,7 @@ The lifespan handler runs on startup:
 
 On shutdown it terminates an auto-started Ollama child process and closes the rate-limit store.
 
-Startup imports are lazy (OPT-3, D-OPT3-1): `import backend.main` costs ~2.9 s, down from ~6.1 s — litellm is deferred inside `providers/{anthropic,gemini,litellm_fallback}.py` (function-level import at the single `acompletion` site + PEP 562 `__getattr__`, so existing `backend.providers.<module>.litellm.acompletion` patches keep working), chromadb is deferred in `rag.py` / `memory/store.py`, and the format libraries (pandas, openpyxl, docx, pptx, pypdf, pytesseract/PIL) are deferred in `document.py` via `__getattr__` + an explicit `_lazy()` helper that preserves the module's patchable surface (`OCR_AVAILABLE, PdfReader, PdfReadError, Image`-as-module, `Presentation, DocxDocument, pytesseract, pd, openpyxl`) — bare global lookups inside functions do NOT consult module `__getattr__`, which is why the helper exists. RSS at idle roughly halves (~340 MB → ~171 MB). The first chat turn after a restart is slower (deferred imports land there, 2.5–4.2 s vs 1.5 s) — the expected trade. One side effect the lazy litellm import removed: importing litellm used to set `TIKTOKEN_CACHE_DIR` to its bundled tokenizers dir (which ships the cl100k_base BPE every model uses); `context_manager._ensure_tiktoken_cache_dir()` now restores that pointer without importing litellm (via `importlib.util.find_spec`), called first inside `_get_encoding_for_model` — without it the first turn would try an unbounded network download of the BPE and hang behind a blackholing firewall. Per-request, `user_preferences` is read once per chat turn via `get_user_preference()` in `api_routes/common.py` (cached on `request.state`, detached shallow copy — never `db.expunge`, which broke callers mutating the held row); project import is one Core executemany instead of 2,000 ORM appends (in-process 193 ms → 57 ms). Phase 4 P4-G7 (2026-12-11) deferred the last three single-use heavy imports the same way — tenacity (skill retry loop), PIL (OpenRouter image decode), numpy (voice VAD) are function-local, pinned by `tests/test_p4_g7_cold_start.py`; spawn-to-first-`/health` median ~5.15 s → ~4.80 s on the build machine, remaining cost being 904-route registration breadth. Phase 10 P10-PERF (2026-12-13) attacked that breadth without deferring route registration: cProfile showed ~46% of the ~5.3 s CPU `import backend.main` was FastAPI building 2,836 route/dependency `ModelField`s for only 817 distinct field definitions (the auth dependency's `authorization` header field alone was rebuilt 1,179 times, once per authenticated route), each with a fresh pydantic `TypeAdapter`. `backend/field_adapter_cache.py` (installed first thing in `backend/api.py`, guarded like the P9-PERF route-match cache, kill switch `SANGAM_FIELD_CACHE=0`) shares one stateless `TypeAdapter` per distinct (mode, config, annotation, metadata, attributes) definition — each field keeps its own `field_info` — and caches typed signatures per dependency callable. Measured interleaved A/B (5 fresh processes each, contended VM): import CPU median 5.35 s → 4.32 s (−19%), peak RSS 149.1 → 144.3 MB, spawn-to-`/health` wall median 6.34 s → 5.52 s; OpenAPI document byte-identical with the cache off vs on (2,367,112 bytes, same SHA-256), route count unchanged by the cache (1,294 on the P10-PERF branch base; 1,300 after the Phase 10 Wave 1 merges). Deferred route registration remains not done: the remaining import cost is the breadth itself (111 route modules and 182 SQLAlchemy tables at Phase 26 close), and deferring it would move the cost to the first request rather than remove it. P22-PERF (2026-12-14) stripped the alias attributes pydantic drops for a standalone field from the adapter cache key (849 → 649 adapters at import, kill switch `SANGAM_ADAPTER_ALIAS_CACHE=0`) and cached `get_path_param_names` by path (`SANGAM_PATH_PARAM_CACHE=0`); import CPU median 3.98 s → 3.91 s interleaved, OpenAPI byte-identical.
+Startup imports are lazy (OPT-3, D-OPT3-1): `import backend.main` costs ~2.9 s, down from ~6.1 s — litellm is deferred inside `providers/{anthropic,gemini,litellm_fallback}.py` (function-level import at the single `acompletion` site + PEP 562 `__getattr__`, so existing `backend.providers.<module>.litellm.acompletion` patches keep working), chromadb is deferred in `rag.py` / `memory/store.py`, and the format libraries (pandas, openpyxl, docx, pptx, pypdf, pytesseract/PIL) are deferred in `document.py` via `__getattr__` + an explicit `_lazy()` helper that preserves the module's patchable surface (`OCR_AVAILABLE, PdfReader, PdfReadError, Image`-as-module, `Presentation, DocxDocument, pytesseract, pd, openpyxl`) — bare global lookups inside functions do NOT consult module `__getattr__`, which is why the helper exists. RSS at idle roughly halves (~340 MB → ~171 MB). The first chat turn after a restart used to be slower (deferred imports landed there, 2.5–4.2 s vs 1.5 s); WB-STARTUP (2026-12-16) prices the turn from the bundled table and warms LiteLLM/Chroma/tiktoken in the background, so the first chat no longer imports all of LiteLLM before the first token (measured 5–6 s → 0.6 s after warm). One side effect the lazy litellm import removed: importing litellm used to set `TIKTOKEN_CACHE_DIR` to its bundled tokenizers dir (which ships the cl100k_base BPE every model uses); `context_manager._ensure_tiktoken_cache_dir()` now restores that pointer without importing litellm (via `importlib.util.find_spec`), called first inside `_get_encoding_for_model` — without it the first turn would try an unbounded network download of the BPE and hang behind a blackholing firewall. Per-request, `user_preferences` is read once per chat turn via `get_user_preference()` in `api_routes/common.py` (cached on `request.state`, detached shallow copy — never `db.expunge`, which broke callers mutating the held row); project import is one Core executemany instead of 2,000 ORM appends (in-process 193 ms → 57 ms). Phase 4 P4-G7 (2026-12-11) deferred the last three single-use heavy imports the same way — tenacity (skill retry loop), PIL (OpenRouter image decode), numpy (voice VAD) are function-local, pinned by `tests/test_p4_g7_cold_start.py`; spawn-to-first-`/health` median ~5.15 s → ~4.80 s on the build machine, remaining cost being 904-route registration breadth. Phase 10 P10-PERF (2026-12-13) attacked that breadth without deferring route registration: cProfile showed ~46% of the ~5.3 s CPU `import backend.main` was FastAPI building 2,836 route/dependency `ModelField`s for only 817 distinct field definitions (the auth dependency's `authorization` header field alone was rebuilt 1,179 times, once per authenticated route), each with a fresh pydantic `TypeAdapter`. `backend/field_adapter_cache.py` (installed first thing in `backend/api.py`, guarded like the P9-PERF route-match cache, kill switch `SANGAM_FIELD_CACHE=0`) shares one stateless `TypeAdapter` per distinct (mode, config, annotation, metadata, attributes) definition — each field keeps its own `field_info` — and caches typed signatures per dependency callable. Measured interleaved A/B (5 fresh processes each, contended VM): import CPU median 5.35 s → 4.32 s (−19%), peak RSS 149.1 → 144.3 MB, spawn-to-`/health` wall median 6.34 s → 5.52 s; OpenAPI document byte-identical with the cache off vs on (2,367,112 bytes, same SHA-256), route count unchanged by the cache (1,294 on the P10-PERF branch base; 1,300 after the Phase 10 Wave 1 merges). Deferred route registration landed as a measured slice in Phase 27 P27-PERF (`backend/lazy_routes.py`): 30 route modules (271 routes) register on first request to their prefix plus background preload, leaving 987 eager routes at import (111 route modules and 182 SQLAlchemy tables at Phase 27 close); import CPU median 3.88 s → 3.29 s interleaved, OpenAPI canonical byte-identical, no shadowing proven, `SANGAM_LAZY_ROUTES=0` restores eager registration. Phase 28 P28-PERF extended lazy registration to 53 modules / 584 routes (674 eager; import CPU median 4.21 s → 3.63 s interleaved, OpenAPI byte-identical, no-shadow proven both orders). Phase 29 P29-PERF extended it to 72 modules / 789 routes (469 eager) by resolving re-exported handler names through a module-level `__getattr__` in `backend.api`, Phase 30 P30-PERF to 77 modules / 855 routes (405 eager; import CPU median 3.575 s → 3.380 s interleaved, OpenAPI byte-identical, no-shadow proven both orders), and Q3-QUALITY (2026-12-16) to 79 modules / 916 routes (notebooks + agents; 344 eager; import CPU median 2.50 s → 2.41 s interleaved, OpenAPI byte-identical). Phase 31 P31-PERF extended it to 84 modules / 1,037 routes (233 eager shared, 7 eager public; import CPU median 2.517 s → 2.450 s interleaved, OpenAPI byte-identical for the lazy slice), and Phase 32 P32-PERF to 90 modules / 1,132 routes (170 eager shared, 2 eager public; import CPU median 2.522 s → 2.176 s interleaved, OpenAPI byte-identical for the lazy slice). Cold start is still breadth-bound on the 170 eager core/public routes, but the launcher now waits patiently (180 s readiness) and opens the browser by itself when ready (WB-STARTUP), so a slow cold start is messaged, not a failure. P30-PERF also swept every stored `*_json` blob reader: a deeply nested stored value now degrades like an unparseable one (RecursionError-guarded, AST-pinned) instead of 500ing the read. P22-PERF (2026-12-14) stripped the alias attributes pydantic drops for a standalone field from the adapter cache key (849 → 649 adapters at import, kill switch `SANGAM_ADAPTER_ALIAS_CACHE=0`) and cached `get_path_param_names` by path (`SANGAM_PATH_PARAM_CACHE=0`); import CPU median 3.98 s → 3.91 s interleaved, OpenAPI byte-identical.
 
 #### Robustness: corrupt database-stored JSON (stabilisation batch 6, 2026-12-06)
 
@@ -236,7 +236,7 @@ Database columns that hold JSON (`*_json`, `settings_json`, `tags`) are normally
 
 There is one schema story. The live path is startup migration: `init_db` (`mainfiles/backend/database.py`) runs `Base.metadata.create_all` for fresh databases, then `_add_missing_columns` (ALTERs for columns added after a table already exists) and `_rebuild_provider_keys_pk` (composite `(provider_id, user_id)` PK) for existing databases. Every model change that affects an existing database needs its column in `_add_missing_columns` (or a rebuild) — `create_all` alone never alters an existing table.
 
-The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 66 revisions, single head `p22auto1a2b3` (Phase 22 P22-AUTO-AGENT automation run-lease columns; Phase 19 P19-AUTO-AGENT automation idempotency indexes; Phase 17 P17-CAPABILITY habits table; Phase 15 P15-PERF email folder-count covering index; Phase 13 P13-PERF history/chat-list indexes + derived trigram `messages_fts` with sync triggers, mirrored from `database.ensure_perf_indexes`; the P15 opt-in files/email FTS derived tables exist only when `SANGAM_FILES_FTS`/`SANGAM_EMAIL_FTS` is on and are created/dropped by `ensure_perf_indexes`, never by a revision; Phase 8 P8-AGENT-2; Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 182-table metadata (measured 2026-12-15 at Phase 26 close by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, 162 at Phase 7 close, 180 at Phase 8 close — see §15); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
+The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 67 revisions, single head `p30auto1a2b3` (Phase 30 P30-AUTO-AGENT budget reservations; Phase 22 P22-AUTO-AGENT automation run-lease columns; Phase 19 P19-AUTO-AGENT automation idempotency indexes; Phase 17 P17-CAPABILITY habits table; Phase 15 P15-PERF email folder-count covering index; Phase 13 P13-PERF history/chat-list indexes + derived trigram `messages_fts` with sync triggers, mirrored from `database.ensure_perf_indexes`; the P15 opt-in files/email FTS derived tables exist only when `SANGAM_FILES_FTS`/`SANGAM_EMAIL_FTS` is on and are created/dropped by `ensure_perf_indexes`, never by a revision; Phase 8 P8-AGENT-2; Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 183-table metadata (measured 2026-12-15 at Phase 30 merge by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, 162 at Phase 7 close, 180 at Phase 8 close — see §15); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
 
 ### 3.3 CORS Configuration
 
@@ -1322,6 +1322,7 @@ When a message is sent with `file_ids`, the backend uses **Retrieval-Augmented G
 | Cleanup | `delete_document_chunks()` | Remove all chunks for a deleted file |
 
 **Key properties:**
+- Keyword search folds spelling variants before BM25 scoring and spells them back in the Chroma `where_document` prefilter (`backend/hybrid_retrieval.py`): accents, compound/digraph spellings, Indic anusvara/chillu, kana variants, Ethiopic/Georgian/Urdu variant letters, tech names (cpp/C++) and grouped numbers/fractions/units meet in both directions; a fold the prefilter cannot spell is treated as a defect. Fetched bodies decode through one shared decoder (`backend/ingest_url.py::decode_body`) with superset codecs for gbk/euc-kr/big5 labels, ISO-2022 signature detection, and scored recovery when a legacy declaration lies. Extraction reads embedded app-state payloads (including Nuxt devalue) as published and states that in warnings; it never runs JavaScript.
 - ChromaDB runs in embedded mode — no external service required
 - Vector index stored on disk at `mainfiles/.chromadb/` (overridable via `CHROMA_DB_PATH`; `TEST_MODE=1` without an explicit path uses a temp-dir store instead, so test/probe backends never write fixture data into the real index — P4-G8)
 - All RAG operations catch exceptions and log warnings; chat never breaks
@@ -1362,17 +1363,23 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (519 `test_*.py` files: 513 top-level,
+The test suite is a single unified tree at `tests/` (560 `test_*.py` files: 554 top-level,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`).
-Latest milestone (Phase 27 close,
-2026-12-15): **7,409 passed-equivalent / 0 genuine
-failures / 112 skipped** of 7,521 collected (full reconciliation
-in 24 sequential sections round-robin + integration 42/42; no single green full run
+Latest milestone (Phase 32 close,
+2026-12-16): **7,832 passed-equivalent / 0 genuine / 112 skipped of 7,969 collected** (full reconciliation
+in 24 sequential sections round-robin (554 top-level files + 4 integration); raw 7,826 passed / 31 failed / 112 skipped — 6 genuine seam failures fixed and delta-verified (49 passed), 25 known virtual-adapter LAN environment failures classified in Q3, pairing not claimed; no single green full run
 claimed); smoke 155 PASS,
-tabs 406 PASS, browser release passed. The Phase 26 milestone
-(7,326 passed-equivalent of 7,438) is the prior record; the
-Phase 27 total above supersedes it. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+tabs 406 PASS. The Phase 31 milestone was 7,762 passed-equivalent of 7,899. The white-box/black-box verification + Q1–Q3 refinement that
+followed (2026-12-16, `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`)
+is not a new full-suite milestone claim: its final regression was tabs 406 PASS
++ smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
+full-suite coverage run measured **86.39% union** (100,319/116,118 statements;
+7,617 passed / 39 failed / 7 errors / 112 skipped under coverage, failures
+classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 29 milestone
+(7,582 passed-equivalent of 7,694) and Phase 28 milestone
+(7,481 passed of 7,593) are the prior records; the
+Phase 30 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -1461,7 +1468,7 @@ The `.github/workflows/ci.yml` has three jobs (`verify`, `browser-release`, `sec
 
 **browser-release** — installs Playwright 1.64.0 + Chromium and runs `scripts/verify_browser_release.py --download-fixtures` (two isolated Chromium suites for streaming, state restoration, tabs, attachments and provider switching; the gate fails if either suite fails or skips a check).
 
-> **Note:** the coverage gate is the measured pytest baseline (66.27% on Linux/CI, 66.47% on Windows, as of 2026-10-07, 1148 passed / 100 skipped on the unified tree) rather than the historical 76%, because the response-intelligence and enhanced-provider subsystems still have limited coverage. That baseline is a dated measurement, not a current suite claim — the current suite is §12.1. Raise `fail_under` in `pyproject.toml` (and the workflow) as coverage grows.
+> **Note:** the coverage gate `fail_under=66` in `pyproject.toml` is unchanged. Its origin was the measured pytest baseline (66.27% on Linux/CI, 66.47% on Windows, as of 2026-10-07, 1148 passed / 100 skipped on the unified tree) rather than the historical 76%. The current measured coverage is the Q3 union **86.39%** (100,319/116,118 statements, full suite in 10 sections, 2026-12-16; see §12.1) — the gate was deliberately not raised yet (recorded follow-up decision), so 66 is a floor, not the measured value. Raise `fail_under` in `pyproject.toml` (and the workflow) when that decision is taken.
 
 **security** — Bandit static analysis and Safety dependency scan, uploaded as build artifacts (both non-blocking).
 
@@ -1982,6 +1989,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/design-systems` | Yes | List design-system contracts (Batch 11) |
 | POST | `/api/design-systems/{id}/critique` | Yes | Measured prototype critique: contrast, hairline, shadow, type (Batch 11) |
 | POST | `/api/design-systems/{id}/transform` | Yes | bolder/quieter/distill as parameterised token operations (Batch 11) |
+| POST | `/api/design-systems/import-markdown` | Yes | Design-guide import + lint: preview or save as a contract (P29-REF) |
+| GET | `/api/design-systems/{id}/export` | Yes | Export design tokens as CSS, token JSON or a design guide (P29-REF) |
 | POST | `/api/media/graph/validate` | Yes | Node-graph validation: typed sockets, cycles, fixed registry (Batch 11) |
 | POST | `/api/media/graph/run` | Yes | Node-graph execution using existing engines, with account-owned image outputs |
 | POST | `/api/media/overlay` | Yes | Non-destructive SVG annotation overlay render (Batch 11) |
@@ -2115,7 +2124,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/security-review/poc-run` | Yes | PoC-validated security review, recon → exploit → validate → report; only validated findings reported, with CVSS + OWASP + fix patch (Phase 3 P3-14) |
 | GET | `/api/security-review/taxonomy` | Yes | OWASP vulnerability taxonomy checklist, automated vs checklist-only (Phase 3 P3-14) |
 | POST | `/api/run-budgets` | Yes | Create a run budget: per-agent / per-project / global token and spend caps with hard stops (Phase 3 P3-3) |
-| GET | `/api/run-budgets` | Yes | List run budgets with their spend ledgers (Phase 3 P3-3) |
+| GET | `/api/run-budgets` | Yes | List run budgets with spend ledgers + in-flight reserved totals (Phase 3 P3-3; P30 reservations) |
 | GET | `/api/run-budgets/{budget_id}` | Yes | Get one run budget (Phase 3 P3-3) |
 | PUT | `/api/run-budgets/{budget_id}` | Yes | Update a run budget (Phase 3 P3-3) |
 | DELETE | `/api/run-budgets/{budget_id}` | Yes | Delete a run budget (Phase 3 P3-3) |
@@ -2994,7 +3003,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 ```
 
 
-> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 182 tables.
+> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 184 tables.
 
 | Table | Defined in |
 | --- | --- |
@@ -3019,6 +3028,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `backup_runs` | `mainfiles/backend/backup_jobs.py` |
 | `blind_preferences` | `mainfiles/backend/models.py` |
 | `briefing_deliveries` | `mainfiles/backend/models.py` |
+| `budget_reservations` | `mainfiles/backend/run_guardrails.py` |
 | `caldav_accounts` | `mainfiles/backend/caldav_sync.py` |
 | `caldav_links` | `mainfiles/backend/caldav_sync.py` |
 | `calendar_events` | `mainfiles/backend/calendar_events.py` |
@@ -3141,6 +3151,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `run_approaches` | `mainfiles/backend/run_memory.py` |
 | `run_budgets` | `mainfiles/backend/run_guardrails.py` |
 | `run_file_snapshots` | `mainfiles/backend/run_file_snapshots.py` |
+| `run_idempotency_claims` | `mainfiles/backend/run_guardrails.py` |
 | `run_resume_links` | `mainfiles/backend/run_guardrails.py` |
 | `run_summaries` | `mainfiles/backend/run_memory.py` |
 | `run_triggers` | `mainfiles/backend/run_guardrails.py` |
@@ -3181,7 +3192,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `workflow_versions` | `mainfiles/backend/workflows.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 182 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 184 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
 
 ### 13.4 Startup Sequence
@@ -3190,10 +3201,11 @@ The `start.py` launcher:
 1. **Ensure virtual environment** — creates `venv/` if missing
 2. **Install dependencies** — `pip install -r requirements.txt` (with SHA-256 caching)
 3. **Bootstrap `.env`** — creates `.env` from `.env.example` if missing and fills in a valid `MASTER_KEY` when the value is blank
-4. **Free stale ports** — kills any process holding port 8001 or 5500
+4. **Free stale ports** — clears only a stale Sangam process holding port 8001 or 5500; a foreign application on either port is never killed and is reported in plain words instead (WB-STARTUP)
 5. **Start frontend first** — `python scripts/serve_frontend.py --port 5500` serving `mainfiles/frontend/` with gzip (OPT-8; was plain `python -m http.server`, which served the 6.37 MB first load uncompressed) (started before the backend so the backend's stdout pipe is not inherited)
-6. **Start backend** — `uvicorn backend.main:app --host 127.0.0.1 --port 8001` with `mainfiles/` on `PYTHONPATH`, stdout piped through the launcher
-7. **Monitor** — watches both processes; terminates both on Ctrl+C
+6. **Start backend** — `uvicorn backend.main:app --host 127.0.0.1 --port 8001` with `mainfiles/` on `PYTHONPATH`, stdout piped through the launcher (LAN mode binds Wi-Fi on the next normal start after it is enabled)
+7. **Wait and open the browser** — waits patiently for readiness (180 s, plain progress; a cold backend can need 13–22 s) and opens the browser by itself when Sangam is ready, with one calm "Sangam is running — open this address" line; JS/CSS are served `no-cache` (revalidate) so a pull cannot leave stale modules, and a user updating from a pre-fix copy should hard-refresh once (`Ctrl+Shift+R`)
+8. **Monitor** — watches both processes; terminates both on Ctrl+C
 
 The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exists solely to surface a Windows AppLocker/Application-Control DLL block; off Windows it cost ~0.94 s and ~50 MB idle RSS for a check that can never fire there). This bootstrap behavior is intentional: first-time setup is friction-free, and the generated `MASTER_KEY` is required to encrypt provider API keys safely at rest.
 
@@ -3270,7 +3282,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 27, Phase 26, Phase 25, Phase 24, Phase 23, Phase 22, Phase 21, Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Verification + Q1–Q3 refinement, Phase 30, Phase 29, Phase 28, Phase 27, Phase 26, Phase 25, Phase 24, Phase 23, Phase 22, Phase 21, Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3400,10 +3412,15 @@ Gemini/Grok/Copilot) as feature research. Same-feature variants were
 compared and the best picked or combined. Single-person shape throughout;
 team/multi-user deprioritised (owner-scoping stays as security).
 Counts stay **729/4/0**; local only, no push. Current shape measured
-2026-12-15 at Phase 26 close (verified: suite 7,326
-passed-equivalent / 0 genuine / 112 skipped of 7,438 collected,
-full reconciliation in 24 sections round-robin + integration 42/42, no single green full run
-claimed; smoke 155 PASS, tabs 406 PASS; Phase 25 close was suite
+2026-12-16 at verification + Q1–Q3 refinement close (base `eff22c31`; latest
+full-suite milestone Phase 30 close: suite 7,654 passed-equivalent / 0 genuine / 112 skipped of 7,766 collected,
+full reconciliation in 24 sections round-robin, no single green full run
+claimed; verification final regression smoke 155 PASS, tabs 406 PASS, coverage
+86.39% union — see §12.1; Phase 29 close was suite 7,582 passed-equivalent of
+7,694, Phase 28 close was suite
+7,481 passed of 7,593, Phase 27 close was suite
+7,409 passed-equivalent of 7,521, Phase 26 close was suite
+7,326 passed-equivalent of 7,438, Phase 25 close was suite
 7,202 passed-equivalent of 7,314, Phase 24 close was suite
 7,182 passed-equivalent of 7,294, Phase 23 close was suite
 7,101 passed-equivalent of 7,213, Phase 22 close was suite
@@ -3417,7 +3434,7 @@ passed-equivalent of 6,754, Phase 15 close 6,601 of 6,713,
 Phase 14 close 6,533 of 6,645, Phase 13 close 6,478 of 6,590)
 (`scripts/count_docs_numbers.py` + live-route walk; Phase 9 close was
 1294 routes / 109 modules / 397 test files / 151 JS / 28 tabs / Create 9):
-**1,327 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
+**1,329 `/api` routes** (§13.2 rows, … → 1289 → 1294 → 1300 (P10-SHEET +1,
 P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P13-CAPABILITY +2: research-job delete, draft duplicate) → 1303
 (P14-CAPABILITY +1: artifact duplicate/save-as-new) → 1305
@@ -3430,17 +3447,19 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P18-PLAN +1: research plan annotation decide) → 1323
 (P18-EVERYDAY +5: everyday money/dates/text/colour/image) → 1324
 (P19-PLAN +1: chat Agent Plan first decide) → 1327
-(P19-EVERYDAY +3: life import, quick-notes export/import), 0 stale;
+(P19-EVERYDAY +3: life import, quick-notes export/import) → 1329
+(P29-REF +2: design-guide import-markdown + token export), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
-modules**, **182 tables**, **66 Alembic revisions** (single head
-`p22auto1a2b3`), **513 test files** (507 top-level), **155 frontend JS
+modules**, **184 tables**, **68 Alembic revisions** (single head
+`p32auto1a2b3`), **560 test files** (554 top-level), **155 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
 135 schema settings, 65 agent tools (P17 extract_web_page +
 everyday_tool), 46 automation step types (47-entry catalogue, P17
 web_extract), 20 artwork images / 68 variants, 179 named subset icons,
-46 indexed skills, first-load text wire 444,695 B gzipped at Phase 26
-close (budget <455,000 B, pinned by `tests/test_p12_perf.py`,
+46 indexed skills, lazy routes 90 modules / 1,132 routes (170 eager shared),
+first-load text wire 448,154 B gzipped at Phase 32 close
+(budget <455,000 B, 6,846 B headroom; pinned by `tests/test_p12_perf.py`,
 `tests/test_p14_perf.py` and `tests/test_p26_perf_stress.py`). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
@@ -3600,7 +3619,14 @@ owns the model, a hand-written tokenizer/parser/evaluator (arithmetic,
 comparisons, concatenation, cell/range/cross-sheet refs, SUM/AVERAGE/
 MIN/MAX/COUNT/COUNTA/IF/IFERROR/AND/OR/NOT/ROUND/ABS/SQRT/POWER/MOD/
 INT/LEN/UPPER/LOWER/TRIM/CONCAT/LEFT/RIGHT/MID/DATE/YEAR/MONTH/DAY/
-TODAY; errors are values — `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`,
+TODAY, plus P30-OFFICE daily-driver families — COUNTIF/COUNTIFS/
+SUMIF/SUMIFS/AVERAGEIF/AVERAGEIFS/MAXIFS/MINIFS, VLOOKUP/HLOOKUP/
+INDEX/MATCH/XLOOKUP/IFNA/ISNA, MEDIAN/LARGE/SMALL/COUNTBLANK/
+SUMPRODUCT, TEXTJOIN/SUBSTITUTE/REPT/EXACT/PROPER/VALUE, EDATE/
+EOMONTH/WEEKDAY/DATEVALUE — with Excel semantics for ROUND halves,
+SEARCH/criteria wildcards and DATE/TIME overflow, and `_xlfn.`/
+`COM.MICROSOFT.` file spellings written and read; errors are values
+— `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`,
 `#CIRC!` — and arbitrary code is never evaluated), number/currency (₹,
 Indian digit grouping)/percent/date formatting, structural edits with
 reference shifting (insert/delete row/column, fill with relative-ref

@@ -384,8 +384,10 @@ def _rows(content: str, artifact_type: str) -> list[list[str]]:
         if not sheet["cells"]:
             return [[""]]
         values = evaluate_workbook(wb)[0]
-        max_row = max(parse_ref(r)[0] for r in sheet["cells"])
-        max_col = max(parse_ref(r)[1] for r in sheet["cells"])
+        # Spilled values past the last filled cell are data
+        # too (P32-OFFICE); the rectangle covers them.
+        max_row = max(parse_ref(r)[0] for r in values)
+        max_col = max(parse_ref(r)[1] for r in values)
         from .spreadsheet import MAX_EXPORT_GRID_CELLS  # noqa: PLC0415 — lazy, same reason
         if max_row * max_col > MAX_EXPORT_GRID_CELLS:
             raise DocumentExportError(
@@ -1849,7 +1851,9 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
     )
     sheet = wb["sheets"][wb.get("active", 0)]
     values = evaluate_workbook(wb)[wb.get("active", 0)]
-    refs = list(sheet["cells"])
+    # Spilled values past the last filled cell print too
+    # (P32-OFFICE).
+    refs = list(values)
     max_row = max((parse_ref(r)[0] for r in refs), default=1)
     max_col = max((parse_ref(r)[1] for r in refs), default=1)
     areas = []
@@ -1883,7 +1887,7 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
     replaced = 0
     hidden = 0
 
-    cond_styles = conditional_styles(sheet, values)
+    cond_styles = conditional_styles(sheet, values, wb)
     hidden_rows = set(sheet.get("hidden_rows") or [])
     hidden_cols = set(sheet.get("hidden_cols") or [])
     for area_idx, (r_start, c_start, r_end, c_end) in enumerate(areas):
@@ -1914,7 +1918,7 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
                 span_cols[0] if span_cols else mc1,
                 sum(width_of[c] for c in span_cols))
 
-        def draw_row(row, baseline, bold=False, cols=cols,  # noqa: PLR0913,PLR0917 — bound loop state, called in one place
+        def draw_row(row, baseline, bold=False, cols=cols,  # noqa: PLR0913,PLR0915,PLR0917 — bound loop state, called in one place
                      width_of=width_of, rows=rows, merges=merges,
                      merge_span=merge_span):
             nonlocal replaced
@@ -1943,15 +1947,53 @@ def _sheet_pdf(title: str, wb: dict) -> tuple[bytes, str]:  # noqa: PLR0915,PLR0
                 if bar:
                     r, g, bl = _rgb(bar["colour"][1:])
                     fraction = bar["fraction"]
-                    bar_w = span_width * abs(fraction) * 0.92
-                    bar_x = x + 2 if fraction >= 0 else \
-                        x + span_width / 2 - bar_w
-                    if fraction < 0:
-                        bar_w = min(bar_w, span_width / 2 - 2)
-                    stream.append(
-                        b"%.3f %.3f %.3f rg %.1f %.1f %.1f 11 re f"
-                        % (r, g, bl, bar_x, baseline - 3,
-                           max(0.0, bar_w)))
+                    # Lengths are percent of the cell; a middle
+                    # axis gives each side half (P29-OFFICE).
+                    min_len = bar.get("min_length", 0) / 100
+                    max_len = bar.get("max_length", 92) / 100
+                    width = min_len + abs(fraction) * (
+                        max_len - min_len)
+                    if bar.get("axis") == "middle":
+                        bar_w = span_width * width / 2
+                        bar_x = x + span_width / 2 if \
+                            fraction >= 0 else \
+                            x + span_width / 2 - bar_w
+                    else:
+                        bar_w = span_width * width
+                        bar_x = x + 2
+                    if bar.get("gradient") and bar_w > 0:
+                        # A fading bar prints as strips lightening
+                        # towards its end.
+                        strips = 8
+                        for strip in range(strips):
+                            at = strip / strips
+                            fade = at if fraction >= 0 else 1 - at
+                            mix = 0.6 * fade
+                            stream.append(
+                                b"%.3f %.3f %.3f rg %.1f %.1f "
+                                b"%.1f 11 re f"
+                                % (r + (1 - r) * mix,
+                                   g + (1 - g) * mix,
+                                   bl + (1 - bl) * mix,
+                                   bar_x + bar_w * at,
+                                   baseline - 3,
+                                   bar_w / strips + 0.5))
+                    else:
+                        stream.append(
+                            b"%.3f %.3f %.3f rg %.1f %.1f %.1f "
+                            b"11 re f"
+                            % (r, g, bl, bar_x, baseline - 3,
+                               max(0.0, bar_w)))
+                    if bar.get("axis") == "middle":
+                        ar, ag, ab = _rgb(
+                            (bar.get("axis_colour")
+                             or "#000000")[1:])
+                        stream.append(
+                            b"%.3f %.3f %.3f rg %.1f %.1f 1 11 "
+                            b"re f"
+                            % (ar, ag, ab,
+                               x + span_width / 2 - 0.5,
+                               baseline - 3))
                     hide_value = bar.get("show_value") is False
                 icon = cond.get("icon")
                 icon_w = 0
