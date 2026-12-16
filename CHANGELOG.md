@@ -124,6 +124,31 @@
   Same agent tools (everyday_tool read-only, edit_photo
   approval unchanged), no new route/tool/table. Counts
   729/4/0 unchanged; local only.
+### P31-PERF-STRESS — lazy slice 7, devices/voice bounds (2026-12-16)
+
+- Cold start: distribution, polish, deferred, run-guardrails and
+  workflows (121 routes, 10 of them public) now register lazily —
+  84 modules / 1,037 routes lazy, eager shared routes at import
+  344 -> 233, public 17 -> 7, tables 183 both ways, OpenAPI paths
+  unchanged (2,334; pairing input schemas gained bounds). Every
+  public path (embed script, OpenSearch, shared note, webhooks) is
+  prefix-covered and first-hit pinned; no-shadow proof now covers
+  both routers in both lazy orders. Interleaved import CPU median
+  2.517 -> 2.450 s, peak RSS 120.7 -> 116.8 MB. Also fixed:
+  `/api/tools/search`-style paths spuriously loading a lazy module
+  whose segment they happened to end with.
+- Devices: pairing inputs bounded + strict on the public phone
+  front door (plain 422 for huge/unknown fields), the in-memory
+  pairing cache prunes terminal-expired entries instead of growing
+  and being linearly scanned forever, cache races under concurrent
+  host/phone requests closed, pairing/device lists bounded.
+- Voice engines: Kokoro/faster-whisper models load once per
+  process (status probes used to re-initialise them), load
+  failures retry at most every 30 s, synthesised audio is clipped
+  and size-capped, engine-server responses are streamed and
+  capped with wrong-shape JSON degrading plainly, and temp-file/
+  upload filenames are Windows-safe. Counts 729/4/0 unchanged;
+  local only. Record: docs/planning/phase31/P31-PERF-STRESS.md.
 
 ### Q1-CALM — quality/access/usability refinement (2026-12-16)
 

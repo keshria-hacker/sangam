@@ -43,7 +43,7 @@ from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -94,15 +94,25 @@ _GENERIC_FAILURE = "invalid or expired code"
 _LIVE = ("pending", "requested", "approved")
 
 
+# P31-PERF: bounded, strict pairing inputs. These endpoints are the
+# public phone front door; an unbounded secret/code/device_name was
+# hashed, queried and (for device_name) persisted whole, and unknown
+# fields were silently dropped. Real values are tiny (128-bit secret
+# ~22 chars, 6-digit code, device_name column is String(200)), so
+# anything past these bounds is a plain 422 before any DB work.
 class PairingStartIn(BaseModel):
-    device_name: str | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    device_name: str | None = Field(default=None, max_length=200)
 
 
 class PairingPresentIn(BaseModel):
-    pairing_id: str | None = None
-    secret: str | None = None
-    code: str | None = None
-    device_name: str | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    pairing_id: str | None = Field(default=None, max_length=128)
+    secret: str | None = Field(default=None, max_length=256)
+    code: str | None = Field(default=None, max_length=32)
+    device_name: str | None = Field(default=None, max_length=200)
 
 
 async def _lan_flags(db: AsyncSession, user_id: str) -> tuple[bool, bool]:
@@ -166,8 +176,12 @@ async def _hydrate_pairing(db: AsyncSession, pairing_id: str,
 
 
 async def _hydrate_pairings_for_user(db: AsyncSession, user_id: str) -> None:
+    # P31-PERF: bounded hydration — the newest 100 rows, not every
+    # pairing ever made (the list is a host status view; older rows
+    # stay in the DB and hydrate individually by id/secret/code).
     result = await db.execute(
         select(PendingPairing).where(PendingPairing.user_id == user_id)
+        .order_by(PendingPairing.created_at.desc()).limit(100)
     )
     for row in result.scalars().all():
         if row.pairing_id in PAIRINGS:
@@ -536,7 +550,8 @@ def _device_row(device: PairedDevice) -> dict:
 async def list_devices(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     result = await db.execute(select(PairedDevice)
                               .where(PairedDevice.user_id == user.id)
-                              .order_by(PairedDevice.created_at.desc()))
+                              .order_by(PairedDevice.created_at.desc())
+                              .limit(500))  # P31-PERF: bounded list
     return {"devices": [_device_row(d) for d in result.scalars().all()]}
 
 

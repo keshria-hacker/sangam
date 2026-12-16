@@ -44,6 +44,7 @@ import json
 import os
 import secrets
 import socket
+import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -254,48 +255,80 @@ class Pairing:
 # a fresh process starts empty and hydrates from the DB on first use
 # (see devices_routes._hydrate_*). In-memory state wins while present.
 PAIRINGS: dict[str, Pairing] = {}
+# P31-PERF: serialises cache mutation vs iteration. create_pairing's
+# live-code uniqueness check-then-add and prune's delete-while-find-
+# iterates were both racy under concurrent host/phone requests.
+_PAIRINGS_LOCK = threading.RLock()
+
+
+def prune_pairings() -> int:
+    """Drop terminal pairings past expiry from the in-memory cache.
+
+    P31-PERF: PAIRINGS only ever grew — every pairing ever made was
+    swept and linearly scanned on each code/secret presentation for
+    the life of the process. Terminal-and-expired entries are safe
+    to drop: the DB row is the fallback and hydrates the same
+    claimed/denied/expired status on demand, so exactly-once claim
+    and the denied distinction survive. Live pairings and
+    terminal-but-unexpired ones (the phone may still poll and must
+    learn "denied") are kept."""
+    with _PAIRINGS_LOCK:
+        now = _now()
+        stale = [pid for pid, p in PAIRINGS.items()
+                 if p.status in ("claimed", "denied", "expired")
+                 and p.expires_at <= now]
+        for pid in stale:
+            del PAIRINGS[pid]
+        return len(stale)
 
 
 def create_pairing(user_id: str, device_name: str) -> Pairing:
-    for p in list(PAIRINGS.values()):
-        p.sweep()
-    pairing = Pairing(user_id, device_name)
-    live_codes = {p.code for p in PAIRINGS.values() if p.status in ("pending", "requested", "approved")}
-    while pairing.code in live_codes:
-        pairing.code = f"{secrets.randbelow(900000) + 100000:06d}"
-        pairing._code_hash = _hash_token(pairing.code)
-    PAIRINGS[pairing.pairing_id] = pairing
-    return pairing
+    with _PAIRINGS_LOCK:
+        prune_pairings()
+        for p in list(PAIRINGS.values()):
+            p.sweep()
+        pairing = Pairing(user_id, device_name)
+        live_codes = {p.code for p in PAIRINGS.values() if p.status in ("pending", "requested", "approved")}
+        while pairing.code in live_codes:
+            pairing.code = f"{secrets.randbelow(900000) + 100000:06d}"
+            pairing._code_hash = _hash_token(pairing.code)
+        PAIRINGS[pairing.pairing_id] = pairing
+        return pairing
 
 
 _LIVE_OR_TERMINAL = ("pending", "requested", "approved", "denied", "expired", "claimed")
 
 
 def find_pairing_by_code(code: str) -> Pairing | None:
-    for p in PAIRINGS.values():
-        p.sweep()
-        if p.code == code and p.status in _LIVE_OR_TERMINAL:
-            return p
-    return None
+    with _PAIRINGS_LOCK:
+        prune_pairings()
+        for p in list(PAIRINGS.values()):
+            p.sweep()
+            if p.code == code and p.status in _LIVE_OR_TERMINAL:
+                return p
+        return None
 
 
 def find_pairing_by_secret(secret: str) -> Pairing | None:
-    for p in PAIRINGS.values():
-        p.sweep()
-        if p.verify_secret(secret) and p.status in _LIVE_OR_TERMINAL:
-            return p
-    return None
+    with _PAIRINGS_LOCK:
+        prune_pairings()
+        for p in list(PAIRINGS.values()):
+            p.sweep()
+            if p.verify_secret(secret) and p.status in _LIVE_OR_TERMINAL:
+                return p
+        return None
 
 
 def expire_all_pairings() -> int:
     """Expire every pending/approved pairing (used on cert regeneration)."""
-    n = 0
-    for p in PAIRINGS.values():
-        p.sweep()
-        if p.status in ("pending", "requested", "approved"):
-            p.status = "expired"
-            n += 1
-    return n
+    with _PAIRINGS_LOCK:
+        n = 0
+        for p in list(PAIRINGS.values()):
+            p.sweep()
+            if p.status in ("pending", "requested", "approved"):
+                p.status = "expired"
+                n += 1
+        return n
 
 
 # ---------------------------------------------------------------------------
