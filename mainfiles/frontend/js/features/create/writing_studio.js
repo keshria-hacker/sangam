@@ -83,6 +83,7 @@ async function copyText(text, button) {
   }
 }
 
+const STALE_NOTE = '<p class="settings-hint">That result is for the earlier words — your newer edits were not included. Run it again for the current words.</p>';
 function showError(out, err) {
   out.innerHTML = `<p class="team-error">${escapeHtml(err?.message || String(err))}</p>`;
 }
@@ -206,45 +207,62 @@ export async function renderWritingStudio(bodyEl) {
   const $ = (sel) => bodyEl.querySelector(sel);
 
   // ---- 6. Reader pass (P3-75): report-only, never rewrites.
-  $('[data-ws-reader-run]').addEventListener('click', async () => {
+  let readerBusy = false;
+  $('[data-ws-reader-run]').addEventListener('click', async (ev) => {
+    if (readerBusy) return;
+    const btn = ev.currentTarget;
     const out = $('[data-ws-reader-out]');
     const text = $('[data-ws-reader-input]').value;
+    const audience = $('[data-ws-reader-audience]').value;
     if (!text.trim()) { out.innerHTML = '<p class="settings-hint">Paste a draft first.</p>'; markInvalid($('[data-ws-reader-input]')); return; }
+    readerBusy = true; btn.disabled = true;
+    out.innerHTML = '<p class="settings-hint">Reading your draft…</p>';
     try {
-      const data = await (await apiPost('/writing/first-reader', {
-        text, audience: $('[data-ws-reader-audience]').value,
-      })).json();
+      const data = await (await apiPost('/writing/first-reader', { text, audience })).json();
       const rows = (data.attention || []).map((a) =>
         `<div class="kn-mem-row"><strong>Passage ${a.passage}</strong> (${a.words} words)` +
-        `${a.flags.length ? ` — ${escapeHtml(a.flags.join(', '))}` : ''}` +
-        `<p class="settings-hint">${escapeHtml(a.preview)}</p></div>`).join('');
-      out.innerHTML = `<p class="settings-hint">Skim view: ${escapeHtml(data.skim.title || '(no title)')} · ` +
-        `${data.skim.word_count} words` +
-        `${data.quit_risk_passages.length ? ` · quit-risk passages: ${data.quit_risk_passages.join(', ')}` : ' · no quit-risk passages'}` +
-        `</p>${rows}<p class="settings-hint">${escapeHtml(data.note)}</p>`;
+        `${a.flags?.length ? ` — ${escapeHtml(a.flags.join(', '))}` : ''}` +
+        `<p class="settings-hint">${escapeHtml(a.preview || '')}</p></div>`).join('');
+      const quit = data.quit_risk_passages || [];
+      out.innerHTML = `<p class="settings-hint">Skim view: ${escapeHtml(data.skim?.title || '(no title)')} · ` +
+        `${data.skim?.word_count ?? 0} words` +
+        `${quit.length ? ` · quit-risk passages: ${quit.join(', ')}` : ' · no quit-risk passages'}` +
+        `</p>${rows}<p class="settings-hint">${escapeHtml(data.note || '')}</p>`
+        + ($('[data-ws-reader-input]').value !== text
+          || $('[data-ws-reader-audience]').value !== audience ? STALE_NOTE : '');
     } catch (err) { showError(out, err); }
+    finally { readerBusy = false; btn.disabled = false; if (document.activeElement === document.body) btn.focus(); }
   });
 
   // ---- 1. Clean pasted text
-  $('[data-ws-purge-run]').addEventListener('click', async () => {
+  let purgeBusy = false;
+  $('[data-ws-purge-run]').addEventListener('click', async (ev) => {
+    if (purgeBusy) return;
+    const btn = ev.currentTarget;
     const input = $('[data-ws-purge-input]').value;
     const countEl = $('[data-ws-purge-count]');
     const out = $('[data-ws-purge-out]');
-    if (!input) {
+    if (!input.trim()) {
       countEl.textContent = 'Paste some text first.';
+      out.hidden = true;
       markInvalid($('[data-ws-purge-input]'));
       return;
     }
+    purgeBusy = true; btn.disabled = true;
+    countEl.textContent = 'Cleaning…';
     try {
       const data = await (await apiPost('/writing/purge-invisible', { text: input })).json();
-      countEl.textContent = data.removed_count === 0
+      countEl.textContent = (data.removed_count === 0
         ? 'No invisible characters found — the text is already clean.'
-        : `Removed ${data.removed_count} invisible character${data.removed_count === 1 ? '' : 's'}.`;
+        : `Removed ${data.removed_count} invisible character${data.removed_count === 1 ? '' : 's'}.`)
+        + ($('[data-ws-purge-input]').value !== input
+          ? ' That is for the earlier words — clean again for your newer edits.' : '');
       out.hidden = false;
       out.textContent = data.cleaned_text;
     } catch (err) {
-      showError(countEl, err);
-    }
+      out.hidden = true;
+      countEl.textContent = `Could not clean the text: ${err?.message || err} Your words are unchanged — try again.`;
+    } finally { purgeBusy = false; btn.disabled = false; if (document.activeElement === document.body) btn.focus(); }
   });
 
   // ---- 2. Rewrite in a tone
@@ -268,6 +286,8 @@ export async function renderWritingStudio(bodyEl) {
         <div class="writing-actions">
           <button class="btn-secondary btn-sm" type="button" data-ws-rewrite-copy>Copy</button>
         </div>`;
+      if ($('[data-ws-rewrite-input]').value !== input
+        || $('[data-ws-rewrite-tone]').value !== tone) out.insertAdjacentHTML('beforeend', STALE_NOTE);
       out.querySelector('[data-ws-rewrite-copy]').addEventListener('click', (ev) => {
         copyText(data.rewritten_text, ev.currentTarget);
       });
@@ -275,11 +295,15 @@ export async function renderWritingStudio(bodyEl) {
       showError(out, err);
     } finally {
       btn.disabled = false;
+      if (document.activeElement === document.body) btn.focus();
     }
   });
 
   // ---- 3. Citation
-  $('[data-ws-cite-run]').addEventListener('click', async () => {
+  let citeBusy = false;
+  $('[data-ws-cite-run]').addEventListener('click', async (ev) => {
+    if (citeBusy) return;
+    const btn = ev.currentTarget;
     const title = $('[data-ws-cite-title]').value.trim();
     const authorsRaw = $('[data-ws-cite-authors]').value;
     const yearRaw = $('[data-ws-cite-year]').value.trim();
@@ -290,7 +314,10 @@ export async function renderWritingStudio(bodyEl) {
     const year = yearRaw ? Number(yearRaw) : null;
     if (!title) { out.innerHTML = '<p class="team-error">Give the citation a title first.</p>'; markInvalid($('[data-ws-cite-title]')); return; }
     if (!authors.length) { out.innerHTML = '<p class="team-error">Add at least one author first.</p>'; markInvalid($('[data-ws-cite-authors]')); return; }
-    if (yearRaw && !Number.isInteger(year)) { out.innerHTML = '<p class="team-error">The year must be a whole number, like 2026.</p>'; markInvalid($('[data-ws-cite-year]')); return; }
+    if (yearRaw && (!Number.isInteger(year) || year < 1000 || year > 2100)) { out.innerHTML = '<p class="team-error">The year must be a whole number between 1000 and 2100, like 2026.</p>'; markInvalid($('[data-ws-cite-year]')); return; }
+    const snapshot = [title, authorsRaw, yearRaw, venue, type].join('\n');
+    citeBusy = true; btn.disabled = true;
+    out.innerHTML = '<p class="settings-hint">Building citation…</p>';
     try {
       const data = await (await apiPost('/writing/citation', {
         title, authors, year, venue, type,
@@ -300,12 +327,16 @@ export async function renderWritingStudio(bodyEl) {
         <div class="writing-actions">
           <button class="btn-secondary btn-sm" type="button" data-ws-cite-copy>Copy BibTeX</button>
         </div>`;
+      const now = [$('[data-ws-cite-title]').value.trim(), $('[data-ws-cite-authors]').value,
+        $('[data-ws-cite-year]').value.trim(), $('[data-ws-cite-venue]').value.trim(),
+        $('[data-ws-cite-type]').value].join('\n');
+      if (now !== snapshot) out.insertAdjacentHTML('beforeend', STALE_NOTE);
       out.querySelector('[data-ws-cite-copy]').addEventListener('click', (ev) => {
         copyText(data.bibtex, ev.currentTarget);
       });
     } catch (err) {
       showError(out, err);
-    }
+    } finally { citeBusy = false; btn.disabled = false; if (document.activeElement === document.body) btn.focus(); }
   });
 
   // ---- 4. Rewrite code comments
@@ -333,6 +364,9 @@ export async function renderWritingStudio(bodyEl) {
         <div class="writing-actions">
           <button class="btn-secondary btn-sm" type="button" data-ws-comments-copy>Copy</button>
         </div>`;
+      if ($('[data-ws-comments-input]').value !== code
+        || $('[data-ws-comments-language]').value !== language
+        || $('[data-ws-comments-persona]').value !== persona) out.insertAdjacentHTML('beforeend', STALE_NOTE);
       out.querySelector('[data-ws-comments-copy]').addEventListener('click', (ev) => {
         copyText(data.code, ev.currentTarget);
       });
@@ -340,6 +374,7 @@ export async function renderWritingStudio(bodyEl) {
       showError(out, err);
     } finally {
       btn.disabled = false;
+      if (document.activeElement === document.body) btn.focus();
     }
   });
 
@@ -372,10 +407,30 @@ export async function renderWritingStudio(bodyEl) {
 
   let polishSuggestions = [];
   let polishDismissed = new Set();
+  let polishBusy = false;
+  let checkedText = null;
+  function syncPolishBusy() {
+    $('[data-ws-polish-run]').disabled = polishBusy;
+    $('[data-ws-polish-accept-all]').disabled = polishBusy;
+    bodyEl.querySelectorAll('[data-polish-accept],[data-polish-reject]')
+      .forEach((b) => { b.disabled = polishBusy; });
+  }
+  $('[data-ws-polish-input]').addEventListener('input', () => {
+    if (checkedText !== null && !polishBusy
+      && $('[data-ws-polish-input]').value !== checkedText && polishSuggestions.length) {
+      polishSuggestions = [];
+      checkedText = null;
+      $('[data-ws-polish-status]').textContent = 'Draft changed since the check, so the old suggestions were cleared. Press Check writing again.';
+      polishRender();
+    }
+  });
   const polishKey = (s) => `${s.rule}|${s.quote}`;
   const polishVisible = () => polishSuggestions.filter((s) => !polishDismissed.has(polishKey(s)));
 
   function polishRender() {
+    const activeId = document.activeElement?.dataset?.polishAccept
+      || document.activeElement?.dataset?.polishReject || null;
+    const activeKind = document.activeElement?.dataset?.polishAccept ? 'accept' : 'reject';
     updateWordCount();
     const preview = $('[data-ws-polish-preview]');
     const list = $('[data-ws-polish-list]');
@@ -387,6 +442,7 @@ export async function renderWritingStudio(bodyEl) {
       preview.innerHTML = '';
       list.innerHTML = '';
       acceptAll.hidden = true;
+      if (activeId) $('[data-ws-polish-run]').focus();
       return;
     }
     // Preview with underlines. Suggestions are non-overlapping and in
@@ -419,19 +475,35 @@ export async function renderWritingStudio(bodyEl) {
     list.querySelectorAll('[data-polish-reject]').forEach((btn) => {
       btn.addEventListener('click', () => polishReject(btn.dataset.polishReject));
     });
+    syncPolishBusy();
+    if (activeId) {
+      const next = list.querySelector(`[data-polish-${activeKind}="${CSS.escape(activeId)}"]`)
+        || list.querySelector('[data-polish-accept]');
+      (next || $('[data-ws-polish-run]')).focus();
+    }
   }
 
   async function polishCheck(keepDismissed = false) {
+    if (polishBusy) return;
     const input = $('[data-ws-polish-input]').value;
     const status = $('[data-ws-polish-status]');
     if (!input.trim()) {
       status.textContent = 'Paste a draft first.';
+      markInvalid($('[data-ws-polish-input]'));
       return;
     }
     if (!keepDismissed) polishDismissed = new Set();
+    polishBusy = true; syncPolishBusy();
     status.textContent = 'Checking…';
     try {
       const data = await (await apiPost('/writing/polish', { text: input })).json();
+      if ($('[data-ws-polish-input]').value !== input) {
+        polishSuggestions = []; checkedText = null;
+        status.textContent = 'Your draft changed while checking, so those suggestions were not shown. Press Check writing again for the current words.';
+        polishRender();
+        return;
+      }
+      checkedText = input;
       polishSuggestions = data.suggestions || [];
       const visible = polishVisible();
       const fixes = visible.filter((s) => s.kind === 'fix').length;
@@ -442,11 +514,12 @@ export async function renderWritingStudio(bodyEl) {
           + `(${fixes} fix${fixes === 1 ? '' : 'es'}, ${reviews} to review).`;
       polishRender();
     } catch (err) {
-      showError(status, err);
-    }
+      status.textContent = `Could not check the draft: ${err?.message || err} Your words are unchanged — try again.`;
+    } finally { polishBusy = false; syncPolishBusy(); }
   }
 
   async function polishAccept(id) {
+    if (polishBusy) return;
     const s = polishSuggestions.find((x) => x.id === id);
     if (!s) return;
     const status = $('[data-ws-polish-status]');
@@ -457,24 +530,34 @@ export async function renderWritingStudio(bodyEl) {
       polishRender();
       return;
     }
+    const snapshot = $('[data-ws-polish-input]').value;
+    polishBusy = true; syncPolishBusy();
     try {
       const data = await (await apiPost('/writing/polish/apply', {
-        text: $('[data-ws-polish-input]').value,
-        accepted: [s],
+        text: snapshot, accepted: [s],
       })).json();
+      if ($('[data-ws-polish-input]').value !== snapshot) {
+        polishSuggestions = []; checkedText = null;
+        status.textContent = 'Your newer words were kept, so that fix was not applied. Press Check writing again.';
+        polishRender();
+        return;
+      }
       if (data.skipped?.length) {
         status.textContent = 'That fix no longer matches the text — re-run the check.';
       } else {
         $('[data-ws-polish-input]').value = data.text;
+        checkedText = data.text;
         status.textContent = `Applied: ${s.quote} → ${s.replacement === '' ? '(removed)' : s.replacement}.`;
       }
-      await polishCheck(true);
     } catch (err) {
-      showError(status, err);
-    }
+      status.textContent = `Could not apply that fix: ${err?.message || err} Your words are unchanged.`;
+      return;
+    } finally { polishBusy = false; syncPolishBusy(); }
+    await polishCheck(true);
   }
 
   function polishReject(id) {
+    if (polishBusy) return;
     const s = polishSuggestions.find((x) => x.id === id);
     if (!s) return;
     polishDismissed.add(polishKey(s));
@@ -483,21 +566,31 @@ export async function renderWritingStudio(bodyEl) {
   }
 
   async function polishAcceptAll() {
+    if (polishBusy) return;
     const fixes = polishVisible().filter((s) => s.kind === 'fix');
     if (!fixes.length) return;
     const status = $('[data-ws-polish-status]');
+    const snapshot = $('[data-ws-polish-input]').value;
+    polishBusy = true; syncPolishBusy();
     try {
       const data = await (await apiPost('/writing/polish/apply', {
-        text: $('[data-ws-polish-input]').value,
-        accepted: fixes,
+        text: snapshot, accepted: fixes,
       })).json();
+      if ($('[data-ws-polish-input]').value !== snapshot) {
+        polishSuggestions = []; checkedText = null;
+        status.textContent = 'Your newer words were kept, so those fixes were not applied. Press Check writing again.';
+        polishRender();
+        return;
+      }
       $('[data-ws-polish-input]').value = data.text;
+      checkedText = data.text;
       status.textContent = `Applied ${data.applied_count} fix${data.applied_count === 1 ? '' : 'es'}`
-        + (data.skipped.length ? `, ${data.skipped.length} skipped.` : '.');
-      await polishCheck(true);
+        + (data.skipped?.length ? `, ${data.skipped.length} skipped.` : '.');
     } catch (err) {
-      showError(status, err);
-    }
+      status.textContent = `Could not apply those fixes: ${err?.message || err} Your words are unchanged.`;
+      return;
+    } finally { polishBusy = false; syncPolishBusy(); }
+    await polishCheck(true);
   }
 
   $('[data-ws-polish-run]').addEventListener('click', () => polishCheck(false));

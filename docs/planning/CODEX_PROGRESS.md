@@ -7885,3 +7885,13 @@ proposal transitions conditional. 14 new tests (12F/2P
 pre-fix), neighbours 48 passed. Counts 729/4/0, no shape
 change, no migration, local only. Detail
 docs/planning/phase36/P36-AUTO-AGENT.md.
+
+P36-UI29 (2026-12-16, `p36-ui` on `684d0db5`): UI round 29,
+Create tools (design/writing/data) unseen-state honesty —
+confirm-before-overwrite, stale export/result labelling,
+fire-once submits, polish stale-offset clearing, data
+run-blocks-until-reload, confirmation tied to exact ops,
+poll retry, no duplicate insert. 161 related tests passed,
+probe 54/54 desktop+mobile, first-load unchanged lazy
+(448,422 walk / 448,751 recorded, <455,000), counts 729/4/0.
+Record `docs/planning/phase36/P36-UI29.md`.

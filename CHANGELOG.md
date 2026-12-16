@@ -54,6 +54,24 @@
 - Proposal approve/reject/apply/rollback apply exactly once
   under concurrent clicks; proposals are still never
   auto-applied.
+### Phase 36 P36-UI29 — UI round 29: Create tools tell the truth (2026-12-16)
+
+- Design studio: example briefs and guide file picks ask
+  before replacing typed words (and keep words typed during
+  the dialog); downloading guide tokens after editing refuses
+  until saved again; a failed run labels the preview as the
+  previous design.
+- Writing studio: reader pass, clean text, citation and
+  polish fire once; results from earlier words say so;
+  editing a checked draft clears stale polish suggestions
+  and accepting a fix never overwrites newer words.
+- Data analysis: editing the CSV blocks Run until reload;
+  Run/Load stay disabled during a run; the large-run
+  confirmation is tied to the exact operations; a lost run
+  check retries in place; inserting results cannot duplicate.
+- Verified: 161 related tests passed, Chromium probe 54/54
+  desktop+mobile, first-load unchanged (lazy modules),
+  counts 729/4/0, local only.
 
 ### Phase 35 COMPLETE — milestone verification (2026-12-16)
 

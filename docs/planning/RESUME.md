@@ -9367,3 +9367,23 @@ largest no-key sibling; crash-mid-run leaves empty-summary
 run row; cross-proposal snapshot version numbering not
 serialised; score-offline duplicate row on retry. Detail:
 docs/planning/phase36/P36-AUTO-AGENT.md.
+### P36-UI29 (2026-12-16, branch `p36-ui`, base `684d0db5`)
+
+UI round 29 — Create tools unseen-state honesty (Design studio,
+Writing studio, Data analysis; not carried by rounds 21–28):
+example/file picks no longer overwrite typed words silently
+(confirm + dialog-edit recheck), stale guide export blocked,
+guide/run results label earlier words, reader/clean/citation/
+polish fire once, polish suggestions clear on draft edit and
+accept keeps newer words, data Run blocks until reload after a
+CSV edit, Run/Load disabled for the whole run, large-run
+confirmation tied to the exact operations, bounded poll retry
+in place, silent claim/fill drops mark their field, insert
+cannot duplicate across poll re-renders. Counts 729/4/0; no
+shell/CSS change (Phase 23 laws intact); all touched modules
+lazy, first-load unchanged (walk 448,422 B gz at base and
+branch; recorded 448,751 B seam, <455,000). Pins
+`tests/test_p36_ui29.py` 3 failing-first → green; related
+suites 161 passed / 0 failed; Chromium probe desktop+mobile
+54/54 PASS, 0 page errors. Record:
+`docs/planning/phase36/P36-UI29.md`. Local only, no push.
