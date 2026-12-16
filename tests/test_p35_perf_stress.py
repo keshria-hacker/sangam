@@ -40,7 +40,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 100
+    assert len(names) == 102  # P36-PERF +2 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -190,7 +190,7 @@ def test_project_helpers_are_light_and_identical():
 
 
 def test_fresh_import_first_hit():
-    """Fresh process: neither module at import (51 eager shared,
+    """Fresh process: neither module at import (37 eager shared (P36-PERF),
     0 public, 184 tables); core traffic loads neither; first hits
     reach the real handlers (401 shared, 200 public health)."""
     script = """
@@ -200,7 +200,7 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app
-assert len(router.routes) == 51, len(router.routes)
+assert len(router.routes) == 37, len(router.routes)  # P36-PERF
 assert len(public_router.routes) == 0, len(public_router.routes)
 assert len(Base.metadata.tables) == 184, len(Base.metadata.tables)
 NEW = ("projects_routes", "providers_routes")

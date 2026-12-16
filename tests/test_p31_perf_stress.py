@@ -55,7 +55,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 100  # P35-PERF +2 modules  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules
+    assert len(names) == 102  # P36-PERF +2 modules  # P35-PERF +2 modules  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -85,8 +85,7 @@ def test_core_traffic_triggers_no_new_lazy_loads(monkeypatch):
     for core in ("/api/chats", "/api/chats/sample",
                  "/api/approvals",  # P35: projects lazy
                  "/api/notifications",
-                 "/api/user/settings",  # P34: models lazy
-                 "/api/media-jobs"):  # P35: health lazy
+                 "/api/user/settings"):  # P36: media-jobs lazy
         assert lazy_routes.modules_for_path(core) == [], core
     # New areas load only their owner (plus deliberate sharers).
     assert lazy_routes.modules_for_path("/api/workflows") == [
@@ -152,7 +151,7 @@ def test_no_route_shadowed_in_any_lazy_order():
 
     for source_router, lazy_total, eager_total in (
             # Public: 7 routes at import, one without methods.
-            (router, 1209, 50), (public_router, 16, 0)):  # P35-PERF (chat-stream WS has no methods)
+            (router, 1223, 36), (public_router, 16, 0)):  # P36-PERF  # P35-PERF (chat-stream WS has no methods)
         routes = [r for r in source_router.routes
                   if getattr(r, "methods", None)]
         eager = [r for r in routes if module_of(r) not in lazy_names]
@@ -232,7 +231,7 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import public_router, router
 from backend.database import Base
-assert len(router.routes) == 51  # P35-PERF  # P34-PERF, len(router.routes)  # P33-PERF
+assert len(router.routes) == 37  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)  # P33-PERF
 assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
 assert len(Base.metadata.tables) == 184
 for mod in ("distribution_routes", "polish_routes",

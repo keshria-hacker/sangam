@@ -47,7 +47,7 @@ from ..image_overlays import (
     validate_strokes,
 )
 from .common import router
-from .media_routes import _media_dir, _stored_media_file, load_media_attachment
+from ..media_store import _media_dir, _stored_media_file, load_media_attachment
 
 
 def _media_or_404(media_id: str, user_id: str):

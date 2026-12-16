@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models import ChatGeneratedMedia, ChatMediaReference, new_id
 from ..response_events import ResponseEvent, ResponseEventType
 from ..schemas import MediaAttachment
-from .media_routes import _matches_image_header, load_media_attachment, media_attachment_url
+from ..media_store import _matches_image_header, load_media_attachment, media_attachment_url
 
 
 _BYTES_LIMIT = 8 * 1024 * 1024

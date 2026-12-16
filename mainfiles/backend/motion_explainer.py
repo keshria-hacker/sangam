@@ -45,7 +45,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .api_routes.media_routes import save_media_file
+from .media_store import save_media_file
 from .vision.video import probe_video
 
 # ---------------------------------------------------------------------------

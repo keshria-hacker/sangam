@@ -9405,3 +9405,27 @@ overflow 0, 0 page errors), gates green (slop 0/1, modules
 729/4/0; gates stand: no push without fresh explicit
 instruction, no packaging, flagged untouched, language
 held. Phase 36 continues non-stop.
+## Phase 36 batch P36-PERF-STRESS (2026-12-16, branch p36-perf)
+Lazy slice 12 on Phase 35 base `684d0db5`: media (6) +
+media_jobs (8) register lazily — 102 modules / 1,281 routes
+lazy, eager shared 51→37, eager public 0, tables 184 at
+import, OpenAPI canonical byte-identical to base, no-shadow
+both lazy orders, import CPU median 2.249→2.204 s interleaved
+(−2.0%, 4/7 pairs, noisy at this size), peak RSS −0.6 MB
+(7/7). Media helpers moved to light `backend.media_store`
+(identical re-exports, patch points unchanged); media_jobs'
+single eager importer `tools.builtin` now imports the executor
+at call time; new wildcard-exact `*$` prefix form. Stress
+siblings: media-job cancel is a conditional transition (a
+concurrent approve can no longer be clobbered to cancelled
+while its executor runs), the executor claim is conditional
+on pending/running with non-dict corrupt input/result/state
+degrading instead of stranding the job, and chapters/steps/
+pipeline/edit_options/scenes/short-string job inputs are
+bounded handler-level (named 422; the text cap was bypassable
+through audiobook chapters). Remaining eager: chats/
+chat-stream (first-paint core), settings/features/
+notifications (startup fetches / badge poll). Counts 729/4/0;
+gates stand (no push, no packaging, flagged untouched,
+language held). Detail:
+`docs/planning/phase36/P36-PERF-STRESS.md`.

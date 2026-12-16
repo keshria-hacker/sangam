@@ -37,7 +37,7 @@ from ..image_ops import (
     vary,
 )
 from .common import router
-from .media_routes import load_media_attachment, save_media_file
+from ..media_store import load_media_attachment, save_media_file
 
 
 def _require_image_gen() -> None:
