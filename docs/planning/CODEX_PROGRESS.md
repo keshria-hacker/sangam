@@ -7838,3 +7838,12 @@ steps / 135 settings / 179 icons / 46 skills / lazy
 100/1,267 (51 eager). Counts 729/4/0; Partials SG-0095,
 SG-0184, SG-0189, SG-0676. Local only, no push/packaging,
 flagged untouched, language held. Phase 36 next non-stop.
+
+Phase 36 P36-AUTO-AGENT (branch p36-auto, base 684d0db5):
+eval exactly-once+budget (suite run/evaluate/draft/task run
+reserve-then-claim, replay original rows scrubbed, judge
+calls count toward cap, per-proposal evaluate mutex),
+proposal transitions conditional. 14 new tests (12F/2P
+pre-fix), neighbours 48 passed. Counts 729/4/0, no shape
+change, no migration, local only. Detail
+docs/planning/phase36/P36-AUTO-AGENT.md.
