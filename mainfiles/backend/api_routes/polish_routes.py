@@ -202,6 +202,12 @@ async def focused_search_route(q: str, focus: str = "all",
     media lane when the provider supplies one."""
     if not q.strip():
         raise HTTPException(status_code=422, detail="Query (q) is required")
+    if len(q) > 1000:
+        # P40-NIGHT: an unbounded q reached the search provider and
+        # surfaced as a 502; cap it plainly like other query inputs.
+        raise HTTPException(
+            status_code=422,
+            detail="Search query is too long. Keep it under 1000 characters.")
     try:
         return await focused_search(
             q.strip(), focus=focus,

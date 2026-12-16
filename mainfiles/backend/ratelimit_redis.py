@@ -59,7 +59,7 @@ class MemoryStore:
         first and record only on failure, so waiting/success polls
         never burn the budget (the old claim poll-lockout)."""
         self._clean_old(key, window_seconds)
-        return len(self._buckets[key]) >= limit
+        return len(self._buckets.get(key, ())) >= limit
 
     async def record_hit(self, key: str, window_seconds: int) -> None:
         self._clean_old(key, window_seconds)
@@ -70,9 +70,15 @@ class MemoryStore:
 
     def _clean_old(self, key: str, window_seconds: int) -> None:
         cutoff = time.time() - window_seconds
-        bucket = self._buckets[key]
+        bucket = self._buckets.get(key)
+        if bucket is None:
+            return
         while bucket and bucket[0] < cutoff:
             bucket.pop(0)
+        if not bucket:
+            # P40-NIGHT: prune the empty bucket so distinct ip:path
+            # keys do not accumulate for the life of the process.
+            self._buckets.pop(key, None)
 
 
 # ---------------------------------------------------------------------------
