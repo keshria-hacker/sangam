@@ -239,15 +239,23 @@ function addDetailResult(bodyEl, res, fallbackPrompt) {
 async function rerunDetailImage(bodyEl, img, detail) {
   detailStatus(detail, 'Re-running the recipe…');
   try {
+    // P39: one intent key per re-run; a lost response retried by
+    // hand re-shows the original instead of spending again.
     const res = await (await apiFetch(`/media/${img.id}/rerun`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...detailKeyHeaders(bodyEl) },
-      body: JSON.stringify({}),
+      body: JSON.stringify({
+        idempotency_key: intentKey(`image-rerun-${img.id}`, img.id),
+      }),
     })).json();
+    intentSettled(`image-rerun-${img.id}`);
     const item = addDetailResult(bodyEl, res, img.prompt);
     detailStatus(detail, '');
     openImageDetail(bodyEl, item);
-    showToast({ type: 'success', title: 'Re-run ready' });
+    showToast(res.deduplicated && res.detail
+      ? { type: 'info', title: res.detail }
+      : { type: 'success', title: 'Re-run ready' });
   } catch (err) {
+    intentSettled(`image-rerun-${img.id}`, err);
     detailStatus(detail, err?.message || String(err));
     showToast({ type: 'error', title: 'Re-run failed', message: err?.message || String(err) });
   }
@@ -270,16 +278,23 @@ async function varyDetailImage(bodyEl, img, detail) {
     body.seed = seed;
   }
   detailStatus(detail, 'Varying the recipe…');
+  // P39: intent key scoped to this media + exact vary words.
+  body.idempotency_key = intentKey(`image-vary-media-${img.id}`,
+    `${img.id}|${prompt}|${seedRaw}`);
   try {
     const res = await (await apiFetch(`/media/${img.id}/vary`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...detailKeyHeaders(bodyEl) },
       body: JSON.stringify(body),
     })).json();
+    intentSettled(`image-vary-media-${img.id}`);
     const item = addDetailResult(bodyEl, res, prompt);
     detailStatus(detail, '');
     openImageDetail(bodyEl, item);
-    showToast({ type: 'success', title: 'Varied image ready' });
+    showToast(res.deduplicated && res.detail
+      ? { type: 'info', title: res.detail }
+      : { type: 'success', title: 'Varied image ready' });
   } catch (err) {
+    intentSettled(`image-vary-media-${img.id}`, err);
     detailStatus(detail, err?.message || String(err));
     showToast({ type: 'error', title: 'Vary failed', message: err?.message || String(err) });
   }
@@ -600,15 +615,24 @@ export async function renderImageTab(bodyEl) {
     updatePending();
     goBtn.disabled = true;
     statusEl.classList.remove('hidden');
+    // P39: one intent key per generation, scoped to the exact
+    // form; kept only while the outcome is unknown.
+    const genKey = intentKey('image-generate',
+      [prompt, style, size, engine, model].join('|'));
     try {
       const response = await (hosted ? apiFetch('/image/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-OpenRouter-API-Key': keyEl.value.trim() },
-        body: JSON.stringify({ prompt, openrouter_model: model }),
+        body: JSON.stringify({ prompt, openrouter_model: model, idempotency_key: genKey }),
         redirect: 'error',
         signal: account?.signal,
-      }) : apiPost('/image/generate', { prompt, style, size, n: 1 }));
+      }) : apiPost('/image/generate',
+        { prompt, style, size, n: 1, idempotency_key: genKey }));
       const res = await response.json();
+      intentSettled('image-generate');
+      if (res.deduplicated && res.detail) {
+        showToast({ type: 'info', title: res.detail });
+      }
       const images = (res && res.images) || [];
       if (!images.length) throw new Error('No images returned');
       if (account?.signal.aborted) return;
@@ -631,6 +655,7 @@ export async function renderImageTab(bodyEl) {
         : undefined;
       showToast({ type: 'success', title: 'Image ready', message });
     } catch (err) {
+      intentSettled('image-generate', err);
       if (bodyEl.isConnected && !account?.signal.aborted) {
         showToast({ type: 'error', title: 'Generation failed', message: err?.message || String(err) });
       }
@@ -664,6 +689,7 @@ export async function renderImageTab(bodyEl) {
       updateOpsButtons();
       opsStatus.textContent = 'Working…';
       opsStatus.classList.remove('hidden');
+      let slot = `image-${action}`;
       try {
         const image_b64 = await fileToB64(source);
         const mask_b64 = usesMask && mask ? await fileToB64(mask) : null;
@@ -672,16 +698,23 @@ export async function renderImageTab(bodyEl) {
         updatePending();
         const body = { image_b64, ...fields?.({ prompt, strength, factor }),
           ...(usesMask && { mask_b64 }), ...(extraFields ? await extraFields() : {}) };
-        // P38: image-prompt/describe spend or save per tap; one
-        // intent key scoped to action+prompt+source file identity
-        // (never the image bytes) replays instead of re-spending.
-        const keyed = action === 'image-prompt' || action === 'describe';
+        // P38/P39: every op except deterministic compare spends
+        // or saves per tap; one intent key scoped to the action,
+        // its exact fields and the source file identity (never
+        // the image bytes) replays instead of re-spending. Edit
+        // buttons share one action, so the instruction is part
+        // of both slot and scope.
+        const keyed = action !== 'compare';
+        slot = `image-${action}-${body.instruction || ''}`;
         if (keyed) {
-          body.idempotency_key = intentKey(`image-${action}`,
-            `${action}|${prompt}|${source.name}|${source.size}|${source.lastModified}`);
+          const fieldsScope = Object.entries(body)
+            .filter(([name]) => !name.endsWith('_b64'))
+            .map(([name, value]) => `${name}=${value}`).join('|');
+          body.idempotency_key = intentKey(slot,
+            `${action}|${fieldsScope}|${source.name}|${source.size}|${source.lastModified}`);
         }
         const res = await (await apiPost(`/image/${action}`, body)).json();
-        if (keyed) intentSettled(`image-${action}`);
+        if (keyed) intentSettled(slot);
         if (res.deduplicated && res.detail) {
           showToast({ type: 'info', title: res.detail });
         }
@@ -709,7 +742,7 @@ export async function renderImageTab(bodyEl) {
         ];
         updateDraft();
       } catch (err) {
-        intentSettled(`image-${action}`, err);
+        intentSettled(slot, err);
         opsStatus.textContent = err?.message || String(err);
         if (bodyEl.isConnected) showToast({ type: 'error', title: 'Image operation failed', message: err?.message || String(err) });
       } finally {
