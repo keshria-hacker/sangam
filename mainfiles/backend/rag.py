@@ -552,6 +552,12 @@ def _split_table_unit(unit: str, target_chars: int) -> list[str] | None:
         return None
     if any(len(row) > target_chars for row in rows):
         return None  # a giant row needs the generic splitter
+    # P38-EXTRACT-RAG: the heading above the table rides on
+    # every piece, like a fence prefix (P37) — continuation
+    # table chunks kept their columns but lost their topic.
+    if prefix and sum(len(line) for line in prefix) \
+            >= target_chars // 2:
+        prefix = []
     pieces: list[str] = []
     current = [*prefix, *header]
     current_len = sum(len(line) + 1 for line in current)
@@ -559,9 +565,8 @@ def _split_table_unit(unit: str, target_chars: int) -> list[str] | None:
         if current_len + len(row) + 1 > target_chars \
                 and len(current) > len(prefix) + len(header):
             pieces.append("\n".join(current))
-            current = list(header)
+            current = [*prefix, *header]
             current_len = sum(len(line) + 1 for line in current)
-            prefix = []
         current.append(row)
         current_len += len(row) + 1
     if len(current) > len(header):
@@ -633,6 +638,24 @@ def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa:
     first_item = next(
         (i for i, line in enumerate(lines) if item_re.match(line)),
         None)
+    # P38-EXTRACT-RAG: a heading above a blockquote defeated
+    # this splitter (quote lines are not list items), so the
+    # generic overlap split opened continuations mid-line
+    # with no heading and no ">" marker. The prefix rides on
+    # every piece, like a list intro.
+    first_quote = next(
+        (i for i, line in enumerate(lines)
+         if line.lstrip().startswith(">")), None)
+    if first_quote and first_quote <= 2 and all(
+            line.lstrip().startswith(">")
+            for line in lines[first_quote:]):
+        prefix = "\n".join(lines[:first_quote])
+        if len(prefix) < target_chars // 2:
+            pieces = _split_list_unit(
+                "\n".join(lines[first_quote:]),
+                target_chars - len(prefix) - 2)
+            if pieces:
+                return [f"{prefix}\n\n{piece}" for piece in pieces]
     if first_item and first_item <= 2:
         prefix = "\n".join(lines[:first_item])
         if len(prefix) < target_chars // 2:
@@ -731,6 +754,14 @@ def _split_headed_unit(unit: str, target_chars: int,
     while head < len(lines) and head < 3 and re.match(
             r"#{1,6}\s+\S", lines[head]):
         head += 1
+    if not head and len(lines) > 2 and lines[0].strip() \
+            and re.fullmatch(r"=+|-+", lines[1].strip()) \
+            and not lines[0].lstrip().startswith(
+                ("-", "*", "+", "|", ">", "#")):
+        # P38-EXTRACT-RAG: a setext heading (Title / =====)
+        # is a heading; its continuation chunks lost the
+        # topic the ATX shape kept.
+        head = 2
     if not head or head >= len(lines):
         return _split_oversized(unit, target_chars, overlap_chars)
     heading = "\n".join(lines[:head])
@@ -1801,6 +1832,63 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
     folded = re.sub(
         r"(\d+(?:\.\d+)?)\s+(rupees|euros|pounds|dollars)\b",
         r"\2 \1", folded)
+    # P38-EXTRACT-RAG: renamed cities, festival/title
+    # spellings, unit-plural shortenings, glued watt/volt,
+    # finance acronyms, form phrases and space compounds
+    # fold as presentation — still normalized, never exact;
+    # a different city/date still proves nothing.
+    for short, words in (
+            ("bangalore", "bengaluru"), ("bombay", "mumbai"),
+            ("madras", "chennai"), ("calcutta", "kolkata"),
+            ("banaras", "varanasi"),
+            ("allahabad", "prayagraj"), ("poona", "pune"),
+            ("deepavali", "diwali"), ("dussehra", "dasara"),
+            ("shri", "sri"), ("smt", "shrimati"),
+            ("adv", "advocate"), ("engr", "engineer"),
+            ("veg", "vegetarian"), ("agri", "agriculture"),
+            ("cert", "certificate"), ("gms", "grams"),
+            ("cms", "centimetres"), ("mtrs", "metres"),
+            ("mths", "months"), ("kms", "kilometres"),
+            ("mls", "millilitres"), ("ltrs", "litres"),
+            ("itr", "income tax return"),
+            ("tds", "tax deducted at source"),
+            ("pf", "provident fund"),
+            ("epf", "employees provident fund"),
+            ("nps", "national pension system"),
+            ("sip", "systematic investment plan"),
+            ("bhk", "bedroom hall kitchen"),
+            ("mbps", "megabits per second"),
+            ("kmph", "kilometres per hour")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    folded = re.sub(r"(?<!\w)(\d+(?:\.\d+)?)\s*(w|v)\b",
+                    lambda m: m.group(1) + " " + (
+                        "watt" if m.group(2) == "w" else "volt"),
+                    folded)
+    folded = re.sub(r"\bwatts?\b", "watt", folded)
+    folded = re.sub(r"\bvolts?\b", "volt", folded)
+    folded = re.sub(r"\bph\.?\s*no\.?\b", "phone number",
+                    folded)
+    folded = re.sub(r"\bmob\.?\s*no\.?\b", "mobile number",
+                    folded)
+    folded = re.sub(r"\btel\.?\s*no\.?\b",
+                    "telephone number", folded)
+    folded = re.sub(r"\bemail\s+id\b", "email address",
+                    folded)
+    folded = re.sub(r"\bpan\s+card\b",
+                    "permanent account number card", folded)
+    folded = re.sub(r"\bhall\s+ticket\b", "admit card",
+                    folded)
+    folded = re.sub(r"\bstd\.?\s*(?=\d)", "class ", folded)
+    folded = re.sub(r"\bpin(?=\s*\d{6}\b)", "pincode",
+                    folded)
+    for joined, spaced in (
+            ("online", "on line"), ("takeaway", "take away"),
+            ("antivirus", "anti virus"),
+            ("microfinance", "micro finance"),
+            ("upto", "up to"), ("payslip", "pay slip"),
+            ("marksheet", "mark sheet"),
+            ("autorickshaw", "auto rickshaw")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
     folded = re.sub(r"\bsq\.?\s*m\.?\b", "square metres", folded)
     folded = re.sub(r"\bbldg\b", "building", folded)
     folded = re.sub(r"\bhwy\b", "highway", folded)
@@ -1828,8 +1916,10 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
             day, month = first, second
         return _date_canonical(year, month, day, match.group(0))
 
+    # P38-EXTRACT-RAG: dash dates (16-12-2026) fold like
+    # slash/dot ones; search learned them in this batch.
     folded = re.sub(
-        r"(?<!\d)(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?!\d)",
+        r"(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?!\d)",
         _slash_date, folded)
     _months = {name: index for index, name in enumerate(
         ("january", "february", "march", "april", "may", "june",
@@ -1840,8 +1930,8 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
     _months["sept"] = 9
     _month_alt = "|".join(sorted(_months, key=len, reverse=True))
     folded = re.sub(
-        rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_month_alt})\.?\s+"
-        r"(\d{4})\b",
+        rf"\b(\d{{1,2}})(?:st|nd|rd|th)?[ -]({_month_alt})"
+        rf"\.?[ -](\d{{4}})\b",
         lambda m: _date_canonical(
             int(m.group(3)), _months[m.group(2)], int(m.group(1)),
             m.group(0)), folded)

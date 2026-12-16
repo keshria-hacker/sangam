@@ -9822,3 +9822,20 @@ measured Q3); Instagram teams UNVERIFIED; 4 Partials stay
 Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand:
 no push without fresh explicit instruction, no packaging,
 flagged untouched, language held. Phase 38 next, non-stop.
+
+## Phase 38 P38-EXTRACT-RAG batch (2026-12-16, branch p38-extract)
+
+On base `b960da7f`: date canonicals in search
+(16/12/2026 = 16 December 2026, prefilter-spelled, real
+Chroma verified), renamed-city/festival aliases,
+unit-plural + glued watt/volt folding, finance acronyms
+and form phrases, optgroup/output/del-ins extraction
+honesty, markdown image titles, cancelled-event and
+structured dropped fields stated, headed quote/table +
+setext chunk context, citation folding (normalized,
+never exact). 14 new tests (14 failing-first), P17-P38
+362 passed, neighbours 349 passed (ENOSPC rerun noted in
+detail). Counts 729/4/0, language held, flagged
+untouched, local only, no push/packaging; coordinator
+merges. Detail: `docs/planning/phase38/P38-EXTRACT-RAG.md`.
+Phase 38 continues non-stop.

@@ -100,8 +100,10 @@ def test_compound_spellings_score_both_ways():
     # Pure-number separators are not compounds (dates/decimals).
     # P32: cardinal words ride beside their digits.
     # P33: twelve also rides as a dozen.
+    # P38: the date canonicals ride beside the parts.
     assert sorted(tokenize("2026-12-15")) == sorted([
-        "2026", "12", "twelve", "dozen", "15", "fifteen"])
+        "2026", "12", "twelve", "dozen", "15", "fifteen",
+        "date20261215", "datemd1215"])
     assert tokenize("3.14") == ["3", "three", "14", "fourteen"]
 
 
