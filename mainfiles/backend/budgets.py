@@ -81,6 +81,12 @@ from .database import Base
 
 logger = logging.getLogger("sangam.budgets")
 
+# Providers that run on the user's own machine and bill nobody
+# (mirrors ledgers._LOCAL_PROVIDERS; kept local to avoid a cycle).
+_LOCAL_PROVIDERS = frozenset({
+    "ollama", "mock", "gateway", "lmstudio", "llamacpp", "local",
+})
+
 MODALITIES = ("chat", "agent", "image", "voice_tts", "voice_stt", "embedding")
 STATUSES = ("ok", "error", "refused")
 ON_HARD_CAP = ("refuse", "ask")
@@ -485,8 +491,16 @@ async def preflight(db: Any, user_id: str | None, *,
                     + ".")
             if hard is None:
                 continue
-            crossed = spent >= hard or (
-                est_cost is not None and projected > hard)
+            # P38-LOCAL-MODEL: a known-free LOCAL call (a local model
+            # bills nobody, worst case $0) is never refused by a cap
+            # that earlier paid calls already crossed — the no-money
+            # user must always be able to fall back to their local
+            # model. A zero-priced cloud estimate keeps the pinned
+            # P7-3 semantics (spent-at-cap still refuses).
+            crossed = (
+                not (est_cost == 0 and provider in _LOCAL_PROVIDERS)
+                and (spent >= hard
+                     or (est_cost is not None and projected > hard)))
             if not crossed:
                 continue
             ask = policy["on_hard_cap"] == "ask"

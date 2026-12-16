@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Phase 38 P38-LOCAL-MODEL — local model usable again, plain errors (2026-12-16)
+
+- Real-user defect (Abhishek, Phase 36 laptop copy): "local model
+  unable to use give error". Reproduced here with a fake Ollama
+  through the real no-API-key journey; four causes fixed.
+- A proxy in the environment (VPN/corporate/dev tooling) silently
+  hid every local engine — model list empty, chat raw connection
+  error, cloud fine. Loopback now always bypasses the proxy
+  (`NO_PROXY` repaired, including the bracketed `[::1]` entry that
+  crashed httpx client construction).
+- Ollama not running / model not downloaded now say so in plain
+  words with the one next step (start Ollama, or download the model
+  in Settings → Model Fit) instead of raw httpx errors.
+- Auto-start finds Ollama in its standard Windows install folder
+  even when PATH lacks it, and retries after a failed attempt
+  instead of never.
+- A free local model is never refused by a budget hard cap that
+  paid calls already crossed — the no-money fallback always works.
+- Counts stay 729/4/0; local only. Real Windows/Ollama retest
+  pending his pull.
+
 ### Phase 38 P38-EXTRACT-RAG — date canonicals, renamed cities, form phrases, cancelled events (2026-12-16)
 
 - Search now meets calendar dates in every spelling
