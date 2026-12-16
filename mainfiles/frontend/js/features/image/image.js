@@ -381,6 +381,7 @@ export async function renderImageTab(bodyEl) {
           <button class="btn-secondary btn-sm" type="button" id="opsMirror">Mirror art</button>
           <button class="btn-secondary btn-sm" type="button" id="opsHalftone">Newspaper dots</button>
           <button class="btn-secondary btn-sm" type="button" id="opsGrid">Drawing grid</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsContact">Contact sheet copies</button>
           <button class="btn-secondary btn-sm" type="button" id="opsWatermark">Add text to photo</button>
         </div>
         <p class="settings-hint">Smaller JPG converts to JPG (clear areas become white) so the file is easier to share. Phone photos are turned the right way up automatically.</p>
@@ -745,6 +746,8 @@ export async function renderImageTab(bodyEl) {
   bindOperation('#opsHalftone', 'edit', { fields: () => ({ instruction: 'halftone' }) });
   // P31-CREATIVE-EVERYDAY: drawing grid over a photo.
   bindOperation('#opsGrid', 'edit', { fields: () => ({ instruction: 'drawing grid' }) });
+  // P32-CREATIVE-EVERYDAY: copies of the photo on one sheet.
+  bindOperation('#opsContact', 'edit', { fields: () => ({ instruction: 'contact sheet' }) });
   // P22-CREATIVE-EVERYDAY: name/date watermark from the prompt box.
   bindOperation('#opsWatermark', 'edit', { requiresPrompt: true,
     fields: ({ prompt }) => ({ instruction: `add text "${String(prompt || '').replace(/"/g, '')}"` }) });
