@@ -34,12 +34,32 @@ function cleanNote(raw) {
   const text = String(raw || '').trim();
   return text ? text.slice(0, 2000) : null;
 }
+// P38-OFFICE: an omitted argument, SUM(1,,3) — reads 0
+// as a number, FALSE as a boolean, "" as text, and
+// aggregates count it; a cell returning it shows 0.
+// Mirrors _MISSING in backend/spreadsheet.py.
+const MISSING = Symbol('omitted argument');
 function aggNumber(value) {
+  if (value === MISSING) return 0;
   if (typeof value === 'number') return value;
   if (typeof value === 'string' && NUM_RE.test(value.trim())) {
     const n = Number(value.trim());
     return Number.isFinite(n) ? n : null;
   }
+  return null;
+}
+// The A-variant reading (P38-OFFICE): text (numeric text
+// included) 0, TRUE 1, FALSE 0, a date its Excel serial,
+// "" 0; only a truly empty cell is skipped.
+function aNumber(value) {
+  if (value === null || value === undefined) return null;
+  if (value === MISSING) return 0;
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  if (typeof value === 'number') return value;
+  if (value instanceof Date) {
+    return (value.getTime() - SERIAL_EPOCH) / 86400000;
+  }
+  if (typeof value === 'string') return 0;
   return null;
 }
 
@@ -751,14 +771,7 @@ class Parser {
     // and reads #NAME? instead of degrading to text on export.
     while (this.isOp('(') && ['call', 'name'].includes(node.k)) {
       this.next();
-      const args = [];
-      this.enter();
-      try {
-        if (!this.isOp(')')) {
-          args.push(this.comparison());
-          while (this.isOp(',')) { this.next(); args.push(this.comparison()); }
-        }
-      } finally { this.leave(); }
+      const args = this.argList();
       this.expect(')');
       node = { k: 'apply', fn: node, args };
     }
@@ -841,18 +854,31 @@ class Parser {
     }
     throw new CellError('#VALUE!');
   }
+  // Arguments after '(', up to but not consuming ')'. An
+  // omitted argument — F(1,,3), F(1,), F(,3) (P38-OFFICE)
+  // — is a {k:'missing'} node counted in the arity; a
+  // bare F() stays zero arguments. Mirrors the Python twin.
+  argList() {
+    const args = [];
+    this.enter();
+    try {
+      if (this.isOp(')')) return args;
+      for (;;) {
+        if (this.isOp(',') || this.isOp(')')) {
+          args.push({ k: 'missing' });
+        } else {
+          args.push(this.comparison());
+        }
+        if (!this.isOp(',')) return args;
+        this.next();
+      }
+    } finally { this.leave(); }
+  }
   call(name, sheet) {
     // A sheet-qualified call (Data!LocalFn(3), P33-OFFICE)
     // reads that sheet's local defined-name LAMBDA.
     this.expect('(');
-    const args = [];
-    this.enter();
-    try {
-      if (!this.isOp(')')) {
-        args.push(this.comparison());
-        while (this.isOp(',')) { this.next(); args.push(this.comparison()); }
-      }
-    } finally { this.leave(); }
+    const args = this.argList();
     this.expect(')');
     let upper = name.toUpperCase();
     for (const prefix of ['_XLFN._XLWS.', '_XLFN.', 'COM.MICROSOFT.']) {
@@ -878,6 +904,7 @@ function literal(raw) {
 }
 
 function toNumber(value) {
+  if (value === MISSING) return 0;
   if (typeof value === 'boolean') return value ? 1 : 0;
   if (typeof value === 'number') return value;
   if (value === null || value === undefined) return 0;
@@ -888,13 +915,15 @@ function toNumber(value) {
 export function valueToText(value) {
   if (value instanceof LambdaValue) throw new CellError('#CALC!');
   if (value === OMITTED) throw new CellError('#VALUE!');
-  if (value === null || value === undefined) return '';
+  if (value === MISSING || value === null
+    || value === undefined) return '';
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
   if (value instanceof Date) return value.toISOString().slice(0, 10);
   return String(value);
 }
 
 function toBool(value) {
+  if (value === MISSING) return false;
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number') return value !== 0;
   if (typeof value === 'string' && /^(TRUE|FALSE)$/i.test(value.trim())) {
@@ -908,6 +937,8 @@ function toBool(value) {
 function compareValues(op, left, right) {
   let a; let b;
   let l = left; let r = right;
+  if (l === MISSING) l = null;
+  if (r === MISSING) r = null;
   if (l === null || l === undefined) l = typeof r === 'string' ? '' : 0;
   if (r === null || r === undefined) r = typeof l === 'string' ? '' : 0;
   if ((typeof l === 'string') !== (typeof r === 'string')
@@ -1855,7 +1886,10 @@ class Evaluator {
     if (argNodes.length > fn.params.length) {
       throw new CellError('#VALUE!');
     }
-    const values = argNodes.map((node) => this.node(node, sheetIdx));
+    // An omitted argument in the call, F(1,,3), leaves
+    // that parameter omitted (P38-OFFICE), as in Python.
+    const values = argNodes.map((node) => (node.k === 'missing'
+      ? OMITTED : this.node(node, sheetIdx)));
     return this.applyLambdaValues(fn, values);
   }
   // P34-OFFICE: the MAP/REDUCE/BYROW family feeds a lambda
@@ -1898,6 +1932,7 @@ class Evaluator {
     return value;
   }
   helperScalar(value) {
+    if (value === MISSING) return 0;
     if (value instanceof LambdaValue || value === OMITTED) {
       throw new CellError('#CALC!');
     }
@@ -2294,8 +2329,11 @@ class Evaluator {
       if (value instanceof LambdaValue || value === OMITTED) {
         throw new CellError('#CALC!');
       }
+      if (value === MISSING) value = 0;
       if (Array.isArray(value)) {
-        if (value.length === 1) [value] = value;
+        if (value.length === 1) {
+          value = value[0] === MISSING ? 0 : value[0];
+        }
         else {
           const shaped = value.rows !== undefined
             ? value : makeArray(value, value.length, 1);
@@ -2346,6 +2384,7 @@ class Evaluator {
         return this.applyLambda(fn, node.args, sheetIdx);
       }
       case 'optional': throw new CellError('#VALUE!');
+      case 'missing': return MISSING;
       case 'range': {
         const { idx, r1, c1, r2, c2 } = this.rangeBounds(node, sheetIdx);
         const key = `${idx}:${r1}:${c1}:${r2}:${c2}`;
@@ -2922,6 +2961,43 @@ class Evaluator {
       return guard(values.reduce(
         (sum, v, i) => sum + v / (1 + rate) ** spans[i], 0));
     }
+    if (name === 'EFFECT' || name === 'NOMINAL') {
+      // EFFECT/NOMINAL (P38-OFFICE), mirroring Python:
+      // periods truncate; negative rate or <1 period is
+      // #NUM!; a zero EFFECT rate is honestly 0.
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      const rate = num(0); const periods = Math.trunc(num(1));
+      if (periods < 1 || rate < 0
+        || (name === 'NOMINAL' && rate === 0)) {
+        throw new CellError('#NUM!');
+      }
+      return guard(name === 'EFFECT'
+        ? (1 + rate / periods) ** periods - 1
+        : periods * ((1 + rate) ** (1 / periods) - 1));
+    }
+    if (name === 'MIRR') {
+      // MIRR(values, finance, reinvest) (P38-OFFICE):
+      // positives compound at reinvest, negatives
+      // discount at finance, over n-1 periods.
+      if (args.length !== 3) throw new CellError('#VALUE!');
+      const finance = num(1); const reinvest = num(2);
+      if (finance <= -1 || reinvest <= -1) {
+        throw new CellError('#NUM!');
+      }
+      const values = this.flat(args.slice(0, 1), sheetIdx)
+        .map(aggNumber).filter((v) => v !== null);
+      if (!values.some((v) => v > 0)
+        || !values.some((v) => v < 0)) {
+        throw new CellError('#DIV/0!');
+      }
+      const last = values.length - 1;
+      let future = 0; let present = 0;
+      values.forEach((v, i) => {
+        if (v > 0) future += v * (1 + reinvest) ** (last - i);
+        if (v < 0) present += v / (1 + finance) ** i;
+      });
+      return guard((future / -present) ** (1 / last) - 1);
+    }
     const cost = num(0); const salvage = num(1); const life = num(2);
     if (life === 0) throw new CellError('#DIV/0!');
     if (name === 'SLN') {
@@ -3426,9 +3502,13 @@ class Evaluator {
     const numsOf = (list) => this.flat(list, sheetIdx)
       .map(aggNumber).filter((v) => v !== null);
     if (['PRODUCT', 'SUMSQ', 'STDEV', 'STDEVP', 'VAR',
-      'VARP', 'GEOMEAN', 'HARMEAN', 'MODE'].includes(name)) {
+      'VARP', 'GEOMEAN', 'HARMEAN', 'MODE', 'STDEVA',
+      'STDEVPA', 'VARA', 'VARPA'].includes(name)) {
       if (!args.length) throw new CellError('#VALUE!');
-      const nums = numsOf(args);
+      const nums = name.endsWith('A')
+        ? this.flat(args, sheetIdx).map(aNumber)
+          .filter((v) => v !== null)
+        : numsOf(args);
       if (name === 'PRODUCT') {
         if (!nums.length) return 0;
         return guard(nums.reduce((a, b) => a * b, 1));
@@ -3453,7 +3533,8 @@ class Evaluator {
           : nums.length
             / nums.reduce((a, v) => a + 1 / v, 0));
       }
-      const sample = name === 'STDEV' || name === 'VAR';
+      const sample = ['STDEV', 'VAR', 'STDEVA', 'VARA']
+        .includes(name);
       if (nums.length < (sample ? 2 : 1)) {
         throw new CellError('#DIV/0!');
       }
@@ -3818,7 +3899,8 @@ class Evaluator {
     }
     if (['DATEDIF', 'DAYS', 'NETWORKDAYS', 'WORKDAY',
       'WEEKNUM', 'ISOWEEKNUM', 'YEARFRAC',
-      'NETWORKDAYS.INTL', 'WORKDAY.INTL'].includes(name)) {
+      'NETWORKDAYS.INTL', 'WORKDAY.INTL', 'DAYS360']
+      .includes(name)) {
       return this.workdayCall(name, args, sheetIdx);
     }
     if (name === 'XMATCH' || name === 'LOOKUP') {
@@ -4168,6 +4250,32 @@ class Evaluator {
         ? addMonths(first, months) : addMonths(first, years * 12);
       return Math.round((dayMs(end) - dayMs(anchor)) / 86400000);
     }
+    if (name === 'DAYS360') {
+      // DAYS360(start, end, [european]) (P38-OFFICE),
+      // mirroring Python: US/NASD by default (February's
+      // last day / the 31st start counts as the 30th; an
+      // end on the 31st counts as the 30th only when the
+      // adjusted start is 30th or later), European caps
+      // both at 30; reversed dates answer negative.
+      if (args.length < 2 || args.length > 3) {
+        throw new CellError('#VALUE!');
+      }
+      const end = asDate(scalar(1));
+      const european = args.length === 3 && toBool(scalar(2));
+      let d1 = first.getUTCDate(); let d2 = end.getUTCDate();
+      if (european) {
+        d1 = Math.min(d1, 30); d2 = Math.min(d2, 30);
+      } else {
+        const febLast = first.getUTCMonth() === 1
+          && new Date(dayMs(first) + 86400000)
+            .getUTCMonth() === 2;
+        if (febLast || d1 === 31) d1 = 30;
+        if (d2 === 31 && d1 >= 30) d2 = 30;
+      }
+      return (end.getUTCFullYear() - first.getUTCFullYear())
+        * 360 + (end.getUTCMonth() - first.getUTCMonth())
+        * 30 + d2 - d1;
+    }
     if (name === 'YEARFRAC') {
       if (args.length < 2 || args.length > 3) {
         throw new CellError('#VALUE!');
@@ -4361,6 +4469,16 @@ class Evaluator {
     if (node.sheet !== null && node.sheet !== undefined) {
       return this.callDefinedName(node.sheet, name, args, sheetIdx);
     }
+    if (['AVERAGEA', 'MAXA', 'MINA', 'MIRR', 'EFFECT',
+      'NOMINAL'].includes(name)
+      && (this.letEnv.some(
+        (frame) => name.toLowerCase() in frame)
+        || this.nameEntry(null, name, sheetIdx)[1])) {
+      // P38-OFFICE: an existing defined name / LET
+      // variable with this spelling keeps calling it,
+      // mirroring the Python engine.
+      return this.callDefinedName(null, name, args, sheetIdx);
+    }
     if (name === 'LET') return this.letCall(args, sheetIdx);
     if (name === 'LAMBDA') return this.lambdaCall(args, sheetIdx);
     if (['MAP', 'REDUCE', 'SCAN', 'BYROW', 'BYCOL', 'MAKEARRAY']
@@ -4454,6 +4572,21 @@ class Evaluator {
         return name === 'ROW' ? bounds.r1 : bounds.c1;
       }
       throw new CellError('#VALUE!');
+    }
+    if (['AVERAGEA', 'MAXA', 'MINA'].includes(name)) {
+      // The A-variants (P38-OFFICE): text/booleans count
+      // (see aNumber), empty cells do not.
+      if (!args.length) throw new CellError('#VALUE!');
+      const nums = this.flat(args, sheetIdx).map(aNumber)
+        .filter((v) => v !== null);
+      if (name === 'AVERAGEA') {
+        if (!nums.length) throw new CellError('#DIV/0!');
+        return guard(nums.reduce((a, b) => a + b, 0)
+          / nums.length);
+      }
+      if (!nums.length) return 0;
+      return name === 'MAXA' ? Math.max(...nums)
+        : Math.min(...nums);
     }
     if (['SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT', 'COUNTA', 'AND', 'OR', 'CONCAT']
         .includes(name) && args.length === 1 && args[0].k === 'range') {
@@ -4595,8 +4728,8 @@ class Evaluator {
       return this.referenceCall(name, args, sheetIdx);
     }
     if (['PMT', 'PV', 'FV', 'NPER', 'RATE', 'IPMT', 'PPMT',
-      'NPV', 'IRR', 'XNPV', 'XIRR', 'SLN', 'SYD', 'DDB']
-      .includes(name)) {
+      'NPV', 'IRR', 'XNPV', 'XIRR', 'SLN', 'SYD', 'DDB',
+      'MIRR', 'EFFECT', 'NOMINAL'].includes(name)) {
       return this.financialCall(name, args, sheetIdx);
     }
     if (['SORT', 'SORTBY', 'UNIQUE', 'FILTER', 'SEQUENCE',
@@ -5813,7 +5946,13 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   'CEILING.MATH', 'FLOOR.MATH', 'CEILING.PRECISE',
   'FLOOR.PRECISE', 'ISO.CEILING', 'NETWORKDAYS.INTL',
   'WORKDAY.INTL', 'YEARFRAC', 'TEXTSPLIT', 'REGEXTEST',
-  'REGEXEXTRACT', 'REGEXREPLACE', 'RAND', 'RANDBETWEEN']);
+  'REGEXEXTRACT', 'REGEXREPLACE', 'RAND', 'RANDBETWEEN',
+  // P38-OFFICE (see everydayCall; AVERAGEA/MAXA/MINA/
+  // MIRR/EFFECT/NOMINAL dispatch elsewhere and ride
+  // this set so existing defined names keep winning).
+  'STDEVA', 'STDEVPA', 'VARA', 'VARPA', 'DAYS360',
+  'AVERAGEA', 'MAXA', 'MINA', 'MIRR', 'EFFECT',
+  'NOMINAL']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -5858,7 +5997,10 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'CEILING.MATH', 'FLOOR.MATH', 'CEILING.PRECISE',
   'FLOOR.PRECISE', 'ISO.CEILING', 'NETWORKDAYS.INTL',
   'WORKDAY.INTL', 'YEARFRAC', 'TEXTSPLIT', 'REGEXTEST',
-  'REGEXEXTRACT', 'REGEXREPLACE', 'RAND', 'RANDBETWEEN']);
+  'REGEXEXTRACT', 'REGEXREPLACE', 'RAND', 'RANDBETWEEN',
+  // P38-OFFICE: A-variants, MIRR/EFFECT/NOMINAL, DAYS360.
+  'AVERAGEA', 'MAXA', 'MINA', 'STDEVA', 'STDEVPA', 'VARA',
+  'VARPA', 'MIRR', 'EFFECT', 'NOMINAL', 'DAYS360']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */

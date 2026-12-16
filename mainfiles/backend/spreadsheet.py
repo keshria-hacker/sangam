@@ -200,6 +200,21 @@ class _CellError(Exception):
         self.code = code
 
 
+class _Missing:
+    """An omitted argument, ``SUM(1,,3)`` (P38-OFFICE).
+
+    Excel passes a missing argument through as a value
+    that reads 0 as a number, FALSE as a boolean and ""
+    as text, and aggregates count it (AVERAGE(1,,3) is
+    4/3, verified in LibreOffice 24.2.7.2). A cell whose
+    formula returns it shows 0. It is not an empty cell
+    (those aggregates skip) and not an omitted LAMBDA
+    parameter (ISOMITTED's _OMITTED, which errors)."""
+
+
+_MISSING = _Missing()
+
+
 # --------------------------------------------------------------------- refs
 def col_to_letters(col: int) -> str:
     out = ""
@@ -1117,16 +1132,7 @@ class _Parser:
         while self.peek() == ("op", "(") \
                 and node[0] in ("call", "name"):
             self.next()
-            args = []
-            self._enter()
-            try:
-                if self.peek() != ("op", ")"):
-                    args.append(self.comparison())
-                    while self.peek() == ("op", ","):
-                        self.next()
-                        args.append(self.comparison())
-            finally:
-                self._leave()
+            args = self._arg_list()
             self.expect(")")
             node = ("apply", node, args)
         while self.peek() == ("op", "%"):
@@ -1230,22 +1236,37 @@ class _Parser:
             return ("name", sheet, value)
         raise _CellError("#VALUE!")
 
+    def _arg_list(self):
+        """Arguments after '(', up to but not consuming ')'.
+
+        An omitted argument — ``F(1,,3)``, ``F(1,)``,
+        ``F(,3)`` (P38-OFFICE) — is a ("missing",) node,
+        counted in the arity like any other argument, so
+        IF(TRUE,1,,) is still too many arguments. A bare
+        ``F()`` stays zero arguments."""
+        args = []
+        self._enter()
+        try:
+            if self.peek() == ("op", ")"):
+                return args
+            while True:
+                if self.peek() in (("op", ","), ("op", ")")):
+                    args.append(("missing",))
+                else:
+                    args.append(self.comparison())
+                if self.peek() != ("op", ","):
+                    return args
+                self.next()
+        finally:
+            self._leave()
+
     def call(self, name, sheet):
         # A sheet-qualified call (Data!LocalFn(3), P33-OFFICE)
         # reads that sheet's local defined name; an ordinary
         # function spelled that way is #NAME? in the evaluator,
         # where the workbook is known.
         self.expect("(")
-        args = []
-        self._enter()
-        try:
-            if self.peek() != ("op", ")"):
-                args.append(self.comparison())
-                while self.peek() == ("op", ","):
-                    self.next()
-                    args.append(self.comparison())
-        finally:
-            self._leave()
+        args = self._arg_list()
         self.expect(")")
         # P30-OFFICE: Excel stores newer functions with an
         # _xlfn. prefix and LibreOffice ODS with COM.MICROSOFT.;
@@ -1299,6 +1320,8 @@ def _literal(raw: str):  # noqa: PLR0911 — one return per accepted shape
 
 
 def _to_number(value):  # noqa: PLR0911 — one return per accepted shape
+    if value is _MISSING:
+        return 0
     if isinstance(value, bool):
         return 1 if value else 0
     if isinstance(value, (int, float)):
@@ -1324,6 +1347,10 @@ def _agg_number(value):
     Numeric text counts — a leading-zero code is text in the grid
     (P23-OFFICE) but a total over it must not silently drop it.
     Plain words, booleans and dates never count."""
+    if value is _MISSING:
+        # An omitted argument counts as 0 in aggregates
+        # (COUNT(1,,3) is 3), unlike an empty cell.
+        return 0
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
@@ -1336,12 +1363,37 @@ def _agg_number(value):
     return None
 
 
+def _a_number(value):  # noqa: PLR0911 — one return per accepted shape
+    """The number an A-variant (AVERAGEA/MAXA/STDEVA/…)
+    sees (P38-OFFICE), verified in LibreOffice 24.2.7.2:
+    text — numeric text included — counts 0, TRUE 1,
+    FALSE 0, a date its Excel serial, "" 0; only a truly
+    empty cell is skipped (None)."""
+    if value is None:
+        return None
+    if value is _MISSING:
+        return 0
+    if isinstance(value, bool):
+        return 1 if value else 0
+    if isinstance(value, (int, float)):
+        return value
+    if isinstance(value, datetime):
+        return ((value.date() - _SERIAL_EPOCH).days
+                + (value.hour * 3600 + value.minute * 60
+                   + value.second) / 86400)
+    if isinstance(value, date):
+        return (value - _SERIAL_EPOCH).days
+    if isinstance(value, str):
+        return 0
+    return None
+
+
 def _to_text(value) -> str:
     if isinstance(value, _Lambda):
         raise _CellError("#CALC!")
     if value is _OMITTED:
         raise _CellError("#VALUE!")
-    if value is None:
+    if value is _MISSING or value is None:
         return ""
     if isinstance(value, bool):
         return "TRUE" if value else "FALSE"
@@ -1353,6 +1405,8 @@ def _to_text(value) -> str:
 
 
 def _to_bool(value) -> bool:
+    if value is _MISSING:
+        return False
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, float)):
@@ -1365,6 +1419,8 @@ def _to_bool(value) -> bool:
 def _guard(value):
     """Bound a computed value (P10-STRESS): finite numbers, bounded
     integers, bounded strings — anything past is a #VALUE! cell."""
+    if value is _MISSING:
+        return value
     if isinstance(value, bool) or value is None or isinstance(value, date):
         return value
     if isinstance(value, int) and value.bit_length() > MAX_INT_BITS:
@@ -2531,7 +2587,12 @@ class _Evaluator:
         (evaluated here, in the caller's sheet and variables)."""
         if len(arg_nodes) > len(fn.params):
             raise _CellError("#VALUE!")
-        values = [self.node(node, sheet_idx)
+        # An omitted argument in the call, F(1,,3), leaves
+        # that parameter omitted (P38-OFFICE): ISOMITTED
+        # reads it, any other use is #VALUE!, exactly as
+        # for a trailing optional parameter left out.
+        values = [_OMITTED if node[0] == "missing"
+                  else self.node(node, sheet_idx)
                   for node in arg_nodes]
         return self._apply_lambda_values(fn, values)
 
@@ -2583,6 +2644,8 @@ class _Evaluator:
         a one-cell array unwraps to its value."""
         if isinstance(value, _Lambda) or value is _OMITTED:
             raise _CellError("#CALC!")
+        if value is _MISSING:
+            return 0
         if isinstance(value, list):
             if len(value) == 1:
                 return _Evaluator._helper_scalar(value[0])
@@ -2938,9 +3001,11 @@ class _Evaluator:
                 # A lambda nobody called (P33-OFFICE): Excel
                 # shows #CALC!, never a made-up value.
                 raise _CellError("#CALC!")  # noqa: TRY301
+            if value is _MISSING:
+                value = 0
             if isinstance(value, list):
                 if len(value) == 1:
-                    value = value[0]
+                    value = 0 if value[0] is _MISSING else value[0]
                 else:
                     # An array the anchor pass did not land (its
                     # inputs were spill cells that landed after
@@ -3193,6 +3258,8 @@ class _Evaluator:
             return self._apply_lambda(fn, node[2], sheet_idx)
         if kind == "optional":
             raise _CellError("#VALUE!")
+        if kind == "missing":
+            return _MISSING
         if kind == "bin":
             return self.binary(node[1], node[2], node[3], sheet_idx)
         if kind == "call":
@@ -3299,6 +3366,11 @@ class _Evaluator:
     def compare(op, left, right) -> bool:
         # An empty cell compares as "" against text and 0 against
         # numbers, like Excel — so =IF(B2="","",…) works on blanks.
+        # An omitted argument compares the same way.
+        if left is _MISSING:
+            left = None
+        if right is _MISSING:
+            right = None
         if left is None:
             left = "" if isinstance(right, str) else 0
         if right is None:
@@ -3432,6 +3504,20 @@ class _Evaluator:
             # (or workbook) defined-name LAMBDA reads this way.
             return self._call_defined_name(
                 sheet, name, args, sheet_idx)
+        if name in ("AVERAGEA", "MAXA", "MINA", "MIRR",
+                    "EFFECT", "NOMINAL") and (
+                any(name.lower() in frame
+                    for frame in self._let_env)
+                or self._name_entry(
+                    None, name, sheet_idx)[1] is not None):
+            # P38-OFFICE, as with the P36/P37 families: a
+            # workbook that already carries a defined name
+            # (or LET variable) with one of these spellings
+            # keeps calling it; new names are refused as
+            # formula words. (STDEVA/DAYS360 ride the
+            # everyday set, which already checks.)
+            return self._call_defined_name(
+                None, name, args, sheet_idx)
         if name == "LET":
             return self._let_call(args, sheet_idx)
         if name == "LAMBDA":
@@ -3541,6 +3627,20 @@ class _Evaluator:
                     args[0], sheet_idx)
                 return r1 if name == "ROW" else c1
             raise _CellError("#VALUE!")
+        if name in ("AVERAGEA", "MAXA", "MINA"):
+            # The A-variants (P38-OFFICE): text and booleans
+            # count (see _a_number), empty cells do not.
+            if not args:
+                raise _CellError("#VALUE!")
+            nums = [n for v in self.flat(args, sheet_idx)
+                    if (n := _a_number(v)) is not None]
+            if name == "AVERAGEA":
+                if not nums:
+                    raise _CellError("#DIV/0!")
+                return _guard(sum(nums) / len(nums))
+            if not nums:
+                return 0
+            return max(nums) if name == "MAXA" else min(nums)
         if name in ("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA",
                     "AND", "OR", "CONCAT") \
                 and len(args) == 1 and args[0][0] == "range":
@@ -3690,7 +3790,7 @@ class _Evaluator:
             return self._reference_call(name, args, sheet_idx)
         if name in ("PMT", "PV", "FV", "NPER", "RATE", "IPMT",
                     "PPMT", "NPV", "IRR", "XNPV", "XIRR", "SLN",
-                    "SYD", "DDB"):
+                    "SYD", "DDB", "MIRR", "EFFECT", "NOMINAL"):
             return self._financial_call(name, args, sheet_idx)
         if name in ("SORT", "SORTBY", "UNIQUE", "FILTER",
                     "SEQUENCE", "TRANSPOSE", "TAKE", "DROP",
@@ -4094,6 +4194,51 @@ class _Evaluator:
                     v / (1 + rate) ** span
                     for v, span in zip(values, spans,
                                        strict=True)))
+            if name in ("EFFECT", "NOMINAL"):
+                # EFFECT/NOMINAL (P38-OFFICE), verified in
+                # LibreOffice 24.2.7.2: periods truncate,
+                # a negative rate or fewer than one period
+                # is #NUM! (LibreOffice Err:502); a zero
+                # EFFECT rate is honestly 0.
+                if len(args) != 2:
+                    raise _CellError("#VALUE!")
+                rate, periods = num(0), int(num(1))
+                if periods < 1 or rate < 0 \
+                        or (name == "NOMINAL" and rate == 0):
+                    raise _CellError("#NUM!")
+                if name == "EFFECT":
+                    return _guard(
+                        (1 + rate / periods) ** periods - 1)
+                return _guard(periods
+                              * ((1 + rate) ** (1 / periods)
+                                 - 1))
+            if name == "MIRR":
+                # MIRR(values, finance, reinvest) (P38-OFFICE):
+                # positives compound forward at the reinvest
+                # rate, negatives discount back at the finance
+                # rate, over n-1 periods. No positive or no
+                # negative flow is #DIV/0! (Excel; LibreOffice
+                # Err:502); a rate at or below -100% is #NUM!.
+                if len(args) != 3:
+                    raise _CellError("#VALUE!")
+                finance, reinvest = num(1), num(2)
+                if finance <= -1 or reinvest <= -1:
+                    raise _CellError("#NUM!")
+                values = [float(n) for v in
+                          self.flat(args[:1], sheet_idx)
+                          if (n := _agg_number(v)) is not None]
+                if not any(v > 0 for v in values) \
+                        or not any(v < 0 for v in values):
+                    raise _CellError("#DIV/0!")
+                last = len(values) - 1
+                future = sum(
+                    v * (1 + reinvest) ** (last - i)
+                    for i, v in enumerate(values) if v > 0)
+                present = sum(
+                    v / (1 + finance) ** i
+                    for i, v in enumerate(values) if v < 0)
+                return _guard(
+                    (future / -present) ** (1 / last) - 1)
             if name in ("SLN", "SYD", "DDB"):
                 cost, salvage = num(0), num(1)
                 life = num(2)
@@ -4752,10 +4897,16 @@ class _Evaluator:
 
         if name in ("PRODUCT", "SUMSQ", "STDEV", "STDEVP",
                     "VAR", "VARP", "GEOMEAN", "HARMEAN",
-                    "MODE"):
+                    "MODE", "STDEVA", "STDEVPA", "VARA",
+                    "VARPA"):
             if not args:
                 raise _CellError("#VALUE!")
-            nums = nums_of(args)
+            # The A-variants read text/booleans as 0/1
+            # (P38-OFFICE, see _a_number); the rest keep
+            # Sangam's aggregate reading.
+            nums = ([n for v in self.flat(args, sheet_idx)
+                     if (n := _a_number(v)) is not None]
+                    if name.endswith("A") else nums_of(args))
             if name == "PRODUCT":
                 result = 1
                 for value in nums:
@@ -4781,7 +4932,7 @@ class _Evaluator:
                         / len(nums)))
                 return _guard(len(nums)
                               / sum(1 / v for v in nums))
-            sample = name in ("STDEV", "VAR")
+            sample = name in ("STDEV", "VAR", "STDEVA", "VARA")
             if len(nums) < (2 if sample else 1):
                 raise _CellError("#DIV/0!")
             mean = sum(nums) / len(nums)
@@ -5166,7 +5317,7 @@ class _Evaluator:
         if name in ("DATEDIF", "DAYS", "NETWORKDAYS",
                     "WORKDAY", "WEEKNUM", "ISOWEEKNUM",
                     "YEARFRAC", "NETWORKDAYS.INTL",
-                    "WORKDAY.INTL"):
+                    "WORKDAY.INTL", "DAYS360"):
             return self._workday_call(name, args, sheet_idx)
         if name in ("XMATCH", "LOOKUP"):
             return self._xmatch_call(name, args, sheet_idx)
@@ -5438,6 +5589,35 @@ class _Evaluator:
             # YD: days past the last anniversary.
             anchor = _add_months(first, years * 12)
             return (end - anchor).days
+        if name == "DAYS360":
+            # DAYS360(start, end, [european]) (P38-OFFICE),
+            # verified in LibreOffice 24.2.7.2: US/NASD by
+            # default — a start on February's last day or
+            # the 31st counts as the 30th, an end on the
+            # 31st counts as the 30th only when the
+            # (adjusted) start is the 30th or later, so
+            # 28 Feb -> 31 Mar is 30 here even though
+            # YEARFRAC basis 0 counts 31 (its own quirk,
+            # kept there). European caps both days at 30.
+            # Reversed dates answer negative; no swapping.
+            if len(args) not in (2, 3):
+                raise _CellError("#VALUE!")
+            end = _as_date(scalar(1))
+            european = len(args) == 3 \
+                and _to_bool(scalar(2))
+            d1, d2 = first.day, end.day
+            if european:
+                d1, d2 = min(d1, 30), min(d2, 30)
+            else:
+                feb_last = first.month == 2 and (
+                    first + timedelta(days=1)).month == 3
+                if feb_last or d1 == 31:
+                    d1 = 30
+                if d2 == 31 and d1 >= 30:
+                    d2 = 30
+            return ((end.year - first.year) * 360
+                    + (end.month - first.month) * 30
+                    + d2 - d1)
         if name == "YEARFRAC":
             if len(args) not in (2, 3):
                 raise _CellError("#VALUE!")
@@ -7287,6 +7467,11 @@ KNOWN_FUNCTIONS = frozenset({
     "FLOOR.PRECISE", "ISO.CEILING", "NETWORKDAYS.INTL",
     "WORKDAY.INTL", "YEARFRAC", "TEXTSPLIT", "REGEXTEST",
     "REGEXEXTRACT", "REGEXREPLACE", "RAND", "RANDBETWEEN",
+    # P38-OFFICE: the A-variants, MIRR/EFFECT/NOMINAL and
+    # DAYS360 — all old enough to ride bare in XLSX/ODS.
+    "AVERAGEA", "MAXA", "MINA", "STDEVA", "STDEVPA",
+    "VARA", "VARPA", "MIRR", "EFFECT", "NOMINAL",
+    "DAYS360",
 })
 
 
@@ -7318,6 +7503,15 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "FLOOR.PRECISE", "ISO.CEILING", "NETWORKDAYS.INTL",
     "WORKDAY.INTL", "YEARFRAC", "TEXTSPLIT", "REGEXTEST",
     "REGEXEXTRACT", "REGEXREPLACE", "RAND", "RANDBETWEEN",
+    # P38-OFFICE: STDEVA/STDEVPA/VARA/VARPA and DAYS360
+    # dispatch in _everyday_call; AVERAGEA/MAXA/MINA
+    # dispatch in call() and MIRR/EFFECT/NOMINAL in
+    # _financial_call, and ride this set so an existing
+    # defined name with their spelling is kept and wins
+    # at call time, as with the P36/P37 families.
+    "STDEVA", "STDEVPA", "VARA", "VARPA", "DAYS360",
+    "AVERAGEA", "MAXA", "MINA", "MIRR", "EFFECT",
+    "NOMINAL",
 })
 
 

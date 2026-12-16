@@ -20,6 +20,22 @@
   skipped of 8,314; tabs 406 + smoke 155; counts 729/4/0.
 
 ## Unreleased
+### Phase 38 P38-OFFICE — A-variants, MIRR/EFFECT/NOMINAL, DAYS360, omitted arguments (2026-12-16)
+
+- The A-variants calculate in the grid and on the server
+  alike: AVERAGEA, MAXA, MINA, STDEVA, STDEVPA, VARA,
+  VARPA — text and TRUE/FALSE count, empty cells do not,
+  exactly as in Excel.
+- MIRR, EFFECT and NOMINAL (EFFECT's inverse) and
+  DAYS360 (US and European methods) calculate too.
+- Omitted arguments work everywhere Excel allows them:
+  `TEXTSPLIT(text,,";")`, `SUM(1,,2)`, `IF(TRUE,,5)` —
+  an omitted slot reads 0 / FALSE / "" as the function
+  asks, and an omitted LAMBDA argument reads ISOMITTED.
+- Excel/ODS spellings verified by converting real files
+  both ways with LibreOffice, omitted slots included.
+- Counts stay 729/4/0; local only.
+
 ### Phase 37 P37-OFFICE — modern formula spellings, YEARFRAC, TEXTSPLIT, REGEX, RAND (2026-12-16)
 
 - The modern dotted spellings calculate in the grid and
