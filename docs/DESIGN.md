@@ -18,6 +18,7 @@
 **Updated:** 2026-12-15 (Phase 29 P29-DOCS) — token line references re-read against the Phase 28 tree: `style.css:23-27/81-92/104/129/149/219/5206` all still exact (UI round 21 touched no token values); UI round 21 unseen-state honesty is recorded in root `DESIGN.md`.
 **Updated:** 2026-12-15 (Phase 30 P30-DOCS) — token line references re-read against the Phase 29 tree: `style.css:23-27/81-92/104/129/149/219` still exact, OLED `--bg-base` moved `5206` → `5213` (appearance-gallery CSS); token values unchanged. UI round 22 honesty is recorded in root `DESIGN.md`.
 **Updated:** 2026-12-16 (Phase 31 P31-DOCS) — token line references re-read against the verification-close tree: `style.css:23-27/81-92/104/129/149/219` still exact, OLED `--bg-base` now `style.css:5237` (the Colours line below said `5206`, stale since the P30-DOCS note recorded `5213`); token values unchanged. UI round 23 + Q1/Q2 calm/discovery honesty is recorded in root `DESIGN.md`.
+**Updated:** 2026-12-16 (Phase 32 P32-DOCS) — token line references re-read against the Phase 31-close tree: `style.css:23-27/81-92/104/129/149/219` still exact, OLED `--bg-base` still `style.css:5237`; token values unchanged. UI round 24 unseen-state honesty is recorded in root `DESIGN.md`.
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens
