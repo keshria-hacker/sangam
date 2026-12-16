@@ -19,6 +19,25 @@ import { mountMemoryEditor } from './memory_editor.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
+
+// P38-AUTO-AGENT: one idempotency key per user intent, scoped to
+// the exact form content, kept only while the outcome is unknown
+// (network failure, 409 still running) and rotated after a
+// definitive answer — a deliberate re-run still runs, a lost
+// response retried by hand re-shows the original instead of
+// spending again. Copied per lazy module (learn.js precedent).
+const intentKeys = new Map();
+function intentKey(slot, scope) {
+  const current = intentKeys.get(slot);
+  if (!current || current.scope !== scope) {
+    intentKeys.set(slot, { scope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+  }
+  return intentKeys.get(slot).key;
+}
+function intentSettled(slot, err) {
+  if (!err || (err?.status && err.status !== 409)) intentKeys.delete(slot);
+}
 import { registerSectionActivator } from '../tabs/tabs.js';
 import { wireSectionTabs, wireMoreGroup } from '../../shared/section_tabs.js';
 
@@ -828,8 +847,13 @@ async function generateTour(bodyEl) {
     const tour = await (await apiFetch('/code-graph/tour', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ save: true }),
+      body: JSON.stringify({ save: true,
+        idempotency_key: intentKey('tour', 'save') }),
     })).json();
+    intentSettled('tour');
+    if (tour.deduplicated && tour.detail) {
+      showToast({ type: 'info', title: tour.detail });
+    }
     const stops = (tour.stops || []).map((s, i) => `<li>
         <strong>${i + 1}. <code>${escapeHtml(s.node)}</code></strong>
         ${s.note ? `<p>${escapeHtml(s.note)}</p>` : '<p class="settings-hint">Note unavailable (structure-only tour).</p>'}
@@ -848,6 +872,7 @@ async function generateTour(bodyEl) {
       import('../tabs/tabs.js').then(({ openToolTab }) => openToolTab('library')).catch(() => {});
     });
   } catch (err) {
+    intentSettled('tour', err);
     teachError(bodyEl, 'tour', err.message, generateTour);
   }
 }
@@ -2327,8 +2352,10 @@ function wirePageIngestion(bodyEl) {
           const saved = await (await apiFetch('/knowledge/extract', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url, save: true }),
+            body: JSON.stringify({ url, save: true,
+              idempotency_key: intentKey('extract-save', url) }),
           })).json();
+          intentSettled('extract-save');
           if (!form.isConnected) return;
           showToast({ type: 'success', title: 'Page saved' });
           status.textContent = saved.saved?.deduped
@@ -2338,6 +2365,7 @@ function wirePageIngestion(bodyEl) {
           updateDraft();
           loadGraph(bodyEl);
         } catch (err) {
+          intentSettled('extract-save', err);
           if (form.isConnected) status.textContent = `Could not save that page: ${err?.message || String(err)}`;
         } finally {
           saveButton.disabled = false;

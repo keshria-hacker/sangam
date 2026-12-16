@@ -10,6 +10,25 @@ import { ApiError, apiFetch, apiPost, getApiBaseUrl } from '../../shared/http.js
 import { getFeatures } from '../../shared/features.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
+
+// P38-AUTO-AGENT: one idempotency key per user intent, scoped to
+// the exact form content, kept only while the outcome is unknown
+// (network failure, 409 still running) and rotated after a
+// definitive answer — a deliberate re-run still runs, a lost
+// response retried by hand re-shows the original instead of
+// spending again. Copied per lazy module (learn.js precedent).
+const intentKeys = new Map();
+function intentKey(slot, scope) {
+  const current = intentKeys.get(slot);
+  if (!current || current.scope !== scope) {
+    intentKeys.set(slot, { scope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+  }
+  return intentKeys.get(slot).key;
+}
+function intentSettled(slot, err) {
+  if (!err || (err?.status && err.status !== 409)) intentKeys.delete(slot);
+}
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { attachStudioImage } from '../chat/chat.js';
 import { loadChatImage } from '../chat/message_view.js';
@@ -653,7 +672,19 @@ export async function renderImageTab(bodyEl) {
         updatePending();
         const body = { image_b64, ...fields?.({ prompt, strength, factor }),
           ...(usesMask && { mask_b64 }), ...(extraFields ? await extraFields() : {}) };
+        // P38: image-prompt/describe spend or save per tap; one
+        // intent key scoped to action+prompt+source file identity
+        // (never the image bytes) replays instead of re-spending.
+        const keyed = action === 'image-prompt' || action === 'describe';
+        if (keyed) {
+          body.idempotency_key = intentKey(`image-${action}`,
+            `${action}|${prompt}|${source.name}|${source.size}|${source.lastModified}`);
+        }
         const res = await (await apiPost(`/image/${action}`, body)).json();
+        if (keyed) intentSettled(`image-${action}`);
+        if (res.deduplicated && res.detail) {
+          showToast({ type: 'info', title: res.detail });
+        }
         if (action === 'compare') {
           opsDescribeOut.innerHTML = `<p>${res.identical_pixels ? 'The two photos are pixel-identical.'
             : `${Math.round((res.changed_pixel_share || 0) * 100)}% of pixels changed (average difference ${escapeHtml(String(res.mean_abs_diff))}).`}</p><p class="settings-hint">${escapeHtml(res.note || '')}${res.second_resized_for_compare ? ' The second photo was resized to match for the comparison.' : ''}</p>`;
@@ -678,6 +709,7 @@ export async function renderImageTab(bodyEl) {
         ];
         updateDraft();
       } catch (err) {
+        intentSettled(`image-${action}`, err);
         opsStatus.textContent = err?.message || String(err);
         if (bodyEl.isConnected) showToast({ type: 'error', title: 'Image operation failed', message: err?.message || String(err) });
       } finally {

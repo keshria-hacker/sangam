@@ -17,6 +17,14 @@ Endpoints (all read-only, filesystem-rooted, no DB dependency):
 
 ``root`` (optional, workspace-relative subdirectory) scopes the graph;
 paths escaping the workspace root are rejected.
+
+P38-AUTO-AGENT: tour notes (up to 10 model calls + a saved Library
+document) and domain labels (one model call on a GET) were
+single-call spend paths with no idempotency key and no global
+budget reservation; both now reserve worst case before claiming
+the intent, notes/labels secret-scrubbed before storage or return.
+Explain-change is deterministic (no spend): bounded, never claimed
+— a replayed explanation of a changed graph would be stale truth.
 """
 from __future__ import annotations
 
@@ -66,6 +74,9 @@ from ..code_graph_queries import (
     trace_calls,
 )
 from ..diagram_ir import diagram_from_code_graph, validate_diagram
+from ..run_guardrails import clean_client_idempotency_key
+from ..run_history import scrub_replay_value
+from ..single_call_once import KeyedIn, run_single_call_once
 from .common import router
 
 
@@ -329,8 +340,8 @@ async def graph_orphans(root: str | None = Query(default=None),
 
 
 class ExplainChangeIn(BaseModel):
-    diff: str
-    root: str | None = None
+    diff: str = Field(max_length=200_000)
+    root: str | None = Field(default=None, max_length=500)
 
 
 @router.post("/code-graph/explain-change")
@@ -370,7 +381,7 @@ async def graph_diagram(root: str | None = Query(default=None),
 # /blast-radius, /affected and /explain-change already cover it
 # (D-P62-3).
 
-class TourIn(BaseModel):
+class TourIn(KeyedIn):
     # Q3: strict + extra=forbid — a wrong-typed or unknown field used
     # to be silently coerced/ignored ("yes" -> with_notes=True,
     # max_stops="200", bogus keys dropped) and the full tour ran
@@ -491,10 +502,52 @@ async def graph_tour(payload: TourIn,
     # event loop, like the graph build itself (OPT-1).
     tour = await run_in_threadpool(
         build_tour, graph, project=project, max_stops=payload.max_stops)
+    # P38: resolve the notes model before the claim so the worst
+    # case (one call per 12 stops, capped) reserves against the
+    # global budget; no model / no notes = no reservation, but the
+    # claim still stops a duplicate tour document.
+    resolved_model = None
+    if payload.with_notes and tour["stops"]:
+        from backend.llm import default_model_id  # noqa: PLC0415
+
+        resolved_model = payload.model_id or await default_model_id(
+            db, user_id=user.id)
+    covered = min(len(tour["stops"]), TOUR_NOTES_MAX_STOPS)
+    notes_calls = -(-covered // TOUR_NOTES_BATCH) if covered else 1
+
+    async def _produce():
+        return await _tour_produce(
+            payload, graph, tour, project, warning, db, user,
+            resolved_model)
+
+    return await run_single_call_once(
+        user.id, scope="code-graph-tour", label="guided tour",
+        kind="code-graph", key=payload.idempotency_key,
+        text="\n".join(stop["node"] for stop in
+                        tour["stops"][:TOUR_NOTES_BATCH]),
+        model_id=resolved_model, calls=notes_calls,
+        output_tokens=1200, produce=_produce,
+        summary=lambda out: {
+            "project": out.get("project"),
+            "document_id": out.get("document_id"),
+            "previous_document_id": out.get("previous_document_id"),
+            "stops": [], "notes_coverage": out.get("notes_coverage"),
+            "notes_unavailable_reason":
+                out.get("notes_unavailable_reason")})
+
+
+async def _tour_produce(  # noqa: PLR0913, PLR0917 — route context
+        payload, graph, tour, project, warning, db, user,
+        resolved_model):
     notes_reason = None
     if payload.with_notes:
         notes, notes_timed_out = await _tour_notes(
-            tour["stops"], payload.model_id or "", db, user.id)
+            tour["stops"], resolved_model or "", db, user.id)
+        if notes:
+            # P38: scrub before the tour document is built, so a
+            # labelled secret echoed in a note persists nowhere.
+            notes = {node: scrub_replay_value(note)
+                     for node, note in notes.items()}
         if notes:
             tour = await run_in_threadpool(
                 build_tour, graph, project=project, notes=notes,
@@ -551,28 +604,41 @@ async def graph_tour(payload: TourIn,
 
 
 @router.get("/code-graph/domains")
-async def graph_domains(root: str | None = Query(default=None),
+async def graph_domains(  # noqa: PLR0913, PLR0917 — query params + deps
+                        root: str | None = Query(default=None, max_length=500),
                         with_labels: bool = Query(default=False),
-                        model_id: str | None = Query(default=None),
+                        model_id: str | None = Query(default=None, max_length=300),
+                        idempotency_key: str | None = Query(
+                            default=None, max_length=128),
                         db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
     """Domain view (D-P62-5): structural graph grouped into domains.
     Every domain lists supporting nodes/edges; empty domains are
     never shown. P3-76: ``with_labels=true`` wires the LLM label_fn
     model pass (one batched call); deterministic labels remain the
-    fallback and ``label_source`` says which was used."""
+    fallback and ``label_source`` says which was used. P38: that
+    one call reserves worst case + claims the intent; the plain
+    deterministic view is never claimed."""
+    try:
+        idempotency_key = clean_client_idempotency_key(idempotency_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     graph, warning = await _graph_or_error(root)
-    label_fn = None
-    labels_reason = None
+    candidates: list = []
+    resolved_model = None
     if with_labels:
-        deterministic = compute_domains(graph)
-        candidates = deterministic["domains"]
+        candidates = compute_domains(graph)["domains"]
         from backend.llm import default_model_id  # noqa: PLC0415
 
-        resolved_model = model_id or await default_model_id(db, user_id=user.id)
-        if not resolved_model:
+        resolved_model = model_id or await default_model_id(
+            db, user_id=user.id)
+
+    async def _produce():
+        label_fn = None
+        labels_reason = None
+        if with_labels and not resolved_model:
             labels_reason = "No model available — deterministic labels used."
-        elif candidates:
+        elif with_labels and candidates:
             listed = "\n".join(
                 f"{i + 1}. {d['id']} ({d['node_count']} nodes: "
                 f"{', '.join(d['evidence']['nodes'][:5])})"
@@ -581,7 +647,8 @@ async def graph_domains(root: str | None = Query(default=None),
                 "Give each codebase area below a short plain-English domain "
                 "label (2-4 words). Reply with exactly one line per item, "
                 "numbered the same way, label only.\n\n" + listed)
-            text = await _complete_text(resolved_model, prompt, db, user.id)
+            text = await _complete_text(
+                resolved_model, prompt, db, user.id)
             labels: dict[str, str] = {}
             if text:
                 for raw_line in text.splitlines():
@@ -594,7 +661,10 @@ async def graph_domains(root: str | None = Query(default=None),
                     except ValueError:
                         continue
                     if 0 <= idx < len(candidates) and rest.strip():
-                        labels[candidates[idx]["id"]] = rest.strip()[:60]
+                        # P38: labels scrubbed before they can ride
+                        # into the stored replay or the response.
+                        labels[candidates[idx]["id"]] = \
+                            scrub_replay_value(rest.strip()[:60])
             if labels:
                 def label_fn(candidate, _labels=labels):
                     # Missing model label -> deterministic fallback here,
@@ -604,13 +674,23 @@ async def graph_domains(root: str | None = Query(default=None),
                         else f"{candidate['key']} layer")
             else:
                 labels_reason = "Model produced no labels — deterministic labels used."
-    computed = compute_domains(graph, label_fn=label_fn)
-    return {"domains": computed["domains"],
-            "view": domain_payload(graph, computed["domains"]),
-            "snapshot": computed["snapshot"],
-            "dropped_empty": computed["dropped_empty"],
-            "labels_reason": labels_reason,
-            "warning": warning}
+        computed = compute_domains(graph, label_fn=label_fn)
+        return {"domains": computed["domains"],
+                "view": domain_payload(graph, computed["domains"]),
+                "snapshot": computed["snapshot"],
+                "dropped_empty": computed["dropped_empty"],
+                "labels_reason": labels_reason,
+                "warning": warning}
+
+    if not (with_labels and resolved_model and candidates):
+        return await _produce()
+    return await run_single_call_once(
+        user.id, scope="code-graph-domain-labels",
+        label="domain labels", kind="code-graph",
+        key=idempotency_key,
+        text="\n".join(d["id"] for d in candidates),
+        model_id=resolved_model, calls=1, output_tokens=1200,
+        produce=_produce)
 
 
 @router.get("/code-graph/review")

@@ -23,6 +23,14 @@ DELETE /models/ollama/{model}    delete an Ollama model
 
 Benchmark 503: if no model is configured, the endpoint says so plainly
 and returns no numbers — numbers are never faked.
+
+P38-AUTO-AGENT: benchmark, batch-inference and subscription-CLI ask
+were single-call spend paths with no idempotency key and no global
+budget reservation. Benchmark/batch now reserve the worst case
+before claiming the intent (``fit-benchmark`` / ``fit-batch``); a
+replay returns the original result secret-scrubbed. Subscription
+ask spends subscription quota, not the API budget, so it claims
+without a reservation. The stored benchmark prompt is scrubbed.
 """
 from __future__ import annotations
 
@@ -56,6 +64,8 @@ from ..model_fit import (
     run_benchmark,
     score_provider_models,
 )
+from ..run_history import scrub_replay_value
+from ..single_call_once import KeyedIn, run_single_call_once
 from .common import router
 
 logger = logging.getLogger(__name__)
@@ -267,10 +277,11 @@ async def route_model(payload: RouteIn, user=Depends(get_current_user)):
             "pinned_provider": chain.pinned_provider(payload.session_id)}
 
 
-class BenchmarkIn(BaseModel):
-    model_id: str | None = None
-    prompt: str = "Say hello in one short sentence."
-    max_tokens: int | None = 64
+class BenchmarkIn(KeyedIn):
+    model_id: str | None = Field(default=None, max_length=300)
+    prompt: str = Field(default="Say hello in one short sentence.",
+                        max_length=8000)
+    max_tokens: int | None = Field(default=64, ge=1, le=8192)
     allow_remote: bool = False
 
 
@@ -302,27 +313,42 @@ async def benchmark_model(
         )
     stream_model_id = f"ollama::{model_name}" if is_local else model_id
     messages = [{"role": "user", "content": payload.prompt}]
-    try:
-        result = await run_benchmark(
-            llm.stream_completion(stream_model_id, messages, db, max_tokens=payload.max_tokens, user_id=user.id, routing_rules=False)
+
+    async def _produce():
+        try:
+            result = await run_benchmark(
+                llm.stream_completion(stream_model_id, messages, db, max_tokens=payload.max_tokens, user_id=user.id, routing_rules=False)
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            from ..contracts import redact_error_message  # noqa: PLC0415
+
+            raise HTTPException(
+                status_code=503,
+                detail="Benchmark failed: "
+                       + redact_error_message(str(exc))) from exc
+        row = ModelBenchmark(
+            id=uuid.uuid4().hex[:12],
+            model_id=model_id,
+            # P38: the prompt is the user's words; a labelled secret
+            # in it must not persist or ride back out on the list.
+            prompt=scrub_replay_value(payload.prompt),
+            ttft_s=result["ttft_s"],
+            tokens=result["tokens"],
+            duration_s=result["duration_s"],
+            tok_per_s=result["tok_per_s"],
+            token_source=result["token_source"],
         )
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=503, detail=f"Benchmark failed: {exc}") from exc
-    row = ModelBenchmark(
-        id=uuid.uuid4().hex[:12],
-        model_id=model_id,
-        prompt=payload.prompt,
-        ttft_s=result["ttft_s"],
-        tokens=result["tokens"],
-        duration_s=result["duration_s"],
-        tok_per_s=result["tok_per_s"],
-        token_source=result["token_source"],
-    )
-    db.add(row)
-    await db.commit()
-    return {"model_id": model_id, **result}
+        db.add(row)
+        await db.commit()
+        return {"model_id": model_id, **result}
+
+    return await run_single_call_once(
+        user.id, scope="fit-benchmark", label="benchmark", kind="fit",
+        key=payload.idempotency_key, text=payload.prompt,
+        model_id=stream_model_id, calls=1,
+        output_tokens=payload.max_tokens or 64, produce=_produce)
 
 
 @router.get("/models/benchmarks")
@@ -966,7 +992,7 @@ async def models_storage_plan(user=Depends(get_current_user)):
     return {"hardware": hardware, **plan}
 
 
-class BatchInferenceIn(BaseModel):
+class BatchInferenceIn(KeyedIn):
     model_id: str | None = Field(default=None, max_length=300)
     prompts: list[str] = Field(min_length=1, max_length=50)
     system: str = Field(default="", max_length=8000)
@@ -1005,6 +1031,26 @@ async def models_batch_inference(payload: BatchInferenceIn,  # noqa: PLR0915
             "allow_remote=true is passed explicitly."))
     stream_model_id = f"ollama::{model_name}" if is_local else model_id
     sampling = {"seed": payload.seed} if payload.seed is not None else None
+    valid = [p for p in payload.prompts
+             if isinstance(p, str) and p.strip() and len(p) <= 32000]
+
+    async def _produce():
+        return await _batch_results(
+            payload, db, user, model_id, stream_model_id, sampling)
+
+    return await run_single_call_once(
+        user.id, scope="fit-batch", label="batch inference", kind="fit",
+        key=payload.idempotency_key,
+        text=payload.system + max(valid, key=len, default=""),
+        model_id=stream_model_id, calls=max(1, len(valid)),
+        output_tokens=payload.max_tokens, produce=_produce,
+        summary=lambda out: {"model_id": out.get("model_id"),
+                             "rows": out.get("rows"),
+                             "succeeded": out.get("succeeded")})
+
+
+async def _batch_results(  # noqa: PLR0913, PLR0917 — route context, all named
+        payload, db, user, model_id, stream_model_id, sampling):
     results = []
     for index, prompt in enumerate(payload.prompts):
         if not isinstance(prompt, str) or not prompt.strip() \
@@ -1026,13 +1072,19 @@ async def models_batch_inference(payload: BatchInferenceIn,  # noqa: PLR0915
                 text = chunk if isinstance(chunk, str) else str(
                     getattr(chunk, "text", "") or "")
                 parts.append(text)
+            # P38: scrub each output before the JSONL is built, so
+            # the stored/replayed batch cannot persist a labelled
+            # secret the model echoed.
             results.append({
                 "index": index, "ok": True,
-                "output": "".join(parts),
+                "output": scrub_replay_value("".join(parts)),
                 "elapsed_s": round(time.monotonic() - started, 3)})
         except Exception as exc:  # noqa: BLE001 — per-row error, batch continues
+            from ..contracts import redact_error_message  # noqa: PLC0415
+
             results.append({"index": index, "ok": False,
-                            "error": str(exc)[:300],
+                            "error": redact_error_message(
+                                str(exc))[:300],
                             "elapsed_s": round(time.monotonic() - started, 3)})
     return {
         "model_id": model_id, "rows": len(results),
@@ -1087,7 +1139,7 @@ async def subscription_clis(user=Depends(get_current_user)):
                      "need confirm=true. No API key is used.")}
 
 
-class SubscriptionAskIn(BaseModel):
+class SubscriptionAskIn(KeyedIn):
     prompt: str = Field(min_length=1, max_length=32000)
     confirm: bool = False
     timeout_s: int = Field(default=300, ge=5, le=900)
@@ -1103,9 +1155,23 @@ async def subscription_cli_ask(cli_id: str, payload: SubscriptionAskIn,
     from ..subscription_clis import (SubscriptionCliError,
                                      ask_subscription_cli)
     from ..tools.builtin import _get_workspace_root
-    try:
-        return await run_in_threadpool(
-            ask_subscription_cli, cli_id, payload.prompt,
-            _get_workspace_root(), payload.timeout_s)
-    except SubscriptionCliError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    async def _produce():
+        try:
+            return await run_in_threadpool(
+                ask_subscription_cli, cli_id, payload.prompt,
+                _get_workspace_root(), payload.timeout_s)
+        except SubscriptionCliError as exc:
+            from ..contracts import redact_error_message  # noqa: PLC0415
+
+            raise HTTPException(
+                status_code=503,
+                detail=redact_error_message(str(exc))) from exc
+
+    # Subscription quota is not API-budget spend: claim the intent
+    # (a lost response must not spend quota twice) with no global
+    # budget reservation.
+    return await run_single_call_once(
+        user.id, scope=f"fit-subscription-{cli_id[:64]}",
+        label="subscription ask", kind="fit",
+        key=payload.idempotency_key, produce=_produce)

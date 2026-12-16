@@ -64,6 +64,21 @@
   both ways with LibreOffice, omitted slots included.
 - Counts stay 729/4/0; local only.
 
+### Phase 38 P38-AUTO-AGENT — single-call actions run exactly once (2026-12-16)
+
+- Benchmarking or batch-running a model, running an eval
+  dataset, a visitor message on your embed widget, generating
+  a guided tour or domain labels, editing/describing/captioning
+  an image, asking a grounded question and saving a web page
+  now run exactly once per tap: a double-click or a lost
+  response retried by hand shows the original result with
+  plain "not run again" words instead of spending the model
+  (or your widget's daily cap) again, and a hard-stopped
+  budget refuses these too.
+- Stored prompts, replies, tour notes and image recipes are
+  secret-scrubbed, so a model echoing a labelled credential
+  persists nowhere.
+- Counts stay 729/4/0; local only.
 ### Phase 37 P37-OFFICE — modern formula spellings, YEARFRAC, TEXTSPLIT, REGEX, RAND (2026-12-16)
 
 - The modern dotted spellings calculate in the grid and

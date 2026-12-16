@@ -358,7 +358,10 @@ def scrub_replay_value(value: Any, key: str = "") -> Any:
 
     lowered = key.lower()
     if any(hint in lowered for hint in _SECRET_KEY_HINTS) \
-            and lowered not in ("tokens", "total_tokens", "token_cap"):
+            and lowered not in ("tokens", "total_tokens", "token_cap",
+                                # P38: benchmark provenance labels,
+                                # not credentials.
+                                "token_source", "token_source_note"):
         return "***REDACTED***"
     if isinstance(value, str):
         import re as _re  # noqa: PLC0415
