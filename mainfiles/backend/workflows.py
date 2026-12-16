@@ -5526,32 +5526,7 @@ def parse_workflow_bundle(bundle: object) -> tuple[str, dict]:
     return name, definition
 
 
-def _version_id() -> str:
-    return uuid.uuid4().hex[:12]
-
-
-try:
-    from sqlalchemy import DateTime as _DateTime
-    from sqlalchemy import Integer as _Integer
-    from sqlalchemy import String as _String
-    from sqlalchemy import Text as _Text
-    from sqlalchemy.orm import Mapped as _Mapped
-    from sqlalchemy.orm import mapped_column as _mapped_column
-
-    from .database import Base as _Base
-
-    class WorkflowVersion(_Base):
-        """Previous definition snapshot taken on every update."""
-
-        __tablename__ = "workflow_versions"
-
-        id: _Mapped[str] = _mapped_column(_String(12), primary_key=True, default=_version_id)
-        workflow_id: _Mapped[str] = _mapped_column(_String(32), index=True)
-        user_id: _Mapped[str] = _mapped_column(_String(64), index=True)
-        version: _Mapped[int] = _mapped_column(_Integer, default=1)
-        name: _Mapped[str] = _mapped_column(_String(200), default="")
-        definition_json: _Mapped[str] = _mapped_column(_Text, default="{}")
-        created_at: _Mapped[datetime] = _mapped_column(
-            _DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None))
-except Exception:  # pragma: no cover - sqlalchemy always present in app
-    WorkflowVersion = None  # type: ignore[assignment]
+# P41-PERF: WorkflowVersion lives in backend.workflow_models (light
+# table module); re-exported here so importers are unchanged.
+from .workflow_models import WorkflowVersion  # noqa: F401,E402
+from .workflow_models import _version_id  # noqa: F401,E402 — historical name

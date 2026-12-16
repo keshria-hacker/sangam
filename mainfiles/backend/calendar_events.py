@@ -118,62 +118,9 @@ def _new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
-class CalendarEvent(Base):
-    __tablename__ = "calendar_events"
-    __table_args__ = (
-        UniqueConstraint("user_id", "external_uid",
-                         name="uq_calendar_events_user_external_uid"),
-        Index("ix_calendar_events_user_starts", "user_id", "starts_at"),
-    )
-
-    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=_new_id)
-    user_id: Mapped[str] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    title: Mapped[str] = mapped_column(String(200))
-    description: Mapped[str] = mapped_column(Text, default="")
-    location: Mapped[str] = mapped_column(String(200), default="")
-    # Naive UTC instants (house convention) + the wall-clock zone.
-    starts_at: Mapped[datetime] = mapped_column(DateTime)
-    ends_at: Mapped[datetime] = mapped_column(DateTime)
-    timezone: Mapped[str] = mapped_column(String(64), default="UTC")
-    all_day: Mapped[bool] = mapped_column(Boolean, default=False)
-    color: Mapped[str] = mapped_column(String(16), default="")
-    recurrence_json: Mapped[str | None] = mapped_column(Text, nullable=True)
-    reminder_minutes_json: Mapped[str] = mapped_column(Text, default="[]")
-    source: Mapped[str] = mapped_column(String(16), default="manual")
-    external_uid: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    subscription_id: Mapped[str | None] = mapped_column(
-        ForeignKey("calendar_subscriptions.id", ondelete="CASCADE"),
-        nullable=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None))
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None),
-        onupdate=lambda: datetime.now(UTC).replace(tzinfo=None))
-
-
-class CalendarSubscription(Base):
-    __tablename__ = "calendar_subscriptions"
-
-    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=_new_id)
-    user_id: Mapped[str] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    name: Mapped[str] = mapped_column(String(120))
-    # Private iCal links carry a secret in the path/query: encrypted at
-    # rest, never returned (only the host is shown).
-    url_encrypted: Mapped[bytes] = mapped_column(LargeBinary)
-    url_host: Mapped[str] = mapped_column(String(200), default="")
-    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None))
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None),
-        onupdate=lambda: datetime.now(UTC).replace(tzinfo=None))
-
-    def url(self) -> str:
-        return decrypt_field(self.url_encrypted)
+# P41-PERF: CalendarEvent, CalendarSubscription live in backend.calendar_models (light table
+# module); re-exported here so importers are unchanged.
+from .calendar_models import CalendarEvent, CalendarSubscription  # noqa: F401,E402
 
 
 # ---------------------------------------------------------------------------

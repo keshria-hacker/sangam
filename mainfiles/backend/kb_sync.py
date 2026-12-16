@@ -171,57 +171,9 @@ def _new_id(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:12]}"
 
 
-class WatchedFolder(Base):
-    """One watched folder source, owned by one account.
-
-    The sync-status row lives here: last sync time plus the counts of
-    the most recent sync (added / changed / removed / unchanged /
-    skipped) and the last error string, so the Knowledge tab can show
-    per-source status without a second table.
-    """
-
-    __tablename__ = "watched_folders"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    name: Mapped[str] = mapped_column(String(200), default="")
-    path: Mapped[str] = mapped_column(String(1024))
-    enabled: Mapped[bool] = mapped_column(default=True)
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    last_added: Mapped[int] = mapped_column(Integer, default=0)
-    last_changed: Mapped[int] = mapped_column(Integer, default=0)
-    last_removed: Mapped[int] = mapped_column(Integer, default=0)
-    last_unchanged: Mapped[int] = mapped_column(Integer, default=0)
-    last_skipped: Mapped[int] = mapped_column(Integer, default=0)
-    files_seen: Mapped[int] = mapped_column(Integer, default=0)
-    last_error: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-    # P3-76 (D-P3-76-1): source kind + auto-poll + stale-marking.
-    kind: Mapped[str] = mapped_column(String(16), default="folder")
-    poll_interval_minutes: Mapped[int] = mapped_column(Integer, default=0)
-    stale_count: Mapped[int] = mapped_column(Integer, default=0)
-    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    source_ref: Mapped[str] = mapped_column(String(200), default="")
-    # P8-CONN-1: GitHub repo-scope sync (branch + path prefix; the
-    # optional PAT is Fernet-encrypted, never returned or logged).
-    remote_branch: Mapped[str] = mapped_column(String(200), default="")
-    remote_path: Mapped[str] = mapped_column(String(512), default="")
-    token_encrypted: Mapped[bytes] = mapped_column(LargeBinary, default=b"")
-
-
-class WatchedFile(Base):
-    """Per-file sync state for one watched folder: the hash the last
-    successful sync ingested, and the ``UploadedFile`` it produced."""
-
-    __tablename__ = "watched_files"
-
-    source_id: Mapped[str] = mapped_column(
-        ForeignKey("watched_folders.id", ondelete="CASCADE"), primary_key=True)
-    rel_path: Mapped[str] = mapped_column(String(1024), primary_key=True)
-    file_id: Mapped[str] = mapped_column(String(12))
-    sha256: Mapped[str] = mapped_column(String(64))
-    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
-    last_synced_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+# P41-PERF: WatchedFolder, WatchedFile live in backend.kb_sync_models (light table
+# module); re-exported here so importers are unchanged.
+from .kb_sync_models import WatchedFolder, WatchedFile  # noqa: F401,E402
 
 
 def watched_folder_out(source: WatchedFolder, files_count: int | None = None) -> dict:

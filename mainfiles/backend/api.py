@@ -89,19 +89,25 @@ from .lazy_routes import lazy_enabled as _lazy_routes_enabled
 # notify_models registers here explicitly now that notifications
 # imports dispatch at call time instead of pulling the channel
 # stack into every startup.
+# P41-PERF swaps the last heavy registration set (workflows
+# 266 KB, kb_sync, crew, calendar_events, durable_tasks,
+# mcp_catalogue, typed_decisions) the same way; their scheduler/
+# reconcile/loop work moved to the deferred-startup background
+# task in main.py, so the compile no longer sits before first
+# paint at all.
 from . import (  # noqa: F401, I001 — registration order is load-bearing
     account_security_models,  # P40-PERF: tables (was via account_security)
     automation_integration_models,  # P40-PERF: tables (was via automation_integrations)
     backup_models,  # P40-PERF: tables (was via backup_jobs)
     budget_models,  # P39-PERF: budget tables (was via budgets)
     caldav_models,  # P40-PERF: tables (was via caldav_sync)
-    calendar_events,
+    calendar_models,  # P41-PERF: tables (was via calendar_events)
     crawl_models,  # P39-PERF: crawl tables (was via crawl_job)
-    crew,
+    crew_models,  # P41-PERF: table (was via crew)
     diagram_models,  # P40-PERF: tables (was via diagrams)
     distribution_models,  # P39-PERF: distribution tables (was via distribution)
     durable_conversation_models,  # P40-PERF: tables (was via durable_conversations)
-    durable_tasks,
+    durable_task_models,  # P41-PERF: table (was via durable_tasks)
     email_models,  # P38-PERF: email tables (was via email_inbox, 55 KB)
     engineering_models,  # P40-PERF: tables (was via engineering_pipeline)
     eval_depth_models,  # P39-PERF: trained-model table (was via eval_depth)
@@ -112,11 +118,11 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     habit_models,  # P37-PERF: habits tables (was via everyday, 348 KB)
     hook_models,  # P40-PERF: tables (was via hook_monitor)
     hunt_models,  # P38-PERF: hunt tables (was via hunt_campaign)
-    kb_sync,
+    kb_sync_models,  # P41-PERF: tables (was via kb_sync)
     lan_pairing,
     ledger_models,  # P38-PERF: ledger tables (was via ledgers)
     life_models,  # P39-PERF: life table (was via life_data)
-    mcp_catalogue,
+    mcp_catalogue_models,  # P41-PERF: table (was via mcp_catalogue)
     model_fit_models,  # P39-PERF: benchmark table (was via model_fit)
     note_graph_models,  # P40-PERF: note_link_index table (was via note_graph)
     notify_models,  # P40-PERF: notify tables (was transitive via notifications)
@@ -130,8 +136,9 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     spec_chain_models,  # P39-PERF: spec-chain tables (was via spec_chain)
     team_mailbox_models,  # P39-PERF: mailbox tables (was via team_mailbox)
     team_pipeline_models,  # P38-PERF: team tables (was via team_pipeline)
+    typed_decision_models,  # P41-PERF: table (was transitive via crew/code_agent)
     telemetry_models,  # P40-PERF: tables (was via telemetry_export)
-    workflows,
+    workflow_models,  # P41-PERF: table (was via workflows, 266 KB)
 )
 from .learn import pbl_models as _learn_pbl_tables  # noqa: F401
 from .learn import progress_models as _learn_progress_tables  # noqa: F401

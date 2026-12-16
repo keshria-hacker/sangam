@@ -36,6 +36,13 @@ class ExtensionRegistry:
         self._manifests: dict[str, ExtensionManifest] = {}
         self._state_path = state_path or DEFAULT_STATE_PATH
         self._overrides: dict[str, bool] = {}
+        # P41-PERF: snapshot of the delta dict last loaded from /
+        # written to disk (None = file missing-or-corrupt, so the
+        # next save must write). _save_state skips the write when
+        # the deltas are unchanged — startup registers ~84
+        # extensions and used to fsync the state file twice per
+        # registration (168 fsyncs before first paint).
+        self._persisted: dict[str, bool] | None = None
         self._load_state()
 
     # ------------------------------------------------------------------ state
@@ -52,41 +59,79 @@ class ExtensionRegistry:
 
     def _load_state(self) -> None:
         """Load persisted overrides; never crash on corrupt state."""
+        self._persisted = None
         try:
             if not self._state_path.exists():
+                # No file = no overrides; the empty delta is already
+                # the persisted state, so registration saves can skip.
+                self._persisted = {}
                 return
             data = json.loads(self._state_path.read_text(encoding="utf-8"))
             if isinstance(data, dict):
+                # P41-STRESS corrupt sweep: only real booleans are
+                # overrides. bool("false") is True, so a hand-edited
+                # or torn value used to silently flip an extension
+                # ON; non-bool entries are dropped, not guessed.
                 self._overrides = {
-                    str(name): bool(enabled) for name, enabled in data.items()
+                    str(name): enabled
+                    for name, enabled in data.items()
+                    if isinstance(enabled, bool)
                 }
+                if len(self._overrides) != len(data):
+                    logger.warning(
+                        "Ignoring non-boolean extensions state entries at %s",
+                        self._state_path,
+                    )
+                    # Force the next save to heal the file.
+                    self._persisted = None
+                else:
+                    self._persisted = dict(self._overrides)
             else:
                 logger.warning(
                     "Ignoring malformed extensions state at %s: expected a JSON object",
                     self._state_path,
                 )
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError, RecursionError) as exc:
             logger.warning(
                 "Could not load extensions state from %s (%s); continuing with defaults",
                 self._state_path,
                 exc,
             )
 
+    def _deltas(self) -> dict[str, bool]:
+        """Overrides that differ from manifest defaults.
+
+        P41-STRESS: an override whose manifest has not registered
+        yet (skill packs register after tools at startup) is kept,
+        not pruned — the old filter dropped every not-yet-registered
+        override from memory and disk on the first registration of
+        the boot, silently re-enabling extensions the user had
+        disabled in a previous session.
+        """
+        return {
+            name: enabled
+            for name, enabled in self._overrides.items()
+            if name not in self._manifests
+            or self._manifests[name].enabled_by_default is not enabled
+        }
+
     def _save_state(self) -> None:
-        """Persist only the overrides that differ from manifest defaults."""
+        """Persist only the overrides that differ from manifest defaults.
+
+        P41-PERF: unchanged deltas skip the write entirely (see
+        ``_persisted``); a real change still writes atomically with
+        fsync, exactly as before.
+        """
+        deltas = self._deltas()
+        if deltas == self._persisted:
+            return
         try:
             self._state_path.parent.mkdir(parents=True, exist_ok=True)
-            deltas = {
-                name: enabled
-                for name, enabled in self._overrides.items()
-                if name in self._manifests
-                and self._manifests[name].enabled_by_default is not enabled
-            }
-            self._overrides = deltas
             atomic_write_text(
                 self._state_path,
                 json.dumps(deltas, indent=2, sort_keys=True),
             )
+            self._persisted = deltas
         except OSError as exc:
             logger.warning(
                 "Could not persist extensions state to %s (%s)",
