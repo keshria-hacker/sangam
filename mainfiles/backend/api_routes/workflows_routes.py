@@ -56,6 +56,13 @@ from ..contracts import PaginationParams, redact_error_message
 from ..database import get_db
 from ..jsonutil import loads_or
 from ..models import UserPreference, Workflow, WorkflowRun, WorkflowRunEvent
+from backend.single_call_once import (
+    KeyedIn,
+    PreEffectRefusal,
+    run_create_once,
+    run_single_call_once,
+    scrubbed,
+)
 from ..workflows import (
     NoModelAvailable,
     WorkflowError,
@@ -278,6 +285,13 @@ class WorkflowIn(BaseModel):
     enabled: bool = True
 
 
+class WorkflowCreateIn(WorkflowIn, KeyedIn):
+    """P40-AUTO-AGENT: one key per create intent — a double-click or
+    lost response must not create a second (possibly enabled and
+    scheduled) workflow. Shown-once webhook secrets never ride the
+    stored replay."""
+
+
 class RunIn(_IdempotentIn):
     # P19-AUTO-AGENT: internal namespaces are not user keys (see
     # _clean_idempotency_key).
@@ -328,7 +342,7 @@ async def workflow_templates(user=Depends(get_current_user)):
     return {"templates": templates()}
 
 
-class TemplateIn(BaseModel):
+class TemplateIn(KeyedIn):
     name: str | None = Field(default=None, max_length=200)
 
 
@@ -347,19 +361,25 @@ async def instantiate_template(template_id: str, payload: TemplateIn,
         validate_definition(definition)
     except WorkflowError as exc:
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
-    wf = Workflow(
-        id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,
-        name=(payload.name or template["name"]).strip() or template["name"],
-        # P10-AUTO: a template starts paused/manual — the human
-        # reviews it, then switches it on. Nothing auto-activates.
-        definition_json=json.dumps(definition), trigger="manual",
-        enabled=False,
-        webhook_token=secrets.token_urlsafe(24),
-        webhook_secret=secrets.token_urlsafe(32), )
-    db.add(wf)
-    await db.commit()
-    await db.refresh(wf)
-    return _wf_out(wf)
+    async def _produce():
+        wf = Workflow(
+            id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,
+            name=(payload.name or template["name"]).strip() or template["name"],
+            # P10-AUTO: a template starts paused/manual — the human
+            # reviews it, then switches it on. Nothing auto-activates.
+            definition_json=json.dumps(definition), trigger="manual",
+            enabled=False,
+            webhook_token=secrets.token_urlsafe(24),
+            webhook_secret=secrets.token_urlsafe(32), )
+        db.add(wf)
+        await db.commit()
+        await db.refresh(wf)
+        return _wf_out(wf)
+
+    return await run_create_once(
+        user.id, scope="workflow-template", label="template workflow",
+        kind="workflow", key=payload.idempotency_key,
+        produce=_produce)
 
 
 class PlaygroundIn(BaseModel):
@@ -404,7 +424,7 @@ async def test_node(payload: TestNodeIn, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
 
 
-class AiAssistIn(BaseModel):
+class AiAssistIn(KeyedIn):
     mode: str = Field(max_length=16)
     description: str = Field(min_length=1, max_length=4000)
     definition: dict | None = None
@@ -418,14 +438,50 @@ async def ai_assist_route(payload: AiAssistIn,
 
     Returns a draft for the canvas — never saves, never activates.
     No model connected is an honest 409; hand-building still works.
+
+    P40-AUTO-AGENT: this was a model-spend path with no idempotency
+    key and no budget reservation — a double-click or lost response
+    spent again, and a hard-stopped account could spend through it.
+    Mode/model refusals are pre-claim (intent not burned); the draft
+    repair inside ai_assist is unchanged and the result is still
+    never saved or activated. Stored/returned text is secret-scrubbed.
     """
-    try:
-        return await ai_assist(payload.mode, payload.description,
-                               payload.definition, db=db, user_id=user.id)
-    except NoModelAvailable as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except WorkflowError as exc:
-        raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    if payload.mode not in ("draft", "edit", "explain", "debug"):
+        raise HTTPException(
+            status_code=422,
+            detail="mode must be draft, edit, explain, or debug")
+    from backend.llm import default_model_id  # noqa: PLC0415 — call-time, lazy route
+
+    model = await default_model_id(db, user_id=user.id)
+    if not model:
+        raise HTTPException(
+            status_code=409,
+            detail="No model is connected yet. Connect any model (or a "
+                   "free local one) to draft with AI — building by hand "
+                   "works without one.")
+
+    async def _produce():
+        try:
+            return await ai_assist(payload.mode, payload.description,
+                                   payload.definition, db=db,
+                                   user_id=user.id)
+        except NoModelAvailable as exc:
+            raise PreEffectRefusal(409, str(exc)) from exc
+        except WorkflowError as exc:
+            # A draft the model could not shape spent the call; the
+            # recorded failure replays instead of spending again.
+            raise HTTPException(
+                status_code=422,
+                detail=redact_error_message(str(exc))) from exc
+
+    if not payload.idempotency_key:
+        return scrubbed(await _produce())
+    return await run_single_call_once(
+        user.id, scope=f"workflow-ai-assist-{payload.mode}",
+        label="AI draft", kind="workflow", key=payload.idempotency_key,
+        text=payload.description + json.dumps(
+            payload.definition or {}, default=str)[:6000],
+        model_id=model, calls=1, output_tokens=2000, produce=_produce)
 
 
 async def _external_base_url(db: AsyncSession, user_id: str) -> str | None:
@@ -561,7 +617,7 @@ async def external_job(prompt_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/workflows", status_code=201)
-async def create_workflow(payload: WorkflowIn, db: AsyncSession = Depends(get_db),
+async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     try:
         validate_definition(payload.definition)
@@ -570,27 +626,35 @@ async def create_workflow(payload: WorkflowIn, db: AsyncSession = Depends(get_db
     err = validate_workflow_trigger(payload.trigger)
     if err:
         raise HTTPException(status_code=422, detail=err)
-    wf = Workflow(
-        id=f"wf-{uuid.uuid4().hex[:12]}",
-        user_id=user.id,
-        name=payload.name,
-        definition_json=json.dumps(payload.definition),
-        trigger=payload.trigger,
-        webhook_token=secrets.token_urlsafe(24),
-        webhook_secret=secrets.token_urlsafe(24),
-        enabled=payload.enabled,
-        next_run=(parse_schedule(payload.trigger)
-                  if payload.trigger != "manual"
-                  and not payload.trigger.startswith("event:") else None),
-    )
-    db.add(wf)
-    await db.commit()
-    await db.refresh(wf)
-    out = _wf_out(wf)
-    out["webhook_token"] = wf.webhook_token  # returned once, at creation
-    out["webhook_secret"] = wf.webhook_secret  # returned once; sign bodies with HMAC-SHA256 of the raw JSON body
-    out["webhook_url"] = f"/api/workflows/{wf.id}/webhook?token={wf.webhook_token}"
-    return out
+    shown_once: dict = {}
+
+    async def _produce():
+        wf = Workflow(
+            id=f"wf-{uuid.uuid4().hex[:12]}",
+            user_id=user.id,
+            name=payload.name,
+            definition_json=json.dumps(payload.definition),
+            trigger=payload.trigger,
+            webhook_token=secrets.token_urlsafe(24),
+            webhook_secret=secrets.token_urlsafe(24),
+            enabled=payload.enabled,
+            next_run=(parse_schedule(payload.trigger)
+                      if payload.trigger != "manual"
+                      and not payload.trigger.startswith("event:") else None),
+        )
+        db.add(wf)
+        await db.commit()
+        await db.refresh(wf)
+        out = _wf_out(wf)
+        shown_once["webhook_token"] = wf.webhook_token
+        shown_once["webhook_secret"] = wf.webhook_secret
+        shown_once["webhook_url"] = f"/api/workflows/{wf.id}/webhook?token={wf.webhook_token}"
+        return out
+
+    return await run_create_once(
+        user.id, scope="workflow-create", label="workflow",
+        kind="workflow", key=payload.idempotency_key,
+        produce=_produce, shown_once=shown_once)
 
 
 @router.get("/workflows")
@@ -614,6 +678,12 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
     """Update a workflow; a changed definition bumps the version, so
     runs stay attributable to the definition that produced them."""
     wf = await _get_owned_workflow(db, user, workflow_id)
+    # P40-AUTO-AGENT: exact row read, for the conditional write
+    # below — a concurrent save/delete landing between read and
+    # write must lose with a plain 409, not be silently overwritten
+    # (two saves used to both snapshot+bump the same version).
+    seen = (wf.name, wf.definition_json, wf.version, wf.trigger,
+            wf.enabled, wf.updated_at)
     try:
         validate_definition(payload.definition)
     except WorkflowError as exc:
@@ -624,17 +694,33 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
     err = validate_workflow_trigger(payload.trigger)
     if err:
         raise HTTPException(status_code=422, detail=err)
-    if loads_or(wf.definition_json, {}) != payload.definition:
+    changed = loads_or(seen[1], {}) != payload.definition
+    if changed:
         await _snapshot_version(db, wf)
-        wf.version = (wf.version or 1) + 1
-    wf.name = payload.name
-    wf.definition_json = json.dumps(payload.definition)
-    wf.trigger = payload.trigger
-    wf.enabled = payload.enabled
-    wf.next_run = (parse_schedule(payload.trigger)
-                   if payload.trigger != "manual"
-                   and not payload.trigger.startswith("event:") else None)
-    wf.updated_at = datetime.now(UTC)
+    result = await db.execute(
+        update(Workflow).where(
+            Workflow.id == workflow_id, Workflow.user_id == user.id,
+            Workflow.name == seen[0],
+            Workflow.definition_json == seen[1],
+            Workflow.version == seen[2], Workflow.trigger == seen[3],
+            Workflow.enabled == seen[4],
+            Workflow.updated_at == seen[5])
+        .values(
+            name=payload.name,
+            definition_json=json.dumps(payload.definition),
+            version=(seen[2] or 1) + 1 if changed else seen[2],
+            trigger=payload.trigger, enabled=payload.enabled,
+            next_run=(parse_schedule(payload.trigger)
+                      if payload.trigger != "manual"
+                      and not payload.trigger.startswith("event:")
+                      else None),
+            updated_at=datetime.now(UTC)))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This workflow changed while you were saving — "
+                   "reload it and save again.")
     await db.commit()
     await db.refresh(wf)
     return _wf_out(wf)
@@ -1349,7 +1435,7 @@ async def export_workflow_bundle(workflow_id: str, db: AsyncSession = Depends(ge
     return workflow_bundle(wf.name, _definition_of(wf))
 
 
-class BundleImportIn(BaseModel):
+class BundleImportIn(KeyedIn):
     bundle: dict
     name: str | None = Field(default=None, max_length=200)
 
@@ -1362,16 +1448,22 @@ async def import_workflow_bundle(payload: BundleImportIn,
         name, definition = parse_workflow_bundle(payload.bundle)
     except WorkflowError as exc:
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
-    wf = Workflow(
-        id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,
-        name=payload.name or name, definition_json=json.dumps(definition),
-        # Importing never activates: paused + manual until reviewed.
-        trigger="manual", enabled=False, webhook_token=secrets.token_urlsafe(24),
-        webhook_secret=secrets.token_urlsafe(24), next_run=None)
-    db.add(wf)
-    await db.commit()
-    await db.refresh(wf)
-    return _wf_out(wf)
+    async def _produce():
+        wf = Workflow(
+            id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,
+            name=payload.name or name, definition_json=json.dumps(definition),
+            # Importing never activates: paused + manual until reviewed.
+            trigger="manual", enabled=False, webhook_token=secrets.token_urlsafe(24),
+            webhook_secret=secrets.token_urlsafe(24), next_run=None)
+        db.add(wf)
+        await db.commit()
+        await db.refresh(wf)
+        return _wf_out(wf)
+
+    return await run_create_once(
+        user.id, scope="workflow-bundle-import", label="imported workflow",
+        kind="workflow", key=payload.idempotency_key,
+        produce=_produce)
 
 
 class BulkRunIn(_IdempotentIn):

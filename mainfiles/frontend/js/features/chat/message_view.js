@@ -1927,6 +1927,12 @@ function buildMessageNode(msg, {
       const prompt = lastUser?.content?.trim() || '{{input.q}}';
       const name = `From chat: ${(lastUser?.content || 'answer').slice(0, 60)}`;
       finish = startChatAction(wfBtn);
+      // P40-AUTO-AGENT: one key per button intent, kept while the
+      // outcome is unknown so a retry cannot create it twice.
+      if (!wfBtn.dataset.intentKey) {
+        wfBtn.dataset.intentKey = globalThis.crypto?.randomUUID?.()
+          || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      }
       const res = await apiFetch('/workflows', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1934,11 +1940,13 @@ function buildMessageNode(msg, {
           name,
           definition: { nodes: [{ id: 'prompt', type: 'llm', config: { prompt } }], edges: [] },
           trigger: 'manual',
+          idempotency_key: wfBtn.dataset.intentKey,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `Workflow creation failed (${res.status})`);
-      showToast({ type: 'success', title: 'Workflow created', message: `"${name}" is ready in Work → Workflows.` });
+      delete wfBtn.dataset.intentKey;
+      showToast({ type: 'success', title: data.deduplicated ? 'Already created' : 'Workflow created', message: `"${name}" is ready in Work → Workflows.` });
       if (node.getClientRects().length && getActiveTabId() === initiatingTab) showToolSection('work', 'workflows');
     } catch (err) {
       showToast({ type: 'error', title: 'Workflow failed', message: err?.message || String(err) });
