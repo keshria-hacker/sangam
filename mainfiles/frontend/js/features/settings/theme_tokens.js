@@ -184,9 +184,9 @@ export function renderThemeTokensSection(container) {
       </div>
       <div class="studio-tabbar-preview" aria-hidden="true">
         <div class="tab-strip">
-          <span class="tab tab-active"><i class="fa-solid fa-comment"></i><span>Chat</span></span>
-          <span class="tab"><i class="fa-solid fa-folder-open"></i><span>Files</span></span>
-          <span class="tab"><i class="fa-solid fa-gear"></i><span>Settings</span></span>
+          <span class="tab tab-active"><i class="fa-solid fa-comment" aria-hidden="true"></i><span>Chat</span></span>
+          <span class="tab"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span>Files</span></span>
+          <span class="tab"><i class="fa-solid fa-gear" aria-hidden="true"></i><span>Settings</span></span>
         </div>
       </div>
     </div>

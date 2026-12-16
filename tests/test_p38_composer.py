@@ -7,7 +7,8 @@ never discarded; one send at a time while starting; focus survives
 the Send/Stop swap; Send is honestly quiet while empty; the
 send-key hint matches the real setting.
 """
-import pathlib, re
+import pathlib
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 def read(p): return (ROOT / p).read_text(encoding="utf-8")
 SCHEMA = read("mainfiles/frontend/js/shared/settings_schema.js")
@@ -79,5 +80,5 @@ def test_placeholder_and_send_key_hint_are_live():
 
 def test_composer_buttons_typed_and_counter_never_empty_pill():
     for bid in ["attachBtn", "sourcesBtn", "sendBtn", "stopBtn", "toolsBtn", "tuneBtn"]:
-        assert f'type="button"' in HTML and f'id="{bid}"' in HTML
+        assert 'type="button"' in HTML and f'id="{bid}"' in HTML
     assert HTML.count(">~0 tokens</button>") == 2

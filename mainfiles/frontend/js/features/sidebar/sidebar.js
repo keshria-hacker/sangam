@@ -189,24 +189,35 @@ function initSidebarLayout() {
   const handle = elements.sidebarResize;
   if (!handle || !elements.sidebar) return;
   let resize;
+  // P38 milestone: pointer capture does not stick in every Chromium
+  // build (proven in the tabs harness: capture released instantly,
+  // drag silently did nothing), so move/up also listen on the
+  // document for the length of the drag. Capture is still tried.
+  function onDragMove(event) {
+    if (resize?.pointer === event.pointerId) updateSidebarWidth(resize.width + event.clientX - resize.x);
+  }
+  function finishResize(event) {
+    if (resize?.pointer !== event.pointerId) return;
+    resize = undefined;
+    document.removeEventListener('pointermove', onDragMove);
+    document.removeEventListener('pointerup', finishResize);
+    document.removeEventListener('pointercancel', finishResize);
+    elements.sidebar.classList.remove('is-resizing');
+    saveSidebarLayout();
+  }
   handle.addEventListener('pointerdown', (event) => {
     if (!event.isPrimary || event.button !== 0) return;
     event.preventDefault();
     handle.focus();
-    handle.setPointerCapture(event.pointerId);
     resize = { pointer: event.pointerId, x: event.clientX, width: sidebarWidth };
+    try { handle.setPointerCapture(event.pointerId); } catch { /* document listeners below carry the drag */ }
+    document.addEventListener('pointermove', onDragMove);
+    document.addEventListener('pointerup', finishResize);
+    document.addEventListener('pointercancel', finishResize);
     elements.sidebar.classList.add('is-resizing');
   });
-  handle.addEventListener('pointermove', (event) => {
-    if (resize?.pointer === event.pointerId) updateSidebarWidth(resize.width + event.clientX - resize.x);
-  });
-  function finishResize(event) {
-    if (resize?.pointer !== event.pointerId) return;
-    resize = undefined;
-    elements.sidebar.classList.remove('is-resizing');
-    saveSidebarLayout();
-  }
-  handle.addEventListener('lostpointercapture', finishResize);
+  // No lostpointercapture finish: document pointerup/cancel ends the
+  // drag even when capture is dropped mid-drag.
   handle.addEventListener('keydown', (event) => {
     const widths = { ArrowLeft: sidebarWidth - 12, ArrowRight: sidebarWidth + 12, Home: sidebarMin, End: sidebarMax };
     if (!Object.hasOwn(widths, event.key)) return;

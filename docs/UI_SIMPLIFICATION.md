@@ -38,7 +38,7 @@
 >
 > **Refresh (2026-12-16, Phase 36 close):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **8,112 passed-equivalent / 112 skipped** (Phase 36 close; UI round 29 unseen-state honesty across Design/Writing/Data Create tools). The Oct-26 record below stays historical.
 >
-> **Refresh (2026-12-16, Phase 37 close):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **8,202 passed-equivalent / 112 skipped** (Phase 37 close; UI round 30 unseen-state honesty across Documents/Motion/change review). The Oct-26 record below stays historical.
+> **Refresh (2026-12-16, Phase 38 close):** Settings 12 categories × **33** custom sections / 164 schema settings, **29** feature tabs, frontend modules **156**, latest milestone suite **8,267 passed-equivalent / 112 skipped** (Phase 38 close; UI round 31 unseen-state honesty across Automations/Compare/Research, see-through tab bar, customize/composer/sidebar-edge/artifact-panel). The Oct-26 record below stays historical.
 
 **Branch:** `integration/full-program` · **Base:** `85a8784` (post-all-in-one)
 **Scope:** frontend/UI ONLY. No new features, no new backend routes, no new

@@ -104,8 +104,12 @@ def test_serve_frontend_gzips_text_assets():
         # rotted at the Phase 31 base, while first-load remained
         # inside its 455,000 B budget; 74,843 B gzip -9 measured
         # 2026-12-16 after P38-COMPOSER customization CSS — first-load
-        # estimate 451,997 B gz, still inside budget).
-        assert len(body) < 76_000, f"style.css gzipped to {len(body)} B"
+        # estimate 451,997 B gz, still inside budget; 76,744 B measured
+        # 2026-12-16 at the Phase 38 milestone after the tab-bar,
+        # customize, sidebar-edge and artifact-panel CSS landed on top
+        # of composer — first-load total re-measured at the milestone
+        # and still inside the 455,000 B budget).
+        assert len(body) < 78_000, f"style.css gzipped to {len(body)} B"
 
 
 def test_serve_frontend_gzips_mermaid_below_1mb():

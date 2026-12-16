@@ -1388,6 +1388,13 @@ def verify_sidebar_layout(page, url):
         ''')
         page.evaluate('''async () => {
             window.$ = (selector) => document.querySelector(selector);
+            // P38-CUSTOMIZE: width/open are per-user settings, not
+            // device localStorage. Mount with an account store and
+            // load settings (cache-first) so the remount below reads
+            // the saved width through the real persistence path.
+            const store = await import('/js/shared/settings_store.js');
+            store.initSettingsAccount('sidebar-harness');
+            await store.loadSettings();
             const {initSidebar} = await import('/js/features/sidebar/sidebar.js');
             initSidebar();
         }''')
@@ -6026,7 +6033,11 @@ def verify_model_fit_recovery(page, url):
     benchmark_model.fill('ollama:fixture')
     benchmark_model.press('Enter')
     expect(fit).to_have_attribute('data-workspace-pending-action', '')
-    assert page.evaluate('modelCalls[7].body') == {'model_id': 'ollama:fixture', 'allow_remote': False}
+    # P38-AUTO-AGENT: benchmark carries one idempotency key per intent.
+    bench_body = page.evaluate('modelCalls[7].body')
+    assert bench_body['model_id'] == 'ollama:fixture'
+    assert bench_body['allow_remote'] is False
+    assert bench_body.get('idempotency_key')
     benchmark_model.fill('ollama:next')
     page.evaluate("""finishModel(7, {model_id:'ollama:fixture',ttft_s:0.1,tok_per_s:12,
         tokens:4,token_source:'provider-usage'})""")
@@ -7801,7 +7812,11 @@ def verify_chat_comparison_metadata(page, url):
     other.locator('summary').press('Enter')
     other.get_by_role('button', name='Open file in tab').press('Enter')
     expect(dialog).to_have_count(0)
-    expect(page.get_by_role('tab', name='File attachment', exact=True)).to_be_focused()
+    # P38-ARTIFACT-PANEL: the file opens beside the chat by default,
+    # and the tab says so in its accessible name.
+    expect(page.get_by_role(
+        'tab', name='File attachment, shown beside current tab',
+        exact=True)).to_be_focused()
     expect(page.get_by_role('region', name='Extracted text preview')).to_have_text('The replacement file text.')
     print('PASS: comparison previews exact message evidence, retries and opens a file in a focused tab')
 
@@ -12309,7 +12324,9 @@ def verify_ink_paper_visual_language(page, url):
         }''')
         assert styles['bodyBg'] == expected['bg'], (theme, styles)
         assert styles['sidebarBg'] == expected['surface'], (theme, styles)
-        assert styles['topbarBg'] == expected['surface'], (theme, styles)
+        # P38-TABBAR: the top bar / tab strip is see-through by
+        # default, blending with the page ground.
+        assert styles['topbarBg'] == 'rgba(0, 0, 0, 0)', (theme, styles)
         assert styles['bodyText'] == expected['text'], (theme, styles)
         assert styles['chatText'] == expected['text'], (theme, styles)
         assert styles['primaryBg'] == expected['accent'], (theme, styles)
@@ -14335,8 +14352,8 @@ def verify_theme_tokens(page, url):
     # property (and derives --accent-rgb); an invalid value is refused
     # with a message and the live value is unchanged.
     # FIN-3 (D-FIN-3-2): the --accent row moved into the dedicated
-    # Accent section above the token groups, so the token list has 40
-    # inputs / 31 pickers and the accent is driven through
+    # Accent section above the token groups, so the token list has 48
+    # inputs (49 tokens, P38-CUSTOMIZE) and the accent is driven through
     # [data-accent-picker] / [data-accent-input] / [data-accent-swatch].
     page.goto(url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css">
@@ -14374,8 +14391,8 @@ def verify_theme_tokens(page, url):
         # P7-UI-2: preset gallery first; token editor collapsed.
         expect(root.locator('[data-theme-preset="oled-black"]')).to_be_visible()
         root.locator('[data-token-editor] > summary').click()
-        expect(root.locator('[data-token-input]')).to_have_count(40)
-        print('PASS: Theme tokens section lists 40 overridable token inputs (the --accent row lives in the Accent section)')
+        expect(root.locator('[data-token-input]')).to_have_count(48)
+        print('PASS: Theme tokens section lists 48 overridable token inputs (the --accent row lives in the Accent section)')
 
         accent = root.locator('[data-accent-input]')
         accent.fill('#2F6FB3')
@@ -14437,7 +14454,7 @@ def verify_theme_tokens(page, url):
         # FIN-2 (D-FIN-2-6/7): the Theme Studio — 31 colour pickers + 9
         # radius sliders, plain-language labels (no raw --variable
         # labels), a live preview strip, saved themes, import/export.
-        expect(root.locator('[data-token-picker]')).to_have_count(31)
+        expect(root.locator('[data-token-picker]')).to_have_count(39)  # P38-CUSTOMIZE: 49 tokens
         expect(root.locator('[data-token-range]')).to_have_count(9)
         assert not root.locator('.sp-setting-label code').count(), \
             'Studio still shows raw CSS variable names as labels'

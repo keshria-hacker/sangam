@@ -859,6 +859,10 @@ export async function renderCompareTab(bodyEl) {
       runBtn.classList.remove('hidden');
       stopBtn.classList.add('hidden');
       abort = null;
+      // P38 milestone: syncControls disables vote/review/retry while
+      // a run is in flight; re-enable them now the run has ended
+      // (the disable-only loop left Pick winner dead after a run).
+      for (const b of resultsEl.querySelectorAll('[data-winner], [data-review], .cmp-retry-btn')) b.disabled = false;
       syncControls();
     }
   }
@@ -1024,6 +1028,7 @@ export async function renderCompareTab(bodyEl) {
     } finally {
       blindRunning = false;
       runBtn.classList.remove('hidden');
+      for (const b of resultsEl.querySelectorAll('[data-winner], [data-review], .cmp-retry-btn')) b.disabled = false;
       if (root.isConnected) { syncControls(); syncDraft(); }
     }
   }

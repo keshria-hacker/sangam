@@ -109,7 +109,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'lineHeight', label: 'Line spacing', description: 'Space between lines of text. Roomier spacing is easier to read for many people.', type: 'select',
     options: [{ v: 'compact', l: 'Compact' }, { v: 'comfortable', l: 'Comfortable' }, { v: 'roomy', l: 'Roomy' }, { v: 'extra', l: 'Extra roomy' }],
     default: 'comfortable', category: 'appearance' },
-  { key: 'cornerStyle', label: 'Corner style', description: 'How rounded buttons and cards look. A corner you set yourself in Theme Studio below still wins over this.', type: 'select',
+  { key: 'cornerStyle', label: 'Corner style', description: 'How rounded buttons and cards look. A corner you set yourself in the Appearance section below still wins over this.', type: 'select',
     options: [{ v: 'sharp', l: 'Sharp' }, { v: 'soft', l: 'Soft (default)' }, { v: 'round', l: 'Round' }],
     default: 'soft', category: 'appearance' },
   { key: 'displayFontFamily', label: 'Heading font', description: 'Any installed font name for headings, e.g. Georgia. Empty uses the default.', type: 'string', default: '', category: 'appearance' },

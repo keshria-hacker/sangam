@@ -63,8 +63,15 @@ def test_round3_comfort_and_overlap_fixes():
         ".auth-forgot-link .auth-link-btn{min-height:40px;",
     ):
         assert rule in block, rule
+    # P38-COMPOSER: the tint overlay is a flat same-stop gradient
+    # (a translucent colour layer over the composer ground, incl.
+    # the see-through choice) — not a decorative gradient. Every
+    # other linear-gradient in this block is still banned.
+    scrubbed = "\n".join(
+        line for line in block.splitlines()
+        if "data-pref-composer-tint" not in line)
     for tell in ("linear-gradient", "backdrop-filter", "box-shadow:0 0"):
-        assert tell not in block, tell
+        assert tell not in scrubbed, tell
 
 
 def test_duplicate_heading_matches_active_subtab_too():

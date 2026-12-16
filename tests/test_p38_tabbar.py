@@ -82,8 +82,7 @@ def test_settings_schema_defaults_and_backend_mirror():
     assert "See-through (blends with the page)" in schema
     assert "Soft colour tint" in schema
 
-    from backend.schema_migration import (
-        SETTINGS_TABLE, migrate_settings, validate_setting_value)
+    from backend.schema_migration import SETTINGS_TABLE, migrate_settings, validate_setting_value
     assert SETTINGS_TABLE["tabBarStyle"] == {
         "type": "select", "default": "transparent",
         "options": ["transparent", "solid", "tint"]}
@@ -161,7 +160,7 @@ def test_tab_text_contrast_aa_on_transparent_and_tint():
         active = _rgb(t["--text-primary"])
         accent = _rgb(t["--accent"])
         tint = tuple(round(a * 0.18 + b * 0.82)
-                     for a, b in zip(accent, base))
+                     for a, b in zip(accent, base, strict=True))
         assert _contrast(inactive, base) >= 4.5, (name, "inactive/base")
         assert _contrast(active, chip) >= 4.5, (name, "active/chip")
         assert _contrast(inactive, tint) >= 4.5, (name, "inactive/tint")

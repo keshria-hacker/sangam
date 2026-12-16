@@ -155,8 +155,14 @@ def verify_code_document_action(page):
     }
     editor = page.locator('[role="tabpanel"]:visible #ceContent')
     expect(editor).to_have_value(code)
-    selected = page.locator('#tabStrip [role="tab"][aria-selected="true"]')
-    expect(selected).to_be_focused()
+    # P38-ARTIFACT-PANEL: code opens in Documents beside Chat; both
+    # tabs are selected and focus moves into the panel.
+    expect(page.get_by_role(
+        'tab', name='Documents, shown beside current tab')).to_have_attribute(
+            'aria-selected', 'true')
+    expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')
+    expect(page.get_by_role(
+        'tabpanel', name='Documents, shown beside current tab')).to_be_focused()
     page.locator('#mainTab').click()
     expect(draft).to_have_value('Keep this draft while reviewing code')
     page.locator('#newChatBtn').click()
@@ -883,7 +889,7 @@ def verify_hosted_media_replies(page):
         result_button.press('Enter')
     assert image_read.value.ok
     expect(attachment_view.get_by_role('img', name='OpenRouter pixel.png')).to_be_visible()
-    page.get_by_role('tab', name='Image attachment', exact=True).press('Delete')
+    page.get_by_role('tab', name='Image attachment, shown beside current tab', exact=True).press('Delete')
     page.locator('#newChatBtn').click()
     print('PASS: OpenRouter image replies require a capability and explicit per-reply choice', flush=True)
     page.evaluate("selectMediaReplyFixture('audio')")
@@ -946,9 +952,13 @@ def verify_hosted_media_replies(page):
     with page.expect_response(is_saved_attachment) as audio_read:
         generated_reply.get_by_role('button', name='Open audio in tab').press('Enter')
     assert audio_read.value.ok
-    audio_tab = page.get_by_role('tab', name='Audio attachment', exact=True)
-    expect(audio_tab).to_be_focused()
-    expect(inline_player).to_have_count(0)
+    audio_tab = page.get_by_role('tab', name='Audio attachment, shown beside current tab', exact=True)
+    expect(audio_tab).to_have_attribute('aria-selected', 'true')
+    expect(page.get_by_role(
+        'tabpanel', name='Audio attachment, shown beside current tab')).to_be_focused()
+    # Beside-panel default: the chat (and its inline player) stays
+    # mounted next to the panel instead of being replaced.
+    expect(inline_player).to_have_count(1)
     expect(attachment_view.locator('audio')).to_have_attribute('src', re.compile('^blob:'))
     page.wait_for_function("() => document.querySelector('.chat-attachment-view audio')?.duration > 0")
     with page.expect_download() as audio_download:
@@ -3310,8 +3320,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.route(attachment_route, lambda route: route.fulfill(status=503, json={'detail': 'Preview temporarily unavailable'}))
             composer_image.fill('Keep this draft while reviewing the image')
             page.locator('#messages').get_by_role('button', name='Open image in tab').press('Enter')
-            attachment_tab = page.get_by_role('tab', name='Image attachment', exact=True)
-            expect(attachment_tab).to_be_focused()
+            attachment_tab = page.get_by_role('tab', name='Image attachment, shown beside current tab', exact=True)
+            # P38-ARTIFACT-PANEL: opens beside chat; focus moves into
+            # the panel, the tab is selected, the draft stays put.
+            expect(attachment_tab).to_have_attribute('aria-selected', 'true')
+            expect(page.get_by_role(
+                'tabpanel', name='Image attachment, shown beside current tab')).to_be_focused()
             attachment_view = page.locator('.chat-attachment-view')
             expect(attachment_view.get_by_role('status')).to_contain_text('Preview temporarily unavailable')
             page.unroute(attachment_route)
@@ -3373,7 +3387,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 result_button.press('Enter')
             assert generated_file.value.ok
             original_png = base64.b64decode(GENERATED_PNG)
-            expect(attachment_tab).to_be_focused()
+            expect(attachment_tab).to_have_attribute('aria-selected', 'true')
+            expect(page.get_by_role(
+                'tabpanel', name='Image attachment, shown beside current tab')).to_be_focused()
             generated_image = attachment_view.get_by_role('img', name='Generated pixel.png')
             verify_pixel = '''async image => {
                 await image.decode();
@@ -3513,6 +3529,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
                 expect(page.locator('#modeBtn')).to_contain_text('Chat')
             print('PASS: Write, Create and Code open their workspaces and keep the Chat draft', flush=True)
+            page.locator('#mainTab').click()
+            expect(page.locator('#modeBtn')).to_be_visible()
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="code"]').press('Enter')
             code_workspace = page.locator('[id="tabbody-tool-work"]')
@@ -3630,7 +3648,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.get_by_role('button', name='Save chart', exact=True)).to_have_count(0)
             page.get_by_role('button', name='Open original revision').press('Enter')
             chart_revision = page.get_by_role('tab', name=re.compile('Document revision'))
-            expect(chart_revision).to_be_focused()
+            expect(chart_revision).to_have_attribute('aria-selected', 'true')
+            expect(page.get_by_role(
+                'tabpanel', name=re.compile('Document revision'))).to_be_focused()
             expect(page.locator('.create-saved-revision').get_by_role('table', name='Smoke data')).to_be_visible()
             chart_revision.press('Delete')
             page.locator('#mainTab').click()
@@ -3801,8 +3821,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             attached = page.locator('#messages [data-test-id="msg-user"]').last.get_by_role('button', name='Open attached file')
             attached.scroll_into_view_if_needed()
             attached.click()
-            document_tab = page.get_by_role('tab', name='File attachment', exact=True)
-            expect(document_tab).to_be_focused()
+            document_tab = page.get_by_role('tab', name='File attachment, shown beside current tab', exact=True)
+            expect(document_tab).to_have_attribute('aria-selected', 'true')
+            expect(page.get_by_role(
+                'tabpanel', name='File attachment, shown beside current tab')).to_be_focused()
             expect(page.get_by_role('region', name='Extracted text preview')).to_have_text('Fixture content')
             with page.expect_download() as chat_original:
                 page.get_by_role('button', name='Download original regenerate.txt').press('Enter')
@@ -4861,11 +4883,19 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 team_run.click()
             team_task.fill('A newer team task')
             completed_team_stream = 'data: {"type":"team_done"}\n\n'
+            for _ in range(100):
+                if len(pending_team_runs) >= 1:
+                    break
+                page.wait_for_timeout(50)
             pending_team_runs[0].fulfill(content_type='text/event-stream', body=completed_team_stream)
             expect(team_run).to_be_visible()
             expect(team_tab).to_have_attribute('data-unsaved-workspace', '')
             with page.expect_request(team_run_route):
                 team_run.click()
+            for _ in range(100):
+                if len(pending_team_runs) >= 2:
+                    break
+                page.wait_for_timeout(50)
             pending_team_runs[1].fulfill(content_type='text/event-stream', body=completed_team_stream)
             expect(team_tab).not_to_have_attribute('data-unsaved-workspace', '')
             page.unroute(team_run_route)
@@ -5515,9 +5545,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(copy_editor).to_have_attribute('data-split-pane', 'secondary')
             expect(second_editor.locator('#ceContent')).to_have_value('Keep this conflicting draft.')
             page.set_viewport_size({'width': 1024, 'height': 800})
-            expect(split_close).to_be_hidden()
-            expect(copy_editor).to_be_hidden()
+            # P38-ARTIFACT-PANEL: at sheet width the secondary pane
+            # overlays and Close split stays available to dismiss it.
+            expect(split_close).to_be_visible()
+            # Sheet overlays the primary pane; both drafts stay mounted.
+            expect(copy_editor).to_be_visible()
             expect(second_editor).to_be_visible()
+            expect(second_editor.locator('#ceContent')).to_have_value('Keep this conflicting draft.')
             page.set_viewport_size({'width': 1280, 'height': 800})
             print('PASS: two Documents editors sit beside each other and collapse without dropping drafts', flush=True)
             page.locator('#tabAdd').click()
@@ -6026,7 +6060,8 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'primary')
             expect(default_composer).to_have_value('Keep the draft when dragging Chat')
             page.set_viewport_size({'width': 1024, 'height': 800})
-            expect(restored_editor).to_be_hidden()
+            # Sheet width: the editor overlays as a panel, draft intact.
+            expect(restored_editor).to_be_visible()
             expect(default_composer).to_have_value('Keep the draft when dragging Chat')
             default_composer.fill('')
             page.set_viewport_size({'width': 1280, 'height': 800})
@@ -6081,8 +6116,10 @@ def verify_workspace_browser_zoom(page):
     composer.fill('Keep this draft after browser zoom')
     try:
         zoom(2)
-        expect(page.locator('#chatView')).to_be_hidden()
-        expect(knowledge_tab).to_be_focused()
+        # Sheet width: Chat overlays as a panel, draft intact.
+        expect(page.locator('#chatView')).to_be_visible()
+        expect(knowledge_tab).to_have_attribute('aria-selected', 'true')
+        expect(composer).to_have_value('Keep this draft after browser zoom')
         expect(page.locator('#sidebar')).to_have_attribute('inert', '')
         page.get_by_role('button', name='Open menu').press('Enter')
         expect(page.get_by_role('button', name='Close menu')).to_be_focused()
@@ -6112,7 +6149,8 @@ def verify_workspace_browser_zoom(page):
         expect(project_name).to_be_focused()
         expect(project_name).to_be_in_viewport()
         knowledge_tab.press('Shift+F10')
-        expect(page.get_by_role('menuitem', name='Show Chat beside current tab')).to_have_count(0)
+        # Sheet width keeps the beside action available (panel).
+        expect(page.get_by_role('menuitem', name='Show Chat beside current tab')).to_have_count(1)
         page.keyboard.press('Escape')
         page.locator('#mainTab').press('Enter')
         expect(page.locator('#mainTab')).to_have_attribute('aria-selected', 'true')

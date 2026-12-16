@@ -1,6 +1,28 @@
 # Sangam changelog
 
-## Unreleased
+## Phase 38 (2026-12-16)
+
+- Spreadsheet: A-variants, MIRR/EFFECT/NOMINAL, DAYS360
+  and omitted arguments — both engines, LibreOffice-
+  verified.
+- Search/extraction: date canonicals, renamed cities/
+  festivals, finance acronyms, form phrases, cancelled
+  events and structured fields stated honestly.
+- Single-call actions exactly-once with budget gate
+  (fit/distribution/code-graph/image/knowledge).
+- UI round 31: Automations/Compare/Research unseen-state
+  honesty. 8 new no-AI everyday tools (rent split, wage,
+  tanker, spray, poultry, tailor, biogas, chit fund).
+- Startup table-split deferral; cancel races conditional.
+- Customization: see-through tab bar by default,
+  line spacing/corners/heading/sidebar/message choices,
+  Theme Studio 49 tokens, customizable composer with
+  queue Put back, compact sidebar edge line, artifacts/
+  documents/code in a side panel beside chat by default.
+- Milestone: 8,267 passed-equivalent / 0 genuine / 112
+  skipped of 8,404; tabs 406 + smoke 155; counts 729/4/0.
+  Phase 36 pushed (`3f464983`); Phase 37–38 local only.
+
 
 ### Phase 38 P38-EXTRACT-RAG — date canonicals, renamed cities, form phrases, cancelled events (2026-12-16)
 
@@ -66,26 +88,6 @@
   Background/Temporary/Activity/size counter. Defaults keep the
   compact 131px composer. Counts stay 729/4/0; local only.
 
-## Phase 37 (2026-12-16)
-
-- Spreadsheet: dotted spellings (STDEV.S/P, RANK.EQ,
-  PERCENTILE.INC/EXC…), YEARFRAC all bases, TEXTSPLIT,
-  bounded ReDoS-safe REGEXTEST/EXTRACT/REPLACE, honest
-  volatile RAND — both engines, LibreOffice-verified.
-- Search/extraction: period adverbs, degree acronyms,
-  markdown autolinks, lettered lists, form constraints and
-  rating scales stated honestly; real-Chroma parity.
-- Learn actions exactly-once with budget reserve before
-  claim; PBL conditional transitions; secret scrubbing.
-- UI round 30: Documents/Motion/change-review unseen-state
-  honesty. 8 new no-AI everyday tools (tiffin, coffee,
-  resin, drip, library, baggage, barcode, cron).
-- Startup deferral (RSS −1.0 MB measured); durable-task
-  transitions conditional exactly-once.
-- Milestone: 8,202 passed-equivalent / 0 genuine / 112
-  skipped of 8,314; tabs 406 + smoke 155; counts 729/4/0.
-
-## Unreleased
 ### Phase 38 P38-OFFICE — A-variants, MIRR/EFFECT/NOMINAL, DAYS360, omitted arguments (2026-12-16)
 
 - The A-variants calculate in the grid and on the server
@@ -190,6 +192,26 @@
   default open mode (side panel / full tab), persisted and
   resettable, applied live. Research:
   docs/planning/phase38/P38-ARTIFACT-PANEL.md.
+
+## Phase 37 (2026-12-16)
+
+- Spreadsheet: dotted spellings (STDEV.S/P, RANK.EQ,
+  PERCENTILE.INC/EXC…), YEARFRAC all bases, TEXTSPLIT,
+  bounded ReDoS-safe REGEXTEST/EXTRACT/REPLACE, honest
+  volatile RAND — both engines, LibreOffice-verified.
+- Search/extraction: period adverbs, degree acronyms,
+  markdown autolinks, lettered lists, form constraints and
+  rating scales stated honestly; real-Chroma parity.
+- Learn actions exactly-once with budget reserve before
+  claim; PBL conditional transitions; secret scrubbing.
+- UI round 30: Documents/Motion/change-review unseen-state
+  honesty. 8 new no-AI everyday tools (tiffin, coffee,
+  resin, drip, library, baggage, barcode, cron).
+- Startup deferral (RSS −1.0 MB measured); durable-task
+  transitions conditional exactly-once.
+- Milestone: 8,202 passed-equivalent / 0 genuine / 112
+  skipped of 8,314; tabs 406 + smoke 155; counts 729/4/0.
+
 ### Phase 37 P37-OFFICE — modern formula spellings, YEARFRAC, TEXTSPLIT, REGEX, RAND (2026-12-16)
 
 - The modern dotted spellings calculate in the grid and

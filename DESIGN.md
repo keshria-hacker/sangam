@@ -159,12 +159,12 @@ move, Enter to edit, Escape to close) with focus restored after
 re-renders (UI round 15); keep dialogs truly modal — Tab stays
 inside, focus returns on close (UI round 16); when a form needs
 something first, mark and focus the exact field instead of only
-showing a message (UI rounds 17–30); a submit that spends or
+showing a message (UI rounds 17–31); a submit that spends or
 changes something fires once and always re-enables, including
 email/calendar/routing/distribution double-send paths (UI rounds
-18–30); unseen states tell the truth — no silent returns, stuck
+18–31); unseen states tell the truth — no silent returns, stuck
 loaders, or uncapped lists without a showing-note, and a capped
-list says how many it is showing (UI rounds 19–30, incl. approvals/
+list says how many it is showing (UI rounds 19–31, incl. approvals/
 group/podcast/settings-security/life/devices/theme, setup/profile/
 personalization/eval-suites/quality-loop and watched folders/everyday/
 library/actions-filters; home/doctor/notifications/inspector/
@@ -186,7 +186,9 @@ results are labelled, Run blocks on an edited dataset;
 Documents/Motion/change-review UI30 — template picks ask before
 replacing typed work, renders/creates/deletes/exports fire once,
 earlier-words results are labelled, review choices never silently
-reset); one calm
+reset; Automations/Compare/Research UI31 — typed words never
+silently discarded, scope-load failure holds the save, winner
+buttons re-enable after a run); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab

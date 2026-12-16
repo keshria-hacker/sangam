@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-16, Asia/Calcutta (Phase 37 COMPLETE: 8,202 passed-equivalent / 0 genuine / 112 skipped of 8,314 collected — full milestone reconciliation in 24 sequential sections round-robin (584 top-level files + integration 42/42), raw 8,177 passed / 25 failed / 112 skipped: 25 known virtual-adapter LAN environment failures (Q3-classified, pairing not claimed), seam pins fixed and delta-verified; browser release tabs 406 PASS + smoke 155 PASS (561 total), desktop+mobile, fresh-DB, 0 uncaught page errors; no single green full run claimed; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 155 frontend JS, 590 test files (584 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public), first-load 448,751 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched, Phase 36 pushed 2026-12-16 to integration/full-program-2026-12-14 remote `3f464983`, his pull unconfirmed; Phase 37 local only, no further push without a fresh explicit instruction. White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31 (report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`). Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 37 COMPLETE section at the end of this file.)
+Updated 2026-12-16, Asia/Calcutta (Phase 38 COMPLETE: 8,267 passed-equivalent / 0 genuine / 112 skipped of 8,404 collected — full milestone reconciliation in 24 sequential sections round-robin (595 top-level files + integration 42/42), raw 8,245 passed / 47 failed / 112 skipped: 25 known virtual-adapter LAN environment failures (pairing not claimed) + 22 seam failures fixed and delta-verified; browser release tabs 406 PASS + smoke 155 PASS (561 total), desktop+mobile, fresh-DB, 0 uncaught page errors; no single green full run claimed; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 156 frontend JS, 601 test files (595 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 164 schema settings, 49 Theme Studio tokens, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public), first-load 448,665 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched, Phase 36 pushed 2026-12-16 to integration/full-program-2026-12-14 remote `3f464983`, his pull unconfirmed; Phase 37–38 local only, no further push without a fresh explicit instruction. White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31 (report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`). Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 38 COMPLETE section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 37 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 155 JS / 590 test files (584 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 (37 eager shared) / first-load 448,751 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 38 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 156 JS / 601 test files (595 top-level) / 29 tabs / 65 tools / 46 step types / 164 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 (37 eager shared) / first-load 448,665 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -9877,3 +9877,100 @@ import duplicate paths are the next siblings; crash-mid-run
 replay 409 carried. Detail:
 docs/planning/phase38/P38-AUTO-AGENT.md. Phase 38 continues
 non-stop.
+
+## Phase 38 COMPLETE (2026-12-16)
+
+Twelve batches merged on base `b960da7f` (Phase 37 close):
+P38-OFFICE `6387fd4c` (A-variants AVERAGEA/MAXA/MINA/
+STDEVA/VARA family, MIRR/EFFECT/NOMINAL, DAYS360 US+EU,
+omitted arguments incl. LAMBDA ISOMITTED, both engines,
+LibreOffice round-trip), P38-EXTRACT-RAG `ba08cfc6` (date
+canonicals, renamed cities/festivals, unit-plural/glued
+watt/volt, finance acronyms, form phrases, optgroup/
+output/del-ins honesty, cancelled-event + structured
+fields stated, headed quote/table chunks; real Chroma),
+P38-AUTO-AGENT `43eb6486` (fit/distribution/code-graph/
+image-prompt/knowledge single-call exactly-once + budget
+gate via shared `backend/single_call_once.py`; no new
+table/routes/tools/settings/Alembic), P38-UI31 `66509025`
+(Automations/Compare/Research unseen-state honesty),
+P38-CREATIVE-EVERYDAY `49599ae5` (8 no-AI tools: room
+rent split, maid/cook wage, water tanker, spray mix,
+poultry feed, tailor cloth, biogas, chit fund),
+P38-PERF-STRESS `74d5af6f` (table-split deferral for
+email/ledgers/hunt/team/guardrails, cancel-race siblings
+conditional; import CPU median 1.946→1.830 s), P38-DOCS
+`37495036` (accuracy vs Phase 37-close tree), then the
+customization set Abhishek asked for: P38-TABBAR
+`8971c6b2` (tab bar see-through by default, customizable
+style/strength, AA-capped tint, per-user), P38-CUSTOMIZE
+`29b84228` (line spacing, corner style, heading font,
+per-user sidebar layout, message times/pictures, shloka
+switch; Theme Studio 41→49 tokens; literal 100%
+customizable not claimed), P38-COMPOSER `74aa53dd`
+(queue Put back, one-send guard, focus retention, honest
+empty Send, customizable size/words/transparency/tint/
+spacing/corners/buttons; compact 131px default),
+P38-SIDEBAR-BORDER `4a0f498d` (compact 2px edge, no
+solid-accent hover bar; Sidebar edge line soft/hidden/
+clear), P38-ARTIFACT-PANEL `db004374` (artifacts/
+documents/code/chat files open in a side panel beside
+chat by default, resizable, side/width/default-open
+settings, phone sheet). Seam `68649ffe` (guardrails stay
+deferred, OpenAPI hash re-based, first-load back in
+budget at 448,315 B gz). Detail files:
+`docs/planning/phase38/P38-*.md` (12).
+
+**Milestone verification:** delta p38 90 passed; 24
+sections round-robin (595 top-level) + integration 42/42
+— raw **8,245 passed / 47 failed / 112 skipped = 8,404
+collected exactly**; 25 failures are the known
+virtual-adapter LAN environment family (batch6 17 +
+p7-qr 6 + p23-link 2, pairing NOT claimed); 22 seam
+failures fixed scoped and delta-verified (134 passed /
+1 skipped delta; perf first-hit artifact proven
+standalone): CSS token seams, decorative-icon aria,
+plain-label wording, UTF-8 pins, ruff, sidebar per-user
+persistence pin, duplication audit regenerated (shared
+names 35), composer-tint gradient + automations alert +
+type-scale pins, comfort-floor anchor, style.css gzip
+tripwire re-based 76,000→78,000 B (measured 76,744),
+OpenAPI hash re-based (paths 2,334 unchanged), FIN-4
+line/count re-bases (hex 138, rgb 97, radius-10 28),
+drift shape to 156 JS. **8,267 passed-equivalent / 0
+genuine / 112 skipped**; no single green full run
+claimed. Browser release **tabs 406 PASS + smoke 155
+PASS (561 total)**, desktop+mobile, fresh-DB, 0
+uncaught page errors; genuine seams fixed on the way:
+sidebar + panel divider drags now track at document
+level (pointer capture dropped in this Chromium),
+Compare winner/review/retry buttons re-enable after a
+run (UI31 left them disabled); harness pins updated for
+per-user sidebar settings, auto intent key, beside-panel
+tab names/focus/sheet behaviour, transparent topbar,
+49 tokens (48 inputs / 39 pickers). Slop 0 FAIL/1
+deliberate WARN, arch exit 0, modules 156/156, icons/
+skills (46)/reference (95) clean, ruff `tests/` clean.
+Shape: **1,329 `/api` routes, 111 route modules, 184
+tables, Alembic 68, 156 frontend JS, 601 test files
+(595 top-level), 29 tabs, 65 agent tools, 46 step types
+/ 47 catalogue, 164 settings, 49 Theme Studio tokens,
+20 artwork / 68 variants, 179 icons, 46 skills, lazy
+102/1,281 (37 eager shared, 0 eager public), first-load
+448,665 B gz (<455,000)**. Counts 729/4/0.
+
+**Honest leftovers:** real Windows laptop + real phone/
+firewall retest pending (pairing not claimed; Phase 36
+pushed remote `3f464983`, pull unconfirmed; Phase 37–38
+local only); live legs unexercised (providers, mailbox,
+engines, OAuth, yt-dlp live, physical screen reader);
+customize literal 100% not claimed (remaining-fixed list
+in P38-CUSTOMIZE.md); next exactly-once siblings
+gateway/chat-stream, fit pull/copy, image vary/inpaint,
+knowledge ingest/crawl, distribution publish/import;
+extraction no JS rendering; cold start breadth-bound on
+37 eager (first-paint floor); coverage gate not raised
+(86.39% measured Q3); 4 Partials stay Partial (SG-0095,
+SG-0184, SG-0189, SG-0676). Gates stand: no push without
+fresh explicit instruction, no packaging, flagged
+untouched, language held. Phase 39 next, non-stop.

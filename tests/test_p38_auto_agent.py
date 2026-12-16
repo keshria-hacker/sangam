@@ -369,9 +369,9 @@ def test_code_graph_tour_and_domains_once(tmp_path, monkeypatch):
     ws = tmp_path / "ws"
     (ws / "pkg").mkdir(exist_ok=True)
     (ws / "pkg" / "core.py").write_text(
-        "def alpha():\n    return beta()\n\ndef beta():\n    return 1\n")
+        "def alpha():\n    return beta()\n\ndef beta():\n    return 1\n", encoding="utf-8")
     (ws / "pkg" / "util.py").write_text(
-        "from pkg.core import alpha\n\ndef gamma():\n    return alpha()\n")
+        "from pkg.core import alpha\n\ndef gamma():\n    return alpha()\n", encoding="utf-8")
     calls = []
     _fake_stream(monkeypatch, calls)
     body = {"save": True, "with_notes": True, "model_id": "mock::a",

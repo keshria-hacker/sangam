@@ -164,11 +164,12 @@ def test_openapi_byte_identical_and_tables_unchanged():
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
     assert len(spec["paths"]) == 2334
-    # Canonical hash re-based at Phase 37 merge: sibling batches
-    # (learn exactly-once, everyday enum) changed descriptions;
-    # path count unchanged at 2,334.
+    # Canonical hash re-based at Phase 37 merge, then again at the
+    # Phase 38 milestone: sibling batches changed descriptions
+    # (everyday enum, settings); path count unchanged at 2,334.
+    # Same value as the P38 perf pin.
     assert hashlib.sha256(blob).hexdigest() == (
-        "9e80d63056df9776f3569dda3fe2efc603d917b42a3d877293d805923e8de51a")
+        "5c95dc19d49a215a44b54fccd746664347d89914d651712f9765da915fb3d631")
     assert len(Base.metadata.tables) == 184
 
 

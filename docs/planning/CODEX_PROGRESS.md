@@ -8171,3 +8171,34 @@ conditional. Evidence: new 9 passed; perf neighbours+Q3 144
 passed; domain neighbours 264 passed; arch exit 0; ruff new
 clean, touched at/below base. Counts 729/4/0, local only, no
 push. Detail: `docs/planning/phase38/P38-PERF-STRESS.md`.
+
+## Phase 38 COMPLETE (2026-12-16)
+
+Twelve batches merged (office `6387fd4c`, extract
+`ba08cfc6`, auto `43eb6486`, ui31 `66509025`, creative
+`49599ae5`, perf `74d5af6f`, docs `37495036`, tabbar
+`8971c6b2`, custom `29b84228`, composer `74aa53dd`,
+sidebar-border `4a0f498d`, artifact-panel `db004374`) +
+seam `68649ffe`. Milestone: 24 sections round-robin
+(595 top-level) + integration 42/42 — raw 8,245 passed /
+47 failed / 112 skipped = 8,404 collected; 25 known
+virtual-adapter LAN environment failures (pairing not
+claimed), 22 seam failures fixed + delta-verified
+(134/1) — **8,267 passed-equivalent / 0 genuine / 112
+skipped**, no single green full run claimed. Browser
+tabs 406 PASS + smoke 155 PASS (561), desktop+mobile,
+fresh-DB, 0 uncaught page errors; genuine fixes:
+document-level sidebar/panel drag tracking, Compare
+winner buttons re-enable after run. Gates: slop 0/1,
+arch 0, modules 156/156, icons/skills/reference clean,
+ruff tests/ clean. Shape 1,329 routes / 111 modules /
+184 tables / Alembic 68 / 156 JS / 601 test files (595
+top-level) / 29 tabs / 65 tools / 46 step types / 164
+settings / 49 tokens / 20 artwork / 68 variants / 179
+icons / 46 skills / lazy 102/1,281 (37 eager shared) /
+first-load 448,665 B gz. Counts 729/4/0; Phase 36
+pushed `3f464983` (pull unconfirmed), Phase 37–38 local
+only; real laptop/phone retest pending, pairing not
+claimed, language held, flagged untouched. Detail:
+RESUME.md Phase 38 COMPLETE section. Phase 39 next,
+non-stop.

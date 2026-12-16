@@ -114,5 +114,5 @@ def test_first_load_budget_holds():
     # raised) by splitting the artifact id validators into light
     # shared/artifact_ids.js, so first-load chat/tabs no longer
     # drag artifact_preview.js + tweaks.js (~9.7 KB gz) in.
-    # Merged measured: 448,315 B.
+    # Merged measured: 448,315 B; milestone seam fixes 448,665 B.
     assert total_gz < 455_000, total_gz

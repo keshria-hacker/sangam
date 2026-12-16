@@ -1450,20 +1450,22 @@ function initPanelDivider() {
   };
   divider.addEventListener('pointerdown', (event) => {
     event.preventDefault();
-    divider.setPointerCapture(event.pointerId);
+    // Capture does not stick in every Chromium build (P38 milestone
+    // harness proof); document listeners below carry the drag.
+    try { divider.setPointerCapture(event.pointerId); } catch { /* document listeners carry it */ }
     const rect = workspace.getBoundingClientRect();
     const move = (e) => {
       const fromStart = ((e.clientX - rect.left) / rect.width) * 100;
       apply(panelSide() === 'left' ? fromStart : 100 - fromStart, false);
     };
     const up = (e) => {
-      divider.removeEventListener('pointermove', move);
-      divider.removeEventListener('pointerup', up);
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
       const fromStart = ((e.clientX - rect.left) / rect.width) * 100;
       apply(panelSide() === 'left' ? fromStart : 100 - fromStart, true);
     };
-    divider.addEventListener('pointermove', move);
-    divider.addEventListener('pointerup', up);
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
   });
   divider.addEventListener('keydown', (event) => {
     const step = event.shiftKey ? 10 : 2;

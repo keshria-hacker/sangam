@@ -15,13 +15,13 @@ import textwrap
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_JS = (ROOT / "mainfiles/frontend/js/shared/settings_schema.js").read_text()
-TOKENS_JS = (ROOT / "mainfiles/frontend/js/shared/theme_tokens.js").read_text()
-SAVED_JS = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text()
-APPEARANCE_JS = (ROOT / "mainfiles/frontend/js/features/settings/appearance.js").read_text()
-SIDEBAR_JS = (ROOT / "mainfiles/frontend/js/features/sidebar/sidebar.js").read_text()
-WELCOME_JS = (ROOT / "mainfiles/frontend/js/features/auth/welcome.js").read_text()
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
+SCHEMA_JS = (ROOT / "mainfiles/frontend/js/shared/settings_schema.js").read_text(encoding="utf-8")
+TOKENS_JS = (ROOT / "mainfiles/frontend/js/shared/theme_tokens.js").read_text(encoding="utf-8")
+SAVED_JS = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").read_text(encoding="utf-8")
+APPEARANCE_JS = (ROOT / "mainfiles/frontend/js/features/settings/appearance.js").read_text(encoding="utf-8")
+SIDEBAR_JS = (ROOT / "mainfiles/frontend/js/features/sidebar/sidebar.js").read_text(encoding="utf-8")
+WELCOME_JS = (ROOT / "mainfiles/frontend/js/features/auth/welcome.js").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 
 NEW_SETTINGS = {
     "lineHeight": ("select", "comfortable"),
@@ -41,13 +41,13 @@ NEW_TOKENS = [
 
 
 def _schema_entry(key: str) -> str:
-    m = re.search(r"\{ key: '%s'.*?\},\n" % key, SCHEMA_JS, re.S)
+    m = re.search(r"\{ key: '" + key + r"'.*?\},\n", SCHEMA_JS, re.S)
     assert m, f"setting {key} missing from settings_schema.js"
     return m.group(0)
 
 
 def test_new_settings_in_schema_with_plain_labels_and_defaults():
-    for key, (kind, default) in NEW_SETTINGS.items():
+    for key, (kind, _default) in NEW_SETTINGS.items():
         entry = _schema_entry(key)
         assert f"type: '{kind}'" in entry, key
         assert "label:" in entry and "description:" in entry, key
@@ -89,7 +89,7 @@ def test_new_theme_tokens_overridable_js_and_backend():
         assert f"name: '{token}'" in TOKENS_JS, token
         # Every new token must exist in both theme blocks of the CSS.
         assert CSS.count(token + ":") >= 2, token
-    full = {t: "#123456" for t in NEW_TOKENS}
+    full = dict.fromkeys(NEW_TOKENS, "#123456")
     assert validate_custom_theme_tokens(json.dumps(full))
     assert validate_saved_themes(json.dumps({
         "version": 1,
