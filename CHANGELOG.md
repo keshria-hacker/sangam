@@ -109,6 +109,24 @@
   with 0 page errors and 0 mobile overflow, modules 155/155,
   design-slop 0 FAIL, ruff 188 = base. Counts stay 729/4/0;
   local only.
+### Phase 34 P34-PERF-STRESS — lazy slice 10, audit/KV stress (2026-12-16)
+
+- Cold start: fit+models and run_memory+runs (51 routes) now
+  register lazily as dependency-ordered pairs — the literal
+  routes (`/models/hardware`, `/runs/approaches`) still beat
+  their parameterised siblings on every load path. Lazy total
+  98 modules / 1,220 routes, eager shared 147 → 97, public
+  2 → 1, tables 184, OpenAPI byte-identical; import CPU median
+  2.238 → 2.049 s interleaved (−8.4%), peak RSS −2.1 MB.
+  projects stays eager honestly (eager helper importers).
+- Stress: the audit writer no longer slices JSON
+  `poc_reference` into invalid JSON (browser barrier/judge
+  records survive long runs), ambient question answers are
+  bounded valid JSON, a corrupt artifact-KV value reads as
+  null instead of 500ing the artifact, and KV set/batch/bind
+  serialise per artifact so concurrent writers cannot bypass
+  caps, lose a binding, or collide on the unique index.
+- Counts stay 729/4/0; local only.
 
 ### Phase 33 COMPLETE — milestone verification (2026-12-16)
 

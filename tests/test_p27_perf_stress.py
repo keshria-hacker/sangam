@@ -343,7 +343,10 @@ def test_lazy_modules_have_no_public_routes():
     public_ok = {"distribution_routes", "polish_routes",
                  "deferred_routes", "run_guardrails_routes",
                  "workflows_routes", "chat_share_routes",
-                 "devices_routes", "artifacts_routes"}
+                 "devices_routes", "artifacts_routes",
+                 # P34-PERF: runs public WS, prefix-covered
+                 # by "runs" (pinned in test_p34_perf_stress.py).
+                 "runs_routes"}
     for module, _prefixes in LAZY_ROUTE_MODULES:
         source = (routes_dir / f"{module}.py").read_text(encoding="utf-8")
         if module not in public_ok:

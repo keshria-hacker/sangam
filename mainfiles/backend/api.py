@@ -63,7 +63,11 @@ from .lazy_routes import lazy_enabled as _lazy_routes_enabled
 # P32-PERF adds crawl_job + kb_sync (knowledge), gotify and
 # lan_pairing (devices) for the same reason. P33-PERF adds budgets:
 # its account_budgets/usage_ledger tables were registered only via
-# the now-lazy gateway_v1 route module.
+# the now-lazy gateway_v1 route module. P34-PERF adds the domains
+# behind fit/models/run_memory/runs: model_benchmarks (model_fit),
+# embedding_consistency (embedding_guard), run_approaches/
+# run_summaries/approach_reuses (run_memory), run_file_snapshots
+# and durable_conversations.
 from . import (  # noqa: F401, I001 — registration order is load-bearing
     account_security,
     automation_integrations,
@@ -75,11 +79,13 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     crew,
     diagrams,
     distribution,
+    durable_conversations,
     durable_tasks,
     email_inbox,
     engineering_pipeline,
     eval_depth,
     eval_suites,
+    embedding_guard,
     everyday,
     gotify,
     hook_monitor,
@@ -89,11 +95,14 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     ledgers,
     life_data,
     mcp_catalogue,
+    model_fit,
     note_graph,  # Q3-PERF: note_link_index table (was via notebooks_routes)
     phone_approval,
     polish_cluster,
     quality_loop,
     quick_notes,
+    run_file_snapshots,
+    run_memory,
     spec_chain,
     team_mailbox,
     team_pipeline,
@@ -128,12 +137,17 @@ if not _lazy_routes_enabled():
 # Phase 3 P3-64: run-memory routes register on the shared router, and
 # BEFORE runs_routes: GET /runs/approaches is a literal path that
 # GET /runs/{run_id} would otherwise swallow (fit_routes precedent).
-from .api_routes import run_memory_routes  # noqa: F401
-from .api_routes.runs_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    get_run as runs_get_run,
-    list_runs as runs_list_runs,
-    record_run,
-)
+# P34-PERF lazy pair (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. runs_routes imports run_memory_routes
+# first, so the literal wins on every load path; re-exported
+# names resolve through __getattr__ below.
+if not _lazy_routes_enabled():
+    from .api_routes import run_memory_routes  # noqa: F401
+    from .api_routes.runs_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        get_run as runs_get_run,
+        list_runs as runs_list_runs,
+        record_run,
+    )
 # Phase 3 P3-16: crew routes register on the shared router (side effect).
 # P29-PERF lazy route module (see lazy_routes.py); eager if
 # SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
@@ -180,7 +194,11 @@ if not _lazy_routes_enabled():
     )
 # Batch 7: fit routes register BEFORE models_routes so that
 # GET /models/hardware is not shadowed by GET /models/{provider}.
-from .api_routes import fit_routes  # noqa: F401
+# P34-PERF lazy pair (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. models_routes imports fit_routes first,
+# so the literals win on every load path.
+if not _lazy_routes_enabled():
+    from .api_routes import fit_routes  # noqa: F401
 # P27-PERF lazy route module (see lazy_routes.py); eager if SANGAM_LAZY_ROUTES=0.
 if not _lazy_routes_enabled():
     from .api_routes import diagrams_routes  # noqa: F401
@@ -618,11 +636,15 @@ if not _lazy_routes_enabled():
         summarize_document,
         synthesize_from_files,
     )
-from .api_routes.models_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    _to_model_info,
-    get_models,
-    get_provider_models,
-)
+# P34-PERF lazy pair with fit_routes (see lazy_routes.py); eager
+# if SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module (and fit first) on access.
+if not _lazy_routes_enabled():
+    from .api_routes.models_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        _to_model_info,
+        get_models,
+        get_provider_models,
+    )
 from .api_routes.providers_routes import (  # noqa: F401, I001 — registration order is load-bearing
     clear_inaccessible_models,
     delete_provider_key,
@@ -941,6 +963,12 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
     "search_knowledge": ("knowledge_routes", "search_knowledge"),
     "update_artifact": ("artifacts_routes", "update_artifact"),
     "upload_file": ("files_routes", "upload_file"),
+    "_to_model_info": ("models_routes", "_to_model_info"),
+    "get_models": ("models_routes", "get_models"),
+    "get_provider_models": ("models_routes", "get_provider_models"),
+    "record_run": ("runs_routes", "record_run"),
+    "runs_get_run": ("runs_routes", "get_run"),
+    "runs_list_runs": ("runs_routes", "list_runs"),
 }
 
 

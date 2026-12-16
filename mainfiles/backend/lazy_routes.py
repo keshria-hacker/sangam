@@ -40,7 +40,15 @@ auto-title only), files' one eager helper now lives in the light
 objects that now live in the light ``backend.protocol_routers``,
 so main mounts them at startup while the handlers register on
 first protocol request; budgets tables are eager-imported by
-backend.api). All lazy modules' paths live under
+backend.api). P34-PERF extends it to 98 modules (1,220 routes;
+fit + models and run_memory + runs — the recorded eager reasons
+were re-checked: fit/run_memory literals were shadow-bound only
+while their parameterised siblings stayed eager, so each pair
+now moves together and the sibling imports the literal module
+first, making registration order dependency-driven on every
+load path — lazy prefix, backend.api.__getattr__, or direct
+import; their table domains are eager-imported by backend.api).
+All lazy modules' paths live under
 prefixes nothing at first paint needs and run no top-level side
 effects beyond route registration; agents owns one public
 (link-shared card) route, served identically because the
@@ -422,7 +430,54 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
                            "api/generate$", "gateway/info",
                            "gateway/aliases")),
     ("agent_mcp_routes", ("/mcp",)),
+    # P34-PERF: 4 more modules (51 routes). Recorded eager reasons
+    # re-checked, not assumed: fit/run_memory were kept eager
+    # because eager GET /models/{provider} / GET /runs/{run_id}
+    # would shadow their literals if they appended late — moving
+    # the shadowers too only works if load order is guaranteed,
+    # so models_routes imports fit_routes and runs_routes imports
+    # run_memory_routes at top level: whichever path loads the
+    # pair (this prefix list, in this order; backend.api
+    # __getattr__; a direct import), the literals register first.
+    # The shared "models"/"runs" prefixes co-load each pair on
+    # first hit. projects was checked too — no startup caller
+    # fetches /projects, but eager chats/chat_stream import six
+    # helpers from it (project context/excerpt/memory, owned/
+    # lock), whose excerpt reader pulls a helper web too deep to
+    # move safely this slice, so it stays eager honestly. Kept
+    # eager still: chats/chat-stream/media/projects (first-paint
+    # core / eager helper importers), settings/features/
+    # providers/notifications (startup fetches / badge poll),
+    # media_jobs (eager helper importer in tools.builtin).
+    ("fit_routes", ("models", "system/subscription-clis")),
+    ("models_routes", ("models",)),
+    ("run_memory_routes", ("runs", "memory/embedding-consistency",
+                           "memory/embedding-reembed")),
+    ("runs_routes", ("runs",)),
 )
+
+# P34-PERF: pairs whose registration order is load-bearing. The
+# dependent module imports its dependency at top level
+# (models_routes -> fit_routes, runs_routes -> run_memory_routes),
+# so the dependency's literal routes always register first,
+# whichever path loads the pair. dependency_order() models that
+# guarantee for the no-shadow proofs: list and reversed lazy
+# order, each made dependency-respecting.
+LAZY_DEPENDENCIES: dict[str, str] = {
+    "models_routes": "fit_routes",
+    "runs_routes": "run_memory_routes",
+}
+
+
+def dependency_order(names: list[str]) -> list[str]:
+    """``names`` with each dependency moved before its dependent."""
+    out = list(names)
+    for dependent, dependency in LAZY_DEPENDENCIES.items():
+        if dependent in out and dependency in out:
+            out.remove(dependency)
+            out.insert(out.index(dependent), dependency)
+    return out
+
 
 _lock = threading.Lock()
 _loaded: set[str] = set()

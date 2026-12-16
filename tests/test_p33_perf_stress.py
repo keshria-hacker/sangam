@@ -53,7 +53,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 94
+    assert len(names) == 98  # P34-PERF +4 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -127,7 +127,11 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     lazy order, over every served route."""
     from backend.api import public_router, router
     from backend.auth import router as auth_router
-    from backend.lazy_routes import LAZY_ROUTE_MODULES, ensure_all
+    from backend.lazy_routes import (
+        LAZY_ROUTE_MODULES,
+        dependency_order,
+        ensure_all,
+    )
     from backend.protocol_routers import (
         gateway_router,
         gemini_router,
@@ -159,7 +163,9 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
               (router, "/api"), (skills_router, "/api"),
               (mcp_router, ""), (gateway_router, ""),
               (ollama_router, ""), (gemini_router, "")]
-    for order in (lazy_names, list(reversed(lazy_names))):
+    for order in (dependency_order(lazy_names),
+                      dependency_order(
+                          list(reversed(lazy_names)))):  # P34-PERF dependency pairs
         served = []
         for source, mount in mounts:
             routes = [r for r in source.routes
@@ -220,8 +226,8 @@ from backend.protocol_routers import (
     GeminiError, gateway_router, gemini_router, mcp_router,
     ollama_router)
 from backend.skills.api_skills import router as skills_router
-assert len(router.routes) == 147, len(router.routes)
-assert len(public_router.routes) == 2, len(public_router.routes)
+assert len(router.routes) == 97  # P34-PERF, len(router.routes)
+assert len(public_router.routes) == 1, len(public_router.routes)  # P34-PERF
 assert len(skills_router.routes) == 18, len(skills_router.routes)
 assert len(gateway_router.routes) == 0
 assert len(ollama_router.routes) == 0
