@@ -1274,6 +1274,30 @@ _ACRONYM_EXPANSIONS = (
      r"bedroom\s+hall\s+kitchen"),
     ("mbps", "megabits per second",
      r"megabits\s+per\s+second"),
+    # P39-EXTRACT-RAG: everyday shopping/health/travel and
+    # institution acronyms are how the user writes these
+    # (MRP/COD/BP/OPD/ICU/BMI/PNR/PhD/RBI/ISRO); the
+    # expansion is the same evidence spelled out. ac stays
+    # out — air conditioning / alternating current / account
+    # are rival readings.
+    ("mrp", "maximum retail price",
+     r"maximum\s+retail\s+price"),
+    ("cod", "cash delivery",
+     r"cash\s+on\s+delivery"),
+    ("bp", "blood pressure", r"blood\s+pressure"),
+    ("opd", "outpatient department",
+     r"out[ -]?patient\s+department"),
+    ("icu", "intensive care unit",
+     r"intensive\s+care\s+unit"),
+    ("bmi", "body mass index", r"body\s+mass\s+index"),
+    ("pnr", "passenger name record",
+     r"passenger\s+name\s+record"),
+    ("phd", "doctor philosophy",
+     r"doctor\s+of\s+philosophy"),
+    ("rbi", "reserve bank india",
+     r"reserve\s+bank\s+of\s+india"),
+    ("isro", "indian space research organisation",
+     r"indian\s+space\s+research\s+organi[sz]ation"),
 )
 
 
@@ -1423,6 +1447,20 @@ def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spe
                           "hall ticket admit card", prepared)
         prepared = re.sub(r"(?i)\badmit\s+card\b",
                           "admit card hall ticket", prepared)
+    # P39-EXTRACT-RAG: rakhi is Raksha Bandhan written
+    # short, and non-veg / non veg / non vegetarian /
+    # nonvegetarian are one word spelled four ways; each
+    # side states the other.
+    if "rakhi" in lowered or "raksha" in lowered:
+        prepared = re.sub(r"(?i)\brakhi\b",
+                          "rakhi raksha bandhan", prepared)
+        prepared = re.sub(r"(?i)\braksha\s+bandhan\b",
+                          "raksha bandhan rakhi", prepared)
+    if "non" in lowered:
+        prepared = re.sub(
+            r"(?i)\bnon[ -]?veg(?:etarian)?\b"
+            r"|\bnon\s+vegetarian\b",
+            "nonvegetarian", prepared)
     if any(ch.isdigit() for ch in prepared):
         prepared = _GLUED_UNIT_RE.sub(r"\1 \2", prepared)
     if any(mark in prepared for mark in _INVISIBLE_MARKS) or any(
@@ -1901,6 +1939,23 @@ _ALIAS_PAIRS = [
     ("mls", "millilitre"), ("mls", "milliliter"),
     ("ltrs", "litre"), ("ltrs", "liter"),
     ("w", "watt"), ("v", "volt"), ("voltage", "volt"),
+    # P39-EXTRACT-RAG: the renamed-place list continued
+    # (Gurgaon/Gurugram, Baroda/Vadodara, Vizag/
+    # Visakhapatnam), everyday shortenings (hosp/acct/capt),
+    # centigrade, the INR code beside rupees and lac beside
+    # lakh. col stays out — colonel/column/colony rival.
+    ("gurgaon", "gurugram"), ("baroda", "vadodara"),
+    ("cochin", "kochi"),
+    ("trivandrum", "thiruvananthapuram"),
+    ("mysore", "mysuru"), ("orissa", "odisha"),
+    ("pondicherry", "puducherry"),
+    ("vizag", "visakhapatnam"), ("gauhati", "guwahati"),
+    ("hubli", "hubballi"), ("belgaum", "belagavi"),
+    ("gulbarga", "kalaburagi"),
+    ("uttaranchal", "uttarakhand"),
+    ("hosp", "hospital"), ("acct", "account"),
+    ("capt", "captain"), ("centigrade", "celsius"),
+    ("inr", "rupee"), ("lac", "lakh"),
     ("ok", "okay"), ("viz", "namely"),
     ("hrs", "hour"), ("yrs", "year"), ("mos", "month"),
     ("mins", "minute"), ("secs", "second"), ("g", "gram"),
@@ -2081,6 +2136,8 @@ _SPACE_COMPOUNDS = {
         "on|line", "take|away", "anti|virus",
         "micro|finance", "up|to", "pay|slip",
         "mark|sheet", "auto|rickshaw",
+        # P39-EXTRACT-RAG: log out beside log in (P36).
+        "log|out",
     )
 }
 _SPACE_COMPOUND_JOINED = {
@@ -2135,6 +2192,12 @@ _PREFILTER_FORMS: dict[str, tuple[str, ...]] = {
     "admit": ("hall ticket", "Hall ticket"),
     "kmph": ("km/h", "KM/H", "kilometres per hour",
              "kilometers per hour"),
+    # P39-EXTRACT-RAG: document spellings of the folded
+    # non-veg / rakhi terms.
+    "nonvegetarian": ("non-veg", "non veg", "Non-veg",
+                      "non vegetarian", "Non vegetarian"),
+    "rakhi": ("raksha bandhan", "Raksha bandhan"),
+    "raksha": ("rakhi", "Rakhi"),
     "kilometres": ("kmph", "KMPH", "km/h"),
     "eg": ("e.g.", "e.g"),
     # P36-EXTRACT-RAG: document spellings of the form
