@@ -615,6 +615,14 @@ export function renderEverydaySection(container) {
           <option value="baker_hydration">Bread hydration (bread flour 500 g, water 350 g, salt 10 g, yeast 5 g)</option>
           <option value="slow_motion">Slow motion (slow motion 10 seconds at 240 fps, play at 24 fps)</option>
           <option value="subnet_calc">Subnet (subnet 192.168.1.10/24)</option>
+          <option value="tiffin_bill">Tiffin bill (tiffin 26 days, 2 meals a day at ₹70, skipped 3 meals, delivery ₹300)</option>
+          <option value="coffee_brew">Coffee brew (coffee 500 ml water, ratio 1:15)</option>
+          <option value="resin_mix">Resin mix (resin 600 ml total, ratio 2:1)</option>
+          <option value="drip_irrigation">Drip irrigation (drip 200 plants, 2 emitters each, 4 litres an hour each, run 45 minutes)</option>
+          <option value="library_fine">Library fine (library book 12 days late, ₹5 a day, grace 3 days, cap ₹200)</option>
+          <option value="excess_baggage">Excess baggage (baggage 23 kg allowed, bag 27.5 kg, ₹400 per extra kg)</option>
+          <option value="barcode_check">Barcode check (barcode 9780306406157)</option>
+          <option value="cron_explain">Cron explainer (cron 30 9 * * 1-5)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

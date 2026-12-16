@@ -7164,6 +7164,575 @@ def _subnet_calc(text: str) -> dict:
                     "is its own setting."}
 
 
+def _tiffin_bill(text: str) -> dict:
+    """Monthly tiffin/mess bill (P37, everyday).
+
+    "tiffin 26 days, 2 meals a day at ₹70, skipped 3 meals,
+    delivery ₹300". Skipped meals are counted in meals, so
+    which days were skipped is never guessed.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"tiffin\s+(\d+)\s+days?\s*,\s*(\d+)\s+meals?\s+a\s+day"
+        rf"\s+at\s+rs\s*{num}"
+        rf"(?:\s*,\s*skipped\s+(\d+)\s+meals?)?"
+        rf"(?:\s*,\s*delivery\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: tiffin 26 days, 2 meals a day at "
+            "₹70, skipped 3 meals, delivery ₹300.")
+    days = int(match.group(1))
+    meals_a_day = int(match.group(2))
+    if days < 1 or days > 366:
+        raise EverydayError("Enter the days, above zero.")
+    if meals_a_day < 1 or meals_a_day > 6:
+        raise EverydayError(
+            "That meals-a-day count looks like a typing "
+            "slip — enter 1 to 6.")
+    price = _money_in(match.group(3))
+    meals_total = days * meals_a_day
+    skipped = int(match.group(4)) if match.group(4) else 0
+    if skipped > meals_total:
+        raise EverydayError(
+            f"Skipped meals ({skipped}) are more than the "
+            f"meals entered ({meals_total}) — check both "
+            "numbers.")
+    meals_billed = meals_total - skipped
+    meals_charge = _paise(meals_billed * price)
+    delivery = (_paise(_money_in(match.group(5)))
+                if match.group(5) else None)
+    total = meals_charge + (delivery or 0)
+    return {"ok": True, "action": "tiffin_bill",
+            "days": days, "meals_a_day": meals_a_day,
+            "meals_total": meals_total,
+            "skipped_meals": skipped,
+            "meals_billed": meals_billed,
+            "meals_charge": float(meals_charge),
+            "delivery": (None if delivery is None
+                         else float(delivery)),
+            "total": float(total),
+            "output": (f"{meals_billed} meal(s) billed of "
+                       f"{meals_total}, "
+                       f"₹{_plain_number(meals_charge)}"
+                       + (f" + delivery "
+                          f"₹{_plain_number(delivery)}"
+                          if delivery is not None else "")
+                       + f" = ₹{_plain_number(total)}."),
+            "note": "From the days, meals and price entered. "
+                    "Whether skipped meals are charged, "
+                    "holiday closures, extras and old balance "
+                    "are the mess or tiffin service's own "
+                    "rules — match their bill."}
+
+
+def _coffee_brew(text: str) -> dict:
+    """Coffee-to-water ratio, both ways (P37, creative).
+
+    "coffee 500 ml water, ratio 1:15" gives the coffee in
+    grams; "coffee 30 g, ratio 1:15" gives the water in ml.
+    The ratio is coffee : water, as entered.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    by_water = re.fullmatch(
+        rf"coffee\s+{num}\s*ml\s+water\s*,\s*ratio\s+"
+        rf"{num}\s*:\s*{num}", raw)
+    by_coffee = re.fullmatch(
+        rf"coffee\s+{num}\s*g\s*,\s*ratio\s+{num}\s*:\s*{num}",
+        raw)
+    if not by_water and not by_coffee:
+        raise EverydayError(
+            "Write it like: coffee 500 ml water, ratio 1:15 "
+            "— or coffee 30 g, ratio 1:15. The ratio is "
+            "coffee to water.")
+    match = by_water or by_coffee
+    amount = _entered_decimal(match.group(1))
+    coffee_part = _entered_decimal(match.group(2))
+    water_part = _entered_decimal(match.group(3))
+    if amount <= 0 or amount > 1000000:
+        raise EverydayError("Enter the amount, above zero.")
+    if coffee_part <= 0 or coffee_part > 10 \
+            or water_part <= 0 or water_part > 100:
+        raise EverydayError(
+            "That ratio looks like a typing slip — write "
+            "it coffee to water, like 1:15.")
+    if by_water:
+        water_ml = amount
+        coffee_g = water_ml * coffee_part / water_part
+    else:
+        coffee_g = amount
+        water_ml = coffee_g * water_part / coffee_part
+    return {"ok": True, "action": "coffee_brew",
+            "coffee_g": _shown2(coffee_g),
+            "water_ml": _shown2(water_ml),
+            "output": (f"{_plain_number(_shown2(coffee_g))} g "
+                       f"coffee to "
+                       f"{_plain_number(_shown2(water_ml))} ml "
+                       "water."),
+            "note": "From the ratio entered (1 ml of water "
+                    "weighs about 1 g). Grind, water "
+                    "temperature and your own taste govern "
+                    "the cup — this is ratio arithmetic, "
+                    "not a recipe. Figures are rounded to "
+                    "two places."}
+
+
+def _resin_mix(text: str) -> dict:
+    """Resin and hardener split by ratio (P37, creative).
+
+    "resin 600 ml total, ratio 2:1, resin ₹900 per litre,
+    hardener ₹1100 per litre", or by weight in grams with
+    per-kg prices. A price in the other basis is refused:
+    converting needs a density Sangam does not know.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"resin\s+{num}\s*(ml|g)\s+total\s*,\s*ratio\s+"
+        rf"{num}\s*:\s*{num}"
+        rf"(?:\s*,\s*resin\s+rs\s*{num}\s+per\s+(litre|kg))?"
+        rf"(?:\s*,\s*hardener\s+rs\s*{num}\s+per\s+"
+        rf"(litre|kg))?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: resin 600 ml total, ratio 2:1, "
+            "resin ₹900 per litre, hardener ₹1100 per "
+            "litre — or resin 600 g total, ratio 2:1 with "
+            "per-kg prices.")
+    total_amount = _entered_decimal(match.group(1))
+    unit = match.group(2)
+    resin_part = _entered_decimal(match.group(3))
+    hardener_part = _entered_decimal(match.group(4))
+    if total_amount <= 0 or total_amount > 10000000:
+        raise EverydayError(
+            "Enter the total mix, above zero.")
+    if resin_part <= 0 or resin_part > 100 \
+            or hardener_part <= 0 or hardener_part > 100:
+        raise EverydayError(
+            "That ratio looks like a typing slip — write "
+            "it resin to hardener, like 2:1, from the "
+            "label.")
+    want_price_unit = "litre" if unit == "ml" else "kg"
+    for price_unit, name in ((match.group(6), "resin"),
+                             (match.group(8), "hardener")):
+        if price_unit is not None \
+                and price_unit != want_price_unit:
+            raise EverydayError(
+                f"The mix is in {unit} but the {name} price "
+                f"is per {price_unit}. Sangam will not "
+                "convert with a guessed density — enter "
+                f"the mix and prices in one basis "
+                f"({unit} with per-{want_price_unit} "
+                "prices).")
+    parts = resin_part + hardener_part
+    resin_amount = total_amount * resin_part / parts
+    hardener_amount = total_amount * hardener_part / parts
+    resin_cost = hardener_cost = total = None
+    if match.group(5) is not None:
+        resin_cost = _paise(
+            resin_amount / 1000 * _money_in(match.group(5)))
+    if match.group(7) is not None:
+        hardener_cost = _paise(
+            hardener_amount / 1000
+            * _money_in(match.group(7)))
+    if resin_cost is not None and hardener_cost is not None:
+        total = resin_cost + hardener_cost
+    shown = (f"Resin {_plain_number(_shown2(resin_amount))} "
+             f"{unit}, hardener "
+             f"{_plain_number(_shown2(hardener_amount))} "
+             f"{unit}")
+    if total is not None:
+        shown += f", ₹{_plain_number(total)} in all"
+    return {"ok": True, "action": "resin_mix",
+            "unit": unit,
+            "resin_amount": _shown2(resin_amount),
+            "hardener_amount": _shown2(hardener_amount),
+            "resin_cost": (None if resin_cost is None
+                           else float(resin_cost)),
+            "hardener_cost": (None if hardener_cost is None
+                              else float(hardener_cost)),
+            "total": None if total is None else float(total),
+            "output": shown + ".",
+            "note": "The label governs: some resins state "
+                    "the ratio by weight and some by volume "
+                    "— enter the basis your label states. "
+                    "Temperature, cure time, pigment, "
+                    "spillage and safety steps on the label "
+                    "are not modelled or approved here."}
+
+
+def _drip_irrigation(text: str) -> dict:
+    """Drip emitter water a run (P37, everyday farm/garden).
+
+    "drip 200 plants, 2 emitters each, 4 litres an hour
+    each, run 45 minutes, tank 1000 litres". Tank optional.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"drip\s+(\d+)\s+plants?\s*,\s*(\d+)\s+emitters?\s+"
+        rf"each\s*,\s*{num}\s+litres?\s+an\s+hour\s+each"
+        rf"\s*,\s*run\s+{num}\s+minutes?"
+        rf"(?:\s*,\s*tank\s+{num}\s+litres?)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: drip 200 plants, 2 emitters "
+            "each, 4 litres an hour each, run 45 minutes, "
+            "tank 1000 litres.")
+    plants = int(match.group(1))
+    emitters = int(match.group(2))
+    flow = _entered_decimal(match.group(3))
+    minutes = _entered_decimal(match.group(4))
+    if plants < 1 or plants > 10000000:
+        raise EverydayError("Enter how many plants, above zero.")
+    if emitters < 1 or emitters > 100:
+        raise EverydayError(
+            "Enter the emitters a plant, above zero.")
+    if flow <= 0 or flow > 1000:
+        raise EverydayError(
+            "Enter an emitter's flow in litres an hour, "
+            "above zero — it is printed on the emitter.")
+    if minutes <= 0 or minutes > 1440:
+        raise EverydayError(
+            "Enter the run in minutes, above zero and up "
+            "to a day.")
+    per_plant = emitters * flow * minutes / 60
+    total_litres = per_plant * plants
+    tank_fills = None
+    if match.group(5) is not None:
+        tank = _entered_decimal(match.group(5))
+        if tank <= 0 or tank > 100000000:
+            raise EverydayError(
+                "Enter the tank in litres, above zero.")
+        tank_fills = math.ceil(total_litres / tank)
+    shown = (f"{_plain_number(_shown2(per_plant))} litre(s) "
+             f"a plant, "
+             f"{_plain_number(_shown2(total_litres))} "
+             "litre(s) in all")
+    if tank_fills is not None:
+        shown += f", {tank_fills} tank fill(s)"
+    return {"ok": True, "action": "drip_irrigation",
+            "plants": plants,
+            "per_plant_litres": _shown2(per_plant),
+            "total_litres": _shown2(total_litres),
+            "tank_fills": tank_fills,
+            "output": shown + ".",
+            "note": "From the entered emitter flow and run "
+                    "time. Real flow shifts with pressure, "
+                    "height and clogged emitters, and how "
+                    "much water a crop wants is the "
+                    "farmer's call — this is arithmetic, "
+                    "not watering advice."}
+
+
+def _library_fine(text: str) -> dict:
+    """Library late fine with grace and cap (P37, everyday).
+
+    "library book 12 days late, ₹5 a day, grace 3 days,
+    cap ₹200". Grace and cap optional, in that order.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"library\s+book\s+(\d+)\s+days?\s+late\s*,\s*rs\s*"
+        rf"{num}\s+a\s+day"
+        rf"(?:\s*,\s*grace\s+(\d+)\s+days?)?"
+        rf"(?:\s*,\s*cap\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: library book 12 days late, "
+            "₹5 a day, grace 3 days, cap ₹200.")
+    late = int(match.group(1))
+    if late > 36500:
+        raise EverydayError(
+            "That days-late count looks like a typing "
+            "slip — check it.")
+    rate = _money_in(match.group(2))
+    grace = int(match.group(3)) if match.group(3) else 0
+    if grace > 3650:
+        raise EverydayError(
+            "That grace-days count looks like a typing "
+            "slip — check it.")
+    billable = max(0, late - grace)
+    fine = _paise(billable * rate)
+    cap = (_paise(_money_in(match.group(4)))
+           if match.group(4) else None)
+    if cap is not None and fine > cap:
+        fine = cap
+    return {"ok": True, "action": "library_fine",
+            "days_late": late, "grace_days": grace,
+            "billable_days": billable,
+            "fine": float(fine),
+            "output": (f"{billable} billable day(s), fine "
+                       f"₹{_plain_number(fine)}."),
+            "note": "From the entered rate, grace and cap. "
+                    "Holidays, renewals, a lost-book charge "
+                    "and the library's own rounding are "
+                    "theirs to state — match their slip."}
+
+
+def _excess_baggage(text: str) -> dict:
+    """Excess baggage charge, exact and whole-kg (P37).
+
+    "baggage 23 kg allowed, bag 27.5 kg, ₹400 per extra kg".
+    Both figures are shown because airlines differ on part
+    kilograms; Sangam does not pick one for the user.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"baggage\s+{num}\s*kg\s+allowed\s*,\s*bag\s+{num}"
+        rf"\s*kg\s*,\s*rs\s*{num}\s+per\s+extra\s+kg", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: baggage 23 kg allowed, bag "
+            "27.5 kg, ₹400 per extra kg.")
+    allowed = _entered_decimal(match.group(1))
+    bag = _entered_decimal(match.group(2))
+    if allowed <= 0 or allowed > 1000:
+        raise EverydayError(
+            "Enter the allowed weight in kg, above zero.")
+    if bag <= 0 or bag > 1000:
+        raise EverydayError(
+            "Enter the bag weight in kg, above zero.")
+    rate = _money_in(match.group(3))
+    extra = max(allowed * 0, bag - allowed)
+    exact = _paise(extra * rate)
+    whole_kg = math.ceil(extra)
+    whole = _paise(whole_kg * rate)
+    if extra == 0:
+        shown = "Within the allowance — no excess charge."
+    else:
+        shown = (f"{_plain_number(_shown2(extra))} kg over: "
+                 f"₹{_plain_number(exact)} exact, "
+                 f"₹{_plain_number(whole)} if a part kg "
+                 "counts whole.")
+    return {"ok": True, "action": "excess_baggage",
+            "allowed_kg": _shown2(allowed),
+            "bag_kg": _shown2(bag),
+            "extra_kg": _shown2(extra),
+            "exact_charge": float(exact),
+            "whole_kg_charge": float(whole),
+            "output": shown,
+            "note": "From the entered allowance and rate. "
+                    "Whether a part kg counts whole, size "
+                    "limits, taxes and counter fees are the "
+                    "airline's rules — both figures are "
+                    "shown so nothing is guessed."}
+
+
+def _barcode_check(text: str) -> dict:
+    """EAN-13 / ISBN check digit (P37, code/everyday).
+
+    "barcode 9780306406157" checks it; 12 digits (or 9 for
+    ISBN-10) works the check digit out. Hyphens and spaces
+    are ignored. A right check digit proves only that the
+    number was typed consistently.
+    """
+    raw = " ".join((text or "").strip().lower().split())
+    match = re.fullmatch(r"barcode\s+([0-9x\- ]+)", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: barcode 9780306406157 — an "
+            "EAN-13/ISBN-13, or an ISBN-10 like barcode "
+            "0-306-40615-2.")
+    code = re.sub(r"[\- ]", "", match.group(1)).upper()
+    if len(code) in (12, 13) and code.isdigit():
+        kind = "EAN-13 / ISBN-13"
+        body = code[:12]
+        total = sum(int(d) * (1 if i % 2 == 0 else 3)
+                    for i, d in enumerate(body))
+        check = str((10 - total % 10) % 10)
+    elif len(code) in (9, 10) and code[:9].isdigit() \
+            and (len(code) == 9 or code[9].isdigit()
+                 or code[9] == "X"):
+        kind = "ISBN-10"
+        body = code[:9]
+        total = sum(int(d) * (10 - i)
+                    for i, d in enumerate(body))
+        value = (11 - total % 11) % 11
+        check = "X" if value == 10 else str(value)
+    else:
+        raise EverydayError(
+            "That is not a barcode shape this tool knows: "
+            "12 or 13 digits for EAN-13/ISBN-13, or 9 or "
+            "10 characters for ISBN-10 (the last may be "
+            "X). Check the number entered.")
+    complete = body + check
+    valid = None
+    if len(code) == len(complete):
+        valid = code == complete
+    if valid is True:
+        shown = f"{kind} {code}: check digit {check} is right."
+    elif valid is False:
+        shown = (f"{kind} {code}: check digit is wrong — "
+                 f"it should be {check} ({complete}).")
+    else:
+        shown = (f"{kind}: check digit {check}, complete "
+                 f"number {complete}.")
+    return {"ok": True, "action": "barcode_check",
+            "kind": kind, "code": code, "valid": valid,
+            "check_digit": check, "complete": complete,
+            "output": shown,
+            "note": "The check digit only proves the number "
+                    "was typed consistently. It does not "
+                    "prove a product or book is genuine, "
+                    "and it says nothing about price or "
+                    "stock."}
+
+
+_CRON_MONTHS = ("january", "february", "march", "april",
+                "may", "june", "july", "august", "september",
+                "october", "november", "december")
+_CRON_DAYS = ("sunday", "monday", "tuesday", "wednesday",
+              "thursday", "friday", "saturday")
+
+
+def _cron_field(raw: str, low: int, high: int, names: tuple,
+                label: str) -> tuple[str, bool]:
+    """One cron field in plain words; (words, restricted)."""
+    def value(token: str) -> int:
+        token = token.strip()
+        for i, name in enumerate(names):
+            if token in (name, name[:3]):
+                return low + i
+        if not token.isdigit():
+            raise EverydayError(
+                f"The {label} part '{token}' is not "
+                "understood. Cron fields use numbers, *, "
+                "ranges like 1-5, steps like */15 and "
+                "lists like 1,15.")
+        number = int(token)
+        if not low <= number <= high:
+            raise EverydayError(
+                f"The {label} runs from {low} to {high} "
+                f"in cron; {number} is outside it. Check "
+                "the expression.")
+        return number
+
+    def shown(number: int) -> str:
+        if names:
+            return names[number - low].capitalize()
+        return str(number)
+
+    if raw == "*":
+        return "every " + label, False
+    parts = []
+    for piece in raw.split(","):
+        base, slash, step_raw = piece.partition("/")
+        step = None
+        if slash:
+            if not step_raw.isdigit() or int(step_raw) < 1:
+                raise EverydayError(
+                    f"The step in '{piece}' must be a whole "
+                    "number above zero, like */15.")
+            step = int(step_raw)
+        if base == "*":
+            if step is None:
+                parts.append("every " + label)
+            else:
+                parts.append(f"every {step} {label}s")
+            continue
+        if "-" in base:
+            start_raw, _, end_raw = base.partition("-")
+            start, end = value(start_raw), value(end_raw)
+            if end < start:
+                raise EverydayError(
+                    f"The {label} range '{base}' runs "
+                    "backwards. Cron ranges go low to high, "
+                    "like 1-5.")
+            words = f"{shown(start)} to {shown(end)}"
+            if step is not None:
+                words += f", every {step}"
+            parts.append(words)
+            continue
+        if step is not None:
+            raise EverydayError(
+                f"'{piece}' needs a range or * before the "
+                "slash, like */15 or 9-17/2.")
+        parts.append(shown(value(base)))
+    return ", ".join(parts), True
+
+
+def _cron_explain(text: str) -> dict:  # noqa: PLR0912 — field table
+    """Cron expression in plain words, read-only (P37, code).
+
+    "cron 30 9 * * 1-5" — minute, hour, day of month, month,
+    day of week. Explanation only: no next run is promised,
+    because the clock and timezone that will run it are not
+    known here.
+    """
+    raw = " ".join((text or "").strip().lower().split())
+    if raw.startswith("cron @") or "@" in raw:
+        raise EverydayError(
+            "Shortcuts like @daily are not explained here. "
+            "Write the five fields out, like: cron 30 9 * "
+            "* 1-5 (minute, hour, day of month, month, "
+            "day of week).")
+    match = re.fullmatch(r"cron\s+(\S+)\s+(\S+)\s+(\S+)\s+"
+                         r"(\S+)\s+(\S+)", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: cron 30 9 * * 1-5 — five "
+            "fields: minute, hour, day of month, month, "
+            "day of week.")
+    minute_raw, hour_raw, dom_raw, month_raw, dow_raw = \
+        match.groups()
+    # Cron counts Sunday as both 0 and 7; fold 7 to 0 in the
+    # day-of-week field before explaining it.
+    dow_raw = re.sub(r"(?<![0-9])7(?![0-9])", "0", dow_raw)
+    minute, _ = _cron_field(minute_raw, 0, 59, (), "minute")
+    hour, _ = _cron_field(hour_raw, 0, 23, (), "hour")
+    dom, dom_set = _cron_field(dom_raw, 1, 31, (),
+                               "day of month")
+    month, _ = _cron_field(month_raw, 1, 12, _CRON_MONTHS,
+                           "month")
+    dow, dow_set = _cron_field(dow_raw, 0, 6, _CRON_DAYS,
+                               "day of week")
+
+    def at(words: str, raw_field: str, label: str) -> str:
+        if raw_field == "*":
+            return f"every {label}"
+        if raw_field.isdigit():
+            return f"at {label} {words}"
+        return words
+
+    minute_words = at(minute, minute_raw, "minute")
+    if hour_raw.isdigit():
+        hour_number = int(hour_raw)
+        suffix = "AM" if hour_number < 12 else "PM"
+        shown_hour = hour_number % 12 or 12
+        hour_words = (f"at hour {hour_number} "
+                      f"({shown_hour} {suffix})")
+    else:
+        hour_words = at(hour, hour_raw, "hour")
+    dom_words = (dom if dom_raw == "*"
+                 else f"on day {dom} of the month"
+                 if dom_raw.isdigit() else dom)
+    month_words = (month if month_raw == "*"
+                   else f"in {month}")
+    dow_words = (dow if dow_raw == "*"
+                 else f"on {dow}"
+                 if "," not in dow and " to " not in dow
+                 else dow)
+    summary = (f"Runs {minute_words}, {hour_words}, "
+               f"{dom_words}, {month_words}, {dow_words}.")
+    note = ("Explanation only — nothing is scheduled. The "
+            "next run depends on the clock and timezone of "
+            "the machine that runs it, which are not known "
+            "here.")
+    if dom_set and dow_set:
+        note += (" Both day-of-month and day-of-week are "
+                 "set: standard cron runs when either one "
+                 "matches, not only when both do.")
+    return {"ok": True, "action": "cron_explain",
+            "minute": minute_words, "hour": hour_words,
+            "day_of_month": dom_words, "month": month_words,
+            "day_of_week": dow_words,
+            "output": summary, "note": note}
+
+
 def _regex_test(text: str, mode: str, pattern: str) -> dict:
     from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
 
@@ -7366,6 +7935,22 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _slow_motion(text)
     if action == "subnet_calc":
         return _subnet_calc(text)
+    if action == "tiffin_bill":
+        return _tiffin_bill(text)
+    if action == "coffee_brew":
+        return _coffee_brew(text)
+    if action == "resin_mix":
+        return _resin_mix(text)
+    if action == "drip_irrigation":
+        return _drip_irrigation(text)
+    if action == "library_fine":
+        return _library_fine(text)
+    if action == "excess_baggage":
+        return _excess_baggage(text)
+    if action == "barcode_check":
+        return _barcode_check(text)
+    if action == "cron_explain":
+        return _cron_explain(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -7601,7 +8186,11 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "newspaper_bill", "parking_charge",
                   "cricket_run_rate", "sms_segments",
                   "candle_batch", "baker_hydration",
-                  "slow_motion", "subnet_calc"):
+                  "slow_motion", "subnet_calc",
+                  "tiffin_bill", "coffee_brew", "resin_mix",
+                  "drip_irrigation", "library_fine",
+                  "excess_baggage", "barcode_check",
+                  "cron_explain"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -7636,7 +8225,10 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "voiceover time, chmod permissions, a newspaper "
         "bill, a parking charge, cricket run rate, SMS "
         "segments, a candle batch, bread hydration, slow "
-        "motion, a subnet, or test a pattern.")
+        "motion, a subnet, a tiffin bill, a coffee brew "
+        "ratio, a resin mix, drip irrigation water, a "
+        "library fine, excess baggage, a barcode check "
+        "digit, a cron expression, or test a pattern.")
 
 
 # ---------------------------------------------------- P18: colour

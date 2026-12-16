@@ -7964,3 +7964,16 @@ variants / 179 icons / 46 skills / lazy 102/1,281 (37
 eager shared) / first-load 448,751 B gz. Counts 729/4/0,
 local only, no push. Detail: RESUME Phase 36 COMPLETE
 section + `docs/planning/phase36/`.
+
+## P37-CREATIVE-EVERYDAY (2026-12-16)
+Branch `p37-creative` on base `4ca884ad`. Eight no-AI tools
+(existing surfaces, no new route/tool/table): tiffin bill,
+coffee brew ratio, resin mix (other-basis price refused),
+drip irrigation, library fine (grace/cap), excess baggage
+(exact + whole-kg both shown), EAN-13/ISBN check digit,
+cron explainer (read-only, no next run). Failing-first
+9 failed → 9 passed; neighbours 145 passed; Chromium probe
+10/10, 0 page errors, mobile overflow 0; first-load
+448,751 B gz unchanged (<455,000); slop 0 FAIL/1 WARN, arch
+exit 0, ruff 188 = base. Counts 729/4/0, local only, no
+push. Record: `docs/planning/phase37/P37-CREATIVE-EVERYDAY.md`.

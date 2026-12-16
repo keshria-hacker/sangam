@@ -3893,3 +3893,11 @@ top-level) / first-load 448,751 B gz; milestone 8,112
 passed-equivalent / 0 genuine / 112 skipped of 8,249, tabs
 406 + smoke 155. Counts 729/4/0. See RESUME Phase 36
 COMPLETE section.
+
+P37-CREATIVE-EVERYDAY (2026-12-16, branch `p37-creative`):
+eight no-AI everyday tools on existing surfaces (tiffin
+bill, coffee brew, resin mix, drip irrigation, library
+fine, excess baggage, barcode check, cron explainer); no
+new route/tool/table; 585 test files (579 top-level) in
+this worktree; first-load 448,751 B gz unchanged. Counts
+729/4/0. Record: `docs/planning/phase37/P37-CREATIVE-EVERYDAY.md`.

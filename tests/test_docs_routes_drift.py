@@ -692,7 +692,9 @@ def test_current_shape_pointers_match_measured_tree():
     assert "MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY in both engines" in arch
     assert "1,544 at Phase 35" in runbook
     resume = _doc("docs/planning/RESUME.md")
-    assert "Phase 35 COMPLETE section at the end" in resume
+    # P37-CREATIVE-EVERYDAY: Phase 36 close moved the RESUME
+    # pointer; the pin follows the measured current section.
+    assert "Phase 36 COMPLETE section at the end" in resume
     assert "~9,300 lines" in _doc("AGENTS.md")
     # P36-DOCS: Phase 35-close sweep — DESIGN round ranges must
     # include UI28, ARCH §15 heading/TOC must name Phase 35 (not

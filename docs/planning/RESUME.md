@@ -9539,3 +9539,28 @@ measured Q3); Instagram teams UNVERIFIED; 4 Partials stay
 Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand:
 no push without fresh explicit instruction, no packaging,
 flagged untouched, language held. Phase 37 next, non-stop.
+
+## P37-CREATIVE-EVERYDAY (2026-12-16, branch `p37-creative`)
+
+Base `4ca884ad` (Phase 36 COMPLETE), counts 729/4/0, local
+only, no push/packaging, flagged untouched, language held.
+Eight no-AI everyday/creative tools on existing surfaces (no
+new route/tool/table): tiffin bill (skipped meals + delivery),
+coffee brew ratio both ways, resin mix split by label ratio
+(price in the other basis refused — no guessed density), drip
+irrigation water a plant/in all/tank fills, library fine with
+grace + cap, excess baggage exact + whole-kg (both shown,
+airline's rule not picked), EAN-13/ISBN check digit (incl.
+ISBN-10 X; genuineness never claimed), cron explainer
+read-only (no next run promised; either-match day rule
+stated). Password maker stays out of the agent tool (pinned).
+Verified: failing-first 9 failed → 9 passed; neighbours
+145 passed (P37+P36–P20 creative+P19/P18); Chromium probe
+10/10, 0 page errors, mobile 390px overflow 0; first-load
+static-graph gzip walk 448,751 B gz unchanged (<455,000,
+headroom 6,249; life.js lazy, absent from first load); slop
+0 FAIL/1 WARN, arch exit 0, ruff 188 = base, node --check
+clean. Shape in this worktree: 1,329 routes / 111 modules /
+184 tables / Alembic 68 / 155 JS / 585 test files (579
+top-level). Record: `docs/planning/phase37/P37-CREATIVE-EVERYDAY.md`.
+Coordinator merges; Phase 37 continues non-stop.
