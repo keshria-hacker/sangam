@@ -121,13 +121,23 @@ async def test_ssrf_and_traversal_stay_refused(client):
 def test_loguru_sinks_never_print_local_values():
     tree = ast.parse(
         (ROOT / "mainfiles/backend/main.py").read_text(encoding="utf-8"))
+    # WB seam: sinks go through _add_log_sink (enqueue fallback so
+    # logging can never kill startup), which forwards **kwargs to
+    # logger.add — pin the flags on both _add_log_sink call sites and
+    # the forwarding itself.
     adds = [node for node in ast.walk(tree)
             if isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "add"
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "logger"]
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "_add_log_sink"]
     assert len(adds) == 2
+    forwards = [node for node in ast.walk(tree)
+                if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "add"
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "logger"]
+    assert forwards and all(
+        any(kw.arg is None for kw in call.keywords) for call in forwards)
     for call in adds:
         kwargs = {kw.arg: kw.value for kw in call.keywords}
         for flag in ("diagnose", "backtrace"):
