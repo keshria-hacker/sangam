@@ -841,7 +841,7 @@ def _register_models() -> None:
         distribution,
         durable_conversations,
         durable_tasks,
-        email_inbox,
+        email_models,  # P38-PERF: email tables (was via email_inbox, 55 KB)
         embedding_guard,
         engineering_pipeline,
         eval_depth,
@@ -850,9 +850,9 @@ def _register_models() -> None:
         gotify,
         habit_models,
         hook_monitor,
-        hunt_campaign,
+        hunt_models,  # P38-PERF: hunt tables (was via hunt_campaign)
         lan_pairing,
-        ledgers,
+        ledger_models,  # P38-PERF: ledger tables (was via ledgers)
         life_data,
         mcp_catalogue,
         model_fit,
@@ -864,11 +864,11 @@ def _register_models() -> None:
         quality_loop,
         quick_notes,
         run_file_snapshots,
-        run_guardrails,
+        run_guardrail_models,  # P38-PERF: guardrail tables (was via run_guardrails, 85 KB)
         run_memory,
         spec_chain,
         team_mailbox,
-        team_pipeline,
+        team_pipeline_models,  # P38-PERF: team tables (was via team_pipeline)
         telemetry_export,
         typed_decisions,
         workflows,

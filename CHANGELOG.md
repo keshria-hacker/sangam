@@ -93,6 +93,18 @@
   mislead (absent days above working days, a dose that
   looks like a typing slip, an auction discount as large
   as the whole chit).
+### Phase 38 P38-PERF-STRESS — faster startup, cancels that stick (2026-12-16)
+
+- Sangam opens lighter: email, ledgers, hunt campaigns, team
+  pipeline and run guardrails (268 KB) no longer load before
+  the first screen — measured import CPU median 1.946 -> 1.830 s
+  and peak memory -1.5 MB, interleaved A/B. Same screens, same
+  tables, same API.
+- Cancelling a running crew now actually cancels it (the
+  request was being silently lost), and a late cancel can no
+  longer be overwritten by a finishing crew, agent run,
+  workflow or background reply — whichever of cancel/finish
+  lands first is the truth the record keeps.
 - Counts stay 729/4/0; local only.
 
 ### Phase 37 P37-OFFICE — modern formula spellings, YEARFRAC, TEXTSPLIT, REGEX, RAND (2026-12-16)

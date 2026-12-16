@@ -125,9 +125,10 @@ def test_openapi_contains_lazy_routes_and_tables_registered():
     database_source = (ROOT / "mainfiles" / "backend"
                        / "database.py").read_text(encoding="utf-8")
     # WB-CODE unified init/reset registration into _register_models.
-    for _mod in ("automation_integrations", "durable_tasks",
-                 "hunt_campaign"):
+    # P38-PERF: hunt tables register via light hunt_models now.
+    for _mod in ("automation_integrations", "durable_tasks"):
         assert database_source.count(f"        {_mod},\n") == 1
+    assert database_source.count("        hunt_models,") == 1
     assert len(Base.metadata.tables) == 184  # P32: +run_idempotency_claims
     for table in ("automation_integrations", "durable_tasks",
                   "hunt_campaigns"):

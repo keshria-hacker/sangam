@@ -135,6 +135,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select as _sa_select
+from sqlalchemy import update as _sa_update
 
 NODE_TYPES = {"text", "transform", "retrieve", "memory_save", "http_fetch",
               # Batch 3 node library (engine unchanged: same validation,
@@ -4178,52 +4179,115 @@ async def _record_workflow_event(db: Any, run: Any, event: str, detail: str = ""
     ))
 
 
-def _finalize_run(run: Any, outputs: dict, results: dict, error: str | None) -> None:
-    """Write the terminal (or paused) state onto a run row.
+def _finalize_values(outputs: dict, results: dict,
+                     error: str | None) -> dict:
+    """The terminal (or paused) state values for a run row.
 
     ``awaiting_input`` / ``paused`` stay open (``finished_at`` None)
     so the run can resume from its checkpoint; ``cancelled`` is
     terminal but keeps completed outputs; anything else is
     succeeded/failed with ``finished_at`` set.
     """
-    run.output_json = _json.dumps(outputs)
-    run.node_results_json = _json.dumps(results)
+    values: dict[str, Any] = {}
+    values["output_json"] = _json.dumps(outputs)
+    values["node_results_json"] = _json.dumps(results)
     # P26-AUTO-AGENT: control sentinels need checkpoint evidence
     # (see _control_error_kind) — error text alone never pauses,
     # awaits or cancels a run, and never erases the failure.
     control = _control_error_kind(error, results)
     if control == "awaiting_input":
-        run.error = None
-        run.status = "awaiting_input"
-        run.finished_at = None
+        values["error"] = None
+        values["status"] = "awaiting_input"
+        values["finished_at"] = None
     elif control == "paused":
-        run.error = None
-        run.status = "paused"
-        run.finished_at = None
+        values["error"] = None
+        values["status"] = "paused"
+        values["finished_at"] = None
     elif control == "cancelled":
-        run.error = None
-        run.status = "cancelled"
-        run.finished_at = datetime.now(UTC)
+        values["error"] = None
+        values["status"] = "cancelled"
+        values["finished_at"] = datetime.now(UTC)
     else:
         partial = [nid for nid, result in (results or {}).items()
                    if isinstance(result, dict)
                    and result.get("status") in ("failed_branched",
                                                 "failed_continued")]
         if error:
-            run.error = error
-            run.status = "failed"
+            values["error"] = error
+            values["status"] = "failed"
         elif partial:
             # P11-AUTO-AGENT: the flow completed only because failures
             # were branched/continued past — say so in the terminal
             # status instead of a clean "succeeded".
-            run.error = ("Finished, but these steps failed and the "
+            values["error"] = ("Finished, but these steps failed and the "
                          "flow continued past them: "
                          + ", ".join(sorted(partial)))
-            run.status = "succeeded_with_errors"
+            values["status"] = "succeeded_with_errors"
         else:
-            run.error = None
-            run.status = "succeeded"
-        run.finished_at = datetime.now(UTC)
+            values["error"] = None
+            values["status"] = "succeeded"
+        values["finished_at"] = datetime.now(UTC)
+    return values
+
+
+def _finalize_run(run: Any, outputs: dict, results: dict, error: str | None) -> None:
+    """Write the terminal (or paused) state onto a run row object
+    (in-session callers: child runs, tests)."""
+    for key, value in _finalize_values(outputs, results, error).items():
+        setattr(run, key, value)
+
+
+async def _finalize_run_conditional(  # noqa: PLR0913, PLR0917 — all inputs named
+                                    db: Any, run: Any, outputs: dict,
+                                    results: dict,
+                                    error: str | None,
+                                    cancel_pending: bool = False) -> bool:
+    """P38-STRESS: executor finalize as one conditional UPDATE.
+
+    The executor owns a ``running`` row; the old finalize mutated
+    the ORM object and committed, so a cancel that finalized the
+    just-paused run between the executor's refresh-check and its
+    commit was overwritten back to ``paused`` (the cancel answered
+    202 and nothing was cancelled). Now the UPDATE matches only a
+    still-``running`` row — exactly one of executor/cancel wins,
+    the loser refreshes and answers for the stored state. On a
+    win the values mirror onto ``run``; no commit here, the caller
+    commits event + notification atomically with the state.
+    """
+    from .models import WorkflowRun  # noqa: PLC0415 — lazy: models import cycle
+
+    if cancel_pending and _control_error_kind(
+            error, results) in ("paused", "awaiting_input"):
+        # A cancel that arrived after the executor's last stop
+        # check (flag still set at settle time) wins over the
+        # paused/awaiting conclusion — the old code cleared the
+        # flag in ``finally`` and wrote ``paused``, losing a cancel
+        # that had answered 202. Completed outputs are kept, the
+        # waiting node reads pending (the cancel-route shape).
+        results = {key: dict(value) if isinstance(value, dict) else value
+                   for key, value in results.items()}
+        for result_row in results.values():
+            if isinstance(result_row, dict) and result_row.get(
+                    "status") == "awaiting_input":
+                result_row["status"] = "pending"
+                result_row["reason"] = "cancelled while waiting for input"
+                result_row.pop("prompt", None)
+        values = _finalize_values(outputs, results, error)
+        values.update(status="cancelled", error=None,
+                      finished_at=datetime.now(UTC))
+    else:
+        values = _finalize_values(outputs, results, error)
+    result = await db.execute(
+        _sa_update(WorkflowRun)
+        .where(WorkflowRun.id == run.id, WorkflowRun.status == "running")
+        .values(**values)
+        .execution_options(synchronize_session=False))
+    if result.rowcount != 1:
+        await db.refresh(run)
+        return False
+    for key, value in values.items():
+        setattr(run, key, value)
+    return True
 
 
 #: Run statuses that claim an idempotency key (P19-AUTO-AGENT): a
@@ -4532,8 +4596,16 @@ async def run_workflow_row(wf: Any, db: Any, run_input: dict,
     except WorkflowError as exc:
         outputs, results, error = {}, {}, str(exc)
     finally:
+        # P38-STRESS: capture a late cancel before clearing flags.
+        cancel_pending = is_workflow_run_cancel_requested(run.id)
         clear_workflow_run_controls(run.id)
-    _finalize_run(run, outputs, results, error)
+    if not await _finalize_run_conditional(db, run, outputs, results,
+                                           error,
+                                           cancel_pending=cancel_pending):
+        # P38-STRESS: a cancel/reconcile finalized first; its event
+        # and notification already landed — return the stored row.
+        await db.commit()
+        return run
     await _record_workflow_event(
         db, run,
         {"awaiting_input": "run.awaiting_input", "paused": "run.paused",
@@ -4691,7 +4763,10 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
                 # leave the run "running" until a restart — record
                 # the failure on the run itself, with its event and
                 # notification, like every other terminal state.
-                _finalize_run(run, {}, {}, message)
+                if not await _finalize_run_conditional(
+                        db, run, {}, {}, message):
+                    await db.commit()
+                    return
                 await _record_workflow_event(db, run, "run.failed", message)
                 try:
                     from .notifications import (
@@ -4793,21 +4868,29 @@ async def execute_workflow_run_background(run_id: str, user_id: str) -> None:
                 # The probe is non-consuming; once the run settles its
                 # flags must not linger (a resume is a new run id, but
                 # a stale flag would misreport a later control call).
+                # P38-STRESS: capture a late cancel before clearing.
+                cancel_pending = is_workflow_run_cancel_requested(run_id)
                 clear_workflow_run_controls(run_id)
-            # P12-AUTO-AGENT: a cancel of the just-paused/awaiting run
-            # may have finalized it while this executor was settling;
-            # never overwrite that terminal state with "paused".
-            try:
-                await db.refresh(run)
-            except Exception:  # noqa: BLE001 — finalize still tries
-                pass
-            if run.status == "cancelled" and _control_error_kind(
-                    error, results) in ("paused", "awaiting_input"):
-                run.node_results_json = _json.dumps(results)
-                run.output_json = _json.dumps(outputs)
+            # P12-AUTO-AGENT + P38-STRESS: a cancel of the
+            # just-paused/awaiting run may have finalized it while
+            # this executor was settling; the conditional finalize
+            # (still-running only) never overwrites that terminal
+            # state with "paused" — the old refresh-check left a
+            # race window between the check and the commit.
+            if not await _finalize_run_conditional(
+                    db, run, outputs, results, error,
+                    cancel_pending=cancel_pending):
+                if run.status == "cancelled" and _control_error_kind(
+                        error, results) in ("paused", "awaiting_input"):
+                    await db.execute(
+                        _sa_update(WorkflowRun)
+                        .where(WorkflowRun.id == run.id,
+                               WorkflowRun.status == "cancelled")
+                        .values(node_results_json=_json.dumps(results),
+                                output_json=_json.dumps(outputs))
+                        .execution_options(synchronize_session=False))
                 await db.commit()
                 return
-            _finalize_run(run, outputs, results, error)
             await _record_workflow_event(
                 db, run,
                 {"awaiting_input": "run.awaiting_input", "paused": "run.paused",
@@ -4846,11 +4929,26 @@ async def reconcile_interrupted_workflow_runs() -> int:
             rows = (await db.execute(
                 select(WorkflowRun).where(WorkflowRun.status == "running")
             )).scalars().all()
+            reconciled = 0
             for run in rows:
+                # P38-STRESS: conditional per row; only wins get the
+                # event/notification and are counted.
+                error = ("Run was interrupted by an application restart; "
+                         "resume from its checkpoint to continue.")
+                finished_at = datetime.now(UTC)
+                result = await db.execute(
+                    _sa_update(WorkflowRun)
+                    .where(WorkflowRun.id == run.id,
+                           WorkflowRun.status == "running")
+                    .values(status="interrupted", error=error,
+                            finished_at=finished_at)
+                    .execution_options(synchronize_session=False))
+                if result.rowcount != 1:
+                    continue
+                reconciled += 1
                 run.status = "interrupted"
-                run.error = ("Run was interrupted by an application restart; "
-                             "resume from its checkpoint to continue.")
-                run.finished_at = datetime.now(UTC)
+                run.error = error
+                run.finished_at = finished_at
                 await _record_workflow_event(
                     db, run, "run.interrupted",
                     "Marked interrupted on startup; checkpoint preserved for resume.")
@@ -4874,7 +4972,7 @@ async def reconcile_interrupted_workflow_runs() -> int:
                     _logging.getLogger(__name__).warning(
                         "interrupted-run notification failed for %s: %s", run.id, exc)
             await db.commit()
-            return len(rows)
+            return reconciled
     except Exception:
         return 0
 
