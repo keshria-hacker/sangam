@@ -154,6 +154,10 @@ export const SETTINGS_SCHEMA = [
   { key: 'messageSpacing', label: 'Space between messages', description: 'How much room sits between messages in a chat.', type: 'select',
     options: [{ v: 'compact', l: 'Compact' }, { v: 'comfortable', l: 'Comfortable' }, { v: 'roomy', l: 'Roomy' }],
     default: 'comfortable', category: 'chat' },
+  // P42-UI35: long code lines scrolled sideways (hard on phones);
+  // wrapping is the user's choice. Off (default) writes no CSS rule.
+  { key: 'codeLinesWrap', label: 'Wrap long code lines', description: 'Long lines in code blocks wrap to the next line instead of scrolling sideways. Helpful on phones.', type: 'boolean',
+    default: false, category: 'chat' },
 
   // ---- Chat & Composer ----
   { key: 'composerSendKey', label: 'Send message with', type: 'select',

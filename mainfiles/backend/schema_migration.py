@@ -273,6 +273,8 @@ SETTINGS_TABLE: dict[str, dict] = {
     # P41-UI34: space between messages (mirrors settings_schema.js).
     "messageSpacing": {"type": "select", "default": "comfortable",
                        "options": ["compact", "comfortable", "roomy"]},
+    # P42-UI35: wrap long code lines (mirrors settings_schema.js).
+    "codeLinesWrap": {"type": "boolean", "default": False},
 }
 
 

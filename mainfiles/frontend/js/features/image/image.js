@@ -74,18 +74,20 @@ function openImageDialog() {
 
 const LEGACY_GALLERY_KEY = 'sangam-image-gallery';
 
+let galleryReadFailed = false;
 function getGallery(key = LEGACY_GALLERY_KEY) {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || '[]');
     return Array.isArray(saved) ? saved.slice(0, 60).filter((image) => image && typeof image.id === 'string') : [];
   }
-  catch { return []; }
+  catch { galleryReadFailed = true; return []; }
 }
 
 function addToGallery(item, key = LEGACY_GALLERY_KEY) {
   const g = getGallery(key);
   g.unshift({ ...item, ts: Date.now() });
-  try { localStorage.setItem(key, JSON.stringify(g.slice(0, 60))); } catch {}
+  try { localStorage.setItem(key, JSON.stringify(g.slice(0, 60))); return true; }
+  catch { return false; }
 }
 
 function secureImageApiBase() {
@@ -102,7 +104,9 @@ function renderGallery(bodyEl, hostedGallery) {
   const grid = bodyEl.querySelector('#imageGallery');
   const g = [...getGallery(), ...hostedGallery].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 60);
   if (!g.length) {
-    grid.innerHTML = '<div class="no-results">No images yet — generate one above.</div>';
+    grid.innerHTML = galleryReadFailed
+      ? '<div class="no-results">Saved gallery could not be read in this browser. New images you generate will still appear here.</div>'
+      : '<div class="no-results">No images yet — generate one above.</div>';
     return;
   }
   const totalImages = getGallery().length + hostedGallery.length;
@@ -132,8 +136,12 @@ function renderGallery(bodyEl, hostedGallery) {
       if (!el.isConnected) return;
       switchTab('main');
       if (attachStudioImage(img)) showToast({ type: 'success', title: 'Image attached to main Chat' });
+      else showToast({ type: 'error', title: 'Could not attach the image', message: 'Open Chat and try attaching it again.' });
     });
-    el.querySelector('[data-act="download"]')?.addEventListener('click', async () => {
+    el.querySelector('[data-act="download"]')?.addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
+      if (btn.disabled) return;
+      btn.disabled = true;
       try {
         const url = stored ? URL.createObjectURL(await (await apiFetch(`/media/${img.id}`)).blob()) : img.url;
         const a = document.createElement('a');
@@ -143,7 +151,7 @@ function renderGallery(bodyEl, hostedGallery) {
         if (stored) setTimeout(() => URL.revokeObjectURL(url), 1000);
       } catch (error) {
         showToast({ type: 'error', title: 'Could not download the image', message: error.message });
-      }
+      } finally { btn.disabled = false; }
     });
   });
 }
@@ -172,9 +180,20 @@ function recipeRows(recipe) {
   ];
 }
 
+// P42-UI35: vary words typed for one image are kept for that image
+// when another detail opens, instead of being silently replaced.
+const varyDrafts = new Map();
+let detailBusy = false;
+function setDetailBusy(detail, busy) {
+  detailBusy = busy;
+  detail.querySelectorAll('[data-act="rerun"], [data-act="vary-run"]')
+    .forEach((button) => { button.disabled = busy; });
+}
+
 function openImageDetail(bodyEl, img) {
   const detail = bodyEl.querySelector('#imageDetail');
   if (!detail) return;
+  const draft = varyDrafts.get(img.id);
   const rows = recipeRows(img.recipe);
   const stored = /^[a-f0-9]{12}$/.test(img.id);
   detail.hidden = false;
@@ -193,9 +212,9 @@ function openImageDetail(bodyEl, img) {
         </div>
         <div class="vary-form">
           <label for="varyPrompt">Vary the prompt</label>
-          <textarea id="varyPrompt" rows="2" maxlength="2000" aria-label="Varied prompt">${escapeHtml(img.recipe?.prompt || img.prompt || '')}</textarea>
+          <textarea id="varyPrompt" rows="2" maxlength="2000" aria-label="Varied prompt">${escapeHtml(draft?.prompt ?? img.recipe?.prompt ?? img.prompt ?? '')}</textarea>
           <label for="varySeed">Seed (blank keeps the recipe seed)</label>
-          <input id="varySeed" class="provider-key-input" type="number" inputmode="numeric" aria-label="Varied seed" value="${img.recipe?.seed ?? ''}" placeholder="Keep recipe seed">
+          <input id="varySeed" class="provider-key-input" type="number" inputmode="numeric" aria-label="Varied seed" value="${escapeHtml(draft?.seed ?? img.recipe?.seed ?? '')}" placeholder="Keep recipe seed">
           <button class="btn-secondary btn-sm" type="button" data-act="vary-run">Vary</button>
         </div>
         <p class="image-gen-status" id="imageDetailStatus" role="status"></p>
@@ -203,6 +222,12 @@ function openImageDetail(bodyEl, img) {
     </div>`;
   const preview = detail.querySelector('.image-detail-preview');
   if (stored) loadChatImage(preview, img.id);
+  const rememberDraft = () => varyDrafts.set(img.id, {
+    prompt: detail.querySelector('#varyPrompt').value,
+    seed: detail.querySelector('#varySeed').value,
+  });
+  detail.querySelector('#varyPrompt').addEventListener('input', rememberDraft);
+  detail.querySelector('#varySeed').addEventListener('input', rememberDraft);
   detail.querySelector('[data-act="rerun"]').addEventListener('click', () => rerunDetailImage(bodyEl, img, detail));
   detail.querySelector('[data-act="vary-run"]').addEventListener('click', () => varyDetailImage(bodyEl, img, detail));
   detail.scrollIntoView({ block: 'nearest' });
@@ -227,16 +252,20 @@ function addDetailResult(bodyEl, res, fallbackPrompt) {
     id: img.id, url: img.url, filename: img.filename, size_bytes: img.size_bytes,
     prompt: img.recipe?.prompt || fallbackPrompt, recipe: img.recipe || null,
   }));
+  let saved = true;
   items.forEach((item) => {
-    if (item.recipe?.engine === 'openrouter' && hostedGalleryKey) addToGallery(item, hostedGalleryKey);
-    else addToGallery(item);
+    const ok = item.recipe?.engine === 'openrouter' && hostedGalleryKey
+      ? addToGallery(item, hostedGalleryKey) : addToGallery(item);
+    saved = saved && ok;
   });
   const refresh = bodyEl._sangamRefreshGallery;
   if (typeof refresh === 'function') refresh();
-  return items[0];
+  return { item: items[0], saved };
 }
 
 async function rerunDetailImage(bodyEl, img, detail) {
+  if (detailBusy) return;
+  setDetailBusy(detail, true);
   detailStatus(detail, 'Re-running the recipe…');
   try {
     // P39: one intent key per re-run; a lost response retried by
@@ -248,24 +277,27 @@ async function rerunDetailImage(bodyEl, img, detail) {
       }),
     })).json();
     intentSettled(`image-rerun-${img.id}`);
-    const item = addDetailResult(bodyEl, res, img.prompt);
+    const { item, saved } = addDetailResult(bodyEl, res, img.prompt);
     detailStatus(detail, '');
     openImageDetail(bodyEl, item);
     showToast(res.deduplicated && res.detail
       ? { type: 'info', title: res.detail }
-      : { type: 'success', title: 'Re-run ready' });
+      : { type: 'success', title: 'Re-run ready',
+          message: saved ? undefined : 'The gallery list could not be saved in this browser.' });
   } catch (err) {
     intentSettled(`image-rerun-${img.id}`, err);
     detailStatus(detail, err?.message || String(err));
     showToast({ type: 'error', title: 'Re-run failed', message: err?.message || String(err) });
-  }
+  } finally { setDetailBusy(detail, false); }
 }
 
 async function varyDetailImage(bodyEl, img, detail) {
+  if (detailBusy) return;
   const prompt = detail.querySelector('#varyPrompt')?.value.trim();
   const seedRaw = detail.querySelector('#varySeed')?.value.trim();
   if (!prompt) {
     detailStatus(detail, 'Enter a prompt to vary with.');
+    markInvalid(detail.querySelector('#varyPrompt'));
     return;
   }
   const body = { prompt };
@@ -273,10 +305,12 @@ async function varyDetailImage(bodyEl, img, detail) {
     const seed = Number(seedRaw);
     if (!Number.isInteger(seed)) {
       detailStatus(detail, 'Seed must be a whole number.');
+      markInvalid(detail.querySelector('#varySeed'));
       return;
     }
     body.seed = seed;
   }
+  setDetailBusy(detail, true);
   detailStatus(detail, 'Varying the recipe…');
   // P39: intent key scoped to this media + exact vary words.
   body.idempotency_key = intentKey(`image-vary-media-${img.id}`,
@@ -287,17 +321,19 @@ async function varyDetailImage(bodyEl, img, detail) {
       body: JSON.stringify(body),
     })).json();
     intentSettled(`image-vary-media-${img.id}`);
-    const item = addDetailResult(bodyEl, res, prompt);
+    const { item, saved } = addDetailResult(bodyEl, res, prompt);
+    varyDrafts.delete(img.id);
     detailStatus(detail, '');
     openImageDetail(bodyEl, item);
     showToast(res.deduplicated && res.detail
       ? { type: 'info', title: res.detail }
-      : { type: 'success', title: 'Varied image ready' });
+      : { type: 'success', title: 'Varied image ready',
+          message: saved ? undefined : 'The gallery list could not be saved in this browser.' });
   } catch (err) {
     intentSettled(`image-vary-media-${img.id}`, err);
     detailStatus(detail, err?.message || String(err));
     showToast({ type: 'error', title: 'Vary failed', message: err?.message || String(err) });
-  }
+  } finally { setDetailBusy(detail, false); }
 }
 
 /**
@@ -638,13 +674,14 @@ export async function renderImageTab(bodyEl) {
       if (account?.signal.aborted) return;
       savedGeneration = submitted;
       updateDraft();
+      let gallerySaved = true;
       images.forEach((img) => {
         // P3-36: the generation recipe rides with the gallery item so
         // the detail panel can show it (and re-run / vary from it)
         // without another fetch.
         const item = { id: img.id, url: img.url, filename: img.filename, size_bytes: img.size_bytes, prompt, recipe: img.recipe || null };
-        if (!hosted) addToGallery(item);
-        else if (hostedGalleryKey) addToGallery(item, hostedGalleryKey);
+        if (!hosted) gallerySaved = addToGallery(item) && gallerySaved;
+        else if (hostedGalleryKey) gallerySaved = addToGallery(item, hostedGalleryKey) && gallerySaved;
         else sessionImages.unshift({ ...item, ts: Date.now() });
       });
       if (!bodyEl.isConnected) return;
@@ -653,7 +690,9 @@ export async function renderImageTab(bodyEl) {
       const message = hosted && typeof cost === 'number'
         ? `OpenRouter reported ${cost.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 6 })}.`
         : undefined;
-      showToast({ type: 'success', title: 'Image ready', message });
+      showToast({ type: 'success', title: 'Image ready',
+        message: gallerySaved ? message
+          : 'The gallery list could not be saved in this browser.' });
     } catch (err) {
       intentSettled('image-generate', err);
       if (bodyEl.isConnected && !account?.signal.aborted) {
@@ -728,9 +767,11 @@ export async function renderImageTab(bodyEl) {
         } else {
           const images = res.images || [];
           if (!images.length) throw new Error('No images returned');
-          images.forEach((img) => addToGallery({ id: img.id, url: img.url, filename: img.filename, size_bytes: img.size_bytes, prompt: body.prompt || '' }));
+          let gallerySaved = true;
+          images.forEach((img) => { gallerySaved = addToGallery({ id: img.id, url: img.url, filename: img.filename, size_bytes: img.size_bytes, prompt: body.prompt || '' }) && gallerySaved; });
           if (bodyEl.isConnected) refreshGallery();
-          opsStatus.textContent = res.method ? `Done via ${res.method}.` : 'Done.';
+          opsStatus.textContent = (res.method ? `Done via ${res.method}.` : 'Done.')
+            + (gallerySaved ? '' : ' The gallery list could not be saved in this browser.');
         }
         const [, savedMask, savedPrompt, savedStrength, savedFactor] = savedOperation;
         savedOperation = [
