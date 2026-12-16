@@ -209,15 +209,18 @@ async def reconcile_interrupted_agent_runs() -> int:
         return 0
 
 
-async def begin_run(*, user_id: str, kind: str, title: str,
+async def begin_run(*, user_id: str, kind: str, title: str,  # noqa: PLR0913 — all inputs named, run_id minted by caller (P33)
                     model: str | None = None,
-                    agent_id: str | None = None) -> str | None:
+                    agent_id: str | None = None,
+                    run_id: str | None = None) -> str | None:
     """Create the durable row (status ``running``) + live-plane record.
 
     Returns the run id, or None when recording itself failed — the
-    caller streams on regardless.
+    caller streams on regardless. P33-AUTO-AGENT: the caller may
+    mint the id up front so an idempotency claim can name the run
+    before the stream (and any spend) starts, like crew start.
     """
-    run_id = f"run-{uuid.uuid4().hex[:12]}"
+    run_id = run_id or f"run-{uuid.uuid4().hex[:12]}"
     try:
         async with AsyncSessionLocal() as db:
             db.add(AgentRun(
@@ -329,3 +332,118 @@ async def close_run(run_id: str | None, user_id: str,
         cost_usd=float((usage or {}).get("cost_usd") or 0.0))
     with CancelScope(shield=True):
         await finish_run(run_id=run_id, user_id=user_id, outcome=outcome)
+
+
+# ---------------------------------------------------------------------------
+# P33-AUTO-AGENT: stored-result replay for idempotent stream starts.
+# A replayed intent re-streams the ORIGINAL run's recorded steps
+# instead of executing (and spending) a second time. Steps are
+# secret-scrubbed on the way out: the live stream was the user's
+# own, but a stored tool call can carry a labelled credential and
+# a replay must not ride it back out verbatim.
+# ---------------------------------------------------------------------------
+
+_SECRET_KEY_HINTS = (
+    "api_key", "apikey", "access_key", "secret", "password",
+    "passwd", "passcode", "token", "authorization", "credential",
+    "private_key", "verification_code", "otp", "pairing_code",
+    "recovery_phrase", "backup_phrase", "csrf", "xsrf",
+)
+
+
+def scrub_replay_value(value: Any, key: str = "") -> Any:
+    """Deep-scrub one stored step value for replay emission."""
+    from .response_events import redact_secrets  # noqa: PLC0415
+
+    lowered = key.lower()
+    if any(hint in lowered for hint in _SECRET_KEY_HINTS) \
+            and lowered not in ("tokens", "total_tokens", "token_cap"):
+        return "***REDACTED***"
+    if isinstance(value, str):
+        import re as _re  # noqa: PLC0415
+
+        labelled = _re.sub(
+            r"(?i)(api[_-]?key|access[_-]?key|secret|password|"
+            r"passwd|pass[_-]?code|passphrase|token|credential|"
+            r"private[_-]?key|(?:verification|recovery|backup|"
+            r"security|pairing|access|mfa|two[_-]?factor)[_-]?code|"
+            r"(?:recovery|backup)[_-]?phrase)"
+            r"(\s*[:=]\s*['\"]?)[^\s,'\";]{4,}",
+            r"\1\2***REDACTED***", value)
+        return redact_secrets(labelled)
+    if isinstance(value, dict):
+        return {k: scrub_replay_value(v, str(k))
+                for k, v in value.items()}
+    if isinstance(value, list):
+        return [scrub_replay_value(v, key) for v in value]
+    return value
+
+
+async def load_replay_run(user_id: str,
+                          run_id: str | None) -> dict | None:
+    """The original run's stored record, owner-scoped, or None."""
+    if not run_id:
+        return None
+    try:
+        async with AsyncSessionLocal() as db:
+            row = await db.get(AgentRun, run_id)
+            if row is None or row.user_id != user_id:
+                return None
+            try:
+                steps = json.loads(row.steps_json or "[]")
+            except (ValueError, TypeError, RecursionError):
+                steps = []
+            return {
+                "id": row.id, "kind": row.kind, "status": row.status,
+                "steps": [scrub_replay_value(s) for s in steps
+                          if isinstance(s, dict)],
+                "tokens": int(row.tokens or 0),
+                "cost_usd": float(row.cost_usd or 0.0),
+                "error": scrub_replay_value(row.error or ""),
+            }
+    except Exception:  # noqa: BLE001 — replay falls back to claim detail
+        logger.warning("Could not load replay run %s", run_id,
+                       exc_info=True)
+        return None
+
+
+async def replay_stream_events(claim: dict, user_id: str,
+                               label: str) -> list[dict]:
+    """SSE step dicts answering a replayed stream intent (P33).
+
+    First a plain deduplicated marker naming the original run,
+    then its stored steps, usage, and the end marker — the same
+    shape the live stream produced, with no second execution.
+    While the original is still running the marker says so
+    plainly and the checkpointed steps so far still replay.
+    """
+    run = await load_replay_run(user_id, claim.get("resource_id"))
+    status = (run or {}).get("status") or claim.get("outcome") or (
+        "error" if claim.get("status") == "failed" else "running")
+    if status == "running":
+        content = (f"This {label} already started, so it was not "
+                   "started again. It is still running — follow it "
+                   "in Runs.")
+    else:
+        content = (f"This {label} already ran, so it was not run "
+                   "again. Showing the original run.")
+    events: list[dict] = [{
+        "kind": "deduplicated", "deduplicated": True,
+        "run_id": claim.get("resource_id"), "status": status,
+        "content": content}]
+    if run is not None:
+        events.extend(run["steps"])
+        if run["tokens"] or run["cost_usd"]:
+            events.append({
+                "kind": "usage", "content": "",
+                "usage": {"total_tokens": run["tokens"],
+                          "cost_usd": run["cost_usd"]}})
+        if status not in ("done", "running") and run["error"] \
+                and not any(s.get("kind") == "error"
+                            for s in run["steps"]):
+            events.append({"kind": "error", "content": run["error"]})
+    elif claim.get("detail"):
+        events.append({"kind": "thought",
+                       "content": scrub_replay_value(claim["detail"])})
+    events.append({"kind": "end"})
+    return events

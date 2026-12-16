@@ -87,7 +87,7 @@ _SECRET_PATTERNS = [
     re.compile(r"hf_[A-Za-z0-9]{20,}"),
     re.compile(r"glpat-[A-Za-z0-9\-_]{20,}"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-    re.compile(r"(?i)(secret|password|passwd|token|client_secret)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
+    re.compile(r"(?i)(secret|password|passwd|token|client_secret|api[_-]?key|access[_-]?key|secret[_-]?access[_-]?key|pass[_-]?code|passphrase|private[_-]?key|(?:verification|recovery|backup|security|pairing|access|mfa|two[_-]?factor)[_-]?code|(?:recovery|backup)[_-]?phrase|credential)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
     # P14-STRESS: share-link tokens in URL paths (see response_events).
     re.compile(r"(/shared/)[A-Za-z0-9_\-]{16,}"),

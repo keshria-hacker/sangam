@@ -717,6 +717,14 @@ function showSpecialistError(output, message) {
   error.textContent = message;
 }
 
+// P33-AUTO-AGENT: one idempotency key per team-run intent
+// (scoped to team+task), kept while the outcome is unknown
+// (network failure, status 0, dropped stream) so a retry
+// re-shows the original run; rotated after a definitive answer
+// or a stop. Specialist retries get their own per-agent intent.
+let teamIntent = null;
+const retryIntents = new Map();
+
 async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
   const root = bodyEl;
   const resultsEl = root.querySelector('#teamsResults');
@@ -725,6 +733,11 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
     return;
   }
 
+  const intentScope = JSON.stringify([teamId, task]);
+  if (!teamIntent || teamIntent.scope !== intentScope) {
+    teamIntent = { scope: intentScope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+  }
   runBtn.classList.add('hidden');
   stopAllBtn.classList.remove('hidden');
   resultsEl.classList.remove('hidden');
@@ -798,7 +811,13 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
       return submitSpecialistAction(retry, async () => {
         setCardStatus(card, 'retrying…', '');
         try {
-          const r = await (await apiPost('/teams/retry-agent', { team_id: teamId, task, agent_id: agentId })).json();
+          const retryScope = JSON.stringify([teamId, task, agentId]);
+          if (!retryIntents.get(agentId) || retryIntents.get(agentId).scope !== retryScope) {
+            retryIntents.set(agentId, { scope: retryScope, key: globalThis.crypto?.randomUUID?.()
+              || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+          }
+          const r = await (await apiPost('/teams/retry-agent', { team_id: teamId, task, agent_id: agentId, idempotency_key: retryIntents.get(agentId).key })).json();
+          retryIntents.delete(agentId);
           if (!card.isConnected) return;
           if (r.error || !r.output) throw new Error(r.error || 'Empty response');
           setCardStatus(card, `done (${r.elapsed_s}s)`, 'team-done');
@@ -820,12 +839,15 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
     const res = await apiFetch('/teams/run/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ team_id: teamId, task }),
+      body: JSON.stringify({ team_id: teamId, task, idempotency_key: teamIntent.key }),
       signal: abort.signal,
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const handleEvent = (ev) => {
       switch (ev.type) {
+        case 'deduplicated':
+          showToast({ type: 'info', title: 'Already ran — not run twice', message: ev.content || '' });
+          break;
         case 'team_start':
           runId = ev.run_id || runId;
           break;
@@ -916,7 +938,7 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
       if (event === 'error') throw new Error(data);
       if (!data) continue;
       const frame = JSON.parse(data);
-      if (frame.type === 'error') throw new Error(frame.error || 'Unknown team error');
+      if (frame.type === 'error') { teamIntent = null; throw new Error(frame.error || 'Unknown team error'); }
       if (frame.type === 'team_done') {
         completed = true;
         break;
@@ -924,17 +946,21 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
       handleEvent(frame);
     }
     if (abort.signal.aborted) {
+      teamIntent = null;
       jobsMod.finishJob(jobId, 'stopped');
     } else if (!completed) {
       throw new Error('The team stream ended before completion.');
     } else {
+      teamIntent = null;
       jobsMod.finishJob(jobId, 'done');
       return true;
     }
   } catch (err) {
     if (abort.signal.aborted) {
+      teamIntent = null;
       jobsMod.finishJob(jobId, 'stopped');
     } else {
+      if (err?.status && err.status !== 0) teamIntent = null;
       interrupted = true;
       abort.abort();
       resultsEl.insertAdjacentHTML('beforeend',

@@ -12,8 +12,16 @@ from backend.run_guardrails import (
     complete_run_idempotency,
     release_run_idempotency,
     set_run_idempotency_resource,
+    settle_and_release_claim,
 )
-from backend.run_history import RunOutcome, append_step, begin_run, close_run, step_to_dict
+from backend.run_history import (
+    RunOutcome,
+    append_step,
+    begin_run,
+    close_run,
+    replay_stream_events,
+    step_to_dict,
+)
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
@@ -22,28 +30,47 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from .. import llm
-from ..auth import get_current_user
-from ..code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS, run_agent
 from ..agent_access import _get_owned  # noqa: F401 — re-export (Q3-PERF)
-from ..agent_templates import agent_to_dict
-from ..database import get_db
 from ..agent_depth import (
     APPROVAL_POLICIES as DEPTH_POLICIES,
 )
 from ..agent_depth import (
-    agent_snapshot, clean_skill_names, clean_str_list, effective_tools,
-    export_bundle, parse_json_list, route_agents, run_stats, skill_context,
+    agent_snapshot,
+    clean_skill_names,
+    clean_str_list,
+    effective_tools,
+    export_bundle,
+    parse_json_list,
+    route_agents,
+    run_stats,
+    skill_context,
     validate_bundle,
 )
 from ..agent_depth2 import (
-    DIARY_KINDS, SHARE_VISIBILITIES, clean_avatar, diary_context,
-    freshness_report, new_share_token, share_card, skill_graph,
+    DIARY_KINDS,
+    SHARE_VISIBILITIES,
+    clean_avatar,
+    diary_context,
+    freshness_report,
+    new_share_token,
+    share_card,
+    skill_graph,
     two_axis_review,
 )
+from ..agent_templates import agent_to_dict
+from ..auth import get_current_user
+from ..code_agent import CHAT_AGENT_TOOLS, CODE_AGENT_TOOLS, run_agent
+from ..database import get_db
 from ..models import (
-    AgentRun, CustomAgent, CustomAgentDiaryEntry,
-    CustomAgentKnowledgeSource, CustomAgentVersion, ModelSkillBinding,
-    Project, ProjectFile, UploadedFile,
+    AgentRun,
+    CustomAgent,
+    CustomAgentDiaryEntry,
+    CustomAgentKnowledgeSource,
+    CustomAgentVersion,
+    ModelSkillBinding,
+    Project,
+    ProjectFile,
+    UploadedFile,
 )
 from .common import router
 
@@ -84,7 +111,9 @@ class AgentIn(BaseModel):
 
 
 class AgentRunIn(BaseModel):
-    task: str = Field(min_length=1)
+    # P33-AUTO-AGENT: bounded like delegate (20k) — an unbounded
+    # task was a flood the estimate/loop had to swallow whole.
+    task: str = Field(min_length=1, max_length=20000)
     # SG-0045 (D-P0X-7): per-run model override from the Hub run-panel
     # picker. None means the agent's saved model (or the default).
     model: str | None = None
@@ -92,6 +121,14 @@ class AgentRunIn(BaseModel):
     # /runs/{id}/resume). Recorded as a RunResumeLink once the new
     # run starts; the old run keeps its checkpointed steps.
     resumed_from: str | None = None
+    # P33-AUTO-AGENT: one key per user intent; a replay re-streams
+    # the original run's stored steps instead of running again.
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _key_not_reserved(cls, value):
+        return clean_client_idempotency_key(value)
 
 
 def _policy_to_require_approval(policy: str, tool_names: list[str]) -> list[str] | None:
@@ -963,10 +1000,18 @@ async def agent_stats(agent_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/agents/{agent_id}/run")
-async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
+async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0912, PLR0915 — one linear SSE loop + run recording; splitting would scatter the disconnect path
                            db: AsyncSession = Depends(get_db),
                            current_user=Depends(get_current_user)):
-    """Run a custom agent on a task. Streams SSE: thought, tool_call, tool_result, answer, done, error."""
+    """Run a custom agent on a task. Streams SSE: thought, tool_call, tool_result, answer, done, error.
+
+    P33-AUTO-AGENT: with an idempotency key the intent is claimed
+    (naming the run id minted here) before any reservation, so a
+    double-click, a lost response retried by hand, or a concurrent
+    replay re-streams the original run's stored steps
+    (``deduplicated``) instead of spending a second time.
+    Pre-effect refusals release the claim for a real retry.
+    """
     agent = await _get_owned(agent_id, current_user.id, db)
     task = (payload.task or "").strip()
     if not task:
@@ -986,15 +1031,46 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
     tool_names = [t for t in tool_names if t in ALL_TOOLS] or CHAT_AGENT_TOOLS
     # P8-AGENT-1: read_only tier strips write tools before the loop.
     tool_names = effective_tools(agent.approval_policy, tool_names)
-    max_steps = max(1, min(int(agent.max_steps or 8), 25))
+    # P33-AUTO-AGENT: corrupt stored caps fail closed here too
+    # (P32 fixed delegate; this path still crashed on a text
+    # max_steps and spent with a NaN cost cap that never fired).
+    try:
+        max_steps, cost_budget = _agent_run_shape(agent)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    import uuid as _uuid
+
+    minted_run_id = f"run-{_uuid.uuid4().hex[:12]}"
+    claim = None
+    if payload.idempotency_key:
+        try:
+            claim, is_new = await claim_run_idempotency(
+                current_user.id, f"agent-run:{agent.id}",
+                payload.idempotency_key, resource_id=minted_run_id)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503,
+                                detail=str(exc)) from exc
+        if not is_new:
+            events = await replay_stream_events(
+                claim, current_user.id, "agent run")
+
+            async def _replay():
+                for event in events:
+                    yield f"data: {json.dumps(event)}\n\n"
+
+            return StreamingResponse(_replay(),
+                                     media_type="text/event-stream")
+    claim_id = claim["id"] if claim else None
 
     # P3-3 budget hard stops: the agent-scope and global budgets are
     # checked BEFORE the stream starts (a 429 here is a clean refusal;
     # raising inside the generator could not become one). A warn-only
     # budget is surfaced as a first thought step instead of refusing.
     from ..run_guardrails import (
-        record_resume_link, reserve_budget,
-        settle_budget_reservations, tightest_token_cap,
+        record_resume_link,
+        reserve_budget,
+        settle_budget_reservations,
+        tightest_token_cap,
         worst_case_estimate,
     )
 
@@ -1020,6 +1096,7 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
         if not _verdict.allowed:
             await settle_budget_reservations(
                 budget_reservation_ids, 0, 0.0)
+            await release_run_idempotency(claim_id)
             raise HTTPException(status_code=429, detail=_verdict.reason)
         budget_reservation_ids.extend(_verdict.reservation_ids)
         if _verdict.warning:
@@ -1055,6 +1132,7 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
     except Exception:
         await settle_budget_reservations(
             budget_reservation_ids, 0, 0.0)
+        await release_run_idempotency(claim_id)
         raise
 
     latest_usage: dict = {}
@@ -1073,7 +1151,7 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
         # Approval policy + cost budget come from the saved agent config.
         kwargs["require_approval"] = _policy_to_require_approval(
             agent.approval_policy, tool_names)
-        kwargs["max_cost_usd"] = float(agent.cost_budget or 0.0)
+        kwargs["max_cost_usd"] = cost_budget
         # T9: the loop reports a cumulative cost snapshot after every
         # model response; keep the latest and emit it as a final
         # 'usage' event so the UI can show tokens/cost for the run.
@@ -1084,7 +1162,7 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
         run_id = await begin_run(
             user_id=current_user.id, kind="agent",
             title=f"{agent.name} — {task}", model=model_id,
-            agent_id=agent.id)
+            agent_id=agent.id, run_id=minted_run_id)
         # P3-3: resume link + guardrail wiring for the loop. The link
         # is recorded once the new run actually exists; the loop gets
         # the run id (approval rows + tool-call journal) and the
@@ -1155,6 +1233,12 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
                 user_id=current_user.id, run_id=run_id or "",
                 model_id=model_id, task_chars=len(task),
                 tool_names=tool_names)
+            # P33-AUTO-AGENT: close the intent claim with the
+            # run's real outcome so a replay answers truthfully.
+            await complete_run_idempotency(
+                claim_id, "done" if status == "done" else "failed",
+                resource_id=minted_run_id, outcome=status,
+                detail=error or "")
 
     async def _stream():
         # P31-AUTO-AGENT: the inner finally only runs once the loop
@@ -1175,8 +1259,8 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0915 
     return StreamingResponse(
         _stream(), media_type="text/event-stream",
         background=BackgroundTask(
-            settle_budget_reservations, budget_reservation_ids,
-            0, 0.0))
+            settle_and_release_claim, budget_reservation_ids,
+            claim_id))
 
 
 # ------------------------------------------------------------- delegate
@@ -1241,8 +1325,7 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
                          claim_id: str | None = None) -> None:
     from ..database import AsyncSessionLocal
     from ..ledgers import record_agent_run_egress
-    from ..run_guardrails import (
-        settle_budget_reservations, tightest_token_cap)
+    from ..run_guardrails import settle_budget_reservations, tightest_token_cap
 
     steps: list[dict] = []
     status, error = "done", None
@@ -1354,8 +1437,7 @@ async def delegate_task(agent_id: str, payload: DelegateIn,  # noqa: PLR0912, PL
     retried by hand, or a concurrent replay returns the original
     delegated run (``deduplicated: true``) instead of starting —
     and spending on — a second one."""
-    from ..run_guardrails import (
-        reserve_budget, settle_budget_reservations, worst_case_estimate)
+    from ..run_guardrails import reserve_budget, settle_budget_reservations, worst_case_estimate
 
     claim = None
     if payload.idempotency_key:

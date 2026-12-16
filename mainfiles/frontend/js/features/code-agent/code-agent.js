@@ -435,6 +435,11 @@ async function renderCodeAgentView(bodyEl) {
   }
   const signature = () => JSON.stringify([taskEl.value.trim(), iterationsEl.value, tddEl.checked, modeEl.value, ponytailEl.value, lifecycleEl.checked, selectedGates()]);
   let completedSignature = null;
+  // P33-AUTO-AGENT: one idempotency key per run intent (the form
+  // signature), kept while the outcome is unknown (network
+  // failure, status 0, dropped stream) and rotated after a
+  // definitive answer or a stop, so a deliberate re-run still runs.
+  let runIntent = null;
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl, Boolean(taskEl.value.trim()) && signature() !== completedSignature);
   taskEl.addEventListener('input', syncDraft);
   iterationsEl.addEventListener('change', syncDraft);
@@ -605,6 +610,10 @@ async function renderCodeAgentView(bodyEl) {
     // Phase 3 P3-56: ponytail ladder mode rides with build runs only;
     // the backend 422s a lifecycle run that carries one.
     const ponytailMode = ponytailEl.value || 'off';
+    if (!runIntent || runIntent.scope !== submittedSignature) {
+      runIntent = { scope: submittedSignature, key: globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
     runBtn.classList.add('hidden');
     stopBtn.classList.remove('hidden');
     clearLog(logEl);
@@ -634,7 +643,7 @@ async function renderCodeAgentView(bodyEl) {
       const res = await apiFetch('/code-agent/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, mode: runMode, lifecycle: lifecycleMode, ponytail_mode: ponytailMode, require_approval: requireApproval, approval_gates: lifecycleMode ? selectedGates() : undefined, permission_mode: bodyEl.querySelector('#caPermission')?.value || 'ask', scope: bodyEl.querySelector('#caScope')?.value.trim() || '', isolate: Boolean(bodyEl.querySelector('#caIsolate')?.checked) }),
+        body: JSON.stringify({ task, max_iterations: maxIterations, tdd_mode: tddMode, mode: runMode, lifecycle: lifecycleMode, ponytail_mode: ponytailMode, require_approval: requireApproval, approval_gates: lifecycleMode ? selectedGates() : undefined, permission_mode: bodyEl.querySelector('#caPermission')?.value || 'ask', scope: bodyEl.querySelector('#caScope')?.value.trim() || '', isolate: Boolean(bodyEl.querySelector('#caIsolate')?.checked), idempotency_key: runIntent.key }),
         signal: controller.signal,
       });
       if (!res.ok && res.status !== 200) throw new Error(`HTTP ${res.status}`);
@@ -690,16 +699,19 @@ async function renderCodeAgentView(bodyEl) {
         }
       }
       if (controller.signal.aborted) {
+        runIntent = null;
         setPhase('Stopped');
         jobsMod.finishJob(jobId, 'stopped');
       } else if (!ended) {
         throw new Error('The code stream ended before completion.');
       } else if (!completed) {
+        runIntent = null;
         const message = lastError || 'The code agent ended without a result.';
         if (!lastError) appendStep(logEl, { kind: 'error', content: message });
         setPhase(`Failed: ${message.slice(0, 120)}`);
         jobsMod.finishJob(jobId, 'failed', message);
       } else {
+        runIntent = null;
         setPhase(planStep ? 'Plan ready for your review' : 'Done', { progress: 1 });
         jobsMod.finishJob(jobId, 'done');
         completedSignature = submittedSignature;
@@ -708,9 +720,11 @@ async function renderCodeAgentView(bodyEl) {
       }
     } catch (err) {
       if (controller.signal.aborted) {
+        runIntent = null;
         setPhase('Stopped');
         jobsMod.finishJob(jobId, 'stopped');
       } else {
+        if (err?.status && err.status !== 0) runIntent = null;
         controller.abort();
         appendStep(logEl, { kind: 'error', content: String(err?.message || err) });
         terminal.appendLine(String(err?.message || err));
