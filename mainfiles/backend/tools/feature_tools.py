@@ -1878,7 +1878,25 @@ everyday_tool_tool = ToolDefinition(
         "1000 litres, from 25% to 100%, 750 W, ₹7 per "
         "unit'), bus pass versus tickets (bus_pass, like "
         "'bus ₹30 a trip, 2 trips a day, 22 days, pass "
-        "₹900'); "
+        "₹900'), auto fare from the entered fare chart "
+        "(auto_fare, like 'auto ₹30 first 1.5 km, ₹15 per km, trip "
+        "7 km'; no live fare), parcel charge by weight slab "
+        "(parcel_charge, like 'parcel 2.5 kg, ₹80 first 500 g, ₹40 "
+        "each extra 500 g'), catering plates with extra plates and "
+        "advance (catering_plates, like 'catering 200 plates, ₹350 "
+        "a plate, extra 10%, advance ₹20000'), fees instalments "
+        "summing exactly to the paisa (fees_instalments, like "
+        "'fees ₹48000, 4 instalments, admission ₹5000'), picture "
+        "frame moulding length and cost (frame_moulding, like "
+        "'frame picture 12 inch x 18 inch, border 2 inch, ₹150 per "
+        "foot, waste 10%'), timelapse frames, clip length and "
+        "storage (timelapse, like 'timelapse 2 hours, photo every "
+        "5 seconds, each photo 8 MB, video 24 fps'), voiceover "
+        "speaking time from the entered pace (voiceover_time, like "
+        "'voiceover 900 words, 140 words a minute, 6 pauses of 2 "
+        "seconds'), chmod permissions explained both ways, "
+        "read-only (chmod_calc, like 'chmod 750' or 'chmod "
+        "rwxr-x---'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1939,7 +1957,13 @@ everyday_tool_tool = ToolDefinition(
                                  "daily_wage",
                                  "printing_cost", "milk_bill",
                                  "sheet_cut", "yarn_balls",
-                                 "pump_fill", "bus_pass"]},
+                                 "pump_fill", "bus_pass",
+                                 "auto_fare", "parcel_charge",
+                                 "catering_plates",
+                                 "fees_instalments",
+                                 "frame_moulding", "timelapse",
+                                 "voiceover_time",
+                                 "chmod_calc"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
