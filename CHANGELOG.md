@@ -1,5 +1,13 @@
 # Sangam changelog
 
+## Phase 42 (2026-12-17, in progress)
+
+- 8 new no-AI everyday tools (banana dozen, papad packs,
+  idli plates, panipuri plates, masala packets, rakhi
+  batch, bangle sets, mango crate) — exact Decimal/paise
+  arithmetic on user-entered rates, plain refusals, agent
+  exposure for all eight (password maker still excluded).
+
 ## Phase 41 (2026-12-17)
 
 - Spreadsheet: distribution family + DOLLAR/FIXED (75
