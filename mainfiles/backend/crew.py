@@ -60,7 +60,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Text, select
+from sqlalchemy import Text, case, select, update
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .code_agent import run_code_agent
@@ -225,6 +225,64 @@ async def _save_crew_fields(crew_id: str, **fields: Any) -> None:
         logger.warning("could not update crew %s", crew_id, exc_info=True)
 
 
+async def cancel_crew(db: Any, crew_id: str,
+                      user_id: str) -> tuple[bool, str | None]:
+    """P38-STRESS: request cancellation as one conditional UPDATE.
+
+    The route used to mutate the detached row ``load_crew_for_user``
+    returned (its own session, already closed) and commit the
+    *request* session — the ``cancelling`` write never reached the
+    database, so a cancel that answered ok was silently lost and
+    the crew ran to ``done``. Now exactly one racer wins:
+    ``running -> cancelling`` only while still running; a crew that
+    finished first answers (False, its terminal status), a missing
+    or foreign crew (False, None).
+    """
+    result = await db.execute(
+        update(CrewRun)
+        .where(CrewRun.id == crew_id, CrewRun.user_id == user_id,
+               CrewRun.status == "running")
+        .values(status="cancelling", updated_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False))
+    await db.commit()
+    if result.rowcount == 1:
+        return True, "cancelling"
+    row = await db.scalar(select(CrewRun.status).where(
+        CrewRun.id == crew_id, CrewRun.user_id == user_id))
+    return False, row
+
+
+async def _finalize_crew_fields(crew_id: str, **fields: Any) -> bool:
+    """P38-STRESS: terminal crew write, conditional on non-terminal.
+
+    The finalize used to read the cancel flag, then unconditionally
+    write ``done`` — a cancel landing between the read and the
+    write was clobbered back to ``done``. The UPDATE now matches
+    only ``running``/``cancelling`` rows and a ``cancelling`` row
+    finalizes as ``cancelled`` whatever the executor concluded;
+    an already-terminal row is never overwritten. Best-effort.
+    """
+    status = fields.pop("status")
+    try:
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(
+                update(CrewRun)
+                .where(CrewRun.id == crew_id,
+                       CrewRun.status.in_(("running", "cancelling")))
+                .values(
+                    status=case(
+                        (CrewRun.status == "cancelling",
+                         "cancelled" if status == "done" else status),
+                        else_=status),
+                    updated_at=datetime.now(UTC), **fields)
+                .execution_options(synchronize_session=False))
+            await db.commit()
+            return result.rowcount == 1
+    except Exception:  # noqa: BLE001 — recording never breaks the run
+        logger.warning("could not finalize crew %s", crew_id, exc_info=True)
+        return False
+
+
 async def _crew_cancel_requested(crew_id: str) -> bool:
     row = await _load_crew(crew_id)
     return row is not None and row.status in ("cancelling", "cancelled")
@@ -244,11 +302,8 @@ async def reconcile_interrupted_crews() -> int:
             rows = (await db.execute(
                 select(CrewRun).where(CrewRun.status == "running")
             )).scalars().all()
+            reconciled = 0
             for row in rows:
-                row.status = "interrupted"
-                row.error = ("Crew was interrupted by an application "
-                             "restart; review its checkpointed workers or "
-                             "start a fresh crew run.")
                 workers = row.workers()
                 for worker in workers:
                     wt = worker.get("worktree") or {}
@@ -256,9 +311,25 @@ async def reconcile_interrupted_crews() -> int:
                             "pending", "running"):
                         worker["status"] = "interrupted"
                         wt["orphaned"] = True
-                row.workers_json = json.dumps(workers)
+                # P38-STRESS: conditional per row — a cancel/finalize
+                # that landed after the read is never clobbered, and
+                # only wins are counted.
+                result = await db.execute(
+                    update(CrewRun)
+                    .where(CrewRun.id == row.id,
+                           CrewRun.status == "running",
+                           CrewRun.workers_json == row.workers_json)
+                    .values(
+                        status="interrupted",
+                        error=("Crew was interrupted by an application "
+                               "restart; review its checkpointed workers or "
+                               "start a fresh crew run."),
+                        workers_json=json.dumps(workers),
+                        updated_at=datetime.now(UTC))
+                    .execution_options(synchronize_session=False))
+                reconciled += result.rowcount
             await db.commit()
-            return len(rows)
+            return reconciled
     except Exception:  # noqa: BLE001 — reconciliation never breaks startup
         logger.warning("could not reconcile interrupted crews", exc_info=True)
         return 0
@@ -912,8 +983,8 @@ async def run_crew(*, user_id: str, task: str, repo: str,  # noqa: PLR0913 — o
         # A worktree that cannot be created fails the crew before any
         # worker starts: without its worktree a worker has no isolated
         # checkout, and starting it anyway would lie.
-        await _save_crew_fields(crew_id, status="error",
-                                error=f"worktree creation failed: {exc}")
+        await _finalize_crew_fields(crew_id, status="error",
+                                    error=f"worktree creation failed: {exc}")
         await close_run(coordinator_run_id, user_id, RunOutcome(
             status="error", error=f"worktree creation failed: {exc}",
             steps=[]))
@@ -942,16 +1013,19 @@ async def run_crew(*, user_id: str, task: str, repo: str,  # noqa: PLR0913 — o
     for worker in workers:
         worker["cleanup"] = cleanup_crew_worktree(
             repo, worker, keep=keep_worktrees)
-    await _save_crew_fields(
+    await _finalize_crew_fields(
         crew_id, status=crew_status, workers_json=json.dumps(workers),
         synthesis=synthesis, synthesis_source=synthesis_source,
         tokens=spent_tokens, cost_usd=spent_cost,
         partial=partial, partial_reason=partial_reason)
+    row = await _load_crew(crew_id)
+    # The stored status is the truth (a late cancel finalizes as
+    # cancelled even when the executor concluded done).
+    stored_cancelled = row is not None and row.status == "cancelled"
     await close_run(coordinator_run_id, user_id, RunOutcome(
-        status="cancelled" if cancelled else "done",
+        status="cancelled" if stored_cancelled else "done",
         steps=steps, tokens=spent_tokens, cost_usd=spent_cost),
         usage={"total_tokens": spent_tokens, "cost_usd": spent_cost})
-    row = await _load_crew(crew_id)
     out = row.to_dict() if row is not None else {"id": crew_id}
     out["spent_tokens"] = spent_tokens
     out["spent_cost_usd"] = spent_cost

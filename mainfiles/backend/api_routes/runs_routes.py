@@ -22,7 +22,7 @@ from backend.run_file_snapshots import restore_run as _restore_run
 from fastapi import Depends, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -441,13 +441,22 @@ async def cancel_run(run_id: str, db: AsyncSession = Depends(get_db),
     run = await db.get(AgentRun, run_id)
     if not run or run.user_id != user.id:
         raise HTTPException(status_code=404, detail="Run not found")
-    if run.status not in ("running", "interrupted"):
+    # P38-STRESS: one conditional UPDATE — a run that finished
+    # between the read and the write keeps its terminal status and
+    # this answers 409 for the state that won, instead of
+    # clobbering ``done`` back to ``cancelled``.
+    result = await db.execute(
+        update(AgentRun)
+        .where(AgentRun.id == run_id, AgentRun.user_id == user.id,
+               AgentRun.status.in_(("running", "interrupted")))
+        .values(status="cancelled", error="Cancelled by user.")
+        .execution_options(synchronize_session=False))
+    await db.commit()
+    if result.rowcount != 1:
+        await db.refresh(run)
         raise HTTPException(
             status_code=409,
             detail=f"Run is {run.status}; only running or interrupted runs can be cancelled")
-    run.status = "cancelled"
-    run.error = "Cancelled by user."
-    await db.commit()
     try:
         record = run_store.get(run_id)
         if record is not None and not record.state.is_terminal:

@@ -8100,3 +8100,25 @@ eager shared) / first-load 448,751 B gz. Counts 729/4/0,
 local only, no push/packaging, flagged untouched,
 language held. Detail: RESUME.md Phase 37 COMPLETE
 section, `docs/planning/phase37/`.
+
+## Phase 38 batch P38-PERF-STRESS (2026-12-16, branch p38-perf)
+Base `b960da7f` (Phase 37 COMPLETE). Eager routes at first-paint
+floor (37 shared, lazy 102/1,281), so table splits: email_inbox
+(55 KB) / team_pipeline (47) / ledgers (44) / hunt_campaign (36)
+tables to light *_models (identical re-exports); run_guardrails
+(85 KB, 6 tables, was transitive via team_pipeline) split too or
+import metadata drops 184->178 — 184 tables at import restored.
+Crew/calendar/kb_sync load in lifespan, honestly not split.
+15 interleaved pairs: import CPU median 1.946->1.830 s (-6.0%,
+13/15), RSS 107.9->106.4 MB (-1.5 MB, 15/15); OpenAPI
+byte-identical to base, kill switch ok. Stress: crew cancel
+never persisted (detached-row mutation) — now conditional, crew
+finalize honours late cancel; agent-run finish/cancel/checkpoint
+conditional (terminal never clobbered); workflow finalize
+conditional from running + late cancel flag wins over paused,
+paused-cancel conditional; background-turn claim/cancel/done/
+finish conditional exactly-once, steer append/drain exact-queue
+conditional. Evidence: new 9 passed; perf neighbours+Q3 144
+passed; domain neighbours 264 passed; arch exit 0; ruff new
+clean, touched at/below base. Counts 729/4/0, local only, no
+push. Detail: `docs/planning/phase38/P38-PERF-STRESS.md`.

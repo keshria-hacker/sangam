@@ -31,6 +31,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from anyio import CancelScope
+from sqlalchemy import case, select, update
 
 from .contracts import RunState, run_store
 from .database import AsyncSessionLocal
@@ -172,13 +173,20 @@ async def checkpoint_run(run_id: str | None, user_id: str,
         return
     try:
         async with AsyncSessionLocal() as db:
-            row = await db.get(AgentRun, run_id)
-            if row is not None and row.user_id == user_id \
-                    and row.status == _RUNNING:
-                row.steps_json = dumps_bounded_list(steps or [], _STEPS_JSON_CAP)
-                row.tokens = max(0, int(tokens or 0))
-                row.cost_usd = max(0.0, float(cost_usd or 0.0))
-                await db.commit()
+            # P38-STRESS: conditional on still-running at write time —
+            # a cancel/finish landing after a read is never followed
+            # by a stale checkpoint write.
+            await db.execute(
+                update(AgentRun)
+                .where(AgentRun.id == run_id, AgentRun.user_id == user_id,
+                       AgentRun.status == _RUNNING)
+                .values(
+                    steps_json=dumps_bounded_list(steps or [],
+                                                  _STEPS_JSON_CAP),
+                    tokens=max(0, int(tokens or 0)),
+                    cost_usd=max(0.0, float(cost_usd or 0.0)))
+                .execution_options(synchronize_session=False))
+            await db.commit()
     except Exception:  # noqa: BLE001 — checkpointing never breaks the run
         logger.warning("Could not checkpoint run %s", run_id, exc_info=True)
 
@@ -193,19 +201,26 @@ async def reconcile_interrupted_agent_runs() -> int:
     Best-effort: never raises.
     """
     try:
-        from sqlalchemy import select
-
         async with AsyncSessionLocal() as db:
             rows = (await db.execute(
-                select(AgentRun).where(AgentRun.status == _RUNNING)
+                select(AgentRun.id).where(AgentRun.status == _RUNNING)
             )).scalars().all()
-            for run in rows:
-                run.status = "interrupted"
-                run.error = ("Run was interrupted by an application restart; "
-                             "review its checkpointed steps or resume it to "
-                             "run the task again.")
+            reconciled = 0
+            for run_id in rows:
+                # P38-STRESS: conditional per row; only wins counted.
+                result = await db.execute(
+                    update(AgentRun)
+                    .where(AgentRun.id == run_id,
+                           AgentRun.status == _RUNNING)
+                    .values(
+                        status="interrupted",
+                        error=("Run was interrupted by an application "
+                               "restart; review its checkpointed steps or "
+                               "resume it to run the task again."))
+                    .execution_options(synchronize_session=False))
+                reconciled += result.rowcount
             await db.commit()
-            return len(rows)
+            return reconciled
     except Exception:
         return 0
 
@@ -278,14 +293,28 @@ async def finish_run(*, run_id: str, user_id: str,
     cost_usd = outcome.cost_usd
     try:
         async with AsyncSessionLocal() as db:
-            row = await db.get(AgentRun, run_id)
-            if row is not None and row.user_id == user_id:
-                row.status = status
-                row.error = (error or "")[:_ERROR_CAP] or None
-                row.tokens = max(0, int(tokens or 0))
-                row.cost_usd = max(0.0, float(cost_usd or 0.0))
-                row.steps_json = dumps_bounded_list(steps or [], _STEPS_JSON_CAP)
-                await db.commit()
+            # P38-STRESS: one conditional UPDATE. A terminal status
+            # already stored (the user's cancel, an earlier finish)
+            # is never clobbered by a late executor conclusion —
+            # the old check-then-write overwrote ``cancelled`` with
+            # ``done``. Steps/tokens/cost still land: they are the
+            # executor's latest record either way. ``interrupted``
+            # stays finishable, as before.
+            terminal = AgentRun.status.in_(tuple(_LIVE_STATE))
+            await db.execute(
+                update(AgentRun)
+                .where(AgentRun.id == run_id, AgentRun.user_id == user_id)
+                .values(
+                    status=case((terminal, AgentRun.status), else_=status),
+                    error=case(
+                        (terminal, AgentRun.error),
+                        else_=(error or "")[:_ERROR_CAP] or None),
+                    tokens=max(0, int(tokens or 0)),
+                    cost_usd=max(0.0, float(cost_usd or 0.0)),
+                    steps_json=dumps_bounded_list(steps or [],
+                                                  _STEPS_JSON_CAP))
+                .execution_options(synchronize_session=False))
+            await db.commit()
     except Exception:  # noqa: BLE001 — recording never breaks the run
         logger.warning("Could not record run %s finish (%s)", run_id, status, exc_info=True)
     try:
