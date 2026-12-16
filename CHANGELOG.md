@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Phase 33 P33-CREATIVE-EVERYDAY — slab/CGPA/steel/plaster/EV/recharge/grain/dilution tools (2026-12-16)
+
+- Eight new no-AI everyday tools on the existing everyday
+  surface (no new route/tool/table): slab-wise bill from the
+  user's own slabs with fixed charge and tax (parts paise-exact
+  and adding up), credit-weighted CGPA (no percentage invented),
+  steel rod weight/cost (7850 kg/m³ stated), plaster cement
+  bags and sand (1.33 dry factor stated, both-sides form), EV
+  charging energy/time/cost (taper named, before-losses without
+  efficiency), recharge cost a day and per GB, grain sale by
+  quintal with deduction and transport, and a parts dilution
+  mix (label ratio only, dose never decided). Every rate, price
+  and ratio is entered by the user; missing honesty inputs are
+  refused plainly. Also fixed `_plain_number` ignoring its
+  `places` argument (3-decimal displays were truncated).
+  Verified: 9 new tests (failing-first), neighbours 109 passed,
+  Chromium probe 9/9 with 0 page errors, frontend 155/155,
+  design-slop 0 FAIL/1 WARN, ruff 188 = base. Counts 729/4/0
+  unchanged; local only.
+
 ### Phase 32 COMPLETE — milestone verification (2026-12-16)
 
 - Seven batches merged (defined names/LET/spill, spelling search +

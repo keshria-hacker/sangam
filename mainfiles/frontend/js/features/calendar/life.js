@@ -583,6 +583,14 @@ export function renderEverydaySection(container) {
           <option value="video_size">Video file size (video 8 Mbps, 10 minutes)</option>
           <option value="typing">Typing speed (typed 1500 characters in 5 minutes)</option>
           <option value="rent_rise">Rent rise (rent ₹15000 a month, rise 5% a year, 3 years)</option>
+          <option value="slab_bill">Slab bill (bill 250 units, slabs 100 at ₹3, rest at ₹7)</option>
+          <option value="cgpa">CGPA (cgpa 9 for 4 credits, 8 for 3 credits)</option>
+          <option value="steel_rod">Steel rod weight (steel rod 12 mm, length 12 m)</option>
+          <option value="plaster">Plaster cement &amp; sand (plaster wall 10 ft x 9 ft, thickness 12 mm, mix 1:4)</option>
+          <option value="ev_charge">EV charging (ev battery 40 kWh, from 20% to 80%)</option>
+          <option value="recharge">Recharge cost a day (recharge ₹299, 28 days, 1.5 GB a day)</option>
+          <option value="grain_sale">Grain sale (grain 12 quintal 35 kg, ₹2275 per quintal)</option>
+          <option value="dilution">Mix dilution (mix 1 part concentrate with 9 parts water, make 5 litres)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
