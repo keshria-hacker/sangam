@@ -1992,7 +1992,23 @@ everyday_tool_tool = ToolDefinition(
         "extra (nursery_trays, like 'nursery 1000 seedlings, "
         "98 cells a tray'), screen printing shirts plus "
         "screen charge (screen_printing, like 'screen "
-        "printing 100 shirts, ₹80 a shirt'); "
+        "printing 100 shirts, ₹80 a shirt'), egg trays "
+        "with broken eggs (egg_tray, like 'eggs 10 trays, "
+        "30 eggs a tray, ₹180 a tray'), tuition classes "
+        "less missed ones (tuition_classes, like 'tuition "
+        "16 classes a month at ₹500 a class'), coconut "
+        "sale less spoilt nuts (coconut_sale, like "
+        "'coconut 500 nuts at ₹18 each'), rangoli powder "
+        "by area (rangoli_powder, like 'rangoli 3 ft x "
+        "3 ft, powder 50 g per sq ft'), mehndi cones from "
+        "powder (mehndi_cones, like 'mehndi 1000 g "
+        "powder, 30 g a cone'), agarbatti sticks into "
+        "packs (agarbatti_packs, like 'agarbatti 1000 "
+        "sticks, 20 sticks a pack'), diya batch clay and "
+        "sale (diya_batch, like 'diyas 200 diyas, clay "
+        "100 g each'), sugarcane juice glasses "
+        "(sugarcane_juice, like 'sugarcane juice 100 "
+        "glasses, 250 ml a glass, ₹30 a glass'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -2098,7 +2114,15 @@ everyday_tool_tool = ToolDefinition(
                                  "bead_necklace",
                                  "flex_banner",
                                  "nursery_trays",
-                                 "screen_printing"]},
+                                 "screen_printing",
+                                 "egg_tray",
+                                 "tuition_classes",
+                                 "coconut_sale",
+                                 "rangoli_powder",
+                                 "mehndi_cones",
+                                 "agarbatti_packs",
+                                 "diya_batch",
+                                 "sugarcane_juice"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

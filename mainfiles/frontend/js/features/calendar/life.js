@@ -647,6 +647,14 @@ export function renderEverydaySection(container) {
           <option value="flex_banner">Flex banner (flex banner 6 ft x 3 ft, ₹25 per sq ft, 4 banners)</option>
           <option value="nursery_trays">Nursery trays (nursery 1000 seedlings, 98 cells a tray, extra 10%)</option>
           <option value="screen_printing">Screen printing (screen printing 100 shirts, ₹80 a shirt, screen ₹500)</option>
+          <option value="egg_tray">Egg tray (eggs 10 trays, 30 eggs a tray, ₹180 a tray, broken 12 eggs)</option>
+          <option value="tuition_classes">Tuition classes (tuition 16 classes a month at ₹500 a class, missed 2 classes)</option>
+          <option value="coconut_sale">Coconut sale (coconut 500 nuts at ₹18 each, spoilt 20 nuts, transport ₹1000)</option>
+          <option value="rangoli_powder">Rangoli powder (rangoli 3 ft x 3 ft, powder 50 g per sq ft, colours 5)</option>
+          <option value="mehndi_cones">Mehndi cones (mehndi 1000 g powder, 30 g a cone, sell ₹25 a cone)</option>
+          <option value="agarbatti_packs">Agarbatti packs (agarbatti 1000 sticks, 20 sticks a pack, sell ₹40 a pack)</option>
+          <option value="diya_batch">Diya batch (diyas 200 diyas, clay 100 g each, clay ₹20 per kg)</option>
+          <option value="sugarcane_juice">Sugarcane juice (sugarcane juice 100 glasses, 250 ml a glass, ₹30 a glass)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
