@@ -28,7 +28,7 @@ modified from its CDN bytes — every hash is pinned in
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
 (copied code paths: the vendored files below; adapted ideas: rows A1–A130
-through Phase 39 (no new row since A130), reimplemented natively, with source, licence and notice
+through Phase 40 (no new row since A130), reimplemented natively, with source, licence and notice
 location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
@@ -489,5 +489,6 @@ within third-party archives.
 
 | Phase 38 batches | Sangam-original work, no new upstream source: A-variant/MIRR/EFFECT/DAYS360/omitted-argument formula parity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), extraction/search depth, single-call exactly-once, UI round 31, everyday tools on stdlib maths, startup-deferral/perf hardening, docs accuracy and the tab-bar/customize/composer/sidebar-edge/artifact-panel customization set are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
 | Phase 39 batches | Sangam-original work, no new upstream source: classic financial/statistical formula parity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), extraction/search depth, image exactly-once, UI round 32 + picker/customization depth, everyday tools on stdlib maths, startup-deferral/perf hardening, docs accuracy and the late chatfix/mobile/desktop-record defect fixes are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
+| Phase 40 batches | Sangam-original work, no new upstream source: regression/hyperbolic/math-text formula parity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), extraction/search depth, automation/workflow exactly-once, UI round 33, everyday tools on stdlib maths, conditional-poll/perf hardening, docs accuracy and the whole-night + live tiny-local-model testing (Ollama + qwen2.5:0.5b run locally as external tools, no code/weights vendored) are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A130 through Phase 29 P29-REF; Phase 30, verification, Phase 31, Phase 32, Phase 33, Phase 34, Phase 35, Phase 36, Phase 37, Phase 38 and Phase 39 added no new row).
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A130 through Phase 29 P29-REF; Phase 30, verification, Phase 31, Phase 32, Phase 33, Phase 34, Phase 35, Phase 36, Phase 37, Phase 38, Phase 39 and Phase 40 added no new row).
