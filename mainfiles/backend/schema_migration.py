@@ -60,6 +60,11 @@ SETTINGS_TABLE: dict[str, dict] = {
               "options": ["light", "dark", "system", "contrast", "oled"]},  # P9 paper-first, mirrors settings_schema.js
     "density": {"type": "select", "default": "comfortable",
                 "options": ["comfortable", "compact", "roomy"]},
+    # P38-TABBAR: see-through tab bar by default; solid/tint + strength
+    # are the user's choice (mirrors settings_schema.js).
+    "tabBarStyle": {"type": "select", "default": "transparent",
+                    "options": ["transparent", "solid", "tint"]},
+    "tabBarOpacity": {"type": "number", "default": 1, "min": 0, "max": 1},
     "accentColor": {"type": "select", "default": "amber",
                     "options": ["amber", "blue", "teal"]},
     "fontFamily": {"type": "select", "default": "default",

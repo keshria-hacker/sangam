@@ -86,6 +86,13 @@ export function applyPreferences() {
   if (mono) document.body.style.setProperty('--font-mono', `${mono}ui-monospace, monospace`);
   else document.body.style.removeProperty('--font-mono');
   document.body.style.setProperty('--chat-bg-opacity', String(getSetting('chatBackgroundOpacity') ?? 0.35));
+  // P38-TABBAR: strength of the Solid / Soft-tint tab bar (the style
+  // itself rides body[data-pref-tab-bar-style] above; see-through is
+  // the CSS default and needs no variable). Clamped so a hand-edited
+  // value can never push the tint past its AA-checked cap.
+  const tabBarOpacity = Number(getSetting('tabBarOpacity'));
+  document.body.style.setProperty('--tab-bar-opacity',
+    String(Number.isFinite(tabBarOpacity) ? Math.min(1, Math.max(0, tabBarOpacity)) : 1));
   document.body.style.setProperty('--chat-bg-blur', `${Number(getSetting('chatBackgroundBlur')) || 0}px`);
   // P9-WELCOME artwork backgrounds: perfect variant for this viewport,
   // fetched only when chosen (this runs after sign-in, never first-load).

@@ -59,6 +59,16 @@ export const SETTINGS_SCHEMA = [
   { key: 'density', label: 'Density', description: 'UI spacing density.', type: 'select',
     options: [{ v: 'comfortable', l: 'Comfortable' }, { v: 'compact', l: 'Compact' }, { v: 'roomy', l: 'Roomy' }],
     default: 'comfortable', category: 'appearance' },
+  // P38-TABBAR: the tab bar is see-through by default (it blends with
+  // the page instead of sitting on it as a solid bar); Solid and Soft
+  // tint are one tap away in Appearance / Theme Studio, with a
+  // strength slider. Persisted per user like every setting here.
+  { key: 'tabBarStyle', label: 'Tab bar look', description: 'How the tab bar at the top looks. See-through blends with the page (the default); Solid is a filled bar; Soft tint washes it with a little of your accent colour. Change it with pictures in Appearance below.', type: 'select',
+    options: [{ v: 'transparent', l: 'See-through (blends with the page)' }, { v: 'solid', l: 'Solid bar' },
+              { v: 'tint', l: 'Soft colour tint' }],
+    default: 'transparent', category: 'appearance' },
+  { key: 'tabBarOpacity', label: 'Tab bar strength', description: 'How strong the Solid bar or Soft tint is (0 = invisible, 1 = full). See-through ignores this — it is always fully clear.', type: 'number',
+    default: 1, min: 0, max: 1, step: 0.05, category: 'appearance' },
   { key: 'accentColor', label: 'Accent color', description: 'Choose the accent used for controls and links.', type: 'select',
     options: [{ v: 'amber', l: 'Amber' }, { v: 'blue', l: 'Blue' }, { v: 'teal', l: 'Teal' }],
     default: 'amber', category: 'appearance' },

@@ -26,6 +26,17 @@
   software download/size and restaurant menu/reservations
   are stated as published. Headed blockquote/table and
   setext continuation chunks keep their heading.
+## Unreleased — Phase 38 P38-TABBAR (2026-12-16)
+
+- The tab bar is see-through by default: the strip (and the mobile
+  topbar) blends with the paper/ink page and artwork instead of
+  sitting on it as a solid bar; the active tab is a clear chip.
+  43px strip and the other Phase 23 laws stand.
+- Fully customizable in Settings → Appearance (Theme Studio →
+  Tab bar): See-through / Solid bar / Soft colour tint, a Strength
+  slider, live preview on the real strip, and Reset tab bar.
+  Saved per user; the tint is capped so tab text stays WCAG AA in
+  light, dark and high-contrast themes.
 - Counts stay 729/4/0; local only.
 
 ## Phase 37 (2026-12-16)
