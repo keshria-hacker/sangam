@@ -977,12 +977,20 @@ async function openForm(bodyEl, auto) {
     syncDraft();
     try {
       const path = updating ? `/automations/${encodeURIComponent(automationId)}` : '/automations';
+      // P40-AUTO-AGENT: one key per create intent — a lost
+      // response retried by hand returns the automation already
+      // created instead of a second enabled schedule.
+      const createScope = `auto-create:${submitted}`;
       const response = await apiFetch(path, {
         method: updating ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(updating ? payload
+          : { ...payload, idempotency_key: runIntentKey(createScope) }),
       });
-      if (!updating) automationId = (await response.json()).id;
+      if (!updating) {
+        automationId = (await response.json()).id;
+        runIntentKeys.delete(createScope);
+      }
       if (!form.isConnected) return;
       savedAction = actionVal;
       savedConfig = config;

@@ -260,14 +260,18 @@ export async function renderWorkflowsTab(bodyEl) {
       const res = await apiFetch('/workflows', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, definition, trigger: 'manual' }),
+        body: JSON.stringify({ name, definition, trigger: 'manual',
+          idempotency_key: intentKey(`wf-create:${submitted}`) }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       if (!bodyEl.isConnected) return;
+      clearIntentKey(`wf-create:${submitted}`);
       created = submitted;
       syncDraft();
-      status.textContent = `Created. Webhook: ${data.webhook_url} (token shown once — copy it now).`;
+      status.textContent = data.deduplicated
+        ? 'Already created — not created twice. The webhook token was shown once with the first answer.'
+        : `Created. Webhook: ${data.webhook_url} (token shown once — copy it now).`;
       showToast({ type: 'success', title: 'Workflow created' });
       // P33-UI26: do not reload templates/external here — re-rendering
       // the graph-server section wiped a typed prompt graph.
@@ -292,11 +296,15 @@ export async function renderWorkflowsTab(bodyEl) {
       const bundle = JSON.parse(await file.text());
       const res = await apiFetch('/workflows/import-bundle', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bundle }),
+        body: JSON.stringify({ bundle,
+          idempotency_key: intentKey(`wf-bundle:${bundle.checksum || JSON.stringify(bundle)}`) }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-      status.textContent = `Imported “${data.name}” (manual trigger).`;
+      clearIntentKey(`wf-bundle:${bundle.checksum || JSON.stringify(bundle)}`);
+      status.textContent = data.deduplicated
+        ? `Already imported “${data.name}” — not imported twice.`
+        : `Imported “${data.name}” (manual trigger).`;
       void loadWorkflows(bodyEl);
     } catch (err) {
       status.textContent = `Import failed: ${err?.message || err}`;
@@ -330,10 +338,12 @@ export async function renderWorkflowsTab(bodyEl) {
     try {
       const res = await apiFetch('/workflows/ai-assist', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'draft', description }),
+        body: JSON.stringify({ mode: 'draft', description,
+          idempotency_key: intentKey(`ai-draft:${description}`) }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      clearIntentKey(`ai-draft:${description}`);
       const steps = (data.definition.nodes || []).map((n) => n.id).join(' → ');
       const changed = input.value.trim() !== description;
       out.innerHTML = `<p class="settings-hint">Draft “${escapeHtml(data.name)}”: ${escapeHtml(steps)}. Nothing is saved or switched on yet.${changed ? ' You changed the description while drafting — kept your newer description above; this draft is for the earlier words.' : ''}</p>
@@ -349,9 +359,11 @@ export async function renderWorkflowsTab(bodyEl) {
         try {
           const created = await (await apiFetch('/workflows', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: data.name, definition: data.definition, trigger: 'manual', enabled: false }),
+            body: JSON.stringify({ name: data.name, definition: data.definition, trigger: 'manual', enabled: false,
+              idempotency_key: intentKey(`wf-draft-open:${data.name}:${JSON.stringify(data.definition)}`) }),
           })).json();
           if (!created.id) throw new Error(created.detail || 'Could not open the draft.');
+          clearIntentKey(`wf-draft-open:${data.name}:${JSON.stringify(data.definition)}`);
           openBtn.textContent = 'Opened on canvas';
           await loadWorkflows(bodyEl);
           void openCanvas(bodyEl, created.id);
@@ -404,11 +416,15 @@ async function loadTemplates(bodyEl) {
         btn.disabled = true;
         try {
           const res = await apiFetch(`/workflows/templates/${encodeURIComponent(btn.dataset.template)}/instantiate`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idempotency_key: intentKey(`wf-template:${btn.dataset.template}`) }),
           });
           const wf = await res.json();
           if (!res.ok) throw new Error(wf.detail || `HTTP ${res.status}`);
-          showToast({ type: 'success', title: `Created “${wf.name}” from template — paused until you switch it on` });
+          clearIntentKey(`wf-template:${btn.dataset.template}`);
+          showToast({ type: 'success', title: wf.deduplicated
+            ? `Already created “${wf.name}” — not created twice`
+            : `Created “${wf.name}” from template — paused until you switch it on` });
           await loadWorkflows(bodyEl);
           void openCanvas(bodyEl, wf.id);
         } catch (err) {
@@ -2096,10 +2112,12 @@ async function openCanvas(bodyEl, workflowId) {
       try {
         const res = await apiFetch('/workflows/ai-assist', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mode, description: ask, definition: def }),
+          body: JSON.stringify({ mode, description: ask, definition: def,
+            idempotency_key: intentKey(`ai-${mode}:${ask}:${JSON.stringify(def)}`) }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        clearIntentKey(`ai-${mode}:${ask}:${JSON.stringify(def)}`);
         if (mode === 'edit') {
           def.nodes = data.definition.nodes || [];
           def.edges = data.definition.edges || [];

@@ -796,12 +796,22 @@ export function renderModelFitSection(container) {
         const system = wrap.querySelector('[data-fit-ollama-system]').value.trim();
         const tempRaw = wrap.querySelector('[data-fit-ollama-temp]').value;
         const parameters = tempRaw === '' ? {} : { temperature: Number(tempRaw) };
-        await apiPost('/models/ollama/create',
-          { model: destination, from_model: source, system, parameters });
-        ollamaStatus.textContent = `Created ${destination} from ${source}. It now appears in the model picker.`;
+        const created = await (await apiPost('/models/ollama/create',
+          { model: destination, from_model: source, system, parameters,
+            idempotency_key: intentKey('ollama-create',
+              JSON.stringify([destination, source, system, parameters])) })).json();
+        intentSettled('ollama-create');
+        ollamaStatus.textContent = created.deduplicated
+          ? `Already created ${destination} — not created twice.`
+          : `Created ${destination} from ${source}. It now appears in the model picker.`;
       } else {
-        await apiPost('/models/ollama/copy', { source, destination });
-        ollamaStatus.textContent = `Copied ${source} to ${destination}.`;
+        const copied = await (await apiPost('/models/ollama/copy',
+          { source, destination,
+            idempotency_key: intentKey('ollama-copy', `${source}->${destination}`) })).json();
+        intentSettled('ollama-copy');
+        ollamaStatus.textContent = copied.deduplicated
+          ? `Already copied ${source} to ${destination} — not copied twice.`
+          : `Copied ${source} to ${destination}.`;
       }
     } catch (error) {
       ollamaStatus.textContent = `Could not ${create ? 'create' : 'copy'} ${destination}. ${error.message}`;

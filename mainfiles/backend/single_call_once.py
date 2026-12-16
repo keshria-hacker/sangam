@@ -266,3 +266,38 @@ async def run_single_call_once(  # noqa: PLR0912, PLR0913, PLR0915 — claim + r
                 resource_id=minted_run_id, outcome=status,
                 detail=error or "")
     return {**out, "deduplicated": False, "record_id": minted_run_id}
+
+
+async def run_create_once(  # noqa: PLR0913 — all inputs named, helper precedent
+        user_id: str, *, scope: str, label: str,
+                          kind: str, key: str | None, produce,
+                          shown_once: dict | None = None,
+                          headers: dict | None = None,
+                          status_code: int = 201):
+    """Exactly-once create (P40): duplicate-row sibling of the spend
+    paths. ``produce`` returns the stored-safe result; secrets that
+    are shown once (page/embed/webhook tokens) ride ``shown_once``,
+    a dict ``produce`` fills — they are merged into the winner's
+    answer only and never stored, so a replay cannot re-show them
+    (the plain deduplicated detail says it already ran). Unkeyed
+    callers keep the legacy behaviour exactly. A replay answers 200
+    with ``deduplicated: true``; the winner keeps ``status_code``.
+    """
+    if not key:
+        try:
+            out = await produce()
+        except PreEffectRefusal as exc:
+            raise HTTPException(status_code=exc.status_code,
+                                detail=exc.detail) from exc
+        return JSONResponse({**out, **(shown_once or {})},
+                            status_code=status_code, headers=headers)
+    result = await run_single_call_once(
+        user_id, scope=scope, label=label, kind=kind, key=key,
+        produce=produce)
+    if isinstance(result, JSONResponse):
+        return result
+    if not result.get("deduplicated"):
+        result = {**result, **(shown_once or {})}
+        return JSONResponse(result, status_code=status_code,
+                            headers=headers)
+    return JSONResponse(result, status_code=200, headers=headers)

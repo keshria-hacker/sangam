@@ -207,13 +207,22 @@ export async function renderDistributionSection(container) {
     (event) => once(event.currentTarget, async () => {
     const [kind, sourceId] = body.querySelector('[data-pub-source]').value.split(':');
     try {
-      const data = await jsonOrThrow(await apiPost('/distribution/pages', {
+      const pubBody = {
         kind, source_id: sourceId,
         description: body.querySelector('[data-pub-desc]')?.value.trim() || '',
         expires_in_hours: Number(body.querySelector('[data-pub-expiry]').value),
+      };
+      const data = await jsonOrThrow(await apiPost('/distribution/pages', {
+        ...pubBody,
+        idempotency_key: intentKey('pub-create', JSON.stringify(pubBody)),
       }));
-      showOnce('[data-pub-result]', 'Published link', data.url);
-      say('Page published.');
+      intentSettled('pub-create');
+      if (data.deduplicated) {
+        say(data.detail || 'Already published — not published twice. The link was shown once; republish for a new link.');
+      } else {
+        showOnce('[data-pub-result]', 'Published link', data.url);
+        say('Page published.');
+      }
     } catch (err) { fail(err); }
     }));
   body.querySelectorAll('[data-pub-revoke]').forEach((btn) =>
@@ -225,9 +234,17 @@ export async function renderDistributionSection(container) {
   body.querySelectorAll('[data-pub-republish]').forEach((btn) =>
     btn.addEventListener('click', () => once(btn, async () => {
     try {
+      const slot = `pub-republish-${btn.dataset.pubRepublish}`;
       const data = await jsonOrThrow(await apiPost(
-        `/distribution/pages/${btn.dataset.pubRepublish}/republish`, { expires_in_hours: 168 }));
-      showOnce('[data-pub-result]', 'New published link (old link is dead)', data.url);
+        `/distribution/pages/${btn.dataset.pubRepublish}/republish`,
+        { expires_in_hours: 168,
+          idempotency_key: intentKey(slot, btn.dataset.pubRepublish) }));
+      intentSettled(slot);
+      if (data.deduplicated) {
+        say(data.detail || 'Already republished — the link from the first answer is still live.');
+      } else {
+        showOnce('[data-pub-result]', 'New published link (old link is dead)', data.url);
+      }
     } catch (err) { fail(err); }
     })));
 
@@ -268,16 +285,25 @@ export async function renderDistributionSection(container) {
       return;
     }
     try {
-      const data = await jsonOrThrow(await apiPost('/distribution/embeds', {
+      const embBody = {
         name: body.querySelector('[data-emb-name]').value.trim() || 'Website chat',
         pat_id: body.querySelector('[data-emb-token]').value,
         agent_id: body.querySelector('[data-emb-agent]').value || null,
         origins: body.querySelector('[data-emb-origins]').value.split(',').map((s) => s.trim()).filter(Boolean),
         daily_message_limit: Number(body.querySelector('[data-emb-limit]').value) || 100,
         daily_usd_cap: Number(body.querySelector('[data-emb-cap]').value) || 0,
+      };
+      const data = await jsonOrThrow(await apiPost('/distribution/embeds', {
+        ...embBody,
+        idempotency_key: intentKey('emb-create', JSON.stringify(embBody)),
       }));
-      showOnce('[data-emb-result]', 'Embed snippet for your site', data.snippet);
-      say('Widget created.');
+      intentSettled('emb-create');
+      if (data.deduplicated) {
+        say(data.detail || 'Already created — not created twice. The snippet was shown once.');
+      } else {
+        showOnce('[data-emb-result]', 'Embed snippet for your site', data.snippet);
+        say('Widget created.');
+      }
     } catch (err) { fail(err); }
     }));
   body.querySelectorAll('[data-emb-toggle]').forEach((btn) =>
@@ -313,8 +339,14 @@ export async function renderDistributionSection(container) {
     if (!file) return;
     try {
       const pkg = JSON.parse(await file.text());
-      const data = await jsonOrThrow(await apiPost('/distribution/packages/import', { package: pkg }));
-      say(`Imported ${data.created.length} item(s)${data.skipped.length ? `, skipped ${data.skipped.length}` : ''}${data.checksum_verified ? ' (checksum verified)' : ''}.`);
+      const data = await jsonOrThrow(await apiPost('/distribution/packages/import', {
+        package: pkg,
+        idempotency_key: intentKey('pkg-import', pkg.checksum || JSON.stringify(pkg)),
+      }));
+      intentSettled('pkg-import');
+      say(data.deduplicated
+        ? 'Already imported — not imported twice.'
+        : `Imported ${data.created.length} item(s)${data.skipped.length ? `, skipped ${data.skipped.length}` : ''}${data.checksum_verified ? ' (checksum verified)' : ''}.`);
     } catch (err) { fail(err); } finally {
       // Re-picking the same file must fire change again.
       event.target.value = '';
@@ -324,10 +356,15 @@ export async function renderDistributionSection(container) {
   body.querySelector('[data-eval-build]').addEventListener('click',
     (event) => once(event.currentTarget, async () => {
     try {
+      const dsName = body.querySelector('[data-eval-name]').value.trim();
       const data = await jsonOrThrow(await apiPost('/distribution/eval-loop/datasets', {
-        name: body.querySelector('[data-eval-name]').value.trim(),
+        name: dsName,
+        idempotency_key: intentKey('eval-build', dsName),
       }));
-      say(`Dataset built: ${data.dataset.case_count} cases. Approve it to allow model runs.`);
+      intentSettled('eval-build');
+      say(data.deduplicated
+        ? 'Already built — not built twice.'
+        : `Dataset built: ${data.dataset.case_count} cases. Approve it to allow model runs.`);
       refresh();
     } catch (err) { fail(err); }
     }));
