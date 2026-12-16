@@ -685,6 +685,36 @@ def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa:
                     for piece in _split_oversized(
                         body, max(40, target_chars - 4), 0)]
         items = [[line] for line in lines]
+        # P39-EXTRACT-RAG: an admonition's kind line
+        # (> [!NOTE]/[!WARNING]) is the quote's heading;
+        # continuation chunks lost whether it was a note
+        # or a warning. It rides on every piece, like a
+        # table header.
+        if re.match(r"^\s*>\s*\[!(?:NOTE|TIP|IMPORTANT|"
+                    r"WARNING|CAUTION)\]", lines[0],
+                    re.IGNORECASE) and len(items) > 1:
+            header, rest = items[0], items[1:]
+            pieces = []
+            current = [header]
+            current_len = len(header[0]) + 1
+            for item in rest:
+                item_len = len(item[0]) + 1
+                if item_len > target_chars:
+                    return None
+                if len(current) > 1 and \
+                        current_len + item_len > target_chars:
+                    pieces.append(
+                        "\n".join(line for group in current
+                                  for line in group))
+                    current, current_len = [header], \
+                        len(header[0]) + 1
+                current.append(item)
+                current_len += item_len
+            if len(current) > 1:
+                pieces.append(
+                    "\n".join(line for group in current
+                              for line in group))
+            return pieces or None
     elif item_re.match(lines[0]):
         # P33-EXTRACT-RAG: only a marker at the list's own
         # indent starts an item — a deeper-indented sub-item
@@ -740,6 +770,96 @@ def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa:
         current_len += item_len
     if current:
         pieces.append("\n".join(current))
+    return pieces or None
+
+
+def _split_math_unit(unit: str, target_chars: int) -> list[str] | None:
+    """Split an oversized $$ math block by lines, repeating
+    the heading and the $$ fences (P39-EXTRACT-RAG): the
+    generic split opened continuations mid-expression
+    ("+ hills_53") with no fence stating it is math.
+    None when not a clean math block."""
+    lines = unit.splitlines()
+    if len(lines) < 3:
+        return None
+    fence_at = next(
+        (i for i, line in enumerate(lines[:3])
+         if line.strip() in ("$$", r"\[")), None)
+    if fence_at is None:
+        return None
+    opening = lines[fence_at].strip()
+    closing = "$$" if opening == "$$" else r"\]"
+    prefix = [line for line in lines[:fence_at] if line.strip()]
+    if prefix and sum(len(line) for line in prefix) \
+            >= target_chars // 2:
+        return None
+    body = lines[fence_at + 1:]
+    if body and body[-1].strip() == closing:
+        body = body[:-1]
+    if not body or any(
+            len(line) > target_chars - len(opening) * 2 - 2
+            for line in body):
+        return None
+    head = "\n\n".join([*prefix, opening]) if prefix else opening
+    pieces: list[str] = []
+    current: list[str] = []
+    current_len = len(head) + len(closing) + 2
+    for line in body:
+        if current and current_len + len(line) + 1 > target_chars:
+            pieces.append("\n".join([head, *current, closing]))
+            current, current_len = [], \
+                len(head) + len(closing) + 2
+        current.append(line)
+        current_len += len(line) + 1
+    if current:
+        pieces.append("\n".join([head, *current, closing]))
+    return pieces or None
+
+
+def _split_definition_unit(
+        unit: str, target_chars: int) -> list[str] | None:
+    """Split an oversized definition list (Term / : definition)
+    by term, repeating the heading (P39-EXTRACT-RAG): the
+    generic split opened a continuation mid-definition with
+    its term lost. None when not a clean definition list."""
+    lines = [line for line in unit.splitlines() if line.strip()]
+    prefix: list[str] = []
+    while lines and len(prefix) < 2 and re.match(
+            r"#{1,6}\s+\S", lines[0]):
+        prefix.append(lines.pop(0))
+    if prefix and sum(len(line) for line in prefix) \
+            >= target_chars // 2:
+        return None
+    items: list[list[str]] = []
+    for line in lines:
+        if line.lstrip().startswith(":"):
+            if not items:
+                return None
+            items[-1].append(line)
+        elif items and len(items[-1]) == 1:
+            return None  # a term with no definition
+        else:
+            items.append([line])
+    if len(items) < 2 or any(len(item) < 2 for item in items):
+        return None
+    if any(sum(len(line) + 1 for line in item) > target_chars
+           for item in items):
+        return None
+    head = "\n\n".join(prefix)
+    pieces: list[str] = []
+    current: list[str] = []
+    current_len = len(head) + 2 if head else 0
+    for item in items:
+        item_len = sum(len(line) + 1 for line in item)
+        if current and current_len + item_len > target_chars:
+            body = "\n".join(current)
+            pieces.append(f"{head}\n\n{body}" if head else body)
+            current, current_len = [], len(head) + 2 if head else 0
+        current.extend(item)
+        current_len += item_len
+    if current:
+        body = "\n".join(current)
+        pieces.append(f"{head}\n\n{body}" if head else body)
     return pieces or None
 
 
@@ -820,6 +940,8 @@ def _accrue_units(  # noqa: PLR0912, PLR0915 — accrual + carry branches
                 current, current_len = [], 0
             pieces = (_split_table_unit(unit, target_chars)
                       or _split_fence_unit(unit, target_chars)
+                      or _split_math_unit(unit, target_chars)
+                      or _split_definition_unit(unit, target_chars)
                       or _split_list_unit(unit, target_chars)
                       or _split_headed_unit(unit, target_chars,
                                             overlap_chars))
@@ -1643,6 +1765,11 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
         "—": "-", "–": "-", "‐": "-", "‑": "-", "−": "-",
         "…": "...", "­": "",
     })).casefold()
+    # P39-EXTRACT-RAG: a citation/footnote marker ([1],
+    # [^1]) is presentation pointing at evidence, not
+    # quoted words; a quote carrying one was refused
+    # against the same words without it.
+    folded = re.sub(r"\[\^?\d+(?:\s*,\s*\d+)*\]", " ", folded)
     folded = re.sub(r"(?<=\d)\s*%", " percent", folded)
     folded = re.sub(r"\bper\s+cent\b", "percent", folded)
     # P33-EXTRACT-RAG: currency symbols/abbreviations, grouped
@@ -1889,6 +2016,46 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
             ("marksheet", "mark sheet"),
             ("autorickshaw", "auto rickshaw")):
         folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # P39-EXTRACT-RAG: renamed places continued, everyday
+    # acronyms/shortenings, INR/lac, logout, rakhi and
+    # non-veg spellings fold as presentation — still
+    # normalized, never exact; a different city/amount
+    # still proves nothing.
+    for short, words in (
+            ("gurgaon", "gurugram"), ("baroda", "vadodara"),
+            ("cochin", "kochi"),
+            ("trivandrum", "thiruvananthapuram"),
+            ("mysore", "mysuru"), ("orissa", "odisha"),
+            ("pondicherry", "puducherry"),
+            ("vizag", "visakhapatnam"),
+            ("gauhati", "guwahati"), ("hubli", "hubballi"),
+            ("belgaum", "belagavi"),
+            ("gulbarga", "kalaburagi"),
+            ("uttaranchal", "uttarakhand"),
+            ("mrp", "maximum retail price"),
+            ("cod", "cash on delivery"),
+            ("bp", "blood pressure"),
+            ("opd", "outpatient department"),
+            ("icu", "intensive care unit"),
+            ("bmi", "body mass index"),
+            ("pnr", "passenger name record"),
+            ("phd", "doctor of philosophy"),
+            ("rbi", "reserve bank of india"),
+            ("isro", "indian space research organisation"),
+            ("hosp", "hospital"), ("acct", "account"),
+            ("capt", "captain"),
+            ("centigrade", "celsius"), ("inr", "rupees"),
+            ("lac", "lakh"), ("logout", "log out"),
+            ("rakhi", "raksha bandhan")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    folded = re.sub(
+        r"\bnon[ -]?veg(?:etarian)?\b|\bnon\s+vegetarian\b",
+        "nonvegetarian", folded)
+    # "mrp 500 rupees" reorders to "maximum retail price
+    # rupees 500" above; the currency word between the
+    # phrase and its amount is presentation.
+    folded = re.sub(r"\bmaximum retail price rupees (\d)",
+                    r"maximum retail price \1", folded)
     folded = re.sub(r"\bsq\.?\s*m\.?\b", "square metres", folded)
     folded = re.sub(r"\bbldg\b", "building", folded)
     folded = re.sub(r"\bhwy\b", "highway", folded)

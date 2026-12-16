@@ -1463,8 +1463,37 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
                 label = _media_label(child)
                 # P34-EXTRACT-RAG: adjacent media glued into
                 # one link run ([Video](..)[Audio](..)).
-                parts.append(
-                    f" [{label}]({urljoin(base_url, media)}) ")
+                rendered = f" [{label}]({urljoin(base_url, media)}) "
+                # P39-EXTRACT-RAG: caption/subtitle tracks
+                # stated in the links list, not the markdown
+                # (the P37 leftover) — a reader of the text
+                # never learned captions exist. Surfaced as
+                # links beside the media, never fetched.
+                for desc in _walk(child):
+                    if desc.tag != "track":
+                        continue
+                    track_kind = (desc.attrs.get("kind")
+                                  or "").strip().lower()
+                    if track_kind not in ("captions", "subtitles"):
+                        continue
+                    track_url = _http_url(
+                        base_url,
+                        (desc.attrs.get("src") or "").strip())
+                    if not track_url:
+                        continue
+                    track_label = " ".join(
+                        (desc.attrs.get("label") or "").split())
+                    if track_label and track_kind not in \
+                            track_label.casefold():
+                        track_label = f"{track_label} {track_kind}"
+                    elif not track_label:
+                        track_label = track_kind.capitalize()
+                        srclang = (desc.attrs.get("srclang")
+                                   or "").strip()
+                        if srclang:
+                            track_label += f" ({srclang})"
+                    rendered += f"[{track_label}]({track_url}) "
+                parts.append(rendered)
         elif tag == "a":
             href = _clean_href(child.attrs.get("href") or "")
             label = " ".join(inner.split())
@@ -2180,7 +2209,27 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
             if child.tag == "input":
                 kind = (child.attrs.get("type")
                         or "text").lower()
-                if kind in ("hidden", "password", "file",
+                if kind == "file":
+                    # P39-EXTRACT-RAG: a file-upload field
+                    # vanished whole, so a required photo/
+                    # resume upload read as no field at all.
+                    # The field, its accepted types and its
+                    # constraints are published content; a
+                    # file value never surfaces.
+                    label = label_for(child, child_wrapping)
+                    accept = " ".join(
+                        (child.attrs.get("accept") or "").split())
+                    value = "file upload"
+                    if "multiple" in child.attrs:
+                        value += " (multiple files)"
+                    if accept:
+                        value += f" (accepts: {accept})"
+                    lines.append(
+                        (f"- {label}: {value}" if label
+                         else f"- {value}")
+                        + notes_for(child, label))
+                    continue
+                if kind in ("hidden", "password",
                             "submit", "button", "reset", "image"):
                     continue
                 label = label_for(child, child_wrapping)
@@ -2459,7 +2508,7 @@ def _ld_address(value) -> str:
     return _ld_plain(value)
 
 
-def _offer_facts(offers) -> list[str]:  # noqa: PLR0912 — one branch per offer shape
+def _offer_facts(offers) -> list[str]:  # noqa: PLR0912, PLR0915 — one branch per offer shape
     """Price/availability facts from an Offer or AggregateOffer.
 
     P26-EXTRACT-RAG: an AggregateOffer's low price was rendered as
@@ -2504,6 +2553,29 @@ def _offer_facts(offers) -> list[str]:  # noqa: PLR0912 — one branch per offer
         if availability:
             facts.append(
                 "Availability: " + availability.rsplit("/", 1)[-1])
+        # P39-EXTRACT-RAG: a used/refurbished item read as
+        # new when itemCondition was dropped, and a warranty
+        # promise vanished beside the price.
+        condition = _ld_plain(offers.get("itemCondition"))
+        if condition:
+            facts.append(
+                "Condition: "
+                + condition.rsplit("/", 1)[-1]
+                .removesuffix("Condition"))
+        warranty = offers.get("warranty")
+        if isinstance(warranty, list):
+            warranty = warranty[0] if warranty else {}
+        if isinstance(warranty, dict):
+            duration = warranty.get("durationOfWarranty")
+            if isinstance(duration, dict):
+                amount = _ld_plain(duration.get("value"))
+                unit = _ld_plain(duration.get("unitText"))
+                if amount:
+                    facts.append(
+                        f"Warranty: {amount}"
+                        + (f" {unit}" if unit else ""))
+            elif _ld_plain(duration):
+                facts.append(f"Warranty: {_ld_plain(duration)}")
         # P38-EXTRACT-RAG: a price with a published validity
         # window / shipping rate read as unconditional and
         # free-delivered when those fields were dropped.
@@ -3031,7 +3103,11 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         "Attendance: "
                         + mode.rsplit("/", 1)[-1]
                         .removesuffix("EventAttendanceMode"))
+                # P39-EXTRACT-RAG: a postponed event's
+                # previous start date is the fact that
+                # tells a ticket holder their date moved.
                 for label, key in (("Starts", "startDate"),
+                                   ("Previously", "previousStartDate"),
                                    ("Ends", "endDate")):
                     when = _ld_plain(item.get(key))
                     if when:
@@ -3102,7 +3178,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     if workload:
                         facts.append(f"Workload: {workload}")
                     break
+                # P39-EXTRACT-RAG: course code and credits
+                # are how a student matches a course to a
+                # timetable/transcript; both were dropped.
                 for label, key in (
+                        ("Course code", "courseCode"),
+                        ("Credits", "numberOfCredits"),
                         ("Level", "educationalLevel"),
                         ("Language", "inLanguage"),
                         ("Teaches", "teaches")):
@@ -3121,6 +3202,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                # P39-EXTRACT-RAG: hardcover/paperback/ebook
+                # is a buying fact, not decoration.
+                book_format = _ld_plain(item.get("bookFormat"))
+                if book_format:
+                    facts.append(
+                        "Format: "
+                        + book_format.rsplit("/", 1)[-1])
             elif kind == "VideoObject":
                 duration = _ld_duration(item.get("duration"))
                 if duration:
@@ -3162,11 +3250,19 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 place = _ld_address(item.get("address"))
                 if place:
                     facts.append(f"Address: {place}")
+                # P39-EXTRACT-RAG: payment/currency/map/
+                # founding facts a visitor acts on were
+                # dropped beside phone/hours.
                 for label, key in (("Phone", "telephone"),
                                    ("Hours", "openingHours"),
                                    ("Price range", "priceRange"),
                                    ("Cuisine", "servesCuisine"),
-                                   ("Menu", "menu")):
+                                   ("Menu", "menu"),
+                                   ("Payment", "paymentAccepted"),
+                                   ("Currencies",
+                                    "currenciesAccepted"),
+                                   ("Map", "hasMap"),
+                                   ("Founded", "foundingDate")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3357,6 +3453,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                     "numberOfBedrooms"),
                                    ("Bathrooms",
                                     "numberOfBathroomsTotal"),
+                                   # P39-EXTRACT-RAG: floor
+                                   # level and year built are
+                                   # listing facts beside the
+                                   # room counts.
+                                   ("Floor", "floorLevel"),
+                                   ("Year built", "yearBuilt"),
                                    ("Brand", "brand"),
                                    ("Model", "model")):
                     value = _ld_plain(item.get(key))
@@ -3476,7 +3578,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         ("Operating system", "operatingSystem"),
                         ("Version", "softwareVersion"),
                         ("Download", "downloadUrl"),
-                        ("File size", "fileSize")):
+                        ("File size", "fileSize"),
+                        # P39-EXTRACT-RAG: release notes and
+                        # the release date say what changed
+                        # and how current the version is.
+                        ("Release notes", "releaseNotes"),
+                        ("Published", "datePublished")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -4059,7 +4166,7 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                     seen_links.add(absolute)
                     totals["links"] += 1
                     if len(links) < MAX_LINKS:
-                        links.append({
+                        link = {
                             "text": _text_of(node) or " ".join(
                                 (node.attrs.get("aria-label")
                                  or "").split())
@@ -4071,7 +4178,23 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                             "url": absolute,
                             "kind": _link_kind(href, absolute, base_url),
                             "rel": (node.attrs.get("rel") or "").split(),
-                            "title": (node.attrs.get("title") or "").strip()})
+                            "title": (node.attrs.get("title") or "").strip()}
+                        # P39-EXTRACT-RAG: a download filename
+                        # and a hreflang language are the
+                        # link's published facts; dropping
+                        # them left a Hindi version and a
+                        # named download indistinguishable
+                        # from plain links. Stated only when
+                        # the page publishes them.
+                        if "download" in node.attrs:
+                            link["download"] = " ".join(
+                                (node.attrs.get("download")
+                                 or "").split())
+                        hreflang = (node.attrs.get("hreflang")
+                                    or "").strip()
+                        if hreflang:
+                            link["hreflang"] = hreflang
+                        links.append(link)
         elif node.tag in ("img", "picture") \
                 and id(node) not in picture_img_ids:
             if node.tag == "picture":
@@ -4885,10 +5008,17 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
         "language": _first_valid_language(
             frontmatter.get("lang"),
             frontmatter.get("language", "")),
-        "keywords": [k.strip(" []") for k in re.split(
-            r"[,;]", frontmatter.get("tags")
-            or frontmatter.get("keywords", ""))
-            if k.strip(" []")][:20],
+        # P39-EXTRACT-RAG: categories are the document's
+        # own subject labels beside tags; dropping them
+        # lost half its stated topics.
+        "keywords": list(dict.fromkeys(
+            k.strip(" []") for k in re.split(
+                r"[,;]",
+                ",".join(part for part in (
+                    frontmatter.get("tags", ""),
+                    frontmatter.get("keywords", ""),
+                    frontmatter.get("categories", "")) if part))
+            if k.strip(" []")))[:20],
     })
     warnings = [
         f"The document has {totals[key]} {label}; only the first "
@@ -4898,6 +5028,16 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
             ("links", MAX_LINKS, "links"),
             ("images", MAX_IMAGES, "images"))
         if totals[key] > cap]
+    # P39-EXTRACT-RAG: frontmatter draft:true /
+    # published:false read as a published document when
+    # dropped — the one metadata fact that changes whether
+    # to trust/share it as final. Stated, never hidden.
+    if frontmatter.get("draft", "").casefold() in (
+            "true", "yes", "1") or frontmatter.get(
+            "published", "").casefold() in ("false", "no", "0"):
+        warnings.append(
+            "The document's frontmatter marks it as a draft "
+            "(not published).")
     # P36-EXTRACT-RAG: pipe tables (native, or converted from
     # HTML above) are recorded as tables, not only markdown
     # text; fenced code that looks like a table is not one.
