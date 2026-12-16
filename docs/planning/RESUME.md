@@ -9317,3 +9317,24 @@ workday variants, TEXTSPLIT/REGEX*, RAND (volatile),
 A-variants still `#NAME?`; `_xlfn.` not verified against
 real Excel; LibreOffice cannot calculate the XMATCH
 family yet (named in note). Phase 36 continues non-stop.
+## Phase 36 P36-EXTRACT-RAG batch (2026-12-16, branch p36-extract)
+On base `684d0db5` (Phase 35 complete): glued units
+(500ml/50kgs), duration fractions (half an hour/30 minutes),
+Indian form abbreviations (pvt/dist/txn/dob/c-o/s-o/a.m.),
+space compounds, glued trunk-0 mobiles, military times
+(0930 hrs), spoken half-amounts (one and a half lakh) with
+prefilter parity (real Chroma verified; decade/century,
+ambiguous abbreviations and unit conversions stay unfolded);
+HTML tables in markdown render and record as tables with cap
+totals, meter/progress/data values and video/audio/svg
+labels stated, fieldset legend kept, heading permalink
+glyphs dropped; structured floor-size units, plain-string
+place addresses, Person/Organization contact facts stated;
+nested-heading parent chain on oversized subsection pieces;
+citation folding for the new families (normalized, never
+exact). 14 new tests (14 failing-first), P17-P36 extract-RAG
+333 passed, neighbours 349 passed (incl. P36). Counts
+729/4/0, language held, flagged untouched, local only, no
+push/packaging; coordinator merges. Detail:
+`docs/planning/phase36/P36-EXTRACT-RAG.md`. Phase 36
+continues non-stop.

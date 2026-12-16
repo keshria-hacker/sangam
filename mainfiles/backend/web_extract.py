@@ -1291,6 +1291,46 @@ def _image_alt(node) -> str:
         (node.attrs.get("title") or "").strip()
 
 
+def _media_label(node: _Node) -> str:
+    """A video/audio element's published name (P36-EXTRACT-RAG:
+    aria-label/title was dropped and every clip read as the
+    bare word "Video"/"Audio")."""
+    label = " ".join((node.attrs.get("aria-label") or "").split()) \
+        or " ".join((node.attrs.get("title") or "").split())
+    return label or ("Video" if node.tag == "video" else "Audio")
+
+
+def _meter_text(node: _Node) -> str:
+    """A meter/progress value as plain words (P36-EXTRACT-RAG:
+    with no fallback text the value vanished entirely).
+    Published text stays; a bare value states its range —
+    percent only when the range really is 0-100/0-1 scaled,
+    never a guessed percent. An indeterminate progress (no
+    value) states nothing."""
+    inner = " ".join("".join(_walk_text(node)).split())
+    if inner:
+        return inner
+    try:
+        value = float(node.attrs.get("value") or "")
+    except ValueError:
+        return ""
+    def _num(name, default):
+        try:
+            return float(node.attrs.get(name) or default)
+        except ValueError:
+            return default
+    low = _num("min", 0.0) if node.tag == "meter" else 0.0
+    high = _num("max", 1.0 if node.tag == "meter" else 100.0)
+    def _fmt(number):
+        return f"{number:g}"
+    if high > low and (high - low) in (100.0, 1.0):
+        percent = (value - low) / (high - low) * 100
+        return f"{_fmt(round(percent, 1))}%"
+    if high > low:
+        return f"{_fmt(value)} of {_fmt(high)}"
+    return _fmt(value)
+
+
 def _media_url(node: _Node) -> str:
     """A video/audio element's own src, else its first <source>."""
     src = (node.attrs.get("src") or "").strip()
@@ -1391,10 +1431,21 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
                 # extraction kept only the first symbol ("E").
                 tex = (child.attrs.get("alttext") or "").strip()
             parts.append(f"${tex}$" if tex else inner)
+        elif tag in ("meter", "progress"):
+            parts.append(_meter_text(child))
+        elif tag == "data":
+            # P36-EXTRACT-RAG: the machine value beside the
+            # human label is published content (499 beside
+            # "four ninety nine"); identical values state once.
+            value = (child.attrs.get("value") or "").strip()
+            label = inner.strip()
+            parts.append(
+                f"{label} ({value})" if value and label
+                and value not in label else inner or value)
         elif tag in ("video", "audio"):
             media = _media_url(child)
             if media:
-                label = "Video" if tag == "video" else "Audio"
+                label = _media_label(child)
                 # P34-EXTRACT-RAG: adjacent media glued into
                 # one link run ([Video](..)[Audio](..)).
                 parts.append(
@@ -1407,7 +1458,12 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
                 # aria-label lost both label and href.
                 label = " ".join(
                     (child.attrs.get("aria-label") or "").split())
-            if href and not href.lower().startswith(
+            if href.startswith("#") and label in (
+                    "#", "¶", "§", "🔗", "link"):
+                # P36-EXTRACT-RAG: a heading permalink glyph is
+                # chrome, not heading text ("Rainfall #").
+                parts.append("")
+            elif href and not href.lower().startswith(
                     ("#", "javascript:", "data:", "vbscript:")) \
                     and label and len(label) <= 200:
                 parts.append(
@@ -1842,6 +1898,7 @@ _INLINE_TAGS = frozenset({
     "picture", "q",
     "rp", "rt", "ruby", "s", "samp", "small", "span", "strong",
     "sub", "sup", "time", "u", "var", "video", "audio", "wbr",
+    "meter", "progress",
 })
 
 
@@ -1909,6 +1966,18 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
                 child_wrapping = _text_of(child, skip_tags=(
                     "select", "textarea", "input", "button")) \
                     or wrapping
+            if child.tag == "fieldset":
+                # P36-EXTRACT-RAG: the legend is the group's
+                # published name; controls without it read as
+                # ungrouped choices.
+                legend = next(
+                    (_text_of(c) for c in child.children
+                     if isinstance(c, _Node)
+                     and c.tag == "legend"), "")
+                if legend:
+                    lines.append(f"**{legend}**")
+                visit(child, child_wrapping)
+                continue
             if child.tag == "select":
                 options = []
                 selected = []
@@ -2076,14 +2145,25 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
             # chart as a title with no data.
             labels = [_text_of(n) for n in _walk(child)
                       if n.tag == "text" and _text_of(n)]
+            # P36-EXTRACT-RAG: title and desc are both the
+            # chart's published words; keeping only the desc
+            # dropped the chart's name.
+            heading = ": ".join(
+                part for part in (svg_title, desc)
+                if part and part not in (svg_title if part == desc
+                                         else ""))
+            if svg_title and desc and svg_title in desc:
+                heading = desc
             if labels:
-                heading = desc or svg_title
                 text = (f"{heading}: " if heading else "") \
                     + ", ".join(labels)
             else:
-                text = desc or (svg_title
-                                if len(svg_title.split()) >= 3
-                                else "")
+                text = heading or (svg_title
+                                   if len(svg_title.split()) >= 3
+                                   else "")
+                if text == svg_title and \
+                        len(svg_title.split()) < 3 and not desc:
+                    text = ""
             if text:
                 blocks.append(text)
         elif tag == "canvas":
@@ -2197,6 +2277,11 @@ def _ld_duration(value) -> str:
 
 def _ld_address(value) -> str:
     """PostalAddress dict (or nested {address: {...}}) as one line."""
+    if isinstance(value, dict) and isinstance(
+            value.get("address"), str) and value["address"].strip():
+        # P36-EXTRACT-RAG: a Place whose address is a plain
+        # string ("Pune") lost it — only dict addresses read.
+        return " ".join(value["address"].split())
     if isinstance(value, dict) and isinstance(value.get("address"), dict):
         value = value["address"]
     if isinstance(value, dict):
@@ -2826,10 +2911,18 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 for label, key in (("Job title", "jobTitle"),
                                    ("Works for", "worksFor"),
                                    ("Affiliation", "affiliation"),
-                                   ("Born", "birthDate")):
+                                   ("Born", "birthDate"),
+                                   # P36-EXTRACT-RAG: contact
+                                   # facts the page itself
+                                   # publishes in structured data.
+                                   ("Email", "email"),
+                                   ("Phone", "telephone")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                place = _place_text(item.get("address"))
+                if place:
+                    facts.append(f"Address: {place}")
             elif kind in _ORG_KINDS:
                 place = _place_text(item.get("address")
                                     or item.get("location"))
@@ -2843,6 +2936,19 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                # P36-EXTRACT-RAG: a published contact point
+                # is how the organisation says to reach it.
+                contact = item.get("contactPoint")
+                if isinstance(contact, list):
+                    contact = contact[0] if contact else {}
+                if isinstance(contact, dict):
+                    for label, key in (
+                            ("Contact phone", "telephone"),
+                            ("Contact email", "email"),
+                            ("Contact type", "contactType")):
+                        value = _ld_plain(contact.get(key))
+                        if value:
+                            facts.append(f"{label}: {value}")
                 facts.extend(_rating_facts(item))
             elif kind in ("Movie", "TVSeries"):
                 for label, key in (("Director", "director"),
@@ -2929,6 +3035,16 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 if isinstance(floor_size, dict):
                     size = _ld_plain(floor_size.get("value"))
                     unit = _ld_plain(floor_size.get("unitText"))
+                    if not unit:
+                        # P36-EXTRACT-RAG: a bare "1200" with
+                        # unitCode FTK dropped is a number
+                        # with no stated unit — dishonest.
+                        unit = {
+                            "FTK": "sq ft", "MTK": "sq m",
+                            "CMK": "sq cm", "INK": "sq in",
+                            "YDK": "sq yd",
+                        }.get(_ld_plain(
+                            floor_size.get("unitCode")).upper(), "")
                     if size:
                         facts.append(
                             f"Floor size: {size}"
@@ -3626,9 +3742,9 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                     totals["links"] += 1
                     if len(links) < MAX_LINKS:
                         links.append({
-                            "text": "Video" if node.tag == "video" else "Audio",
+                            "text": _media_label(node),
                             "url": absolute, "kind": node.tag,
-                            "rel": [], "title": ""})
+                            "rel": [], "title": _media_label(node)})
             poster = (node.attrs.get("poster") or "").strip()
             if poster and not poster.startswith("data:"):
                 absolute = urljoin(base_url, poster)
@@ -4127,6 +4243,60 @@ def _convert_inline_html(body: str) -> str:
             return f"\x00{len(codes) - 1}\x00"
 
         segment = re.sub(r"`[^`\n]+`", stash, segment)
+        # P36-EXTRACT-RAG: a full HTML table in a markdown
+        # document is a table (the P35 leftover glued its
+        # cells: "MonthRain", "June120"). Caption, header row
+        # and pipe-escaped cells render as a markdown table;
+        # a table with no rows keeps its text.
+        def _html_table(match):
+            inner = match.group(1)
+            caption_match = re.search(
+                r"<caption\b[^>]*>(.*?)</caption\s*>",
+                inner, re.IGNORECASE | re.DOTALL)
+            caption = _strip_html_fragment(
+                caption_match.group(1)) if caption_match else ""
+            rows = []
+            header = None
+            for row_match in re.finditer(
+                    r"<tr\b[^>]*>(.*?)</tr\s*>",
+                    inner, re.IGNORECASE | re.DOTALL):
+                cells = [
+                    " ".join(_strip_html_fragment(
+                        cell.group(2)).split())
+                    for cell in re.finditer(
+                        r"<(th|td)\b[^>]*>(.*?)</\1\s*>",
+                        row_match.group(1),
+                        re.IGNORECASE | re.DOTALL)]
+                if not cells:
+                    continue
+                if header is None and re.search(
+                        r"<th\b", row_match.group(1),
+                        re.IGNORECASE):
+                    header = cells
+                else:
+                    rows.append(cells)
+            if header is None and rows:
+                header, rows = rows[0], rows[1:]
+            if not header:
+                return _strip_html_fragment(inner)
+            width = max([len(header), *(len(r) for r in rows)])
+            header = (header + [""] * width)[:width]
+            lines = []
+            if caption:
+                lines.append(f"**{caption}**")
+            lines.append("| " + " | ".join(
+                c.replace("|", "\\|") for c in header) + " |")
+            lines.append("| " + " | ".join(
+                ["---"] * width) + " |")
+            for cells in rows:
+                padded = (cells + [""] * width)[:width]
+                lines.append("| " + " | ".join(
+                    c.replace("|", "\\|") for c in padded) + " |")
+            return "\n\n" + "\n".join(lines) + "\n\n"
+
+        segment = re.sub(
+            r"<table\b[^>]*>(.*?)</table\s*>", _html_table,
+            segment, flags=re.IGNORECASE | re.DOTALL)
         segment = re.sub(
             r"<img\b([^>]*)>",
             lambda m: f"![{attr(m.group(1), 'alt')}]"
@@ -4313,9 +4483,63 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
             ("links", MAX_LINKS, "links"),
             ("images", MAX_IMAGES, "images"))
         if totals[key] > cap]
+    # P36-EXTRACT-RAG: pipe tables (native, or converted from
+    # HTML above) are recorded as tables, not only markdown
+    # text; fenced code that looks like a table is not one.
+    # Caps state their true totals like every other kind.
+    tables = []
+    total_tables = 0
+    in_fence = False
+    body_lines = body.splitlines()
+    index = 0
+    while index < len(body_lines):
+        line = body_lines[index].strip()
+        if line.startswith(("```", "~~~")):
+            in_fence = not in_fence
+            index += 1
+            continue
+        if in_fence or not line.startswith("|") \
+                or index + 1 >= len(body_lines) or not re.fullmatch(
+                    r"\|[\s:|-]+\|",
+                    body_lines[index + 1].strip()):
+            index += 1
+            continue
+        def _cells(text):
+            return [cell.strip().replace("\\|", "|")
+                    for cell in re.split(
+                        r"(?<!\\)\|", text.strip().strip("|"))]
+        headers = _cells(line)
+        rows = []
+        index += 2
+        while index < len(body_lines) and \
+                body_lines[index].strip().startswith("|"):
+            rows.append(_cells(body_lines[index]))
+            index += 1
+        caption = ""
+        for back in range(index - len(rows) - 3, -1, -1):
+            if back < 0:
+                break
+            previous = body_lines[back].strip()
+            if not previous:
+                continue
+            caption_match = re.fullmatch(
+                r"\*\*(.+)\*\*", previous)
+            if caption_match:
+                caption = caption_match.group(1).strip()
+            break
+        total_tables += 1
+        table = _make_table(caption, headers, rows)
+        warnings.extend(_table_cap_warnings(
+            table, subject="A table in the document"))
+        if len(tables) < MAX_TABLES:
+            tables.append(table)
+    if total_tables > MAX_TABLES:
+        warnings.append(
+            f"The document has {total_tables} tables; only "
+            f"the first {MAX_TABLES} are included.")
     return _result("markdown", url, title, body, headings=headings,
-                   links=links, images=images, warnings=warnings,
-                   metadata=metadata)
+                   links=links, images=images, tables=tables,
+                   warnings=warnings, metadata=metadata)
 
 
 def extract_csv_document(text: str, url: str) -> dict:

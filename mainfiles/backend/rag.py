@@ -728,7 +728,7 @@ def _split_headed_unit(unit: str, target_chars: int,
             _split_oversized(body, room, overlap_chars)]
 
 
-def _accrue_units(  # noqa: PLR0912 — accrual + carry branches
+def _accrue_units(  # noqa: PLR0912, PLR0915 — accrual + carry branches
         units: list[str], chunk_size: int, overlap: int,
         *, tail_carry: bool = False) -> list[str]:
     """Accrue units into ~chunk_size-token chunks with overlap carry."""
@@ -737,7 +737,27 @@ def _accrue_units(  # noqa: PLR0912 — accrual + carry branches
     chunks: list[str] = []
     current: list[str] = []
     current_len = 0
+    # P36-EXTRACT-RAG: nested-heading parent context — a long
+    # subsection's pieces repeated only their own heading, so
+    # "### Windows" chunks never said Guide > Install. Track
+    # the heading stack across units; oversized headed pieces
+    # carry their parents above their own heading.
+    heading_stack: list[tuple[int, str]] = []
     for unit in units:
+        unit_headings = [
+            (len(m.group(1)), m.group(0).strip())
+            for m in re.finditer(
+                r"(?m)^(#{1,6})\s+\S.*$", unit)]
+        parents: list[str] = []
+        if unit_headings:
+            first_level = unit_headings[0][0]
+            parents = [line for level, line in heading_stack
+                       if level < first_level]
+            for level, line in unit_headings:
+                heading_stack = [
+                    entry for entry in heading_stack
+                    if entry[0] < level]
+                heading_stack.append((level, line))
         if len(unit) > target_chars:
             # Oversized unit: flush, then boundary-split it whole —
             # never stuff it into one giant chunk, never drop its
@@ -758,8 +778,19 @@ def _accrue_units(  # noqa: PLR0912 — accrual + carry branches
                       or _split_list_unit(unit, target_chars)
                       or _split_headed_unit(unit, target_chars,
                                             overlap_chars))
+            if parents and unit_headings:
+                chain = "\n\n".join(parents)
+                pieces = [
+                    piece if piece.startswith(chain)
+                    else f"{chain}\n\n{piece}"
+                    for piece in pieces]
             if tiny and pieces:
-                pieces = [f"{tiny}\n\n{pieces[0]}", *pieces[1:]]
+                first = pieces[0]
+                for parent in parents:
+                    if parent in tiny:
+                        first = first.replace(
+                            parent + "\n\n", "", 1)
+                pieces = [f"{tiny}\n\n{first}", *pieces[1:]]
             chunks.extend(pieces[:-1])
             if pieces:
                 current, current_len = [pieces[-1]], len(pieces[-1])
@@ -1531,11 +1562,16 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
         _AMOUNT_PHRASE_RE,
         _AMOUNT_SCALES,
         _CARDINALS,
+        _DURATION_RE,
         _FREQUENCY_RE,
+        _GLUED_UNIT_RE,
+        _HALF_AMOUNT_RE,
         _K_AMOUNT_RE,
         _LANDLINE_RE,
+        _MILITARY_TIME_RE,
         _NIGHT_TIME_RE,
         _ORDINALS,
+        _PHONE_RE,
         _SPOKEN_TIME_RE,
         _SPOKEN_YEAR_RE,
         _TIME_RE,
@@ -1582,6 +1618,12 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
         if float(m.group(1)) * 1_000
         == int(float(m.group(1)) * 1_000) else m.group(0),
         folded)
+    # P36-EXTRACT-RAG: spoken half-amounts fold before the
+    # currency reorder, like k-amounts above.
+    folded = _HALF_AMOUNT_RE.sub(
+        lambda m: next(
+            (c for c, _s in _phrase_canonicals(m.group(0))
+             if c.isdigit()), m.group(0)), folded)
     folded = re.sub(
         r"(\d+(?:\.\d+)?)\s+(rupees|euros|pounds|dollars)\b",
         r"\2 \1", folded)
@@ -1657,6 +1699,37 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
             else match.group(0)
 
     folded = _FREQUENCY_RE.sub(_frequency_sub, folded)
+    # P36-EXTRACT-RAG: durations, military times, spoken
+    # half-amounts, glued trunk-0 mobiles, glued units and
+    # form shortenings fold as presentation — still
+    # normalized, never claimed exact; a different
+    # duration/number still proves nothing.
+    folded = _MILITARY_TIME_RE.sub(
+        lambda m: _canonical_sub(m, "time"), folded)
+    folded = _DURATION_RE.sub(
+        lambda m: _canonical_sub(m, "dur"), folded)
+    folded = _PHONE_RE.sub(
+        lambda m: min(
+            (c for c, _s in _phrase_canonicals(m.group(0))
+             if c.isdigit() and len(c) == 10),
+            key=len, default=m.group(0)), folded)
+    folded = _GLUED_UNIT_RE.sub(r"\1 \2", folded)
+    for short, words in (
+            ("ml", "millilitres"), ("kg", "kilograms"),
+            ("kgs", "kilograms"), ("km", "kilometres"),
+            ("cm", "centimetres"), ("mm", "millimetres"),
+            ("mg", "milligrams"), ("hrs", "hours"),
+            ("mins", "minutes"), ("secs", "seconds"),
+            ("yrs", "years"), ("ft", "feet"),
+            ("oz", "ounces"), ("lbs", "pounds"),
+            ("lb", "pounds")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    for short, words in (("c/o", "care of"), ("s/o", "son of"),
+                         ("d/o", "daughter of")):
+        folded = re.sub(
+            rf"(?<!\w){short}(?!\w)", words, folded)
+    folded = re.sub(r"\ba\.m\.?(?!\w)", "am", folded)
+    folded = re.sub(r"\bp\.m\.?(?!\w)", "pm", folded)
     folded = re.sub(r"\bok\b", "okay", folded)
     folded = re.sub(r"\bsq\.?\s*m\.?\b", "square metres", folded)
     folded = re.sub(r"\bbldg\b", "building", folded)
