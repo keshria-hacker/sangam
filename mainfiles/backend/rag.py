@@ -577,12 +577,25 @@ def _split_fence_unit(unit: str, target_chars: int) -> list[str] | None:
     lines = unit.splitlines()
     if len(lines) < 3:
         return None
-    opening = lines[0].strip()
-    match = re.fullmatch(r"(`{3,}|~{3,})[^\s`~]*", opening)
-    if not match:
+    # P37-EXTRACT-RAG: a heading/intro above the fence (the
+    # heading merge puts "# Code" over the block) defeated
+    # this splitter, and the generic split's continuation
+    # chunks were bare code with no fence or language. The
+    # prefix rides on every piece, like a table header.
+    fence_at = next(
+        (i for i, line in enumerate(lines[:3])
+         if re.fullmatch(r"(`{3,}|~{3,})[^\s`~]*",
+                         line.strip())), None)
+    if fence_at is None:
         return None
+    prefix = [line for line in lines[:fence_at] if line.strip()]
+    if prefix and sum(len(line) for line in prefix) \
+            >= target_chars // 2:
+        return None
+    opening = lines[fence_at].strip()
+    match = re.fullmatch(r"(`{3,}|~{3,})[^\s`~]*", opening)
     fence = match.group(1)
-    body = lines[1:]
+    body = lines[fence_at + 1:]
     if body and re.fullmatch(r"`{3,}|~{3,}", body[-1].strip()) \
             and body[-1].strip()[0] == fence[0] \
             and len(body[-1].strip()) >= len(fence):
@@ -590,17 +603,18 @@ def _split_fence_unit(unit: str, target_chars: int) -> list[str] | None:
     if any(len(line) > target_chars - len(opening) - len(fence) - 2
            for line in body):
         return None
+    head = "\n".join([*prefix, opening]) if prefix else opening
     pieces: list[str] = []
     current: list[str] = []
-    current_len = len(opening) + len(fence) + 2
+    current_len = len(head) + len(fence) + 2
     for line in body:
         if current and current_len + len(line) + 1 > target_chars:
-            pieces.append("\n".join([opening, *current, fence]))
-            current, current_len = [], len(opening) + len(fence) + 2
+            pieces.append("\n".join([head, *current, fence]))
+            current, current_len = [], len(head) + len(fence) + 2
         current.append(line)
         current_len += len(line) + 1
     if current:
-        pieces.append("\n".join([opening, *current, fence]))
+        pieces.append("\n".join([head, *current, fence]))
     return pieces or None
 
 
@@ -1571,6 +1585,7 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
         _MILITARY_TIME_RE,
         _NIGHT_TIME_RE,
         _ORDINALS,
+        _PERIOD_RES,
         _PHONE_RE,
         _SPOKEN_TIME_RE,
         _SPOKEN_YEAR_RE,
@@ -1699,6 +1714,11 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
             else match.group(0)
 
     folded = _FREQUENCY_RE.sub(_frequency_sub, folded)
+    # P37-EXTRACT-RAG: period phrases fold to their canonical
+    # (every day is daily, hourly is per hour); a different
+    # period still proves nothing.
+    for canonical, pattern in _PERIOD_RES:
+        folded = pattern.sub(canonical, folded)
     # P36-EXTRACT-RAG: durations, military times, spoken
     # half-amounts, glued trunk-0 mobiles, glued units and
     # form shortenings fold as presentation — still
@@ -1731,6 +1751,56 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
     folded = re.sub(r"\ba\.m\.?(?!\w)", "am", folded)
     folded = re.sub(r"\bp\.m\.?(?!\w)", "pm", folded)
     folded = re.sub(r"\bok\b", "okay", folded)
+    # P37-EXTRACT-RAG: glued rs/litre, degree/country
+    # acronyms, address shortenings, compass/pincode/cannot
+    # compounds, kWh, cubic units and the serial/reference
+    # phrases fold as presentation — still normalized, never
+    # claimed exact.
+    folded = re.sub(r"(?<!\w)rs\.?(?=\d)", "rupees ", folded)
+    folded = re.sub(
+        r"(?<!\w)(\d+(?:\.\d+)?)(rs|l)\b", r"\1 \2", folded)
+    folded = re.sub(r"\brs\b", "rupees", folded)
+    folded = re.sub(r"(?<=\d\s)l\b", "litres", folded)
+    folded = re.sub(r"\b(b|m)\.(tech|sc|com)\b",
+                    lambda m: m.group(1) + m.group(2), folded)
+    for short, words in (
+            ("btech", "bachelor of technology"),
+            ("mtech", "master of technology"),
+            ("bsc", "bachelor of science"),
+            ("msc", "master of science"),
+            ("bcom", "bachelor of commerce"),
+            ("mcom", "master of commerce"),
+            ("mba", "master of business administration"),
+            ("mbbs", "bachelor of medicine"),
+            ("usa", "united states"),
+            ("uk", "united kingdom"),
+            ("uae", "united arab emirates"),
+            ("inst", "institute"), ("assoc", "association"),
+            ("extn", "extension"), ("blk", "block"),
+            ("flr", "floor"), ("etc", "etcetera"),
+            ("paisa", "paise"), ("kwh", "kilowatt hour")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    folded = re.sub(r"\bkilowatt[ -]hours?\b",
+                    "kilowatt hour", folded)
+    folded = re.sub(r"\bcu\.?\s*m\.?\b", "cubic metre", folded)
+    folded = re.sub(r"\bcu\.?\s*ft\.?\b", "cubic feet", folded)
+    folded = re.sub(r"\bsl\.?\s*no\.?\b",
+                    "serial number", folded)
+    folded = re.sub(r"\bref\.?\s*no\.?\b",
+                    "reference number", folded)
+    for joined, spaced in (
+            ("southwest", "south west"),
+            ("northeast", "north east"),
+            ("southeast", "south east"),
+            ("northwest", "north west"),
+            ("pincode", "pin code"),
+            ("cannot", "can not")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # The glued-rs fold above runs after the currency
+    # reorder; "500rs" must land in the same order.
+    folded = re.sub(
+        r"(\d+(?:\.\d+)?)\s+(rupees|euros|pounds|dollars)\b",
+        r"\2 \1", folded)
     folded = re.sub(r"\bsq\.?\s*m\.?\b", "square metres", folded)
     folded = re.sub(r"\bbldg\b", "building", folded)
     folded = re.sub(r"\bhwy\b", "highway", folded)
