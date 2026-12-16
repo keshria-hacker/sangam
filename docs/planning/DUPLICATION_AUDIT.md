@@ -13,7 +13,7 @@ No exact (method, path) duplicates: every live API route is served by exactly on
 
 No same-file top-level duplicates.
 
-Shared names across files: 33 top-level names appear in two or more files. That is NOT duplication: the frontend is ES modules (`type="module"`, `import`/`export`), so each file is its own scope.
+Shared names across files: 34 top-level names appear in two or more files. That is NOT duplication: the frontend is ES modules (`type="module"`, `import`/`export`), so each file is its own scope.
 
 ## 3. Configuration sources
 
