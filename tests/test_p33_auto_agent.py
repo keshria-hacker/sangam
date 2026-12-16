@@ -98,8 +98,8 @@ def _count(model, **where):
 
 def _sse_events(text):
     events = []
-    for chunk in text.split("\n\n"):
-        chunk = chunk.strip()
+    for block in text.split("\n\n"):
+        chunk = block.strip()
         if chunk.startswith("data:"):
             events.append(json.loads(chunk[5:].strip()))
     return events
@@ -415,7 +415,7 @@ def _fake_team(monkeypatch, calls):
                                      output="finding one")],
             model_id=model_id)
 
-    async def _fake_stream(team_id, task, model_id, db, run_id=None,
+    async def _fake_stream(team_id, task, model_id, db, *, run_id=None,
                            user_id=""):
         calls.append(("stream", team_id))
         yield {"type": "team_start", "team_id": team_id,

@@ -23,6 +23,7 @@ only — never the unsent composer prompt (D-P33-1).
 """
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from dataclasses import dataclass, field
