@@ -7,7 +7,7 @@ verification snapshot for the branch (Oct-26: "66 modules parse + link",
 drifted apart, so this file is reduced to a pointer: the capability map is
 the single current record.
 
-- **Current capability map:** [`ALL_IN_ONE_COVERAGE.md`](ALL_IN_ONE_COVERAGE.md) — 85 rows, re-verified row-by-row 2026-12-07 (shipped 60 · native-equivalent 22 · excluded 3 after the P10-DOCS row-84 reclassification), enforced by `tests/test_coverage_audit_batch6.py`. It is a Dec-7 snapshot with corrections + dated addenda: Phase 3–30 + verification capabilities are mostly not rows there (snapshot note refreshed 2026-12-16, verification close).
+- **Current capability map:** [`ALL_IN_ONE_COVERAGE.md`](ALL_IN_ONE_COVERAGE.md) — 85 rows, re-verified row-by-row 2026-12-07 (shipped 60 · native-equivalent 22 · excluded 3 after the P10-DOCS row-84 reclassification), enforced by `tests/test_coverage_audit_batch6.py`. It is a Dec-7 snapshot with corrections + dated addenda: Phase 3–31 + verification capabilities are mostly not rows there (snapshot note refreshed 2026-12-16, Phase 31 close).
 - **Current state:** `docs/planning/RESUME.md` (continuation handoff) and `docs/planning/FINAL_IMPLEMENTATION_REPORT.md` (programme close-out, 729 Implemented / 4 Partially / 0 Not implemented of 733).
 - **Test evidence:** [`TEST_EVIDENCE.md`](TEST_EVIDENCE.md) — `test-results/` layout and the reconciled-runs method.
 

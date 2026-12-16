@@ -31,6 +31,8 @@
 > **Refresh (2026-12-15, Phase 30 P30-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **7,582 passed-equivalent / 112 skipped** (Phase 29 close; UI round 22 fake-empty/fake-success/duplicate-spend honesty across setup/profile/personalization/eval-suites/quality-loop). The Oct-26 record below stays historical.
 >
 > **Refresh (2026-12-16, Phase 31 P31-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **7,654 passed-equivalent / 112 skipped** (Phase 30 close; UI round 23 unseen-state honesty, then verification Q1 calm no-provider/plain agent transcript and Q2 plain-name "Start here" discovery, quiet console, calmer mobile composer, heading order). The Oct-26 record below stays historical.
+>
+> **Refresh (2026-12-16, Phase 32 P32-DOCS):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **7,762 passed-equivalent / 112 skipped** (Phase 31 close; UI round 24 unseen-state honesty across home/doctor/notifications/inspector/analytics/shortcuts/setup-presets). The Oct-26 record below stays historical.
 
 **Branch:** `integration/full-program` · **Base:** `85a8784` (post-all-in-one)
 **Scope:** frontend/UI ONLY. No new features, no new backend routes, no new

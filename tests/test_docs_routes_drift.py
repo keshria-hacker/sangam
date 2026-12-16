@@ -626,3 +626,24 @@ def test_current_shape_pointers_match_measured_tree():
     assert "sequenced immediately after Phase 30" not in readme
     assert "Latest milestone (Phase 30 close," not in arch
     assert "kills any process holding port" not in arch
+    # P32-DOCS: the docs/* current pointers must not lag a phase
+    # behind README/ARCHITECTURE again (they sat at verification
+    # close / Phase 30 milestone through Phase 31 close).
+    def _doc(rel):
+        return (_ROOT / rel).read_text(encoding="utf-8")
+    coverage = _doc("docs/ALL_IN_ONE_COVERAGE.md")
+    assert "Phase 31 close" in coverage
+    assert "554 test files (548 top-level)" in coverage
+    assert "84/1,037" in coverage
+    evidence = _doc("docs/TEST_EVIDENCE.md")
+    assert "latest milestone claim: Phase 31 close 7,762" in evidence
+    runbook = _doc("docs/OPERATOR_RUNBOOK.md")
+    assert "554 test files (548 top-level)" in runbook
+    assert "548 test files (542 top-level)" not in runbook
+    ui = _doc("docs/UI_SIMPLIFICATION.md")
+    assert "7,762 passed-equivalent" in ui
+    assert "UI round 24" in ui
+    design = _doc("DESIGN.md")
+    assert "UI rounds 17–24" in design
+    notices = _doc("THIRD_PARTY_NOTICES.md")
+    assert "through Phase 31 (no new row since A130)" in notices
