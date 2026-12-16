@@ -222,7 +222,9 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
   if (artSrc && frameEl && !frameEl.querySelector('img')) {
     const img = document.createElement('img');
     img.src = artworkUrl(artSrc, 768);
-    img.srcset = artworkSrcset(artSrc, [480, 768, 960]);
+    // P39-MOBILE: phones cap at 768 (106 KB); DPR 3 otherwise
+    // pulled the 960 painting (151 KB) into a 92vw frame.
+    img.srcset = artworkSrcset(artSrc, window.innerWidth <= 480 ? [480, 768] : [480, 768, 960]);
     img.sizes = '(max-width: 720px) 92vw, 520px';
     img.alt = t(WELCOME_ART_CAPTION_KEY);
     img.className = 'auth-welcome-painting';

@@ -56,7 +56,13 @@ export function artworkSrcset(id, widths) {
 export function backgroundVariant(id) {
   const art = artworkById(id);
   const widths = (art?.widths || [768]).filter((w) => w >= 768);
-  const need = Math.ceil(window.innerWidth * (window.devicePixelRatio || 1));
+  // P39-MOBILE: a 390px phone at DPR 3 asked for the 1280 variant
+  // (185 KB) for a background shown at 35% opacity, on top of the
+  // 768 auth-scene copy of the same picture. Cap phones at 768 —
+  // same URL as the auth scene, so the browser fetches it once —
+  // and never count more than DPR 2 anywhere.
+  if (window.innerWidth <= 480) return artworkUrl(id, widths[0]);
+  const need = Math.ceil(window.innerWidth * Math.min(window.devicePixelRatio || 1, 2));
   const width = widths.find((w) => w >= need) || widths[widths.length - 1];
   return artworkUrl(id, width);
 }
