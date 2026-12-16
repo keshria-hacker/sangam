@@ -695,8 +695,6 @@ def test_current_shape_pointers_match_measured_tree():
     # P37-CREATIVE-EVERYDAY: Phase 36 close moved the RESUME
     # pointer; the pin follows the measured current section.
     assert "Phase 36 COMPLETE section at the end" in resume
-    assert "~9,300 lines" in _doc("AGENTS.md")
-    assert "Phase 36 COMPLETE section at the end" in resume
     assert "~9,500 lines" in _doc("AGENTS.md")
     # P36-DOCS: Phase 35-close sweep — DESIGN round ranges must
     # include UI28, ARCH §15 heading/TOC must name Phase 35 (not
