@@ -618,9 +618,16 @@ def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa:
     if all(line.lstrip().startswith(">") for line in lines):
         items = [[line] for line in lines]
     elif item_re.match(lines[0]):
+        # P33-EXTRACT-RAG: only a marker at the list's own
+        # indent starts an item — a deeper-indented sub-item
+        # belongs to its parent, and splitting between them
+        # orphaned the sub-item at a chunk head with no parent
+        # stating what it details.
+        base_indent = len(lines[0]) - len(lines[0].lstrip())
         items = []
         for line in lines:
-            if item_re.match(line):
+            indent = len(line) - len(line.lstrip())
+            if item_re.match(line) and indent <= base_indent:
                 items.append([line])
             elif line[:1] in (" ", "\t") and items:
                 items[-1].append(line)  # nested/wrapped item line
@@ -636,7 +643,28 @@ def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa:
     for item in items:
         item_len = sum(len(line) + 1 for line in item)
         if item_len > target_chars:
-            return None  # a giant item needs the generic splitter
+            # A parent with many sub-items: split by sub-lines,
+            # repeating the parent line on every piece (like a
+            # table header) instead of orphaning sub-items.
+            if len(item) < 2 or any(
+                    len(line) > target_chars for line in item):
+                return None  # a giant item needs the generic splitter
+            if current:
+                pieces.append("\n".join(current))
+                current, current_len = [], 0
+            parent, rest = item[0], item[1:]
+            piece = [parent]
+            piece_len = len(parent) + 1
+            for line in rest:
+                if len(piece) > 1 and \
+                        piece_len + len(line) + 1 > target_chars:
+                    pieces.append("\n".join(piece))
+                    piece, piece_len = [parent], len(parent) + 1
+                piece.append(line)
+                piece_len += len(line) + 1
+            if len(piece) > 1:
+                current, current_len = piece, piece_len
+            continue
         if current and current_len + item_len > target_chars:
             pieces.append("\n".join(current))
             current, current_len = [], 0
@@ -1435,7 +1463,17 @@ def _normalize_quote(text: str) -> str:
     between digits stays (3.14 is not 314)."""
     import unicodedata  # noqa: PLC0415
 
-    from .hybrid_retrieval import _fold_token  # noqa: PLC0415
+    from .hybrid_retrieval import (  # noqa: PLC0415
+        _AMOUNT_DIGIT_RE,
+        _AMOUNT_PHRASE_RE,
+        _AMOUNT_SCALES,
+        _CARDINALS,
+        _ORDINALS,
+        _TIME_RE,
+        _fold_token,
+        _parse_amount_phrase,
+        _phrase_canonicals,
+    )
 
     folded = unicodedata.normalize("NFKC", text or "")
     folded = re.sub(r"([^\W_])[-­][ \t]*\n[ \t]*(?=[^\W_])",
@@ -1448,6 +1486,58 @@ def _normalize_quote(text: str) -> str:
     })).casefold()
     folded = re.sub(r"(?<=\d)\s*%", " percent", folded)
     folded = re.sub(r"\bper\s+cent\b", "percent", folded)
+    # P33-EXTRACT-RAG: currency symbols/abbreviations, grouped
+    # digits, month names, number words, amount phrases and
+    # clock times are presentation too (₹500/Rs 500/500 rupees,
+    # 1,00,000/100000, December/Dec, fifty percent/50%,
+    # five lakh/500000, 3 pm/15:00). A different currency or
+    # amount still mismatches — dollars is not rupees.
+    folded = folded.replace("₹", " rupees ").replace(
+        "€", " euros ").replace("£", " pounds ")
+    folded = re.sub(r"\$(?=\d)|(?<=\d)\$", " dollars ", folded)
+    folded = re.sub(r"\brs\.?(?=\s*\d)", "rupees", folded)
+    folded = re.sub(r"\brupees?\b", "rupees", folded)
+    folded = re.sub(
+        r"(\d+(?:\.\d+)?)\s+(rupees|euros|pounds|dollars)\b",
+        r"\2 \1", folded)
+    while re.search(r"(?<=\d),(?=\d)", folded):
+        folded = re.sub(r"(?<=\d),(?=\d)", "", folded)
+    folded = re.sub(r"(?<!\d)\.(\d)", r"0.\1", folded)
+    def _amount_sub(match):
+        words = re.split(r"[ -]+", match.group(0).casefold())
+        value = _parse_amount_phrase(words)
+        return str(value) if value is not None else match.group(0)
+
+    folded = _AMOUNT_PHRASE_RE.sub(_amount_sub, folded)
+    folded = _AMOUNT_DIGIT_RE.sub(
+        lambda m: str(int(float(m.group(1)) * _AMOUNT_SCALES[
+            m.group(2).casefold().rstrip("s")]))
+        if float(m.group(1)) * _AMOUNT_SCALES[
+            m.group(2).casefold().rstrip("s")] == int(
+                float(m.group(1)) * _AMOUNT_SCALES[
+                    m.group(2).casefold().rstrip("s")])
+        else m.group(0), folded)
+    def _time_sub(match):
+        canonicals = [canonical for canonical, _s
+                      in _phrase_canonicals(match.group(0))
+                      if canonical.startswith("time")]
+        return canonicals[0] if canonicals else match.group(0)
+
+    folded = _TIME_RE.sub(_time_sub, folded)
+    for month, abbrev in (
+            ("january", "jan"), ("february", "feb"),
+            ("march", "mar"), ("april", "apr"), ("june", "jun"),
+            ("july", "jul"), ("august", "aug"),
+            ("september", "sep"), ("sept", "sep"),
+            ("october", "oct"), ("november", "nov"),
+            ("december", "dec")):
+        folded = re.sub(rf"\b{month}\b", abbrev, folded)
+    folded = re.sub(
+        r"\b(" + "|".join(_CARDINALS) + r")\b",
+        lambda m: _CARDINALS[m.group(1)], folded)
+    folded = re.sub(
+        r"\b(" + "|".join(_ORDINALS) + r")\b",
+        lambda m: _ORDINALS[m.group(1)], folded)
     for contraction, expansion in (
             ("can't", "cannot"), ("won't", "will not"),
             ("it's", "it is"), ("that's", "that is"),

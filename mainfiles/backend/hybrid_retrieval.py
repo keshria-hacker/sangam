@@ -686,6 +686,14 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
         # website -> web site, 21 -> twenty one).
         for variant in _PREFILTER_FORMS.get(term, ()):
             add(variant)
+        # P33-EXTRACT-RAG: phrase spellings of digit and
+        # clock-time canonicals (500000 -> five lakh,
+        # time1500 -> 3 pm / 15:00).
+        for variant in _digit_phrase_forms(term):
+            add(variant)
+            add(variant.capitalize())
+        for variant in _time_prefilter_forms(term):
+            add(variant)
         if term.isdigit() and len(term) >= 4 and not term.startswith("0"):
             add(f"{int(term):,}")
             head, tail = term[:-3], term[-3:]
@@ -1119,7 +1127,7 @@ def _join_invisible(text: str) -> str:
     return text
 
 
-def _prepare(text: str) -> str:
+def _prepare(text: str) -> str:  # noqa: PLR0912 — one branch per spelling family
     prepared = text or ""
     if any(mark in prepared for mark in _INVISIBLE_MARKS) or any(
             "\u202a" <= ch <= "\u202e" or "\u2066" <= ch <= "\u2069"
@@ -1153,6 +1161,48 @@ def _prepare(text: str) -> str:
             r"eighty|ninety)[- ](one|two|three|four|five|six|"
             r"seven|eight|nine)\b",
             lambda m: m.group(1).casefold() + m.group(2).casefold(),
+            prepared)
+        # P33-EXTRACT-RAG: compound ordinals join the same way
+        # (twenty-first / 21st — the P32 leftover scored 0).
+        prepared = re.sub(
+            r"(?i)\b(twenty|thirty|forty|fifty|sixty|seventy|"
+            r"eighty|ninety)[- ](first|second|third|fourth|fifth|"
+            r"sixth|seventh|eighth|ninth)\b",
+            lambda m: m.group(1).casefold() + m.group(2).casefold(),
+            prepared)
+    # P33-EXTRACT-RAG: dotted Latin abbreviations, squared/
+    # cubed units, version shorthand, decimal fractions and
+    # dimension spellings are the same term written short
+    # (e.g./for example, m²/square metres, v2/version 2,
+    # 0.5/half, 3x4/3×4). The spelled form rides beside the
+    # short one; a hex literal (0x10) is not a dimension.
+    if "." in prepared:
+        prepared = re.sub(r"(?i)\be\.g\.?(?=\s|$|[,;:])",
+                          "eg example", prepared)
+        prepared = re.sub(r"(?i)\bi\.e\.?(?=\s|$|[,;:])",
+                          "ie", prepared)
+        prepared = re.sub(r"(?<!\d)0\.5(?!\d)", "0.5 half", prepared)
+        prepared = re.sub(r"(?<!\d)0\.25(?!\d)",
+                          "0.25 quarter", prepared)
+        prepared = re.sub(r"(?<!\d)0\.75(?!\d)",
+                          "0.75 three quarters", prepared)
+    if "²" in prepared or "³" in prepared:
+        prepared = prepared.replace("m²", "m2 square metres")
+        prepared = prepared.replace("m³", "m3 cubic metres")
+        prepared = prepared.replace("ft²", "ft2 square feet")
+    if "sq" in prepared.casefold():
+        prepared = re.sub(r"(?i)\bsq\.?\s*ft\.?\b|\bsqft\b",
+                          "sqft square feet", prepared)
+    if "v" in prepared.casefold():
+        prepared = re.sub(
+            r"(?i)(?<![\w.])v(\d+(?:\.\d+)?)\b",
+            lambda m: f"v{m.group(1)} version {m.group(1)}",
+            prepared)
+    if "x" in prepared.casefold() or "×" in prepared:
+        prepared = re.sub(
+            r"(?<![\w.])(\d+)\s*[x×]\s*(\d+)(?![\w])",
+            lambda m: m.group(0) if m.group(1) == "0"
+            else f"{m.group(1)} {m.group(2)}",
             prepared)
     if "+" in prepared or "#" in prepared or "." in prepared:
         for pattern, replacement in _TECH_SPELLINGS:
@@ -1326,8 +1376,28 @@ _ORDINALS = {
     "thirteenth": "13th", "fourteenth": "14th", "fifteenth": "15th",
     "sixteenth": "16th", "seventeenth": "17th",
     "eighteenth": "18th", "nineteenth": "19th", "twentieth": "20th",
+    # P33-EXTRACT-RAG: the tens/hundred/thousand ordinals and
+    # compound ordinals (twenty-first/21st) join first..twentieth.
+    "thirtieth": "30th", "fortieth": "40th", "fiftieth": "50th",
+    "sixtieth": "60th", "seventieth": "70th", "eightieth": "80th",
+    "ninetieth": "90th", "hundredth": "100th",
+    "thousandth": "1000th",
 }
+_ORDINAL_UNITS = {
+    "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5,
+    "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9,
+}
+_COMPOUND_ORDINALS = {}
+for _ten, _tens in (("twenty", 20), ("thirty", 30), ("forty", 40),
+                    ("fifty", 50), ("sixty", 60), ("seventy", 70),
+                    ("eighty", 80), ("ninety", 90)):
+    for _unit, _digit in _ORDINAL_UNITS.items():
+        _number = _tens + _digit
+        _suffix = {1: "st", 2: "nd", 3: "rd"}.get(_digit, "th")
+        _COMPOUND_ORDINALS[_ten + _unit] = f"{_number}{_suffix}"
 _ORDINAL_WORDS = {digit: word for word, digit in _ORDINALS.items()}
+_ORDINAL_WORDS.update(
+    {digit: word for word, digit in _COMPOUND_ORDINALS.items()})
 _SYMBOL_FORMS = {
     "percent": ("%",), "degree": ("°",), "degrees": ("°",),
     "celsius": ("°C", "°c"), "fahrenheit": ("°F", "°f"),
@@ -1465,6 +1535,15 @@ _ALIAS_PAIRS = [
     ("aug", "august"), ("sep", "september"),
     ("sept", "september"), ("oct", "october"),
     ("nov", "november"), ("dec", "december"),
+    # P33-EXTRACT-RAG: weekday shortenings beside the month
+    # ones (sat/sun stay out — a verb and a noun themselves).
+    ("mon", "monday"), ("tue", "tuesday"), ("tues", "tuesday"),
+    ("wed", "wednesday"), ("thu", "thursday"),
+    ("thur", "thursday"), ("thurs", "thursday"),
+    ("fri", "friday"),
+    ("qty", "quantity"), ("amt", "amount"), ("rs", "rupee"),
+    ("kmph", "kmh"), ("eg", "example"),
+    ("sceptical", "skeptical"), ("scepticism", "skepticism"),
     ("km", "kilometer"), ("km", "kilometre"),
     ("cm", "centimeter"), ("cm", "centimetre"),
     ("mm", "millimeter"), ("mm", "millimetre"),
@@ -1635,8 +1714,14 @@ _NEGATED_CONTRACTIONS = frozenset({
 # the prefilter (half in "1/2", not in "don't", website in
 # "web site", 21 in "twenty one").
 _PREFILTER_FORMS: dict[str, tuple[str, ...]] = {
-    "half": ("1/2", "½"),
-    "quarter": ("1/4", "¼"),
+    "half": ("1/2", "½", "0.5"),
+    "quarter": ("1/4", "¼", "0.25"),
+    # P33-EXTRACT-RAG: document spellings of the short forms.
+    "kmh": ("km/h", "KM/H"),
+    "square": ("m²", "ft²"),
+    "cubic": ("m³",),
+    "eg": ("e.g.", "e.g"),
+    "example": ("e.g.", "e.g"),
     "percent": ("per cent", "Per cent", "PER CENT"),
     "not": ("don't", "dont", "can't", "cant", "won't", "wont",
             "isn't", "isnt", "doesn't", "doesnt", "didn't",
@@ -1649,6 +1734,19 @@ for _joined, _parts in _SPACE_COMPOUND_JOINED.items():
     _PREFILTER_FORMS[_joined] = (
         _spaced, _spaced.capitalize(), _spaced.upper())
 for _word, _digit in _COMPOUND_CARDINALS.items():
+    for _ten in _TENS:
+        if _word.startswith(_ten):
+            _spaced = f"{_ten} {_word[len(_ten):]}"
+            break
+    _forms = (_spaced, _spaced.capitalize(),
+              _spaced.replace(" ", "-"),
+              _spaced.capitalize().replace(" ", "-"))
+    _PREFILTER_FORMS[_digit] = _forms
+    _PREFILTER_FORMS[_word] = _forms
+# P33-EXTRACT-RAG: compound ordinals spell the same way
+# (21st prefetches "twenty-first"; the joined token alone
+# is not a substring of either document spelling).
+for _word, _digit in _COMPOUND_ORDINALS.items():
     for _ten in _TENS:
         if _word.startswith(_ten):
             _spaced = f"{_ten} {_word[len(_ten):]}"
@@ -1769,6 +1867,9 @@ def _variant_group(raw: str, term: str) -> set[str]:  # noqa: PLR0912 — one br
     if term in _ORDINALS:
         group.add(_ORDINALS[term])
         group.add(_ORDINALS[term][:-2])
+    elif term in _COMPOUND_ORDINALS:
+        group.add(_COMPOUND_ORDINALS[term])
+        group.add(_COMPOUND_ORDINALS[term][:-2])
     elif term in _ORDINAL_WORDS:
         group.add(_ORDINAL_WORDS[term])
         group.add(term[:-2])
@@ -1789,6 +1890,18 @@ def _variant_group(raw: str, term: str) -> set[str]:  # noqa: PLR0912 — one br
         group.add(_COMPOUND_CARDINAL_WORDS[term])
     if term in _NEGATED_CONTRACTIONS:
         group.add("not")
+    # P33-EXTRACT-RAG: a dozen is twelve, and the squared/
+    # cubed unit tokens carry their spelled form.
+    if term == "dozen":
+        group.add("12")
+    elif term == "12":
+        group.add("dozen")
+    elif term == "m2":
+        group.update(("square", "metre", "meter"))
+    elif term == "m3":
+        group.update(("cubic", "metre", "meter"))
+    elif term == "sqft":
+        group.update(("square", "foot", "feet"))
     return {v for v in group if v and v not in _STOPWORDS}
 
 
@@ -1814,7 +1927,243 @@ def _space_compounds(text: str) -> list[tuple[str, list[str]]]:
     return out
 
 
-def tokenize(text: str) -> list[str]:
+# P33-EXTRACT-RAG: amount and clock-time phrases are one piece
+# of evidence spelled two ways — "five lakh"/500000, "2.5
+# crore"/25000000, "one hundred five"/105, "3 pm"/"15:00".
+# tokenize emits a canonical token beside the phrase's own
+# terms (the digits for an amount, timeHHMM for a clock time),
+# so either spelling scores against either document spelling;
+# coverage counts the phrase once, and the prefilter spells
+# the phrase back for a digit/canonical query. Indian scales
+# (lakh/crore) are first-class: they are how the user writes
+# amounts. A malformed number phrase ("twenty twenty",
+# "five lakh crore") emits nothing — never a guessed value.
+_AMOUNT_SCALES = {
+    "hundred": 100, "thousand": 1_000, "lakh": 100_000,
+    "lac": 100_000, "million": 1_000_000, "crore": 10_000_000,
+    "billion": 1_000_000_000, "trillion": 1_000_000_000_000,
+    "dozen": 12,
+}
+_AMOUNT_WORDS = (  # noqa: SIM905 — a word list reads as words
+    "zero one two three four five six seven eight nine ten "
+    "eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty thirty forty fifty sixty seventy "
+    "eighty ninety hundred thousand lakh lakhs lac lacs million "
+    "crore crores billion trillion dozen").split()  # noqa: SIM905
+_AMOUNT_PHRASE_RE = re.compile(
+    r"(?i)\b(?:a|an|half|quarter|"
+    + "|".join(_AMOUNT_WORDS)
+    + r")(?:[ -](?:and|a|an|half|quarter|"
+    + "|".join(_AMOUNT_WORDS) + r"))*\b")
+_AMOUNT_DIGIT_RE = re.compile(
+    r"(?<!\d)(\d+(?:\.\d+)?)\s*"
+    r"(thousand|lakh|lakhs|lac|lacs|million|crore|crores|"
+    r"billion|dozen)\b", re.IGNORECASE)
+_TIME_RE = re.compile(
+    r"(?<!\d)(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])\.?m\.?\b"
+    r"|(?<!\d)(\d{1,2}):(\d{2})(?::\d{2})?(?!\d)"
+    r"|(?<!\d)(\d{1,2})(?:\.(\d{2}))?\s*([ap])\.?m\.?\b"
+    r"|\b(noon|midnight)\b", re.IGNORECASE)
+
+
+def _parse_amount_phrase(  # noqa: PLR0911, PLR0912 — one return/branch per amount shape
+        words: list[str]) -> int | None:
+    """Value of an English/Indian amount phrase, else None."""
+    words = [w.rstrip("s") if w in ("lakhs", "lacs", "crores")
+             else w for w in words]
+    if len(words) < 2:
+        return None
+    if words[0] in ("half", "quarter"):
+        if len(words) != 2 or words[1] not in _AMOUNT_SCALES:
+            return None
+        value = _AMOUNT_SCALES[words[1]] // (
+            2 if words[0] == "half" else 4)
+        return value if value * (
+            2 if words[0] == "half" else 4) == \
+            _AMOUNT_SCALES[words[1]] else None
+    if words[0] in ("a", "an"):
+        words = ["one", *words[1:]]
+    total = current = 0
+    last_scale = None
+    hundred_used = False
+    saw_scale = False
+    for word in words:
+        if word == "and":
+            continue
+        if word in _AMOUNT_SCALES and word != "hundred":
+            scale = _AMOUNT_SCALES[word]
+            if last_scale is not None and scale >= last_scale:
+                return None  # scales must descend (lakh crore ✗)
+            total += (current or 1) * scale
+            current = 0
+            last_scale = scale
+            hundred_used = False
+            saw_scale = True
+        elif word == "hundred":
+            if hundred_used:
+                return None
+            current = (current or 1) * 100
+            hundred_used = True
+            saw_scale = True
+        elif word in _CARDINALS:
+            value = int(_CARDINALS[word])
+            if value >= 100:
+                return None
+            if value < 10:
+                if current % 10:
+                    return None  # five five ✗
+            elif current % 100:
+                return None  # twenty twenty ✗
+            current += value
+        else:
+            return None
+    if not saw_scale:
+        return None
+    value = total + current
+    return value if value > 0 else None
+
+
+def _phrase_canonicals(  # noqa: PLR0912 — amount + clock shapes
+        text: str) -> list[tuple[str, set[str]]]:
+    """(canonical token, source terms) per amount/time phrase."""
+    if not text:
+        return []
+    out: list[tuple[str, set[str]]] = []
+    lowered = text.casefold()
+    if any(word in lowered for word in
+           ("lakh", "crore", "hundred", "thousand", "million",
+            "billion", "dozen")):
+        for match in _AMOUNT_PHRASE_RE.finditer(text):
+            words = re.split(r"[ -]+", match.group(0).casefold())
+            value = _parse_amount_phrase(words)
+            if value is not None:
+                source = {term for _raw, term
+                          in _raw_terms(match.group(0))}
+                out.append((str(value), source))
+    for match in _AMOUNT_DIGIT_RE.finditer(text):
+        scale_word = match.group(2).casefold().rstrip("s")
+        value = float(match.group(1)) * _AMOUNT_SCALES[scale_word]
+        if value == int(value) and value > 0:
+            source = {term for _raw, term
+                      in _raw_terms(match.group(0))}
+            out.append((str(int(value)), source))
+    if ":" in text or "am" in lowered or "pm" in lowered \
+            or "noon" in lowered or "midnight" in lowered:
+        for match in _TIME_RE.finditer(text):
+            if match.group(9):
+                hour, minute = (12, 0) if match.group(
+                    9).casefold() == "noon" else (0, 0)
+            elif match.group(1) is not None or \
+                    match.group(4) is not None:
+                hour = int(match.group(1) or match.group(4))
+                minute = int(match.group(2) or match.group(5))
+                meridiem = match.group(3)
+                if meridiem:
+                    if not 1 <= hour <= 12:
+                        continue
+                    hour = hour % 12 + (
+                        12 if meridiem.casefold() == "p" else 0)
+                elif hour == 24 and minute == 0:
+                    hour = 0
+                elif hour > 23:
+                    continue
+            else:
+                hour = int(match.group(6))
+                minute = int(match.group(7) or 0)
+                if not 1 <= hour <= 12:
+                    continue
+                hour = hour % 12 + (
+                    12 if match.group(8).casefold() == "p" else 0)
+            if minute > 59:
+                continue
+            source = {term for _raw, term
+                      in _raw_terms(match.group(0))}
+            out.append((f"time{hour:02d}{minute:02d}", source))
+    return out
+
+
+def _english_number(value: int) -> str:
+    """105 -> 'one hundred five' (prefilter spelling)."""
+    ones = (  # noqa: SIM905 — a word list reads as words
+            "zero one two three four five six seven eight nine "
+            "ten eleven twelve thirteen fourteen fifteen sixteen "
+            "seventeen eighteen nineteen").split()  # noqa: SIM905
+    tens = ("", "", "twenty", "thirty", "forty", "fifty",
+            "sixty", "seventy", "eighty", "ninety")
+
+    def under_thousand(number: int) -> str:
+        parts = []
+        if number >= 100:
+            parts.append(f"{ones[number // 100]} hundred")
+            number %= 100
+        if number >= 20:
+            parts.append(tens[number // 10] + (
+                f" {ones[number % 10]}" if number % 10 else ""))
+        elif number:
+            parts.append(ones[number])
+        return " ".join(parts)
+
+    parts = []
+    for scale, name in ((1_000_000_000, "billion"),
+                        (1_000_000, "million"),
+                        (1_000, "thousand")):
+        if value >= scale:
+            parts.append(f"{under_thousand(value // scale)} {name}")
+            value %= scale
+    if value:
+        parts.append(under_thousand(value))
+    return " ".join(parts) or "zero"
+
+
+def _digit_phrase_forms(term: str) -> list[str]:
+    """Phrase spellings of a digit term for the prefilter:
+    105 -> one hundred five; 500000 -> 5 lakh / five lakh."""
+    if not term.isdigit() or term.startswith("0"):
+        return []
+    value = int(term)
+    forms = []
+    if 100 <= value < 1_000_000_000_000:
+        english = _english_number(value)
+        forms.append(english)
+        if " hundred " in english:
+            forms.append(english.replace(
+                " hundred ", " hundred and ", 1))
+    for scale, name in ((10_000_000, "crore"), (100_000, "lakh")):
+        if value >= scale and value % scale == 0 \
+                and value // scale < 1000:
+            quotient = value // scale
+            forms.append(f"{quotient} {name}")
+            forms.append(f"{_english_number(quotient)} {name}")
+        elif value >= scale // 10 and value % (scale // 10) == 0 \
+                and value < scale * 100:
+            forms.append(f"{value / scale:g} {name}")
+    return forms
+
+
+def _time_prefilter_forms(term: str) -> list[str]:
+    """Clock spellings of a timeHHMM canonical for the prefilter."""
+    match = re.fullmatch(r"time(\d{2})(\d{2})", term)
+    if not match:
+        return []
+    hour, minute = int(match.group(1)), int(match.group(2))
+    hour12 = hour % 12 or 12
+    meridiem = "pm" if hour >= 12 else "am"
+    forms = [f"{hour:02d}:{minute:02d}", f"{hour}:{minute:02d}",
+             f"{hour12}:{minute:02d} {meridiem}",
+             f"{hour12}:{minute:02d} {meridiem.upper()}",
+             f"{hour12}:{minute:02d}{meridiem}"]
+    if minute == 0:
+        forms += [f"{hour12} {meridiem}",
+                  f"{hour12} {meridiem.upper()}",
+                  f"{hour12}{meridiem}"]
+    if (hour, minute) == (12, 0):
+        forms.append("noon")
+    if (hour, minute) == (0, 0):
+        forms += ["midnight", "24:00"]
+    return forms
+
+
+def tokenize(text: str) -> list[str]:  # noqa: PLR0912 — one branch per token family
     """Case-folded Unicode word tokens, stopwords removed.
 
     Spaceless-script runs (CJK, Thai, Lao, Khmer, Myanmar, Yi,
@@ -1855,6 +2204,13 @@ def tokenize(text: str) -> list[str]:
             joined = _fold_token(head + tail)
             if joined and joined not in _STOPWORDS:
                 tokens.append(joined)
+    # P33-EXTRACT-RAG: amount/clock-time canonicals ride beside
+    # the phrase terms (five lakh -> 500000, 3 pm -> time1500).
+    seen_tokens = set(tokens)
+    for canonical, _source in _phrase_canonicals(text):
+        if canonical not in seen_tokens:
+            tokens.append(canonical)
+            seen_tokens.add(canonical)
     return [t for t in tokens if t and t not in _STOPWORDS]
 
 
@@ -2002,7 +2358,17 @@ def query_term_coverage(query: str, text: str) -> float:
     for (_raw, term), group in zip(raw_terms, groups, strict=True):
         if group & present:
             covered.add(term)
-    effective = terms - joined_forms - variant_only
+    # P33-EXTRACT-RAG: an amount/clock-time phrase is one piece
+    # of evidence — its canonical in the text covers the phrase
+    # terms, and the canonical itself is not an extra term.
+    canonicals = _phrase_canonicals(query)
+    canonical_tokens = {canonical for canonical, _s in canonicals}
+    covered_source: set[str] = set()
+    for canonical, source in canonicals:
+        if canonical in present:
+            covered_source.update(source)
+    covered.update(covered_source & terms)
+    effective = terms - joined_forms - variant_only - canonical_tokens
     if not effective:
         effective = terms - variant_only or terms
     if len(effective) > 1 and "".join(
@@ -2011,7 +2377,9 @@ def query_term_coverage(query: str, text: str) -> float:
     score = len(covered & effective) / len(effective)
     if groups and any(len(group) > 1 for group in groups):
         group_score = sum(
-            1 for group in groups if group & present) / len(groups)
+            1 for (_raw, term), group in zip(
+                raw_terms, groups, strict=True)
+            if group & present or term in covered_source) / len(groups)
         # The group fraction is the honest one when variants are
         # in play; the compound score above can still win for a
         # joined-compound match the groups cannot see.
