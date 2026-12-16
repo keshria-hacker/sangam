@@ -14,6 +14,7 @@ from backend.run_guardrails import (
     set_run_idempotency_resource,
     settle_and_release_claim,
 )
+from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
 from backend.run_history import (
     RunOutcome,
     append_step,
@@ -662,7 +663,7 @@ async def route_dry_run(payload: DryRouteIn,
             "note": "Preview only — nothing was run."}
 
 
-class TwoAxisIn(BaseModel):
+class TwoAxisIn(KeyedIn):
     diff: str = Field(min_length=1, max_length=60000)
     spec: str = Field(min_length=1, max_length=8000)
     standards: str = Field(default="", max_length=8000)
@@ -677,22 +678,35 @@ async def code_review_two_axis(payload: TwoAxisIn,
     reported side by side, never averaged into one score."""
     model_id = payload.model or await llm.default_model_id(
         db, user_id=current_user.id)
-    if not model_id:
-        raise HTTPException(status_code=422, detail="No model configured")
+    shown_once: dict = {}
 
-    async def complete(messages: list[dict]) -> str:
-        parts: list[str] = []
-        async for chunk in llm.stream_completion(
-                model_id, messages, db, temperature=0.3,
-                user_id=current_user.id):
-            parts.append(chunk if isinstance(chunk, str)
-                         else (getattr(chunk, "text", None) or ""))
-        return "".join(parts)
+    async def _produce():
+        if not model_id:
+            raise PreEffectRefusal(422, "No model configured")
 
-    result = await two_axis_review(
-        complete, diff=payload.diff, spec=payload.spec,
-        standards=payload.standards)
-    return {"model_id": model_id, **result}
+        async def complete(messages: list[dict]) -> str:
+            parts: list[str] = []
+            async for chunk in llm.stream_completion(
+                    model_id, messages, db, temperature=0.3,
+                    user_id=current_user.id):
+                parts.append(chunk if isinstance(chunk, str)
+                             else (getattr(chunk, "text", None) or ""))
+            return "".join(parts)
+
+        result = await two_axis_review(
+            complete, diff=payload.diff, spec=payload.spec,
+            standards=payload.standards)
+        out = {"model_id": model_id, **result}
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        current_user.id, scope="agents-code-review-two-axis",
+        label="code review", kind="agent",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200,
+        text=payload.diff + payload.spec + payload.standards,
+        model_id=model_id, calls=2, output_tokens=4096)
 
 
 class ShareIn(BaseModel):

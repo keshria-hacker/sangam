@@ -1,5 +1,17 @@
 # Sangam changelog
 
+## Phase 42 (in progress, 2026-12-17)
+
+- Automation/agent: group-chat turn/redo, podcast
+  create/script, typed-decision ask/photo, two-axis code
+  review, media-graph run and engineering
+  create/advance/chain run/review/fix/finish exactly-once
+  with worst-case budget reserve before the claim and CAS
+  transitions; local/free models never cap-refused through
+  the single-call helper; secret-scrub siblings closed
+  (group/podcast/typed/engineering error text). Detail:
+  `docs/planning/phase42/P42-AUTO-AGENT.md`.
+
 ## Phase 41 (2026-12-17)
 
 - Spreadsheet: distribution family + DOLLAR/FIXED (75

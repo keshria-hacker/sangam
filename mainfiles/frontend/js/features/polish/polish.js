@@ -51,6 +51,24 @@ function retryStatus(status, message, retry) {
   status.appendChild(btn);
 }
 
+// P42-AUTO-AGENT: one idempotency key per spend/create intent,
+// scoped to the exact submitted content, kept while the outcome
+// is unknown (lost response / still running) and rotated after a
+// definitive answer, so a deliberate repeat is a new action.
+const intentKeys = new Map();
+function intentKey(scope) {
+  if (!intentKeys.has(scope)) {
+    intentKeys.set(scope, globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
+  return intentKeys.get(scope);
+}
+function settleIntent(scope, error) {
+  if (!error || (error.status && error.status !== 409)) {
+    intentKeys.delete(scope);
+  }
+}
+
 const FOCI = ['all', 'academic', 'news', 'code', 'docs', 'discussion', 'images', 'videos'];
 
 // ------------------------------------------------------------------ search
@@ -268,11 +286,20 @@ export async function renderGroupChatSection(container) {
         redo.addEventListener('click', (event) => {
           void once(event.currentTarget, async () => {
           status.textContent = `Redoing ${msg.speaker_name}…`;
+          const scope = `gc-redo:${group.id}:${msg.id}`;
           try {
-            await apiPost(`/group-chats/${group.id}/messages/${msg.id}/redo`, {});
+            const result = await (await apiPost(
+              `/group-chats/${group.id}/messages/${msg.id}/redo`,
+              { idempotency_key: intentKey(scope) })).json();
+            settleIntent(scope);
             await loadGroup(group.id);
-            status.textContent = 'Reply redone; the previous version is kept in its history.';
-          } catch (error) { status.textContent = `Redo failed. ${error.message}`; }
+            status.textContent = result.deduplicated
+              ? 'That redo already ran, so it was not run again.'
+              : 'Reply redone; the previous version is kept in its history.';
+          } catch (error) {
+            settleIntent(scope, error);
+            status.textContent = `Redo failed. ${error.message}`;
+          }
           });
         });
         row.appendChild(redo);
@@ -331,13 +358,20 @@ export async function renderGroupChatSection(container) {
       markInvalid(participantsEl);
       return;
     }
+    const payload = {
+      title: titleEl.value.trim(),
+      participants,
+      order_mode: wrap.querySelector('[data-gc-order]').value,
+    };
+    const scope = `gc-create:${JSON.stringify(payload)}`;
     try {
       const group = await (await apiPost('/group-chats', {
-        title: titleEl.value.trim(),
-        participants,
-        order_mode: wrap.querySelector('[data-gc-order]').value,
+        ...payload, idempotency_key: intentKey(scope),
       })).json();
-      status.textContent = 'Group created.';
+      settleIntent(scope);
+      status.textContent = group.deduplicated
+        ? 'That group already exists — showing it.'
+        : 'Group created.';
       try {
         await refreshList(group.id);
       } catch {
@@ -347,7 +381,10 @@ export async function renderGroupChatSection(container) {
         return;
       }
       wrap.querySelector('[data-gc-input]')?.focus();
-    } catch (error) { status.textContent = `Could not create group. ${error.message}`; }
+    } catch (error) {
+      settleIntent(scope, error);
+      status.textContent = `Could not create group. ${error.message}`;
+    }
     });
   });
   wrap.querySelector('[data-gc-send]').addEventListener('click', (event) => {
@@ -365,16 +402,23 @@ export async function renderGroupChatSection(container) {
       return;
     }
     status.textContent = 'Speakers are replying in order…';
+    const scope = `gc-turn:${current.id}:${sent}`;
     try {
       const result = await (await apiPost(`/group-chats/${current.id}/turn`,
-        { content: sent })).json();
+        { content: sent, idempotency_key: intentKey(scope) })).json();
+      settleIntent(scope);
       // Never lose words typed while the speakers were replying.
       if (input.value === sent) input.value = '';
       await loadGroup(current.id);
-      status.textContent = result.failures?.length
-        ? `Done, with failures: ${result.failures.map((f) => `${f.speaker_name} (${f.error})`).join('; ')}`
-        : 'All speakers replied.';
-    } catch (error) { status.textContent = `Send failed. ${error.message}`; }
+      status.textContent = result.deduplicated
+        ? 'That message already ran, so it was not sent again.'
+        : result.failures?.length
+          ? `Done, with failures: ${result.failures.map((f) => `${f.speaker_name} (${f.error})`).join('; ')}`
+          : 'All speakers replied.';
+    } catch (error) {
+      settleIntent(scope, error);
+      status.textContent = `Send failed. ${error.message}`;
+    }
     });
   });
   try { await refreshList(); } catch { retryStatus(status, 'Could not load group chats.', refreshList); }
@@ -508,25 +552,35 @@ export async function renderPodcastSection(container) {
       return;
     }
     if (!await confirmDiscardScript()) return;
+    const payload = {
+      title: titleEl.value.trim(),
+      topic: wrap.querySelector('[data-pod-topic]').value,
+      source_text: wrap.querySelector('[data-pod-source]').value,
+      profile: {
+        preset: wrap.querySelector('[data-pod-profile]').value,
+        length_minutes: length,
+      },
+      speakers,
+    };
+    const scope = `pod-create:${JSON.stringify(payload)}`;
     try {
       const ep = await (await apiPost('/podcasts', {
-        title: titleEl.value.trim(),
-        topic: wrap.querySelector('[data-pod-topic]').value,
-        source_text: wrap.querySelector('[data-pod-source]').value,
-        profile: {
-          preset: wrap.querySelector('[data-pod-profile]').value,
-          length_minutes: length,
-        },
-        speakers,
+        ...payload, idempotency_key: intentKey(scope),
       })).json();
-      status.textContent = 'Episode created.';
+      settleIntent(scope);
+      status.textContent = ep.deduplicated
+        ? 'That episode already exists — showing it.'
+        : 'Episode created.';
       try {
         await refreshList(ep.id);
       } catch {
         retryStatus(status, 'Episode created, but the list could not refresh.',
           () => refreshList(ep.id));
       }
-    } catch (error) { status.textContent = `Could not create episode. ${error.message}`; }
+    } catch (error) {
+      settleIntent(scope, error);
+      status.textContent = `Could not create episode. ${error.message}`;
+    }
     });
   });
   wrap.querySelector('[data-pod-generate]').addEventListener('click', (event) => {
@@ -539,19 +593,28 @@ export async function renderPodcastSection(container) {
     if (!await confirmDiscardScript()) return;
     const submittedScript = scriptBox.value;
     status.textContent = 'Writing the script…';
+    const model = wrap.querySelector('[data-pod-model]').value.trim();
+    const scope = `pod-script:${current.id}:${model}:${savedScript}`;
     try {
       const result = await (await apiPost(`/podcasts/${current.id}/script/generate`,
-        { model: wrap.querySelector('[data-pod-model]').value.trim() })).json();
+        { model, idempotency_key: intentKey(scope) })).json();
+      settleIntent(scope);
       const typedWhileGenerating = scriptBox.value;
       showEpisode(result.episode);
       if (typedWhileGenerating !== submittedScript) {
         scriptBox.value = typedWhileGenerating;
         status.textContent += ' Words you typed while it wrote are kept in the box, unsaved.';
       }
+      if (result.deduplicated) {
+        status.textContent += ' That generation already ran, so it was not run again.';
+      }
       if (result.model_error) {
         status.textContent += ` Model failed (${result.model_error}); extractive fallback used and labelled.`;
       }
-    } catch (error) { status.textContent = `Script generation failed. ${error.message}`; }
+    } catch (error) {
+      settleIntent(scope, error);
+      status.textContent = `Script generation failed. ${error.message}`;
+    }
     });
   });
   wrap.querySelector('[data-pod-save-script]').addEventListener('click', (event) => {

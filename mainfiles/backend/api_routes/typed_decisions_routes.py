@@ -24,6 +24,7 @@ from typing import Any
 from backend import llm
 from backend.auth import get_current_user
 from backend.database import get_db
+from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
 from backend.typed_decisions import (
     DEFAULT_LOCAL_BASE_URL,
     DEFAULT_LOCAL_MODEL,
@@ -31,6 +32,7 @@ from backend.typed_decisions import (
     LocalDecisionEngine,
     LocalEngineNotEvaluated,
     ProviderDecisionEngine,
+    abstain_payload,
     ask_decision,
     calibration_summary,
     confirm_decision,
@@ -48,7 +50,7 @@ from .common import router
 MAX_IMAGE_BYTES = 10_000_000
 
 
-class AskDecisionIn(BaseModel):
+class AskDecisionIn(KeyedIn):
     question: str
     question_type: str = "choice"
     allowed_answers: list[str]
@@ -60,7 +62,7 @@ class AskDecisionIn(BaseModel):
     score_range: list[float] | None = None
 
 
-class PhotoVsRecordIn(BaseModel):
+class PhotoVsRecordIn(KeyedIn):
     reference_image_b64: str
     target_image_b64: str
     record_text: str | None = None
@@ -171,6 +173,37 @@ async def list_decisions(limit: int = 50,
     return {"decisions": [decision_to_dict(r) for r in rows]}
 
 
+async def _reserve_model(payload_engine: str, db: AsyncSession,
+                         user: Any) -> str | None:
+    """Model to reserve against before the claim (P42): the local
+    engine is local/free (never cap-refused); the provider engine
+    reserves its resolved model, or None when none is configured
+    (produce then refuses pre-effect, intent unburned)."""
+    name = (payload_engine or "provider").strip().lower()
+    if name == "local":
+        return "local::typed-decision"
+    if name != "provider":
+        raise HTTPException(
+            status_code=422,
+            detail=f"unknown decision engine: {name!r} (provider | local)")
+    try:
+        return await llm.default_model_id(db, user_id=user.id)
+    except Exception:  # noqa: BLE001 — a key lookup failure is "no model"
+        return None
+
+
+def _prevalidate(question: str, question_type: str,
+                 allowed_answers: list[str],
+                 score_range: list[float] | None) -> None:
+    """Static shape refuses pre-claim, before any spend (P42)."""
+    try:
+        abstain_payload(
+            question=question, question_type=question_type,
+            allowed_answers=allowed_answers, score_range=score_range)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.post("/decisions/ask")
 async def ask_typed_decision(payload: AskDecisionIn,
                              db: AsyncSession = Depends(get_db),
@@ -181,21 +214,38 @@ async def ask_typed_decision(payload: AskDecisionIn,
             validate_threshold(payload.threshold)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    engine, engine_name = await _resolve_engine(
-        payload.engine, db, user)
-    try:
-        record = await ask_decision(
-            db=db, user_id=user.id, question=payload.question,
-            question_type=payload.question_type,
-            allowed_answers=payload.allowed_answers,
-            evidence=payload.evidence, threshold=payload.threshold,
-            engine=engine, engine_name=engine_name,
-            score_range=payload.score_range)
-    except LocalEngineNotEvaluated as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return record
+    _prevalidate(payload.question, payload.question_type,
+                 payload.allowed_answers, payload.score_range)
+    model_id = await _reserve_model(payload.engine, db, user)
+    shown_once: dict = {}
+
+    async def _produce():
+        try:
+            engine, engine_name = await _resolve_engine(
+                payload.engine, db, user)
+        except HTTPException as exc:
+            raise PreEffectRefusal(
+                exc.status_code, str(exc.detail)) from exc
+        try:
+            record = await ask_decision(
+                db=db, user_id=user.id, question=payload.question,
+                question_type=payload.question_type,
+                allowed_answers=payload.allowed_answers,
+                evidence=payload.evidence, threshold=payload.threshold,
+                engine=engine, engine_name=engine_name,
+                score_range=payload.score_range)
+        except LocalEngineNotEvaluated as exc:
+            raise PreEffectRefusal(422, str(exc)) from exc
+        except ValueError as exc:
+            raise PreEffectRefusal(422, str(exc)) from exc
+        shown_once.update(record)
+        return record
+
+    return await run_create_once(
+        user.id, scope="typed-decision-ask", label="typed decision",
+        kind="decision", key=payload.idempotency_key,
+        produce=_produce, shown_once=shown_once, status_code=200,
+        text=payload.question, model_id=model_id, output_tokens=1024)
 
 
 @router.post("/decisions/photo-vs-record")
@@ -218,27 +268,45 @@ async def photo_vs_record(payload: PhotoVsRecordIn,
     reference = _decode_b64(payload.reference_image_b64,
                             "reference_image_b64")
     target = _decode_b64(payload.target_image_b64, "target_image_b64")
-    engine, engine_name = await _resolve_engine(
-        payload.engine, db, user)
+    model_id = await _reserve_model(payload.engine, db, user)
     evidence: dict[str, Any] = {
         "check": "photo-vs-record",
         "record_text": (payload.record_text or "")[:2000],
     }
-    try:
-        record = await ask_decision(
-            db=db, user_id=user.id,
-            question=("Do the reference image and the target image show the "
-                      "same item described by the record?"),
-            question_type="choice", allowed_answers=["match", "mismatch"],
-            evidence=evidence,
-            images=[_image_part(reference), _image_part(target)],
-            threshold=payload.threshold, engine=engine,
-            engine_name=engine_name)
-    except LocalEngineNotEvaluated as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return record
+    shown_once: dict = {}
+
+    async def _produce():
+        try:
+            engine, engine_name = await _resolve_engine(
+                payload.engine, db, user)
+        except HTTPException as exc:
+            raise PreEffectRefusal(
+                exc.status_code, str(exc.detail)) from exc
+        try:
+            record = await ask_decision(
+                db=db, user_id=user.id,
+                question=("Do the reference image and the target image "
+                          "show the same item described by the record?"),
+                question_type="choice",
+                allowed_answers=["match", "mismatch"],
+                evidence=evidence,
+                images=[_image_part(reference), _image_part(target)],
+                threshold=payload.threshold, engine=engine,
+                engine_name=engine_name)
+        except LocalEngineNotEvaluated as exc:
+            raise PreEffectRefusal(422, str(exc)) from exc
+        except ValueError as exc:
+            raise PreEffectRefusal(422, str(exc)) from exc
+        shown_once.update(record)
+        return record
+
+    return await run_create_once(
+        user.id, scope="typed-decision-photo",
+        label="photo decision", kind="decision",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200,
+        text=(payload.record_text or "")[:2000],
+        model_id=model_id, output_tokens=1024)
 
 
 @router.post("/decisions/{decision_id}/confirm")
@@ -251,7 +319,8 @@ async def confirm_typed_decision(decision_id: str, payload: ConfirmDecisionIn,
             db, decision_id=decision_id, user_id=user.id,
             verdict=payload.verdict)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        status = 409 if "already confirmed" in str(exc) else 422
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
     if row is None:
         raise HTTPException(status_code=404, detail="decision not found")
     return decision_to_dict(row)

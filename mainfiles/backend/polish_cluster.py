@@ -31,7 +31,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 # P39-PERF: tables live in the light polish_models module (startup
 # registration must not compile this module); re-exported
@@ -55,6 +55,20 @@ def _loads(raw: str | None, fallback: Any) -> Any:
     except (ValueError, TypeError):
         return fallback
     return value if type(value) is type(fallback) else fallback
+
+
+def _scrub_error(exc: Exception) -> str:
+    """P42-AUTO-AGENT: provider error text is secret-scrubbed
+    before it rides an answer/record (it previously rode raw)."""
+    from .run_history import scrub_replay_value  # noqa: PLC0415
+
+    return str(scrub_replay_value(
+        f"{type(exc).__name__}: {exc}"))[:300]
+
+
+class ConcurrentEditError(RuntimeError):
+    """A racing edit won; the caller answers a plain 409 instead
+    of overwriting it (P42 conditional transitions)."""
 
 
 def validate_participants(participants: Any) -> list[dict]:
@@ -195,7 +209,7 @@ async def run_group_turn(db: Any, group: GroupConversation, *, content: str,
         except Exception as exc:  # noqa: BLE001 — one speaker never blocks the rest
             failures.append({"speaker_id": participant["id"],
                              "speaker_name": participant["name"],
-                             "error": f"{type(exc).__name__}: {exc}"[:300]})
+                             "error": _scrub_error(exc)})
             continue
         msg = GroupMessage(
             id=f"gm-{uuid.uuid4().hex[:12]}", group_id=group_id,
@@ -251,12 +265,26 @@ async def redo_group_message(db: Any, group: GroupConversation,
         db, user_id)
     if not text:
         raise RuntimeError("model returned an empty reply")
-    msg = await db.get(GroupMessage, msg_id)
     versions = _loads(old_versions, [])
     versions.append(old_content)
-    msg.versions_json = json.dumps(versions[-10:])
-    msg.content = text
-    msg.model = participant["model"]
+    # P42-AUTO-AGENT: conditional splice on the exact content/
+    # versions read — a racing redo/edit is a plain conflict,
+    # never a silent overwrite that loses a version.
+    result = await db.execute(
+        update(GroupMessage)
+        .where(GroupMessage.id == msg_id,
+               GroupMessage.content == old_content,
+               GroupMessage.versions_json == old_versions)
+        .values(content=text, model=participant["model"],
+                versions_json=json.dumps(versions[-10:]))
+        .execution_options(synchronize_session=False))
+    if not result.rowcount:
+        raise ConcurrentEditError(
+            "That reply changed while it was being redone; "
+            "reload the group and redo again.")
+    await db.commit()
+    msg = await db.get(GroupMessage, msg_id)
+    await db.refresh(msg)
     fresh = await db.get(GroupConversation, group_id)
     if fresh is not None:
         fresh.updated_at = datetime.now(UTC)
@@ -405,6 +433,9 @@ def extractive_script(ep: PodcastEpisode, speakers: list[dict],
 async def generate_script(db: Any, ep: PodcastEpisode, *, model: str) -> dict:
     """Model-written script when a model answers; extractive fallback
     (labelled) otherwise. Caller commits."""
+    snapshot = {field: getattr(ep, field) for field in (
+        "title", "topic", "source_text", "profile_json",
+        "speakers_json", "script_json")}
     speakers = _loads(ep.speakers_json, [])
     profile = _loads(ep.profile_json, {})
     cast = "; ".join(
@@ -434,14 +465,31 @@ async def generate_script(db: Any, ep: PodcastEpisode, *, model: str) -> dict:
             if script:
                 source = "model"
         except Exception as exc:  # noqa: BLE001 — fallback is labelled, not hidden
-            error = f"{type(exc).__name__}: {exc}"[:300]
+            error = _scrub_error(exc)
     if not script:
         script = extractive_script(ep, speakers, profile)
-    ep.script_json = json.dumps(script)
-    ep.script_source = source
-    ep.status = "scripted"
-    ep.updated_at = datetime.now(UTC)
-    await db.flush()
+    # P42-AUTO-AGENT: conditional settle on the exact episode
+    # read — an edit landing mid-generation keeps its script
+    # instead of being overwritten by the generated one.
+    result = await db.execute(
+        update(PodcastEpisode)
+        .where(PodcastEpisode.id == ep.id,
+               PodcastEpisode.user_id == ep.user_id,
+               PodcastEpisode.title == snapshot["title"],
+               PodcastEpisode.topic == snapshot["topic"],
+               PodcastEpisode.source_text == snapshot["source_text"],
+               PodcastEpisode.profile_json == snapshot["profile_json"],
+               PodcastEpisode.speakers_json == snapshot["speakers_json"],
+               PodcastEpisode.script_json == snapshot["script_json"])
+        .values(script_json=json.dumps(script), script_source=source,
+                status="scripted", updated_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False))
+    if not result.rowcount:
+        raise ConcurrentEditError(
+            "This episode changed while the script was being "
+            "written; reload it and generate again.")
+    await db.commit()
+    await db.refresh(ep)
     return {"script": script, "script_source": source, "model_error": error}
 
 

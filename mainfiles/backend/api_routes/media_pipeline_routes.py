@@ -71,6 +71,8 @@ from ..media_pipeline.graph import (
 )
 from ..media_pipeline.overlay import render_overlay_svg, validate_annotations
 from ..media_pipeline.storyboard import still_prompts, validate_scene_plan
+from backend.run_history import scrub_replay_value
+from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
 from .common import router
 
 
@@ -386,7 +388,7 @@ async def transform_design_system(sid: str, payload: TransformIn,
 
 # ---------------------------------------------------------------- graph
 
-class GraphIn(BaseModel):
+class GraphIn(KeyedIn):
     graph: dict
 
 
@@ -450,12 +452,39 @@ async def graph_run(payload: GraphIn, user=Depends(get_current_user)):
                 "tts": _tts, "image_generate": _image,
                 "diagram_validate": _diagram, "subtitle_export": _subtitle,
                 "design_critique": _critique, "overlay": _overlay}
-    try:
-        return execute_graph(payload.graph, handlers)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    # P42-AUTO-AGENT: static validation refuses pre-claim; spend
+    # nodes (image/TTS engines) reserve the worst case before the
+    # claim (image-route precedent: token axis, "image-engine"),
+    # a pure graph spends nothing and is never cap-refused.
+    errors = validate_graph(payload.graph)
+    if errors:
+        raise HTTPException(
+            status_code=422,
+            detail=f"invalid graph: {errors[0]['message']}")
+    nodes = payload.graph.get("nodes") or []
+    spend = [n for n in nodes if isinstance(n, dict)
+             and n.get("type") in ("image_generate", "tts")]
+    shown_once: dict = {}
+
+    async def _produce():
+        try:
+            out = execute_graph(payload.graph, handlers)
+        except ValueError as exc:
+            raise PreEffectRefusal(422, str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=str(scrub_replay_value(str(exc)))) from exc
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope="media-graph-run", label="media graph run",
+        kind="media", key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200,
+        text=json.dumps(payload.graph, default=str)[:8000],
+        model_id=("image-engine" if spend else None),
+        calls=max(1, len(spend)), output_tokens=1500)
 
 
 # ---------------------------------------------------------------- overlay/storyboard
