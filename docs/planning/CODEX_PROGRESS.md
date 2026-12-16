@@ -7576,3 +7576,28 @@ Q3 bounded slow paths + SSRF pin + lazy 79/916 (eager 344) +
 coverage 86.39%. Final tabs 406/smoke 155, first-load 448,144 B
 gz. Counts 729/4/0, local only; Windows/phone retest pending,
 pairing not claimed.
+
+## Phase 31 COMPLETE (2026-12-16)
+
+Seven batches merged on base `eff22c31`: OFFICE `0e88681a`
+(OFFSET/INDIRECT/TEXT/IFS/financial/dynamic-array parity both engines,
+LibreOffice verified), EXTRACT-RAG `9653d8ec` (hyphenation/inflection
+search, metadata honesty, RDFa/@id, chunk context, citation ranges),
+AUTO-AGENT `d0601545` (idempotency every remaining workflow run path +
+intent keys, reservation release), UI24 `628c9851` (unseen-state
+honesty, Chromium 60/60), CREATIVE-EVERYDAY `6a579492` (concrete/
+solar/appliance/field/list/numbers/music + drawing grid, no AI),
+PERF-STRESS `6a566860` (lazy 84/1,037, eager shared 233, CPU
+2.517→2.450 s, devices/voice bounds), DOCS `df7c791b` (20 stale-claim
+groups). Merge head `edff828a`, seams `d6770d9a`/`fbe04715`/
+`1de03c92`/`0013b226`/`07c25376`. Milestone: raw 7,754/33/112 of
+7,899 in 24 sections + integration 42/42; 8 genuine seam fixes delta
+115 passed, 25 known virtual-adapter LAN env failures —
+**7,762 passed-equivalent / 0 genuine / 112 skipped**; tabs 406 +
+smoke 155 PASS; gates green; shape 1,329 routes / 111 modules / 183
+tables / Alembic 67 / 155 JS / 554 test files (548 top-level) / 29
+tabs / 65 tools / 46 steps / 135 settings / 20 artwork (68 variants) /
+179 icons / 46 skills / lazy 84/1,037 / first-load 448,144 B gz.
+Counts 729/4/0. Leftovers/gates as in RESUME Phase 31 section
+(Windows/phone retest pending, pairing not claimed; live legs
+unexercised; 4 Partials). Phase 32 next, non-stop.

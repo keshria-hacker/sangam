@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Phase 31 COMPLETE — milestone verification (2026-12-16)
+
+- Seven batches merged (office formula parity, extract/RAG depth,
+  automation/agent idempotency, UI round 24, creative/everyday no-AI,
+  lazy-route perf + devices/voice bounds, docs accuracy); seam fixes:
+  deterministic 128 formula-depth cap in both engines, re-based CSS
+  pins, pinned-stream test mock, tabs harness intent keys.
+- Milestone: raw 7,754 passed / 33 failed / 112 skipped of 7,899
+  collected in 24 sections + integration; 8 genuine seam failures
+  fixed and delta-verified (115 passed), 25 known virtual-adapter LAN
+  environment failures (pairing not claimed) — **7,762
+  passed-equivalent / 0 genuine / 112 skipped**; tabs 406 PASS + smoke
+  155 PASS; first-load 448,144 B gz. Counts 729/4/0; local only.
+
 ### Phase 31 P31-OFFICE — unknown-by-name formulas closed (2026-12-16)
 
 - The P30 recorded leftovers now calculate in both engines
