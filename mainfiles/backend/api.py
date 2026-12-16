@@ -233,11 +233,15 @@ if not _lazy_routes_enabled():
         disconnect_connector,
         list_connectors,
     )
-from .api_routes.media_jobs_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    create_media_job,
-    get_media_job,
-    list_media_jobs,
-)
+# P36-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.media_jobs_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        create_media_job,
+        get_media_job,
+        list_media_jobs,
+    )
 # P29-PERF lazy route module (see lazy_routes.py); eager if
 # SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
 # __getattr__ below, loading the module on first access.
@@ -534,11 +538,16 @@ if not _lazy_routes_enabled():
         enable_extension,
         list_extensions,
     )
-from .api_routes.media_routes import (  # noqa: F401, I001 — registration order is load-bearing
-    get_media,
-    load_media_attachment,
-    upload_media,
-)
+# P36-PERF lazy route module (see lazy_routes.py); eager if
+# SANGAM_LAZY_ROUTES=0. Helpers eager chats/chat_stream need live
+# in backend.media_store. Re-exported names resolve through
+# __getattr__ below, loading the module on first access.
+if not _lazy_routes_enabled():
+    from .api_routes.media_routes import (  # noqa: F401, I001 — registration order is load-bearing
+        get_media,
+        load_media_attachment,
+        upload_media,
+    )
 # P30-PERF lazy route module (see lazy_routes.py); eager if
 # SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
 # __getattr__ below, loading the module on first access.
@@ -990,6 +999,12 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
     "list_provider_keys": ("providers_routes", "list_provider_keys"),
     "refresh_provider_models": ("providers_routes", "refresh_provider_models"),
     "set_provider_key": ("providers_routes", "set_provider_key"),
+    "create_media_job": ("media_jobs_routes", "create_media_job"),
+    "get_media_job": ("media_jobs_routes", "get_media_job"),
+    "list_media_jobs": ("media_jobs_routes", "list_media_jobs"),
+    "get_media": ("media_routes", "get_media"),
+    "load_media_attachment": ("media_routes", "load_media_attachment"),
+    "upload_media": ("media_routes", "upload_media"),
 }
 
 

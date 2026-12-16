@@ -15,7 +15,6 @@ from backend.http_client import async_client
 from backend.json_store import atomic_write_text
 from backend.line_diff import unified_diff as _fast_unified_diff
 from backend.api_routes.common import _background_tasks
-from backend.api_routes.media_jobs_routes import _execute_media_job
 from backend.auth import tool_owner_id
 from backend.database import AsyncSessionLocal
 from backend.models import MediaJob
@@ -404,6 +403,13 @@ async def render_motion_scene_handler(
                 id=job_id, user_id=owner_id, kind="motion",
                 input_json=json.dumps(payload)))
             await session.commit()
+        # P36-PERF: media-jobs routes register lazily; the executor
+        # is imported at call time (first motion render), not at
+        # startup via this eager tools module.
+        from backend.api_routes.media_jobs_routes import (  # noqa: PLC0415 — lazy routes (P36-PERF)
+            _execute_media_job,
+        )
+
         task = asyncio.create_task(_execute_media_job(job_id, owner_id))
         _background_tasks.add(task)
         task.add_done_callback(_background_tasks.discard)

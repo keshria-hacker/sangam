@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 
-from .api_routes.media_routes import read_media_items
+from .media_store import read_media_items
 
 _FILE_ID_RE = re.compile(r"[a-f0-9]{12}")
 

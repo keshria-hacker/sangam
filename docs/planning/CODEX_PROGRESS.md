@@ -7838,3 +7838,21 @@ steps / 135 settings / 179 icons / 46 skills / lazy
 100/1,267 (51 eager). Counts 729/4/0; Partials SG-0095,
 SG-0184, SG-0189, SG-0676. Local only, no push/packaging,
 flagged untouched, language held. Phase 36 next non-stop.
+## Phase 36 batch P36-PERF-STRESS (2026-12-16, branch p36-perf)
+Lazy slice 12 on Phase 35 base `684d0db5`: media (6) +
+media_jobs (8) register lazily — 102 modules / 1,281 routes
+lazy, eager shared 51→37, eager public 0, tables 184 at
+import, OpenAPI canonical byte-identical to base, no-shadow
+both lazy orders, import CPU median 2.249→2.204 s interleaved
+(−2.0%, 4/7 pairs), peak RSS −0.6 MB (7/7). Media helpers in
+light `backend.media_store` (identical re-exports);
+`tools.builtin` imports the media-job executor at call time.
+Stress: conditional cancel transition (approve race),
+conditional executor claim + corrupt-state degradation,
+bounded media-job inputs (chapters/steps/structured JSON/
+strings/budget). New tests 11 passed; P27–P35 perf + Q3
+121 passed after pin updates; media neighbours 87 passed;
+arch gate exit 0. Remaining eager: chats/chat-stream,
+settings/features/notifications. Counts 729/4/0; gates stand
+(no push, no packaging, flagged untouched, language held).
+Detail: `docs/planning/phase36/P36-PERF-STRESS.md`.

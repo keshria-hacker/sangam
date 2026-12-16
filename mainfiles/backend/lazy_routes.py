@@ -58,7 +58,16 @@ at all — its public /health is not the launcher readiness probe
 (that is the app-level /health in backend.main, registered before
 the included routers), and /settings/providers, /providers,
 /version and /about are settings/setup/on-demand fetches the
-background preload covers).
+background preload covers). P36-PERF extends it to 102 modules
+(1,281 routes; media and media_jobs — media's eager reason was the
+helper web eager chats/chat_stream/transcript/chat_media/
+motion_explainer import, now in the light ``backend.media_store``
+(Q3/P32/P33/P35 precedent), and media_jobs' was the single
+``_execute_media_job`` import in eager ``tools.builtin``, now a
+call-time import in the motion tool handler; no startup caller
+fetches /media-jobs, /media-gen or /media-edit (Create/media tabs
+on demand), and /media/{id} is fetched when a chat with stored
+images opens, which the background preload covers).
 All lazy modules' paths live under
 prefixes nothing at first paint needs and run no top-level side
 effects beyond route registration; agents owns one public
@@ -486,6 +495,33 @@ LAZY_ROUTE_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("providers_routes", ("settings/providers", "websearch",
                           "models/inaccessible", "health",
                           "version", "about", "providers")),
+    # P36-PERF: 2 more modules (14 routes). Recorded eager reasons
+    # re-checked, not assumed: media stayed eager for the helper
+    # web eager chats/chat_stream/transcript/chat_media/
+    # motion_explainer import — those helpers now live in the light
+    # backend.media_store and media_routes re-exports the identical
+    # objects, so call-time importers/patch points are unchanged;
+    # /media/{id} is fetched when a chat with stored images opens
+    # (preload covers it), upload/import are composer/Create
+    # actions. media_jobs stayed eager for the single
+    # _execute_media_job import in eager tools.builtin — now a
+    # call-time import in the motion tool handler; its fetches are
+    # Create/media/studio tabs on demand, no startup poll.
+    # Prefixes stay specific: media owns upload/import, the bare
+    # media/*$ item and its claim/export sub-paths only (the
+    # wildcard-exact ``*$`` form below) — media/graph/* and
+    # media/*/rerun|vary (media_pipeline/image) never load it;
+    # POST media/overlay|storyboard co-load it via media/*$
+    # (recorded sharer, no method+shape clash: media has no
+    # POST /media/{id}). media-jobs/media-gen/media-edit are
+    # their own segments. Kept eager still:
+    # chats/chat-stream (first-paint core), settings/features/
+    # notifications (startup fetches / badge poll).
+    ("media_routes", ("media/upload$", "media/import$",
+                      "media/*$", "media/*/claim",
+                      "media/*/export")),
+    ("media_jobs_routes", ("media-jobs", "media-gen/status",
+                           "media-edit/capabilities")),
 )
 
 # P34-PERF: pairs whose registration order is load-bearing. The
@@ -564,9 +600,21 @@ def _prefix_matches(prefix: str, tail: str) -> bool:
     # routes whose segment is shared with a deeper core route
     # (/user/profile vs /user/profile/avatar, /api/chat vs
     # /api/chat/stream) where segment-or-under would load the
-    # module on core traffic.
+    # module on core traffic. P36-PERF: ``*$`` is wildcard-exact
+    # (same segment count, ``*`` = one segment), for a bare
+    # parameterised item (/media/{id}) whose deeper literals
+    # (/media/graph, /media/{id}/rerun) belong to other modules.
     if prefix.endswith("$"):
-        return tail == prefix[:-1]
+        exact = prefix[:-1]
+        if "*" not in exact:
+            return tail == exact
+        exact_parts = exact.split("/")
+        tail_parts = tail.split("/") if tail else []
+        return (len(tail_parts) == len(exact_parts)
+                and all(part in ("*", segment)
+                        for part, segment in zip(exact_parts,
+                                                 tail_parts,
+                                                 strict=True)))
     if "*" not in prefix:
         return tail == prefix or tail.startswith(prefix + "/")
     prefix_parts = prefix.split("/")

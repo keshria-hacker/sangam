@@ -28,6 +28,7 @@ for the user, never silently built).
 """
 import json
 import logging
+import math
 import uuid
 from datetime import datetime, UTC
 
@@ -465,23 +466,47 @@ async def _execute_media_job(job_id: str, user_id: str,
         job = await db.get(MediaJob, job_id)
         if not job or job.user_id != user_id:
             return
-        # Re-read before claiming the job: the cancel endpoint may have
-        # marked a still-pending job cancelled after this load, and
-        # setting "running" here would clobber it (SG-0429).
-        await db.refresh(job)
-        if job.status == "cancelled":
-            return
-        # D-STAB6-3: corrupt input/result degrade to {} for the
-        # pre-claim read; the work below fails the job with a named
-        # error instead of crashing (see the except at the end of
-        # this function).
+        # P36-STRESS: claim conditionally. The old refresh-then-write
+        # still had a window: cancel could mark a pending job
+        # cancelled between the refresh and the commit, and this
+        # write clobbered it back to running (SG-0429's race, one
+        # step later). The conditional update only claims a job
+        # still pending (fresh create/retry/motion tool) or running
+        # (approve already transitioned it); cancelled, terminal and
+        # checkpoint-paused jobs are never claimed here.
+        # D-STAB6-3/P36-STRESS: corrupt input/result degrade to {}
+        # for the pre-claim read — including non-dict JSON and a
+        # non-integer next_stage, which used to crash before the
+        # try below and strand the job in pending; the work below
+        # fails the job with a named error instead.
         inp0 = loads_or(job.input_json, {})
+        if not isinstance(inp0, dict):
+            inp0 = {}
         prev = loads_or(job.result_json, {})
+        if not isinstance(prev, dict):
+            prev = {}
         state = prev.get("pipeline_state") or {}
-        start_at = int(state.get("next_stage", 0)) if inp0.get("pipeline") else 0
-        job.status = "running"
-        job.updated_at = datetime.now(UTC)
+        if not isinstance(state, dict):
+            state = {}
+        start_at = 0
+        if inp0.get("pipeline"):
+            raw_start = state.get("next_stage", 0)
+            if isinstance(raw_start, int) \
+                    and not isinstance(raw_start, bool) \
+                    and raw_start > 0:
+                start_at = raw_start
+        claimed = await db.execute(
+            update(MediaJob)
+            .where(MediaJob.id == job_id,
+                   MediaJob.user_id == user_id,
+                   MediaJob.status.in_(("pending", "running")))
+            .values(status="running",
+                    updated_at=datetime.now(UTC)))
+        if not claimed.rowcount:
+            await db.rollback()
+            return
         await db.commit()
+        await db.refresh(job)
         record = None
         try:
             record = run_store.create(kind=f"media-{job.kind}", owner_id=user_id,
@@ -493,7 +518,7 @@ async def _execute_media_job(job_id: str, user_id: str,
             # be observable (same class as P1-3, quieter).
             logger.warning("Media job run-store record failed: %s", exc)
             record = None
-        inp = loads_or(job.input_json, {})
+        inp = inp0
         # SG-0139 (D-SN-14): resolve the recipient BEFORE the work, so
         # a failed or cancelled job still records the engine its data
         # went to. Pipeline jobs aggregate per-stage recipients instead
@@ -841,13 +866,79 @@ def _run_storyboard(inp: dict, user_id: str) -> dict:
             "ran_on": "this computer"}
 
 
+# P36-STRESS: bounded job inputs. The text/prompt/scene fields were
+# capped in the schema, but chapters/steps/pipeline/edit_options/
+# scenes and the short string fields were not: an 8 MiB body (the
+# ordinary body cap) could persist as input_json and, for audiobook
+# chapters, fan out into ~10,000 TTS spans — the text field's
+# 8,000-char cap bypassed through chapters. Bounds are generous
+# (a 200-chapter, 200k-char audiobook is far past the UI, which
+# sends text only) and enforced here, handler-level, so the
+# OpenAPI schema is unchanged. A bad shape is a named 422 up
+# front, not a job that crashes in the worker.
+_MAX_CHAPTERS = 200
+_MAX_CHAPTER_TEXT_CHARS = 200_000
+_MAX_STEPS = 200
+_MAX_STRUCTURED_JSON_CHARS = 200_000
+_STRING_CAPS = {
+    "kind": 32, "media_id": 64, "voice": 200, "style": 500,
+    "size": 32, "quality": 64, "engine": 64,
+}
+
+
+def _validate_job_bounds(payload: MediaJobIn) -> None:
+    for field, cap in _STRING_CAPS.items():
+        value = getattr(payload, field)
+        if value is not None and len(value) > cap:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{field} is over {cap} characters")
+    if payload.budget_cap_usd is not None:
+        if not math.isfinite(payload.budget_cap_usd) \
+                or payload.budget_cap_usd < 0:
+            raise HTTPException(
+                status_code=422,
+                detail="budget_cap_usd must be a finite number >= 0")
+    if payload.chapters is not None:
+        if len(payload.chapters) > _MAX_CHAPTERS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"at most {_MAX_CHAPTERS} chapters per job")
+        total = 0
+        for chapter in payload.chapters:
+            text = chapter.get("text", "")
+            title = chapter.get("title", "")
+            if not isinstance(text, str) \
+                    or not isinstance(title, str):
+                raise HTTPException(
+                    status_code=422,
+                    detail="each chapter needs text and title as text")
+            total += len(text)
+        if total > _MAX_CHAPTER_TEXT_CHARS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"chapter text is over "
+                       f"{_MAX_CHAPTER_TEXT_CHARS:,} characters in total")
+    if payload.steps is not None and len(payload.steps) > _MAX_STEPS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"at most {_MAX_STEPS} steps per job")
+    for field in ("pipeline", "edit_options", "scenes"):
+        value = getattr(payload, field)
+        if value is not None \
+                and len(json.dumps(value)) > _MAX_STRUCTURED_JSON_CHARS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{field} is too large "
+                       f"(over {_MAX_STRUCTURED_JSON_CHARS:,} characters)")
+
+
 def _validate_motion_payload(payload: MediaJobIn) -> None:
     """P3-41: validate a motion job up front (422, not a job that fails
     later) — the AST gate runs here too so a blocked import never even
     becomes a job."""
     from backend.motion_explainer import (  # noqa: PLC0415 — lazy: the
-        # motion stack imports the media routes at top level, and this
-        # route module is imported before them at app startup
+        # motion stack is heavy and only a motion job needs it
         ENGINE_CHOICES,
         QUALITIES,
         SceneValidationError,
@@ -876,6 +967,7 @@ def _validate_motion_payload(payload: MediaJobIn) -> None:
 async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTasks,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
+    _validate_job_bounds(payload)
     if payload.kind not in JOB_KINDS:
         raise HTTPException(status_code=422, detail=f"Unknown media job kind: {payload.kind}")
     if payload.kind == "transcribe" and not payload.media_id:
@@ -1151,9 +1243,48 @@ async def cancel_media_job(job_id: str, db: AsyncSession = Depends(get_db),
     if job.status == "running":
         request_media_job_cancel(job.id)
         return {**_job_out(job), "cancel_requested": True}
-    job.status = "cancelled"
-    job.updated_at = datetime.now(UTC)
+    # P36-STRESS: conditional transition, the approve sibling. The
+    # old check-then-write let a concurrent approve win (running +
+    # executor queued) and then this write clobbered the job to
+    # cancelled while the executor still ran and overwrote the
+    # terminal state — cancel silently lost, spend duplicated.
+    # Only the transition from the exact status read here wins; a
+    # loser re-reads and answers for the state that actually won.
+    cancelled = await db.execute(
+        update(MediaJob)
+        .where(MediaJob.id == job_id,
+               MediaJob.user_id == user.id,
+               MediaJob.status == job.status)
+        .values(status="cancelled",
+                updated_at=datetime.now(UTC)))
+    if not cancelled.rowcount:
+        await db.rollback()
+        job = await db.get(MediaJob, job_id)
+        if not job or job.user_id != user.id:
+            raise HTTPException(status_code=404, detail="Media job not found")
+        if job.status == "running":
+            request_media_job_cancel(job.id)
+            return {**_job_out(job), "cancel_requested": True}
+        if job.status in ("succeeded", "failed", "cancelled"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Job is {job.status}, cannot cancel")
+        # Still pending/awaiting under a different read: retry the
+        # conditional transition once from the fresh status.
+        cancelled = await db.execute(
+            update(MediaJob)
+            .where(MediaJob.id == job_id,
+                   MediaJob.user_id == user.id,
+                   MediaJob.status == job.status)
+            .values(status="cancelled",
+                    updated_at=datetime.now(UTC)))
+        if not cancelled.rowcount:
+            await db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="Job changed while cancelling; poll it and retry")
     await db.commit()
+    job = await db.get(MediaJob, job_id)
     try:
         run_store.transition(job.id, RunState.CANCELLED)
     except Exception:  # noqa: BLE001 — mirror is best-effort

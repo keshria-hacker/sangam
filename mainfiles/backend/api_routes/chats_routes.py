@@ -49,7 +49,7 @@ from backend.artifact_staging import (
 from .chat_media import prune_generated_media
 from .common import chat_text_matches, get_user_preference, json_body, router, visible_chat_scope
 from backend.file_preview import read_file_preview  # P33-PERF: light helper, files routes are lazy
-from .media_routes import media_attachment_url, media_file_response, read_media_items
+from ..media_store import media_attachment_url, media_file_response, read_media_items
 from ..project_access import MAX_PROJECT_SNAPSHOT_BYTES, _owned_project, lock_owned_project, project_context_revision
 
 

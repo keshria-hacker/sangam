@@ -52,7 +52,7 @@ def test_lazy_set_grew_and_prefixes_cover_new_routes(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 100  # P35-PERF +2 modules  # P34-PERF +4 modules  # P33-PERF +4 modules
+    assert len(names) == 102  # P36-PERF +2 modules  # P35-PERF +2 modules  # P34-PERF +4 modules  # P33-PERF +4 modules
     assert set(names) >= NEW_MODULES
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     routes_dir = ROOT / "mainfiles" / "backend" / "api_routes"
@@ -84,8 +84,7 @@ def test_core_traffic_triggers_no_new_lazy_loads(monkeypatch):
     for core in ("/api/chats", "/api/chats/sample",  # P35: projects lazy
                  "/api/skills",  # bare list: skills/* needs a segment
                  "/api/notifications",  # bell poll stays eager
-                 "/api/approvals", "/api/user/settings",
-                                  "/api/media-jobs"):
+                 "/api/approvals", "/api/user/settings"):  # P36: media-jobs lazy
         assert lazy_routes.modules_for_path(core) == [], core
     # New areas load their owner (plus deliberate sharers).
     assert lazy_routes.modules_for_path("/api/artifacts") == [
@@ -215,7 +214,7 @@ from backend import api
 from backend.api import public_router, router
 from backend.database import Base
 from backend.skills.api_skills import router as skills_router
-assert len(router.routes) == 51  # P35-PERF  # P34-PERF, len(router.routes)  # P33-PERF
+assert len(router.routes) == 37  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)  # P33-PERF
 assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
 assert len(skills_router.routes) == 18, len(skills_router.routes)
 assert len(Base.metadata.tables) == 184  # P32-AUTO: +run_idempotency_claims

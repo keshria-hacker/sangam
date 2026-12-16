@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Phase 36 P36-PERF-STRESS — lazy slice 12, media-job stress (2026-12-16)
+- Cold start: media + media_jobs (14 routes) register lazily
+  — 102 modules / 1,281 routes lazy, eager shared 51 → 37,
+  eager public 0; import CPU median 2.249 s → 2.204 s
+  interleaved (−2.0%, 4/7 pairs), peak RSS −0.6 MB (7/7),
+  OpenAPI byte-identical, no shadowing either lazy order.
+  Media helpers moved to light `backend.media_store`;
+  `tools.builtin` imports the media-job executor at call time.
+- Stress: media-job cancel is a conditional transition (a
+  concurrent approve can no longer be clobbered while its
+  executor runs); the executor claim is conditional and
+  corrupt stored state degrades instead of stranding the
+  job; chapters/steps/pipeline and other job inputs are
+  bounded with named 422s (the text cap was bypassable
+  through audiobook chapters).
+
 ### Phase 35 COMPLETE — milestone verification (2026-12-16)
 
 - Seven batches merged: office `_xlpm.`/ODS names/chart

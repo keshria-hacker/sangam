@@ -393,7 +393,7 @@ def test_notebooks_and_agents_lazy(monkeypatch):
     from backend import lazy_routes
 
     names = [name for name, _ in lazy_routes.LAZY_ROUTE_MODULES]
-    assert len(names) == 100  # P35-PERF +2 modules  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules
+    assert len(names) == 102  # P36-PERF +2 modules  # P35-PERF +2 modules  # P34-PERF +4 modules  # P33-PERF +4 modules  # P32-PERF +6 modules
     assert "notebooks_routes" in names and "agents_routes" in names
     monkeypatch.setattr(lazy_routes, "_loaded", set())
     assert lazy_routes.modules_for_path("/api/notebooks") == [
@@ -404,7 +404,7 @@ def test_notebooks_and_agents_lazy(monkeypatch):
     # The public link-shared card loads its module before routing.
     assert lazy_routes.modules_for_path("/api/agents/shared/tok") == [
         "agents_routes"]
-    for core in ("/api/chats", "/api/media-jobs"):  # P35: projects/health lazy
+    for core in ("/api/chats",):  # P36: media-jobs lazy
         assert lazy_routes.modules_for_path(core) == [], core
     # Prefixes cover every route in both modules.
     routes_dir = _ROOT / "mainfiles" / "backend" / "api_routes"
