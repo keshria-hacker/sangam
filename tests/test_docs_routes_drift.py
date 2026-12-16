@@ -603,24 +603,27 @@ def test_ia_counts_match_architecture():
 
 def test_current_shape_pointers_match_measured_tree():
     """P31-DOCS: current-state pointers (not dated history) must carry
-    the measured Phase 39-close shape. Dated per-phase clauses in
+    the measured Phase 39 late-fix shape (P40-DOCS). Dated per-phase clauses in
     README/ARCHITECTURE/CHANGELOG keep their own numbers; only the
     pointers a reader takes as 'now' are pinned here. Update the docs
     and this pin together when the shape moves."""
     readme = (_ROOT / "README.md").read_text(encoding="utf-8")
     arch = (_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
-    # Measured shape at Phase 39 close (count_docs_numbers.py + gzip walk).
-    for needle in ("608 test files", "(602 top-level)", "449,895 B",
+    # Measured shape after Phase 39 late defect fixes
+    # (count_docs_numbers.py + gzip walk, P40-DOCS).
+    for needle in ("610 test files", "(604 top-level)", "453,796 B",
                    "102 modules / 1,281 routes", "86.39%"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
     assert "Latest milestone (Phase 39 close," in arch
     assert "8,344 passed-equivalent" in arch
     # Beginner cold-open truth (WB-STARTUP): browser auto-opens, one
-    # hard refresh after a pull, QR states named, pairing not claimed.
+    # hard refresh after a pull, QR states named; QR pairing works
+    # on a real phone (2026-12-16), mobile-quality retest pending.
     for needle in ("your browser opens by itself", "Ctrl+Shift+R",
                    "Link your phone", "one\n  restart needed",
-                   "still awaits its real-phone retest"):
+                   "QR pairing itself works on a real phone",
+                   "mobile-quality retest is still pending"):
         assert needle in readme, f"README Windows steps missing {needle!r}"
     # The stale pre-verification pointers must not come back as current.
     assert "sequenced immediately after Phase 30" not in readme
@@ -633,13 +636,13 @@ def test_current_shape_pointers_match_measured_tree():
         return (_ROOT / rel).read_text(encoding="utf-8")
     coverage = _doc("docs/ALL_IN_ONE_COVERAGE.md")
     assert "Phase 39 close" in coverage
-    assert "608 test files (602 top-level)" in coverage
+    assert "610 test files (604 top-level)" in coverage
     assert "102/1,281" in coverage
     evidence = _doc("docs/TEST_EVIDENCE.md")
     assert "latest milestone claim: Phase 39 close 8,344" in evidence
     runbook = _doc("docs/OPERATOR_RUNBOOK.md")
-    assert "608 test files (602 top-level" in runbook
-    assert "602 test files (596 top-level" not in runbook
+    assert "610 test files (604 top-level" in runbook
+    assert "608 test files (602 top-level" not in runbook
     ui = _doc("docs/UI_SIMPLIFICATION.md")
     assert "8,344 passed-equivalent" in ui
     assert "(Phase 39 close; UI round 32" in ui
@@ -687,10 +690,10 @@ def test_current_shape_pointers_match_measured_tree():
     assert "of 8,481 collected" in evidence
     assert "raw 8,339 passed / 30 failed" in evidence
     assert "lazy 94/1,169 (147 eager shared), Phase 34" in coverage
-    assert "449,895 B gz" in coverage
+    assert "453,796 B gz" in coverage
     assert "5,105 B headroom" in arch
     assert "MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY in both engines" in arch
-    assert "1,621 at Phase 39" in runbook
+    assert "1,628 at Phase 39" in runbook
     resume = _doc("docs/planning/RESUME.md")
     # P37-CREATIVE-EVERYDAY: Phase 36 close moved the RESUME
     # pointer; the pin follows the measured current section.
@@ -733,17 +736,40 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Phase 38 P38-DOCS" in docs_design
     assert "Phase 39 P39-DOCS" in docs_design
     assert "Phase 39 is complete" in readme
-    # P38-DOCS: push state current — Phase 36 pushed (remote
-    # 3f464983), Phase 37 local; RESUME head + README + runbook
-    # must not still claim Phase 32 as the latest push.
-    assert "3f464983" in resume and "Phase 37–39 local" in resume
-    assert "Phase 33+ local" not in resume.split("Latest state is")[0]
-    assert "3f464983" in readme and "3f464983" in runbook
+    # P40-DOCS: push state current — Phase 38 pushed 2026-12-16
+    # (remote 5152b7be) and pulled by the owner, Phase 39+ local;
+    # RESUME head + README + runbook must not still claim the
+    # Phase 36 push as the latest.
+    assert "5152b7be" in resume and "Phase 39+ local" in resume
+    assert "Phase 37–39 local" not in resume.split("Latest state is")[0]
+    assert "5152b7be" in readme and "5152b7be" in runbook
     # P39-DOCS: post-milestone local-model fix is current truth —
     # 602/596 test files, plain local-model errors + proxy bypass
     # in README/ARCH/coverage, ARCH schema/JS counts at 164/156.
     for text in (readme, arch, coverage):
         assert "post-milestone local-model fix" in text
-    assert "168 settings" in arch and "156 frontend JS" in arch
+    assert "169 settings" in arch and "156 frontend JS" in arch
     assert "135 settings" not in arch
     assert "real Windows + real Ollama retest" in readme
+    # P40-DOCS: late-fix truth + token set — 169 settings /
+    # backgroundScope, QR pairing works, chat retest pending (not
+    # claimed fixed for the owner), desktop-app recorded only,
+    # 49 Theme Studio tokens everywhere current (not stale 41),
+    # SETTINGS_TABLE mirror is 169 entries, 156 modules total.
+    for text in (readme, coverage):
+        assert "QR pairing works on a real phone" in text
+        assert "169 settings" in text or "169 schema settings" in text
+    assert "not claimed fixed for him" in readme
+    assert "desktop-app end-stage requirement recorded" in readme
+    assert "49 theme tokens" in readme
+    assert "41 theme tokens" not in readme
+    assert "Overridable tokens: 49" in arch
+    assert "Overridable tokens: 41" not in arch
+    assert "169-entry `SETTINGS_TABLE`" in arch
+    assert "156 modules total" in arch
+    contract = _doc("docs/extensions/CONTRACT.md")
+    assert "**49 tokens**" in contract and "**41 tokens**" not in contract
+    assert "--glass-bg" in contract and "--glass-bg" in docs_design
+    assert "Phase 40 P40-DOCS" in docs_design
+    assert "style.css:5339" in docs_design
+    assert "169 schema settings" in ui

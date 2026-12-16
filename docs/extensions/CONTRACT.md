@@ -92,25 +92,25 @@ change needed):
 ## Theme tokens
 
 The overridable CSS custom properties are the allowlist in
-`mainfiles/frontend/js/shared/theme_tokens.js` (**41 tokens**, grouped:
-Accent 3, Surfaces 7, Text 4, Borders 3, Semantic 10, Code chrome 5,
-Corner radius 9). Since FIN-2 they are edited in Settings >
+`mainfiles/frontend/js/shared/theme_tokens.js` (**49 tokens**, grouped:
+Accent 3, Surfaces 11, Text 4, Borders 5, Semantic 12, Code chrome 5,
+Corner radius 9; expanded from 41 in Phase 38 P38-CUSTOMIZE). Since FIN-2 they are edited in Settings >
 Appearance > Theme Studio — a visual editor with colour pickers, a
 preview strip, named saved themes and import/export — not the old
 text-input-only section; overrides still apply as inline custom
 properties on the document root. Every other custom property in
 `style.css` is internal — including the syntax-highlight palette
 (`--hljs-*`, which stays linked to the code theme), the type/spacing/layout
-scales, shadows, and the derived `--accent-rgb` / `--danger-strong` /
-`--on-danger` variants.
+scales, shadows, and the derived `--accent-rgb` variant
+(`--danger-strong` / `--on-danger` are overridable since Phase 38).
 
 | Group | Tokens |
 | --- | --- |
 | Accent | `--accent`, `--accent-soft`, `--on-accent` |
-| Surfaces | `--bg-base`, `--bg-surface`, `--bg-elevated`, `--bg-elevated-2`, `--bg-elevated-3`, `--bg-hover`, `--bg-active` |
+| Surfaces | `--bg-base`, `--bg-surface`, `--bg-elevated`, `--bg-elevated-2`, `--bg-elevated-3`, `--bg-hover`, `--bg-active`, `--input-bg`, `--user-bubble`, `--composer-bg`, `--glass-bg` |
 | Text | `--text-primary`, `--text-secondary`, `--text-tertiary`, `--text-disabled` |
-| Borders | `--border`, `--border-strong`, `--border-soft` |
-| Semantic | `--success`, `--success-soft`, `--warning`, `--warning-soft`, `--danger`, `--danger-soft`, `--info`, `--info-soft`, `--reasoning`, `--reasoning-soft` |
+| Borders | `--border`, `--border-strong`, `--border-soft`, `--focus-ring`, `--scrollbar` |
+| Semantic | `--success`, `--success-soft`, `--warning`, `--warning-soft`, `--danger`, `--danger-soft`, `--danger-strong`, `--on-danger`, `--info`, `--info-soft`, `--reasoning`, `--reasoning-soft` |
 | Code chrome | `--code-block-bg`, `--code-block-border-hover`, `--code-block-header-bg`, `--code-block-header-border`, `--code-block-btn-hover-bg` |
 | Corner radius | `--radius-xs`, `--radius-sm`, `--radius-md`, `--radius-lg`, `--radius-xl`, `--radius-4`, `--radius-10`, `--radius-12`, `--radius-pill` |
 
