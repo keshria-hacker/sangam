@@ -9532,7 +9532,12 @@ def verify_notebook_ownership(page, url):
     expect(a).to_have_attribute('data-notebook-dirty', 'true')
     expect(a.locator('#nbTransformPrompt')).to_have_value('Keep my newer prompt')
     a.locator('#nbTransformBtn').click()
-    assert page.evaluate('notebookWrites[5].payload') == {'name': 'Summary draft', 'prompt': 'Keep my newer prompt'}
+    # P41-AUTO-AGENT: the transform spend carries an idempotency key.
+    retry_payload = page.evaluate('notebookWrites[5].payload')
+    assert retry_payload['name'] == 'Summary draft'
+    assert retry_payload['prompt'] == 'Keep my newer prompt'
+    assert isinstance(retry_payload.get('idempotency_key'), str)
+    assert retry_payload['idempotency_key']
     page.evaluate('notebookWrites[5].finish()')
     expect(a).to_have_attribute('data-notebook-dirty', 'false')
     expect(a).not_to_have_attribute('data-workspace-pending-action', '')
