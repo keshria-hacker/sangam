@@ -8062,3 +8062,14 @@ learn/memory/everyday/wb neighbours 160 passed; arch exit 0;
 ruff new clean, touched no worse than base. Counts 729/4/0,
 local only, no push. Detail:
 `docs/planning/phase37/P37-PERF-STRESS.md`.
+## Phase 37 P37-DOCS (2026-12-16, branch p37-docs, base 4ca884ad)
+Docs accuracy vs Phase 36-close tree: shape re-measured
+(1,329 routes, 584 test files (578 top-level), lazy 102/1,281
+(37 eager), first-load 448,751 B gz unchanged, 1,560 commits,
+729/4/0, reference 95, A1–A130); 8 stale groups fixed (README
+Phase 36 clause, ARCH §15/§12.1/shape/seam, DESIGN UI29
+ranges, docs/* heads, notices Phase 36 row, register/credits,
+docs/DESIGN P37 re-read, AGENTS size). Drift pin rolled to
+Phase 36 values; 145 passed isolated, check scripts exit 0.
+Pairing not claimed, Phase 32 pull unconfirmed, local only.
+Record: docs/planning/phase37/P37-DOCS.md.
