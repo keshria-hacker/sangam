@@ -3835,3 +3835,23 @@ or counts change (729/4/0); all three modules lazy, first-load
 unchanged (measured 448,751 B gz < 455,000; recorded 448,154 B
 seam for the coordinator). Record:
 `docs/planning/phase35/P35-UI28.md`.
+
+P36-OFFICE (2026-12-16, everyday formulas): 70 functions
+that read `#NAME?` now evaluate identically in
+`backend/spreadsheet.py` (`_everyday_call`) and the JS
+core (`everydayCall`) — rounding variants, PRODUCT/SUMSQ,
+sample/population spread statistics, trig/log/exp,
+GCD/LCM/FACT/COMBIN/PERMUT, XOR and the IS/TYPE/N/T info
+family, CHAR/CODE/CLEAN, TEXTBEFORE/TEXTAFTER, clock
+parts, DATEDIF/DAYS/NETWORKDAYS/WORKDAY/WEEKNUM/
+ISOWEEKNUM, XMATCH/LOOKUP, and CHOOSECOLS/CHOOSEROWS/
+WRAPROWS/WRAPCOLS spilling like the P31 array family.
+Newer names ride Excel's `_xlfn.` spelling in XLSX and
+ODS (LibreOffice-verified: XOR/ISOWEEKNUM/DAYS then
+calculate there, the XMATCH family is preserved and
+named in the ODS export note); CEILING/FLOOR ride ODS
+`COM.MICROSOFT.*`. A pre-existing defined name or LET
+variable with one of these spellings (Fact the LAMBDA)
+keeps its meaning and wins at call time. No routes,
+tables or counts change (729/4/0). Record:
+`docs/planning/phase36/P36-OFFICE.md`.

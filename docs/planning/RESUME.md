@@ -9282,3 +9282,38 @@ teams UNVERIFIED; 4 Partials stay Partial (SG-0095,
 SG-0184, SG-0189, SG-0676). Gates stand: no push without
 fresh explicit instruction, no packaging, flagged
 untouched, language held. Phase 36 next, non-stop.
+
+## Phase 36 P36-OFFICE (2026-12-16, branch p36-office)
+
+Code `70350914` on base `684d0db5` (Phase 35 COMPLETE);
+record `docs/planning/phase36/P36-OFFICE.md`. Counts stay
+729/4/0; no push, no packaging, flagged/language held.
+The everyday formula family evaluates in both engines —
+70 functions that read `#NAME?` until now (PRODUCT/SUMSQ,
+ROUNDUP/ROUNDDOWN/TRUNC/CEILING/FLOOR/MROUND, STDEV/VAR/
+PERCENTILE/QUARTILE/RANK/MODE/GEOMEAN/HARMEAN, trig/log/
+GCD/LCM/FACT/COMBIN/PERMUT, XOR/ISEVEN/ISODD/ISLOGICAL/
+ISNONTEXT/TYPE/N/T, CHAR/CODE/CLEAN, HOUR/MINUTE/SECOND/
+TIMEVALUE, DATEDIF/DAYS/NETWORKDAYS/WORKDAY/WEEKNUM/
+ISOWEEKNUM, XMATCH/LOOKUP, TEXTBEFORE/TEXTAFTER,
+CHOOSECOLS/CHOOSEROWS/WRAPROWS/WRAPCOLS with spill).
+Excel `_xlfn.` spelling for XOR/ISOWEEKNUM/DAYS/XMATCH/
+TEXTBEFORE/TEXTAFTER/CHOOSE*/WRAP* (bare reads `#NAME?`
+in LibreOffice, verified; first three then calculate
+there), ODS `COM.MICROSOFT.CEILING/FLOOR` (LibreOffice's
+own legacy spelling), XMATCH family named in the ODS
+export note. Existing defined names with these spellings
+(Fact the LAMBDA) keep their meaning and win at call
+time; new ones still refused as formula words. Excel
+wins over LibreOffice on MODE no-repeat (`#N/A`),
+TYPE(TRUE) (4), DATEDIF "MD" (never negative). Evidence:
+288 office tests passed incl. 20 new (63 focused +
+225 neighbours, isolated), 157-formula Py↔JS parity
+0 diffs, LibreOffice 24.2.7.2 round-trip both directions
+(all 14 probe formulas intact and correct on re-import),
+Chromium probe 22/22 at 1280/390px. Leftovers: dotted
+modern spellings (STDEV.S etc.), YEARFRAC, *.INTL
+workday variants, TEXTSPLIT/REGEX*, RAND (volatile),
+A-variants still `#NAME?`; `_xlfn.` not verified against
+real Excel; LibreOffice cannot calculate the XMATCH
+family yet (named in note). Phase 36 continues non-stop.

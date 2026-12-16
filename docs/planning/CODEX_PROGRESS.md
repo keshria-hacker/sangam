@@ -7838,3 +7838,19 @@ steps / 135 settings / 179 icons / 46 skills / lazy
 100/1,267 (51 eager). Counts 729/4/0; Partials SG-0095,
 SG-0184, SG-0189, SG-0676. Local only, no push/packaging,
 flagged untouched, language held. Phase 36 next non-stop.
+## Phase 36 P36-OFFICE (2026-12-16)
+Code 70350914 on base 684d0db5; record
+`docs/planning/phase36/P36-OFFICE.md`. Everyday formula
+family evaluates in both engines: 70 functions (rounding
+variants, PRODUCT/SUMSQ, STDEV/VAR/PERCENTILE/QUARTILE/
+RANK/MODE, trig/log/GCD/LCM/FACT/COMBIN, XOR/TYPE/N/T,
+CHAR/CODE/CLEAN, clock parts, DATEDIF/NETWORKDAYS/
+WORKDAY/WEEKNUM, XMATCH/LOOKUP, TEXTBEFORE/TEXTAFTER,
+CHOOSE/WRAP spill). Excel `_xlfn.` for the newer names,
+ODS `COM.MICROSOFT.CEILING/FLOOR`, both LibreOffice-
+verified; XMATCH family named in ODS export note;
+existing Fact-style defined names keep their meaning.
+288 office tests passed incl. 20 new, 157-formula parity
+0 diffs, LibreOffice round-trip both ways, Chromium
+22/22. Counts 729/4/0, local only, no push/packaging,
+flagged/language held. Phase 36 continues non-stop.

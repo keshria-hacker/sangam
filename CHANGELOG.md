@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Phase 36 P36-OFFICE — everyday formulas calculate (2026-12-16)
+
+- Seventy everyday spreadsheet functions that showed
+  `#NAME?` now calculate, in the grid and on the server
+  alike: PRODUCT, STDEV, ROUNDUP, CEILING, WORKDAY,
+  NETWORKDAYS, DATEDIF, XMATCH, LOOKUP, TEXTBEFORE,
+  TEXTAFTER and their families (rounding, statistics,
+  trig/log, clock parts, array shaping with spill).
+- Excel files carry the newer names in Excel's own
+  `_xlfn.` spelling and ODS files carry CEILING/FLOOR
+  the way LibreOffice writes them, both verified by
+  converting real files both ways; formulas LibreOffice
+  cannot calculate yet are named in the export note
+  instead of dropping silently.
+- A named range you already had with one of these names
+  (like a Fact function) keeps working exactly as
+  before.
+- Counts stay 729/4/0; local only.
+
 ### Phase 35 COMPLETE — milestone verification (2026-12-16)
 
 - Seven batches merged: office `_xlpm.`/ODS names/chart
