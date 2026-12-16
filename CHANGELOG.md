@@ -23,6 +23,37 @@
   panels now actually stay closed until opened (a CSS rule
   had kept them expanded always).
 - Counts stay 729/4/0; local only.
+### Phase 34 P34-EXTRACT-RAG — spoken times, amounts, phone/period/acronym folding, metadata honesty (2026-12-16)
+
+- Search: spoken clock times (quarter to four/3:45, half past
+  three/3:30 — the right minute now outranks the wrong one),
+  k-amounts (5k/5000, 1.5k/1500), compound Indian amounts
+  (1 lakh 50 thousand/150000), grouped mobile numbers
+  (+91 98765 43210 = the bare ten digits), period phrases
+  (fortnight/14 days, annual/yearly, p.a./per annum), Indian
+  acronyms (GST/EMI/UPI/NEFT/IFSC/PAN/OTP/KYC meet their
+  expansions; PAN the cooking word stays out), aadhar/
+  Aadhaar, km/hr, m/s, litres/5 L, favourite/enrolment and
+  double-encoded text (cafÃ© findable by café).
+- Extraction: HTML fragments under text/plain/octet-stream
+  labels extract as HTML; an invalid lang no longer poisons
+  a valid fallback (en_IN → en-IN) and a modified date
+  earlier than the published date is dropped with a warning;
+  adjacent video/audio no longer glue; CSV ragged warnings
+  say padded/widened (never "trimmed") and duplicate/blank
+  headers are stated; setext markdown headings/title and
+  reference links are read; a short published FAQ shell
+  extracts instead of refusing as js_only; a table caption
+  chunks with its table.
+- Citations: date spellings (16/12/2026 = 16 Dec 2026 =
+  2026-12-16, day-first), fraction glyphs (½/half),
+  k-amounts and meridiem-stated spoken times fold as
+  presentation; a different date/amount, or a spoken time
+  with no meridiem against 15:30, still proves nothing.
+- Verified: P34 18 passed (18 failing-first on base),
+  P17–P34 extract-RAG 301 passed, rag/document/knowledge
+  neighbours 335 passed, real-Chroma probe scored exactly
+  the intended chunks. Counts stay 729/4/0; local only.
 
 ### Phase 33 COMPLETE — milestone verification (2026-12-16)
 
