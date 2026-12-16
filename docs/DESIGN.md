@@ -32,6 +32,7 @@
 **Updated:** 2026-12-16 (Phase 40 seam) — office/extract/auto/UI33/creative/perf/docs branches merged: OLED `--bg-base` still `style.css:5339`, Theme Studio 49 tokens, 170 schema settings (`inspectorWidth`, UI33), Voice/Media/Teams honesty + hidden-tab/conditional polls; first-load 452,364 B gz.
 **Updated:** 2026-12-17 (Phase 41 P41-DOCS) — re-read against the Phase 40-close tree: OLED `--bg-base` still `style.css:5339` (light/dark `--bg-base` 150/220, `--surface-page` 130, all re-measured), Theme Studio 49 tokens, 170 schema settings; night + tiny-local-model merges touched no CSS; first-load 452,364 B gz (pinned; static-graph replication 452,365 B, 1 B variance — see `docs/planning/phase41/P41-DOCS.md`).
 **Updated:** 2026-12-17 (Phase 41 close) — UI34 Studio/Polish/Notifications honesty + `messageSpacing` (171 schema settings), Theme Studio 49 tokens, OLED `--bg-base` still `style.css:5339`; first-load 452,594 B gz.
+**Updated:** 2026-12-17 (Phase 42 P42-DOCS) — re-read against the Phase 41-close tree: OLED `--bg-base` still `style.css:5339` (light/dark `--bg-base` 150/220, `--surface-page` 130, all re-measured), Theme Studio 49 tokens, 171 schema settings; UI round 34 Studio/Polish/Notifications honesty is recorded in root `DESIGN.md` (rounds 17–34 / 18–34 / 19–34); first-load 452,594 B gz.
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens

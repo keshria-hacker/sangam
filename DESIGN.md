@@ -201,6 +201,13 @@ UI35 — progress/scope failures are named not fake-empty, typed
 milestone/vary words survive re-renders, re-run/vary disable
 together, a 0 budget cap is a cap never no-cap, saved-but-
 refresh-failed says saved); one calm
+job per submit, hidden tabs do not poll; Studio/Polish/
+Notifications UI34 — a failed gallery/search refresh keeps and
+labels what is shown, never fake-empty, stale diagram/subtitle
+outputs are labelled for the earlier words with downloads held
+until rebuilt, typed generation/podcast words are kept and named
+unsaved, created-but-refresh-failed says created with in-place
+retry, cancelled jobs stop polling); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
@@ -210,7 +217,8 @@ choice in Appearance (P38-TABBAR) and captured by saved themes
 (P39-UI32-CUSTOM); the "+" menu's Start here list and hidden
 features are the user's choice in Personalization › Your + menu —
 hiding never removes a destination (Pages and Ctrl+P still reach
-it); letter spacing and exact chat width are plain Appearance/Chat
+it); letter spacing, exact chat width and space between messages
+(`messageSpacing`, UI34) are plain Appearance/Chat
 settings, and the details/inspector panel width is the user's
 (240–560px, UI33; phones still stack it full-width); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
