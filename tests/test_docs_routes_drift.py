@@ -673,7 +673,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Phase 33, Phase 34 and Phase 35 added no new row" in notices
     register = _doc("docs/planning/ADAPTED_CODE_REGISTER.md")
     assert "remaining Phase 18–35 batches" in register
-    assert "P35-DOCS" in _doc("THIRD_PARTY_CREDITS.md")
+    assert "P36-DOCS" in _doc("THIRD_PARTY_CREDITS.md")
     for text in (readme, runbook):
         assert "only **Ask** and **Deny**" in text
         assert "snapshot" in text.lower()
@@ -694,3 +694,21 @@ def test_current_shape_pointers_match_measured_tree():
     resume = _doc("docs/planning/RESUME.md")
     assert "Phase 35 COMPLETE section at the end" in resume
     assert "~9,300 lines" in _doc("AGENTS.md")
+    # P36-DOCS: Phase 35-close sweep — DESIGN round ranges must
+    # include UI28, ARCH §15 heading/TOC must name Phase 35 (not
+    # stop at verification/Phase 30) with a matching anchor, §12.1
+    # prior records must be Phase 34/33/32 superseded by Phase 35,
+    # the P35-UI28 first-load seam note must read resolved, notices
+    # §5 rows stay in phase order, docs/DESIGN carries the P36
+    # re-read (OLED still style.css:5242).
+    assert "18–28" in design
+    assert "UI rounds 19–28" in design
+    assert "canvas editors" in design and "UI28" in design
+    assert "## 15. Recent Additions (Phase 35 to Phase 6 onwards" in arch
+    assert "(#15-recent-additions-phase-35-to-phase-6-onwards" in arch
+    assert "Phase 35 total above supersedes them" in arch
+    assert "Phase 30 total above supersedes them" not in arch
+    assert "seam was resolved by P35-DOCS" in arch
+    assert notices.index("| Phase 32 batches |") < notices.index(
+        "| Phase 33 batches |") < notices.index("| Phase 35 batches |")
+    assert "Phase 36 P36-DOCS" in docs_design

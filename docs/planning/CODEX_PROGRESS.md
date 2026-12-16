@@ -7923,3 +7923,22 @@ arch gate exit 0. Remaining eager: chats/chat-stream,
 settings/features/notifications. Counts 729/4/0; gates stand
 (no push, no packaging, flagged untouched, language held).
 Detail: `docs/planning/phase36/P36-PERF-STRESS.md`.
+
+## Phase 36 P36-DOCS (2026-12-16)
+Docs accuracy vs measured Phase 35-close tree (base 684d0db5,
+1,544 commits; 1,329 routes/111 modules/184 tables/Alembic 68/
+155 JS/578 test files (572 top)/29 tabs/65 tools/46 steps/135
+settings/179 icons/46 skills/lazy 100/1,267 (51 eager, 0
+public)/first-load 448,751 B gz unchanged, headroom 6,249;
+729/4/0, reference 95, credits A1-A130). Phase 35 consolidation
+confirmed; 6 stale groups fixed: DESIGN rounds 18-28/19-28 +
+canvas UI28 clause; ARCH s15 heading/TOC Phase 35 + anchor;
+ARCH s12.1 prior records 34/33/32 superseded by 35; ARCH tail
+448,154 seam resolved; notices s5 row order 32<33<35;
+docs/DESIGN P36 re-read (OLED style.css:5242), credits
+re-verified P36. Cold-open/link-phone re-read vs start.py/
+devices, already current; pairing not claimed, pull
+unconfirmed. Drift pin extended; evidence 145 passed isolated,
+check scripts exit 0. Counts 729/4/0, i18n held, flagged
+untouched, local only, no push. Record:
+docs/planning/phase36/P36-DOCS.md.

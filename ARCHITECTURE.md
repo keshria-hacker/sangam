@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Verification + Q1–Q3 refinement, Phase 30, Phase 29, Phase 28, Phase 27, Phase 26, Phase 25, Phase 24, Phase 23, Phase 22, Phase 21, Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-28-phase-27-phase-26-phase-25-phase-24-phase-23-phase-22-phase-21-phase-20-phase-19-phase-18-phase-17-phase-16-phase-15-phase-14-phase-13-phase-12-phase-11-phase-10-phase-9-phase-8-phase-7-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 35 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-35-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -1375,10 +1375,11 @@ is not a new full-suite milestone claim: its final regression was tabs 406 PASS
 + smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
 full-suite coverage run measured **86.39% union** (100,319/116,118 statements;
 7,617 passed / 39 failed / 7 errors / 112 skipped under coverage, failures
-classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 29 milestone
-(7,582 passed-equivalent of 7,694) and Phase 28 milestone
-(7,481 passed of 7,593) are the prior records; the
-Phase 30 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 34 milestone
+(7,975 passed-equivalent of 8,112), Phase 33 milestone
+(7,907 passed-equivalent of 8,044) and Phase 32 milestone
+(7,832 passed-equivalent of 7,969) are the prior records; the
+Phase 35 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -3281,7 +3282,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Verification + Q1–Q3 refinement, Phase 30, Phase 29, Phase 28, Phase 27, Phase 26, Phase 25, Phase 24, Phase 23, Phase 22, Phase 21, Phase 20, Phase 19, Phase 18, Phase 17, Phase 16, Phase 15, Phase 14, Phase 13, Phase 12, Phase 11, Phase 10, Phase 9, Phase 8, Phase 7, Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 35 to Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3832,8 +3833,9 @@ export blocked, dead-end loads retry in place, backend caps
 (100 layers / 200 slides / 100 blocks) refused early in plain
 words, focus restored across canvas re-renders. No routes, tables
 or counts change (729/4/0); all three modules lazy, first-load
-unchanged (measured 448,751 B gz < 455,000; recorded 448,154 B
-seam for the coordinator). Record:
+unchanged (measured 448,751 B gz < 455,000; the recorded
+448,154 B seam was resolved by P35-DOCS — 448,751 B is the
+Phase 34/35-close value). Record:
 `docs/planning/phase35/P35-UI28.md`.
 
 P36-OFFICE (2026-12-16, everyday formulas): 70 functions
@@ -3868,3 +3870,17 @@ re-renders. No routes, tables or counts change (729/4/0); all
 three modules lazy, first-load unchanged (walk 448,422 B gz at
 base and branch; recorded 448,751 B seam, < 455,000). Record:
 `docs/planning/phase36/P36-UI29.md`.
+P36-DOCS (2026-12-16, docs accuracy vs Phase 35-close tree):
+shape re-measured and confirmed (1,329 `/api` routes, 111 route
+modules, 184 tables, Alembic 68, 155 frontend JS, 578 test
+files (572 top-level), 29 tabs, 65 tools, 46 step types, 135
+settings, 179 icons, 46 skills, lazy 100/1,267 (51 eager
+shared, 0 eager public), first-load 448,751 B gz unchanged,
+counts 729/4/0, reference inventory 95, credits A1–A130, 1,544
+commits at base `684d0db5`). Stale current claims fixed:
+DESIGN.md round ranges now include UI28, §15 heading/TOC name
+Phase 35, §12.1 prior records are Phase 34/33/32 superseded by
+Phase 35, the P35-UI28 first-load seam reads resolved, notices
+§5 rows are in phase order, docs/DESIGN and credits re-verified.
+No code, routes, tables or counts change. Record:
+`docs/planning/phase36/P36-DOCS.md`.
