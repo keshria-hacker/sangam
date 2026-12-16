@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-15, Asia/Calcutta (Phase 27 COMPLETE: 7,409 passed-equivalent / 0 genuine / 112 skipped of 7,521 collected — full milestone reconciliation in 24 sequential sections round-robin (513 top-level files) + integration 42/42 at merge head `f4745ce7` (raw 7,407/2/112; 1 artifact proven standalone file-green, 1 genuine stale pin fixed in `41143dd7`, smoke slug pin re-based in `dc26f681`, both delta-verified; no single green full run claimed); smoke 155 PASS, tabs 406 PASS (561 total), desktop+mobile, fresh-DB, 0 page errors, lazy-route areas exercised by tabs harness; shape 1,327 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 519 test files (513 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 444,695 B gz (<455,000; 10,305 B headroom). Counts 729/4/0 traced to the 733 requirements, reference/credit inventory clean (95 entries), i18n held, flagged decisions untouched, local only, no push (snapshot pushes created no standing permission; Abhishek's laptop at Phase 23 + binaries `f2a282a`). Autonomous non-stop building per Abhishek 2026-12-13 — do not stop to ask choices; gates stand. "No compromise with software" (2026-12-15). All given projects/links are the builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 27 COMPLETE section at the end of this file.)
+Updated 2026-12-16, Asia/Calcutta (Phase 32 COMPLETE: 7,832 passed-equivalent / 0 genuine / 112 skipped of 7,969 collected — full milestone reconciliation in 24 sequential sections round-robin (554 top-level files + 4 integration), raw 7,826 passed / 31 failed / 112 skipped: 6 genuine seam failures fixed and delta-verified (49 passed), 25 known virtual-adapter LAN environment failures (Q3-classified, pairing not claimed); browser release tabs 406 PASS + smoke 155 PASS (561 total), desktop+mobile, fresh-DB; no single green full run claimed; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 155 frontend JS, 560 test files (554 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 90 modules / 1,132 routes (170 eager shared), first-load 448,154 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched, local only, no push (Phase 27 pushed to integration/full-program-2026-12-14 remote `9eddccbe`, his pull unconfirmed; laptop at Phase 23 + binaries until pulled). White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31 (report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`). Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 32 COMPLETE section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 27 COMPLETE section at the end (shape 1,327 routes / 111 modules / 182 tables / Alembic 66 / 155 JS / 519 test files (513 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / first-load 444,695 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 32 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 155 JS / 560 test files (554 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 90/1,132 (170 eager shared) / first-load 448,154 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -8476,3 +8476,458 @@ SG-0184, SG-0189, SG-0676). Next phase dispatches automatically
 under non-stop mode; gates stand (no push without fresh explicit
 instruction, no packaging, white-box/black-box not started, flagged
 untouched, language held).
+
+## Phase 28 COMPLETE (2026-12-15)
+
+Non-stop phase on base `0243ff00` (Phase 27 close); seven batches
+merged (P28-DOCS `18ad63d2`, P28-OFFICE `8906ed25`,
+P28-EXTRACT-RAG `16290899`, P28-AUTO-AGENT `97e8964f`, P28-UI21
+`dc90103a`, P28-CREATIVE-EVERYDAY `9c127e27`, P28-PERF-STRESS
+`1dc07e9e`; merge head `757924bd`, only CHANGELOG union conflicts;
+seam fix `9a3d7c21`). All three Phase 27 office leftovers closed:
+cross-sheet choice sources (wrong-sheet read fixed), expression
+bounds, newer icon sets via XLSX x14 — LibreOffice verified both
+ways; stop-if-true + warn-but-allow rules round-trip. Search
+prefilter spells ligature-only/soft-hyphen/compatibility forms
+(real Chroma verified); structured-shell families; true-total caps.
+Daily-cap claim is atomic/DB-enforced on every entry path (app,
+bulk, sub-workflow included); secret-scrub/Windows/draft siblings.
+UI round 21: approvals/group/podcast/settings-security/life/devices/
+theme unseen states tell the truth, duplicate spend/submit guarded;
+Phase 23 UI requirements kept exactly. Everyday no-AI: recipe
+scaling, paint/tiles, travel, pay (gross only, in-hand refused),
+tip/split paise-exact, subtitle convert, passport-size photo.
+Perf: lazy routes 30→53 modules / 271→584 routes (674 eager),
+import CPU median 4.21→3.63 s interleaved, OpenAPI byte-identical,
+no-shadow both orders; bounded diffs; corrupt settings-blob
+RecursionError sweep. Docs accuracy vs Phase 27 tree (16 stale
+claims fixed).
+
+**Milestone verification:** full isolated suite reconciled in 24
+sequential sections round-robin (519 top-level files, each exactly
+once) + integration 42/42 at `757924bd` — **7,481 passed / 0 failed /
+112 skipped = 7,593 collected exactly**; no single green full run
+claimed. Browser release first run caught one genuine seam (tabs
+harness pin expected the old theme-token error wording; UI21 plain
+words are intended) fixed in `9a3d7c21`; re-run **tabs 406 PASS +
+smoke 155 PASS (561 total)**, desktop+mobile, fresh-DB, 0 page
+errors. Slop 0 FAIL/1 deliberate WARN, arch exit 0, modules 155/155,
+icons/skills (46)/reference (95) clean, ruff tests/ clean. Shape at
+close: **1,327 `/api` routes, 111 route modules, 182 tables,
+Alembic 66 (`p22auto1a2b3`), 155 frontend JS, 525 test files (519
+top-level), 29 feature tabs, Settings 12x33/135, 65 agent tools,
+46 step types / 47-entry catalogue, 20 artwork / 68 variants, 179
+icons, 46 skills, first-load 444,695 B gz** (<455,000).
+
+**Honest leftovers:** live legs unexercised here (real providers,
+mailbox, local engines, OAuth, video/music, physical screen
+reader); Windows QA + link-device fixes still await Abhishek's
+real laptop/phone retest (pairing not claimed working; his laptop
+at Phase 23 + binaries); extraction has no JS rendering;
+automation (non-workflow) model caps still count-then-increment;
+colour-scale/data-bar custom bounds uneditable; cold start
+breadth-bound on 674 eager routes; Instagram remaining teams
+UNVERIFIED (no names invented); 4 Partials stay Partial (SG-0095,
+SG-0184, SG-0189, SG-0676). Next phase dispatches automatically
+under non-stop mode; gates stand (no push without fresh explicit
+instruction, no packaging, white-box/black-box not started, flagged
+untouched, language held).
+
+
+## Phase 29 COMPLETE (2026-12-15)
+
+Non-stop phase on base `c4fb1830` (Phase 28 close); ten batches
+merged (P29-DOCS `aa271dc1`, P29-OFFICE `1ef1d726`,
+P29-EXTRACT-RAG `4e6dd16a`, P29-AUTO-AGENT `8622d25d`, P29-UI22
+`6b63298b`, P29-CREATIVE-EVERYDAY `3be17217`, P29-PERF-STRESS
+`3a8b3757`, merge head `9c9ea391`; P29-REF `dde049d1` from
+Abhishek's @python4dev reference post; P29-QUALITY `f426733f` and
+P29-LINK-DEVICE `d0147eca` from his real laptop defects; seam
+fixes `7fc43bcd` duplication audit + `866dad35` fin4 re-base).
+Colour-scale/data-bar custom bounds authorable (x14 axis/negative/
+fading round-trip, LibreOffice verified); compound/kana search,
+lying charsets both ways, nested structured shells, embedded app
+state; automation model caps atomic DB claims; UI round 22
+fake-empty/fake-success/duplicate-spend honesty; print/fabric/
+knitting/garden/tempo/tank/mirror no-AI tools; lazy routes
+72 modules / 789 routes (469 eager, import CPU median
+4.301→3.640 s interleaved, OpenAPI byte-identical). Reference
+verdicts: Orca already adapted (A47) record-only, Strata/Magnitude
+toolkit record-only (engines not vendored), awesome-design-md
+mechanism adapted as own design-guide import/lint/token export
+(credit A130, no brand content), OpenUI record-only/deferred.
+Quality: exactly-once tool registration, broken `%d` startup logs
+fixed, `schema` field aliases, calm banner with exact address.
+Link device: QR card in every state, in-page LAN enable with
+server confirmation, virtual-only named; pairing still NOT claimed
+working until his real-phone retest.
+
+**Milestone verification:** 24 sections round-robin (525 top-level
+files at `9c9ea391`) + integration 42/42 — raw 7,522 passed /
+5 failed / 26 errors / 112 skipped; 4 genuine seam pins fixed and
+delta-verified, 27 artifacts proven standalone (workflow timing,
+workspace-cluster setup errors), late batches' 29 new tests
+delta-verified on merged tree — **7,582 passed-equivalent / 0 genuine / 112 skipped of 7,694 collected**;
+no single green full run claimed. Browser release **tabs 406 PASS
++ smoke 155 PASS (561 total)**, desktop+mobile, fresh-DB. Slop
+0 FAIL/1 deliberate WARN, arch exit 0, modules 155/155,
+icons/skills (46)/reference (95) clean, ruff tests/ clean. Shape:
+**1,329 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 534 test files (528 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 444,790 B gz (<455,000)**.
+
+**Honest leftovers:** live legs unexercised here (real providers,
+mailbox, local engines, OAuth, video/music, physical screen
+reader); Windows startup/link-device fixes await Abhishek's real
+laptop/phone retest (pairing not claimed working; laptop at
+Phase 23 + binaries, Phase 27 push resumed separately);
+extraction has no JS rendering; global budget estimate-then-record
+across runs; cold start breadth-bound on 469 eager routes;
+Instagram remaining teams UNVERIFIED (no names invented);
+4 Partials stay Partial (SG-0095, SG-0184, SG-0189, SG-0676).
+Next phase dispatches automatically under non-stop mode; gates
+stand (no push without fresh explicit instruction, no packaging,
+white-box/black-box not started, flagged untouched, language held).
+
+## Phase 30 COMPLETE (2026-12-15)
+
+Non-stop phase on base `7ae922bd` (Phase 29 close); seven batches
+merged (P30-DOCS `1c227c37`, P30-CREATIVE-EVERYDAY `c0c3e9b0`,
+P30-OFFICE `116de365`, P30-UI23 `2fd22e9b`, P30-EXTRACT-RAG
+`f5cb1850`, P30-AUTO-AGENT `a4692026`, P30-PERF-STRESS
+`6c529104`+`dcb57668`+`b37fd723`; merge head `5f2fe49b`, seam
+`79ca2d39`). Daily-driver formula parity (COUNTIF/SUMIFS/
+VLOOKUP/XLOOKUP/MEDIAN/TEXTJOIN + 30 functions, both engines,
+Excel `_xlfn.` + ODS spellings, LibreOffice ground truth);
+atomic budget reservations close global estimate-then-record on
+every entry path (183 tables, Alembic 67 `p30auto1a2b3`);
+digraph/chillu/anusvara/kana search folds, wrong-legacy charset
+recovery, devalue/Remix/SvelteKit extraction shells,
+grapheme-safe chunking; UI round 23 unseen-state honesty
+(watched folders, everyday, library, actions/filters); unit
+price/margin/break-even/cash change/inverter/download/bricks/
+wallpaper + halftone no-AI tools; lazy routes 77 modules / 855
+routes (405 eager, import CPU median 3.575→3.380 s interleaved,
+OpenAPI byte-identical), 98-reader `*_json` RecursionError
+sweep, bounded diffs/git reads.
+
+**Milestone verification:** 24 sections round-robin (534
+top-level + 4 integration) — raw 7,651 passed / 3 failed /
+112 skipped = 7,766 collected exactly; all 3 genuine seam pins
+fixed (`50a11f92`) and re-proven, 0 split-run artifacts;
+**7,654 passed-equivalent / 0 genuine / 112 skipped**; no
+single green full run claimed. Browser release **tabs 406 PASS
++ smoke 155 PASS (561 total)**, desktop+mobile, fresh-DB (one
+harness pin re-based `dd31a460`). Slop 0 FAIL/1 deliberate
+WARN, arch exit 0, modules 155/155, ruff tests/ clean. Shape:
+**1,329 `/api` routes, 111 route modules, 183 tables, Alembic
+67, 155 frontend JS, 540 test files (534 top-level), 29 tabs,
+65 tools, 46 step types / 47-entry catalogue, 135 settings, 20
+artwork / 68 variants, 179 icons, 46 skills, first-load
+444,790 B gz (<455,000)**.
+
+**Owner instruction 2026-12-15 22:57 IST:** full white-box +
+black-box verification approved, sequenced immediately after
+Phase 30 (app feels broken/malfunctioning, does not open
+perfectly — primary defect signal; cold-open journey first),
+with a written report (what tested, actual counts, defects,
+root causes, fixes with hashes, remaining + why); next phases
+after the report, non-stop.
+
+**Honest leftovers:** live legs unexercised (real providers,
+mailbox, local engines, OAuth, video/music, physical screen
+reader); Windows startup/link-device fixes await real
+laptop/phone retest (pairing not claimed; Phase 27 pull
+unconfirmed); extraction no JS rendering; account budget
+(chat/llm path) still estimate-then-record by recorded
+decision; cold start breadth-bound on 405 eager; OFFSET/
+INDIRECT/TEXT/IFS/spill/financial formulas unknown by name;
+Instagram remaining teams UNVERIFIED; 4 Partials stay Partial
+(SG-0095, SG-0184, SG-0189, SG-0676). Gates stand (no push
+without fresh explicit instruction, no packaging, flagged
+untouched, language held).
+
+## BB-TABS verification (2026-12-15/16, branch bb-tabs from a0fbe66c)
+
+Black-box walk of all 29 feature sections + 12 Settings categories in
+Chromium (desktop 1280x900, mobile 375x812), fresh DB and data-filled
+DB (seeded via public API: chats+messages, docs/sheet/diagram/code/
+html artifacts, automations, calendar events, projects+task, workflow
++run, agents, prompts, notebook+notes, file uploads; mock provider
+only, no live keys). Every tab opened via the + picker, rendered real
+content, primary action clicked, 0 horizontal overflow in all
+4 walks x 41 surfaces; only console/HTTP error was Code > Open file
+on the default hello.py (422, handled). Design measured: paper light
+default rgb(243,237,224), logo 36px, composer 131px desktop /
+245px mobile (recorded wrap decision D-P4-A1-4), sidebar New chat +
+Search + profile (+ empty-history hint), no duplicate title bar
+(toolViewTitle is sr-only), welcome Krishna chalk + Namaste + shloka,
+Scenes default / Devotional secondary. Harness floor re-run on this
+branch: verify_workspace_tabs exit 0 (368 PASS lines; one timing
+check failed at 149-158ms under load 5.5, passed 61ms on base at
+lower load — artifact), verify_app_smoke exit 0 (154 PASS lines).
+
+Defects fixed: (1) Code missing-file message was backend jargon
+("not a file: hello.py") — now plain words + next step; (2) theme
+preset copy called Sangam Dark "the everyday default" while Paper
+Light is the default — corrected; (3) automation trigger error
+claimed weekly@HH:MM is valid — message now matches the validator;
+(4) tab strip grew 43px -> 46px when any destination tab opened
+(28px comfort-floor close button + space-3 tab padding = 41px tab)
+— tab vertical padding now space-1, strip stays 43px, close hit
+area unchanged. Pins in tests/test_bb_tabs_verification.py (4).
+Commits 4440da1d, 624192ed. Counts unchanged 729/4/0; no push.
+Remaining: mobile composer height (245px, recorded tradeoff),
+console.log module spam (87, dev-console only), Extensions/Reference
+long lists (showing-notes present), live legs still unexercised.
+
+
+## Q1-CALM — quality/access/usability refinement (2026-12-16, branch `q1-calm` off `742763a9`)
+
+Owner sequence: after the verification report, fix defects + refine
+quality/access/usability before any next phase. Three verification
+defects fixed and Chromium-proven (fresh no-provider + mock,
+desktop 1280x900 + mobile 390x844, 0 page errors):
+
+1. No-provider repetition: setup panel + hero card + model chip +
+   placeholder + toast (+ provider notice in the composer) all
+   refused at once; composer 167px desktop, input disabled. Now one
+   calm message at a time (setup panel -> banner -> welcome card,
+   coordinated via `sangam:setup-settled` + `syncOnboardingHint`),
+   non-AI paths signposted (notes/documents/automations), chip is a
+   neutral label ("No model yet"), no toast, offline line silent
+   with zero models, composer 131px desktop / 245px mobile (same
+   as with a model), typing + draft saving allowed, send explains
+   plainly and keeps the draft (verified across reload).
+2. Agent transcript developer depth: "Tools selected … relevance:
+   create_note=0.51" and raw JSON args/results were in the main
+   flow; chat tool cards rendered `<details open>`. Now plain
+   activity first ("Chose the tools for this step", "create a note
+   — Shopping", "Done — create a note" + Undo), raw record one
+   click deeper (`plainToolSubject` in shared/utils.js; recorded
+   steps unchanged, so P3-34 pins still hold).
+3. Strip-approve -> "Agent run failed: network error" REPRODUCED
+   and root-caused: strip claimed the durable approval row; the
+   waking loop's repeat `transition_approval_row` rolled back,
+   expiring the session's user row; next sync `user.id` raised
+   MissingGreenlet, tearing down the SSE stream after the tool
+   ran (answer lost, inline Approve/Deny still live). Fixes:
+   lost-race transition commits instead of rolling back; both
+   agent streams capture `user_id` before streaming; inline
+   `/agent/approve` claims the durable row + publishes
+   `approvals_changed` with the decision; the inline card closes
+   when the strip decides. Both approval orders Chromium-verified
+   end-to-end (answer delivered, no double ask).
+
+Tests: new `tests/test_q1_calm.py` (5, incl. a DB race test that
+fails on the old rollback); neighbours green in small isolated
+batches (req-laws approval, P21/P22 auto-agent, agent usage SSE,
+models + P19 plan, BB agent mock tools + OPT-2 + P3-34). Known
+pre-existing in this environment, identical on base `742763a9`:
+`test_chat_behaviour_cluster.py` 1 failed + 9 setup errors.
+Counts 729/4/0 unchanged. Local only, no push, no packaging,
+flagged/language held.
+## Q2 quality/access/usability refinement (2026-12-16, branch q2-access from 742763a9)
+
+Owner sequence fix + refine before next phase. Four verification items,
+measured in Chromium (desktop 1280x900, mobile 390x844 touch, mock
+provider, fresh DB) before/after: (1) Console noise: 87 console.log
+module-load/app/auth lines + 1 console.debug removed (80 files);
+desktop load console log 34 -> 0, genuine warn/error kept (remaining
+401 auth-probe resource + Playwright SW warning are harness/auth, not
+app noise); gate pinned in tests/test_q2_access_refinement.py (no
+console.log/debug/info in non-vendor frontend JS). (2) Beginner
+discovery: "+" picker gains a "Start here" group naming Documents,
+Automations, Email, Calendar, Image, Files in plain words (visible
+immediately; 3 clicks -> 2: "+", then the name), and Pages rows list
+the plain feature names inside them (was tooltip-only). Sidebar law
+and grouped IA/All-features unchanged; search hides the shortcuts so
+each name appears once. (3) Mobile composer: model name was
+display:none (bare dots) — now readable, truncated at 34vw, with a
+plain aria-label ("Model: X. Click to switch…"); decorative pill
+icons/chevrons step aside <=640px, labels and 44px targets stay, no
+control hidden, wrap decision D-P4-A1-4 stands. Mobile composer
+292px/4 control rows -> 244px/3 rows in this probe (245px recorded
+baseline state likewise loses a row); desktop unchanged 131px.
+(4) Accessibility sweep beyond sample: 6 destination pages + all 29
+feature tabs — 0 unlabelled icon-only buttons, 0 unlabelled inputs,
+0 overflow, 0 page errors; picker/palette/model-dropdown focus trap
+and Escape focus-return verified. Found and fixed h2 -> h4 heading
+skips (Work agents panels, Create documents, Voice studio, Poster,
+Library sections; nested Library h5 -> h4), class-styled so no visual
+change. Also updated the stale Phase 23 tab-padding pin to the
+recorded BB-TABS space-1 decision (was failing at base). Tests:
+Q2+P8+P23+BB-tabs+palette 26 passed; models/agents/poster 69 passed;
+155 JS modules parse + link. Counts unchanged 729/4/0; no push, no
+packaging; flagged/language held. Remaining: live legs unexercised;
+real phone/laptop retest pending.
+## Q3-QUALITY — slow paths, SSRF pinning, lazy slice 6, coverage (branch q3-quality)
+
+Base 742763a9, code commit b6457b5e + docs commit. Full record:
+docs/planning/Q3-QUALITY.md. Counts unchanged 729/4/0; no
+push/packaging; language/flagged held.
+
+- /code-graph/tour strict input (422 fast on wrong-typed/unknown),
+  notes 45s deadline partial-stated, build off event loop.
+  /knowledge/reindex unknown-param 422 + 20s per-request budget
+  with resumable partial batch (single huge file can exceed
+  inside index_document — honest bound).
+- SSRF TOCTOU: pixel-RAG Chromium pinned to validated IP
+  (--host-resolver-rules + --no-proxy-server) + driver fetch-time
+  private-address guard (redirects/subresources); yt-dlp behind
+  local validating proxy (--ignore-config, every-address-public,
+  connect to validated IP). Residuals stated in Q3 doc;
+  yt-dlp live leg unexercised (not installed here).
+- Lazy slice 6: notebooks+agents (79 modules/916 routes; eager
+  405→344), OpenAPI byte-identical, import CPU median
+  2.50s→2.41s interleaved. Rotted P27-P29 database pins fixed.
+- Coverage (10 sections, sysmon/py3.12, temp config reverted):
+  union 86.39% (100,319/116,118); 7,617 passed / 39 failed /
+  7 errors / 112 skipped, none Q3-caused (25 LAN-adapter env,
+  frontend pin rot, browser-launch load errors; classified in
+  Q3 doc). fail_under=66 not raised — follow-up decision.
+
+## White-box + black-box verification + refinement COMPLETE (2026-12-16)
+
+Owner-approved sequence after Phase 30 (app felt broken/unable to
+open perfectly): white box + black box (manual + automation) →
+re-test vs 733 requirements + owner laws → report
+(`docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`) →
+defect fixes → quality/access/usability refinement (Q1-CALM
+`6c31c76d`, Q2-ACCESS `084808fd`, Q3-QUALITY `b6457b5e`) → final
+regression. Headline root cause fixed: launcher gave up after ~8 s
+and never opened the browser (cold ready 13–22 s); stale-cache,
+welcome timeout, first-chat LiteLLM/Chroma warm, port-killing,
+key/BOM/cert traps fixed (WB-STARTUP). White box: 1,330-route
+auth sweep 0 5xx, 6,128 malformed/wrong-typed requests 68 500s →
+0, log secret-leak (diagnose) fixed, model drift fixed, coverage
+86.39%. Black box: 164 tab/settings opens 0 errors/overflow,
+journeys pass, agent-mock + dead-QR fixed. Requirements sample
+179/733 0 feature FAILs (729 includes 3 process rules not
+runtime-verified; inventory 726/4/3); 4 Partials honest. Laws
+9/9 PASS after approval-UX fix. Final: tabs 406 + smoke 155 PASS,
+delta 58+23 passed, gates green, first-load 448,144 B gz,
+cold-open banner ~6 s/15 log lines/0 spam. Counts 729/4/0, local
+only. Remaining: real Windows/phone retest (pairing not claimed;
+pull + Ctrl+Shift+R once), live legs unexercised. Next phases may
+dispatch non-stop; gates stand.
+
+## Phase 31 COMPLETE (2026-12-16)
+
+Seven batches merged on base `eff22c31` (verification + Q1–Q3 close):
+P31-OFFICE `0e88681a` (OFFSET/INDIRECT/TEXT/IFS/SWITCH/financial/
+dynamic-array formula parity both engines, external refs honest #REF!,
+LibreOffice verified; no visual spill), P31-EXTRACT-RAG `9653d8ec`
+(hyphenation/inflection/ordinal/unit search forms, metadata honesty,
+JSON-LD @id/RDFa, chunk context, citation ranges), P31-AUTO-AGENT
+`d0601545` (idempotency keys on App/bulk/webhook/replay/rerun paths +
+frontend intent keys, budget-reservation release on setup failure,
+secret-scrub siblings; email still no send tool, drafts never
+auto-activate), P31-UI24 `628c9851` (home/doctor/notifications/
+inspector/analytics/shortcuts/setup-presets unseen-state honesty,
+Chromium 60/60), P31-CREATIVE-EVERYDAY `6a579492` (concrete/solar/
+appliance/field/list-total/numbers/music + drawing grid, no AI, exact
+Decimal), P31-PERF-STRESS `6a566860` (lazy slice 7: 84 modules/1,037
+routes, eager shared 344→233, import CPU median 2.517→2.450 s, RSS
+−3.9 MB, OpenAPI byte-identical for the slice; devices pairing bounds/
+pruning, voice engine load-once), P31-DOCS `df7c791b` (20 stale-claim
+groups fixed vs measured tree). Merge head `edff828a`; seam fixes
+`d6770d9a` (style.css gzip tripwire re-based, rotted at base),
+`fbe04715` (Q2 as_posix), `1de03c92` (deterministic 128 formula-depth
+cap both engines, CSS pin re-bases, pinned-stream mock), `0013b226`
+(tabs harness intent keys), `07c25376` (ruff clean).
+
+**Milestone verification:** 24 sections round-robin (548 top-level) +
+integration 42/42 — raw **7,754 passed / 33 failed / 112 skipped =
+7,899 collected exactly**; 8 genuine seam failures fixed + delta
+115 passed; 25 remaining failures are the known virtual-adapter LAN
+environment family (batch6 17 + p23-link 2 + p7-qr 6, Q3-classified;
+only virtual adapters on this VM, pairing NOT claimed) —
+**7,762 passed-equivalent / 0 genuine / 112 skipped**; no single green
+full run claimed. Browser release **tabs 406 PASS + smoke 155 PASS
+(561 total)**, desktop+mobile, fresh-DB, 0 page errors. Slop 0 FAIL/1
+deliberate WARN, arch exit 0, modules 155/155, icons/skills (46)/
+reference (95) clean, ruff `tests/` clean. Shape: **1,329 `/api`
+routes, 111 route modules, 183 tables, Alembic 67, 155 frontend JS,
+554 test files (548 top-level), 29 tabs, 65 agent tools, 46 step
+types / 47 catalogue, 135 settings, 20 artwork / 68 variants, 179
+icons, 46 skills, lazy 84/1,037 (233 eager shared, 7 eager public),
+first-load 448,144 B gz (<455,000)**. Counts 729/4/0.
+
+**Honest leftovers:** real Windows laptop + real phone/firewall retest
+pending (pairing not claimed; pull + Ctrl+Shift+R once, browser should
+open by itself); live legs unexercised (providers, mailbox, engines,
+OAuth, yt-dlp live, physical screen reader); extraction no JS
+rendering; no visual formula spill; LET/LAMBDA/defined names unknown;
+automation run-now/agent delegate/crew start still no client
+idempotency key; cold start breadth-bound on 233 eager; coverage gate
+not raised (86.39% measured Q3); Instagram teams UNVERIFIED; 4
+Partials stay Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates
+stand: no push without fresh explicit instruction, no packaging,
+flagged untouched, language held. Phase 32 next, non-stop.
+
+## Phase 32 COMPLETE (2026-12-16)
+
+Seven batches merged on base `d7a7f4d4` (Phase 31 close):
+P32-OFFICE `b6bd52ec` (defined names workbook + sheet-local
+range/expression/constant/hidden, LET, visual spill with honest
+`#SPILL!`, both engines, XLSX/ODS round-trip, LibreOffice 24.2
+verified both ways; LAMBDA still `#NAME?`, no name-manager UI),
+P32-EXTRACT-RAG `026ba465` (British/American spellings, number
+words, abbreviations, irregular verbs/plurals, space compounds,
+negated contractions; metadata URL resolve-or-drop, embeds as
+stated links, frontmatter; list/heading chunks; citation
+folding; reindex-to-empty deletes stale chunks; no JS rendering
+faked), P32-AUTO-AGENT `0fa51a2d` (durable idempotency claims on
+automation run-now, agent delegate, crew start — exactly-once
+under double-click/retry/concurrency, replays return original
+run; corrupt caps fail closed; secret-scrub siblings; email
+still no send tool, drafts never auto-activate; 184 tables,
+Alembic 68 `p32auto1a2b3`), P32-UI25 `104c5ced` (runs crew/team/
+needs-you/approaches, learnings, memory editor, model catalogue,
+work loader unseen-state honesty — poll never wipes typed words,
+Allow/Deny disable together, Clear confirms; Chromium 68/68),
+P32-CREATIVE-EVERYDAY `7e41fc02` (rainwater, LPG days, stair
+steps, power-bank charges, video file size, typing speed, rent
+rise + contact-sheet copies; no AI, exact Decimal/paise, honest
+refusals), P32-PERF-STRESS `4dcdb2a1` (lazy slice 8: 90 modules/
+1,132 routes, eager shared 233→170, eager public 7→2, import CPU
+median 2.522→2.176 s interleaved, RSS −3.2 MB, OpenAPI
+byte-identical for the slice; settings-migration + setup-preset
+write races fixed, corrupt blob 409), P32-DOCS `35aca573` (12
+stale-claim groups vs Phase 31-close tree). Merge head
+`d50bbe36` (perf table pins + DESIGN.md union conflicts resolved);
+seams `193f77fb` (ruff pin), `0651e4f3` (egress recorded before
+a delegated run shows done; fin4/stab4/duplication pin re-bases),
+tabs harness memory-clear confirm pin.
+
+**Milestone verification:** 24 sections round-robin (554
+top-level) + integration 42/42 — raw **7,826 passed / 31 failed /
+112 skipped = 7,969 collected exactly**; 6 genuine seam failures
+fixed + delta 49 passed; 25 remaining failures are the known
+virtual-adapter LAN environment family (batch6 17 + p23-link 2 +
+p7-qr 6, Q3-classified; only virtual adapters on this VM, pairing
+NOT claimed) — **7,832 passed-equivalent / 0 genuine / 112
+skipped**; no single green full run claimed. Browser release
+**tabs 406 PASS + smoke 155 PASS (561 total)**, desktop+mobile,
+fresh-DB, 0 page errors (one timing flake in each harness,
+proven standalone). Slop 0 FAIL/1 deliberate WARN, arch exit 0,
+modules 155/155, icons/skills (46)/reference (95) clean, ruff
+`tests/` clean. Shape: **1,329 `/api` routes, 111 route modules,
+184 tables, Alembic 68, 155 frontend JS, 560 test files (554
+top-level), 29 tabs, 65 agent tools, 46 step types / 47
+catalogue, 135 settings, 20 artwork / 68 variants, 179 icons,
+46 skills, lazy 90/1,132 (170 eager shared, 2 eager public),
+first-load 448,154 B gz (<455,000)**. Counts 729/4/0.
+
+**Honest leftovers:** real Windows laptop + real phone/firewall
+retest pending (pairing not claimed; pull + Ctrl+Shift+R once,
+browser should open by itself); live legs unexercised (providers,
+mailbox, engines, OAuth, yt-dlp live, physical screen reader);
+extraction no JS rendering; LAMBDA unevaluated, no name-manager
+UI, defined name not yet validation-list/chart source; foreground
+agent/code-agent/team streaming + crew review-notes rerun still
+no client idempotency key; cold start breadth-bound on 170
+eager; coverage gate not raised (86.39% measured Q3); Instagram
+teams UNVERIFIED; 4 Partials stay Partial (SG-0095, SG-0184,
+SG-0189, SG-0676). Gates stand: no push without fresh explicit
+instruction, no packaging, flagged untouched, language held.
+Phase 33 next, non-stop.
