@@ -98,18 +98,21 @@ def test_on_error_stop_is_default_and_validated():
 
 
 def test_http_request_mock_transport_and_ssrf_refused(monkeypatch):
-    import backend.workflows as wf
+    # P15 pinned the request to the validated address; P31 seam
+    # re-points this mock from the long-gone workflows.async_client
+    # to ingest_url.pinned_stream, the seam production actually uses.
+    import backend.ingest_url as ingest
+    from contextlib import asynccontextmanager
 
-    def handler(request):
-        assert request.method == "POST"
-        assert request.headers["x-test"] == "1"
-        return httpx.Response(201, json={"ok": True})
+    @asynccontextmanager
+    async def fake_pinned_stream(target, method, *, headers=None,
+                                 content=None, timeout=None, **kw):
+        assert method == "POST"
+        assert headers["x-test"] == "1"
+        assert target.url == "https://api.example.com/hook"
+        yield httpx.Response(201, json={"ok": True})
 
-    monkeypatch.setattr(
-        wf, "async_client",
-        lambda **kw: httpx.AsyncClient(
-            transport=httpx.MockTransport(handler), **{
-                k: v for k, v in kw.items() if k in ("timeout",)}))
+    monkeypatch.setattr(ingest, "pinned_stream", fake_pinned_stream)
     definition = {"nodes": [
         {"id": "call", "type": "http_request", "config": {
             "method": "POST", "url": "https://api.example.com/hook",

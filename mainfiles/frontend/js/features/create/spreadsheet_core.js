@@ -565,7 +565,10 @@ function tokenize(formula) {
 }
 
 class Parser {
-  constructor(tokens) { this.tokens = tokens; this.i = 0; }
+  constructor(tokens) { this.tokens = tokens; this.i = 0; this.depth = 0; }
+  // Deterministic nesting cap, mirroring the Python engine (P31 seam).
+  enter() { this.depth += 1; if (this.depth > 128) throw new CellError('#VALUE!'); }
+  leave() { this.depth -= 1; }
   peek() { return this.tokens[this.i]; }
   next() { const t = this.tokens[this.i]; this.i += 1; return t; }
   isOp(v) { const t = this.peek(); return t.kind === 'op' && t.text === v; }
@@ -606,13 +609,19 @@ class Parser {
   }
   power() {
     const node = this.unary();
-    if (this.isOp('^')) { this.next(); return { k: 'bin', op: '^', l: node, r: this.power() }; }
+    if (this.isOp('^')) {
+      this.next(); this.enter();
+      try { return { k: 'bin', op: '^', l: node, r: this.power() }; }
+      finally { this.leave(); }
+    }
     return node;
   }
   unary() {
     if (this.isOp('-') || this.isOp('+')) {
       const op = this.next().text;
-      return { k: 'unary', op, v: this.unary() };
+      this.enter();
+      try { return { k: 'unary', op, v: this.unary() }; }
+      finally { this.leave(); }
     }
     let node = this.primary();
     while (this.isOp('%')) { this.next(); node = { k: 'unary', op: '%', v: node }; }
@@ -623,7 +632,9 @@ class Parser {
     if (kind === 'number') return { k: 'num', v: Number(text) };
     if (kind === 'string') return { k: 'str', v: text.slice(1, -1).replace(/""/g, '"') };
     if (kind === 'op' && text === '(') {
-      const node = this.comparison();
+      this.enter();
+      let node;
+      try { node = this.comparison(); } finally { this.leave(); }
       this.expect(')');
       return node;
     }
@@ -679,10 +690,13 @@ class Parser {
     if (sheet !== null) throw new CellError('#NAME?');
     this.expect('(');
     const args = [];
-    if (!this.isOp(')')) {
-      args.push(this.comparison());
-      while (this.isOp(',')) { this.next(); args.push(this.comparison()); }
-    }
+    this.enter();
+    try {
+      if (!this.isOp(')')) {
+        args.push(this.comparison());
+        while (this.isOp(',')) { this.next(); args.push(this.comparison()); }
+      }
+    } finally { this.leave(); }
     this.expect(')');
     let upper = name.toUpperCase();
     for (const prefix of ['_XLFN._XLWS.', '_XLFN.', 'COM.MICROSOFT.']) {

@@ -847,8 +847,22 @@ def _tokenize(formula: str) -> list[tuple[str, str]]:
 # ------------------------------------------------------------------- parser
 # AST nodes are tuples: (kind, ...) — num/str/bool/ref/range/call/unary/bin.
 class _Parser:
+    # Deterministic nesting cap (P31 seam): relying on RecursionError
+    # made the limit depend on the host stack — 900 unary minuses
+    # evaluated on one machine and errored on another. Excel caps
+    # nesting at 64; 128 leaves real formulas ample room.
+    MAX_DEPTH = 128
+
     def __init__(self, tokens):
-        self.tokens, self.i = tokens, 0
+        self.tokens, self.i, self.depth = tokens, 0, 0
+
+    def _enter(self):
+        self.depth += 1
+        if self.depth > self.MAX_DEPTH:
+            raise _CellError("#VALUE!")
+
+    def _leave(self):
+        self.depth -= 1
 
     def peek(self):
         return self.tokens[self.i]
@@ -900,13 +914,22 @@ class _Parser:
         node = self.unary()
         if self.peek() == ("op", "^"):
             self.next()
-            node = ("bin", "^", node, self.power())
+            self._enter()
+            try:
+                rhs = self.power()
+            finally:
+                self._leave()
+            node = ("bin", "^", node, rhs)
         return node
 
     def unary(self):
         if self.peek() in [("op", "-"), ("op", "+")]:
             op = self.next()[1]
-            return ("unary", op, self.unary())
+            self._enter()
+            try:
+                return ("unary", op, self.unary())
+            finally:
+                self._leave()
         node = self.primary()
         while self.peek() == ("op", "%"):
             self.next()
@@ -920,7 +943,11 @@ class _Parser:
         if kind == "string":
             return ("str", value[1:-1].replace('""', '"'))
         if kind == "op" and value == "(":
-            node = self.comparison()
+            self._enter()
+            try:
+                node = self.comparison()
+            finally:
+                self._leave()
             self.expect(")")
             return node
         if kind == "op" and value == "#":  # a literal #REF! left by a delete
@@ -989,11 +1016,15 @@ class _Parser:
             raise _CellError("#NAME?")
         self.expect("(")
         args = []
-        if self.peek() != ("op", ")"):
-            args.append(self.comparison())
-            while self.peek() == ("op", ","):
-                self.next()
+        self._enter()
+        try:
+            if self.peek() != ("op", ")"):
                 args.append(self.comparison())
+                while self.peek() == ("op", ","):
+                    self.next()
+                    args.append(self.comparison())
+        finally:
+            self._leave()
         self.expect(")")
         # P30-OFFICE: Excel stores newer functions with an
         # _xlfn. prefix and LibreOffice ODS with COM.MICROSOFT.;

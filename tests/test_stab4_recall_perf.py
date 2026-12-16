@@ -60,12 +60,13 @@ def test_prefilter_clause_drops_stopwords_and_dedupes():
     assert _keyword_where_document("what is the") is None
     # P22: "xyz" has no accent variants, isolating case dedupe.
     # P26: fullwidth spellings join the variant set (xwz/Xwz/XWZ
-    # plus their fullwidth forms), still once each.
+    # plus their fullwidth forms), still once each. P31: regular
+    # inflection forms (xwzed/xwzes/xwzing in each case) join too.
     clause = _keyword_where_document("xwz xwz XWZ")
     assert clause is not None
     ors = clause.get("$or", [clause])
     assert len({c["$contains"] for c in ors
-                if "$contains" in c}) == 6  # case + fullwidth, once each
+                if "$contains" in c}) == 15  # case+fullwidth+inflection, once each
 
 
 def test_prefilter_clause_caps_terms():
