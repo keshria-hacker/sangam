@@ -1363,9 +1363,9 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (578 `test_*.py` files: 572 top-level,
+The test suite is a single unified tree at `tests/` (579 `test_*.py` files in the P36-CREATIVE-EVERYDAY worktree: 573 top-level,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
-from collection by `norecursedirs`).
+from collection by `norecursedirs`). P36-CREATIVE-EVERYDAY (2026-12-16) adds eight no-AI everyday text actions (newspaper bill, parking charge, cricket run rate, SMS segments, candle batch, bread hydration, slow motion, subnet) on the existing `POST /everyday/text` route and `everyday_tool` agent tool — no new route, tool or table; see `docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`.
 Latest milestone (Phase 35 close,
 2026-12-16): **8,041 passed-equivalent / 0 genuine / 112 skipped of 8,178 collected** (full reconciliation
 in 24 sequential sections round-robin (572 top-level files + 4 integration); raw 8,037 passed / 29 failed / 112 skipped — 4 genuine seam pins fixed and delta-verified (27 passed), 25 known virtual-adapter LAN environment failures classified in Q3, pairing not claimed; no single green full run

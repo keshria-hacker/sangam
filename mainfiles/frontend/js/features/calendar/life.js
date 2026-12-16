@@ -607,6 +607,14 @@ export function renderEverydaySection(container) {
           <option value="timelapse">Timelapse (timelapse 2 hours, photo every 5 seconds, each photo 8 MB, video 24 fps)</option>
           <option value="voiceover_time">Voiceover time (voiceover 900 words, 140 words a minute)</option>
           <option value="chmod_calc">Chmod permissions (chmod 750 or chmod rwxr-x---)</option>
+          <option value="newspaper_bill">Newspaper bill (newspaper 26 regular days at ₹6, 4 sundays at ₹10, delivery ₹50)</option>
+          <option value="parking_charge">Parking charge (parking 5 hours, ₹40 first 2 hours, ₹20 each extra hour, daily cap ₹150)</option>
+          <option value="cricket_run_rate">Cricket run rate (cricket score 180 for 3, overs 32.3 of 50, target 287)</option>
+          <option value="sms_segments">SMS segments (sms: your message — Hindi and emoji fit fewer a segment)</option>
+          <option value="candle_batch">Candle batch (candles 12 jars, 200 g wax each, fragrance 8%)</option>
+          <option value="baker_hydration">Bread hydration (bread flour 500 g, water 350 g, salt 10 g, yeast 5 g)</option>
+          <option value="slow_motion">Slow motion (slow motion 10 seconds at 240 fps, play at 24 fps)</option>
+          <option value="subnet_calc">Subnet (subnet 192.168.1.10/24)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

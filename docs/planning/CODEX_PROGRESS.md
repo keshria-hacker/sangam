@@ -7838,3 +7838,13 @@ steps / 135 settings / 179 icons / 46 skills / lazy
 100/1,267 (51 eager). Counts 729/4/0; Partials SG-0095,
 SG-0184, SG-0189, SG-0676. Local only, no push/packaging,
 flagged untouched, language held. Phase 36 next non-stop.
+
+P36-CREATIVE-EVERYDAY (2026-12-16, branch p36-creative,
+base 684d0db5): 8 no-AI everyday tools — newspaper bill,
+parking charge, cricket run rate, SMS segments, candle
+batch, bread hydration, slow motion, subnet — on existing
+everyday text/agent surfaces, no new route/tool/table.
+Failing-first 9->9, neighbours 136 passed, Chromium 12/12
+0 page errors, slop 0/1, modules 155/155, arch exit 0,
+ruff 188 = base. Counts 729/4/0; local only, no push.
+Record: docs/planning/phase36/P36-CREATIVE-EVERYDAY.md.
