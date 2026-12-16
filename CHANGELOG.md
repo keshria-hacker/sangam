@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Phase 34 P34-OFFICE — LAMBDA helpers, chart name round-trip (2026-12-16)
+
+- `MAP`, `REDUCE`, `SCAN`, `BYROW`, `BYCOL` and `MAKEARRAY`
+  calculate in the grid and the backend: run a `LAMBDA` (or a
+  named function like `DoubleIt`) over cells, keep a running
+  total, total each row or column, or build a table from its
+  row and column numbers — bounded, with honest errors
+  instead of hangs. LibreOffice still cannot calculate them,
+  so ODS exports say so and the spelling is preserved.
+- A chart reading a named range keeps its name through Excel
+  and ODS files: export writes the cells every reader plots,
+  and import re-links the chart to the one name pointing at
+  exactly those cells (never guessing between two names), so
+  repointing the name still moves the chart after a
+  round-trip, LibreOffice conversions included. A series
+  that references a name directly also imports plotting the
+  same cells.
+- The Highlight rules, Checking rules and Named ranges
+  panels now actually stay closed until opened (a CSS rule
+  had kept them expanded always).
+- Counts stay 729/4/0; local only.
+
 ### Phase 33 COMPLETE — milestone verification (2026-12-16)
 
 - Seven batches merged (office named ranges/LAMBDA, extract-RAG

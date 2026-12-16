@@ -1441,11 +1441,21 @@ class Evaluator {
     if (argNodes.length > fn.params.length) {
       throw new CellError('#VALUE!');
     }
+    const values = argNodes.map((node) => this.node(node, sheetIdx));
+    return this.applyLambdaValues(fn, values);
+  }
+  // P34-OFFICE: the MAP/REDUCE/BYROW family feeds a lambda
+  // cell values, rows and running totals, not formula nodes.
+  // Same arity, optional-parameter and depth/call bounds as
+  // a direct call (mirrors the Python twin).
+  applyLambdaValues(fn, values) {
+    if (values.length > fn.params.length) {
+      throw new CellError('#VALUE!');
+    }
     const frame = {};
     fn.params.forEach(([name, optional], i) => {
-      if (i < argNodes.length) {
-        frame[name] = this.node(argNodes[i], sheetIdx);
-      } else if (optional) frame[name] = OMITTED;
+      if (i < values.length) frame[name] = values[i];
+      else if (optional) frame[name] = OMITTED;
       else throw new CellError('#VALUE!');
     });
     this.lambdaCalls += 1;
@@ -1462,6 +1472,114 @@ class Evaluator {
       this.lambdaDepth -= 1;
       this.letEnv = outerEnv;
     }
+  }
+  helperLambda(node, sheetIdx) {
+    // A LAMBDA written there, a LET-bound lambda, or a
+    // defined name holding one. Anything else is #CALC!;
+    // an unknown name stays #NAME? from the name read.
+    const value = this.node(node, sheetIdx);
+    if (!(value instanceof LambdaValue)) {
+      throw new CellError('#CALC!');
+    }
+    return value;
+  }
+  helperScalar(value) {
+    if (value instanceof LambdaValue || value === OMITTED) {
+      throw new CellError('#CALC!');
+    }
+    if (Array.isArray(value)) {
+      if (value.length === 1) return this.helperScalar(value[0]);
+      throw new CellError('#CALC!');
+    }
+    return guard(value);
+  }
+  helperGrid(node, sheetIdx) {
+    const grid = this.grid(node, sheetIdx);
+    if (!grid.length || !grid[0].length
+        || grid.length * grid[0].length > MAX_RANGE_CELLS) {
+      throw new CellError('#VALUE!');
+    }
+    for (const row of grid) {
+      for (const value of row) {
+        if (value instanceof LambdaValue || value === OMITTED) {
+          throw new CellError('#CALC!');
+        }
+      }
+    }
+    return grid;
+  }
+  lambdaHelperCall(name, args, sheetIdx) {
+    // MAP / REDUCE / SCAN / BYROW / BYCOL / MAKEARRAY
+    // (P34-OFFICE), Excel semantics, bounded like every
+    // array here. Row-by-row; an error cell inside an
+    // array argument stops the helper with that error.
+    if (name === 'MAP') {
+      if (args.length < 2) throw new CellError('#VALUE!');
+      const grids = args.slice(0, -1)
+        .map((arg) => this.helperGrid(arg, sheetIdx));
+      const rows = grids[0].length;
+      const cols = grids[0][0].length;
+      if (grids.some((g) => g.length !== rows
+          || g[0].length !== cols)) {
+        throw new CellError('#VALUE!');
+      }
+      const fn = this.helperLambda(args[args.length - 1], sheetIdx);
+      return arrayFromGrid(Array.from({ length: rows }, (_, r) => (
+        Array.from({ length: cols }, (_, c) => this.helperScalar(
+          this.applyLambdaValues(fn, grids.map((g) => g[r][c])))))));
+    }
+    if (name === 'BYROW' || name === 'BYCOL') {
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      const grid = this.helperGrid(args[0], sheetIdx);
+      const fn = this.helperLambda(args[1], sheetIdx);
+      if (name === 'BYROW') {
+        return arrayFromGrid(grid.map((row) => [this.helperScalar(
+          this.applyLambdaValues(
+            fn, [makeArray(row, 1, row.length)]))]));
+      }
+      return arrayFromGrid([grid[0].map((_, c) => this.helperScalar(
+        this.applyLambdaValues(fn, [makeArray(
+          grid.map((row) => row[c]), grid.length, 1)])))]);
+    }
+    if (name === 'REDUCE' || name === 'SCAN') {
+      if (args.length !== 3) throw new CellError('#VALUE!');
+      let total = this.node(args[0], sheetIdx);
+      if (total instanceof LambdaValue || total === OMITTED) {
+        throw new CellError('#CALC!');
+      }
+      const grid = this.helperGrid(args[1], sheetIdx);
+      const fn = this.helperLambda(args[2], sheetIdx);
+      const steps = [];
+      for (const row of grid) {
+        const stepRow = [];
+        for (const value of row) {
+          total = this.applyLambdaValues(fn, [total, value]);
+          if (name === 'SCAN') {
+            total = this.helperScalar(total);
+            stepRow.push(total);
+          }
+        }
+        steps.push(stepRow);
+      }
+      if (name === 'SCAN') return arrayFromGrid(steps);
+      if (total instanceof LambdaValue || total === OMITTED
+          || (Array.isArray(total) && total.some(
+            (v) => v instanceof LambdaValue || v === OMITTED))) {
+        throw new CellError('#CALC!');
+      }
+      return total;
+    }
+    // MAKEARRAY(rows, cols, lambda(row, col)), 1-based.
+    if (args.length !== 3) throw new CellError('#VALUE!');
+    const rows = Math.trunc(toNumber(this.scalar(args[0], sheetIdx)));
+    const cols = Math.trunc(toNumber(this.scalar(args[1], sheetIdx)));
+    if (rows < 1 || cols < 1 || rows * cols > MAX_RANGE_CELLS) {
+      throw new CellError('#VALUE!');
+    }
+    const fn = this.helperLambda(args[2], sheetIdx);
+    return arrayFromGrid(Array.from({ length: rows }, (_, r) => (
+      Array.from({ length: cols }, (_, c) => this.helperScalar(
+        this.applyLambdaValues(fn, [r + 1, c + 1]))))));
   }
   callDefinedName(sheet, name, args, sheetIdx) {
     if (sheet === null) {
@@ -1492,7 +1610,10 @@ class Evaluator {
     if (node.k === 'call') {
       if (['SORT', 'SORTBY', 'UNIQUE', 'FILTER', 'SEQUENCE',
         'TRANSPOSE', 'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL',
-        'TOROW', 'OFFSET', 'INDIRECT', 'INDEX'].includes(node.name)) return true;
+        'TOROW', 'OFFSET', 'INDIRECT', 'INDEX',
+        // P34-OFFICE helpers spill their array.
+        'MAP', 'REDUCE', 'SCAN', 'BYROW', 'BYCOL', 'MAKEARRAY']
+        .includes(node.name)) return true;
       if (node.name === 'LET' && node.args.length) {
         return this.couldSpill(node.args[node.args.length - 1]);
       }
@@ -2883,6 +3004,10 @@ class Evaluator {
     }
     if (name === 'LET') return this.letCall(args, sheetIdx);
     if (name === 'LAMBDA') return this.lambdaCall(args, sheetIdx);
+    if (['MAP', 'REDUCE', 'SCAN', 'BYROW', 'BYCOL', 'MAKEARRAY']
+      .includes(name)) {
+      return this.lambdaHelperCall(name, args, sheetIdx);
+    }
     if (name === 'ISOMITTED') {
       if (args.length !== 1 || args[0].k !== 'name'
         || args[0].sheet !== null) throw new CellError('#VALUE!');
@@ -4205,7 +4330,9 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'PPMT', 'NPV', 'IRR', 'XNPV', 'XIRR', 'SLN', 'SYD', 'DDB',
   'SORT', 'SORTBY', 'UNIQUE', 'FILTER', 'SEQUENCE', 'TRANSPOSE',
   'TAKE', 'DROP', 'HSTACK', 'VSTACK', 'TOCOL', 'TOROW', 'LET',
-  'LAMBDA', 'ISOMITTED']);
+  'LAMBDA', 'ISOMITTED',
+  // P34-OFFICE: the LAMBDA helper family evaluates too.
+  'MAP', 'REDUCE', 'SCAN', 'BYROW', 'BYCOL', 'MAKEARRAY']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */
