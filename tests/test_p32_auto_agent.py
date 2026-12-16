@@ -157,7 +157,10 @@ def test_automation_run_now_failed_run_replays_not_reruns(
     body = {"idempotency_key": "run-now-fail-1"}
     first = client.post(f"/api/automations/{auto_id}/run",
                         headers=headers, json=body)
-    assert first.status_code == 500, first.text
+    # P40-LOCAL-MODEL: recorded failure shape, not a generic 500.
+    assert first.status_code == 200, first.text
+    assert first.json()["ok"] is False
+    assert first.json()["deduplicated"] is False
     # The retry of the same intent returns the recorded failure
     # plainly instead of executing (and failing) a second time.
     again = client.post(f"/api/automations/{auto_id}/run",

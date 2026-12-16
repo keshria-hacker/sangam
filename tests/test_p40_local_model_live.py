@@ -87,8 +87,8 @@ async def test_agent_adapter_online_model_still_needs_key(monkeypatch):
 
 def test_registry_ollama_base_follows_settings(monkeypatch):
     from backend.config import settings
-    from backend.providers.registry import registry
     from backend.providers import init_provider_registry
+    from backend.providers.registry import registry
 
     init_provider_registry()
     monkeypatch.setattr(settings, "OLLAMA_BASE_URL",

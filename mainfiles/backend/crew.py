@@ -178,9 +178,26 @@ def _merge_workers(current: list[dict], incoming: list[dict]) -> list[dict]:
         cur = current_by_id.get(inc.get("id")) or {}
         seen_ids.add(inc.get("id"))
         worker = {**cur, **inc}
-        for field in ("review_notes", "review_reruns", "previous_results"):
+        for field in ("review_notes", "previous_results"):
             if field in cur or field in inc:
                 worker[field] = _union_entries(cur.get(field), inc.get(field))
+        if "review_reruns" in cur or "review_reruns" in inc:
+            # Markers are updated in place (reran False -> True with
+            # tokens): identity is claim_id and the incoming (later)
+            # state wins, or a replay reads the stale first marker
+            # and reports reran=False (Phase 41 seam).
+            by_claim: dict = {}
+            order: list = []
+            for entry in [*(cur.get("review_reruns") or []),
+                          *(inc.get("review_reruns") or [])]:
+                key = entry.get("claim_id") if isinstance(entry, dict) \
+                    else None
+                if key is None:
+                    key = ("entry", len(order))
+                if key not in by_claim:
+                    order.append(key)
+                by_claim[key] = entry
+            worker["review_reruns"] = [by_claim[k] for k in order]
         if cur.get("status") in _WORKER_TERMINAL \
                 and inc.get("status") not in _WORKER_TERMINAL:
             for field in ("status", "result", "error", "diff", "run_id"):

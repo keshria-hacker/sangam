@@ -143,9 +143,12 @@ def test_automation_agent_failure_still_records_notification(tmp_path, monkeypat
 
     with patch("backend.code_agent.run_agent", _boom):
         r = client.post(f"/api/automations/{auto_id}/run", headers=h)
-    # The route still surfaces the failure (500); the notification
-    # must already be committed by then.
-    assert r.status_code == 500, r.text
+    # The route surfaces the recorded failure plainly (200,
+    # ok=false, P40-LOCAL-MODEL); the notification must already
+    # be committed by then.
+    assert r.status_code == 200, r.text
+    assert r.json()["ok"] is False
+    assert "boom from fixture agent" in r.json()["detail"]
 
     notes, run_audits = asyncio.run(_count_notes("automation.run"))
     assert len(notes) == 1

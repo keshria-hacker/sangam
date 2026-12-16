@@ -202,7 +202,13 @@ async def extract_memory_llm(
         return out
 
     if not model:
-        return await _produce()
+        try:
+            return await _produce()
+        except PreEffectRefusal as exc:
+            # Unclaimed path: the refusal is the answer (404 unknown
+            # transcript / 422 empty), never a 500 (Phase 41 seam).
+            raise HTTPException(status_code=exc.status_code,
+                                detail=exc.detail) from exc
     return await run_create_once(
         user.id, scope="memory-extract", label="memory extraction",
         kind="memory", key=payload.idempotency_key, produce=_produce,

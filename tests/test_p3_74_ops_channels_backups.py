@@ -435,9 +435,9 @@ def test_repeat_failure_notifications_suppressed(tmp_path, monkeypatch):
         "secret": DISCORD_HOOK, "events": {"scheduled_task_done": True}})
     auto_id = _make_failing_automation(client, h)
     with _boom_patch():
-        assert client.post(f"/api/automations/{auto_id}/run", headers=h).status_code == 500
-        assert client.post(f"/api/automations/{auto_id}/run", headers=h).status_code == 500
-        assert client.post(f"/api/automations/{auto_id}/run", headers=h).status_code == 500
+        assert client.post(f"/api/automations/{auto_id}/run", headers=h).status_code == 200  # recorded failure, P40-LOCAL-MODEL
+        assert client.post(f"/api/automations/{auto_id}/run", headers=h).status_code == 200  # recorded failure, P40-LOCAL-MODEL
+        assert client.post(f"/api/automations/{auto_id}/run", headers=h).status_code == 200  # recorded failure, P40-LOCAL-MODEL
     # First failure alerts externally; repeats are in-app only.
     assert len(stub.calls) == 1
     notes = client.get("/api/notifications", headers=h).json()["notifications"]
@@ -467,7 +467,7 @@ def test_scheduled_task_auto_disabled_after_10_old_failures(tmp_path, monkeypatc
     # 9 prior failures, oldest 30h old; the 10th (now) trips the rule.
     asyncio.run(_seed_failures(9, 30))
     with _boom_patch():
-        assert client.post(f"/api/automations/{auto_id}/run", headers=h).status_code == 500
+        assert client.post(f"/api/automations/{auto_id}/run", headers=h).status_code == 200  # recorded failure, P40-LOCAL-MODEL
     auto = client.get(f"/api/automations/{auto_id}", headers=h).json()
     assert auto["enabled"] is False
     notes = client.get("/api/notifications", headers=h).json()["notifications"]

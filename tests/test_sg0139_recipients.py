@@ -157,7 +157,11 @@ def test_automation_agent_run_without_model_fails_honestly(tmp_path, monkeypatch
     }, headers=h)
     assert r.status_code == 201, r.text
     r = client.post(f"/api/automations/{r.json()['id']}/run", headers=h)
-    assert r.status_code == 500, r.text
+    # P40-LOCAL-MODEL: a recorded run failure answers 200 with the
+    # plain reason (ok/error/detail), not a generic 500.
+    assert r.status_code == 200, r.text
+    assert r.json()["ok"] is False
+    assert "No model available" in r.json()["detail"]
     rows = asyncio.run(_audit_rows("automation.run"))
     assert len(rows) == 1
     assert "No model available" in rows[0].summary
