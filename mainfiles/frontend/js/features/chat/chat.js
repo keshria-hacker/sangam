@@ -20,7 +20,7 @@ import {
 import { startJob, finishJob } from '../../core/jobs.js';
 import { FILE_ICON_MAP } from '../../shared/constants.js';
 import { getSetting } from '../../shared/settings_store.js';
-import { applyI18n } from '../../shared/i18n.js';
+import { applyI18n, t } from '../../shared/i18n.js';
 import {
   CHAT_CONTEXT_SAFETY_MARGIN, canAdjustTemperature, getAgentPlanFirst, getMode, getModelToolSelection, getModelToolsSkipped,
   getPinnedSampling, getSearchDepth, isChatPreset, isToolEnabled, modeUnavailableReason, replyLimitForModel, resetMessageTools,
@@ -252,6 +252,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   let backgroundPollTimer = null;
   let backgroundKnownStatus = new Map();
   let queuedMessages = [];
+  // P38-COMPOSER: one send at a time while it is starting (routing,
+  // upload wait, confirm dialog). A second click/Enter in that
+  // window used to bump sendAttempt and silently cancel the first
+  // send — or, from a suggestion card, send the same words twice.
+  // The guard releases the moment generation starts, so queueing a
+  // follow-up while a reply streams still works.
+  let sendStarting = false;
   let queueDrainTimer = null;
 
   // Monotonic generation counter — prevents a stale minimum-duration
@@ -1050,12 +1057,20 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     stopBtn.disabled = false;
 
     if (generating) {
+      sendStarting = false;
+      // P38-COMPOSER: hiding the focused button drops focus to the
+      // page body; hand it to the message box so typing continues.
+      const refocus = document.activeElement === sendBtn;
       sendBtn.classList.add('hidden');
       stopBtn.classList.remove('hidden');
+      if (refocus) elements.messageInput?.focus({ preventScroll: true });
       if (isPinned) document.title = 'Generating… — Sangam';
     } else {
+      const refocus = document.activeElement === stopBtn;
       sendBtn.classList.remove('hidden');
       stopBtn.classList.add('hidden');
+      if (refocus) elements.messageInput?.focus({ preventScroll: true });
+      syncComposerSendState();
       if (isPinned) {
         // P7-11b: chat title in tab (setting-gated).
         const chat = getChats?.().find((c) => c.id === getActiveChatId());
@@ -1077,6 +1092,48 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function updateSendAvailability() {
     if (!elements.sendBtn) return;
     elements.sendBtn.disabled = getChatHistoryLoad().status !== 'ready' || needsLatestHistory();
+    syncComposerSendState();
+  }
+
+  // P38-COMPOSER: Send tells the truth — quiet while the box is
+  // empty and nothing is attached, lit when there is something to
+  // send. It stays clickable: a click on the
+  // quiet button puts the cursor in the box, and with words typed
+  // but no model connected it still explains plainly (Q1-CALM).
+  function syncComposerSendState() {
+    const btn = elements.sendBtn;
+    if (!btn) return;
+    const empty = !elements.messageInput?.value.trim() && getAttachedFiles().length === 0;
+    btn.dataset.empty = String(empty);
+    // Not aria-disabled: that reads as unclickable to automation and
+    // some assistive tech, but the quiet button must stay clickable
+    // to move focus into the box. The name says the truth instead.
+    btn.setAttribute('aria-label', empty ? 'Send message — type something first' : t('send'));
+  }
+
+  // P38-COMPOSER: the parts of composer customization CSS cannot
+  // reach — your own placeholder words and a send-key hint that
+  // matches the real setting and screen width (the old title always
+  // claimed Ctrl+Enter, and workspace chats had no hint at all).
+  // Size/tint/density/radius/buttons ride body[data-pref-*] CSS.
+  function syncComposerPrefs() {
+    const input = elements.messageInput;
+    if (!input) return;
+    const custom = String(getSetting('composerPlaceholder') || '').trim().slice(0, 80);
+    if (custom) input.placeholder = custom;
+    else input.placeholder = t('message_sangam');
+    const pref = getSetting('composerSendKey');
+    const narrow = window.innerWidth <= 900;
+    const hint = pref === 'modifier'
+      ? 'Ctrl+Enter or Command+Enter to send. Enter makes a new line.'
+      : pref === 'enter' || !narrow
+        ? 'Enter to send. Shift+Enter makes a new line.'
+        : 'Shift+Enter to send. Enter makes a new line.';
+    input.title = hint;
+    input.setAttribute('enterkeyhint',
+      pref === 'modifier' || (pref === 'auto' && narrow) ? 'enter' : 'send');
+    resizeComposerInput();
+    syncComposerSendState();
   }
 
   /**
@@ -1247,6 +1304,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    */
   function renderFileChips() {
     syncWorkspaceDraft();
+    syncComposerSendState();
     updateTokenCounter();
     const container = elements.fileChips;
     if (!container) return;
@@ -2088,18 +2146,38 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       label.textContent = `Queued ${index + 1}: ${item}`;
       const cancel = document.createElement('button');
       cancel.type = 'button';
-      cancel.textContent = 'Cancel';
-      cancel.setAttribute('aria-label', `Cancel queued message ${index + 1}`);
+      // P38-COMPOSER: cancelling used to throw the words away.
+      // Put back returns them to the message box for editing —
+      // typed words are never lost (draft law).
+      cancel.textContent = 'Put back';
+      cancel.setAttribute('aria-label', `Put queued message ${index + 1} back in the message box`);
       cancel.addEventListener('click', () => {
-        queuedMessages.splice(index, 1);
+        const [text] = queuedMessages.splice(index, 1);
         renderQueue();
+        restoreQueuedText([text]);
       });
       row.append(label, cancel);
       return row;
     }));
   }
 
-  function clearQueue() {
+  // P38-COMPOSER: queued words return to the message box (merged
+  // under any current draft) instead of being discarded when the
+  // queue is cleared for a new/temporary chat; the caller then
+  // remembers them as that chat's draft.
+  function restoreQueuedText(texts) {
+    const words = texts.filter(Boolean);
+    if (!words.length || !elements.messageInput) return;
+    const draft = elements.messageInput.value;
+    elements.messageInput.value = draft.trim()
+      ? `${draft.replace(/\s+$/, '')}\n\n${words.join('\n\n')}`
+      : words.join('\n\n');
+    autoResizeTextarea();
+    elements.messageInput.focus({ preventScroll: true });
+  }
+
+  function clearQueue({ restore = false } = {}) {
+    if (restore && queuedMessages.length) restoreQueuedText(queuedMessages);
     queuedMessages = [];
     if (queueDrainTimer) { clearInterval(queueDrainTimer); queueDrainTimer = null; }
     renderQueue();
@@ -2149,7 +2227,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       showToast({ type: 'info', title: 'Wait for this reply to finish first' });
       return;
     }
-    clearQueue();
+    clearQueue({ restore: true });
     if (on) {
       // Start a fresh, unsaved conversation; any saved chat stays in
       // history untouched and can be reopened from the sidebar.
@@ -2596,6 +2674,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   async function handleSend() {
+    if (sendStarting) return;
+    sendStarting = true;
+    try {
+      await handleSendInner();
+    } finally {
+      sendStarting = false;
+      syncComposerSendState();
+    }
+  }
+
+  async function handleSendInner() {
     const history = getChatHistoryLoad();
     if (history.status !== 'ready' || needsLatestHistory()) return;
     const draft = elements.messageInput?.value || '';
@@ -2615,7 +2704,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const files = getAttachedFiles();
     const source = projectSource;
 
-    if (!text && files.length === 0) return;
+    if (!text && files.length === 0) {
+      // Quiet Send clicked: put the cursor where words go.
+      elements.messageInput?.focus({ preventScroll: true });
+      return;
+    }
     if (getIsGenerating()) {
       // P7-1: queue the follow-up; it sends in order when the reply
       // finishes. Attachments cannot queue (their uploads belong to
@@ -4484,6 +4577,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   /** Auto-resize the textarea and update draft state. */
   function autoResizeTextarea() {
     resizeComposerInput();
+    syncComposerSendState();
     updateTokenCounter();
     scheduleDraftSnapshot();
     if (!isPinned) syncWorkspaceDraft();
@@ -4533,9 +4627,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     budgetDialog?.close();
     attachmentPreviewDialog?.close();
     const leavingConversation = getActiveChatId() !== null;
+    // P38-COMPOSER: queued words join the draft before it is
+    // remembered, so leaving a chat never discards them.
+    clearQueue({ restore: true });
     if (leavingConversation) rememberComposerDraft();
     temporaryMode = false; // P7-1: a new chat is saved unless Temporary is on
-    clearQueue();
     syncTemporaryUi();
     activeProjectId = undefined;
     projectAllowsModelTools = true;
@@ -4992,6 +5088,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         { getModel: () => getWorkspaceModel()?.id || null });
     }).catch(() => {});
     initPreferenceBehaviours(signal);
+    syncComposerPrefs();
+    document.addEventListener('sangam:settings-changed', syncComposerPrefs, { signal });
+    window.addEventListener('resize', syncComposerPrefs, { signal });
     autoResizeTextarea();
   }
 

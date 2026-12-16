@@ -51,6 +51,20 @@
   135 → 143. Honest remaining-fixed list in
   `docs/planning/phase38/P38-CUSTOMIZE.md` — literal 100% not
   claimed.
+## Phase 38 P38-COMPOSER — chat box fix + customizable (2026-12-16)
+
+- Queued words are never discarded: Put back returns them to the
+  message box; leaving a chat merges them into its draft.
+- One send at a time while starting (no silent cancel, no
+  suggestion-card double send); focus survives Send/Stop swap.
+- Send is quiet and honestly named while empty, still clickable;
+  send-key hint and mobile enterkeyhint match the real setting.
+- Message box customizable in Settings → Chat & Composer, live,
+  persisted, resettable: size, placeholder words, see-through
+  (Solid/Soft/Clearer, AA at every choice), tint, spacing,
+  corners, and show/hide for Attach/Sources/Mode/Tools/Tune/
+  Background/Temporary/Activity/size counter. Defaults keep the
+  compact 131px composer. Counts stay 729/4/0; local only.
 
 ## Phase 37 (2026-12-16)
 
