@@ -57,7 +57,7 @@ function addCodeDocumentActions(response, chatId, messageId) {
       status.textContent = '';
       let finish;
       try {
-        const { getActiveTabId, openArtifactWorkspace } = await import('../tabs/tabs.js');
+        const { getActiveTabId, openArtifactPreferred } = await import('../tabs/tabs.js');
         if (!button.getClientRects().length) return;
         const originatingTab = getActiveTabId();
         if (savedReply || !artifactId) {
@@ -80,8 +80,8 @@ function addCodeDocumentActions(response, chatId, messageId) {
             : '';
         }
         if (!button.getClientRects().length || getActiveTabId() !== originatingTab) return;
-        const tabId = openArtifactWorkspace(artifactId);
-        if (tabId) document.getElementById(`tab-${tabId}`)?.focus();
+        const opened = openArtifactPreferred(artifactId);
+        if (opened && !opened.beside) document.getElementById(`tab-${opened.tabId}`)?.focus();
       } catch (error) {
         status.textContent = `Could not ${artifactId ? 'open' : 'save'} code. ${error?.message || String(error)}`;
       } finally {
@@ -199,10 +199,12 @@ function wireArtifactActions(element, artifact, { source, chart }) {
   controls.append(button, beside, original, status);
   element.append(controls);
   async function open(revisionId = null) {
-    const { openArtifactWorkspace } = await import('../tabs/tabs.js');
+    // P38: from the conversation, artifacts open in the side panel
+    // beside the chat by default (full tab if the user chose that).
+    const { openArtifactPreferred } = await import('../tabs/tabs.js');
     if (!button.getClientRects().length || !saved) return;
-    const tab = openArtifactWorkspace(saved.id, { revisionId });
-    if (tab) document.getElementById(`tab-${tab}`)?.focus();
+    const opened = openArtifactPreferred(saved.id, { revisionId });
+    if (opened && !opened.beside) document.getElementById(`tab-${opened.tabId}`)?.focus();
   }
   beside.addEventListener('click', async () => {
     if (beside.disabled) return;
@@ -222,8 +224,8 @@ function wireArtifactActions(element, artifact, { source, chart }) {
       const { openArtifactBesideChat } = await import('../tabs/tabs.js');
       const opened = openArtifactBesideChat(saved.id);
       status.textContent = opened?.beside
-        ? 'Opened beside the chat — edit on the right, keep chatting on the left.'
-        : 'Opened in a tab (the window is too narrow for side-by-side).';
+        ? 'Opened in the side panel — keep chatting beside it.'
+        : 'Opened in a tab.';
     } catch (error) {
       status.textContent = `Could not open beside chat. ${error?.message || String(error)}`;
     } finally {
@@ -1285,7 +1287,9 @@ export function wireChatAttachments(node, message, chatId) {
         const { openChatAttachmentWorkspace } = await import('../tabs/tabs.js');
         if (!button.getClientRects().length) return;
         const id = openChatAttachmentWorkspace({ chatId, messageId: message.id, attachmentId, kind });
-        if (id) document.getElementById(`tab-${id}`)?.focus();
+        if (id && !document.getElementById(`tabbody-${id}`)?.dataset.splitPane) {
+          document.getElementById(`tab-${id}`)?.focus();
+        }
       } catch (error) {
         showToast({ type: 'error', title: 'Could not open attachment', message: error?.message || String(error) });
       }

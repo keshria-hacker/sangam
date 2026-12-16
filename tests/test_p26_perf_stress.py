@@ -77,7 +77,12 @@ def test_first_load_headroom_reclaimed():
     # to 448,144 B merged; Q3 lazy-loading was net-zero alone. The
     # 455,000 B budget still holds with 6,856 B headroom. New bound
     # trips ~6 KB before the budget while allowing small growth.
-    assert total_gz < 449_000, total_gz
+    # Re-based 2026-12-16 (P38-ARTIFACT-PANEL): the side panel beside
+    # chat (divider, sheet, side/width settings) adds ~2.3 KB gz of
+    # first-load tabs/CSS/settings, taking it to 451,052 B — inside
+    # the 455,000 B budget with 3,948 B headroom. Bound trips ~3 KB
+    # before the budget.
+    assert total_gz < 452_000, total_gz
 
 
 def test_lazy_entry_points_still_wired():
