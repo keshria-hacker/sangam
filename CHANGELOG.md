@@ -42,6 +42,16 @@
   batch, bangle sets, mango crate) — exact Decimal/paise
   arithmetic on user-entered rates, plain refusals, agent
   exposure for all eight (password maker still excluded).
+## Phase 42 (2026-12-17)
+
+- Performance/stress: web search with no provider key is
+  bounded by one 10 s deadline (was 23 s worst, p50 10.4 s to
+  fail), slow failures fail fast plainly for 60 s, concurrent
+  identical searches share one upstream request;
+  `/openapi.json` generates exactly once and repeats serve
+  cached bytes/gzip with ETag/304 (schema byte-identical);
+  data-analysis run poll and motion watcher revalidate by
+  ETag.
 
 ## Phase 41 (2026-12-17)
 

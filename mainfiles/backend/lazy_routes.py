@@ -128,6 +128,8 @@ import threading
 from typing import Any
 
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import Response
 
 logger = logging.getLogger(__name__)
 
@@ -679,11 +681,92 @@ def install_openapi_hook(app: Any) -> None:
     FastAPI caches the generated schema on the app, so loading
     must happen before the first generation or lazy paths would
     be missing from the cached document forever.
+
+    P42-PERF: generation is exactly-once under concurrency and
+    the served document is cached as bytes. Measured at base:
+    first ``/openapi.json`` from a cold app ~16 s wall here
+    (lazy load + generation over 2,334 paths, Phase 40 recorded
+    12.9-16.3 s / 2.32 MB), and every repeat re-serialised the
+    2.32 MB dict and re-gzipped it (~90-200 ms wall via
+    TestClient, no ETag). FastAPI's own check-then-set cache
+    also lets concurrent first hits each generate. Now: one
+    lock, one generation, then repeats serve the identical
+    cached bytes (or the pre-gzipped variant), and a matching
+    ``If-None-Match`` answers 304 with no body. The body is
+    byte-identical to Starlette's ``JSONResponse(spec)`` —
+    pinned in tests; the schema itself is unchanged. First hit
+    still pays generation honestly: pre-generating at startup
+    would burn seconds of CPU on every launch for a dev surface
+    most sessions never open.
     """
+    import gzip  # noqa: PLC0415 — dev-surface only, off startup path
+    import hashlib  # noqa: PLC0415 — same
+    import json  # noqa: PLC0415 — same
+
     original = app.openapi
+    lock = threading.Lock()
+    cache: dict[str, Any] = {}
+
+    def _generate() -> dict:
+        spec = cache.get("spec")
+        if spec is not None:
+            return spec
+        with lock:
+            spec = cache.get("spec")
+            if spec is None:
+                ensure_all()
+                spec = original()
+                # Starlette JSONResponse.render, exactly.
+                body = json.dumps(
+                    spec, ensure_ascii=False, allow_nan=False,
+                    separators=(",", ":")).encode("utf-8")
+                cache["body"] = body
+                cache["gzip"] = gzip.compress(body, 6, mtime=0)
+                digest = hashlib.sha256(body).hexdigest()[:32]
+                cache["etag"] = f'"{digest}"'
+                cache["etag_gzip"] = f'"{digest}-gz"'
+                cache["spec"] = spec
+            return spec
 
     def openapi_with_lazy_routes() -> dict:
-        ensure_all()
-        return original()
+        return _generate()
 
     app.openapi = openapi_with_lazy_routes
+
+    openapi_url = getattr(app, "openapi_url", None)
+    if not openapi_url:
+        return
+
+    def openapi_document(request: Request) -> Response:
+        _generate()
+        accept = request.headers.get("accept-encoding", "")
+        tokens = {t.strip().split(";")[0] for t in accept.split(",")}
+        gzipped = "gzip" in tokens
+        etag = cache["etag_gzip" if gzipped else "etag"]
+        headers = {"ETag": etag, "Cache-Control": "private, no-cache",
+                   "Vary": "Accept-Encoding"}
+        presented = request.headers.get("if-none-match", "")
+        candidates = {part.strip().removeprefix("W/")
+                      for part in presented.split(",") if part.strip()}
+        if etag in candidates or "*" in candidates:
+            return Response(status_code=304, headers=headers)
+        if gzipped:
+            headers["Content-Encoding"] = "gzip"
+            return Response(content=cache["gzip"],
+                            media_type="application/json", headers=headers)
+        return Response(content=cache["body"],
+                        media_type="application/json", headers=headers)
+
+    # Replace FastAPI's own /openapi.json route in place (same
+    # index, so it still precedes the SPA fallback). The handler
+    # is a plain def: generation CPU runs in the threadpool, off
+    # the event loop, exactly as FastAPI's own route did.
+    routes = app.router.routes
+    for index, route in enumerate(routes):
+        if getattr(route, "path", None) == openapi_url:
+            del routes[index]
+            app.add_api_route(
+                openapi_url, openapi_document, methods=["GET", "HEAD"],
+                include_in_schema=False, name="openapi")
+            routes.insert(index, routes.pop())
+            break
