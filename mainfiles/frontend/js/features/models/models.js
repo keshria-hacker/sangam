@@ -260,7 +260,7 @@ export function getProviderInfo(providerId) {
   if (VIRTUAL_PROVIDERS[providerId]) {
     return {
       label: VIRTUAL_PROVIDERS[providerId], state: 'online',
-      statusLabel: 'Picks a connected model per request',
+      statusLabel: 'Sangam picks for you',
       color: PROVIDER_COLORS[providerId] || '#9AA1AC',
     };
   }
@@ -271,7 +271,7 @@ export function getProviderInfo(providerId) {
     label: isMock ? 'Mock' : (status?.label || providerId || 'Other models'),
     state,
     statusLabel: isMock ? 'Local test model'
-      : ({ online: 'Connected', local: 'Local runtime', offline: 'Not linked' }[state]
+      : ({ online: 'Key linked', local: 'On this computer', offline: 'Not linked — add a key in Settings' }[state]
       || (providerState === 'loading' ? 'Checking connection' : 'Status unavailable')),
     color: PROVIDER_COLORS[providerId] || '#9AA1AC',
   };
@@ -332,9 +332,36 @@ export function getModelReasoningEfforts(model) {
 // Format context window nicely
 function formatContextSize(model) {
   const ctx = model.context_window || model.max_tokens || 0;
+  if (!ctx) return '';
   if (ctx >= 1000000) return Math.round(ctx/1000000) + "M";
   if (ctx >= 1000) return Math.round(ctx/1000) + "k";
-  return ctx.toString();
+  return String(ctx);
+}
+
+// P39-CHATFIX: one plain line per row. Capability soup and context
+// detail live one step deeper (title + aria-label), not on the row.
+const AUTO_PLAIN = {
+  auto: 'Best balance for each message',
+  'auto/cheap': 'Lowest cost — free and local first',
+  'auto/fast': 'Fastest replies',
+  'auto/coding': 'Best for code',
+  'auto/thrifty': 'Free or on this computer only',
+};
+
+function modelPlainLine(model, info) {
+  if (AUTO_PLAIN[model.id]) return AUTO_PLAIN[model.id];
+  if (model.provider === 'ollama') return 'On this computer · free';
+  if (model.provider === 'mock') return 'On this computer · test model';
+  if (model.provider === 'combo' || model.provider === 'alias') {
+    return model.description || info.label;
+  }
+  return `${info.label} · ${info.statusLabel.toLowerCase()}`;
+}
+
+function modelGroupLabel(providerId, info) {
+  if (providerId === 'auto') return 'Auto — Sangam picks for you';
+  if (providerId === 'ollama') return 'On this computer — free';
+  return `${info.label} · ${info.statusLabel}`;
 }
 
 export function renderModelList(filter = '') {
@@ -429,7 +456,7 @@ function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', 
     const label = document.createElement('div');
     label.className = 'model-group-label';
     label.dataset.modelGroup = pid;
-    label.textContent = `${info.label} · ${info.statusLabel}`;
+    label.textContent = modelGroupLabel(pid, info);
     list.appendChild(label);
 
     for (const m of models) {
@@ -441,14 +468,21 @@ function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', 
       opt.dataset.modelId = m.id;
       const capabilities = getModelCapabilityLabels(m);
       const ctxStr = formatContextSize(m);
+      const plain = modelPlainLine(m, info);
+      const deeper = [m.description, capabilities.length
+        ? `Can: ${capabilities.map((c) => c.toLowerCase()).join(', ')}` : '',
+        ctxStr ? `${ctxStr} context` : ''].filter(Boolean).join(' · ');
+      if (deeper) opt.title = deeper;
+      opt.setAttribute('aria-label',
+        `${m.name || m.id}. ${plain}.${m.id === selectedId ? ' Selected.' : ''}${deeper ? ` ${deeper}` : ''}`);
       opt.innerHTML = `
         <span class="provider-dot" style="--dot-color:${info.color}"></span>
         <span class="model-option-meta">
           <span class="model-option-name">${escapeHtml(m.name || m.id)}</span>
-          <small><span data-model-provider-name>${escapeHtml(info.label)}</span>${m.catalogStale ? ' · Last listed' : ''}</small>
-          ${capabilities.length ? `<small>${capabilities.join(' · ')}</small>` : ''}
+          <small><span data-model-provider-name>${escapeHtml(plain)}</span>${m.catalogStale ? ' · Last listed' : ''}</small>
         </span>
-        <span class="model-option-context">${ctxStr}</span>
+        ${ctxStr ? `<span class="model-option-context">${ctxStr} context</span>` : ''}
+        ${m.id === selectedId ? '<span class="model-option-check" aria-hidden="true"><i class="fa-solid fa-check" aria-hidden="true"></i></span>' : ''}
         <span class="status-dot ${escapeHtml(info.state)}" role="img" aria-label="${info.statusLabel}" title="${info.statusLabel}"></span>
       `;
       opt.addEventListener('click', () => choose(m));
@@ -655,11 +689,12 @@ function updateProviderLabels() {
   if (query && !elements.modelList?.contains(document.activeElement)) renderModelList(query);
   for (const group of elements.modelList?.querySelectorAll('[data-model-group]') || []) {
     const info = getProviderInfo(group.dataset.modelGroup);
-    group.textContent = `${info.label} · ${info.statusLabel}`;
+    group.textContent = modelGroupLabel(group.dataset.modelGroup, info);
   }
   for (const option of elements.modelList?.querySelectorAll('[data-model-provider]') || []) {
     const info = getProviderInfo(option.dataset.modelProvider);
-    option.querySelector('[data-model-provider-name]').textContent = info.label;
+    const model = getModels().find((m) => m.id === option.dataset.modelId);
+    if (model) option.querySelector('[data-model-provider-name]').textContent = modelPlainLine(model, info);
     const dot = option.querySelector('.status-dot');
     dot.className = `status-dot ${info.state}`;
     dot.title = info.statusLabel;

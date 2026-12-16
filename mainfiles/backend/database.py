@@ -348,6 +348,41 @@ async def _add_missing_columns(conn: Any) -> None:
                     await conn.execute(text(ddl))
                 except Exception:
                     pass
+    # P39-CHATFIX: generic backstop. The explicit table above missed
+    # real columns (chats.summary / key_topics / summarized_at /
+    # parent_chat_id / forked_from_message_id /
+    # compacted_through_message_id, messages.feedback / media_json…),
+    # so an upgraded database whose table predates them failed every
+    # ORM select on that table — chat history 500'd while models
+    # loaded fine. Any model column missing from an existing table is
+    # added nullable (SQLite cannot add NOT NULL without a default;
+    # readers already tolerate legacy NULLs). Explicit entries above
+    # keep their richer defaults and run first.
+    from sqlalchemy.dialects import sqlite as _sqlite_dialect
+
+    for table in Base.metadata.sorted_tables:
+        try:
+            result = await conn.execute(
+                text(f"PRAGMA table_info({table.name})"))
+            existing = {row[1] for row in result.fetchall()}
+        except Exception:
+            continue
+        if not existing:
+            continue  # create_all owns new tables
+        for column in table.columns:
+            if column.name in existing or column.primary_key:
+                continue
+            try:
+                col_type = column.type.compile(
+                    dialect=_sqlite_dialect.dialect())
+            except Exception:
+                col_type = "TEXT"
+            try:
+                await conn.execute(text(
+                    f"ALTER TABLE {table.name} "
+                    f"ADD COLUMN {column.name} {col_type}"))
+            except Exception:
+                pass
 
 
 async def _rebuild_provider_keys_pk(conn: Any) -> None:

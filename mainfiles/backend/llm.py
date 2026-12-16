@@ -458,6 +458,64 @@ def _fallback_reason(error: Any) -> dict[str, Any]:
     }
 
 
+async def _budget_gate_candidates(  # noqa: PLR0913 â€” one gate walk
+    db: Any, user_id: str | None, candidates: list[str],
+    messages: list[dict], max_tokens: int | None, confirmed: bool,
+    modality: str,
+) -> tuple[str, dict[str, Any], list[str], BaseException | None]:
+    """P39-CHATFIX: budget gate over a virtual selection's candidates.
+
+    The gate used to judge only Auto's first pick and refuse the whole
+    turn terminally â€” a paid pick over the cap meant chat was dead
+    even with a free local model connected (the P38 fix made local
+    itself unrefusable, but Auto never reached it). Walk the ranked
+    candidates: the first the budget allows answers; skipped picks
+    are returned so the caller can announce the switch and never
+    retry them. When every candidate is refused, the FIRST refusal
+    raises (the confirm-and-resend flow judges the original pick).
+    """
+    from .budgets import BudgetExceededError
+
+    skipped: list[str] = []
+    first_exc: BudgetExceededError | None = None
+    for candidate in candidates:
+        try:
+            ctx = await _budget_gate(
+                db, user_id, candidate, messages, max_tokens,
+                confirmed, modality)
+        except BudgetExceededError as exc:
+            if first_exc is None:
+                first_exc = exc
+            skipped.append(candidate)
+            continue
+        return candidate, ctx, skipped, first_exc
+    assert first_exc is not None  # candidates is never empty
+    raise first_exc
+
+
+def _virtual_all_failed_message(
+    requested: str | None, tried: list[str], first_error: Any,
+) -> str:
+    """Plain cause + next step when Auto/combo routing cannot answer.
+
+    The raw first error alone ("The provider could not authenticate
+    this request") names neither the Auto selection the user made nor
+    that other connected models were tried â€” on the laptop it read as
+    a generic connection failure with no way forward."""
+    from .auto_routing import AUTO_MODELS
+
+    label = AUTO_MODELS.get(requested or "", {}).get("label") or requested or "Auto"
+    names = ", ".join(dict.fromkeys(tried)) or "no connected model"
+    detail = str(getattr(first_error, "message", first_error) or "").strip()
+    message = f"{label} could not get a reply. It tried: {names}."
+    if detail:
+        message += f" First failure: {detail}" + ("" if detail.endswith(".") else ".")
+    message += (" Check the provider key in Settings, start your local "
+                "model, or pick a model yourself in the model box. "
+                "Your message is kept in the box below.")
+    return message
+
+
 async def _resolve_virtual_or_raise(
     model_id: str, db: Any, *, user_id: str | None,
     messages: list[dict], reasoning_effort: str | None,
@@ -699,16 +757,28 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
         return
     # P7-3: worst-case budget pre-flight before any provider spend
     # (raises BudgetExceededError on refusal / confirmation needed).
-    budget_ctx = await _budget_gate(
-        db, user_id, model_to_try, attempt_messages, max_tokens,
-        budget_confirmed, usage_modality)
+    # P39-CHATFIX: a virtual selection walks its ranked candidates â€”
+    # a budget-refused paid pick falls through to a free/local one
+    # instead of killing the turn.
+    holder: dict[str, Any] = {
+        "chain": list(_virtual["fallback_models"]) if _virtual else None}
+    tried: list[str] = []
+    if _virtual is not None and holder["chain"]:
+        _candidates = list(dict.fromkeys([model_to_try, *holder["chain"]]))
+        model_to_try, budget_ctx, _skipped, _budget_exc = \
+            await _budget_gate_candidates(
+                db, user_id, _candidates, attempt_messages, max_tokens,
+                budget_confirmed, usage_modality)
+        tried.extend(_skipped)
+        holder["chain"] = [m for m in holder["chain"] if m != model_to_try]
+    else:
+        budget_ctx = await _budget_gate(
+            db, user_id, model_to_try, attempt_messages, max_tokens,
+            budget_confirmed, usage_modality)
     budget_usage: Any = None
     _cache_text_parts: list[str] = []
     _cache_has_tools = False
-    tried: list[str] = []
     first_raised: BaseException | None = None
-    holder: dict[str, Any] = {
-        "chain": list(_virtual["fallback_models"]) if _virtual else None}
     if holder["chain"] and user_id and _eff["config"].prompt_cache_affinity:
         from .context_efficiency import order_by_affinity
 
@@ -798,7 +868,11 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
                 if first_raised is None:
                     first_raised = exc
                 normalized = normalize_error(exc, provider=provider_id, model=model_to_try)
-                eligible = is_fallback_eligible(normalized)
+                # P39-CHATFIX: Auto/combo chose this provider, so a
+                # provider-specific failure (dead key, vanished
+                # model) moves on instead of ending the turn.
+                eligible = is_fallback_eligible(
+                    normalized, virtual=_virtual is not None)
                 if provider_id:
                     with contextlib.suppress(Exception):
                         await chain.breakers.get(provider_id).record_failure()
@@ -855,6 +929,11 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
                 error_category=normalize_error(
                     first_raised, provider=provider_id,
                     model=model_to_try).category)
+            if _virtual is not None and len(set(tried)) > 1:
+                raise RuntimeError(_virtual_all_failed_message(
+                    model_id, tried,
+                    normalize_error(first_raised, provider=provider_id,
+                                    model=model_to_try))) from first_raised
             raise first_raised  # type: ignore[misc]  # the original error, preserved
         next_model = await _next_fallback_model(
             chain, db, user_id, model_id, tried, holder=holder)
@@ -865,6 +944,11 @@ async def stream_completion(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€” one
                 error_category=normalize_error(
                     first_raised, provider=provider_id,
                     model=model_to_try).category)
+            if _virtual is not None and len(set(tried)) > 1:
+                raise RuntimeError(_virtual_all_failed_message(
+                    model_id, tried,
+                    normalize_error(first_raised, provider=provider_id,
+                                    model=model_to_try))) from first_raised
             raise first_raised  # type: ignore[misc]  # no fallback exists: original error
         attempt_messages, _relayed = _relay_attempt_messages(
             _eff, attempt_messages, model_to_try, next_model)
@@ -1129,10 +1213,37 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
     # never reaches a provider.
     from .budgets import BudgetExceededError as _BudgetExceeded
 
+    # P39-CHATFIX: Auto/combo/alias routing chose the provider, not
+    # the user â€” provider-specific failures and a budget-refused paid
+    # pick move on to the next ranked model (local included) instead
+    # of ending the turn. An explicit choice keeps D-P326-2.
+    virtual_selection = routing_decision is not None or _virtual is not None
+    budget_fallback_info: dict[str, Any] | None = None
+    budget_skipped: list[str] = []
     try:
-        budget_ctx = await _budget_gate(
-            db, user_id, model_to_try, attempt_messages, max_tokens,
-            budget_confirmed, "chat")
+        if virtual_selection and holder["chain"]:
+            _candidates = list(dict.fromkeys([model_to_try, *holder["chain"]]))
+            _first_pick = model_to_try
+            (model_to_try, budget_ctx, budget_skipped,
+             _budget_first_exc) = await _budget_gate_candidates(
+                db, user_id, _candidates, attempt_messages, max_tokens,
+                budget_confirmed, "chat")
+            holder["chain"] = [m for m in holder["chain"]
+                               if m != model_to_try]
+            if budget_skipped:
+                budget_fallback_info = {
+                    "from_model": _first_pick,
+                    "from_provider": split_model_id(_first_pick)[0],
+                    "to_model": model_to_try,
+                    "to_provider": split_model_id(model_to_try)[0],
+                    "error_category": "budget_cap",
+                    "error_message": str(_budget_first_exc or "")[:500],
+                    "quota": False,
+                }
+        else:
+            budget_ctx = await _budget_gate(
+                db, user_id, model_to_try, attempt_messages, max_tokens,
+                budget_confirmed, "chat")
     except _BudgetExceeded as _budget_exc:
         from .response_events import (
             Errteamstegory,
@@ -1166,7 +1277,10 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
     # The give-up path honours the first failure's form, even when a
     # later attempt failed differently.
     first_failure_kind: str | None = None
-    fallback_info: dict[str, Any] | None = None
+    # A budget walk already switched models: announce it on the
+    # answering attempt and never retry a refused pick.
+    fallback_info: dict[str, Any] | None = budget_fallback_info
+    tried.extend(budget_skipped)
     rotations = 0  # P7-5 same-model key rotations used
     _cache_events: list[dict[str, Any]] = []
     if holder["chain"] and user_id and _eff["config"].prompt_cache_affinity:
@@ -1174,6 +1288,26 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
 
         holder["chain"] = order_by_affinity(
             holder["chain"], user_id, attempt_messages)
+
+    def _plain_virtual_failure(events: list[Any]) -> list[Any]:
+        """P39-CHATFIX: when Auto/combo routing gives up, the ERROR
+        event says plainly what was tried and the next step â€” the raw
+        first-provider error alone read as a generic connection
+        failure. Safety refusals keep their own wording."""
+        if not virtual_selection:
+            return events
+        for event in events:
+            error = getattr(event, "error", None)
+            if error is None:
+                continue
+            category = getattr(getattr(error, "category", None),
+                               "value", getattr(error, "category", None))
+            if category != "content_filter":
+                requested = (routing_info or {}).get("requested_model") \
+                    or model_id
+                error.message = _virtual_all_failed_message(
+                    requested, tried, error)
+        return events
 
     def _synthetic_error_events(
         error_provider: str | None, error_model: str, error: Any,
@@ -1283,7 +1417,8 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
                         attempt_failed = True
                         attempt_error_event = event
                         attempt_error = event.error
-                        attempt_eligible = is_fallback_eligible(event.error)
+                        attempt_eligible = is_fallback_eligible(
+                            event.error, virtual=virtual_selection)
                         break
                     if not released:
                         # First content-bearing event: flush the buffer.
@@ -1358,7 +1493,8 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
                 attempt_failed = True
                 attempt_error = normalize_error(
                     exc, provider=provider_id, model=model_to_try)
-                attempt_eligible = is_fallback_eligible(attempt_error)
+                attempt_eligible = is_fallback_eligible(
+                    attempt_error, virtual=virtual_selection)
                 if first_failure_kind is None:
                     first_raised = exc
                     first_failure_kind = "raise"
@@ -1454,7 +1590,7 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
                 model=model_to_try, provider=provider_id,
                 error_category=getattr(attempt_error, "category", None))
             if first_failure_kind == "events" and first_error_events is not None:
-                for buffered_event in first_error_events:
+                for buffered_event in _plain_virtual_failure(first_error_events):
                     yield buffered_event
                 return
             raise first_raised  # type: ignore[misc]  # the original error, preserved
@@ -1466,7 +1602,7 @@ async def stream_response_events(  # noqa: PLR0913, PLR0912, PLR0915, PLR0917 â€
                 model=model_to_try, provider=provider_id,
                 error_category=getattr(attempt_error, "category", None))
             if first_failure_kind == "events" and first_error_events is not None:
-                for buffered_event in first_error_events:
+                for buffered_event in _plain_virtual_failure(first_error_events):
                     yield buffered_event
                 return
             raise first_raised  # type: ignore[misc]  # no fallback exists: original error

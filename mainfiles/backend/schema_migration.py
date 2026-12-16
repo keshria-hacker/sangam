@@ -164,6 +164,7 @@ SETTINGS_TABLE: dict[str, dict] = {
     "chatBackgroundImage": {"type": "string", "default": ""},
     "chatBackgroundOpacity": {"type": "number", "default": 0.35, "min": 0, "max": 1},
     "chatBackgroundBlur": {"type": "number", "default": 0, "min": 0, "max": 24},
+    "backgroundScope": {"type": "select", "default": "everywhere", "options": ["everywhere", "chat"]},
     "announcementBanner": {"type": "string", "default": ""},
     "announcementBannerType": {"type": "select", "default": "info", "options": ["info", "success", "warning"]},
     "accessibilityMode": {"type": "boolean", "default": False},
