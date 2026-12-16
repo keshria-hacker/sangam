@@ -1040,7 +1040,11 @@ def verify_openrouter_image_studio(app_page):
         expect(page.get_by_text('OpenRouter image models refreshed.')).to_be_visible()
         with page.expect_request('**/api/image/generate') as sent:
             generate.press('Enter')
-        assert sent.value.post_data_json == {'prompt': prompt_text, 'openrouter_model': model_id}
+        # P39-AUTO-AGENT: generate carries one idempotency key per
+        # intent alongside the exact prompt/model fields.
+        sent_json = sent.value.post_data_json
+        assert sent_json.pop('idempotency_key')
+        assert sent_json == {'prompt': prompt_text, 'openrouter_model': model_id}
         assert sent.value.headers['x-openrouter-api-key'] == key_value
         expect(generate).to_be_disabled()
         expect(page.locator('#imageTest')).to_have_attribute('data-workspace-pending-action', '')
@@ -6139,9 +6143,9 @@ def verify_workspace_browser_zoom(page):
         assert picker_bounds['x'] + picker_bounds['width'] <= page.evaluate('innerWidth')
         assert picker_bounds['y'] + picker_bounds['height'] <= page.evaluate('innerHeight')
         page.keyboard.press('End')
-        # P8 grouped picker: other workspaces sit behind the expander,
-        # so End lands on "All features", the last visible button.
-        expect(picker.get_by_role('button', name='All features', exact=True)).to_be_focused()
+        # P8 grouped picker: other workspaces sit behind the expander;
+        # P39-UI32 "Customise this menu" follows it, so End lands there.
+        expect(picker.get_by_role('button', name='Customise this menu', exact=True)).to_be_focused()
         page.keyboard.press('Escape')
         expect(add_tab).to_be_focused()
         project_name = page.get_by_role('tabpanel', name='Projects').get_by_role('textbox', name='Name', exact=True)

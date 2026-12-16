@@ -16256,19 +16256,21 @@ def main():
             expect(picker.get_by_role('button', name='Overview', exact=True)).to_be_focused()
             page.keyboard.press('End')
             # With no current workspace, other features sit behind the
-            # expander, so the last visible button is "All features".
-            expect(picker.get_by_role('button', name='All features', exact=True)).to_be_focused()
+            # expander; P39-UI32 added "Customise this menu" after it,
+            # so that is the last visible button End lands on.
+            expect(picker.get_by_role('button', name='Customise this menu', exact=True)).to_be_focused()
             page.keyboard.press('Home')
             expect(first_item).to_be_focused()
             page.keyboard.press('Escape')
             expect(picker).to_have_count(0)
             expect(add_tab).to_be_focused()
             add_tab.press('ArrowUp')
-            expect(picker.get_by_role('button', name='All features', exact=True)).to_be_focused()
+            expect(picker.get_by_role('button', name='Customise this menu', exact=True)).to_be_focused()
             # Tab is trapped inside the dialog (search first, then rows):
-            # Shift+Tab from the last row stays in the picker.
+            # Shift+Tab from the last row stays in the picker, landing
+            # on "All features" (the row above Customise).
             page.keyboard.press('Shift+Tab')
-            expect(picker.get_by_role('button', name='Settings Models', exact=True)).to_be_focused()
+            expect(picker.get_by_role('button', name='All features', exact=True)).to_be_focused()
             page.keyboard.press('Escape')
             expect(picker).to_have_count(0)
             expect(add_tab).to_be_focused()
