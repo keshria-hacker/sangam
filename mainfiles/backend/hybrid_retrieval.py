@@ -296,10 +296,11 @@ _REGEX_MARKS = (
 # would score is never fetched. A space is NOT a separator
 # here: "hell o" is two words, not "hello".
 _REGEX_BETWEEN = (
-    f"(?:{_REGEX_MARKS}|[-._/'\u2019\u02bc\u2010\u2011\u2012"
+    f"(?:{_REGEX_MARKS}|[-\u2010\u2011][ \t]*\n[ \t]*"
+    f"|[-._/'\u2019\u02bc\u2010\u2011\u2012"
     f"\u2013\u2014\u2015\u00b7\u2024\u2212\u2044\uff0f\uff3f]"
     f"+{_REGEX_MARKS})"
-)
+)  # P31: a line-break hyphen (exam-\nple) joins like a soft hyphen
 # Fold-equivalence classes beyond _ACCENT_VARIANTS: the Arabic and
 # Hebrew spellings _fold_token maps together.
 _REGEX_EQUIV = {
@@ -667,6 +668,18 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
                         "csharp": ("C#", "c#"),
                         "fsharp": ("F#", "f#"),
                         "dotnet": (".NET", ".net")}.get(term, ()):
+            add(variant)
+        # P31-EXTRACT-RAG: inflected document forms a substring
+        # clause cannot spell from the base term (city -> cities,
+        # child -> children, make -> making); BM25 scores them via
+        # the stem variant tokenize emits for the document form.
+        for variant in _inflected_forms(term):
+            for cased in _case_variants(variant):
+                add(cased)
+        # Symbol spellings of spelled-out query terms (percent
+        # -> %, ohms -> Ω, rupees -> ₹); _prepare folds the
+        # symbol side to the word for BM25.
+        for variant in _SYMBOL_FORMS.get(term, ()):
             add(variant)
         if term.isdigit() and len(term) >= 4 and not term.startswith("0"):
             add(f"{int(term):,}")
@@ -1124,6 +1137,24 @@ def _prepare(text: str) -> str:
     if "+" in prepared or "#" in prepared or "." in prepared:
         for pattern, replacement in _TECH_SPELLINGS:
             prepared = pattern.sub(replacement, prepared)
+    # P31-EXTRACT-RAG: unit/currency symbols are the spelled
+    # word in short form (50% / 30° / 10 Ω / ₹500); a searcher
+    # types the word. Only the symbol shapes fold — a % or $
+    # in code with no digit beside it is left alone.
+    if any(sym in prepared for sym in "%°ΩΩÅ₹€£$′″"):
+        prepared = re.sub(r"(?i)°\s*c\b", " celsius", prepared)
+        prepared = re.sub(r"(?i)°\s*f\b", " fahrenheit", prepared)
+        prepared = re.sub(r"(?<=\d)\s*%", " percent", prepared)
+        prepared = re.sub(r"(?<=\d)\s*°", " degrees", prepared)
+        prepared = re.sub(r"(?<=\d)\s*′", " feet", prepared)
+        prepared = re.sub(r"(?<=\d)\s*″", " inches", prepared)
+        prepared = prepared.replace("Ω", " ohm ").replace(
+            "Ω", " ohm ").replace("Å", " angstrom ")
+        prepared = re.sub(r"(?<!\w)Å(?!\w)", " angstrom ", prepared)
+        prepared = prepared.replace("₹", " rupees ").replace(
+            "€", " euros ").replace("£", " pounds ")
+        prepared = re.sub(r"\$(?=\d)|(?<=\d)\$", " dollars ",
+                          prepared)
     return prepared
 
 
@@ -1232,6 +1263,130 @@ _UE_COLLAPSE_RE = re.compile(
     r"(?<=[bcdfghjklmnpqrstvwxz])ue(?=[bcdfghjklmnpqrstvwxz])")
 
 
+# P31-EXTRACT-RAG: regular English inflection is one word in two
+# shapes (cats/cat, cities/city, running/run, John's/John — the
+# possessive already folds to johns). tokenize emits the base
+# form beside the inflected one, mirroring digraph variants, so
+# either query shape meets either document shape; coverage counts
+# the group as one piece of evidence. Conservative guards keep
+# glass/news/bus/analysis from stemming into other words, and a
+# small exception set covers -ing/-s nouns that are not inflections
+# of the stem they would produce. This is search correctness for
+# text already stored, not UI language expansion.
+_IRREGULAR = {
+    "children": "child", "men": "man", "women": "woman",
+    "feet": "foot", "teeth": "tooth", "geese": "goose",
+    "mice": "mouse", "people": "person", "oxen": "ox",
+}
+_IRREGULAR_REVERSE = {base: form for form, base in _IRREGULAR.items()}
+_STEM_EXCEPTIONS = frozenset({
+    "news", "series", "species", "always", "perhaps", "besides",
+    "morning", "evening", "during", "something", "anything",
+    "nothing", "ceiling", "hundred", "sacred", "wicked",
+    "business", "analysis", "status", "lens", "chaos",
+})
+_ORDINALS = {
+    "first": "1st", "second": "2nd", "third": "3rd",
+    "fourth": "4th", "fifth": "5th", "sixth": "6th",
+    "seventh": "7th", "eighth": "8th", "ninth": "9th",
+    "tenth": "10th", "eleventh": "11th", "twelfth": "12th",
+    "thirteenth": "13th", "fourteenth": "14th", "fifteenth": "15th",
+    "sixteenth": "16th", "seventeenth": "17th",
+    "eighteenth": "18th", "nineteenth": "19th", "twentieth": "20th",
+}
+_ORDINAL_WORDS = {digit: word for word, digit in _ORDINALS.items()}
+_SYMBOL_FORMS = {
+    "percent": ("%",), "degree": ("°",), "degrees": ("°",),
+    "celsius": ("°C", "°c"), "fahrenheit": ("°F", "°f"),
+    "ohm": ("Ω", "Ω"), "ohms": ("Ω", "Ω"),
+    "angstrom": ("Å", "Å"), "angstroms": ("Å", "Å"),
+    "rupee": ("₹",), "rupees": ("₹",),
+    "euro": ("€",), "euros": ("€",),
+    "pound": ("£",), "pounds": ("£",),
+    "dollar": ("$",), "dollars": ("$",),
+    "feet": ("′",), "inches": ("″",),
+}
+
+
+def _undoubled(base: str) -> str:
+    if len(base) >= 3 and base[-1] == base[-2] \
+            and base[-1] not in "aeioulsz":
+        return base[:-1]
+    return base
+
+
+def _e_restored(base: str) -> str:
+    """make from mak, love from lov — but not reade from read or
+    walke from walk (the vowel before the final consonant must
+    itself follow a consonant)."""
+    if len(base) >= 3 and base[-1] not in "aeiouwxy" \
+            and base[-2] in "aeiou" and base[-3] not in "aeiou":
+        return base + "e"
+    return ""
+
+
+def _stem_variants(term: str) -> set[str]:
+    """Base forms of a regularly inflected English term."""
+    if not term.isascii() or not term.isalpha() \
+            or term in _STEM_EXCEPTIONS:
+        return set()
+    if term in _IRREGULAR:
+        return {_IRREGULAR[term]}
+    out: set[str] = set()
+    if len(term) >= 5 and term.endswith("ies"):
+        out.add(term[:-3] + "y")          # cities -> city
+    elif len(term) >= 6 and term.endswith("ied"):
+        out.add(term[:-3] + "y")          # studied -> study
+    elif len(term) >= 6 and term.endswith("ing"):
+        base = term[:-3]                  # running/making/reading
+        out.add(_undoubled(base))
+        restored = _e_restored(base)
+        if restored:
+            out.add(restored)
+    elif len(term) >= 5 and term.endswith("ed"):
+        base = term[:-2]                  # walked/loved/stopped
+        out.add(_undoubled(base))
+        restored = _e_restored(base)
+        if restored:
+            out.add(restored)
+    elif len(term) >= 5 and term.endswith(
+            ("ses", "xes", "zes", "ches", "shes", "oes")):
+        out.add(term[:-2])                # boxes -> box
+    elif len(term) >= 4 and term.endswith("s") \
+            and not term.endswith(("ss", "us", "is")):
+        out.add(term[:-1])                # cats/johns/degrees
+    if len(term) >= 6 and term.endswith("ly") \
+            and term[-3] not in "aeiou":
+        out.add(term[:-2])                # quickly -> quick
+    return {v for v in out if len(v) >= 3 and v != term}
+
+
+def _inflected_forms(term: str) -> list[str]:
+    """Document spellings of a base term for the prefilter
+    (city -> cities, child -> children, make -> making)."""
+    if not term.isascii() or not term.isalpha() or len(term) < 3 \
+            or _stem_variants(term):
+        return []
+    forms = []
+    if term in _IRREGULAR_REVERSE:
+        forms.append(_IRREGULAR_REVERSE[term])
+    if term.endswith("y") and term[-2] not in "aeiou":
+        forms += [term[:-1] + "ies", term[:-1] + "ied"]
+    elif term.endswith(("s", "x", "z", "ch", "sh")):
+        forms.append(term + "es")
+    else:
+        forms.append(term + "s")
+    if term.endswith("e") and not term.endswith("ee"):
+        forms.append(term[:-1] + "ing")
+    elif len(term) >= 3 and term[-1] not in "aeiouwxy" \
+            and term[-2] in "aeiou" and term[-3] not in "aeiou":
+        forms.append(term + term[-1] + "ing")   # run -> running
+    else:
+        forms.append(term + "ing")
+    forms.append(term + "ed")
+    return forms
+
+
 def _variant_group(raw: str, term: str) -> set[str]:
     """Alternative spellings of one term, for tokenize/coverage."""
     group = {term}
@@ -1243,6 +1398,14 @@ def _variant_group(raw: str, term: str) -> set[str]:
             group.add(variant)
     if _UE_COLLAPSE_RE.search(term):
         group.add(_UE_COLLAPSE_RE.sub("u", term))
+    # P31-EXTRACT-RAG: inflection and ordinal spellings.
+    group.update(_stem_variants(term))
+    if term in _ORDINALS:
+        group.add(_ORDINALS[term])
+        group.add(_ORDINALS[term][:-2])
+    elif term in _ORDINAL_WORDS:
+        group.add(_ORDINAL_WORDS[term])
+        group.add(term[:-2])
     return group
 
 
@@ -1267,6 +1430,21 @@ def tokenize(text: str) -> list[str]:
                     tokens.append(part)
     for joined, _parts in _compounds(text):
         tokens.append(joined)
+    # P31-EXTRACT-RAG: a word broken across lines by PDF/print
+    # hyphenation (exam-\nple) is one word; the fragments above
+    # stay searchable, and the joined form is emitted beside
+    # them. A capital continuation is a compound split across
+    # lines (New-\nYork), not hyphenation, and does not join.
+    if "-\n" in text or "- \n" in text or "\u00ad\n" in text:
+        for match in re.finditer(
+                r"([^\W_]{2,})[-\u00ad][ \t]*\n[ \t]*"
+                r"([^\W_]{2,})", text):
+            head, tail = match.group(1), match.group(2)
+            if not tail[0].islower() or not head[-1].isalpha():
+                continue
+            joined = _fold_token(head + tail)
+            if joined and joined not in _STOPWORDS:
+                tokens.append(joined)
     return [t for t in tokens if t and t not in _STOPWORDS]
 
 
@@ -1396,22 +1574,35 @@ def query_term_coverage(query: str, text: str) -> float:
     for joined, parts in compounds:
         if joined in present:
             covered.update(part for part in parts if part in terms)
-    effective = terms - joined_forms
+    # P30/P31-EXTRACT-RAG: variant spellings (digraph, inflection,
+    # ordinal) are one piece of evidence, not extra terms —
+    # "mueller report" against a "Müller report" chunk is fully
+    # covered, and "purple widgets" against a teal-widgets chunk
+    # is still only half covered (the widget variant must not
+    # inflate either side of the fraction).
+    raw_terms = _raw_terms(query)
+    groups = [_variant_group(raw, term) for raw, term in raw_terms]
+    variant_only = set().union(*groups) - {
+        term for _raw, term in raw_terms} if groups else set()
+    for (_raw, term), group in zip(raw_terms, groups, strict=True):
+        if group & present:
+            covered.add(term)
+    effective = terms - joined_forms - variant_only
     if not effective:
-        effective = terms
+        effective = terms - variant_only or terms
     if len(effective) > 1 and "".join(
             t for t in query_tokens if t in effective) in present:
         covered.update(effective)
     score = len(covered & effective) / len(effective)
-    # P30-EXTRACT-RAG: digraph variants are one piece of
-    # evidence, not two terms — "mueller report" against a
-    # "Müller report" chunk is fully covered.
-    groups = [_variant_group(raw, term)
-              for raw, term in _raw_terms(query)]
     if groups and any(len(group) > 1 for group in groups):
         group_score = sum(
             1 for group in groups if group & present) / len(groups)
-        score = max(score, group_score)
+        # The group fraction is the honest one when variants are
+        # in play; the compound score above can still win for a
+        # joined-compound match the groups cannot see.
+        score = max(min(score, group_score)
+                    if not joined_forms & present else score,
+                    group_score)
     return score
 
 

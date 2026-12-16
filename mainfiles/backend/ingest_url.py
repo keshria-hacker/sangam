@@ -375,7 +375,7 @@ def pinned_get_sync(url: str, *, headers: dict | None = None,
 # and dashes, not the control characters strict latin-1 gives.
 _CP1252_LABELS = frozenset({
     "iso-8859-1", "iso8859-1", "iso88591", "latin1", "latin-1",
-    "us-ascii", "ascii", "ansi_x3.4-1968", "x-user-defined",
+    "us-ascii", "ascii", "ansi_x3.4-1968",
     "windows-1252", "cp1252", "cp-1252",
 })
 # P27-EXTRACT-RAG: WHATWG encoding labels Python's codec registry
@@ -732,6 +732,12 @@ def decode_body(  # noqa: PLR0911, PLR0912, PLR0915 — one branch per decoding 
 
     def resolve(label: str) -> str:
         label = label.strip().strip("\"'").lower()
+        if label == "x-user-defined":
+            # P31-EXTRACT-RAG: WHATWG x-user-defined is its own
+            # encoding (0x80-0x9F map to U+F780-U+F79F), not
+            # windows-1252 — decoding it as cp1252 invented
+            # smart quotes the page never published.
+            return "x-user-defined"
         if label in _CP1252_LABELS:
             return "cp1252"
         if label in _CHARSET_ALIASES:
@@ -756,6 +762,10 @@ def decode_body(  # noqa: PLR0911, PLR0912, PLR0915 — one branch per decoding 
             # No declaration anywhere: a BOM-less UTF-16 body
             # would otherwise come in as NUL soup.
             charset = _wide_without_bom(body) or "utf-8"
+    if charset == "x-user-defined":
+        return "".join(
+            chr(0xF700 + byte) if 0x80 <= byte <= 0x9F
+            else chr(byte) for byte in body)
     wide = _wide_without_bom(body)
     if wide and charset.replace("_", "-") not in (
             "utf-16", "utf-16-le", "utf-16-be",

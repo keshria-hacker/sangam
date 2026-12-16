@@ -120,7 +120,8 @@ def _empty_metadata() -> dict:
             "modified": "", "site_name": "", "language": "",
             "canonical_url": "", "type": "", "image": "", "locale": "",
             "keywords": [], "open_graph": {}, "twitter": {},
-            "pdf_url": "", "license_url": "", "alternates": []}
+            "pdf_url": "", "license_url": "", "alternates": [],
+            "redirect_url": ""}
 
 
 def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
@@ -169,9 +170,12 @@ def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
 
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
          "link", "meta", "param", "source", "track", "wbr"}
-_DROP_ALWAYS = {"script", "style", "noscript", "svg", "iframe", "form",
+_DROP_ALWAYS = {"script", "style", "noscript", "iframe", "form",
                 "button", "select", "textarea", "input", "nav", "aside",
-                "object", "embed", "canvas", "map", "template", "dialog"}
+                "object", "embed", "map", "template"}
+# P31-EXTRACT-RAG: svg/canvas/dialog are not always chrome — a
+# chart's <desc>, a canvas fallback and an *open* dialog are
+# published content; _is_boilerplate/_blocks judge them by state.
 # Boilerplate is matched on whole class/id tokens, never substrings:
 # "commentary" and "shareholder" are content, "share-buttons" is not,
 # and an "article-header" is the story's own head, not site chrome.
@@ -334,6 +338,8 @@ def _is_hidden(node: _Node) -> bool:
 def _is_boilerplate(node: _Node, root_is_body: bool) -> bool:
     if node.tag in _DROP_ALWAYS or _is_hidden(node):
         return True
+    if node.tag == "dialog" and "open" not in node.attrs:
+        return True  # a closed dialog is not visible content
     if root_is_body and node.tag in ("header", "footer"):
         return True
     if node.tag in ("div", "section", "ul", "span"):
@@ -500,7 +506,78 @@ def _microdata_items(root: _Node) -> list:
     return items
 
 
-def _structured_data(  # noqa: PLR0912 — JSON-LD + microdata shapes
+def _rdfa_items(root: _Node) -> list:
+    """Top-level RDFa items (typeof/property) as plain dicts —
+    the third structured-data spelling, beside JSON-LD and
+    microdata (P31-EXTRACT-RAG). Nested typeof becomes a nested
+    dict; repeated properties become lists; values come from
+    content/datetime attributes or text, href only for URL-shaped
+    properties so an author link does not become the author."""
+    def prop_value(node: _Node, name: str):  # noqa: PLR0911 — one return per value source
+        if "typeof" in node.attrs:
+            return item_dict(node)
+        if node.attrs.get("content"):
+            return node.attrs["content"].strip()
+        if node.attrs.get("datetime"):
+            return node.attrs["datetime"].strip()
+        text = _text_of(node)
+        if name in ("url", "image", "sameAs", "contentUrl") \
+                and node.attrs.get("href"):
+            return node.attrs["href"].strip()
+        if text:
+            return text
+        for attr in ("href", "src", "value"):
+            if node.attrs.get(attr):
+                return node.attrs[attr].strip()
+        return ""
+
+    def item_dict(scope: _Node) -> dict:
+        item_type = (scope.attrs.get("typeof") or "").strip()
+        item: dict = {}
+        if item_type:
+            item["@type"] = item_type.split()[0].rstrip(
+                "/").rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+
+        def visit(node: _Node) -> None:
+            for child in node.children:
+                if not isinstance(child, _Node):
+                    continue
+                name = (child.attrs.get("property") or "").strip()
+                if name:
+                    for raw_key in name.split():
+                        key = raw_key.rsplit(":", 1)[-1]
+                        value = prop_value(child, key)
+                        if key in item:
+                            prev = item[key]
+                            item[key] = (prev if isinstance(prev, list)
+                                         else [prev]) + [value]
+                        else:
+                            item[key] = value
+                    if "typeof" in child.attrs:
+                        continue
+                elif "typeof" in child.attrs:
+                    continue
+                visit(child)
+        visit(scope)
+        return item
+
+    items, seen_scopes = [], set()
+
+    def walk(node: _Node, inside_scope: bool) -> None:
+        for child in node.children:
+            if not isinstance(child, _Node):
+                continue
+            is_scope = "typeof" in child.attrs and "itemscope" not in child.attrs
+            if is_scope and not inside_scope \
+                    and id(child) not in seen_scopes:
+                seen_scopes.add(id(child))
+                items.append(item_dict(child))
+            walk(child, inside_scope or is_scope)
+    walk(root, False)
+    return items
+
+
+def _structured_data(  # noqa: PLR0912, PLR0915 — JSON-LD + microdata/RDFa shapes
         root: _Node) -> tuple[list, list, str]:
     """Parsed JSON-LD blocks (@graph flattened) plus microdata items,
     capped; a block that does not parse is a stated warning, never
@@ -508,6 +585,8 @@ def _structured_data(  # noqa: PLR0912 — JSON-LD + microdata shapes
     (before sanitising truncates it) for pages whose visible text
     is only a preview of the full text they themselves publish."""
     items: list = []
+    raw_items: list = []
+    id_map: dict = {}
     warnings: list = []
     article_body = ""
     total = 0
@@ -527,6 +606,23 @@ def _structured_data(  # noqa: PLR0912 — JSON-LD + microdata shapes
                             "page could not be parsed and was skipped.")
             continue
         candidates = parsed if isinstance(parsed, list) else [parsed]
+        # P31-EXTRACT-RAG: @id references (author: {"@id":
+        # "#author"}) point at sibling entities in the graph;
+        # index every identified entity so references resolve to
+        # the published entity instead of an empty shell.
+        stack = [(parsed, 0)]
+        while stack:
+            value, depth = stack.pop()
+            if depth > 8:
+                continue
+            if isinstance(value, dict):
+                ref = value.get("@id")
+                if isinstance(ref, str) and ref \
+                        and len(value) > 1 and ref not in id_map:
+                    id_map[ref] = value
+                stack.extend((v, depth + 1) for v in value.values())
+            elif isinstance(value, list):
+                stack.extend((v, depth + 1) for v in value)
         # P29-EXTRACT-RAG: the content entity is often nested —
         # a WebPage/ItemPage whose mainEntity is the Article or
         # Product, inside @graph. Flatten mainEntity (bounded
@@ -547,16 +643,8 @@ def _structured_data(  # noqa: PLR0912 — JSON-LD + microdata shapes
             body = cand.get("articleBody")
             if isinstance(body, str) and len(body) > len(article_body):
                 article_body = body[:MAX_MARKDOWN_CHARS]
-            if len(items) < MAX_STRUCTURED_ITEMS:
-                items.append(_sanitize_json(cand))
-                # articleBody is read in full above, so its
-                # length is not a sanitising truncation.
-                probe = {k: v for k, v in cand.items()
-                         if k != "articleBody"}
-                for warning in _sanitize_cap_warnings(
-                        probe, subject="The structured data"):
-                    if warning not in warnings:
-                        warnings.append(warning)
+            if len(raw_items) < MAX_STRUCTURED_ITEMS:
+                raw_items.append(cand)
             if depth < 2:
                 nested = cand.get("mainEntity")
                 if isinstance(nested, dict):
@@ -568,7 +656,36 @@ def _structured_data(  # noqa: PLR0912 — JSON-LD + microdata shapes
                         and entry.get("@type")
                         and entry.get("@type")
                         not in _NON_CONTENT_KINDS)
-    for item in _microdata_items(root):
+    def resolve(value, path=(), depth=0):
+        if depth > 8:
+            return value
+        if isinstance(value, dict):
+            ref = value.get("@id")
+            if isinstance(ref, str) and ref in id_map \
+                    and ref not in path \
+                    and set(value) <= {"@id", "@type"}:
+                return resolve(id_map[ref], (*path, ref), depth + 1)
+            return {k: resolve(v, path, depth + 1)
+                    for k, v in value.items()}
+        if isinstance(value, list):
+            return [resolve(v, path, depth + 1) for v in value]
+        return value
+
+    for cand in raw_items:
+        resolved = resolve(cand)
+        body = resolved.get("articleBody") \
+            if isinstance(resolved, dict) else None
+        if isinstance(body, str) and len(body) > len(article_body):
+            article_body = body[:MAX_MARKDOWN_CHARS]
+        items.append(_sanitize_json(resolved))
+        probe = {k: v for k, v in resolved.items()
+                 if k != "articleBody"} \
+            if isinstance(resolved, dict) else resolved
+        for warning in _sanitize_cap_warnings(
+                probe, subject="The structured data"):
+            if warning not in warnings:
+                warnings.append(warning)
+    for item in _microdata_items(root) + _rdfa_items(root):
         total += 1
         if len(items) < MAX_STRUCTURED_ITEMS:
             items.append(_sanitize_json(item))
@@ -579,25 +696,59 @@ def _structured_data(  # noqa: PLR0912 — JSON-LD + microdata shapes
     return items, warnings, article_body
 
 
+_LD_NON_CONTENT = frozenset({
+    "Person", "Organization", "WebPage", "WebSite", "ImageObject",
+    "BreadcrumbList", "PostalAddress", "GeoCoordinates", "Rating",
+    "AggregateRating", "Offer", "SiteNavigationElement", "WPHeader",
+    "WPFooter", "WPSidebar", "SearchAction", "EntryPoint",
+})
+
+
+def _ld_types(item: dict) -> list:
+    value = item.get("@type")
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [v for v in value if isinstance(v, str)]
+    return []
+
+
 def _ld_text(items: list, *keys: str) -> str:
-    """First plain-text value for any of ``keys`` across JSON-LD
-    items (author may be a string, a Person dict, or a list)."""
-    for item in items:
-        for key in keys:
+    """Plain-text value for ``keys`` across structured items.
+
+    P31-EXTRACT-RAG: the content entity outranks its neighbours —
+    a Person's name or a WebPage's name is not the article's
+    headline, and a list of authors is joined rather than
+    truncated to the first. Keys are tried in order across the
+    ranked items, so headline beats name wherever each sits."""
+    def rank(item):
+        types = _ld_types(item) if isinstance(item, dict) else []
+        return 1 if types and all(
+            t in _LD_NON_CONTENT for t in types) else 0
+
+    ranked = sorted((i for i in items if isinstance(i, dict)),
+                    key=rank)
+    for key in keys:
+        for item in ranked:
             value = item.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-            if isinstance(value, dict):
-                name = value.get("name") or ""
-                if isinstance(name, str) and name.strip():
-                    return name.strip()
-            if isinstance(value, list):
-                for entry in value:
-                    if isinstance(entry, str) and entry.strip():
-                        return entry.strip()
-                    if isinstance(entry, dict) and str(
-                            entry.get("name") or "").strip():
-                        return str(entry["name"]).strip()
+            names = []
+            entries = value if isinstance(value, list) else [value]
+            for entry in entries:
+                if isinstance(entry, str) and entry.strip():
+                    names.append(entry.strip())
+                elif isinstance(entry, dict):
+                    for field in ("name", "url", "contentUrl"):
+                        field_value = entry.get(field)
+                        if isinstance(field_value, str) \
+                                and field_value.strip():
+                            names.append(field_value.strip())
+                            break
+            if names:
+                # Author/creator lists join; other lists take
+                # their first value (a type list, an image list).
+                if key in ("author", "creator"):
+                    return ", ".join(dict.fromkeys(names))
+                return names[0]
     return ""
 
 
@@ -605,14 +756,30 @@ _FEED_TYPES = {"application/rss+xml", "application/atom+xml",
                "application/feed+json", "application/json"}
 
 
+def _http_url(base_url: str, href: str) -> str:
+    """Resolved href only when it is a real web address —
+    a javascript:/data: canonical or image is not provenance
+    and must never be handed to a consumer as a link."""
+    if not href:
+        return ""
+    absolute = urljoin(base_url, href.strip())
+    return absolute if absolute.lower().startswith(
+        ("http://", "https://")) else ""
+
+
 def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         root: _Node, base_url: str,
-        structured: list) -> tuple[dict, str, list]:
-    """Returns (metadata, title, discovered feeds)."""
+        structured: list) -> tuple[dict, str, list, list]:
+    """Returns (metadata, title, discovered feeds, warnings)."""
     meta: dict[str, str] = {}
     citation_authors: list = []
+    meta_authors: list = []
+    tags: list = []
+    og_images: list[dict] = []
     alternates: list = []
+    warnings: list = []
     license_url = ""
+    redirect_url = ""
     title = ""
     canonical = ""
     lang = ""
@@ -623,58 +790,127 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         elif node.tag == "title" and not title:
             title = _text_of(node)
         elif node.tag == "link":
-            rel = (node.attrs.get("rel") or "").strip().lower()
+            # P31-EXTRACT-RAG: rel is a token list —
+            # rel="alternate canonical" is a canonical, and
+            # rel="canonical alternate" hreflang is an alternate.
+            rels = set((node.attrs.get("rel") or "").lower().split())
             href = (node.attrs.get("href") or "").strip()
-            if rel == "canonical":
-                canonical = href
-            elif rel == "license" and href and not license_url:
-                license_url = urljoin(base_url, href)
-            elif rel == "alternate" and href and node.attrs.get("hreflang"):
+            absolute = _http_url(base_url, href)
+            if "canonical" in rels and absolute:
+                if not canonical:
+                    canonical = absolute
+                elif absolute != canonical and not any(
+                        "canonical" in w for w in warnings):
+                    warnings.append(
+                        "The page names more than one canonical "
+                        "address; the first one is used.")
+            elif "license" in rels and absolute and not license_url:
+                license_url = absolute
+            elif "alternate" in rels and absolute \
+                    and node.attrs.get("hreflang"):
                 if len(alternates) < 20:
                     alternates.append({
                         "language": node.attrs["hreflang"].strip(),
-                        "url": urljoin(base_url, href)})
-            elif rel == "alternate" and href:
+                        "url": absolute})
+            elif "alternate" in rels and absolute:
                 feed_type = (node.attrs.get("type") or "").strip().lower()
                 if feed_type in _FEED_TYPES and len(feeds) < 10:
                     feeds.append({
                         "title": (node.attrs.get("title") or "").strip(),
-                        "url": urljoin(base_url, href),
+                        "url": absolute,
                         "type": feed_type})
         elif node.tag == "meta":
             key = (node.attrs.get("name") or node.attrs.get("property")
                    or "").strip().lower()
             value = (node.attrs.get("content") or "").strip()
-            if key == "citation_author" and value:
+            equiv = (node.attrs.get("http-equiv") or "").strip().lower()
+            if equiv == "refresh" and value and not redirect_url:
+                # A meta-refresh target is published by the page;
+                # state it (never silently follow or hide it).
+                match = re.search(r"url\s*=\s*['\"]?([^'\";]+)",
+                                  value, re.IGNORECASE)
+                if match:
+                    redirect_url = _http_url(
+                        base_url, match.group(1).strip())
+                    if redirect_url:
+                        warnings.append(
+                            "This page redirects to "
+                            f"{redirect_url}; the text shown is "
+                            "from the page you asked for.")
+            elif key == "citation_author" and value:
                 # Scholarly pages repeat this once per author; the
                 # first-wins rule below would drop every co-author.
                 if value[:200] not in citation_authors:
                     citation_authors.append(value[:200])
+            elif key in ("author", "dc.creator",
+                         "eprints.creators_name") and value:
+                # P31: repeated author fields are co-authors.
+                if value[:200] not in meta_authors \
+                        and not value.startswith(("http://", "https://")):
+                    meta_authors.append(value[:200])
+            elif key == "article:tag" and value:
+                if value[:200] not in tags:
+                    tags.append(value[:200])
+            elif key == "og:image" and value:
+                # P31: og:image repeats, and og:image:alt belongs
+                # to the image it follows — first-wins meta
+                # attached a later image's alt to the first.
+                og_images.append({"image": value[:2_000]})
+            elif key.startswith("og:image:") and value and og_images:
+                og_images[-1][key[3:]] = value[:2_000]
             elif key and value and key not in meta:
                 meta[key] = value[:2_000]
-    open_graph = {k[3:]: (urljoin(base_url, v) if k in ("og:image", "og:url")
-                          else v)
-                  for k, v in meta.items() if k.startswith("og:")}
+    open_graph = {k[3:]: v for k, v in meta.items()
+                  if k.startswith("og:")}
+    if open_graph.get("url"):
+        open_graph["url"] = _http_url(base_url, open_graph["url"])
+        if not open_graph["url"]:
+            del open_graph["url"]
+    if og_images:
+        first = og_images[0]
+        image_url = _http_url(base_url, first.get("image", ""))
+        if image_url:
+            open_graph["image"] = image_url
+            for sub_key, sub_value in first.items():
+                if sub_key != "image":
+                    open_graph[sub_key] = sub_value
     twitter = {k[8:]: (urljoin(base_url, v) if k == "twitter:image" else v)
                for k, v in meta.items() if k.startswith("twitter:")}
+    if twitter.get("image"):
+        twitter["image"] = _http_url(base_url, twitter["image"])
+        if not twitter["image"]:
+            del twitter["image"]
     published = (meta.get("article:published_time")
                  or meta.get("citation_publication_date")
                  or meta.get("citation_date") or meta.get("date")
-                 or meta.get("dc.date") or meta.get("publishdate")
+                 or meta.get("dc.date") or meta.get("dc.date.issued")
+                 or meta.get("prism.publicationdate")
+                 or meta.get("eprints.date")
+                 or meta.get("publishdate")
                  or _ld_text(structured, "datePublished", "dateCreated"))
     if not published:
         for node in _walk(root):
             if node.tag == "time" and node.attrs.get("datetime"):
                 published = node.attrs["datetime"].strip()
                 break
-    author = (", ".join(citation_authors) or meta.get("author")
+    author = (", ".join(citation_authors)
+              or ", ".join(meta_authors)
               or meta.get("article:author") or "")
     if author.startswith("http"):  # article:author is often a profile URL
         author = ""
     if not author:
         author = _ld_text(structured, "author", "creator")
+        if author.startswith(("http://", "https://")):
+            author = ""
     keywords = [k.strip() for k in (meta.get("keywords") or "").split(",")
-                if k.strip()][:20]
+                if k.strip()]
+    for subject in re.split(r"[;,]", meta.get("dc.subject") or ""):
+        if subject.strip() and subject.strip() not in keywords:
+            keywords.append(subject.strip())
+    for tag in tags:
+        if tag not in keywords:
+            keywords.append(tag)
+    keywords = keywords[:20]
     metadata = _empty_metadata()
     metadata.update({
         "description": (meta.get("description") or meta.get("og:description")
@@ -685,28 +921,30 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         "modified": (meta.get("article:modified_time")
                      or meta.get("og:updated_time")
                      or meta.get("dc.date.modified")
+                     or meta.get("prism.modificationdate")
                      or _ld_text(structured, "dateModified")),
         "site_name": meta.get("og:site_name") or "",
         "language": lang,
-        "canonical_url": urljoin(base_url, canonical) if canonical else "",
+        "canonical_url": canonical,
         "type": meta.get("og:type") or _ld_text(structured, "@type"),
         "image": (open_graph.get("image") or twitter.get("image")
-                  or _ld_text(structured, "image")),
+                  or _http_url(base_url,
+                               _ld_text(structured, "image"))),
         "locale": meta.get("og:locale") or "",
         "keywords": keywords,
-        "pdf_url": (urljoin(base_url, meta["citation_pdf_url"])
-                    if meta.get("citation_pdf_url") else ""),
+        "pdf_url": _http_url(base_url,
+                             meta.get("citation_pdf_url") or ""),
         "license_url": license_url,
         "alternates": alternates,
         "open_graph": open_graph,
         "twitter": twitter,
+        "redirect_url": redirect_url,
     })
-    if metadata["image"] and not metadata["image"].startswith(
-            ("http://", "https://")):
-        metadata["image"] = urljoin(base_url, metadata["image"])
     page_title = (title or meta.get("og:title") or meta.get("twitter:title")
                   or _ld_text(structured, "headline", "name"))
-    return metadata, page_title, feeds
+    return metadata, page_title, feeds, warnings
+
+
 
 
 # ------------------------------------------------------------- markdown
@@ -812,6 +1050,23 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
                          and stamp not in label else inner)
         elif tag == "q":
             parts.append(f"“{inner.strip()}”" if inner.strip() else "")
+        elif tag == "ruby":
+            # P31: the reading (rt) is published beside the base
+            # text; glued together (漢kan字ji) neither is
+            # searchable as written.
+            rendered = []
+            for sub in child.children:
+                if isinstance(sub, str):
+                    rendered.append(sub.strip())
+                elif sub.tag == "rt":
+                    reading = _text_of(sub)
+                    if reading:
+                        rendered.append(f"({reading})")
+                elif sub.tag != "rp":
+                    rendered.append(
+                        _inline(_wrap(sub), base_url,
+                                root_is_body).strip())
+            parts.append(" ".join(r for r in rendered if r))
         elif tag == "math":
             tex = next(("".join(_walk_text(n)).strip() for n in _walk(child)
                         if n.tag == "annotation" and "tex" in (
@@ -1245,7 +1500,8 @@ def _code_language(node: _Node) -> str:
 # lost the bold words and fragmented into three blocks.
 _INLINE_TAGS = frozenset({
     "a", "abbr", "b", "bdi", "bdo", "br", "cite", "code", "data",
-    "dfn", "em", "font", "i", "img", "kbd", "mark", "picture", "q",
+    "dfn", "em", "font", "i", "img", "kbd", "mark", "math",
+    "picture", "q",
     "rp", "rt", "ruby", "s", "samp", "small", "span", "strong",
     "sub", "sup", "time", "u", "var", "video", "audio", "wbr",
 })
@@ -1343,6 +1599,21 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
         elif tag == "figcaption":
             text = " ".join(_inline(child, base_url, root_is_body).split())
             if text:
+                blocks.append(text)
+        elif tag == "svg":
+            # P31: a chart's published description is content;
+            # an icon's one-word title is chrome and stays out.
+            desc = next((_text_of(n) for n in _walk(child)
+                         if n.tag == "desc"), "")
+            svg_title = next((_text_of(n) for n in _walk(child)
+                              if n.tag == "title"), "")
+            text = desc or (svg_title
+                            if len(svg_title.split()) >= 3 else "")
+            if text:
+                blocks.append(text)
+        elif tag == "canvas":
+            text = _text_of(child)
+            if len(text.split()) >= 3:
                 blocks.append(text)
         elif tag == "details":
             blocks.extend(_blocks(child, base_url, root_is_body, depth + 1))
@@ -2588,7 +2859,9 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
         warnings.append(
             "This page is nested very deeply; its structure was "
             "flattened so the text could still be read.")
-    meta, page_title, feeds = _metadata(root, base_url, structured)
+    meta, page_title, feeds, meta_warnings = _metadata(
+        root, base_url, structured)
+    warnings.extend(meta_warnings)
     main, root_is_body = _main_root(root)
     blocks = _blocks(main, base_url, root_is_body)
     markdown = "\n\n".join(b for b in blocks if b.strip()).strip()
@@ -2697,6 +2970,13 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
         raise ExtractError("paywall")
     shell = _js_shell(root)
     if word_count < 10:
+        if meta.get("redirect_url"):
+            raise ExtractError(
+                "empty",
+                "That page only redirects to "
+                f"{meta['redirect_url']}, so there was no "
+                "article text to extract there. Open that "
+                "address to read it.")
         if any(p in lowered for p in _JS_PHRASES) \
                 or lowered.count("<script") >= 3 or shell:
             raise ExtractError("js_only")
@@ -2724,6 +3004,11 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                 if desc.tag in ("img", "picture"):
                     captions[id(desc)] = caption
 
+    # P31: an <img> inside <picture> is the picture's fallback,
+    # not a second image.
+    picture_img_ids = {id(desc) for node in _walk_clean(main, root_is_body)
+                       if node.tag == "picture"
+                       for desc in _walk(node) if desc.tag == "img"}
     headings, links, images, tables, code_blocks = [], [], [], [], []
     seen_links, seen_images = set(), set()
     totals = {"headings": 0, "links": 0, "images": 0, "tables": 0,
@@ -2757,7 +3042,8 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                             "kind": _link_kind(href, absolute, base_url),
                             "rel": (node.attrs.get("rel") or "").split(),
                             "title": (node.attrs.get("title") or "").strip()})
-        elif node.tag in ("img", "picture"):
+        elif node.tag in ("img", "picture") \
+                and id(node) not in picture_img_ids:
             if node.tag == "picture":
                 img = next((n for n in _walk(node) if n.tag == "img"), None)
                 source = next((n for n in _walk(node) if n.tag == "source"
@@ -2806,6 +3092,25 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                         images.append({"alt": "", "url": absolute,
                                        "caption": "", "width": None,
                                        "height": None})
+            # P31: caption/subtitle tracks are published text
+            # resources; surface them as links, never fetched.
+            for desc in _walk(node):
+                if desc.tag != "track":
+                    continue
+                kind = (desc.attrs.get("kind") or "").strip().lower()
+                if kind not in ("captions", "subtitles"):
+                    continue
+                track_url = _http_url(
+                    base_url, (desc.attrs.get("src") or "").strip())
+                if track_url and track_url not in seen_links:
+                    seen_links.add(track_url)
+                    totals["links"] += 1
+                    if len(links) < MAX_LINKS:
+                        links.append({
+                            "text": (desc.attrs.get("label") or "").strip()
+                            or kind.capitalize(),
+                            "url": track_url, "kind": kind,
+                            "rel": [], "title": ""})
         elif node.tag == "table":
             data = _table_data(node)
             if data["headers"] or data["rows"]:

@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### P31-EXTRACT-RAG — search forms, metadata honesty, chunk context (2026-12-16)
+
+- Search now meets the forms documents actually publish:
+  line-break hyphenation (exam-\nple), regular English
+  inflection (cats/cat, cities/city, running/run, John's/John),
+  ordinals (1st/first) and unit/currency symbols (50%, 30°, Ω,
+  ₹) — with prefilter parity and coverage counting a variant
+  as one piece of evidence, never inflating a half-covered
+  query past the strong-grade floor.
+- Extraction metadata is honest: rel token lists read,
+  javascript:/data: canonicals and images dropped, conflicting
+  canonicals stated (first wins), meta-refresh targets named
+  instead of silently refused, repeated authors/tags and
+  Dublin Core/PRISM fields kept, og:image alt kept with its
+  own image, JSON-LD @id references resolved with the content
+  entity preferred over Person/WebPage neighbours, RDFa read,
+  and accessible text (MathML alttext, SVG desc, open dialog,
+  ruby readings, caption tracks) no longer dropped.
+- Chunking keeps context: headings accrue with their
+  paragraph, tables split by rows repeating the header, fenced
+  code repeats its fence/language. Citation validation accepts
+  presentation-only quote differences and ellipsis/range
+  quotes as "normalized" — valid, never claimed verbatim.
+  x-user-defined decodes with the browser PUA mapping.
+  Counts 729/4/0 unchanged; local only.
+
 ### Q1-CALM — quality/access/usability refinement (2026-12-16)
 
 - No-provider state said the same refusal five-plus times (setup
