@@ -99,7 +99,7 @@ export function wireRevisionDiff(panel, artifact) {
 // history is never rewritten. Plain words first: Keep / Undo, not
 // accept/reject jargon, though the Word download uses real tracked
 // changes Word itself can accept or reject.
-export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
+export function wireChangeReview(panel, artifact, { onUseDraft, onClose } = {}) {
   const base = `/artifacts/${encodeURIComponent(artifact.id)}`;
   panel.innerHTML = `
     <div class="change-review-head">
@@ -110,6 +110,7 @@ export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
       <button type="button" class="btn-secondary btn-sm" data-review-close>Close</button>
     </div>
     <p class="settings-hint" role="status" data-review-status>Loading saved versions…</p>
+    <button type="button" class="btn-secondary btn-sm" data-review-retry hidden>Try again</button>
     <div class="change-review-actions" hidden>
       <button type="button" class="btn-secondary btn-sm" data-review-all="keep">Keep all</button>
       <button type="button" class="btn-secondary btn-sm" data-review-all="undo">Undo all</button>
@@ -128,8 +129,13 @@ export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
   const actionRows = panel.querySelectorAll('.change-review-actions');
   let changes = [];
   let decisions = new Map();
+  // P37-UI30: Keep/Undo choices belong to the version pair they were
+  // made on; switching away and back must not reset them.
+  const decisionsByVersion = new Map();
+  let loadedFrom = null;
   let fromVersion = null;
   let request = 0;
+  const retryBtn = panel.querySelector('[data-review-retry]');
 
   const syncCount = () => {
     const undone = [...decisions.values()].filter((d) => d === 'undo').length;
@@ -193,6 +199,7 @@ export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
     const mine = ++request;
     const from = choice.value;
     if (!from) return;
+    retryBtn.hidden = true;
     status.textContent = 'Reading the changes…';
     try {
       const query = new URLSearchParams({
@@ -201,7 +208,10 @@ export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
       const data = await (await apiFetch(`${base}/changes?${query}`)).json();
       if (mine !== request || !panel.isConnected) return;
       changes = data.changes || [];
-      decisions = new Map(changes.map((c) => [c.id, 'keep']));
+      const saved = decisionsByVersion.get(from);
+      decisions = new Map(changes.map((c) => [c.id, saved?.get(c.id) || 'keep']));
+      decisionsByVersion.set(from, decisions);
+      loadedFrom = from;
       fromVersion = data.from_version;
       status.textContent = data.identical
         ? `Version ${data.from_version} and version ${data.to_version} have the same text.`
@@ -210,14 +220,20 @@ export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
       renderChanges();
     } catch (error) {
       if (mine !== request || !panel.isConnected) return;
-      changes = [];
-      renderChanges();
-      status.textContent = `Could not read the changes. ${error?.message || String(error)}`;
+      // Keep what was already read and decided — a failed reload is
+      // not an empty review.
+      status.textContent = `Could not read the changes. ${error?.message || String(error)}`
+        + (changes.length ? ' The changes below are still the earlier ones.' : '');
+      retryBtn.hidden = false;
     }
   }
+  retryBtn.addEventListener('click', () => {
+    void (choice.options.length ? loadChanges() : loadVersions());
+  });
 
   panel.querySelector('[data-review-close]').addEventListener('click', () => {
     panel.hidden = true;
+    onClose?.();
   });
   choice.addEventListener('change', loadChanges);
   panel.querySelectorAll('[data-review-all]').forEach((btn) => {
@@ -228,17 +244,25 @@ export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
   });
   panel.querySelector('[data-review-use]').addEventListener('click', async (event) => {
     const btn = event.currentTarget;
+    if (btn.disabled) return;
     btn.disabled = true;
+    const chosenFrom = choice.value;
+    const chosenDecisions = JSON.stringify(Object.fromEntries(decisions));
     try {
       const data = await (await apiFetch(`${base}/changes/apply`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          from_revision_id: choice.value,
+          from_revision_id: chosenFrom,
           to_revision_id: artifact.revisionId,
           decisions: Object.fromEntries(decisions),
         }),
       })).json();
       if (!panel.isConnected) return;
+      if (choice.value !== chosenFrom
+          || JSON.stringify(Object.fromEntries(decisions)) !== chosenDecisions) {
+        status.textContent = 'Your choices changed while the reviewed text was being prepared, so it was not used. Press the button again when ready.';
+        return;
+      }
       await onUseDraft?.(data);
     } catch (error) {
       status.textContent = `Could not prepare the reviewed text. ${error?.message || String(error)}`;
@@ -248,12 +272,14 @@ export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
   });
   panel.querySelector('[data-review-word]').addEventListener('click', async (event) => {
     const btn = event.currentTarget;
+    if (btn.disabled) return;
     btn.disabled = true;
+    const chosenFrom = choice.value;
     try {
       const res = await apiFetch(`${base}/export`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          format: 'docx', tracked_from_revision_id: choice.value,
+          format: 'docx', tracked_from_revision_id: chosenFrom,
           tracked_to_revision_id: artifact.revisionId,
         }),
       });
@@ -271,7 +297,9 @@ export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
       const link = document.createElement('a');
       link.href = url; link.download = name; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      status.textContent = `Downloaded ${name}. Word can accept or reject each marked change.`;
+      status.textContent = `Downloaded ${name}. Word can accept or reject each marked change.`
+        + (choice.value !== chosenFrom
+          ? ' It marks the version you had picked when you pressed download.' : '');
     } catch (error) {
       status.textContent = `Could not download the Word file. ${error?.message || String(error)}`;
     } finally {
@@ -279,7 +307,8 @@ export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
     }
   });
 
-  (async () => {
+  async function loadVersions() {
+    retryBtn.hidden = true;
     try {
       const { versions } = await (await apiFetch(`${base}/versions`)).json();
       if (!panel.isConnected) return;
@@ -297,7 +326,9 @@ export function wireChangeReview(panel, artifact, { onUseDraft } = {}) {
     } catch (error) {
       if (!panel.isConnected) return;
       status.textContent = `Could not load saved versions. ${error?.message || String(error)}`;
+      retryBtn.hidden = false;
     }
-  })();
+  }
+  void loadVersions();
   return { get fromVersion() { return fromVersion; } };
 }

@@ -9539,3 +9539,28 @@ measured Q3); Instagram teams UNVERIFIED; 4 Partials stay
 Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand:
 no push without fresh explicit instruction, no packaging,
 flagged untouched, language held. Phase 37 next, non-stop.
+
+### P37-UI30 (2026-12-16, branch `p37-ui`, base `4ca884ad`)
+
+UI round 30 — remaining Create surfaces unseen-state honesty
+(Documents editor + Create hub shell, Motion studio, change
+review; not carried by rounds 28–29): template picks no longer
+overwrite the typed scene silently (confirm + dialog-edit
+recheck, Blank honest), step rows keep typed titles across
+add/remove and mark empty-title/bad-time fields, Render fires
+once for the whole run and labels the earlier scene after edits,
+bounded poll retry in place, send-to-chat cannot duplicate a
+chat (retry reuses the created chat), document creates/deletes/
+exports fire once, discard/delete/restore/review/import
+confirmations recheck words typed during the dialog, export and
+print name earlier words/viewed version/current title, render
+check/reproduce name unchecked unsaved words, sub-view/media/
+history loads retry in place, save returns focus, change-review
+decisions survive version switches and failed reloads. Counts
+729/4/0; no shell/CSS change (Phase 23 laws intact); all touched
+modules lazy, first-load unchanged (walk 448,751 B gz at base
+and branch, <455,000). Pins `tests/test_p37_ui30.py` 3
+failing-first → green; related suites 242 passed / 4 skipped /
+0 failed; Chromium probe desktop+mobile 42/42 PASS, 0 page
+errors. Record: `docs/planning/phase37/P37-UI30.md`. Local only,
+no push.

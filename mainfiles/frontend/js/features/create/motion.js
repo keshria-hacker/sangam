@@ -14,6 +14,7 @@
  */
 import { apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
+import { showConfirmDialog } from '../../shared/confirm.js';
 import { getModels, getSelectedModel } from '../../core/state.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
@@ -57,7 +58,17 @@ function el(html) {
   return t.content.firstElementChild;
 }
 
-function renderStepsEditor(container, steps) {
+// P37-UI30: the rows on screen are the truth. Removing or adding a
+// step used to re-render from the stale array captured at mount, so
+// step titles typed since then were lost (or the wrong row went).
+function readStepsRaw(container) {
+  return [...container.querySelectorAll('.motion-step-row')].map((row) => ({
+    title: row.querySelector('[data-motion-step-title]').value,
+    t: row.querySelector('[data-motion-step-t]').value,
+  }));
+}
+
+function renderStepsEditor(container, steps, onSteps) {
   container.innerHTML = '';
   steps.forEach((step, i) => {
     const row = el(`<div class="motion-step-row">
@@ -70,20 +81,44 @@ function renderStepsEditor(container, steps) {
     row.querySelector('[data-motion-step-title]').value = step.title || '';
     row.querySelector('[data-motion-step-t]').value = step.t ?? 0;
     row.querySelector('[data-motion-step-remove]').addEventListener('click', () => {
-      steps.splice(i, 1);
-      renderStepsEditor(container, steps);
+      const current = readStepsRaw(container);
+      current.splice(i, 1);
+      onSteps(current);
+      renderStepsEditor(container, current, onSteps);
+      const removes = container.querySelectorAll('[data-motion-step-remove]');
+      (removes[Math.min(i, removes.length - 1)]
+        || container.parentElement?.querySelector('[data-motion-add-step]'))?.focus();
     });
     container.appendChild(row);
   });
 }
 
+// Returns null (and marks the blamed field) instead of silently
+// dropping a step that has a time but no title, or silently turning
+// a bad time into 0. A wholly untouched empty row is skipped.
 function readSteps(container) {
   const steps = [];
-  container.querySelectorAll('.motion-step-row').forEach((row) => {
-    const title = row.querySelector('[data-motion-step-title]').value.trim();
-    const t = parseFloat(row.querySelector('[data-motion-step-t]').value);
-    if (title) steps.push({ title, t: Number.isFinite(t) && t >= 0 ? t : 0 });
-  });
+  for (const row of container.querySelectorAll('.motion-step-row')) {
+    const titleField = row.querySelector('[data-motion-step-title]');
+    const tField = row.querySelector('[data-motion-step-t]');
+    const title = titleField.value.trim();
+    const rawT = tField.value.trim();
+    const t = parseFloat(rawT);
+    if (!title) {
+      if (rawT && rawT !== '0') {
+        showToast({ type: 'error', title: 'Give this step a title, or clear its time.' });
+        markInvalid(titleField);
+        return null;
+      }
+      continue;
+    }
+    if (rawT && (!Number.isFinite(t) || t < 0)) {
+      showToast({ type: 'error', title: 'Step time must be 0 seconds or more.' });
+      markInvalid(tField);
+      return null;
+    }
+    steps.push({ title, t: Number.isFinite(t) ? t : 0 });
+  }
   return steps;
 }
 
@@ -128,6 +163,8 @@ function renderResult(container, result) {
 }
 
 function renderHistory(container, onSelect) {
+  const focusedJob = container.contains(document.activeElement)
+    ? document.activeElement.dataset.motionHistoryItem : null;
   container.innerHTML = '';
   if (!history.length) {
     container.appendChild(el('<p class="settings-hint">No renders yet in this session.</p>'));
@@ -141,9 +178,14 @@ function renderHistory(container, onSelect) {
     row.querySelector('[data-motion-history-item]').textContent =
       `${job.title || 'Untitled scene'} — ${job.status}`;
     row.querySelector('.settings-hint').textContent = ` ${job.id}`;
-    row.querySelector('[data-motion-history-item]').addEventListener('click', () => onSelect(job));
+    const item = row.querySelector('[data-motion-history-item]');
+    item.dataset.motionHistoryItem = job.id;
+    item.addEventListener('click', () => onSelect(job));
     container.appendChild(row);
   });
+  if (focusedJob) {
+    container.querySelector(`[data-motion-history-item="${CSS.escape(focusedJob)}"]`)?.focus();
+  }
 }
 
 export async function renderMotionSection(bodyEl) {
@@ -158,6 +200,7 @@ export async function renderMotionSection(bodyEl) {
         you send it to chat. A failed render shows the real error.
       </div>
       <p class="settings-hint" data-motion-engines>Checking engines…</p>
+      <button class="btn-secondary btn-sm" type="button" data-motion-load-retry hidden>Try checking again</button>
       <label>Template
         <select class="provider-key-input" data-motion-template aria-label="Starter template">
           <option value="">Blank scene…</option>
@@ -189,7 +232,8 @@ export async function renderMotionSection(bodyEl) {
         <button class="btn" type="button" data-motion-render>Render video</button>
         <button class="btn-secondary" type="button" data-motion-send-chat disabled>Send video to chat</button>
       </div>
-      <p class="settings-hint" data-motion-status></p>
+      <p class="settings-hint" data-motion-status role="status"></p>
+      <button class="btn-secondary btn-sm" type="button" data-motion-poll-retry hidden>Check the render again</button>
       <div data-motion-result></div>
       <h4>Session history</h4>
       <div data-motion-history></div>
@@ -210,20 +254,55 @@ export async function renderMotionSection(bodyEl) {
   let steps = [{ title: 'Opening frame', t: 0 }];
   let currentJob = null;
   let currentResult = null;
-  renderStepsEditor(stepsBox, steps);
+  // P37-UI30 unseen-state guards: typed scene vs template picks, one
+  // render at a time for the whole run, the exact scene a result
+  // belongs to, and send-to-chat that cannot duplicate a chat.
+  let sceneDirty = false;
+  let templateValue = '';
+  let renderActive = false;
+  let renderedScene = null; // snapshot the shown video belongs to
+  let sentChatId = null;
+  let sentForJobId = null;
+  let messageSentForJobId = null;
+  let showSeq = 0;
+  let disposed = false;
+  const pollRetryBtn = bodyEl.querySelector('[data-motion-poll-retry]');
+  const loadRetryBtn = bodyEl.querySelector('[data-motion-load-retry]');
+  const sceneSnapshot = () => JSON.stringify({
+    title: titleInput.value, code: codeInput.value,
+    steps: readStepsRaw(stepsBox), quality: qualitySelect.value,
+  });
+  const syncStaleNote = () => {
+    if (!currentResult || !renderedScene) return;
+    if (sceneSnapshot() !== renderedScene) {
+      statusLine.textContent = 'The video below is from the earlier scene. '
+        + 'Render again to see your changes; Send video to chat sends that earlier video.';
+    }
+  };
+  for (const field of [titleInput, codeInput, qualitySelect]) {
+    field.addEventListener('input', () => { sceneDirty = true; syncStaleNote(); });
+    field.addEventListener('change', () => { sceneDirty = true; syncStaleNote(); });
+  }
+  stepsBox.addEventListener('input', () => { sceneDirty = true; syncStaleNote(); });
+  renderStepsEditor(stepsBox, steps, (next) => { steps = next; sceneDirty = true; });
 
   const showJob = async (job) => {
+    const mine = ++showSeq;
     currentJob = job;
     currentResult = null;
     sendChatBtn.disabled = true;
     try {
       const data = await (await apiGet(`/media-jobs/${encodeURIComponent(job.id)}`)).json();
+      if (mine !== showSeq || disposed) return;
       const result = data.result || {};
       if (data.status === 'succeeded' && result.video) {
         currentResult = result;
         statusLine.textContent = `Render succeeded (${result.engine || 'unknown engine'}).`;
         renderResult(resultBox, result);
-        sendChatBtn.disabled = false;
+        const alreadySent = sentForJobId === job.id && sentChatId;
+        sendChatBtn.textContent = alreadySent ? 'Sent to chat' : 'Send video to chat';
+        sendChatBtn.disabled = Boolean(alreadySent);
+        syncStaleNote();
       } else if (data.status === 'failed') {
         statusLine.textContent = `Render failed: ${data.error || 'unknown error'}`;
         resultBox.innerHTML = '';
@@ -231,7 +310,8 @@ export async function renderMotionSection(bodyEl) {
         statusLine.textContent = `Job ${data.status}…`;
       }
     } catch (err) {
-      statusLine.textContent = `Could not load job: ${err?.message || err}`;
+      if (mine !== showSeq || disposed) return;
+      statusLine.textContent = `Could not load that render: ${err?.message || err}. Pick it again to retry.`;
     }
     renderHistory(historyBox, showJob);
   };
@@ -254,99 +334,164 @@ export async function renderMotionSection(bodyEl) {
 
   const pollJob = (job) => {
     stopPolling();
+    pollRetryBtn.hidden = true;
+    let failures = 0;
     const tick = async () => {
+      if (disposed) { stopPolling(); return; }
       try {
         const data = await (await apiGet(`/media-jobs/${encodeURIComponent(job.id)}`)).json();
+        failures = 0;
         job.status = data.status;
         job.error = data.error;
         renderHistory(historyBox, showJob);
         if (data.status === 'succeeded' || data.status === 'failed' || data.status === 'cancelled') {
           stopPolling();
+          renderActive = false;
+          renderBtn.disabled = false;
           await showJob(job);
         } else {
           statusLine.textContent = `Rendering… (job ${data.status})`;
         }
       } catch (err) {
+        // One failed check used to stop checking forever. Retry a
+        // few times, then offer the check again in place — the
+        // render itself may still be running.
+        failures += 1;
+        if (failures < 3) {
+          statusLine.textContent = 'Could not check the render just now — trying again…';
+          return;
+        }
         stopPolling();
-        statusLine.textContent = `Polling failed: ${err?.message || err}`;
+        renderActive = false;
+        renderBtn.disabled = false;
+        statusLine.textContent = `Could not check the render: ${err?.message || err}. `
+          + 'It may still be running.';
+        pollRetryBtn.hidden = false;
+        pollRetryBtn.onclick = () => {
+          renderActive = true;
+          renderBtn.disabled = true;
+          pollJob(job);
+        };
       }
     };
     pollTimer = setInterval(tick, 2000);
     tick();
   };
 
-  try {
-    const status = await loadEngines();
-    const manim = status.manim_ce || {};
-    const manimgx = status.manimgx || {};
-    enginesLine.textContent = manim.available
-      ? `Engine ready: ${manim.reason}. manimgx: ${manimgx.reason || 'unavailable'}.`
-      : `No render engine available: ${manim.reason || 'manim not installed'}. `
-        + `manimgx: ${manimgx.reason || 'unavailable'}. Renders will fail until an engine is installed.`;
-  } catch (err) {
-    enginesLine.textContent = `Could not check engines: ${err?.message || err}`;
+  async function loadMeta() {
+    loadRetryBtn.hidden = true;
+    let failed = false;
+    try {
+      const status = await loadEngines();
+      const manim = status.manim_ce || {};
+      const manimgx = status.manimgx || {};
+      enginesLine.textContent = manim.available
+        ? `Engine ready: ${manim.reason}. manimgx: ${manimgx.reason || 'unavailable'}.`
+        : `No render engine available: ${manim.reason || 'manim not installed'}. `
+          + `manimgx: ${manimgx.reason || 'unavailable'}. Renders will fail until an engine is installed.`;
+    } catch (err) {
+      failed = true;
+      enginesLine.textContent = `Could not check engines: ${err?.message || err}`;
+    }
+    try {
+      const list = await loadTemplates();
+      for (const tpl of list) {
+        if (templateSelect.querySelector(`option[value="${CSS.escape(tpl.id)}"]`)) continue;
+        const opt = document.createElement('option');
+        opt.value = tpl.id;
+        opt.textContent = tpl.title;
+        templateSelect.appendChild(opt);
+      }
+    } catch (err) {
+      failed = true;
+      enginesLine.textContent += ' Templates could not be loaded.';
+    }
+    if (failed && !disposed) loadRetryBtn.hidden = false;
   }
+  loadRetryBtn.addEventListener('click', () => { void loadMeta(); });
+  await loadMeta();
 
-  try {
-    const list = await loadTemplates();
-    list.forEach((tpl) => {
-      const opt = document.createElement('option');
-      opt.value = tpl.id;
-      opt.textContent = tpl.title;
-      templateSelect.appendChild(opt);
-    });
-  } catch (err) {
-    enginesLine.textContent += ' Templates could not be loaded.';
-  }
-
-  templateSelect.addEventListener('change', () => {
-    const tpl = templates.find((t) => t.id === templateSelect.value);
-    if (!tpl) return;
-    titleInput.value = tpl.title || '';
-    codeInput.value = tpl.scene_code || '';
-    steps = (tpl.steps || []).map((s) => ({ title: s.title, t: s.t }));
-    renderStepsEditor(stepsBox, steps);
+  templateSelect.addEventListener('change', async () => {
+    const picked = templateSelect.value;
+    const tpl = templates.find((t) => t.id === picked);
+    if (sceneDirty) {
+      const before = sceneSnapshot();
+      const approved = await showConfirmDialog({
+        title: tpl ? 'Replace the scene you typed?' : 'Clear the scene you typed?',
+        message: tpl
+          ? 'Your title, scene code and steps will be replaced by the template.'
+          : 'Your title, scene code and steps will be cleared.',
+        confirmLabel: tpl ? 'Replace scene' : 'Clear scene',
+        danger: false,
+      });
+      if (!approved) { templateSelect.value = templateValue; return; }
+      if (sceneSnapshot() !== before) {
+        templateSelect.value = templateValue;
+        showToast({ type: 'info', title: 'Your scene changed while you were deciding, so it was kept.' });
+        return;
+      }
+    }
+    templateValue = picked;
+    titleInput.value = tpl?.title || '';
+    codeInput.value = tpl?.scene_code || '';
+    steps = tpl ? (tpl.steps || []).map((s) => ({ title: s.title, t: s.t }))
+      : [{ title: 'Opening frame', t: 0 }];
+    renderStepsEditor(stepsBox, steps, (next) => { steps = next; sceneDirty = true; });
+    sceneDirty = false;
+    syncStaleNote();
   });
 
   bodyEl.querySelector('[data-motion-add-step]').addEventListener('click', () => {
-    steps = readSteps(stepsBox);
+    steps = readStepsRaw(stepsBox);
     steps.push({ title: '', t: 0 });
-    renderStepsEditor(stepsBox, steps);
+    sceneDirty = true;
+    renderStepsEditor(stepsBox, steps, (next) => { steps = next; sceneDirty = true; });
+    const titles = stepsBox.querySelectorAll('[data-motion-step-title]');
+    titles[titles.length - 1]?.focus();
   });
 
   renderBtn.addEventListener('click', async () => {
+    if (renderActive) return;
     const sceneCode = codeInput.value;
     if (!sceneCode.trim()) {
       showToast({ type: 'error', title: 'Write a scene first (or pick a template).' });
       markInvalid(codeInput);
       return;
     }
+    const validSteps = readSteps(stepsBox);
+    if (!validSteps) return;
+    renderActive = true;
     renderBtn.disabled = true;
     statusLine.textContent = 'Starting render…';
     resultBox.innerHTML = '';
+    currentResult = null;
+    sendChatBtn.disabled = true;
     try {
       const created = await (await apiPost('/media-jobs', {
         kind: 'motion',
         scene_code: sceneCode,
-        steps: readSteps(stepsBox),
+        steps: validSteps,
         quality: qualitySelect.value,
         engine: 'auto',
         title: titleInput.value.trim() || undefined,
       })).json();
       const job = { id: created.id, status: created.status, title: titleInput.value.trim() };
+      renderedScene = sceneSnapshot();
       history.unshift(job);
       await refreshHistory();
       pollJob(job);
     } catch (err) {
-      statusLine.textContent = `Could not start the render: ${err?.message || err}`;
-      showToast({ type: 'error', title: err?.message || 'Render could not start.' });
-    } finally {
+      renderActive = false;
       renderBtn.disabled = false;
+      statusLine.textContent = `Could not start the render: ${err?.message || err}. Your scene is still here — try again.`;
+      showToast({ type: 'error', title: err?.message || 'Render could not start.' });
     }
   });
 
   sendChatBtn.addEventListener('click', async () => {
-    if (!currentJob || !currentResult) return;
+    if (!currentJob || !currentResult || sendChatBtn.disabled) return;
+    if (sentForJobId === currentJob.id && sentChatId) return;
+    const jobToSend = currentJob;
     // Snapshot the reviewed result up front: the poll loop's showJob
     // can replace currentResult mid-click (it nulls it while refetching),
     // and the send must carry the video the user just reviewed.
@@ -358,13 +503,24 @@ export async function renderMotionSection(bodyEl) {
     }
     sendChatBtn.disabled = true;
     try {
-      const title = titleInput.value.trim() || 'Motion explainer';
-      const chat = await (await apiPost('/chats', { title: `Motion: ${title}`.slice(0, 60), model })).json();
+      // The video belongs to the rendered scene, so its title does
+      // too — not whatever the title box says now. A retry after a
+      // partial failure reuses the chat already created instead of
+      // making a second one.
+      const title = jobToSend.title || 'Motion explainer';
+      if (!sentChatId || sentForJobId !== jobToSend.id) {
+        const chat = await (await apiPost('/chats', { title: `Motion: ${title}`.slice(0, 60), model })).json();
+        sentChatId = chat.id;
+        sentForJobId = jobToSend.id;
+        messageSentForJobId = null;
+      }
+      const chat = { id: sentChatId };
       const stepLines = (resultToSend.storyboard || [])
         .map((f) => `- Step ${f.step} (${f.timestamp_s}s): ${f.title}`)
         .join('\n');
       const video = resultToSend.video;
-      await apiPost(`/chats/${encodeURIComponent(chat.id)}/messages`, {
+      if (messageSentForJobId !== jobToSend.id) {
+        await apiPost(`/chats/${encodeURIComponent(chat.id)}/messages`, {
         messages: [
           { role: 'user', content: `Explain this motion video: ${title}` },
           { role: 'assistant',
@@ -372,7 +528,10 @@ export async function renderMotionSection(bodyEl) {
               + `(${video.duration_s}s, ${video.width}x${video.height}, ${resultToSend.engine}).\n\n`
               + `Storyboard:\n${stepLines}\n\nAsk me anything about what it shows.` },
         ],
-      });
+        });
+        messageSentForJobId = jobToSend.id;
+      }
+      sendChatBtn.textContent = 'Sent to chat';
       const { openConversation } = await import('../chat/chat.js');
       await openConversation(chat.id);
       // openConversation loads the chat into the Chat tab's state but
@@ -383,10 +542,13 @@ export async function renderMotionSection(bodyEl) {
     } catch (err) {
       showToast({ type: 'error', title: `Could not send to chat: ${err?.message || err}` });
     } finally {
-      sendChatBtn.disabled = false;
+      // Stay disabled once sent (a second click made a second chat);
+      // re-enable only for a retry of an unsent video.
+      sendChatBtn.disabled = !currentResult
+        || (sentForJobId === jobToSend.id && messageSentForJobId === jobToSend.id);
     }
   });
 
   renderHistory(historyBox, showJob);
-  return () => { stopPolling(); };
+  return () => { disposed = true; stopPolling(); };
 }

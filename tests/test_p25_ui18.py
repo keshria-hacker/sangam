@@ -49,8 +49,10 @@ def test_data_analysis_load_and_run_fire_once():
 def test_motion_send_to_chat_recovers_and_scene_marks():
     motion = _read("js/features/create/motion.js")
     # Success used to leave Send-to-chat disabled forever on return
-    # to the tab; the finally re-enables it on every path.
-    assert "} finally {\n      sendChatBtn.disabled = false;" in motion
+    # to the tab; the finally re-enables it for an unsent retry.
+    # P37-UI30: it stays disabled once sent — re-enabling on every
+    # path let a second click create a duplicate chat.
+    assert "sendChatBtn.disabled = !currentResult" in motion
     assert "markInvalid(codeInput)" in motion
 
 

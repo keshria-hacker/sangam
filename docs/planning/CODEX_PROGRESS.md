@@ -7964,3 +7964,15 @@ variants / 179 icons / 46 skills / lazy 102/1,281 (37
 eager shared) / first-load 448,751 B gz. Counts 729/4/0,
 local only, no push. Detail: RESUME Phase 36 COMPLETE
 section + `docs/planning/phase36/`.
+
+## Phase 37 P37-UI30 (2026-12-16, branch `p37-ui`, base `4ca884ad`)
+UI round 30: Documents/Motion/change-review unseen-state honesty
+— template/scene overwrite guards, step-row truth, render
+fire-once + earlier-scene label, poll retry, send-to-chat
+no-duplicate, create/delete/export fire-once, dialog-edit
+rechecks, export/print/render-check stale honesty, load retries,
+save focus, review decisions per version pair. Pins
+`tests/test_p37_ui30.py` 3 failing-first → green; neighbours
+242 passed / 4 skipped; probe 42/42 desktop+mobile, 0 page
+errors; first-load unchanged 448,751 B gz (<455,000); counts
+729/4/0, local only. Detail: `docs/planning/phase37/P37-UI30.md`.
