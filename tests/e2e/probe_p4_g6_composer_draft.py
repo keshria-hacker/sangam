@@ -7,7 +7,7 @@ Real Chromium, fresh scratch DB, mock provider:
 3. reload mid-turn restores the submitted prompt to the composer;
 4. a successful turn clears the pending draft (reload stays empty);
 5. explicit opt-out deletes recoverable text and stops preservation;
-6. 0 page errors throughout.
+6. temporary chat stays isolated and no-model feedback reflects storage.
 
 Run: .venv-linux/bin/python -u tests/e2e/probe_p4_g6_composer_draft.py
 Artifacts in test-results/p4-g6-probe/ (internal only).
@@ -140,7 +140,7 @@ def main() -> int:
         backend_cwd = snapshot / "backend-cwd"
         backend_cwd.mkdir()
         env = {k: v for k, v in os.environ.items()
-               if k.upper() in {"PATH", "HOME", "TEMP", "TMP"}}
+               if k.upper() in {"PATH", "HOME", "TEMP", "TMP", "TMPDIR"}}
         env.update(
             TEST_MODE="1", SANGAM_MOCK_PROVIDER="1", PYTHONUNBUFFERED="1",
             PYTHONPATH=str(snapshot / "mainfiles"),
@@ -200,6 +200,7 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
             "username": "p4g6probe", "password": "Probe-Test-Password-123"})
         check("api register", status in (200, 201), f"status={status}")
         page.goto(frontend_url, wait_until="domcontentloaded", timeout=60000)
+        page.locator("#authBegin").click()
         page.locator("#authUsername").wait_for(state="visible", timeout=15000)
         page.locator("#authUsername").fill("p4g6probe")
         page.locator("#authPassword").fill("Probe-Test-Password-123")
@@ -279,11 +280,64 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
         expect(composer).to_have_value("", timeout=30000)
         check("successful turn clears pending draft", True)
 
+        # Temporary text must never take the ordinary new-chat draft's slot.
+        temporary = page.locator('#chatView [data-chat-field="chatTemporaryBtn"]')
+        composer.fill("Regular draft")
+        temporary.click()
+        expect(temporary).to_have_attribute("aria-pressed", "true")
+        expect(composer).to_have_value("")
+        composer.fill("Private unsent text")
+        temporary.click()
+        expect(temporary).to_have_attribute("aria-pressed", "false")
+        expect(composer).to_have_value("Regular draft")
+        temporary.click()
+        expect(temporary).to_have_attribute("aria-pressed", "true")
+        composer.fill("Private unsent text")
+        page.locator("#chatHistory .chat-item").first.click()
+        expect(temporary).to_have_attribute("aria-pressed", "false")
+        expect(composer).to_have_value("")
+        composer.fill("Saved conversation draft")
+        page.wait_for_function("""() => Object.keys(localStorage).some(key =>
+            key.startsWith('sangam:chat-drafts:') &&
+            localStorage.getItem(key).includes('Saved conversation draft'))""")
+        snapshot = page.evaluate("JSON.stringify(localStorage)")
+        check("history switch excludes temporary text", "Private unsent text" not in snapshot)
+        page.locator("#newChatBtn").click()
+        expect(composer).to_have_value("Regular draft")
+        check("temporary toggle and history preserve regular draft", True)
+
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("async () => (await import('/js/core/state.js')).setSelectedModel(null)")
+        composer.fill("Phone draft")
+        page.locator("#sendBtn").click()
+        expect(page.locator("#toastContainer")).to_contain_text("Your draft is saved in this browser")
+        expect(composer).to_have_value("Phone draft")
+        check("mobile no-model send keeps draft", True)
+
+        page.evaluate("""() => {
+            window.originalWrite = Storage.prototype.setItem;
+            Storage.prototype.setItem = function(key, value) {
+                if (key.startsWith('sangam:chat-drafts:')) throw new DOMException('Full', 'QuotaExceededError');
+                return window.originalWrite.call(this, key, value);
+            };
+        }""")
+        try:
+            composer.fill("Storage full")
+            page.locator("#sendBtn").click()
+            expect(page.locator("#toastContainer")).to_contain_text("could not be saved")
+            expect(composer).to_have_value("Storage full")
+            check("storage failure keeps text and warns", True)
+        finally:
+            page.evaluate("() => { Storage.prototype.setItem = window.originalWrite; delete window.originalWrite; }")
+
         # 5. Explicit opt-out deletes recoverable text and stops preservation.
         page.evaluate(
             "async () => (await import('/js/features/chat/draft_recovery.js'))"
             ".setDraftRecoveryEnabled(false)")
         composer.fill("Opted out G-01 draft")
+        page.locator("#sendBtn").click()
+        expect(page.locator("#toastContainer")).to_contain_text("Draft recovery is off")
+        expect(composer).to_have_value("Opted out G-01 draft")
         page.wait_for_timeout(400)
         stored = page.evaluate(
             "() => Object.keys(localStorage).some(key => "

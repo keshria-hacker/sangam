@@ -355,9 +355,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     projectUsesMemory = false;
     chatUsesSavedMemory = true;
     replyMediaChoice = undefined;
-    temporaryMode = false; // P7-1: opening a saved chat leaves temporary mode
     clearQueue();
-    syncTemporaryUi();
     updateProjectSourceButton();
     const { welcomeScreen, messages, errorState, skeletonWrap } = elements;
     knownHistoryRevision = undefined;
@@ -373,7 +371,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     messages?.classList.add('hidden');
     errorState?.classList.add('hidden');
     skeletonWrap?.classList.remove('hidden');
+    // Keep the privacy guard active until the outgoing text is gone.
     switchComposerDraft(chatId);
+    temporaryMode = false;
+    syncTemporaryUi();
     if (elements.findBtn) elements.findBtn.disabled = true;
     setActiveChatId(chatId);
     // SG-0369: opening a saved conversation abandons any unsaved
@@ -1626,8 +1627,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   function restoreComposerDraft(id) {
-    const draft = composerDrafts.get(id);
-    composerDrafts.delete(id);
+    // Temporary chat shares the null ID with a new chat, but never its draft.
+    const draft = temporaryMode && id === null ? undefined : composerDrafts.get(id);
+    if (draft) composerDrafts.delete(id);
     projectSource = draft?.projectSource;
     if (elements.messageInput) elements.messageInput.value = draft?.text || '';
     setAttachedFiles(draft?.files || []);
@@ -2142,22 +2144,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       showToast({ type: 'info', title: 'Wait for this reply to finish first' });
       return;
     }
-    clearQueue();
-    if (on) {
-      // Start a fresh, unsaved conversation; any saved chat stays in
-      // history untouched and can be reopened from the sidebar.
-      await startNewChat({ restoreDraft: false });
-      temporaryMode = true;
-      if (elements.messageInput) elements.messageInput.value = '';
-      autoResizeTextarea();
-    } else {
-      // Keep temporaryMode on during the reset so the temporary
-      // composer text is discarded, not remembered as a draft.
-      await startNewChat({ restoreDraft: false });
-      temporaryMode = false;
-    }
-    syncTemporaryUi();
-    elements.messageInput?.focus({ preventScroll: true });
+    await startNewChat({ temporary: on });
   }
 
   // One temporary turn: history comes from memory, the reply streams
@@ -2629,9 +2616,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
     const initialModel = getWorkspaceModel();
     if (!initialModel) {
-      showToast({ type: 'info', title: 'Connect a model first', message: isPinned
-        ? 'Your draft is saved. Connect a provider or start Ollama, then send — notes, documents and automations already work without AI.'
-        : 'Choose an available model for this Chat tab. Your draft is saved.' });
+      const action = isPinned ? 'Connect a provider or start Ollama.' : 'Choose a model for this tab.';
+      let status = '';
+      if (temporaryMode) status = 'Temporary chat keeps this text only until you leave.';
+      else if (files.length || source) status = 'Keep this tab open to keep your attachments or project source.';
+      else if (text && !getDraftRecoveryPreference().enabled) status = 'Draft recovery is off. Keep this tab open.';
+      else if (text) status = snapshotComposerDrafts()
+        ? 'Your draft is saved in this browser.'
+        : 'Keep this tab open. Your draft could not be saved for reload.';
+      showToast({ type: 'info', title: 'Connect a model first', message: [action, status].filter(Boolean).join(' ') });
       return;
     }
     if (files.some((f) => f.uploading)) {
@@ -4499,7 +4492,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   /**
    * Start a new chat.
    */
-  async function startNewChat({ preserveDraft = false, restoreDraft = true } = {}) {
+  async function startNewChat({ preserveDraft = false, restoreDraft = true, temporary = false } = {}) {
     releaseInlineChatAudio(findRoot());
     showFailedTurn(null);
     rememberConversationScroll();
@@ -4512,8 +4505,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     budgetDialog?.close();
     attachmentPreviewDialog?.close();
     const leavingConversation = getActiveChatId() !== null;
-    if (leavingConversation) rememberComposerDraft();
-    temporaryMode = false; // P7-1: a new chat is saved unless Temporary is on
+    const leavingTemporary = temporaryMode;
+    if (temporary) snapshotComposerDrafts();
+    if (leavingConversation || temporary) rememberComposerDraft();
+    if (leavingTemporary) preserveDraft = false;
+    temporaryMode = temporary;
     clearQueue();
     syncTemporaryUi();
     activeProjectId = undefined;
@@ -4535,11 +4531,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     renderLoadOlderButton();
     clearHistoryConflictAction();
     if (!preserveDraft) {
-      if (!leavingConversation || !restoreDraft) discardComposerDraft(null);
+      const returningToDraft = restoreDraft && (leavingConversation || leavingTemporary);
+      if (!temporary && !returningToDraft) discardComposerDraft(null);
       restoreComposerDraft(null);
       // P4-G6: abandoning an interrupted first turn must not abandon its
       // typed prompt; surface it in the new-chat composer instead.
-      if (restoreDraft) restorePendingSubmittedDraft(null);
+      if (!temporary && restoreDraft) restorePendingSubmittedDraft(null);
       if (getActiveTabId() !== tabId) switchTab(tabId);
     }
     if (!elements.messageInput?.value && !getAttachedFiles().length) {
@@ -4558,7 +4555,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     elements.messages?.classList.remove('hidden');
     elements.messages.innerHTML = '';
     elements.welcomeScreen?.classList.remove('hidden');
-    void loadFailedTurn(null);
+    if (!temporary) void loadFailedTurn(null);
     autoResizeTextarea();
     if (!preserveDraft || document.activeElement === document.body) {
       elements.messageInput?.focus({ preventScroll: true });

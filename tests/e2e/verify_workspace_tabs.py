@@ -8276,6 +8276,27 @@ def verify_chat_draft_storage(page, url):
     ]
     page.evaluate("recovery.discardWorkspaceChatDrafts('chat-workspace-1')")
     assert page.evaluate("recovery.readWorkspaceDrafts('chat-workspace-1', '000000000001')") == []
+    # A second window may have a delayed save queued when privacy changes.
+    with page.expect_popup() as popup:
+        page.evaluate("window.open('about:blank')")
+    peer = popup.value
+    try:
+        peer.goto(url)
+        peer.evaluate("""async () => {
+            window.recovery = await import('/js/features/chat/draft_recovery.js');
+            recovery.initDraftRecovery('account-b');
+        }""")
+        assert page.evaluate("recovery.setDraftRecoveryEnabled(false)")
+        assert not peer.evaluate("recovery.getDraftRecoveryPreference().enabled")
+        assert not peer.evaluate("recovery.saveRecoverableDrafts([[null, 'late draft']])")
+        assert not peer.evaluate("recovery.savePendingSubmittedDraft(null, 'pending123', 'late send', {}, 'main')")
+        assert page.evaluate("localStorage.getItem(draftKey + 'account-b')") is None
+        assert page.evaluate("recovery.setDraftRecoveryEnabled(true)")
+        assert peer.evaluate("recovery.saveRecoverableDrafts([[null, 'allowed again']])")
+        assert peer.evaluate("recovery.clearDraftRecoveryForLogout()")
+        assert not peer.evaluate("recovery.saveRecoverableDrafts([[null, 'after logout']])")
+    finally:
+        peer.close()
     assert page.evaluate("recovery.setDraftRecoveryEnabled(false)")
     assert page.evaluate("localStorage.getItem(draftKey + 'account-b')") is None
     assert page.evaluate("JSON.parse(sessionStorage.getItem(draftKey + 'account-a')).drafts") == [[None, 'Private draft']]

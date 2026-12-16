@@ -8,7 +8,18 @@ const WORKSPACE_ID = /^chat-workspace-(?:[1-9]|[12]\d|3[0-2])$/;
 const CHAT_ID = /^[a-f0-9]{12}$/;
 let storageKey = null;
 let preferenceKey = null;
-let enabled = false;
+let signedOut = false;
+
+// Another window can change this account's preference between a keystroke
+// and its delayed save. Check storage directly, including on pagehide.
+function recoveryEnabled() {
+  if (!storageKey || signedOut) return false;
+  try {
+    return localStorage.getItem(preferenceKey) !== 'disabled';
+  } catch {
+    return false;
+  }
+}
 
 function validDrafts(drafts) {
   if (!Array.isArray(drafts) || drafts.length > MAX_DRAFTS) return null;
@@ -76,6 +87,7 @@ function emptySnapshot() {
 }
 
 function readSnapshot() {
+  if (!recoveryEnabled()) return null;
   try {
     const local = parseSnapshot(localStorage.getItem(storageKey));
     if (local) return local;
@@ -96,15 +108,7 @@ export function initDraftRecovery(username) {
   if (storageKey || typeof username !== 'string' || !username) return;
   storageKey = `sangam:chat-drafts:${encodeURIComponent(getApiBaseUrl())}:${encodeURIComponent(username)}`;
   preferenceKey = `${storageKey}:preference`;
-  try {
-    // P4-G6 / D-G01-2: preservation is default-on. Only an explicit
-    // Privacy & Data opt-out disables it; absence of a snapshot is not
-    // treated as an opt-out.
-    enabled = localStorage.getItem(preferenceKey) !== 'disabled';
-  } catch {
-    enabled = false;
-  }
-  if (!enabled) {
+  if (!recoveryEnabled()) {
     try {
       localStorage.removeItem(storageKey);
       sessionStorage.removeItem(storageKey);
@@ -112,15 +116,14 @@ export function initDraftRecovery(username) {
     return;
   }
   const saved = readSnapshot();
-  enabled = Boolean(saved);
-  if (enabled) {
+  if (saved) {
     writeSnapshot(saved);
     document.dispatchEvent(new CustomEvent('sangam:chat-drafts-restored', { detail: saved.drafts }));
   }
 }
 
 export function getDraftRecoveryPreference() {
-  return { available: Boolean(storageKey), enabled };
+  return { available: Boolean(storageKey) && !signedOut, enabled: recoveryEnabled() };
 }
 
 function writeSnapshot({ drafts, workspaces, interrupted, pending }) {
@@ -129,6 +132,7 @@ function writeSnapshot({ drafts, workspaces, interrupted, pending }) {
     ...(interrupted?.length ? { interrupted } : {}), ...(pending?.length ? { pending } : {}) });
   if (snapshot.length > MAX_STORAGE_LENGTH) return false;
   try {
+    if (!recoveryEnabled()) return false;
     localStorage.setItem(storageKey, snapshot);
     return true;
   } catch {
@@ -205,7 +209,6 @@ function interruptedKeyMatches([id, snapshot], chatId, tabId) {
 }
 
 export function saveInterruptedReply(chatId, snapshot) {
-  if (!enabled || storageKey === null) return false;
   if (chatId !== null && !(typeof chatId === 'string' && CHAT_ID.test(chatId))) return false;
   const saved = readSnapshot();
   if (!saved) return false;
@@ -217,7 +220,6 @@ export function saveInterruptedReply(chatId, snapshot) {
 }
 
 export function readInterruptedReply(chatId, tabId = null) {
-  if (!enabled) return null;
   const saved = readSnapshot();
   if (!saved) return null;
   // A saved chat is identified by its chat id alone; a no-chat snapshot
@@ -226,7 +228,6 @@ export function readInterruptedReply(chatId, tabId = null) {
 }
 
 export function clearInterruptedReply(chatId, tabId = null) {
-  if (!enabled) return false;
   const saved = readSnapshot();
   if (!saved || !saved.interrupted.some((entry) => interruptedKeyMatches(entry, chatId, tabId))) return false;
   saved.interrupted = saved.interrupted.filter((entry) => !interruptedKeyMatches(entry, chatId, tabId));
@@ -238,7 +239,6 @@ export function clearInterruptedReply(chatId, tabId = null) {
 // submit (and the debounced unsent-draft snapshot that follows) cannot
 // erase the only copy before the outcome is known.
 export function savePendingSubmittedDraft(chatId, id, text, policy, originTab) {
-  if (!enabled || storageKey === null) return false;
   const [clean] = validPending([[chatId, id, text, policy, originTab]]);
   const saved = readSnapshot();
   if (!clean || !saved) return false;
@@ -248,14 +248,13 @@ export function savePendingSubmittedDraft(chatId, id, text, policy, originTab) {
 }
 
 export function readPendingSubmittedDraft(chatId, id = null) {
-  if (!enabled) return null;
   const saved = readSnapshot();
   const entry = saved?.pending.find((item) => item[0] === chatId && (id === null || item[1] === id));
   return entry ? { chatId: entry[0], id: entry[1], text: entry[2], ...entry[3], originTab: entry[4] } : null;
 }
 
 export function clearPendingSubmittedDraft(id) {
-  if (!enabled || typeof id !== 'string') return false;
+  if (typeof id !== 'string') return false;
   const saved = readSnapshot();
   if (!saved || !saved.pending.some((entry) => entry[1] === id)) return false;
   saved.pending = saved.pending.filter((entry) => entry[1] !== id);
@@ -263,7 +262,6 @@ export function clearPendingSubmittedDraft(id) {
 }
 
 export function clearPendingSubmittedDraftsForChat(chatId) {
-  if (!enabled) return false;
   const saved = readSnapshot();
   if (!saved || !saved.pending.some((entry) => entry[0] === chatId)) return false;
   saved.pending = saved.pending.filter((entry) => entry[0] !== chatId);
@@ -271,7 +269,6 @@ export function clearPendingSubmittedDraftsForChat(chatId) {
 }
 
 export function saveRecoverableDrafts(drafts, workspace = null) {
-  if (!enabled) return false;
   const entries = validDrafts([...drafts].filter(([, text]) => text.length > 0));
   const saved = readSnapshot();
   if (!entries || !saved) return false;
@@ -286,31 +283,30 @@ export function saveRecoverableDrafts(drafts, workspace = null) {
 }
 
 export function readWorkspaceDrafts(tabId, chatId) {
-  const saved = enabled && readSnapshot()?.workspaces.get(tabId);
+  const saved = readSnapshot()?.workspaces.get(tabId);
   return saved && saved.chatId === chatId ? saved.drafts : [];
 }
 
 export function discardWorkspaceChatDrafts(tabId) {
-  const saved = enabled && readSnapshot();
+  const saved = readSnapshot();
   if (saved && saved.workspaces.delete(tabId)) writeSnapshot(saved);
 }
 
 export function setDraftRecoveryEnabled(next) {
-  if (!storageKey) return false;
+  if (!storageKey || signedOut) return false;
   try {
     if (next) {
+      const previous = localStorage.getItem(preferenceKey);
       localStorage.setItem(preferenceKey, 'enabled');
-      enabled = true;
       const saved = readSnapshot();
       if (!saved || !writeSnapshot(saved)) {
-        enabled = false;
+        if (previous === 'disabled') localStorage.setItem(preferenceKey, 'disabled');
         return false;
       }
     } else {
       localStorage.setItem(preferenceKey, 'disabled');
       localStorage.removeItem(storageKey);
       sessionStorage.removeItem(storageKey);
-      enabled = false;
     }
     return true;
   } catch {
@@ -321,11 +317,11 @@ export function setDraftRecoveryEnabled(next) {
 // Sign-out removes recoverable text from this browser without changing the
 // account's default-on/opt-out preference for the next sign-in.
 export function clearDraftRecoveryForLogout() {
+  signedOut = true;
   if (!storageKey) return false;
   try {
     localStorage.removeItem(storageKey);
     sessionStorage.removeItem(storageKey);
-    enabled = false;
     return true;
   } catch {
     return false;

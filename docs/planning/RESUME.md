@@ -8931,3 +8931,30 @@ teams UNVERIFIED; 4 Partials stay Partial (SG-0095, SG-0184,
 SG-0189, SG-0676). Gates stand: no push without fresh explicit
 instruction, no packaging, flagged untouched, language held.
 Phase 33 next, non-stop.
+
+## Chat draft privacy and fresh-install memory compatibility
+
+Review branch `codex/chat-draft-privacy` starts at integration commit
+`24a529039fba52335cbf27089ce5d1e9e0e1d42b`. Scope covers SG-0052,
+SG-0363 and SG-0122. The Phase 32 outstanding items above remain open.
+
+- Temporary chat uses an empty composer and leaves the ordinary draft
+  available on return. Switching directly to a saved chat discards
+  temporary text before normal draft storage resumes.
+- Chat recovery checks the account preference on reads and writes so
+  another window's opt-out also blocks delayed saves. No-model messages
+  distinguish a successful save from temporary text, unavailable storage,
+  attachments and opt-out.
+- A clean installation resolved tokenizers 1.0.0, which lacks the
+  enable_truncation method used by Chroma 1.5.9. Pinning the existing
+  inventory version 0.23.3 restored real memory storage and recall.
+  Regenerated the dependency records with the 148 recorded distributions.
+
+Linux verification with Python 3.12 and headless system Chromium covered
+127 passing Chat and memory tests (six SQLite worker cleanup warnings),
+seven passing startup and dependency checks, and a clean pip check.
+The fresh-database mock-provider probe passed 14 checks, including phone
+width, forced quota failure and history switching. Eight selected workspace
+checks emitted 21 passes, including two-window opt-out and workspace
+isolation. Full release suites, live providers and Windows remain untested
+in this batch. No migration required.

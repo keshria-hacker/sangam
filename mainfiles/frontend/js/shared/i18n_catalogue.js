@@ -131,7 +131,7 @@ export const STRINGS = {
     "suggestion_summarize": "Summarize a document for me",
     "suggestion_explain": "Explain a tricky topic simply",
     "link_provider": "Connect a model to chat",
-    "link_provider_hint": "Add an API key in Settings or start Ollama for a free local model. Until then, notes, documents and automations already work without AI — and you can type a draft below; it is saved.",
+    "link_provider_hint": "Add an API key in Settings or start Ollama for a free local model. Until then, notes, documents and automations already work without AI — and you can type a draft below.",
     "offline_banner": "You are offline — Sangam cannot reach its server right now.",
     "scroll_latest": "Scroll to latest",
     "find_in_chat": "Find in chat",
