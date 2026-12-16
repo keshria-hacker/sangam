@@ -647,3 +647,22 @@ def test_current_shape_pointers_match_measured_tree():
     assert "UI rounds 17–25" in design
     notices = _doc("THIRD_PARTY_NOTICES.md")
     assert "through Phase 32 (no new row since A130)" in notices
+    # P33-DOCS: the pointers the Phase 32 consolidation missed must
+    # not lag again (ARCH schema section + runbook Alembic/tables sat
+    # at Phase 30, audit/design/credits pointers at Phase 31).
+    assert "68 revisions, single head `p32auto1a2b3`" in arch
+    assert "full 184-table metadata" in arch
+    assert "67 revisions, single head `p30auto1a2b3`" not in arch
+    assert "68 Alembic revisions, 184 tables" in runbook
+    assert "single head `p32auto1a2b3`) is a verified mirror" in runbook
+    assert "p30auto1a2b3" not in runbook
+    for rel in ("docs/AUDIT_2026-10-26.md", "docs/STUDIO_AUDIT.md"):
+        assert "Phase 32 close" in _doc(rel), rel
+        assert "Phase 31 close" not in _doc(rel), rel
+    docs_design = _doc("docs/DESIGN.md")
+    assert "Phase 33 P33-DOCS" in docs_design
+    assert "OLED `#000` (`style.css:5238`)" in docs_design
+    assert "| Phase 32 batches |" in notices
+    assert "Phase 31 and Phase 32 added no new row" in notices
+    register = _doc("docs/planning/ADAPTED_CODE_REGISTER.md")
+    assert "remaining Phase 18–32 batches" in register
