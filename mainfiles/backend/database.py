@@ -841,18 +841,18 @@ def _register_models() -> None:
         distribution,
         durable_conversations,
         durable_tasks,
-        email_inbox,
+        email_models,  # P38-PERF: email tables (was via email_inbox, 55 KB)
         embedding_guard,
         engineering_pipeline,
         eval_depth,
         eval_suites,
-        everyday,
         goal_models,
         gotify,
+        habit_models,
         hook_monitor,
-        hunt_campaign,
+        hunt_models,  # P38-PERF: hunt tables (was via hunt_campaign)
         lan_pairing,
-        ledgers,
+        ledger_models,  # P38-PERF: ledger tables (was via ledgers)
         life_data,
         mcp_catalogue,
         model_fit,
@@ -864,17 +864,25 @@ def _register_models() -> None:
         quality_loop,
         quick_notes,
         run_file_snapshots,
-        run_guardrails,
+        run_guardrail_models,  # P38-PERF: guardrail tables (was via run_guardrails, 85 KB)
         run_memory,
         spec_chain,
         team_mailbox,
-        team_pipeline,
+        team_pipeline_models,  # P38-PERF: team tables (was via team_pipeline)
         telemetry_export,
         typed_decisions,
         workflows,
     )
     from .learn import pbl as _learn_pbl  # noqa: F401, PLC0415
     from .learn import progress as _learn_progress  # noqa: F401
+
+    # P37-PERF: memory/__init__ is lazy; register its table-bearing
+    # submodules explicitly (7 tables, as via the old eager import).
+    from .memory import entities as _memory_entities  # noqa: F401, PLC0415
+    from .memory import graph as _memory_graph  # noqa: F401, PLC0415
+    from .memory import log as _memory_log  # noqa: F401, PLC0415
+    from .memory import observations as _memory_observations  # noqa: F401, PLC0415
+    from .memory import standing as _memory_standing  # noqa: F401, PLC0415
     from .memory import transcripts as _memory_transcripts  # noqa: F401, PLC0415
     from .research import deep_research as _deep_research  # noqa: F401, PLC0415
 

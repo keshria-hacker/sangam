@@ -3,7 +3,7 @@
  *
  * Replaces the old text-input-only token section (SG-0175, D-EXT-7):
  * a visual editor with real colour pickers (swatch + hex field) for
- * every overridable token (41, grouped per FIN-1's THEME_TOKEN_GROUPS),
+ * every overridable token (49, grouped per FIN-1's THEME_TOKEN_GROUPS),
  * plain-language labels (raw CSS variable names are hidden), a preview
  * strip showing the live theme on representative components, named saved
  * themes (create / rename / delete / apply / duplicate), import/export
@@ -166,6 +166,30 @@ export function renderThemeTokensSection(container) {
       </div>
       <p class="settings-hint" data-accent-derived></p>
     </div>
+    <div class="studio-tabbar" data-tabbar-section>
+      <h4 class="sp-section-subtitle">Tab bar</h4>
+      <p class="settings-hint">The bar of tabs at the top. See-through blends with the page — that is the default. Pick a look and watch the real tab bar change; your choice is saved for you.</p>
+      <div class="studio-row" role="group" aria-label="Tab bar look">
+        <button type="button" class="btn-secondary btn-sm" data-tabbar-style="transparent" aria-pressed="true">See-through</button>
+        <button type="button" class="btn-secondary btn-sm" data-tabbar-style="solid" aria-pressed="false">Solid bar</button>
+        <button type="button" class="btn-secondary btn-sm" data-tabbar-style="tint" aria-pressed="false">Soft colour tint</button>
+        <button type="button" class="btn-secondary btn-sm" data-tabbar-reset>Reset tab bar</button>
+      </div>
+      <div class="studio-row">
+        <label class="studio-label" for="studio-tabbar-strength">Strength</label>
+        <input type="range" id="studio-tabbar-strength" data-tabbar-strength min="0" max="100" step="5"
+          aria-label="Tab bar strength" class="studio-range">
+        <span class="settings-hint studio-tabbar-value" data-tabbar-strength-value></span>
+        <span class="settings-hint" data-tabbar-strength-hint>Strength applies to Solid bar and Soft colour tint.</span>
+      </div>
+      <div class="studio-tabbar-preview" aria-hidden="true">
+        <div class="tab-strip">
+          <span class="tab tab-active"><i class="fa-solid fa-comment" aria-hidden="true"></i><span>Chat</span></span>
+          <span class="tab"><i class="fa-solid fa-folder-open" aria-hidden="true"></i><span>Files</span></span>
+          <span class="tab"><i class="fa-solid fa-gear" aria-hidden="true"></i><span>Settings</span></span>
+        </div>
+      </div>
+    </div>
     <p class="settings-hint studio-warning" data-contrast-warnings role="status" hidden></p>
     <div data-saved-themes></div>
     <details class="sg-disclosure studio-import-export">
@@ -231,6 +255,12 @@ export function renderThemeTokensSection(container) {
       onAccent: effectiveValue('--on-accent'),
       textPrimary: effectiveValue('--text-primary'),
       bgBase: effectiveValue('--bg-base'),
+      inputBg: effectiveValue('--input-bg'),
+      userBubble: effectiveValue('--user-bubble'),
+      composerBg: effectiveValue('--composer-bg'),
+      dangerStrong: effectiveValue('--danger-strong'),
+      onDanger: effectiveValue('--on-danger'),
+      focusRing: effectiveValue('--focus-ring'),
     });
     const failing = pairs.filter((p) => !p.passes);
     if (!failing.length) {
@@ -244,7 +274,9 @@ export function renderThemeTokensSection(container) {
         ? `Contrast warning: text on the accent colour is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
         : p.pair === 'accent-text'
           ? `Contrast warning: the accent colour as text (links, selected states) on the page background is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
-          : `Contrast warning: main text on the page background is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
+          : p.pair === 'focus-ring'
+            ? `Contrast warning: the keyboard focus outline on the page background is ${p.ratio.toFixed(2)}:1, below the 3:1 minimum for outlines.`
+            : `Contrast warning: ${{ text: 'main text on the page background', 'input-text': 'text in typing boxes', 'bubble-text': 'text in your messages', 'composer-text': 'text in the message box', 'danger-text': 'text on the delete button' }[p.pair] || 'main text'} is ${p.ratio.toFixed(2)}:1, below the 4.5:1 WCAG AA minimum.`
     )).join(' ');
   }
 
@@ -348,6 +380,39 @@ export function renderThemeTokensSection(container) {
       delete next['--accent'];
       writeTokens(next);
     });
+  });
+
+  // P38-TABBAR: the Tab bar section. Static DOM like Accent — render
+  // only mirrors the stored choice into pressed states + the slider,
+  // so listeners survive. Every write applies live to the real strip
+  // (appearance.js) and to the preview, which reuses the strip's own
+  // classes. See-through is the default; Reset returns to it.
+  const tabbarStrength = wrap.querySelector('[data-tabbar-strength]');
+  const tabbarStrengthValue = wrap.querySelector('[data-tabbar-strength-value]');
+  function renderTabBar() {
+    const style = getSetting('tabBarStyle') || 'transparent';
+    for (const btn of wrap.querySelectorAll('[data-tabbar-style]')) {
+      btn.setAttribute('aria-pressed', btn.dataset.tabbarStyle === style ? 'true' : 'false');
+    }
+    const opacity = Number(getSetting('tabBarOpacity'));
+    const pct = Math.round((Number.isFinite(opacity) ? Math.min(1, Math.max(0, opacity)) : 1) * 100);
+    tabbarStrength.value = String(pct);
+    tabbarStrength.disabled = style === 'transparent';
+    tabbarStrengthValue.textContent = `${pct}%`;
+  }
+  wrap.querySelectorAll('[data-tabbar-style]').forEach((btn) => {
+    btn.addEventListener('click', () => setSetting('tabBarStyle', btn.dataset.tabbarStyle));
+  });
+  tabbarStrength.addEventListener('input', () => {
+    tabbarStrengthValue.textContent = `${tabbarStrength.value}%`;
+    // Live drag without a re-render (see suppressRenderOnce).
+    suppressRenderOnce = true;
+    setSetting('tabBarOpacity', Number(tabbarStrength.value) / 100);
+  });
+  wrap.querySelector('[data-tabbar-reset]').addEventListener('click', () => {
+    setSetting('tabBarStyle', getDefault('tabBarStyle'));
+    setSetting('tabBarOpacity', getDefault('tabBarOpacity'));
+    showToast({ type: 'success', title: 'Tab bar reset to see-through' });
   });
 
   // Returns '' on success, the named error on failure (no re-render on
@@ -796,6 +861,7 @@ export function renderThemeTokensSection(container) {
     renderSavedThemes();
     renderTokens();
     renderAccent();
+    renderTabBar();
     updateWarnings();
   }
 
@@ -876,12 +942,12 @@ export function renderThemeTokensSection(container) {
   wrap.querySelector('[data-appearance-reset-all]').addEventListener('click', async () => {
     const ok = await showConfirmDialog({
       title: 'Reset everything to defaults?',
-      message: 'Resets the theme mode, density, accent colour, font family, font size, code theme, reduce motion and all theme token overrides to their defaults. Your saved themes are kept.',
+      message: 'Resets the theme mode, density, accent colour, tab bar look, font family, font size, code theme, reduce motion and all theme token overrides to their defaults. Your saved themes are kept.',
       confirmLabel: 'Reset everything',
       danger: false,
     });
     if (!ok) return;
-    for (const key of ['theme', 'density', 'accentColor', 'fontFamily', 'fontSize', 'codeTheme', 'reduceMotion', 'customThemeTokens']) {
+    for (const key of ['theme', 'density', 'accentColor', 'tabBarStyle', 'tabBarOpacity', 'fontFamily', 'fontSize', 'codeTheme', 'reduceMotion', 'customThemeTokens']) {
       setSetting(key, getDefault(key));
     }
     showError('');
@@ -896,7 +962,7 @@ export function renderThemeTokensSection(container) {
       return;
     }
     const key = e.detail?.key;
-    if (['customThemeTokens', 'savedThemes', 'theme', 'accentColor', 'density', '*'].includes(key)) render();
+    if (['customThemeTokens', 'savedThemes', 'theme', 'accentColor', 'density', 'tabBarStyle', 'tabBarOpacity', '*'].includes(key)) render();
   });
 
   render();

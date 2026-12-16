@@ -4,6 +4,13 @@ api_routes/image_routes.py — image generation API.
 Gated end-to-end by FEATURE_IMAGE_GEN (the frontend hides image UI when off).
 Generated images persist through the media pipeline and return as
 MediaAttachments, so they render in chat like any image.
+
+P38-AUTO-AGENT: image-prompt (local op, duplicate attachment per
+retry), describe and caption (one vision call each) were
+single-call paths with no idempotency key and no global budget
+reservation. Describe/caption reserve worst case before claiming;
+image-prompt reserves on the token axis (engine price unknown). The
+prompt stored in the op recipe is secret-scrubbed.
 """
 from __future__ import annotations
 
@@ -36,6 +43,9 @@ from ..image_ops import (
     upscale,
     vary,
 )
+from .. import image_ops as _image_ops
+from ..run_history import scrub_replay_value
+from ..single_call_once import KeyedIn, run_single_call_once
 from .common import router
 from ..media_store import load_media_attachment, save_media_file
 
@@ -517,10 +527,10 @@ def _run_op(fn, *args, owner_id: str, operation: str = "image-op",
                            arguments=arguments, prompt=prompt)
 
 
-class ImageOpIn(BaseModel):
+class ImageOpIn(KeyedIn):
     image_b64: str | None = None
     mask_b64: str | None = None
-    prompt: str | None = None
+    prompt: str | None = Field(default=None, max_length=8000)
     strength: str = "subtle"
     factor: float = Field(default=2.0, ge=1.1, le=4.0)
     # P8-MEDIA-1: extra reference images for image-prompt (multi-
@@ -562,16 +572,51 @@ async def outpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_c
 
 @router.post("/image/image-prompt")
 async def image_prompt_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
+    _require_image_gen()
     img = _decode_b64(payload.image_b64, "image_b64")
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for image-prompt")
-    if payload.references_b64:
-        # P8-MEDIA-1 multi-reference: never silently drop references.
-        refs = [_decode_b64(r, "references_b64") for r in payload.references_b64]
-        return _run_op(image_prompt_multi, [img, *refs], payload.prompt,
-                       owner_id=current_user.id, operation="image-prompt-multi",
-                       arguments={"references": len(refs)}, prompt=payload.prompt)
-    return _run_op(image_prompt, img, payload.prompt, owner_id=current_user.id, operation="image-prompt", prompt=payload.prompt)
+    refs = [_decode_b64(r, "references_b64")
+            for r in payload.references_b64]
+    # P38 pre-effect: no engine / unsupported op refuses before the
+    # claim, so configuring an engine and retrying runs for real.
+    engine = _image_ops.get_engine()
+    if engine is None:
+        raise HTTPException(status_code=422, detail=(
+            "No image engine available. Set IMAGE_OPENAI_API_KEY or "
+            "run a local OpenAI-compatible image server."))
+    method = "edits_multi" if refs else "edits"
+    if not callable(getattr(engine, method, None)) and not (
+            not refs and (callable(getattr(engine, "edit", None))
+                          or callable(getattr(
+                              engine, "image_prompt", None)))):
+        raise HTTPException(status_code=422, detail=(
+            f"{'Multi-reference edit' if refs else 'Image-prompt'} is "
+            f"not supported by the "
+            f"{getattr(engine, 'name', 'current')} engine."))
+    # P38: scrub before the op so the recipe sidecar cannot persist
+    # a labelled secret from the prompt.
+    prompt = scrub_replay_value(payload.prompt)
+
+    async def _produce():
+        if refs:
+            # P8-MEDIA-1 multi-reference: never silently drop references.
+            return await run_in_threadpool(
+                _run_op, image_prompt_multi, [img, *refs], prompt,
+                owner_id=current_user.id, operation="image-prompt-multi",
+                arguments={"references": len(refs)}, prompt=prompt)
+        return await run_in_threadpool(
+            _run_op, image_prompt, img, prompt,
+            owner_id=current_user.id, operation="image-prompt",
+            prompt=prompt)
+
+    # Engine edit is model spend (hosted or local): reserve the
+    # worst case on the token axis (price unknown, never invented).
+    return await run_single_call_once(
+        current_user.id, scope="image-prompt", label="image prompt",
+        kind="image", key=payload.idempotency_key, text=prompt,
+        model_id="image-engine", calls=1, output_tokens=1500,
+        produce=_produce)
 
 
 @router.post("/image/remove-background")
@@ -596,10 +641,10 @@ async def compare_image_endpoint(payload: ImageOpIn, current_user=Depends(get_cu
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-class ImageCaptionIn(BaseModel):
+class ImageCaptionIn(KeyedIn):
     image_b64: str | None = None
-    alt: str | None = None
-    prompt: str | None = None
+    alt: str | None = Field(default=None, max_length=1000)
+    prompt: str | None = Field(default=None, max_length=8000)
 
 
 @router.post("/image/caption")
@@ -627,10 +672,26 @@ async def caption_image_endpoint(
     img = _decode_b64(payload.image_b64, "image_b64")
     node = image_element_node(payload.alt or "", "")
     _model_id, vision_fn = await vision_reader(db, user_id=current_user.id)
-    filled = await caption_image_node(
-        node, img, vision_fn=vision_fn, model_id=_model_id,
-        prompt=payload.prompt)
-    return {**filled, "model_id": _model_id}
+    if not _model_id or vision_fn is None:
+        # No spend: the awaiting slot is expected state, unclaimed,
+        # so configuring a model and retrying runs for real.
+        filled = await caption_image_node(
+            node, img, vision_fn=None, model_id=None,
+            prompt=payload.prompt)
+        return {**filled, "model_id": None}
+
+    async def _produce():
+        filled = await caption_image_node(
+            node, img, vision_fn=vision_fn, model_id=_model_id,
+            prompt=payload.prompt)
+        return {**filled, "model_id": _model_id}
+
+    return await run_single_call_once(
+        current_user.id, scope="image-caption", label="image caption",
+        kind="image", key=payload.idempotency_key,
+        text=payload.prompt or payload.alt or "",
+        model_id=_model_id, calls=1, output_tokens=500,
+        produce=_produce)
 
 
 @router.post("/image/describe")
@@ -659,24 +720,38 @@ async def describe_image_endpoint(
         {"type": "text", "text": payload.prompt or "Describe this image in detail."},
         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
     ]}]
-    try:
-        parts: list[str] = []
-        async for chunk in llm.stream_completion(model_id, messages, db, user_id=current_user.id):
-            text = chunk if isinstance(chunk, str) else (getattr(chunk, "text", "") or "")
-            if text:
-                parts.append(text)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(
-            status_code=503,
-            detail=f"Image description failed (the configured model may not support vision): {exc}",
-        ) from exc
-    description = "".join(parts).strip()
-    if not description:
-        raise HTTPException(
-            status_code=503,
-            detail="The configured model returned no description for this image.",
-        )
-    return {"description": description, "model_id": model_id}
+
+    async def _produce():
+        try:
+            parts: list[str] = []
+            async for chunk in llm.stream_completion(model_id, messages, db, user_id=current_user.id):
+                text = chunk if isinstance(chunk, str) else (getattr(chunk, "text", "") or "")
+                if text:
+                    parts.append(text)
+        except Exception as exc:  # noqa: BLE001
+            from ..contracts import redact_error_message  # noqa: PLC0415
+
+            raise HTTPException(
+                status_code=503,
+                detail="Image description failed (the configured model "
+                       "may not support vision): "
+                       + redact_error_message(str(exc)),
+            ) from exc
+        description = "".join(parts).strip()
+        if not description:
+            raise HTTPException(
+                status_code=503,
+                detail="The configured model returned no description for this image.",
+            )
+        return {"description": description, "model_id": model_id}
+
+    return await run_single_call_once(
+        current_user.id, scope="image-describe",
+        label="image description", kind="image",
+        key=payload.idempotency_key,
+        text=payload.prompt or "Describe this image in detail.",
+        model_id=model_id, calls=1, output_tokens=1500,
+        produce=_produce)
 
 
 # ------------------------------------------------------------ Vision batch:

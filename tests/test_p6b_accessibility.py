@@ -116,8 +116,10 @@ def test_primary_lists_loading_and_error_live_regions():
     for text in ("Loading automations…", "Loading triggers…",
                  "Loading integrations…"):
         assert f'role="status">{text}' in auto, text
-    assert 'role="alert">Could not load automations:' in auto
-    assert 'role="alert">Could not load triggers:' in auto
+    # P38-UI31: one loadError helper renders the alert for every list.
+    assert 'role="alert">Could not load ${what}:' in auto
+    assert "loadError(wrap, 'automations'" in auto
+    assert "loadError(wrap, 'triggers'" in auto
 
 
 def test_high_contrast_tokens_complete():

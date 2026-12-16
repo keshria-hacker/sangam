@@ -17,8 +17,8 @@
 import { apiFetch, getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { getSetting } from '../../shared/settings_store.js';
-import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
+import { getSetting, setSetting } from '../../shared/settings_store.js';
+import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_ids.js';
 import { getActiveJobs, stopJob } from '../../core/jobs.js';
 import {
   getActiveChatId, getMaxTokens, getReasoningEffort, getSelectedModel, getTemperature, subscribeActiveChatId,
@@ -130,6 +130,16 @@ const splitViews = new Set([
 ]);
 const wideWorkspace = matchMedia('(min-width: 1120px)');
 let besideTabId = null;
+
+// P38-ARTIFACT-PANEL: the beside pane is the side panel. Preferences
+// are plain Appearance settings (persisted, resettable); dragging the
+// divider writes panelWidth back through the same store.
+const panelSide = () => (getSetting('panelSide') === 'left' ? 'left' : 'right');
+const panelShare = () => {
+  const value = Number(getSetting('panelWidth'));
+  return Number.isFinite(value) ? Math.min(70, Math.max(30, Math.round(value))) : 50;
+};
+const panelByDefault = () => getSetting('artifactOpenMode') !== 'tab';
 
 function supportsSplit(tab) {
   if (tab === DEFAULT_CHAT) return Boolean($('#workspaceViews'));
@@ -266,7 +276,7 @@ export function restoreWorkspaceSession(username) {
   switchTab(activeId === 'main' || openTabs.some((tab) => tab.id === activeId) ? activeId : 'main');
   const primary = splitTab(activeTabId);
   const beside = splitTab(savedTabId(saved.beside));
-  if (wideWorkspace.matches && supportsSplit(primary) && supportsSplit(beside)
+  if (supportsSplit(primary) && supportsSplit(beside)
       && primary !== beside) showTabBeside(beside, false);
 }
 
@@ -618,7 +628,7 @@ function openTabActions(tab, anchor, x, y) {
       document.getElementById(`tab-${copyId}`)?.focus();
     });
   }
-  if (wideWorkspace.matches && supportsSplit(tab) && supportsSplit(splitTab(activeTabId))) {
+  if (supportsSplit(tab) && supportsSplit(splitTab(activeTabId))) {
     if (besideTabId && (tab.id === activeTabId || tab.id === besideTabId)) addAction('Swap panes', swapPanes);
     if (tab.id === activeTabId) {
       for (const candidate of [DEFAULT_CHAT, ...openTabs]) {
@@ -702,7 +712,7 @@ function renderTabStrip() {
     // REF-10 (D-REF-16-I): the tooltip advertises split view where the
     // tab supports it (wide screens only — the menu item is gated the
     // same way). (D-REF-16-D): the close button says what closing does.
-    const splitHint = wideWorkspace.matches && supportsSplit(t)
+    const splitHint = supportsSplit(t)
       ? ' Right-click for tab actions, including "Show beside current tab" to split the view.'
       : ' Right-click for tab actions.';
     el.title = `Drag to move or use Ctrl+Shift+Arrow.${splitHint}`;
@@ -915,17 +925,12 @@ export function openArtifactWorkspace(artifactId, { revisionId = null } = {}) {
   return openFeatureTab(resolveFeature(DOCUMENTS_FEATURE), instance, artifactId, revisionId);
 }
 
-/** P8-BIG-1 canvas: open a document beside the chat instead of
- *  replacing it — chat stays on the left, the editable document
- *  (with version history) on the right. On narrow screens there is
- *  no room for two panes, so it opens as a normal tab and says so
- *  via the return value. */
+/** P8-BIG-1 canvas + P38-ARTIFACT-PANEL: open a document in the side
+ *  panel beside the chat instead of replacing it — chat stays usable,
+ *  the editable document (with version history) sits in the panel.
+ *  On narrow screens the panel is a sheet over the still-mounted chat. */
 export function openArtifactBesideChat(artifactId, { revisionId = null } = {}) {
   if (!validArtifactId(artifactId) || (revisionId !== null && !validArtifactRevisionId(revisionId))) return null;
-  if (!wideWorkspace.matches) {
-    const tabId = openArtifactWorkspace(artifactId, { revisionId });
-    return tabId ? { tabId, beside: false } : null;
-  }
   let tab = openTabs.find((t) => t.featId === DOCUMENTS_FEATURE
     && t.artifactId === artifactId && t.revisionId === revisionId);
   if (!tab) {
@@ -955,6 +960,14 @@ export function openArtifactBesideChat(artifactId, { revisionId = null } = {}) {
   return { tabId: tab.id, beside: true };
 }
 
+/** Open from the conversation honouring the artifactOpenMode setting:
+ *  side panel by default, full tab when the user chose that. */
+export function openArtifactPreferred(artifactId, { revisionId = null } = {}) {
+  if (panelByDefault()) return openArtifactBesideChat(artifactId, { revisionId });
+  const tabId = openArtifactWorkspace(artifactId, { revisionId });
+  return tabId ? { tabId, beside: false } : null;
+}
+
 export function openChatAttachmentWorkspace(selection) {
   const attachment = validatedAttachment(selection);
   if (!attachment) return null;
@@ -967,6 +980,18 @@ export function openChatAttachmentWorkspace(selection) {
     }
     const title = kind === 'image' ? 'Image attachment' : kind === 'audio' ? 'Audio attachment' : 'File attachment';
     openTabs.push({ id, tool: CHAT_ATTACHMENT_WORKSPACE, attachment, title, icon: 'fa-file-arrow-up', mounted: false });
+  }
+  // P38: a file opened from the conversation goes to the side panel
+  // (sheet on phones) unless the user chose full tabs. Restored tabs
+  // keep the saved arrangement instead.
+  if (!restoring && panelByDefault() && activeTabId === 'main') {
+    besideTabId = id;
+    mountTab(openTabs.find((tab) => tab.id === id));
+    renderToolPanes();
+    renderTabStrip();
+    saveWorkspaceSession();
+    panelFor(id)?.focus();
+    return id;
   }
   switchTab(id);
   return id;
@@ -1287,7 +1312,6 @@ function updateDocumentsDropZone() {
 }
 
 function showTabBeside(tab, focus = true) {
-  if (!wideWorkspace.matches) return;
   besideTabId = tab.id;
   if (tab !== DEFAULT_CHAT) mountTab(tab);
   renderToolPanes();
@@ -1318,6 +1342,24 @@ function renderToolPanes() {
     } else {
       delete workspace.dataset.mainSplit;
       delete chat.dataset.splitPane;
+    }
+    // P38: panel side/width/sheet state for CSS + the divider.
+    const panelOpen = Boolean(besideTabId);
+    workspace.toggleAttribute('data-panel-open', panelOpen);
+    workspace.dataset.panelSide = panelSide();
+    workspace.style.setProperty('--panel-share', `${panelShare()}%`);
+    body.style.setProperty('--panel-share', `${panelShare()}%`);
+    const divider = $('#panelDivider');
+    if (divider) {
+      divider.classList.toggle('hidden', !panelOpen || !wideWorkspace.matches);
+      divider.setAttribute('aria-valuenow', String(panelShare()));
+    }
+    // Keep Close split inside the panel pane so it stays reachable
+    // when the panel is a sheet over the other pane (phones).
+    const closeButton = $('#toolViewSplitClose');
+    if (closeButton && panelOpen) {
+      const pane = besideTabId === 'main' ? chat : $('#toolView');
+      if (pane && closeButton.parentElement !== pane) pane.append(closeButton);
     }
   }
   const visibleTool = splitTab(visibleToolTabId());
@@ -1383,14 +1425,80 @@ export function getOpenWorkspaceTabs() {
   return [{ id: 'main', title: 'Chat' }, ...openTabs.map(({ id, title }) => ({ id, title }))];
 }
 
+// P38: draggable/keyboard divider between chat and side panel.
+function initPanelDivider() {
+  const workspace = $('#workspaceViews');
+  if (!workspace || $('#panelDivider')) return;
+  const divider = document.createElement('div');
+  divider.id = 'panelDivider';
+  divider.className = 'panel-divider hidden';
+  divider.tabIndex = 0;
+  divider.setAttribute('role', 'separator');
+  divider.setAttribute('aria-orientation', 'vertical');
+  divider.setAttribute('aria-label', 'Resize side panel');
+  divider.setAttribute('aria-valuemin', '30');
+  divider.setAttribute('aria-valuemax', '70');
+  divider.title = 'Drag to resize the side panel. Arrow keys work too; double-click resets.';
+  workspace.append(divider);
+  const apply = (share, persist) => {
+    const clamped = Math.min(70, Math.max(30, Math.round(share)));
+    workspace.style.setProperty('--panel-share', `${clamped}%`);
+    $('#toolViewBody')?.style.setProperty('--panel-share', `${clamped}%`);
+    divider.setAttribute('aria-valuenow', String(clamped));
+    if (persist) setSetting('panelWidth', clamped);
+    return clamped;
+  };
+  divider.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    // Capture does not stick in every Chromium build (P38 milestone
+    // harness proof); document listeners below carry the drag.
+    try { divider.setPointerCapture(event.pointerId); } catch { /* document listeners carry it */ }
+    const rect = workspace.getBoundingClientRect();
+    const move = (e) => {
+      const fromStart = ((e.clientX - rect.left) / rect.width) * 100;
+      apply(panelSide() === 'left' ? fromStart : 100 - fromStart, false);
+    };
+    const up = (e) => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      const fromStart = ((e.clientX - rect.left) / rect.width) * 100;
+      apply(panelSide() === 'left' ? fromStart : 100 - fromStart, true);
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+  });
+  divider.addEventListener('keydown', (event) => {
+    const step = event.shiftKey ? 10 : 2;
+    const towardPanel = panelSide() === 'left' ? -1 : 1;
+    if (event.key === 'ArrowLeft') apply(panelShare() + step * towardPanel, true);
+    else if (event.key === 'ArrowRight') apply(panelShare() - step * towardPanel, true);
+    else if (event.key === 'Home') apply(30, true);
+    else if (event.key === 'End') apply(70, true);
+    else return;
+    event.preventDefault();
+  });
+  divider.addEventListener('dblclick', () => apply(50, true));
+}
+
 export function initTabs() {
   subscribeActiveChatId(saveWorkspaceSession);
-  wideWorkspace.addEventListener('change', (event) => {
+  wideWorkspace.addEventListener('change', () => {
     closeTabActions?.(true);
-    if (!event.matches) closeSplit();
+    // P38: crossing the breakpoint turns split into sheet (or back);
+    // the panel and the chat both stay exactly as they were.
+    renderToolPanes();
     updateDocumentsDropZone();
   });
   $('#toolViewSplitClose')?.addEventListener('click', closeSplit);
+  initPanelDivider();
+  document.addEventListener('sangam:settings-changed', (event) => {
+    if (['panelSide', 'panelWidth', '*'].includes(event.detail?.key)) renderToolPanes();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !besideTabId || document.querySelector('dialog[open]')) return;
+    if (event.target.closest?.('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+    closeSplit();
+  });
   const dropZone = $('#documentsSplitDrop');
   dropZone?.addEventListener('dragover', (event) => {
     if (!draggedSplitTab()) return;

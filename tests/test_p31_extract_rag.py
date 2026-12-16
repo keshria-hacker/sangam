@@ -257,9 +257,12 @@ def test_heading_not_alone_and_table_header_repeats():
     assert chunks[0].startswith("# Rain")
     assert "| Month | Rain |" in chunks[0]
     for chunk in chunks[1:]:
-        assert chunk.startswith("| Month | Rain |"), chunk[:80]
+        # P38: the heading rides on every piece above the
+        # repeated header, like a fence prefix.
+        assert chunk.startswith("# Rain\n| Month | Rain |"), \
+            chunk[:80]
         # No chunk starts mid-row.
-        assert not chunk.splitlines()[2].strip()[0].isdigit()
+        assert not chunk.splitlines()[3].strip()[0].isdigit()
     rows = [line for chunk in chunks for line in chunk.splitlines()
             if line.startswith("| Month") and "Rain" not in line]
     assert len(set(rows)) == 60  # every row present, none invented

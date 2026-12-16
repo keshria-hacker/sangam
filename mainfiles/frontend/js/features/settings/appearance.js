@@ -6,7 +6,7 @@
  * localStorage 'sangam-settings' blob. Re-applies on 'sangam:settings-changed'.
  */
 import { getSetting, setSetting, startSettingsSync } from '../../shared/settings_store.js';
-import { applyThemeTokens } from '../../shared/theme_tokens.js';
+import { applyThemeTokens, parseStoredThemeTokens } from '../../shared/theme_tokens.js';
 import { CODE_THEME_URLS, STORAGE_KEYS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
 import { apiFetch } from '../../shared/http.js';
@@ -55,6 +55,38 @@ export function applyAppearance() {
   // SG-0175 (D-EXT-7): user theme-token overrides apply as inline custom
   // properties on the document root, after the theme values above.
   applyThemeTokens(getSetting('customThemeTokens'));
+  applyCornerStyle();
+}
+
+// P38-CUSTOMIZE: plain corner preset. 'soft' is the shipped radius scale
+// (no inline values, so resetting is exact); sharp/round set the radius
+// tokens inline, but a radius the user set themselves in Theme Studio
+// always wins over the preset.
+const CORNER_PRESETS = {
+  sharp: { '--radius-xs': '2px', '--radius-sm': '3px', '--radius-md': '4px', '--radius-lg': '6px', '--radius-xl': '8px', '--radius-4': '2px', '--radius-10': '4px', '--radius-12': '5px' },
+  round: { '--radius-xs': '10px', '--radius-sm': '14px', '--radius-md': '20px', '--radius-lg': '28px', '--radius-xl': '36px', '--radius-4': '8px', '--radius-10': '16px', '--radius-12': '18px' },
+};
+function applyCornerStyle() {
+  const preset = CORNER_PRESETS[getSetting('cornerStyle')] || {};
+  const parsed = parseStoredThemeTokens(getSetting('customThemeTokens'));
+  const explicit = parsed.ok ? parsed.map : {};
+  for (const name of Object.keys(CORNER_PRESETS.sharp)) {
+    if (Object.prototype.hasOwnProperty.call(explicit, name)) continue;
+    if (preset[name]) document.documentElement.style.setProperty(name, preset[name]);
+    else document.documentElement.style.removeProperty(name);
+  }
+}
+
+// P38-CUSTOMIZE: line spacing. Comfortable is exactly the shipped
+// 1.55 body / 1.7 prose; the other steps move both together.
+const LINE_HEIGHTS = {
+  compact: ['1.4', '1.55'], comfortable: ['1.55', '1.7'],
+  roomy: ['1.7', '1.85'], extra: ['1.9', '2.05'],
+};
+function applyLineHeight() {
+  const [body, prose] = LINE_HEIGHTS[getSetting('lineHeight')] || LINE_HEIGHTS.comfortable;
+  document.body.style.setProperty('--line-height', body);
+  document.body.style.setProperty('--line-height-prose', prose);
 }
 
 
@@ -82,10 +114,21 @@ export function applyPreferences() {
   const font = safeFont(getSetting('customFontFamily'));
   if (font) document.body.style.setProperty('--font-body', `${font}ui-sans-serif, system-ui, sans-serif`);
   else document.body.style.removeProperty('--font-body');
+  applyLineHeight();
+  const display = safeFont(getSetting('displayFontFamily'));
+  if (display) document.body.style.setProperty('--font-display', `${display}ui-sans-serif, system-ui, sans-serif`);
+  else document.body.style.removeProperty('--font-display');
   const mono = safeFont(getSetting('monoFontFamily'));
   if (mono) document.body.style.setProperty('--font-mono', `${mono}ui-monospace, monospace`);
   else document.body.style.removeProperty('--font-mono');
   document.body.style.setProperty('--chat-bg-opacity', String(getSetting('chatBackgroundOpacity') ?? 0.35));
+  // P38-TABBAR: strength of the Solid / Soft-tint tab bar (the style
+  // itself rides body[data-pref-tab-bar-style] above; see-through is
+  // the CSS default and needs no variable). Clamped so a hand-edited
+  // value can never push the tint past its AA-checked cap.
+  const tabBarOpacity = Number(getSetting('tabBarOpacity'));
+  document.body.style.setProperty('--tab-bar-opacity',
+    String(Number.isFinite(tabBarOpacity) ? Math.min(1, Math.max(0, tabBarOpacity)) : 1));
   document.body.style.setProperty('--chat-bg-blur', `${Number(getSetting('chatBackgroundBlur')) || 0}px`);
   // P9-WELCOME artwork backgrounds: perfect variant for this viewport,
   // fetched only when chosen (this runs after sign-in, never first-load).
@@ -224,7 +267,7 @@ export function initAppearance() {
   document.addEventListener('sangam:settings-changed', (e) => {
     const key = e.detail?.key;
     applyPreferences();
-    if (!key || key === '*' || ['theme', 'accentColor', 'fontFamily', 'fontSize', 'codeTheme', 'density', 'reduceMotion', 'customThemeTokens'].includes(key)) {
+    if (!key || key === '*' || ['theme', 'accentColor', 'fontFamily', 'fontSize', 'codeTheme', 'density', 'reduceMotion', 'customThemeTokens', 'cornerStyle'].includes(key)) {
       applyAppearance();
     }
   });

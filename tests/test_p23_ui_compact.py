@@ -63,11 +63,13 @@ def test_sidebar_toggle_is_one_system_and_persists():
         html.index('<aside class="sidebar"')
     js = _read("js/features/sidebar/sidebar.js")
     # Desktop collapse + mobile drawer go through one setter, and
-    # the desktop choice persists in the existing layout preference
-    # alongside the width.
+    # the desktop choice persists per user (P38-CUSTOMIZE settings
+    # sidebarWidth/sidebarStartsOpen; the old device layout
+    # preference is read once as a fallback).
     assert "function setSidebarOpen(open)" in js
-    assert "JSON.stringify({ width: sidebarWidth, open: sidebarOpen })" in js
-    assert "preference?.open" in js
+    assert "setSetting('sidebarWidth', sidebarWidth)" in js
+    assert "setSetting('sidebarStartsOpen', sidebarOpen)" in js
+    assert "preference.open" in js
     assert "sidebar-closed" in js
     assert "'Open sidebar'" in js and "'Close sidebar'" in js
     css = _read("css/style.css")

@@ -16,7 +16,7 @@ import { closeProfilePopup } from '../auth/auth.js';
 import { focusChatWorkspace, getActiveTabId, openChatWorkspace, switchTab } from '../tabs/tabs.js';
 import { trapFocus } from '../../shared/focus_trap.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { getSettingsAccount } from '../../shared/settings_store.js';
+import { getSetting, getSettingsAccount, setSetting } from '../../shared/settings_store.js';
 
 // Dynamic imports to break circular dependency with chat.js
 let _chatModule = null;
@@ -129,10 +129,13 @@ export function closeMobileSidebar() {
   applySidebarState();
 }
 
+// P38-CUSTOMIZE: sidebar width/open are per-user settings (server
+// persisted, plain controls in Settings → Appearance), not device-only
+// localStorage. Writes are change-guarded so the settings-changed
+// listener below never loops.
 function saveSidebarLayout() {
-  try {
-    localStorage.setItem(sidebarPreference, JSON.stringify({ width: sidebarWidth, open: sidebarOpen }));
-  } catch { /* Layout still works when browser storage is unavailable. */ }
+  if (getSetting('sidebarWidth') !== sidebarWidth) setSetting('sidebarWidth', sidebarWidth);
+  if (getSetting('sidebarStartsOpen') !== sidebarOpen) setSetting('sidebarStartsOpen', sidebarOpen);
 }
 
 function updateSidebarWidth(width) {
@@ -142,12 +145,39 @@ function updateSidebarWidth(width) {
 }
 
 function initSidebarLayout() {
+  // Per-user settings win. The old device-only value is adopted once,
+  // only while the settings are still at their defaults, then removed
+  // so a later reset to defaults is never undone by the stale copy.
+  const width = getSetting('sidebarWidth');
+  const startsOpen = getSetting('sidebarStartsOpen');
+  if (Number.isFinite(width)) updateSidebarWidth(width);
+  if (typeof startsOpen === 'boolean') sidebarOpen = startsOpen;
   try {
     const preference = JSON.parse(localStorage.getItem(sidebarPreference));
-    if (Number.isFinite(preference?.width)) updateSidebarWidth(preference.width);
-    if (typeof preference?.open === 'boolean') sidebarOpen = preference.open;
-  } catch { /* Use the default layout when the stored value cannot be read. */ }
+    if (preference && width === 280 && startsOpen === true) {
+      if (Number.isFinite(preference.width)) updateSidebarWidth(preference.width);
+      if (typeof preference.open === 'boolean') sidebarOpen = preference.open;
+      saveSidebarLayout();
+    }
+    if (preference) localStorage.removeItem(sidebarPreference);
+  } catch { /* Use the settings/default layout when the old value cannot be read. */ }
   applySidebarState();
+  // Settings-page edits apply live (drag/keyboard writes echo back with
+  // the same value and no-op here).
+  document.addEventListener('sangam:settings-changed', (e) => {
+    const key = e.detail?.key;
+    if (key === 'sidebarWidth' || key === '*') {
+      const next = getSetting('sidebarWidth');
+      if (Number.isFinite(next) && next !== sidebarWidth) updateSidebarWidth(next);
+    }
+    if ((key === 'sidebarStartsOpen' || key === '*') && !mobileSidebarLayout.matches) {
+      const next = getSetting('sidebarStartsOpen');
+      if (typeof next === 'boolean' && next !== sidebarOpen) {
+        sidebarOpen = next;
+        applySidebarState();
+      }
+    }
+  });
   mobileSidebarLayout.addEventListener('change', () => {
     const focusInside = elements.sidebar?.contains(document.activeElement);
     closeMobileSidebar();
@@ -159,24 +189,35 @@ function initSidebarLayout() {
   const handle = elements.sidebarResize;
   if (!handle || !elements.sidebar) return;
   let resize;
+  // P38 milestone: pointer capture does not stick in every Chromium
+  // build (proven in the tabs harness: capture released instantly,
+  // drag silently did nothing), so move/up also listen on the
+  // document for the length of the drag. Capture is still tried.
+  function onDragMove(event) {
+    if (resize?.pointer === event.pointerId) updateSidebarWidth(resize.width + event.clientX - resize.x);
+  }
+  function finishResize(event) {
+    if (resize?.pointer !== event.pointerId) return;
+    resize = undefined;
+    document.removeEventListener('pointermove', onDragMove);
+    document.removeEventListener('pointerup', finishResize);
+    document.removeEventListener('pointercancel', finishResize);
+    elements.sidebar.classList.remove('is-resizing');
+    saveSidebarLayout();
+  }
   handle.addEventListener('pointerdown', (event) => {
     if (!event.isPrimary || event.button !== 0) return;
     event.preventDefault();
     handle.focus();
-    handle.setPointerCapture(event.pointerId);
     resize = { pointer: event.pointerId, x: event.clientX, width: sidebarWidth };
+    try { handle.setPointerCapture(event.pointerId); } catch { /* document listeners below carry the drag */ }
+    document.addEventListener('pointermove', onDragMove);
+    document.addEventListener('pointerup', finishResize);
+    document.addEventListener('pointercancel', finishResize);
     elements.sidebar.classList.add('is-resizing');
   });
-  handle.addEventListener('pointermove', (event) => {
-    if (resize?.pointer === event.pointerId) updateSidebarWidth(resize.width + event.clientX - resize.x);
-  });
-  function finishResize(event) {
-    if (resize?.pointer !== event.pointerId) return;
-    resize = undefined;
-    elements.sidebar.classList.remove('is-resizing');
-    saveSidebarLayout();
-  }
-  handle.addEventListener('lostpointercapture', finishResize);
+  // No lostpointercapture finish: document pointerup/cancel ends the
+  // drag even when capture is dropped mid-drag.
   handle.addEventListener('keydown', (event) => {
     const widths = { ArrowLeft: sidebarWidth - 12, ArrowRight: sidebarWidth + 12, Home: sidebarMin, End: sidebarMax };
     if (!Object.hasOwn(widths, event.key)) return;

@@ -60,6 +60,14 @@ SETTINGS_TABLE: dict[str, dict] = {
               "options": ["light", "dark", "system", "contrast", "oled"]},  # P9 paper-first, mirrors settings_schema.js
     "density": {"type": "select", "default": "comfortable",
                 "options": ["comfortable", "compact", "roomy"]},
+    # P38-TABBAR: see-through tab bar by default; solid/tint + strength
+    # are the user's choice (mirrors settings_schema.js).
+    "tabBarStyle": {"type": "select", "default": "transparent",
+                    "options": ["transparent", "solid", "tint"]},
+    "tabBarOpacity": {"type": "number", "default": 1, "min": 0, "max": 1},
+    # P38-SIDEBAR-BORDER: sidebar/main-panel edge line strength.
+    "sidebarBorder": {"type": "select", "default": "soft",
+                      "options": ["soft", "hidden", "clear"]},
     "accentColor": {"type": "select", "default": "amber",
                     "options": ["amber", "blue", "teal"]},
     "fontFamily": {"type": "select", "default": "default",
@@ -70,6 +78,27 @@ SETTINGS_TABLE: dict[str, dict] = {
     "reduceMotion": {"type": "boolean", "default": False},
     "composerSendKey": {"type": "select", "default": "auto",
                         "options": ["auto", "enter", "modifier"]},
+    # P38-COMPOSER: message-box customization (mirrors settings_schema.js).
+    "composerSize": {"type": "select", "default": "compact",
+                     "options": ["compact", "comfortable", "roomy"]},
+    "composerPlaceholder": {"type": "string", "default": ""},
+    "composerTransparency": {"type": "select", "default": "soft",
+                             "options": ["solid", "soft", "clear"]},
+    "composerTint": {"type": "select", "default": "none",
+                     "options": ["none", "warm", "accent"]},
+    "composerDensity": {"type": "select", "default": "comfortable",
+                        "options": ["compact", "comfortable", "roomy"]},
+    "composerRadius": {"type": "select", "default": "soft",
+                       "options": ["soft", "round", "square"]},
+    "composerShowAttach": {"type": "boolean", "default": True},
+    "composerShowSources": {"type": "boolean", "default": True},
+    "composerShowMode": {"type": "boolean", "default": True},
+    "composerShowTools": {"type": "boolean", "default": True},
+    "composerShowTune": {"type": "boolean", "default": True},
+    "composerShowBackground": {"type": "boolean", "default": True},
+    "composerShowTemporary": {"type": "boolean", "default": True},
+    "composerShowActivity": {"type": "boolean", "default": True},
+    "composerShowTokenCounter": {"type": "boolean", "default": True},
     "defaultMode": {"type": "select", "default": "chat",
                     "options": ["chat", "think", "analyze", "research"]},
     "defaultTemperature": {"type": "number", "default": 0.7, "min": 0, "max": 2},
@@ -203,6 +232,10 @@ SETTINGS_TABLE: dict[str, dict] = {
     # P9-WELCOME: welcome greeting/artwork/shloka on/off (mirrors settings_schema.js).
     "welcomeGreeting": {"type": "boolean", "default": True},
     "welcomeArt": {"type": "select", "default": "chalk", "options": ["chalk", "oil", "motif"]},
+    # P38-ARTIFACT-PANEL: side panel beside chat (mirrors settings_schema.js).
+    "artifactOpenMode": {"type": "select", "default": "beside", "options": ["beside", "tab"]},
+    "panelSide": {"type": "select", "default": "right", "options": ["right", "left"]},
+    "panelWidth": {"type": "number", "default": 50, "min": 30, "max": 70},
     "followUpPrompt": {"type": "string", "default": ""},
     "autocompletePrompt": {"type": "string", "default": ""},
     "webSearchProvider": {"type": "select", "default": "auto", "options": ["auto", "duckduckgo", "tavily", "brave", "searxng"]},
@@ -215,6 +248,17 @@ SETTINGS_TABLE: dict[str, dict] = {
     "LAN_ALLOW_HTTP": {"type": "boolean", "default": False},
     # P7-2b: enforced by LanGateMiddleware (plain-HTTP LAN rejected).
     "LAN_REQUIRE_TLS": {"type": "boolean", "default": False},
+    # P38-CUSTOMIZE: plain-language customization (mirrors settings_schema.js).
+    "lineHeight": {"type": "select", "default": "comfortable",
+                   "options": ["compact", "comfortable", "roomy", "extra"]},
+    "cornerStyle": {"type": "select", "default": "soft",
+                    "options": ["sharp", "soft", "round"]},
+    "displayFontFamily": {"type": "string", "default": ""},
+    "sidebarWidth": {"type": "number", "default": 280, "min": 220, "max": 420},
+    "sidebarStartsOpen": {"type": "boolean", "default": True},
+    "welcomeShloka": {"type": "boolean", "default": True},
+    "showMessageTimes": {"type": "boolean", "default": True},
+    "showMessageAvatars": {"type": "boolean", "default": True},
 }
 
 
@@ -248,7 +292,8 @@ _RESERVED_BINDINGS = frozenset({
 })
 _FKEY_RE = re.compile(r"^f([1-9]|1[0-2])$")
 
-# FIN-1 (D-FIN-1-1): the full grouped set — 41 tokens. Must match
+# FIN-1 (D-FIN-1-1) grouped set, 41 tokens; P38-CUSTOMIZE adds 8 visible
+# surfaces (input/bubble/composer/glass/focus/scrollbar/danger pair) — 49. Must match
 # shared/theme_tokens.js THEME_TOKENS key-for-key (kind-for-kind); the
 # drift test pins it. Syntax palette (--hljs-*) stays preset-linked
 # (D-FIN-2); type/spacing/layout tokens stay internal (D-P0X-3).
@@ -259,15 +304,19 @@ _THEME_TOKENS = {
     "--bg-base": "color", "--bg-surface": "color", "--bg-elevated": "color",
     "--bg-elevated-2": "color", "--bg-elevated-3": "color",
     "--bg-hover": "color", "--bg-active": "color",
+    "--input-bg": "color", "--user-bubble": "color",
+    "--composer-bg": "color", "--glass-bg": "color",
     # Text
     "--text-primary": "color", "--text-secondary": "color",
     "--text-tertiary": "color", "--text-disabled": "color",
     # Borders
     "--border": "color", "--border-strong": "color", "--border-soft": "color",
+    "--focus-ring": "color", "--scrollbar": "color",
     # Semantic
     "--success": "color", "--success-soft": "color",
     "--warning": "color", "--warning-soft": "color",
     "--danger": "color", "--danger-soft": "color",
+    "--danger-strong": "color", "--on-danger": "color",
     "--info": "color", "--info-soft": "color",
     "--reasoning": "color", "--reasoning-soft": "color",
     # Code chrome

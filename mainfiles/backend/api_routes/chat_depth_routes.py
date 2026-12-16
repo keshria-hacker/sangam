@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm
@@ -133,23 +133,41 @@ class SteerIn(BaseModel):
 async def steer_background_turn(turn_id: str, payload: SteerIn,
                                 db: AsyncSession = Depends(get_db),
                                 current_user=Depends(get_current_user)):
-    turn = await _own_turn(db, turn_id, current_user.id)
-    if turn.status not in ("queued", "running"):
-        raise HTTPException(
-            status_code=409,
-            detail=f"This turn is {turn.status}; steering no longer applies. Queue a follow-up instead.")
-    try:
-        steer = json.loads(turn.steer_json or "[]")
-        if not isinstance(steer, list):
+    # P38-STRESS: append is conditional on the exact queue read,
+    # with a bounded re-read retry — two concurrent steers (or a
+    # steer racing the drain) no longer lose one message to a
+    # check-then-write overwrite.
+    for _attempt in range(3):
+        turn = await _own_turn(db, turn_id, current_user.id)
+        if turn.status not in ("queued", "running"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"This turn is {turn.status}; steering no longer applies. Queue a follow-up instead.")
+        try:
+            steer = json.loads(turn.steer_json or "[]")
+            if not isinstance(steer, list):
+                steer = []
+        except (ValueError, RecursionError):
             steer = []
-    except (ValueError, RecursionError):
-        steer = []
-    if len(steer) >= MAX_STEER_MESSAGES:
-        raise HTTPException(status_code=429, detail="Steering queue is full for this turn.")
-    steer.append(payload.message.strip())
-    turn.steer_json = json.dumps(steer)
-    await db.commit()
-    return {"id": turn.id, "status": turn.status, "pending_steer": steer}
+        if len(steer) >= MAX_STEER_MESSAGES:
+            raise HTTPException(status_code=429, detail="Steering queue is full for this turn.")
+        steer.append(payload.message.strip())
+        result = await db.execute(
+            update(BackgroundTurn)
+            .where(BackgroundTurn.id == turn.id,
+                   BackgroundTurn.user_id == current_user.id,
+                   BackgroundTurn.status.in_(("queued", "running")),
+                   BackgroundTurn.steer_json == turn.steer_json)
+            .values(steer_json=json.dumps(steer))
+            .execution_options(synchronize_session=False))
+        await db.commit()
+        if result.rowcount == 1:
+            return {"id": turn.id, "status": turn.status,
+                    "pending_steer": steer}
+        await db.refresh(turn)
+    raise HTTPException(
+        status_code=409,
+        detail="Steering queue changed under you; try again.")
 
 
 @router.post("/background-turns/{turn_id}/cancel")
@@ -157,11 +175,32 @@ async def cancel_background_turn(turn_id: str, db: AsyncSession = Depends(get_db
                                  current_user=Depends(get_current_user)):
     turn = await _own_turn(db, turn_id, current_user.id)
     if turn.status == "queued":
-        turn.status = "cancelled"
-        turn.error = "Cancelled before it started."
-        turn.finished_at = datetime.now(UTC)
+        # P38-STRESS: conditional queued -> cancelled. If the pump
+        # claimed it first, fall through to the running path
+        # (task cancel) instead of clobbering ``running`` — and
+        # the claim side is conditional too, so exactly one wins.
+        finished_at = datetime.now(UTC)
+        result = await db.execute(
+            update(BackgroundTurn)
+            .where(BackgroundTurn.id == turn.id,
+                   BackgroundTurn.user_id == current_user.id,
+                   BackgroundTurn.status == "queued")
+            .values(status="cancelled",
+                    error="Cancelled before it started.",
+                    finished_at=finished_at)
+            .execution_options(synchronize_session=False))
         await db.commit()
-    elif turn.status == "running":
+        if result.rowcount == 1:
+            turn.status = "cancelled"
+            turn.error = "Cancelled before it started."
+            turn.finished_at = finished_at
+            return turn_out(turn)
+        await db.refresh(turn)
+        if turn.status != "running":
+            raise HTTPException(
+                status_code=409,
+                detail=f"This turn is already {turn.status}.")
+    if turn.status == "running":
         if not cancel_turn_task(turn.id):
             await reconcile_background_turns(db, current_user.id)
             turn = await _own_turn(db, turn_id, current_user.id)

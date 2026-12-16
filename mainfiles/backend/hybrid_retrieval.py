@@ -694,6 +694,14 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
             add(variant.capitalize())
         for variant in _time_prefilter_forms(term):
             add(variant)
+        # P38-EXTRACT-RAG: date spellings, and glued
+        # watt/volt document forms (60w for "60 watt").
+        for variant in _date_prefilter_forms(term):
+            add(variant)
+        if term == "watt":
+            add_regex(r"\d\s*w\b")
+        elif term == "volt":
+            add_regex(r"\d\s*v\b")
         # P34-EXTRACT-RAG: period-phrase spellings of a
         # period canonical (period14d -> fortnight/14 days).
         for variant in _PERIOD_PREFILTER_FORMS.get(term, ()):
@@ -711,6 +719,11 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
             total = int(dur_match.group(1))
             if total % 60 == 0:
                 add(f"{total // 60} hours")
+            elif total % 30 == 0:
+                # P37-EXTRACT-RAG: 1.5 hours is 90 minutes
+                # spelled decimal; spell it back.
+                add(f"{total / 60:g} hours")
+                add(f"{total / 60:g} hrs")
         if term.isdigit() and len(term) >= 4 and not term.startswith("0"):
             add(f"{int(term):,}")
             head, tail = term[:-3], term[-3:]
@@ -740,6 +753,35 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
                     for ch in term)
                 for cased in _case_variants(variant):
                     add(cased)
+    # P37-EXTRACT-RAG: canonical spellings for every canonical
+    # term, not only the first few — "1.5 hours" tokenises to
+    # 1/one/5/five variants that pushed dur90m past the accent
+    # cap, so the 90-minutes document was never prefetched.
+    for term in terms:
+        if not re.fullmatch(
+                r"(?:period|freq|dur|time|date|datemd)[0-9a-z]+",
+                term):
+            continue
+        for variant in _date_prefilter_forms(term):
+            add(variant)
+        for variant in _PERIOD_PREFILTER_FORMS.get(term, ()):
+            add(variant)
+        for variant in _FREQUENCY_PREFILTER_FORMS.get(term, ()):
+            add(variant)
+        for variant in _DURATION_PREFILTER_FORMS.get(term, ()):
+            add(variant)
+        for variant in _time_prefilter_forms(term):
+            add(variant)
+        dur_match = re.fullmatch(r"dur(\d+)m", term)
+        if dur_match:
+            total = int(dur_match.group(1))
+            add(f"{total} minutes")
+            add(f"{total} mins")
+            if total % 60 == 0:
+                add(f"{total // 60} hours")
+            elif total % 30 == 0:
+                add(f"{total / 60:g} hours")
+                add(f"{total / 60:g} hrs")
     # Fragment clauses before one-accent enumeration, so the cap
     # cannot starve a later term's multi-accent cover.
     for term in terms[:_PREFILTER_ACCENT_TERMS]:
@@ -1191,6 +1233,47 @@ _ACRONYM_EXPANSIONS = (
     # P36-EXTRACT-RAG: the form-field shortening every Indian
     # application form uses.
     ("dob", "date of birth", r"date\s+of\s+birth"),
+    # P37-EXTRACT-RAG: degree and country acronyms are how
+    # the user writes them (B.Tech, MBA, USA); the expansion
+    # is the same evidence spelled out.
+    ("btech", "bachelor technology",
+     r"bachelor\s+of\s+technology"),
+    ("mtech", "master technology",
+     r"master\s+of\s+technology"),
+    ("bsc", "bachelor science", r"bachelor\s+of\s+science"),
+    ("msc", "master science", r"master\s+of\s+science"),
+    ("bcom", "bachelor commerce",
+     r"bachelor\s+of\s+commerce"),
+    ("mcom", "master commerce", r"master\s+of\s+commerce"),
+    ("mba", "master business administration",
+     r"master\s+of\s+business\s+administration"),
+    ("mbbs", "bachelor medicine surgery",
+     r"bachelor\s+of\s+medicine"
+     r"(?:\s+and\s+bachelor\s+of\s+surgery)?"),
+    ("usa", "united states",
+     r"united\s+states(?:\s+of\s+america)?"),
+    ("uk", "united kingdom", r"united\s+kingdom"),
+    ("uae", "united arab emirates",
+     r"united\s+arab\s+emirates"),
+    # P38-EXTRACT-RAG: finance/housing acronyms are how the
+    # user writes these (ITR/TDS/PF/SIP/BHK); the expansion
+    # is the same evidence spelled out. fd/rd/ca stay out —
+    # rival readings (road, California, current account).
+    ("itr", "income tax return",
+     r"income\s+tax\s+return"),
+    ("tds", "tax deducted source",
+     r"tax\s+deducted\s+at\s+source"),
+    ("pf", "provident fund", r"provident\s+fund"),
+    ("epf", "employees provident fund",
+     r"employees\s+provident\s+fund"),
+    ("nps", "national pension system",
+     r"national\s+pension\s+system"),
+    ("sip", "systematic investment plan",
+     r"systematic\s+investment\s+plan"),
+    ("bhk", "bedroom hall kitchen",
+     r"bedroom\s+hall\s+kitchen"),
+    ("mbps", "megabits per second",
+     r"megabits\s+per\s+second"),
 )
 
 
@@ -1198,6 +1281,10 @@ _ACRONYM_EXPANSIONS = (
 # 1.5kg) is the spaced spelling written tight. Only known unit
 # suffixes split — a model number (iphone15) and single-letter
 # suffixes (5g the network, not 5 grams) never do.
+# P37-EXTRACT-RAG: 500rs and 2l are the same tight spelling
+# (rs/l after a digit have no rival reading; 5g stays).
+# P38-EXTRACT-RAG: 60w/220v likewise (watt/volt after a
+# digit; the prefilter fetched nothing for 220v before).
 _GLUED_UNIT_RE = re.compile(
     r"(?<!\w)(\d+(?:\.\d+)?)"
     r"(millilitres?|milliliters?|kilograms?|kilometres?|"
@@ -1206,13 +1293,19 @@ _GLUED_UNIT_RE = re.compile(
     r"kgs?|mgs?|mls?|kms?|cms?|mms?|fts?|feet|foot|inches|"
     r"inch|hrs?|mins?|secs?|yrs?|mos|gbs?|mbs?|tbs?|kbs?|"
     r"khz|mhz|ghz|hz|kws?|mws?|kcals?|cals?|oz|lbs?|yds?|"
-    r"mph|kmph|sqft)\b", re.IGNORECASE)
+    r"mph|kmph|sqft|rs|l|w|v)\b", re.IGNORECASE)
 
 
 def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spelling family
     prepared = text or ""
     if "Ã" in prepared or "â€" in prepared:
         prepared = _repair_mojibake(prepared)
+    if "." in prepared:
+        # P37-EXTRACT-RAG: dotted degrees join first, so the
+        # acronym expansion below can read B.Tech as btech.
+        prepared = re.sub(
+            r"(?i)\b(b|m)\.(tech|sc|com)\b",
+            lambda m: m.group(1) + m.group(2), prepared)
     lowered = prepared.casefold()
     for abbr, words, phrase in _ACRONYM_EXPANSIONS:
         if abbr in lowered:
@@ -1268,6 +1361,68 @@ def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spe
                           "mph miles per hour", prepared)
         prepared = re.sub(r"(?i)\bmiles\s+per\s+hour\b",
                           "miles per hour mph", prepared)
+    # P37-EXTRACT-RAG: dotted degrees join (B.Tech is btech),
+    # rs500 is 500 rupees written tight, kWh is kilowatt
+    # hour, cu m / cu ft are cubic units, and sl no / ref no
+    # are the serial/reference number phrases written short.
+    if "rs" in lowered:
+        prepared = re.sub(
+            r"(?i)(?<!\w)rs\.?\s*(?=\d)", "rupees ", prepared)
+    if "kwh" in lowered or "kilowatt" in lowered:
+        prepared = re.sub(r"(?i)\bkwh\b",
+                          "kwh kilowatt hour", prepared)
+        prepared = re.sub(r"(?i)\bkilowatt[ -]hours?\b",
+                          "kilowatt hour kwh", prepared)
+    if "cu" in lowered:
+        prepared = re.sub(r"(?i)\bcu\.?\s*m\.?\b",
+                          "cubic metre meter", prepared)
+        prepared = re.sub(r"(?i)\bcu\.?\s*ft\.?\b",
+                          "cubic feet foot", prepared)
+    if "no" in lowered:
+        prepared = re.sub(r"(?i)\bsl\.?\s*no\.?\b",
+                          "serial number", prepared)
+        prepared = re.sub(r"(?i)\bref\.?\s*no\.?\b",
+                          "reference number", prepared)
+    # P38-EXTRACT-RAG: form-field phrases written short
+    # (ph/mob/tel no, email id, pin + code, std + class
+    # number, pan card), kmph spelled out like mph, and
+    # hall ticket / admit card — the same document under
+    # its two Indian names, each side stating the other.
+    if "no" in lowered or "email" in lowered:
+        prepared = re.sub(r"(?i)\bph\.?\s*no\.?\b",
+                          "phone number", prepared)
+        prepared = re.sub(r"(?i)\bmob\.?\s*no\.?\b",
+                          "mobile number", prepared)
+        prepared = re.sub(r"(?i)\btel\.?\s*no\.?\b",
+                          "telephone number", prepared)
+        prepared = re.sub(r"(?i)\bemail\s+id\b",
+                          "email address id", prepared)
+        prepared = re.sub(r"(?i)\bemail\s+address\b",
+                          "email address id", prepared)
+    if "pin" in lowered:
+        prepared = re.sub(r"(?i)\bpin(?=\s*\d{6}\b)",
+                          "pincode", prepared)
+    if "std" in lowered:
+        prepared = re.sub(r"(?i)\bstd\.?\s*(?=\d)",
+                          "class ", prepared)
+    if "pan" in lowered:
+        prepared = re.sub(r"(?i)\bpan\s+card\b",
+                          "permanent account number card",
+                          prepared)
+    if "kmph" in lowered or "km/h" in lowered \
+            or "kilomet" in lowered:
+        prepared = re.sub(
+            r"(?i)\bkmph\b|(?<![\w/])km/h(?![\w/])",
+            "kmph kilometres kilometers per hour", prepared)
+        prepared = re.sub(
+            r"(?i)\bkilometres?\s+per\s+hour\b"
+            r"|\bkilometers?\s+per\s+hour\b",
+            "kilometres per hour kmph", prepared)
+    if "ticket" in lowered or "admit" in lowered:
+        prepared = re.sub(r"(?i)\bhall\s+ticket\b",
+                          "hall ticket admit card", prepared)
+        prepared = re.sub(r"(?i)\badmit\s+card\b",
+                          "admit card hall ticket", prepared)
     if any(ch.isdigit() for ch in prepared):
         prepared = _GLUED_UNIT_RE.sub(r"\1 \2", prepared)
     if any(mark in prepared for mark in _INVISIBLE_MARKS) or any(
@@ -1717,6 +1872,35 @@ _ALIAS_PAIRS = [
     ("xmas", "christmas"), ("focussed", "focused"),
     ("yd", "yard"), ("yds", "yard"), ("lbs", "pound"),
     ("kgs", "kilogram"),
+    # P37-EXTRACT-RAG: institution/address shortenings and
+    # the paisa/paise irregular plural (nr/sec/ph stay out —
+    # rival readings).
+    ("inst", "institute"), ("assoc", "association"),
+    ("extn", "extension"), ("blk", "block"),
+    ("flr", "floor"), ("paisa", "paise"),
+    ("etc", "etcetera"),
+    # P38-EXTRACT-RAG: renamed cities and festival/title
+    # spellings are the same place/day written as the user
+    # knows it (Bangalore/Bengaluru, Deepavali/Diwali);
+    # unit-plural shortenings (gms/cms/mtrs) beside the
+    # singular ones already here. st (saint/street) and
+    # mum/mom stay out — rival readings.
+    ("bangalore", "bengaluru"), ("bombay", "mumbai"),
+    ("madras", "chennai"), ("calcutta", "kolkata"),
+    ("banaras", "varanasi"), ("allahabad", "prayagraj"),
+    ("poona", "pune"), ("deepavali", "diwali"),
+    ("dussehra", "dasara"), ("shri", "sri"),
+    ("smt", "shrimati"), ("adv", "advocate"),
+    ("engr", "engineer"), ("veg", "vegetarian"),
+    ("agri", "agriculture"), ("cert", "certificate"),
+    ("deduction", "deducted"),
+    ("gms", "gram"), ("cms", "centimetre"),
+    ("cms", "centimeter"), ("mtrs", "metre"),
+    ("mtrs", "meter"), ("mths", "month"),
+    ("kms", "kilometre"), ("kms", "kilometer"),
+    ("mls", "millilitre"), ("mls", "milliliter"),
+    ("ltrs", "litre"), ("ltrs", "liter"),
+    ("w", "watt"), ("v", "volt"), ("voltage", "volt"),
     ("ok", "okay"), ("viz", "namely"),
     ("hrs", "hour"), ("yrs", "year"), ("mos", "month"),
     ("mins", "minute"), ("secs", "second"), ("g", "gram"),
@@ -1887,6 +2071,16 @@ _SPACE_COMPOUNDS = {
         "water|bottle", "air|conditioner", "set|up",
         "log|in", "sign|up", "check|in", "follow|up",
         "wi|fi",
+        # P37-EXTRACT-RAG: compass, pincode and cannot
+        # compounds (south west / southwest, pin code /
+        # pincode, can not / cannot).
+        "south|west", "north|east", "south|east",
+        "north|west", "pin|code", "can|not",
+        # P38-EXTRACT-RAG: everyday joined/spaced pairs
+        # (online/on line, upto/up to, payslip/pay slip).
+        "on|line", "take|away", "anti|virus",
+        "micro|finance", "up|to", "pay|slip",
+        "mark|sheet", "auto|rickshaw",
     )
 }
 _SPACE_COMPOUND_JOINED = {
@@ -1911,14 +2105,37 @@ _PREFILTER_FORMS: dict[str, tuple[str, ...]] = {
     "metre": ("m/s",),
     "meter": ("m/s",),
     "etc": ("et cetera", "Et cetera"),
-    "permanent": ("PAN",),
     # P35-EXTRACT-RAG: document spellings of the short forms.
     "ie": ("i.e.", "that is", "That is"),
     "account": ("a/c", "A/c"),
     "without": ("w/o", "W/o"),
     "square": ("m²", "ft²", "sq m", "sq. m.", "sq km",
                "sq. km.", "sq cm", "sq ft", "sq. ft."),
-    "cubic": ("m³",),
+    "cubic": ("m³", "cu m", "cu ft"),
+    # P37-EXTRACT-RAG: document spellings of the degree
+    # acronyms, kWh and the number phrases.
+    "btech": ("B.Tech", "b.tech", "BTech"),
+    "mtech": ("M.Tech", "m.tech", "MTech"),
+    "bsc": ("B.Sc", "b.sc", "BSc"),
+    "msc": ("M.Sc", "m.sc", "MSc"),
+    "bcom": ("B.Com", "b.com", "BCom"),
+    "mcom": ("M.Com", "m.com", "MCom"),
+    "kwh": ("kWh", "KWH"),
+    "serial": ("sl no", "Sl no", "SL NO"),
+    "reference": ("ref no", "Ref no", "REF NO"),
+    # P38-EXTRACT-RAG: document spellings of the form
+    # phrases and glued electric units.
+    "phone": ("ph no", "Ph no", "PH NO"),
+    "mobile": ("mob no", "Mob no", "MOB NO"),
+    "telephone": ("tel no", "Tel no", "TEL NO"),
+    "permanent": ("PAN", "pan card", "PAN card"),
+    "pincode": ("pin ", "Pin ", "PIN "),
+    "class": ("std ", "Std ", "STD "),
+    "hall": ("admit card", "Admit card"),
+    "admit": ("hall ticket", "Hall ticket"),
+    "kmph": ("km/h", "KM/H", "kilometres per hour",
+             "kilometers per hour"),
+    "kilometres": ("kmph", "KMPH", "km/h"),
     "eg": ("e.g.", "e.g"),
     # P36-EXTRACT-RAG: document spellings of the form
     # shortenings and dotted meridiems.
@@ -2207,39 +2424,55 @@ _PHONE_RE = re.compile(
     r"|\+91([6-9]\d{9})(?!\d)"
     r"|(?<!\d)0([6-9]\d{9})(?!\d)")
 _PERIOD_RES = (
-    ("period1d", re.compile(r"\b(?:daily|per\s+day)\b", re.I)),
-    ("period7d", re.compile(r"\b(?:weekly|per\s+week)\b", re.I)),
+    # P37-EXTRACT-RAG: every/each + unit is the adverb
+    # spelled out (every day is daily); hourly joins them.
+    ("period1h", re.compile(
+        r"\b(?:hourly|per\s+hour|every\s+hour|each\s+hour)\b",
+        re.I)),
+    ("period1d", re.compile(
+        r"\b(?:daily|per\s+day|every\s+day|each\s+day)\b",
+        re.I)),
+    ("period7d", re.compile(
+        r"\b(?:weekly|per\s+week|every\s+week|each\s+week)\b",
+        re.I)),
     ("period2d", re.compile(
         r"\b(?:every\s+other\s+day|alternate\s+days|"
         r"every\s+two\s+days|every\s+2\s+days)\b", re.I)),
     ("period14d", re.compile(
         r"\b(?:fortnight(?:ly)?|14\s+days|fourteen\s+days|"
         r"two\s+weeks|2\s+weeks|every\s+other\s+week)\b", re.I)),
-    ("period1mo", re.compile(r"\b(?:monthly|per\s+month)\b", re.I)),
+    ("period1mo", re.compile(
+        r"\b(?:monthly|per\s+month|every\s+month|each\s+month)"
+        r"\b", re.I)),
     ("period3mo", re.compile(
-        r"\b(?:quarterly|per\s+quarter|every\s+three\s+months|"
+        r"\b(?:quarterly|per\s+quarter|every\s+quarter|"
+        r"each\s+quarter|every\s+three\s+months|"
         r"every\s+3\s+months)\b", re.I)),
     ("period6mo", re.compile(
         r"\b(?:half[ -]yearly|semi[ -]?annual(?:ly)?|"
         r"every\s+six\s+months|every\s+6\s+months)\b", re.I)),
     ("period1y", re.compile(
-        r"\b(?:annual(?:ly)?|yearly|per\s+year|per\s+annum)\b"
+        r"\b(?:annual(?:ly)?|yearly|per\s+year|per\s+annum|"
+        r"every\s+year|each\s+year)\b"
         r"|\bp\.a\.(?!\w)", re.I)),
 )
 _PERIOD_PREFILTER_FORMS = {
     "period2d": ("every other day", "alternate days",
                  "every two days"),
-    "period1d": ("daily", "Daily", "per day"),
-    "period7d": ("weekly", "Weekly", "per week"),
+    "period1h": ("hourly", "Hourly", "per hour", "every hour"),
+    "period1d": ("daily", "Daily", "per day", "every day",
+                 "each day"),
+    "period7d": ("weekly", "Weekly", "per week", "every week"),
     "period14d": ("fortnight", "Fortnight", "14 days",
                   "fourteen days", "two weeks"),
-    "period1mo": ("monthly", "Monthly", "per month"),
+    "period1mo": ("monthly", "Monthly", "per month",
+                  "every month"),
     "period3mo": ("quarterly", "Quarterly", "per quarter",
-                  "every three months"),
+                  "every quarter", "every three months"),
     "period6mo": ("half-yearly", "half yearly", "semi-annual",
                   "every six months"),
     "period1y": ("annual", "Annual", "yearly", "Yearly",
-                 "per year", "per annum", "p.a."),
+                 "per year", "per annum", "every year", "p.a."),
 }
 # P35-EXTRACT-RAG: the recorded P34 leftovers that are
 # presentation, not arithmetic — spoken years (twenty
@@ -2391,6 +2624,96 @@ def _parse_amount_phrase(  # noqa: PLR0911, PLR0912 — one return/branch per am
         return None
     value = total + current
     return value if value > 0 else None
+
+
+# P38-EXTRACT-RAG: a calendar date is one piece of evidence
+# spelled many ways (16/12/2026, 16-12-2026, 2026-12-16,
+# 16 December 2026, December 16 2026, 16-Dec-2026).
+# Citation folding knew this since P34; search did not, so
+# the date itself never scored. Slash/dash/dot numeric
+# dates read day-first (the Indian format) unless only
+# month-first names a real date; an impossible date
+# (31 February) emits nothing — never a guessed day. The
+# month-day canonical rides beside the full date so a
+# year-less spelling (16/12) meets the written one.
+_DATE_MONTHS = {name: index for index, name in enumerate(
+    ("january", "february", "march", "april", "may", "june",
+     "july", "august", "september", "october", "november",
+     "december"), start=1)}
+_DATE_MONTHS.update({name[:3]: index
+                     for name, index in list(_DATE_MONTHS.items())})
+_DATE_MONTHS["sept"] = 9
+_DATE_MONTH_ALT = "|".join(sorted(_DATE_MONTHS, key=len, reverse=True))
+_ISO_DATE_RE = re.compile(
+    r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)")
+_NUMERIC_DATE_RE = re.compile(
+    r"(?<!\d)(\d{1,2})([/.-])(\d{1,2})\2(\d{4})(?!\d)")
+_NUMERIC_MD_RE = re.compile(
+    r"(?<!\d)(\d{1,2})/((?:1[0-2])|(?:0?[1-9]))(?!\d|/)")
+_WRITTEN_DATE_RES = (
+    re.compile(
+        rf"\b(\d{{1,2}})(?:st|nd|rd|th)?[ -]({_DATE_MONTH_ALT})"
+        rf"\.?[ -](\d{{4}})\b", re.IGNORECASE),
+    re.compile(
+        rf"\b({_DATE_MONTH_ALT})\.?\s+(\d{{1,2}})"
+        rf"(?:st|nd|rd|th)?,?\s+(\d{{4}})\b", re.IGNORECASE),
+    re.compile(
+        rf"\b(\d{{1,2}})(?:st|nd|rd|th)?[ -]({_DATE_MONTH_ALT})"
+        rf"\.?(?!\s*\d{{4}})\b", re.IGNORECASE),
+    re.compile(
+        rf"\b({_DATE_MONTH_ALT})\.?\s+(\d{{1,2}})"
+        rf"(?:st|nd|rd|th)?(?!\s*,?\s*\d{{4}})\b",
+        re.IGNORECASE),
+)
+
+
+def _date_canonical_tokens(year, month, day):
+    """(full, month-day) canonicals for a real date, else ()."""
+    import datetime  # noqa: PLC0415
+
+    try:
+        datetime.date(year or 2000, month, day)
+    except ValueError:
+        return ()
+    tokens = [f"datemd{month:02d}{day:02d}"]
+    if year:
+        tokens.insert(0, f"date{year:04d}{month:02d}{day:02d}")
+    return tuple(tokens)
+
+
+def _date_prefilter_forms(term: str) -> list[str]:
+    """Date spellings of a date canonical for the prefilter."""
+    match = re.fullmatch(r"date(\d{4})(\d{2})(\d{2})", term)
+    md_match = re.fullmatch(r"datemd(\d{2})(\d{2})", term)
+    if not match and not md_match:
+        return []
+    if match:
+        year, month, day = (int(match.group(i)) for i in (1, 2, 3))
+    else:
+        year = None
+        month, day = int(md_match.group(1)), int(md_match.group(2))
+    month_name = (
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November",
+        "December")[month - 1]
+    forms = [f"{day}/{month}", f"{day:02d}/{month:02d}",
+             f"{day} {month_name}", f"{day} {month_name[:3]}",
+             f"{month_name} {day}", f"{month_name[:3]} {day}",
+             f"{day}-{month_name[:3]}"]
+    if year:
+        forms += [
+            f"{day}/{month}/{year}", f"{day:02d}/{month:02d}/{year}",
+            f"{day}-{month}-{year}", f"{day:02d}-{month:02d}-{year}",
+            f"{day}.{month}.{year}",
+            f"{year}-{month:02d}-{day:02d}",
+            f"{day} {month_name} {year}",
+            f"{day} {month_name[:3]} {year}",
+            f"{month_name} {day}, {year}",
+            f"{month_name} {day} {year}",
+            f"{month_name[:3]} {day} {year}",
+            f"{day}-{month_name[:3]}-{year}",
+        ]
+    return forms
 
 
 def _phrase_canonicals(  # noqa: PLR0912, PLR0915 — amount/time/phone/period shapes
@@ -2677,6 +3000,71 @@ def _phrase_canonicals(  # noqa: PLR0912, PLR0915 — amount/time/phone/period s
             source = {term for _raw, term
                       in _raw_terms(match.group(0))}
             out.append((f"time{hour:02d}{minute:02d}", source))
+    # P38-EXTRACT-RAG: calendar dates (see _DATE_MONTHS).
+    if any(ch.isdigit() for ch in text):
+        def emit_date(year, month, day, span):
+            source = {term for _raw, term in _raw_terms(span)}
+            for canonical in _date_canonical_tokens(
+                    year, month, day):
+                out.append((canonical, source))
+
+        for match in _ISO_DATE_RE.finditer(text):
+            emit_date(int(match.group(1)), int(match.group(2)),
+                      int(match.group(3)), match.group(0))
+        for match in _NUMERIC_DATE_RE.finditer(text):
+            first, second = int(match.group(1)), int(match.group(3))
+            if second > 12 and first <= 12:
+                month, day = first, second
+            else:
+                day, month = first, second
+            emit_date(int(match.group(4)), month, day,
+                      match.group(0))
+        for pattern in _WRITTEN_DATE_RES[:2]:
+            for found in pattern.finditer(text):
+                if pattern is _WRITTEN_DATE_RES[0]:
+                    emit_date(
+                        int(found.group(3)),
+                        _DATE_MONTHS[found.group(2).casefold()],
+                        int(found.group(1)), found.group(0))
+                else:
+                    emit_date(
+                        int(found.group(3)),
+                        _DATE_MONTHS[found.group(1).casefold()],
+                        int(found.group(2)), found.group(0))
+        # Year-less spellings only when no full date already
+        # covers the span (16/12 inside 16/12/2026 is the
+        # full date's month-day, already emitted).
+        full_spans = [m.span() for pattern in (
+            _ISO_DATE_RE, _NUMERIC_DATE_RE, *_WRITTEN_DATE_RES[:2])
+            for m in pattern.finditer(text)]
+
+        def covered(span):
+            return any(span[0] >= start and span[1] <= end
+                       for start, end in full_spans)
+
+        for match in _NUMERIC_MD_RE.finditer(text):
+            if covered(match.span()):
+                continue
+            first, second = int(match.group(1)), int(match.group(2))
+            if second > 12 and first <= 12:
+                month, day = first, second
+            else:
+                day, month = first, second
+            emit_date(None, month, day, match.group(0))
+        for pattern in _WRITTEN_DATE_RES[2:]:
+            for found in pattern.finditer(text):
+                if covered(found.span()):
+                    continue
+                if pattern is _WRITTEN_DATE_RES[2]:
+                    emit_date(
+                        None,
+                        _DATE_MONTHS[found.group(2).casefold()],
+                        int(found.group(1)), found.group(0))
+                else:
+                    emit_date(
+                        None,
+                        _DATE_MONTHS[found.group(1).casefold()],
+                        int(found.group(2)), found.group(0))
     return out
 
 

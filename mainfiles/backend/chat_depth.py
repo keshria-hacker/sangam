@@ -43,7 +43,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 logger = logging.getLogger("sangam.chat_depth")
 
@@ -355,8 +355,19 @@ async def _drain_steer(turn_id: str) -> list[str]:
             steer = []
         if not steer:
             return []
-        turn.steer_json = "[]"
+        # P38-STRESS: conditional on the exact queue read — a steer
+        # appended (or a rival drain) between read and write is
+        # never silently dropped; the loser drains nothing and the
+        # winner/next boundary takes the queue.
+        result = await db.execute(
+            update(BackgroundTurn)
+            .where(BackgroundTurn.id == turn_id,
+                   BackgroundTurn.steer_json == turn.steer_json)
+            .values(steer_json="[]")
+            .execution_options(synchronize_session=False))
         await db.commit()
+        if result.rowcount != 1:
+            return []
         return [str(s) for s in steer if str(s).strip()]
 
 
@@ -372,13 +383,31 @@ async def _run_turn(turn_id: str) -> None:  # noqa: PLR0912, PLR0915 — one lin
             return
         chat = await db.get(Chat, turn.chat_id)
         if chat is None:
-            turn.status = "failed"
-            turn.error = "The conversation no longer exists."
-            turn.finished_at = datetime.now(UTC)
+            # P38-STRESS: conditional queued -> failed.
+            await db.execute(
+                update(BackgroundTurn)
+                .where(BackgroundTurn.id == turn_id,
+                       BackgroundTurn.status == "queued")
+                .values(status="failed",
+                        error="The conversation no longer exists.",
+                        finished_at=datetime.now(UTC))
+                .execution_options(synchronize_session=False))
             await db.commit()
             return
-        turn.status = "running"
-        turn.started_at = datetime.now(UTC)
+        # P38-STRESS: the claim is one conditional UPDATE
+        # (queued -> running) in the same transaction as the user
+        # message. A queued-cancel (or a rival pump) that won first
+        # means no message is appended and no model spend happens —
+        # the old check-then-write ran a cancelled turn anyway.
+        claimed = await db.execute(
+            update(BackgroundTurn)
+            .where(BackgroundTurn.id == turn_id,
+                   BackgroundTurn.status == "queued")
+            .values(status="running", started_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False))
+        if claimed.rowcount != 1:
+            await db.rollback()
+            return
         user_message = Message(chat_id=chat.id, role="user", content=turn.content)
         db.add(user_message)
         chat.updated_at = datetime.now(UTC)
@@ -463,9 +492,19 @@ async def _run_turn(turn_id: str) -> None:  # noqa: PLR0912, PLR0915 — one lin
                         model=model_id)
         db.add(reply)
         await db.flush()
-        turn.status = "done"
-        turn.result_message_id = reply.id
-        turn.finished_at = datetime.now(UTC)
+        # P38-STRESS: conditional running -> done; if a cancel
+        # finalized first, the reply insert rolls back with it
+        # instead of resurrecting the turn as done.
+        done = await db.execute(
+            update(BackgroundTurn)
+            .where(BackgroundTurn.id == turn_id,
+                   BackgroundTurn.status == "running")
+            .values(status="done", result_message_id=reply.id,
+                    finished_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False))
+        if done.rowcount != 1:
+            await db.rollback()
+            return
         chat.updated_at = datetime.now(UTC)
         await record_notification(
             db, user_id=user_id, dedup_key=f"background-turn:{turn_id}",
@@ -529,9 +568,18 @@ async def _finish_turn(turn_id: str, *, status: str, error: str) -> None:
         turn = await db.get(BackgroundTurn, turn_id)
         if turn is None or turn.status in ("done", "failed", "cancelled"):
             return
-        turn.status = status
-        turn.error = error
-        turn.finished_at = datetime.now(UTC)
+        # P38-STRESS: conditional on the exact status read; only
+        # the winner records the notification.
+        result = await db.execute(
+            update(BackgroundTurn)
+            .where(BackgroundTurn.id == turn_id,
+                   BackgroundTurn.status == turn.status)
+            .values(status=status, error=error,
+                    finished_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False))
+        if result.rowcount != 1:
+            await db.rollback()
+            return
         chat = await db.get(Chat, turn.chat_id)
         await record_notification(
             db, user_id=turn.user_id, dedup_key=f"background-turn:{turn_id}",
@@ -608,11 +656,18 @@ async def reconcile_background_turns(db: Any, user_id: str) -> dict:
     chats_to_pump: set[str] = set()
     for turn in rows:
         if turn.status == "running" and turn.id not in _TASKS:
-            turn.status = "interrupted"
-            turn.error = ("Interrupted by a restart while running. "
-                          "Send it again if you still want this reply.")
-            turn.finished_at = datetime.now(UTC)
-            interrupted += 1
+            # P38-STRESS: conditional per row; only wins counted.
+            result = await db.execute(
+                update(BackgroundTurn)
+                .where(BackgroundTurn.id == turn.id,
+                       BackgroundTurn.status == "running")
+                .values(
+                    status="interrupted",
+                    error=("Interrupted by a restart while running. "
+                           "Send it again if you still want this reply."),
+                    finished_at=datetime.now(UTC))
+                .execution_options(synchronize_session=False))
+            interrupted += result.rowcount
         elif turn.status == "queued":
             chats_to_pump.add(turn.chat_id)
     if interrupted:

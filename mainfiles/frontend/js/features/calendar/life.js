@@ -615,6 +615,22 @@ export function renderEverydaySection(container) {
           <option value="baker_hydration">Bread hydration (bread flour 500 g, water 350 g, salt 10 g, yeast 5 g)</option>
           <option value="slow_motion">Slow motion (slow motion 10 seconds at 240 fps, play at 24 fps)</option>
           <option value="subnet_calc">Subnet (subnet 192.168.1.10/24)</option>
+          <option value="tiffin_bill">Tiffin bill (tiffin 26 days, 2 meals a day at ₹70, skipped 3 meals, delivery ₹300)</option>
+          <option value="coffee_brew">Coffee brew (coffee 500 ml water, ratio 1:15)</option>
+          <option value="resin_mix">Resin mix (resin 600 ml total, ratio 2:1)</option>
+          <option value="drip_irrigation">Drip irrigation (drip 200 plants, 2 emitters each, 4 litres an hour each, run 45 minutes)</option>
+          <option value="library_fine">Library fine (library book 12 days late, ₹5 a day, grace 3 days, cap ₹200)</option>
+          <option value="excess_baggage">Excess baggage (baggage 23 kg allowed, bag 27.5 kg, ₹400 per extra kg)</option>
+          <option value="barcode_check">Barcode check (barcode 9780306406157)</option>
+          <option value="cron_explain">Cron explainer (cron 30 9 * * 1-5)</option>
+          <option value="room_rent_split">Room rent split (room rent ₹9000, stayed 30, 20, 10 days)</option>
+          <option value="maid_wage">Maid/cook wage (maid ₹4000 a month, 26 working days, absent 3 days)</option>
+          <option value="water_tanker">Water tanker (tanker 5000 litres at ₹800, need 12000 litres)</option>
+          <option value="spray_mix">Spray mix (spray tank 15 litres, dose 2 ml per litre, spray 200 litres)</option>
+          <option value="poultry_feed">Poultry feed (poultry 500 birds, 110 g feed a bird a day, 30 days, bag 50 kg at ₹1800)</option>
+          <option value="tailor_cloth">Tailor cloth (tailor 4 kurtas, 2.5 m cloth each, cloth ₹180 per metre, stitching ₹600 each)</option>
+          <option value="biogas_yield">Biogas (biogas 40 kg dung a day, yield 0.04 cubic metres per kg)</option>
+          <option value="chit_fund">Chit fund (chit ₹100000, 20 members, auction discount ₹18000)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

@@ -1916,7 +1916,46 @@ everyday_tool_tool = ToolDefinition(
         "(slow_motion, like 'slow motion 10 seconds at 240 "
         "fps, play at 24 fps'), IPv4 subnet facts explained "
         "read-only (subnet_calc, like 'subnet "
-        "192.168.1.10/24'); "
+        "192.168.1.10/24'), tiffin/mess bill with skipped "
+        "meals and delivery (tiffin_bill, like 'tiffin 26 "
+        "days, 2 meals a day at ₹70, skipped 3 meals'), "
+        "coffee-to-water ratio both ways (coffee_brew, "
+        "like 'coffee 500 ml water, ratio 1:15'), resin "
+        "and hardener split by the label ratio, prices "
+        "optional (resin_mix, like 'resin 600 ml total, "
+        "ratio 2:1'), drip irrigation water a plant and "
+        "in all (drip_irrigation, like 'drip 200 plants, "
+        "2 emitters each, 4 litres an hour each, run 45 "
+        "minutes'), library late fine with grace days and "
+        "cap (library_fine, like 'library book 12 days "
+        "late, ₹5 a day, grace 3 days'), excess baggage "
+        "exact and whole-kg charges (excess_baggage, like "
+        "'baggage 23 kg allowed, bag 27.5 kg, ₹400 per "
+        "extra kg'), EAN-13/ISBN check digit checked or "
+        "worked out (barcode_check, like 'barcode "
+        "9780306406157'), cron expression explained "
+        "read-only, no next run promised (cron_explain, "
+        "like 'cron 30 9 * * 1-5'), room rent split by "
+        "days stayed, shares adding back exactly "
+        "(room_rent_split, like 'room rent ₹9000, stayed "
+        "30, 20, 10 days'), maid/cook monthly wage less "
+        "absent days (maid_wage, like 'maid ₹4000 a "
+        "month, 26 working days, absent 3 days'), water "
+        "tanker count and cost (water_tanker, like "
+        "'tanker 5000 litres at ₹800, need 12000 "
+        "litres'), spray chemical from the entered label "
+        "dose, never a recommended one (spray_mix, like "
+        "'spray tank 15 litres, dose 2 ml per litre, "
+        "spray 200 litres'), poultry feed bags and cost "
+        "(poultry_feed, like 'poultry 500 birds, 110 g "
+        "feed a bird a day, 30 days'), tailor cloth and "
+        "stitching (tailor_cloth, like 'tailor 4 kurtas, "
+        "2.5 m cloth each'), biogas from the entered "
+        "yield (biogas_yield, like 'biogas 40 kg dung a "
+        "day, yield 0.04 cubic metres per kg'), chit "
+        "instalment, winner amount and dividend "
+        "(chit_fund, like 'chit ₹100000, 20 members, "
+        "auction discount ₹18000'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -1991,7 +2030,23 @@ everyday_tool_tool = ToolDefinition(
                                  "candle_batch",
                                  "baker_hydration",
                                  "slow_motion",
-                                 "subnet_calc"]},
+                                 "subnet_calc",
+                                 "tiffin_bill",
+                                 "coffee_brew",
+                                 "resin_mix",
+                                 "drip_irrigation",
+                                 "library_fine",
+                                 "excess_baggage",
+                                 "barcode_check",
+                                 "cron_explain",
+                                 "room_rent_split",
+                                 "maid_wage",
+                                 "water_tanker",
+                                 "spray_mix",
+                                 "poultry_feed",
+                                 "tailor_cloth",
+                                 "biogas_yield",
+                                 "chit_fund"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

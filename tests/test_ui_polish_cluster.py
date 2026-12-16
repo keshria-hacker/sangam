@@ -198,7 +198,9 @@ def test_type_scale_is_declared():
     # tests/test_design_tokens.py), the rules reference the tokens.
     assert "font-size:calc(var(--text-base) * var(--font-scale))" in css  # body
     assert "line-height:1.55" in css
-    assert "font-size:calc(var(--text-body) * var(--font-scale)); line-height:1.7" in css  # .msg-content
+    # P38-CUSTOMIZE: line spacing is a setting; default token stays 1.7.
+    assert "--line-height-prose:1.7" in css
+    assert "font-size:calc(var(--text-body) * var(--font-scale)); line-height:var(--line-height-prose)" in css  # .msg-content
     assert "font-size: var(--text-prose)" in css  # .assistant-response
     assert ".assistant-response h1 { font-size: var(--text-prose-h1)" in css
     assert ".assistant-response h2 { font-size: var(--text-prose-h2)" in css

@@ -46,7 +46,7 @@ from backend.workflows import (  # noqa: F401
 from fastapi import BackgroundTasks, Body, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1086,7 +1086,13 @@ async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
         "Cancel requested; a long step stops promptly.")
     if run.status in ("paused", "awaiting_input"):
         # No executor is running to honour the flag: finalize here.
+        # P38-STRESS: one conditional UPDATE from the exact status
+        # read — a concurrent finalize/resume outcome is never
+        # clobbered, and the cancelled event + notification land
+        # only for the winner, atomically with the state.
+        read_status = run.status
         results = loads_or(run.node_results_json, {})
+        node_results_json = run.node_results_json
         if isinstance(results, dict):
             for result in results.values():
                 if isinstance(result, dict) and result.get(
@@ -1094,17 +1100,28 @@ async def cancel_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
                     result["status"] = "pending"
                     result["reason"] = "cancelled while waiting for input"
                     result.pop("prompt", None)
-            run.node_results_json = json.dumps(results)
-        run.status = "cancelled"
-        run.error = None
-        run.finished_at = datetime.now(UTC)
-        clear_workflow_run_controls(run.id)
-        await _record_workflow_event(
-            db, run, "run.cancelled",
-            "Cancelled while paused; completed step outputs kept.")
-        from ..notifications import record_workflow_run_notification
+            node_results_json = json.dumps(results)
+        finished_at = datetime.now(UTC)
+        result = await db.execute(
+            update(WorkflowRun)
+            .where(WorkflowRun.id == run.id,
+                   WorkflowRun.status == read_status)
+            .values(status="cancelled", error=None,
+                    finished_at=finished_at,
+                    node_results_json=node_results_json)
+            .execution_options(synchronize_session=False))
+        if result.rowcount == 1:
+            run.status = "cancelled"
+            run.error = None
+            run.finished_at = finished_at
+            run.node_results_json = node_results_json
+            clear_workflow_run_controls(run.id)
+            await _record_workflow_event(
+                db, run, "run.cancelled",
+                "Cancelled while paused; completed step outputs kept.")
+            from ..notifications import record_workflow_run_notification
 
-        await record_workflow_run_notification(db, run, wf.name)
+            await record_workflow_run_notification(db, run, wf.name)
     await db.commit()
     await db.refresh(run)
     if run.status in ("succeeded", "succeeded_with_errors", "failed",

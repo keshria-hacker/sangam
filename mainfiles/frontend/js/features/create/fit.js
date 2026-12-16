@@ -12,6 +12,25 @@ import { apiGet, apiPost, apiDelete } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
+// P38-AUTO-AGENT: one idempotency key per user intent, scoped to
+// the exact form content, kept only while the outcome is unknown
+// (network failure, 409 still running) and rotated after a
+// definitive answer — a deliberate re-run still runs, a lost
+// response retried by hand re-shows the original instead of
+// spending again. Copied per lazy module (learn.js precedent).
+const intentKeys = new Map();
+function intentKey(slot, scope) {
+  const current = intentKeys.get(slot);
+  if (!current || current.scope !== scope) {
+    intentKeys.set(slot, { scope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+  }
+  return intentKeys.get(slot).key;
+}
+function intentSettled(slot, err) {
+  if (!err || (err?.status && err.status !== 409)) intentKeys.delete(slot);
+}
+
 
 function renderRows(recs) {
   return `<div class="fit-ranked">${recs.map((r) => `
@@ -389,11 +408,16 @@ export function renderModelFitSection(container) {
     serveBtn.setAttribute('aria-disabled', 'true');
     status.textContent = `Testing ${ollamaModel}…`;
     try {
-      const { tok_per_s, ttft_s } = await (await apiPost('/models/benchmark', {
+      const slot = `cookbook-${ollamaModel}`;
+      const data = await (await apiPost('/models/benchmark', {
         model_id: `ollama::${ollamaModel}`,
+        idempotency_key: intentKey(slot, ollamaModel),
       })).json();
+      intentSettled(slot);
+      const { tok_per_s, ttft_s } = data;
       status.textContent = `${ollamaModel} is served: ${tok_per_s} tokens/s · first text ${ttft_s}s.`;
     } catch (error) {
+      intentSettled(`cookbook-${ollamaModel}`, error);
       status.textContent = `Could not serve ${ollamaModel}. ${error.message}`;
     } finally {
       serveBtn.removeAttribute('aria-disabled');
@@ -487,13 +511,17 @@ export function renderModelFitSection(container) {
     syncActions();
     benchmarkStatus.textContent = `Benchmarking ${submitted.model || 'the default model'}…`;
     try {
-      const { model_id, ttft_s, tok_per_s, tokens, token_source_note, token_source } =
-        await (await apiPost('/models/benchmark', {
-          model_id: submitted.model || null, allow_remote: submitted.allowRemote,
-        })).json();
+      const data = await (await apiPost('/models/benchmark', {
+        model_id: submitted.model || null, allow_remote: submitted.allowRemote,
+        idempotency_key: intentKey('benchmark', JSON.stringify(submitted)),
+      })).json();
+      intentSettled('benchmark');
+      const { model_id, ttft_s, tok_per_s, tokens, token_source_note, token_source } = data;
+      if (data.deduplicated && data.detail) benchmarkStatus.textContent = data.detail;
       benchmarkDraftSaved = submitted;
       benchmarkStatus.textContent = `${model_id} · First text ${ttft_s}s · ${tok_per_s} tokens/s · ${tokens} tokens (${token_source_note || token_source})`;
     } catch (error) {
+      intentSettled('benchmark', error);
       benchmarkStatus.textContent = `Could not benchmark the model. ${error.message}`;
     } finally {
       benchmarking = false;

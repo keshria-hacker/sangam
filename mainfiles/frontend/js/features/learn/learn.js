@@ -29,6 +29,34 @@ function markInvalid(field) {
 
 const studyStates = new WeakMap();
 
+// P37-AUTO-AGENT: one idempotency key per user intent, scoped to
+// the exact form content, kept only while the outcome is unknown
+// (network failure, 409 still running) and rotated after a
+// definitive answer — a deliberate re-run still runs, a lost
+// response retried by hand re-shows the original instead of
+// spending again. Module-level so slots survive re-renders.
+const learnIntents = new Map();
+async function learnPost(slot, path, body) {
+  const scope = JSON.stringify(body);
+  const current = learnIntents.get(slot);
+  if (!current || current.scope !== scope) {
+    learnIntents.set(slot, { scope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+  }
+  try {
+    const data = await (await apiPost(path, {
+      ...body, idempotency_key: learnIntents.get(slot).key })).json();
+    learnIntents.delete(slot);
+    if (data?.deduplicated && data.detail) {
+      showToast({ type: 'info', title: data.detail });
+    }
+    return data;
+  } catch (err) {
+    if (err?.status && err.status !== 409) learnIntents.delete(slot);
+    throw err;
+  }
+}
+
 export async function initLearn() {
   // Navigation via studio rail (core/nav.js) — no per-button wiring needed.
   // OPT-8: shared getter — one /features request for the whole startup.
@@ -248,7 +276,7 @@ async function startLesson(root, outline) {
     await runStudyRequest(root, 'Teaching…', 'Lesson failed', async () => {
       const body = outline ? { topic, outline } : { topic };
       if (state.scope) body.scope = state.scope;
-      const data = await (await apiPost('/learn/lesson', body)).json();
+      const data = await learnPost('lesson', '/learn/lesson', body);
       if (!root.isConnected) return;
       state.topic = data.topic || topic;
       state.submittedTopic = topic;
@@ -284,7 +312,7 @@ async function checkAnswer(root) {
   if (!answer || !lesson) return;
   const feedbackEl = root.querySelector('#learnFeedback');
   await runStudyRequest(root, 'Checking your answer…', 'Feedback failed', async (state) => {
-    const data = await (await apiPost('/learn/feedback', { topic, lesson, answer })).json();
+    const data = await learnPost('feedback', '/learn/feedback', { topic, lesson, answer });
     if (!root.isConnected) return;
     state.submittedAnswer = answer;
     feedbackEl.innerHTML = '<h4>Tutor</h4><div class="study-markdown"></div>';
@@ -385,7 +413,7 @@ async function runRoundtable(root) {
   }
   const wrap = root.querySelector('#learnRoundtable');
   await runStudyRequest(root, 'Starting the roundtable…', 'Roundtable failed', async () => {
-    const data = await (await apiPost('/learn/roundtable', { topic: state.topic, rounds: 1 })).json();
+    const data = await learnPost('roundtable', '/learn/roundtable', { topic: state.topic, rounds: 1 });
     if (!root.isConnected) return;
     wrap.classList.remove('hidden');
     wrap.innerHTML = `
@@ -416,7 +444,7 @@ async function generateSlides(root) {
   }
   const wrap = root.querySelector('#learnSlides');
   await runStudyRequest(root, 'Building slides…', 'Slides failed', async () => {
-    const data = await (await apiPost('/learn/slides', { topic: state.topic, lesson: state.lesson })).json();
+    const data = await learnPost('slides', '/learn/slides', { topic: state.topic, lesson: state.lesson });
     if (!root.isConnected) return;
     if (!Array.isArray(data.slides) || !data.slides.length) return 'No slides were generated.';
     state.deck = data;
@@ -471,7 +499,7 @@ async function startPbl(root) {
   }
   const wrap = root.querySelector('#learnPbl');
   await runStudyRequest(root, 'Designing your project…', 'Project failed', async () => {
-    const data = await (await apiPost('/learn/pbl', { topic: state.topic })).json();
+    const data = await learnPost('pbl', '/learn/pbl', { topic: state.topic });
     if (!root.isConnected) return;
     state.pbl = data;
     wrap.classList.remove('hidden');
@@ -518,7 +546,7 @@ function renderPbl(root) {
         return;
       }
       await runStudyRequest(root, 'Submitting milestone…', 'Submit failed', async () => {
-        const data = await (await apiPost(`/learn/pbl/${state.pbl.id}/milestones/${milestoneId}/submit`, { text })).json();
+        const data = await learnPost(`pbl-submit-${state.pbl.id}-${milestoneId}`, `/learn/pbl/${state.pbl.id}/milestones/${milestoneId}/submit`, { text });
         if (!root.isConnected) return;
         state.pbl = data;
         renderPbl(root);
@@ -527,7 +555,7 @@ function renderPbl(root) {
     });
     row.querySelector('[data-review]')?.addEventListener('click', async () => {
       await runStudyRequest(root, 'Tutor is reviewing…', 'Review failed', async () => {
-        const data = await (await apiPost(`/learn/pbl/${state.pbl.id}/milestones/${milestoneId}/review`, {})).json();
+        const data = await learnPost(`pbl-review-${state.pbl.id}-${milestoneId}`, `/learn/pbl/${state.pbl.id}/milestones/${milestoneId}/review`, {});
         if (!root.isConnected) return;
         state.pbl = data;
         renderPbl(root);
@@ -545,7 +573,7 @@ async function startScenario(root) {
   }
   const wrap = root.querySelector('#learnScenario');
   await runStudyRequest(root, 'Building your scenario…', 'Scenario failed', async () => {
-    const data = await (await apiPost('/learn/scenario', { topic: state.topic })).json();
+    const data = await learnPost('scenario', '/learn/scenario', { topic: state.topic });
     if (!root.isConnected) return;
     state.scenario = data;
     state.scenarioState = {};
@@ -610,7 +638,7 @@ async function generateOutline(root) {
     if (!approvedReplace) return;
   }
   await runStudyRequest(root, 'Generating outline…', 'Outline failed', async () => {
-    const data = await (await apiPost('/learn/outline', { topic })).json();
+    const data = await learnPost('outline', '/learn/outline', { topic });
     if (!root.isConnected) return;
     if (JSON.stringify(outlineSections(root)) !== previous) return 'Your newer outline edits were kept.';
     if (!Array.isArray(data.outline) || !data.outline.length) return 'No outline was generated.';
@@ -708,7 +736,7 @@ async function generateQuiz(root) {
   }
   const wrap = root.querySelector('#learnQuizWrap');
   await runStudyRequest(root, 'Generating quiz…', 'Quiz failed', async () => {
-    const data = await (await apiPost('/learn/quiz', { topic, lesson, num_questions: 5 })).json();
+    const data = await learnPost('quiz', '/learn/quiz', { topic, lesson, num_questions: 5 });
     if (!root.isConnected) return;
     if (JSON.stringify(quizAnswers(root)) !== JSON.stringify(previousAnswers)) return 'Your newer quiz answers were kept.';
     const questions = data.questions || [];

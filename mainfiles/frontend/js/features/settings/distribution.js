@@ -16,6 +16,25 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
+// P38-AUTO-AGENT: one idempotency key per user intent, scoped to
+// the exact form content, kept only while the outcome is unknown
+// (network failure, 409 still running) and rotated after a
+// definitive answer — a deliberate re-run still runs, a lost
+// response retried by hand re-shows the original instead of
+// spending again. Copied per lazy module (learn.js precedent).
+const intentKeys = new Map();
+function intentKey(slot, scope) {
+  const current = intentKeys.get(slot);
+  if (!current || current.scope !== scope) {
+    intentKeys.set(slot, { scope, key: globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` });
+  }
+  return intentKeys.get(slot).key;
+}
+function intentSettled(slot, err) {
+  if (!err || (err?.status && err.status !== 409)) intentKeys.delete(slot);
+}
+
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
 function markInvalid(field) {
@@ -335,11 +354,15 @@ export async function renderDistributionSection(container) {
     }
     say('Running evals…');
     try {
+      const slot = `eval-run-${btn.dataset.evalRun}`;
       const data = await jsonOrThrow(await apiPost(
-        `/distribution/eval-loop/datasets/${btn.dataset.evalRun}/run`, { models }));
+        `/distribution/eval-loop/datasets/${btn.dataset.evalRun}/run`,
+        { models, idempotency_key: intentKey(slot, models.join(',')) }));
+      intentSettled(slot);
+      if (data.deduplicated && data.detail) say(data.detail);
       body.querySelector('[data-eval-result]').innerHTML = data.summary.map((s) =>
         `<p class="settings-hint">${escapeHtml(s.model)}: ${s.passes}/${s.runs} passed · avg score ${s.avg_score}</p>`).join('');
       say('Eval run complete.');
-    } catch (err) { fail(err); }
+    } catch (err) { intentSettled(`eval-run-${btn.dataset.evalRun}`, err); fail(err); }
     })));
 }

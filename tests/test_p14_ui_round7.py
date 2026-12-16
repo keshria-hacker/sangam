@@ -93,7 +93,9 @@ def test_comfort_floors_tabs_and_sliders():
     css = _read("css/style.css")
     flat = css.replace(" ", "").replace("\n", "")
     assert 'input[type="range"]{min-height:32px' in flat
-    tab = css.split(".tab{", 1)[1].split("}", 1)[0]
+    # P38-TABBAR preview rule (.studio-tabbar-preview .tab) sits earlier;
+    # anchor on the real tab rule at line start.
+    tab = css.split("\n.tab{", 1)[1].split("}", 1)[0]
     assert "min-height:32px" in tab.replace(" ", "")
 
 

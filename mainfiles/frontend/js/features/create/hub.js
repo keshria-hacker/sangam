@@ -376,6 +376,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
   const pendingSaves = new Map(); // artifact id -> in-flight save response
   let navigationRequest = 0;
   let historyRequest = 0;
+  // P37-UI30: one create/delete/export at a time, visibly.
+  let creatingArtifact = false;
+  let deletingArtifact = false;
+  let exportingArtifact = false;
   const captureDraft = () => {
     root.dataset.documentRecoverable = String(rememberDocumentDraft(workspace, editing));
   };
@@ -393,6 +397,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       root.dataset.documentDirty = dirty;
       root.dispatchEvent(new Event('sangam:document-dirty-changed', { bubbles: true }));
     }
+    root.dataset.documentRevision = String(revision);
     const editingId = editing?.id;
     if (root.dataset.editingArtifact !== editingId) {
       if (editingId) root.dataset.editingArtifact = editingId;
@@ -484,6 +489,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     }).join('');
     wrap.querySelectorAll('[data-tpl]').forEach((b) => {
       b.addEventListener('click', async () => {
+        if (creatingArtifact) return;
         // REF-13 (M-P30/C10): every template creates its thing, including
         // Diagram starter — it used to navigate to the Diagrams tab instead,
         // and its card described itself by pointing at that tab.
@@ -494,12 +500,19 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         // P3-23: templates with loadFrom fetch their content once from
         // the backend (the figure example lives there, not in this file).
         if (t.loadFrom && !t.content) {
-          const data = await (await apiGet(t.loadFrom)).json();
-          t.content = JSON.stringify(data.model, null, 2);
-          t.title = data.model.title || t.title;
+          b.disabled = true;
+          try {
+            const data = await (await apiGet(t.loadFrom)).json();
+            t.content = JSON.stringify(data.model, null, 2);
+            t.title = data.model.title || t.title;
+          } catch (err) {
+            showToast({ type: 'error', title: 'Could not load that template',
+              message: `${err?.message || String(err)} Nothing was created — try again.` });
+            return;
+          } finally { b.disabled = false; }
         }
         if (!await previewTemplate(t)) return;
-        createArtifact(t.type, t.title, t.content);
+        await createArtifact(t.type, t.title, t.content);
       });
     });
   }
@@ -559,13 +572,21 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
   // section was the second). It is gone — the link above is the way
   // back to the list, and "Open in Documents" there is the way in.
   async function createArtifact(type, title, content) {
+    if (creatingArtifact) return;
+    creatingArtifact = true;
+    try {
     if (editing?.dirty) {
+      const beforeRevision = revision;
       const approvedDiscard = await showConfirmDialog({
         title: 'Discard unsaved changes?',
         message: 'Your unsaved changes will be permanently removed.',
         confirmLabel: 'Discard changes',
       });
       if (!approvedDiscard) return;
+      if (revision !== beforeRevision) {
+        showToast({ type: 'info', title: 'Your document changed while you were deciding, so nothing was discarded.' });
+        return;
+      }
     }
     const request = ++navigationRequest;
     const startedRevision = revision;
@@ -582,8 +603,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         await openEditor(data.id, request);
       }
     } catch (err) {
-      showToast({ type: 'error', title: 'Create failed', message: err?.message || String(err) });
+      showToast({ type: 'error', title: 'Create failed', message: `${err?.message || String(err)} Nothing was created.` });
     }
+    } finally { creatingArtifact = false; }
   }
 
   // ---------------------------------------------------------------- editor ---
@@ -741,14 +763,20 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     exportMenu?.querySelectorAll('[data-export]').forEach((b) => {
       b.addEventListener('click', async (e) => {
         e.stopPropagation();
+        if (exportingArtifact) return;
+        exportingArtifact = true;
         exportMenu.classList.add('hidden');
         exportBtn.setAttribute('aria-expanded', 'false');
-        b.disabled = true;
+        const formatButtons = [...exportMenu.querySelectorAll('[data-export]')];
+        formatButtons.forEach((item) => { item.disabled = true; });
+        exportBtn.disabled = true;
+        const exportedContent = textarea.value;
+        const exportedVersion = viewVersion?.version;
         try {
           const res = await apiFetch(`/artifacts/${a.id}/export`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ format: b.dataset.export,
-              content: textarea.value,
+              content: exportedContent,
               title: wrap.querySelector('#ceTitle').value || a.title }),
           });
           if (!res.ok) {
@@ -765,20 +793,36 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           link.href = url; link.download = name; link.click();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
           const note = res.headers.get('X-Sangam-Export-Note');
+          const stale = textarea.value !== exportedContent
+            ? 'It holds the earlier words — you typed more while it exported.'
+            : exportedVersion
+              ? `It holds version ${exportedVersion}, the one you are viewing.`
+              : null;
           showToast({ type: 'success', title: `Exported ${name}`,
-            message: note || undefined });
+            message: [stale, note].filter(Boolean).join(' ') || undefined });
         } catch (err) {
           showToast({ type: 'error', title: 'Export failed', message: err?.message || String(err) });
-        } finally { b.disabled = false; }
+        } finally {
+          exportingArtifact = false;
+          formatButtons.forEach((item) => { item.disabled = false; });
+          if (exportBtn.isConnected) exportBtn.disabled = false;
+        }
       });
     });
     wrap.querySelector('#ceLoadLatest')?.addEventListener('click', async () => {
+      const beforeRevision = revision;
       const approvedLoad = await showConfirmDialog({
         title: 'Discard this draft?',
         message: 'Your draft will be permanently removed and the latest saved version loaded.',
         confirmLabel: 'Discard draft',
       });
-      if (approvedLoad) openEditor(a.id, undefined, { restoreDraft: false });
+      if (!approvedLoad) return;
+      if (revision !== beforeRevision) {
+        showToast({ type: 'info', title: 'Your draft changed while you were deciding, so it was kept.' });
+        return;
+      }
+      discardDocumentDraft(workspace, a.id);
+      openEditor(a.id, undefined, { restoreDraft: false });
     });
     if (viewVersion) textarea.setAttribute('readonly', '');
     wrap.querySelector('#ceTitle').readOnly = Boolean(viewVersion);
@@ -816,12 +860,17 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
 
     wrap.querySelector('#ceBack').addEventListener('click', async () => {
       if (editing.dirty) {
+        const beforeRevision = revision;
         const approvedDiscard = await showConfirmDialog({
           title: 'Discard unsaved changes?',
           message: 'Your unsaved changes will be permanently removed.',
           confirmLabel: 'Discard changes',
         });
         if (!approvedDiscard) return;
+        if (revision !== beforeRevision) {
+          showToast({ type: 'info', title: 'Your document changed while you were deciding, so it was kept.' });
+          return;
+        }
       }
       discardDocumentDraft(workspace, editing.id);
       editing = null; viewVersion = null;
@@ -839,8 +888,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
 
     let renderedContent;
     let renderedLanguage;
-    const refreshPreview = () => {
-      if (!preview || !preview.isConnected || preview.contains(document.activeElement)
+    const refreshPreview = (force = false) => {
+      if (!preview || !preview.isConnected
+        || (!force && preview.contains(document.activeElement))
         || (renderedContent === textarea.value && renderedLanguage === a.language)) return;
       renderedContent = textarea.value;
       renderedLanguage = a.language;
@@ -860,6 +910,8 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       markDirty();
       syncWordCount();
       doPreview();
+      const nav = wrap.querySelector('[data-doc-outline-nav]');
+      if (nav && !nav.hidden) buildOutline(nav);
     });
     textarea.addEventListener('keydown', (event) => {
       if (event.key === 'Tab' && !event.shiftKey) refreshPreview();
@@ -888,20 +940,17 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           + textarea.value.slice(end);
         editing.content = textarea.value;
         markDirty();
+        syncWordCount();
         doPreview();
         textarea.focus();
+        const cursor = before.length + pad.length + insert.length;
+        textarea.setSelectionRange(cursor, cursor);
       });
     });
     // P12-OFFICE Contents: jump to any heading in a long document.
     // Rebuilt from the current text each time it opens — no AI, no
     // saved state to go stale.
-    wrap.querySelector('[data-doc-outline]')?.addEventListener('click', (event) => {
-      const nav = wrap.querySelector('[data-doc-outline-nav]');
-      if (!nav) return;
-      const opening = nav.hidden;
-      nav.hidden = !opening;
-      event.currentTarget.setAttribute('aria-expanded', String(opening));
-      if (!opening) return;
+    const buildOutline = (nav) => {
       const headings = [];
       let offset = 0;
       textarea.value.split('\n').forEach((line) => {
@@ -920,9 +969,18 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           textarea.setSelectionRange(h.offset, h.offset);
         });
       });
+    };
+    wrap.querySelector('[data-doc-outline]')?.addEventListener('click', (event) => {
+      const nav = wrap.querySelector('[data-doc-outline-nav]');
+      if (!nav) return;
+      const opening = nav.hidden;
+      nav.hidden = !opening;
+      event.currentTarget.setAttribute('aria-expanded', String(opening));
+      if (opening) buildOutline(nav);
     });
     wrap.querySelector('[data-doc-print]')?.addEventListener('click', () => {
-      refreshPreview();
+      refreshPreview(true);
+      const printTitle = wrap.querySelector('#ceTitle')?.value || a.title || 'Document';
       const size = wrap.querySelector('[data-page-size]')?.value || 'A4';
       const margin = wrap.querySelector('[data-page-margin]')?.value || '18mm';
       const win = window.open('', '_blank');
@@ -932,7 +990,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         return;
       }
       win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8">
-        <title>${escapeHtml(a.title || 'Document')}</title><style>
+        <title>${escapeHtml(printTitle)}</title><style>
         body{font-family:Georgia,serif;color:#262019;line-height:1.65;max-width:720px;margin:24px auto;padding:0 16px}
         table{border-collapse:collapse;width:100%} th,td{border:1px solid #CBBFA5;padding:6px 9px;text-align:left}
         th{background:#F3EDE0} @page{size:${size};margin:${margin}}
@@ -955,12 +1013,17 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         },
         onImport: async (file) => {
           if (editing?.dirty) {
+            const beforeRevision = revision;
             const approvedDiscard = await showConfirmDialog({
               title: 'Discard unsaved changes?',
               message: 'Importing opens the imported spreadsheet as a new document. Your unsaved changes here will be permanently removed.',
               confirmLabel: 'Discard changes',
             });
             if (!approvedDiscard) return;
+            if (revision !== beforeRevision) {
+              showToast({ type: 'info', title: 'Your spreadsheet changed while you were deciding, so it was kept and nothing was imported.' });
+              return;
+            }
           }
           try {
             const form = new FormData();
@@ -990,6 +1053,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     saveBtn.addEventListener('click', async () => {
       if (pendingSaves.has(a.id) || a.conflict) return;
       const savedRevision = revision;
+      // Disabling the focused Save button drops focus to the body;
+      // remember it was here so the re-render can give it back.
+      const hadFocus = root.contains(document.activeElement);
       saveBtn.disabled = true;
       const undoRestore = wrap.querySelector('#ceUndoRestore');
       if (undoRestore) undoRestore.disabled = true;
@@ -1009,6 +1075,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         viewVersion = null;
         showToast({ type: 'success', title: `Saved as version ${res.version}` });
         renderEditor();
+        if (hadFocus) {
+          const nextSave = root.querySelector('#ceSave');
+          (nextSave && !nextSave.disabled ? nextSave
+            : root.querySelector('#ceContent'))?.focus();
+        }
       } catch (err) {
         if (err?.status === 409 && editing === a && root.isConnected) {
           a.conflict = true;
@@ -1025,13 +1096,26 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       }
     });
 
-    wrap.querySelector('#ceDelete').addEventListener('click', async () => {
+    wrap.querySelector('#ceDelete').addEventListener('click', async (event) => {
+      if (deletingArtifact) return;
+      if (pendingSaves.has(a.id)) {
+        showToast({ type: 'info', title: 'Wait for the save to finish, then delete.' });
+        return;
+      }
+      const deleteBtn = event.currentTarget;
+      const beforeRevision = revision;
       const approvedDelete = await showConfirmDialog({
         title: `Delete "${editing.title || 'artifact'}" and all its versions?`,
         message: 'This document and all its versions will be permanently removed.',
         confirmLabel: 'Delete',
       });
       if (!approvedDelete) return;
+      if (revision !== beforeRevision) {
+        showToast({ type: 'info', title: 'Your document changed while you were deciding, so it was not deleted.' });
+        return;
+      }
+      deletingArtifact = true;
+      deleteBtn.disabled = true;
       try {
         await apiDelete(`/artifacts/${a.id}`);
         discardDocumentDraft(workspace, a.id);
@@ -1044,7 +1128,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         wrap.innerHTML = '';
         listWrap.classList.remove('hidden');
       } catch (err) {
-        showToast({ type: 'error', title: 'Delete failed', message: err?.message || String(err) });
+        showToast({ type: 'error', title: 'Delete failed', message: `${err?.message || String(err)} Nothing was deleted.` });
+      } finally {
+        deletingArtifact = false;
+        if (deleteBtn.isConnected) deleteBtn.disabled = false;
       }
     });
 
@@ -1065,15 +1152,24 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         version: viewVersion ? viewVersion.version : a.version,
         revisionId: viewVersion ? viewVersion.revisionId : a.revisionId,
       }, {
+        onClose: () => {
+          reviewBtn.setAttribute('aria-expanded', 'false');
+          reviewBtn.focus();
+        },
         onUseDraft: async (data) => {
           if (pendingSaves.has(a.id) || editing !== a) return;
           if (a.dirty) {
+            const beforeRevision = revision;
             const approved = await showConfirmDialog({
               title: 'Replace unsaved draft?',
               message: 'Your unsaved draft will be replaced with the reviewed text. You can undo this until you save or type.',
               confirmLabel: 'Use reviewed text',
             });
             if (!approved) return;
+            if (revision !== beforeRevision) {
+              showToast({ type: 'info', title: 'Your draft changed while you were deciding, so it was kept.' });
+              return;
+            }
           }
           a.restoreUndo = {
             content: a.content, dirty: a.dirty,
@@ -1103,9 +1199,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           ? ` (+${res.diff_summary.added_lines} / −${res.diff_summary.removed_lines} lines${res.diff_summary.truncated ? ', diff truncated' : ''})`
           : '';
         if (resultEl) {
-          resultEl.textContent = res.match
+          resultEl.textContent = (res.match
             ? `Match — the rebuild is byte-identical to v${res.version}.`
-            : `Differs — ${res.reason || 'the rebuild differs.'}${summary}`;
+            : `Differs — ${res.reason || 'the rebuild differs.'}${summary}`)
+            + (a.dirty ? ' This checked the saved version; your unsaved words were not checked.' : '');
         }
         showToast({ type: res.match ? 'success' : 'info',
                     title: res.match ? 'Reproduce: match' : 'Reproduce: differs',
@@ -1133,6 +1230,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         if (editing !== a || !root.isConnected) return;
         a.render_check = res.render_check || null;
         showRenderCheck(renderCheckResultEl, renderCheckReportEl, res);
+        if (a.dirty) {
+          renderCheckResultEl.textContent += ' This checked the saved version; your unsaved words were not checked.';
+        }
         showToast({ type: res.done ? 'success' : 'info',
                     title: res.done ? 'Render check passed' : 'Render check: not converged',
                     message: res.reason || '' });
@@ -1153,6 +1253,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     wrap.querySelector('#ceRestore')?.addEventListener('click', async () => {
       if (pendingSaves.has(a.id)) return;
       if (a.dirty) {
+        const beforeRevision = revision;
         const approvedReplace = await showConfirmDialog({
           title: 'Replace unsaved source?',
           message: 'Your unsaved source will be permanently removed and replaced with this saved version.',
@@ -1160,6 +1261,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           danger: false,
         });
         if (!approvedReplace) return;
+        if (revision !== beforeRevision) {
+          showToast({ type: 'info', title: 'Your source changed while you were deciding, so it was kept.' });
+          return;
+        }
       }
       a.restoreUndo = { content: a.content, dirty: a.dirty, version: viewVersion.version };
       a.content = viewVersion.content;
@@ -1241,14 +1346,21 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
               if (restoreFocus) wrap.querySelector('#ceContent').focus();
             } catch (err) {
               if (request !== historyRequest || editing !== documentState || !btn.isConnected) return;
-              showToast({ type: 'error', title: 'Could not load version' });
+              showToast({ type: 'error', title: 'Could not load that version',
+                message: 'Your document is unchanged. Open History to try again.' });
+              btn.focus();
             }
           });
         });
         if (initialKey && document.activeElement === btn) focusEdge(initialKey);
       } catch {
         if (request !== listRequest || !btn.isConnected || !isOpen()) return;
-        menu.innerHTML = '<span class="settings-hint" role="status" style="padding:var(--space-4)">Could not load versions</span>';
+        menu.innerHTML = `<span class="settings-hint" role="status" style="padding:var(--space-4)">Could not load versions.</span>
+          <button type="button" data-ver-retry>Try again</button>`;
+        menu.querySelector('[data-ver-retry]').addEventListener('click', (event) => {
+          event.stopPropagation();
+          void open();
+        });
       }
     }
     btn.addEventListener('click', (event) => {
@@ -1518,12 +1630,17 @@ export async function renderCreateHub(bodyEl) {
         // REF-9 (D-REF-20): leaving a dirty document confirms through
         // the shared overlay. show() is async now; the tab switch
         // below only happens after the answer, so declining stays.
+        const beforeRevision = draft.dataset.documentRevision;
         const approvedDiscard = await showConfirmDialog({
           title: 'Discard unsaved changes?',
           message: 'Your unsaved changes will be permanently removed.',
           confirmLabel: 'Discard changes',
         });
         if (!approvedDiscard) return;
+        if (draft.dataset.documentRevision !== beforeRevision) {
+          showToast({ type: 'info', title: 'Your document changed while you were deciding, so it was kept.' });
+          return;
+        }
         discardDocumentDraft(bodyEl.closest('.tool-tab-body')?.id, draft.dataset.editingArtifact);
       }
       previous.remove();
@@ -1621,7 +1738,12 @@ async function renderCreateSubview(container, id) {
       return renderMotionSection(container);
     }
   } catch (err) {
-    container.innerHTML = `<p class="team-error">Could not load: ${escapeHtml(err?.message || String(err))}</p>`;
+    container.innerHTML = `<p class="team-error">Could not load this section: ${escapeHtml(err?.message || String(err))}</p>
+      <button type="button" class="btn-secondary btn-sm" data-create-retry>Try again</button>`;
+    container.querySelector('[data-create-retry]').addEventListener('click', (event) => {
+      event.currentTarget.disabled = true;
+      void renderCreateSubview(container, id);
+    });
   }
 }
 
@@ -1648,12 +1770,23 @@ async function renderMediaLane(container) {
   async function mountMode(mode) {
     if (mounted.has(mode)) return;
     mounted.add(mode);
-    if (mode === 'single') {
-      const { renderMediaTab } = await import('../media/media.js');
-      if (container.isConnected) await renderMediaTab(hosts.single);
-    } else {
-      const { renderStudioSection } = await import('../media/studio.js');
-      if (container.isConnected) await renderStudioSection(hosts.pipeline);
+    try {
+      if (mode === 'single') {
+        const { renderMediaTab } = await import('../media/media.js');
+        if (container.isConnected) await renderMediaTab(hosts.single);
+      } else {
+        const { renderStudioSection } = await import('../media/studio.js');
+        if (container.isConnected) await renderStudioSection(hosts.pipeline);
+      }
+    } catch (err) {
+      mounted.delete(mode);
+      const host = hosts[mode];
+      host.innerHTML = `<p class="team-error">Could not load: ${escapeHtml(err?.message || String(err))}</p>
+        <button type="button" class="btn-secondary btn-sm" data-media-retry>Try again</button>`;
+      host.querySelector('[data-media-retry]').addEventListener('click', (event) => {
+        event.currentTarget.disabled = true;
+        void mountMode(mode);
+      });
     }
   }
   function selectMode(mode) {

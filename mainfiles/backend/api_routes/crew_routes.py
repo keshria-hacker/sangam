@@ -33,6 +33,7 @@ from backend.crew import (
     MAX_WORKERS,
     CrewError,
     CrewRun,
+    cancel_crew,
     decompose_task,
     load_crew_for_user,
     rerun_worker_with_notes,
@@ -614,13 +615,16 @@ async def cancel_crew_run(crew_id: str,
     skipped, and the crew closes as ``cancelled`` with its worktrees
     cleaned up per policy. A finished crew cannot be cancelled (409).
     """
-    crew = await _crew_or_404(crew_id, user.id)
-    if crew.status not in ("running",):
+    # P38-STRESS: one conditional UPDATE (running -> cancelling).
+    # The old code mutated the detached row from another session
+    # and committed this one, so the cancel never persisted.
+    won, status = await cancel_crew(db, crew_id, user.id)
+    if status is None:
+        raise HTTPException(status_code=404, detail="Crew not found")
+    if not won:
         raise HTTPException(
             status_code=409,
-            detail=f"Crew is {crew.status}; only a running crew can be cancelled")
-    crew.status = "cancelling"
-    await db.commit()
+            detail=f"Crew is {status}; only a running crew can be cancelled")
     return {"ok": True, "id": crew_id, "status": "cancelling"}
 
 

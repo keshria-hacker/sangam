@@ -17,10 +17,28 @@ own ``verify``/``cert``/``transport`` keep full control — the shared
 context is only a default. Construction still goes through
 ``httpx.AsyncClient`` attribute lookup at call time, so existing test
 patch points on ``httpx.AsyncClient`` keep working.
+
+P38-LOCAL-MODEL: loopback must never ride a proxy. httpx honours
+``HTTP_PROXY``/``ALL_PROXY`` for *every* host unless ``NO_PROXY``
+names it, so on a machine with a proxy in the environment (VPN,
+corporate network, dev tooling) every local engine — Ollama, LM
+Studio, the smart gateway — silently became unreachable: the model
+list came back empty and chat failed with a raw connection error,
+while cloud providers kept working through the proxy. Browsers and
+curl bypass loopback automatically; Sangam now does the same by
+making sure ``NO_PROXY``/``no_proxy`` name ``localhost`` and
+``127.0.0.1`` whenever a proxy is configured. This also repairs the
+common ``[::1]`` bracketed-IPv6 ``NO_PROXY`` entry, which crashes
+httpx 0.27.2 client construction outright (see websearch.py).
+Existing entries are preserved; nothing is touched when no proxy is
+configured. Fixing the environment (rather than each call site) also
+covers clients Sangam does not construct itself — LiteLLM's, and the
+raw ``httpx.get`` local-engine management calls.
 """
 
 from __future__ import annotations
 
+import os
 import ssl
 import threading
 from typing import Any
@@ -29,6 +47,47 @@ import httpx
 
 _context: ssl.SSLContext | None = None
 _context_lock = threading.Lock()
+
+_PROXY_VARS = (
+    "http_proxy", "https_proxy", "all_proxy",
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+)
+_LOOPBACK_BYPASS = ("localhost", "127.0.0.1")
+
+
+def ensure_loopback_proxy_bypass() -> None:
+    """Make loopback bypass any configured proxy (P38-LOCAL-MODEL).
+
+    Idempotent and cheap: reads the proxy env vars and only writes
+    ``NO_PROXY``/``no_proxy`` when a proxy is set and an entry is
+    missing or bracketed-IPv6-broken. Never logs values — a proxy URL
+    may carry a credential.
+    """
+    if not any(os.environ.get(name) for name in _PROXY_VARS):
+        return
+    for name in ("NO_PROXY", "no_proxy"):
+        current = os.environ.get(name, "")
+        entries = [part.strip() for part in current.split(",") if part.strip()]
+        # httpx 0.27.2 crashes constructing a client when a NO_PROXY
+        # entry is bracketed IPv6 ("[::1]"); the bare form is the
+        # spelling it parses. Other entries keep their exact form.
+        fixed = [
+            entry[1:-1] if entry.startswith("[") and entry.endswith("]")
+            and ":" in entry else entry
+            for entry in entries
+        ]
+        lowered = {entry.lower() for entry in fixed}
+        for host in _LOOPBACK_BYPASS:
+            if host not in lowered:
+                fixed.append(host)
+        updated = ",".join(fixed)
+        if updated != current:
+            os.environ[name] = updated
+
+
+# Repair the environment at import: some clients are constructed by
+# libraries (LiteLLM at import time) before Sangam builds its own.
+ensure_loopback_proxy_bypass()
 
 
 def shared_ssl_context() -> ssl.SSLContext:
@@ -48,6 +107,7 @@ def shared_ssl_context() -> ssl.SSLContext:
 
 def async_client(**kwargs: Any) -> httpx.AsyncClient:
     """``httpx.AsyncClient`` without the per-client CA-bundle reload."""
+    ensure_loopback_proxy_bypass()
     kwargs.setdefault("verify", shared_ssl_context())
     return httpx.AsyncClient(**kwargs)
 
@@ -59,5 +119,6 @@ def sync_client(**kwargs: Any) -> httpx.Client:
     call sites (media/image engines, connector backends) paid the
     same reload per construction.
     """
+    ensure_loopback_proxy_bypass()
     kwargs.setdefault("verify", shared_ssl_context())
     return httpx.Client(**kwargs)
