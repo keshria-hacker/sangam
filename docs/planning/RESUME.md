@@ -9682,3 +9682,31 @@ clean. Shape in this worktree: 1,329 routes / 111 modules /
 184 tables / Alembic 68 / 155 JS / 585 test files (579
 top-level). Record: `docs/planning/phase37/P37-CREATIVE-EVERYDAY.md`.
 Coordinator merges; Phase 37 continues non-stop.
+## Phase 37 batch P37-PERF-STRESS (2026-12-16, branch p37-perf)
+Startup deferral beyond lazy routes on Phase 36 base `4ca884ad`
+(eager routes stay at the 37-shared first-paint floor, lazy
+102/1,281 unchanged): `backend.everyday` (348 KB, eager only for
+its two Habit tables) split to light `backend.habit_models`
+(identical re-exports, both registration lists updated);
+`backend.learn`/`backend.memory` package inits resolve public
+names lazily (PEP 562, cached identical objects), memory's
+table-bearing submodules (7 tables) registering explicitly so
+metadata still holds 184 tables at import. Deferred at import:
+everyday, learn classmates/scenario/scoping/slides +
+multimodal_rag, memory benchmark/consolidation/
+consolidate_observations/extract_llm/pinned/visibility — core
+traffic loads none. Measured 15 interleaved pairs: import CPU
+median 2.254→2.229 s (−1.1%, 8/15 pairs, noisy at this size),
+peak RSS 108.7→107.7 MB (−1.0 MB, 15/15); OpenAPI canonical
+byte-identical to base (2,334 paths, sha256 `65a58eaa…`),
+no-shadow both lazy orders, eager kill switch verified. Stress
+siblings: every durable-task lifecycle transition (claim/
+claim-specific/complete/fail/cancel/retry, stale-claim
+reconcile, document checkpoint) is now a conditional update
+from the exact state read — cancel can no longer clobber a
+worker's done (or complete the user's cancelled), two workers
+cannot both claim one queued task, one failure cannot count
+twice, a checkpoint cannot overwrite a concurrent one. Counts
+729/4/0; gates stand (no push, no packaging, flagged
+untouched, language held). Detail:
+`docs/planning/phase37/P37-PERF-STRESS.md`.
