@@ -1,5 +1,35 @@
 # Sangam changelog
 
+## Phase 41 (2026-12-17)
+
+- Spreadsheet: distribution family + DOLLAR/FIXED (75
+  functions, KNOWN_FUNCTIONS 296→371) — both engines,
+  LibreOffice-verified both directions.
+- Search/extraction: renamed places, acronyms,
+  transliterations/compounds folding; extraction honesty;
+  citation folding normalized, never exact.
+- Automation/agent: trigger/integration/budget
+  exactly-once, complete_text spend-family budget gates,
+  CAS transitions.
+- UI round 34: Studio/Polish/Notifications honesty,
+  message-spacing setting (171 settings), mobile 44px.
+- 8 new no-AI everyday tools (egg tray, tuition classes,
+  coconut sale, rangoli powder, mehndi cones, agarbatti
+  packs, diya batch, sugarcane juice).
+- Performance: extension-registry fsync storm 168→0,
+  disabled skill-pack re-enable bug fixed, startup
+  deferral, ETag conditional polls, media settle
+  exactly-once, crew worker merge.
+- Milestone: 8,501 passed-equivalent / 0 genuine / 112 skipped of 8,640 collected (raw
+  8,490/38/112: 25 virtual-LAN + 2 Ollama-environment + 11
+  seam failures fixed and delta-verified); tabs 406 +
+  smoke 155, gates green; counts 729/4/0.
+- Final shape: 624 test files (618 top-level), 171
+  settings, first-load 452,594 B gz, counts 729/4/0.
+  Phase 38 is on GitHub (`5152b7be`) and pulled; Phase
+  39–41 local only. QR pairing works on a real phone;
+  laptop chat and mobile-quality retests still pending.
+
 ## Phase 40 (2026-12-17)
 
 - Spreadsheet: regression family (SLOPE/INTERCEPT/
