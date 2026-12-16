@@ -1,5 +1,4 @@
-/* =========================================================================
-   sangam — Universal AI Chat Platform
+/* ==================================================================   sangam — Universal AI Chat Platform
    Paper / Ink design system
    -------------------------------------------------------------------------
    PAPER (light, default): warm chalk-paper · ink-brown text · soft borders
@@ -6042,3 +6041,43 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   background:color-mix(in srgb,var(--surface-raised) 78%,transparent);}
 body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"]) .inspector-panel{
   background:color-mix(in srgb,var(--surface-raised) 90%,transparent);}
+/* P39-MOBILE (real-phone evidence 2026-12-16: pairing works, mobile
+   looked broken). Measured at 360/390/430px: every chrome control was
+   40px (below the 44px touch floor), form text was 12-14px (phone
+   browsers zoom on focus), the tab strip clipped inactive labels to
+   fragments ("rary"), Settings categories wrapped into a ragged
+   two-column jumble with group labels inline, and section tab rows
+   cut off mid-word with no scroll cue. Phone/coarse-pointer only;
+   desktop and the Phase 23 slim strip are unchanged. */
+@media (pointer:coarse){
+  .icon-btn,.tab-add,.toast-close,.sidebar-drawer-close,.sidebar-search-filter{min-width:44px;min-height:44px;}
+  .tab{min-height:44px;}
+  .tab .tab-close{width:32px;height:32px;}
+  .tab .tab-close::after{inset:-6px;}
+  .sp-cat,.btn-sm,.pill-control{min-height:44px;}
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea{font-size:16px;}
+  .sidebar-search input{min-height:44px;}
+}
+@media (max-width:760px){
+  /* Tab strip: narrower tabs so neighbours stay readable, tighter
+     padding, strip padding matches page padding. */
+  .tab-strip{padding-left:var(--space-4);padding-right:var(--space-4);}
+  .tab{max-width:34vw;padding-left:var(--space-4);padding-right:var(--space-3);gap:var(--space-3);}
+  .tab-active{max-width:44vw;}
+  /* Settings: one calm column of full-width rows; group labels get
+     their own line instead of sitting inline beside a button. */
+  .sp-cats{flex-direction:column;flex-wrap:nowrap;}
+  .sp-cat{width:100%;}
+  .sp-quick-label{display:block;width:100%;}
+  .sp-cats-divider{width:100%;}
+  /* Section tab rows scroll sideways with a visible fade cue and
+     never cut a word without signalling more. */
+  .library-tabs{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+    mask-image:linear-gradient(90deg,black calc(100% - 28px),transparent);}
+  .library-tabs::-webkit-scrollbar{display:none;}
+  /* Everyday forms: label + control rows stack instead of squeezing
+     the control into a sliver (email drafts search, artifacts). */
+  .sp-setting-right{flex-wrap:wrap;}
+  .sp-setting-right input[type="text"],.sp-setting-right select{min-width:0;width:100%;}
+  img,video,canvas,table{max-width:100%;}
+}

@@ -421,7 +421,7 @@ def _frontend_file_response(rel_path: str, request: Request | None = None):
     response = static_file_response(
         rel_path,
         accept_encoding=request.headers.get("accept-encoding") if request else None,
-        if_none_match=request.headers.get("if-none-match") if request else None,
+        if_none_match=(request.headers.get("if-none-match") or request.headers.get("x-sangam-if-none-match")) if request else None,
         query_string=request.url.query if request else "",
     )
     if response is None:

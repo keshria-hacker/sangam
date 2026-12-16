@@ -132,4 +132,14 @@ def static_file_response(
             return Response(
                 content=_compressed(candidate, stat.st_mtime_ns, stat.st_size),
                 media_type=media_type, headers=headers)
+    # P39-MOBILE: binary assets (artwork, fonts) honour the same
+    # conditional as text — FileResponse alone ignored If-None-Match
+    # here, so every warm reload re-sent the artwork and fonts in
+    # full (measured: the only 200s left on a warm phone reload).
+    stat = candidate.stat()
+    etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+    headers["ETag"] = etag
+    if etag in {t.strip().removeprefix("W/")
+                for t in (if_none_match or "").split(",")}:
+        return Response(status_code=304, headers=headers)
     return FileResponse(candidate, headers=headers)

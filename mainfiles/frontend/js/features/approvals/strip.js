@@ -16,7 +16,7 @@ import { showToast } from '../../shared/toast.js';
 import { onLiveEvent } from '../../shared/live_events.js';
 
 
-const POLL_MS = 5000; // same interval as the live run board
+const POLL_MS = 15000; // P39-MOBILE: live events push instantly; this poll is only a fallback (was 5s — 12 req/min on a phone forever)
 let wired = false;
 let lastSignature = '';
 
@@ -246,5 +246,5 @@ export function initApprovalStrip() {
     if (!pillEl.hidden) strip.hidden = false;
   });
   window.setInterval(() => { void refresh(); }, POLL_MS);
-  window.setInterval(() => { void loadPlanPill(pillEl); }, 60000);
+  window.setInterval(() => { if (!document.hidden) void loadPlanPill(pillEl); }, 60000);
 }

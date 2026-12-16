@@ -770,8 +770,11 @@ class LanGateMiddleware:
                         path.lstrip("/") or "index.html",
                         accept_encoding=req_headers.get(
                             b"accept-encoding", b"").decode("latin-1", "ignore"),
-                        if_none_match=req_headers.get(
-                            b"if-none-match", b"").decode("latin-1", "ignore"),
+                        if_none_match=(req_headers.get(
+                            b"if-none-match", b"").decode("latin-1", "ignore")
+                            or req_headers.get(
+                            b"x-sangam-if-none-match", b"").decode(
+                                "latin-1", "ignore")),
                         query_string=(scope.get("query_string") or b"").decode(
                             "latin-1", "ignore"),
                     )
