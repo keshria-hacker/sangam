@@ -9,6 +9,16 @@
   371→391) — both engines, LibreOffice-verified
   both directions (ODDF* preserved there but not
   calculable; documented Excel structure used).
+## Phase 42 (2026-12-17, in progress)
+
+- Search/extraction: renamed places continued, river/food
+  transliterations, network/app/medical acronyms and
+  joined/spaced compounds folding; citation
+  volume/issue/pages/ISSN/ISBN/publisher/section
+  metadata, video chapter/description/default track
+  honesty, structured vehicle/book/person/event/software/
+  medical/place fields, agenda/day/diary/chat/timeline
+  chunk context; citation folding normalized, never exact.
 
 ## Phase 41 (2026-12-17)
 

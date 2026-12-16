@@ -1400,6 +1400,47 @@ _ACRONYM_EXPANSIONS = (
      r"high[ -]definition\s+multimedia\s+interface"),
     ("diy", "do yourself", r"do\s+it\s+yourself"),
     ("asap", "as soon possible", r"as\s+soon\s+as\s+possible"),
+    # P42-EXTRACT-RAG: network/app/medical and everyday
+    # acronyms are how the user writes these (SMS/VPN/DNS/
+    # SEO/CRM/ERP/IOT/NFC/LCD/DNA/HIV/ECG/MRI/VIP/RTO/PUC);
+    # the expansion is the same evidence spelled out.
+    # led/wan stay out — a common verb and a rival reading
+    # the short form cannot settle.
+    ("sms", "short message service",
+     r"short\s+message\s+service"),
+    ("vpn", "virtual private network",
+     r"virtual\s+private\s+network"),
+    ("lan", "local area network", r"local\s+area\s+network"),
+    ("dns", "domain name system", r"domain\s+name\s+system"),
+    ("seo", "search engine optimization",
+     r"search\s+engine\s+optimi[sz]ation"),
+    ("crm", "customer relationship management",
+     r"customer\s+relationship\s+management"),
+    ("erp", "enterprise resource planning",
+     r"enterprise\s+resource\s+planning"),
+    ("iot", "internet things", r"internet\s+of\s+things"),
+    ("nfc", "near field communication",
+     r"near[ -]field\s+communication"),
+    ("lcd", "liquid crystal display",
+     r"liquid\s+crystal\s+display"),
+    ("dna", "deoxyribonucleic acid",
+     r"deoxyribonucleic\s+acid"),
+    ("hiv", "human immunodeficiency virus",
+     r"human\s+immunodeficiency\s+virus"),
+    ("ecg", "electrocardiogram", r"electrocardiogram"),
+    ("mri", "magnetic resonance imaging",
+     r"magnetic\s+resonance\s+imaging"),
+    ("vip", "very important person",
+     r"very\s+important\s+person"),
+    ("rto", "regional transport office",
+     r"regional\s+transport\s+office"),
+    ("puc", "pollution control",
+     r"pollution\s+under\s+control"),
+    ("aka", "also known", r"also\s+known\s+as"),
+    ("fyi", "for your information",
+     r"for\s+your\s+information"),
+    ("ui", "user interface", r"user\s+interface"),
+    ("ux", "user experience", r"user\s+experience"),
 )
 
 
@@ -2100,6 +2141,39 @@ _ALIAS_PAIRS = [
     ("ganpati", "ganesh"), ("cauvery", "kaveri"),
     ("dosai", "dosa"), ("sambhar", "sambar"),
     ("poori", "puri"), ("parantha", "paratha"),
+    # P42-EXTRACT-RAG: the renamed-place list continued
+    # (Karnataka/Andhra/Kerala/Tamil/Bengal/Odisha/Assam/
+    # Bihar old names, Rhodesia/Abyssinia/Dahomey/
+    # Basutoland/Bechuanaland/Nyasaland, Constantinople/
+    # Smyrna/Angora) and river/food/festival
+    # transliteration spellings of the same word.
+    ("mangalore", "mangaluru"), ("shimoga", "shivamogga"),
+    ("tumkur", "tumakuru"), ("bellary", "ballari"),
+    ("bijapur", "vijayapura"), ("cuddapah", "kadapa"),
+    ("bezwada", "vijayawada"), ("cocanada", "kakinada"),
+    ("masulipatnam", "machilipatnam"),
+    ("tellicherry", "thalassery"), ("kasargod", "kasaragod"),
+    ("wynad", "wayanad"), ("chingleput", "chengalpattu"),
+    ("negapatam", "nagapattinam"),
+    ("ramnad", "ramanathapuram"), ("burdwan", "bardhaman"),
+    ("midnapore", "medinipur"), ("berhampore", "baharampur"),
+    ("balasore", "baleshwar"), ("keonjhar", "kendujhar"),
+    ("nowgong", "nagaon"), ("monghyr", "munger"),
+    ("purnea", "purnia"), ("brindavan", "vrindavan"),
+    ("rhodesia", "zimbabwe"), ("abyssinia", "ethiopia"),
+    ("dahomey", "benin"), ("basutoland", "lesotho"),
+    ("bechuanaland", "botswana"), ("nyasaland", "malawi"),
+    ("constantinople", "istanbul"), ("smyrna", "izmir"),
+    ("angora", "ankara"),
+    ("ganga", "ganges"), ("jumna", "yamuna"),
+    ("kistna", "krishna"), ("nerbudda", "narmada"),
+    ("satluj", "sutlej"), ("hugli", "hooghly"),
+    ("bagdad", "baghdad"), ("teheran", "tehran"),
+    ("baisakhi", "vaisakhi"), ("rasogolla", "rasgulla"),
+    ("burfi", "barfi"), ("laddoo", "laddu"),
+    ("jilapi", "jalebi"), ("halva", "halwa"),
+    ("chapatti", "chapati"), ("wada", "vada"),
+    ("oothappam", "uttapam"),
     ("ok", "okay"), ("viz", "namely"),
     ("hrs", "hour"), ("yrs", "year"), ("mos", "month"),
     ("mins", "minute"), ("secs", "second"), ("g", "gram"),
@@ -2295,6 +2369,15 @@ _SPACE_COMPOUNDS = {
         "back|pack", "down|load", "chat|bot", "check|out",
         "feed|back", "super|market", "earth|quake",
         "play|ground", "work|place", "market|place",
+        # P42-EXTRACT-RAG: everyday joined/spaced pairs a
+        # searcher types either way (upload/up load,
+        # toothpaste/tooth paste, microwave/micro wave).
+        "up|load", "hair|cut", "tooth|paste", "sun|screen",
+        "lip|stick", "make|up", "hand|shake", "eye|brow",
+        "fore|head", "dish|washer", "micro|wave",
+        "book|shelf", "bed|sheet", "rain|coat",
+        "volley|ball", "chess|board", "wall|paper",
+        "wrist|watch",
     )
 }
 _SPACE_COMPOUND_JOINED = {
