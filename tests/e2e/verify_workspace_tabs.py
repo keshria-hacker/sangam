@@ -10456,6 +10456,8 @@ def verify_study_drafts(page, url):
     a.get_by_role('button', name='Check my answer').click()
     a_answer.fill('A newer answer draft')
     payload = page.evaluate('studyCalls[2].payload')
+    # P37-AUTO-AGENT: learn spend actions carry an intent key.
+    assert isinstance(payload.pop('idempotency_key', None), str) and payload, payload
     assert payload == {
         'topic': 'Alpha lesson', 'lesson': alpha_lesson, 'answer': 'Submitted Alpha answer',
     }, payload
@@ -10494,7 +10496,9 @@ def verify_study_drafts(page, url):
     title = a.get_by_role('textbox', name='Section title')
     title.fill('Edited section')
     a.get_by_role('button', name='Use this outline').click()
-    assert page.evaluate('studyCalls[6].payload') == {
+    outline_payload = page.evaluate('studyCalls[6].payload')
+    assert isinstance(outline_payload.pop('idempotency_key', None), str) and outline_payload
+    assert outline_payload == {
         'topic': 'Keep a newer topic',
         'outline': [{'title': 'Edited section', 'points': ['Initial point'], 'duration_min': 5}],
     }
