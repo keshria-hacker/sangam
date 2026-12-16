@@ -248,7 +248,8 @@ async def run_single_call_once(  # noqa: PLR0912, PLR0913, PLR0915 — claim + r
     except Exception as exc:  # noqa: BLE001 — recorded, then plain
         from .contracts import redact_error_message  # noqa: PLC0415
 
-        status, error = "error", redact_error_message(str(exc))
+        status, error = "error", scrub_replay_value(
+            redact_error_message(str(exc)))
         raise HTTPException(status_code=502, detail=error) from exc
     finally:
         if release_guard is not None:
