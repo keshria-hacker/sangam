@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Phase 36 P36-EXTRACT-RAG — glued units, durations, form abbreviations, markdown tables, meter/media labels (2026-12-16)
+
+- Search now meets glued units (`500ml`/`500 millilitres`,
+  `50kgs`), duration fractions (`half an hour`/`30 minutes`),
+  Indian form abbreviations (`pvt`, `dist`, `txn`, `dob`,
+  `c/o`, bare `a.m.`), space compounds (`grandmother`,
+  `setup`/`set up`), glued trunk-0 mobiles, military times
+  (`0930 hrs`) and spoken half-amounts (`one and a half
+  lakh`), with prefilter parity verified on real Chroma.
+- An HTML table inside a markdown document is a real table
+  (caption, header, recorded in `tables` with cap totals)
+  instead of glued cells; meter/progress/data values,
+  video/audio and svg labels, and fieldset legends are
+  stated as published; heading permalink glyphs are dropped.
+- Structured floor sizes state their unit, plain-string
+  place addresses and published Person/Organization contact
+  facts are kept; long subsection chunks carry their parent
+  headings; citations fold the new families as normalized,
+  never exact.
+- Counts stay 729/4/0; local only.
+
 ### Phase 35 COMPLETE — milestone verification (2026-12-16)
 
 - Seven batches merged: office `_xlpm.`/ODS names/chart
