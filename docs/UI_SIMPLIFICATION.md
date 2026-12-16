@@ -41,7 +41,7 @@
 > **Refresh (2026-12-16, Phase 39 close):** Settings 12 categories × **33** custom sections / 168 schema settings, **29** feature tabs, frontend modules **156**, latest milestone suite **8,344 passed-equivalent / 112 skipped** (Phase 39 close; UI round 32 Email/Calendar unseen-state honesty, picker Start-here/hidden per user, saved-theme tab bar, letter spacing, exact chat width). The Oct-26 record below stays historical.
 >
 > **Refresh (2026-12-16, Phase 39 late defect fixes):** 169 schema settings (`backgroundScope` — background artwork everywhere), plain one-line model box, calm composer with secondary controls behind More, phone 44px touch targets / 16px form text / calmer tab+Settings layout; QR pairing works on a real phone, mobile-quality + laptop chat retests pending. Latest milestone suite unchanged (delta new 20 + neighbours 356 passed, tabs 406 + smoke 155).
-> **Refresh (2026-12-16, Phase 40 seam):** 170 schema settings (`inspectorWidth` — details/inspector panel width, UI33 Voice/Media/Teams honesty, 44px/16px phone floors completed); first-load 452,364 B gz; 616 test files (610 top-level).
+> **Refresh (2026-12-17, Phase 40 complete):** 170 schema settings (`inspectorWidth` — details/inspector panel width, UI33 Voice/Media/Teams honesty, 44px/16px phone floors completed); first-load 452,364 B gz; 618 test files (612 top-level); latest milestone suite **8,429 passed-equivalent / 112 skipped** (Phase 40 close), then whole-night A-to-Z + live tiny-local-model testing, consolidation delta 100 passed. QR pairing works on a real phone; mobile-quality + laptop chat retests pending.
 
 **Branch:** `integration/full-program` · **Base:** `85a8784` (post-all-in-one)
 **Scope:** frontend/UI ONLY. No new features, no new backend routes, no new
