@@ -686,6 +686,31 @@ def keyword_where_document(  # noqa: PLR0912, PLR0915 — one branch per spellin
         # website -> web site, 21 -> twenty one).
         for variant in _PREFILTER_FORMS.get(term, ()):
             add(variant)
+        # P33-EXTRACT-RAG: phrase spellings of digit and
+        # clock-time canonicals (500000 -> five lakh,
+        # time1500 -> 3 pm / 15:00).
+        for variant in _digit_phrase_forms(term):
+            add(variant)
+            add(variant.capitalize())
+        for variant in _time_prefilter_forms(term):
+            add(variant)
+        # P34-EXTRACT-RAG: period-phrase spellings of a
+        # period canonical (period14d -> fortnight/14 days).
+        for variant in _PERIOD_PREFILTER_FORMS.get(term, ()):
+            add(variant)
+        # P35-EXTRACT-RAG: frequency-phrase spellings.
+        for variant in _FREQUENCY_PREFILTER_FORMS.get(term, ()):
+            add(variant)
+        # P36-EXTRACT-RAG: duration-phrase spellings.
+        for variant in _DURATION_PREFILTER_FORMS.get(term, ()):
+            add(variant)
+        dur_match = re.fullmatch(r"dur(\d+)m", term)
+        if dur_match:
+            add(f"{dur_match.group(1)} minutes")
+            add(f"{dur_match.group(1)} mins")
+            total = int(dur_match.group(1))
+            if total % 60 == 0:
+                add(f"{total // 60} hours")
         if term.isdigit() and len(term) >= 4 and not term.startswith("0"):
             add(f"{int(term):,}")
             head, tail = term[:-3], term[-3:]
@@ -1119,8 +1144,132 @@ def _join_invisible(text: str) -> str:
     return text
 
 
-def _prepare(text: str) -> str:
+def _repair_mojibake(text: str) -> str:
+    """Double-encoded UTF-8 read back (cafÃ© -> café).
+
+    P34-EXTRACT-RAG: a chunk stored from a mislabelled page
+    carries cafÃ©/â€œsmartâ€\x9d; searching café found nothing.
+    Only a token whose cp1252/latin-1 bytes decode as clean
+    UTF-8 with no marker left is repaired — legitimate text
+    (São, a lone Ã) does not decode that way and stays."""
+    def repair(match: re.Match) -> str:
+        token = match.group(0)
+        raw = bytearray()
+        for ch in token:
+            try:
+                raw.extend(ch.encode("cp1252"))
+            except UnicodeEncodeError:
+                if ord(ch) > 0xFF:
+                    return token
+                raw.append(ord(ch))
+        try:
+            decoded = bytes(raw).decode("utf-8")
+        except UnicodeDecodeError:
+            return token
+        if decoded == token or "Ã" in decoded or "â" in decoded:
+            return token
+        return decoded
+
+    return re.sub(r"\S*(?:Ã|â€)\S*", repair, text)
+
+
+# P34-EXTRACT-RAG: Indian acronyms are how the user writes
+# these; the expansion is the same evidence spelled out.
+# PAN is case-sensitive (a pan is also a cooking word).
+_ACRONYM_EXPANSIONS = (
+    ("gst", "goods services tax", r"goods\s+and\s+services\s+tax"),
+    ("emi", "equated monthly instalment installment",
+     r"equated\s+monthly\s+instal{1,2}ment"),
+    ("upi", "unified payments interface",
+     r"unified\s+payments\s+interface"),
+    ("neft", "national electronic funds transfer",
+     r"national\s+electronic\s+funds\s+transfer"),
+    ("ifsc", "indian financial system code",
+     r"indian\s+financial\s+system\s+code"),
+    ("otp", "one time password", r"one[ -]time\s+password"),
+    ("kyc", "know your customer", r"know\s+your\s+customer"),
+    # P36-EXTRACT-RAG: the form-field shortening every Indian
+    # application form uses.
+    ("dob", "date of birth", r"date\s+of\s+birth"),
+)
+
+
+# P36-EXTRACT-RAG: a number glued to its unit (500ml, 50kgs,
+# 1.5kg) is the spaced spelling written tight. Only known unit
+# suffixes split — a model number (iphone15) and single-letter
+# suffixes (5g the network, not 5 grams) never do.
+_GLUED_UNIT_RE = re.compile(
+    r"(?<!\w)(\d+(?:\.\d+)?)"
+    r"(millilitres?|milliliters?|kilograms?|kilometres?|"
+    r"kilometers?|centimetres?|centimeters?|millimetres?|"
+    r"millimeters?|litres?|liters?|metres?|meters?|grams?|"
+    r"kgs?|mgs?|mls?|kms?|cms?|mms?|fts?|feet|foot|inches|"
+    r"inch|hrs?|mins?|secs?|yrs?|mos|gbs?|mbs?|tbs?|kbs?|"
+    r"khz|mhz|ghz|hz|kws?|mws?|kcals?|cals?|oz|lbs?|yds?|"
+    r"mph|kmph|sqft)\b", re.IGNORECASE)
+
+
+def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spelling family
     prepared = text or ""
+    if "Ã" in prepared or "â€" in prepared:
+        prepared = _repair_mojibake(prepared)
+    lowered = prepared.casefold()
+    for abbr, words, phrase in _ACRONYM_EXPANSIONS:
+        if abbr in lowered:
+            prepared = re.sub(
+                rf"(?i)\b{abbr}\b", f"{abbr} {words}", prepared)
+        if words.split()[0] in lowered:
+            prepared = re.sub(
+                rf"(?i)\b{phrase}\b",
+                lambda m, a=abbr: f"{m.group(0)} {a}", prepared)
+    if "PAN" in prepared:
+        prepared = re.sub(
+            r"\bPAN\b", "PAN permanent account number", prepared)
+    # The phrase side does not add "pan" (a pan is a cooking
+    # word); the prefilter spells PAN for a phrase query and
+    # the document side above expands PAN to the phrase.
+    if "km/hr" in lowered or "km / hr" in lowered:
+        prepared = re.sub(r"(?i)\bkm\s*/\s*hr\b", "kmh", prepared)
+    if "m/s" in lowered:
+        prepared = re.sub(
+            r"(?<![\w/])m/s(?![\w/])",
+            "m/s metres meters per second", prepared,
+            flags=re.IGNORECASE)
+    if "cetera" in lowered:
+        prepared = re.sub(r"(?i)\bet\s+cetera\b", "etc", prepared)
+    # P35-EXTRACT-RAG: i.e. is "that is" spelled short, a/c
+    # before number/details is the account (a/c alone is also
+    # air conditioning and stays), w/o is without.
+    if "that is" in lowered:
+        prepared = re.sub(r"(?i)\bthat\s+is\b", "that is ie",
+                          prepared)
+    if "a/c" in lowered:
+        prepared = re.sub(
+            r"(?i)\ba/c(?=\s+(?:number|no\.?|details)\b)",
+            "account", prepared)
+    if "w/o" in lowered:
+        prepared = re.sub(r"(?i)(?<!\w)w/o(?!\w)", "without",
+                          prepared)
+    # P36-EXTRACT-RAG: Indian form shortenings c/o, s/o, d/o
+    # (w/o above stays "without"; the wife-of reading is not
+    # guessed), dotted meridiems standing alone (a.m. is am),
+    # mph spelled out, and glued units split (500ml).
+    if "/o" in lowered:
+        for short, words in (("c/o", "care of"),
+                             ("s/o", "son of"),
+                             ("d/o", "daughter of")):
+            prepared = re.sub(
+                rf"(?i)(?<!\w){short}(?!\w)", words, prepared)
+    if ".m" in lowered:
+        prepared = re.sub(r"(?i)\ba\.m\.?(?!\w)", "am", prepared)
+        prepared = re.sub(r"(?i)\bp\.m\.?(?!\w)", "pm", prepared)
+    if "mph" in lowered or "miles per hour" in lowered:
+        prepared = re.sub(r"(?i)\bmph\b",
+                          "mph miles per hour", prepared)
+        prepared = re.sub(r"(?i)\bmiles\s+per\s+hour\b",
+                          "miles per hour mph", prepared)
+    if any(ch.isdigit() for ch in prepared):
+        prepared = _GLUED_UNIT_RE.sub(r"\1 \2", prepared)
     if any(mark in prepared for mark in _INVISIBLE_MARKS) or any(
             "\u202a" <= ch <= "\u202e" or "\u2066" <= ch <= "\u2069"
             or "\ufe00" <= ch <= "\ufe0f" for ch in prepared):
@@ -1154,6 +1303,58 @@ def _prepare(text: str) -> str:
             r"seven|eight|nine)\b",
             lambda m: m.group(1).casefold() + m.group(2).casefold(),
             prepared)
+        # P33-EXTRACT-RAG: compound ordinals join the same way
+        # (twenty-first / 21st — the P32 leftover scored 0).
+        prepared = re.sub(
+            r"(?i)\b(twenty|thirty|forty|fifty|sixty|seventy|"
+            r"eighty|ninety)[- ](first|second|third|fourth|fifth|"
+            r"sixth|seventh|eighth|ninth)\b",
+            lambda m: m.group(1).casefold() + m.group(2).casefold(),
+            prepared)
+    # P33-EXTRACT-RAG: dotted Latin abbreviations, squared/
+    # cubed units, version shorthand, decimal fractions and
+    # dimension spellings are the same term written short
+    # (e.g./for example, m²/square metres, v2/version 2,
+    # 0.5/half, 3x4/3×4). The spelled form rides beside the
+    # short one; a hex literal (0x10) is not a dimension.
+    if "." in prepared:
+        prepared = re.sub(r"(?i)\be\.g\.?(?=\s|$|[,;:])",
+                          "eg example", prepared)
+        prepared = re.sub(r"(?i)\bi\.e\.?(?=\s|$|[,;:])",
+                          "ie that is", prepared)
+        prepared = re.sub(r"(?<!\d)0\.5(?!\d)", "0.5 half", prepared)
+        prepared = re.sub(r"(?<!\d)0\.25(?!\d)",
+                          "0.25 quarter", prepared)
+        prepared = re.sub(r"(?<!\d)0\.75(?!\d)",
+                          "0.75 three quarters", prepared)
+    if "²" in prepared or "³" in prepared:
+        prepared = prepared.replace("m²", "m2 square metres")
+        prepared = prepared.replace("m³", "m3 cubic metres")
+        prepared = prepared.replace("ft²", "ft2 square feet")
+    if "sq" in prepared.casefold():
+        prepared = re.sub(r"(?i)\bsq\.?\s*ft\.?\b|\bsqft\b",
+                          "sqft square feet", prepared)
+        # P35-EXTRACT-RAG: sq m / sq km / sq cm beside sq ft.
+        prepared = re.sub(
+            r"(?i)\bsq\.?\s*km\.?\b|\bsqkm\b",
+            "sqkm square kilometres kilometers", prepared)
+        prepared = re.sub(
+            r"(?i)\bsq\.?\s*cm\.?\b|\bsqcm\b",
+            "sqcm square centimetres centimeters", prepared)
+        prepared = re.sub(
+            r"(?i)\bsq\.?\s*m\.?\b|\bsqm\b",
+            "sqm square metres meters", prepared)
+    if "v" in prepared.casefold():
+        prepared = re.sub(
+            r"(?i)(?<![\w.])v(\d+(?:\.\d+)?)\b",
+            lambda m: f"v{m.group(1)} version {m.group(1)}",
+            prepared)
+    if "x" in prepared.casefold() or "×" in prepared:
+        prepared = re.sub(
+            r"(?<![\w.])(\d+)\s*[x×]\s*(\d+)(?![\w])",
+            lambda m: m.group(0) if m.group(1) == "0"
+            else f"{m.group(1)} {m.group(2)}",
+            prepared)
     if "+" in prepared or "#" in prepared or "." in prepared:
         for pattern, replacement in _TECH_SPELLINGS:
             prepared = pattern.sub(replacement, prepared)
@@ -1165,6 +1366,10 @@ def _prepare(text: str) -> str:
         prepared = re.sub(r"(?i)°\s*c\b", " celsius", prepared)
         prepared = re.sub(r"(?i)°\s*f\b", " fahrenheit", prepared)
         prepared = re.sub(r"(?<=\d)\s*%", " percent", prepared)
+        # P35-EXTRACT-RAG: a bare headline "% increase" is the
+        # percent word in symbol form.
+        prepared = re.sub(r"(?:^|(?<=[\s(]))%(?=\s)",
+                          "percent", prepared)
         prepared = re.sub(r"(?<=\d)\s*°", " degrees", prepared)
         prepared = re.sub(r"(?<=\d)\s*′", " feet", prepared)
         prepared = re.sub(r"(?<=\d)\s*″", " inches", prepared)
@@ -1326,8 +1531,28 @@ _ORDINALS = {
     "thirteenth": "13th", "fourteenth": "14th", "fifteenth": "15th",
     "sixteenth": "16th", "seventeenth": "17th",
     "eighteenth": "18th", "nineteenth": "19th", "twentieth": "20th",
+    # P33-EXTRACT-RAG: the tens/hundred/thousand ordinals and
+    # compound ordinals (twenty-first/21st) join first..twentieth.
+    "thirtieth": "30th", "fortieth": "40th", "fiftieth": "50th",
+    "sixtieth": "60th", "seventieth": "70th", "eightieth": "80th",
+    "ninetieth": "90th", "hundredth": "100th",
+    "thousandth": "1000th",
 }
+_ORDINAL_UNITS = {
+    "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5,
+    "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9,
+}
+_COMPOUND_ORDINALS = {}
+for _ten, _tens in (("twenty", 20), ("thirty", 30), ("forty", 40),
+                    ("fifty", 50), ("sixty", 60), ("seventy", 70),
+                    ("eighty", 80), ("ninety", 90)):
+    for _unit, _digit in _ORDINAL_UNITS.items():
+        _number = _tens + _digit
+        _suffix = {1: "st", 2: "nd", 3: "rd"}.get(_digit, "th")
+        _COMPOUND_ORDINALS[_ten + _unit] = f"{_number}{_suffix}"
 _ORDINAL_WORDS = {digit: word for word, digit in _ORDINALS.items()}
+_ORDINAL_WORDS.update(
+    {digit: word for word, digit in _COMPOUND_ORDINALS.items()})
 _SYMBOL_FORMS = {
     "percent": ("%",), "degree": ("°",), "degrees": ("°",),
     "celsius": ("°C", "°c"), "fahrenheit": ("°F", "°f"),
@@ -1465,6 +1690,40 @@ _ALIAS_PAIRS = [
     ("aug", "august"), ("sep", "september"),
     ("sept", "september"), ("oct", "october"),
     ("nov", "november"), ("dec", "december"),
+    # P33-EXTRACT-RAG: weekday shortenings beside the month
+    # ones (sat/sun stay out — a verb and a noun themselves).
+    ("mon", "monday"), ("tue", "tuesday"), ("tues", "tuesday"),
+    ("wed", "wednesday"), ("thu", "thursday"),
+    ("thur", "thursday"), ("thurs", "thursday"),
+    ("fri", "friday"),
+    ("qty", "quantity"), ("amt", "amount"), ("rs", "rupee"),
+    ("kmph", "kmh"), ("eg", "example"),
+    # P34-EXTRACT-RAG: Indian spellings/abbreviations and the
+    # British forms no rule spells (favourite's our is not at
+    # the end, enrolment's doubled l takes -ment).
+    ("aadhar", "aadhaar"), ("wt", "weight"),
+    ("appt", "appointment"), ("pic", "picture"),
+    # P35-EXTRACT-RAG: address/time shortenings and the
+    # okay spelling (apt/pc stay out — adjective / ambiguous).
+    ("bldg", "building"), ("hwy", "highway"),
+    # P36-EXTRACT-RAG: form/company shortenings (pvt/dist/
+    # asst/txn/mob/tel/addr/misc), kilo, xmas, focussed and
+    # the remaining unit shortenings (yd/lbs/kgs).
+    ("pvt", "private"), ("dist", "district"),
+    ("asst", "assistant"), ("txn", "transaction"),
+    ("mob", "mobile"), ("tel", "telephone"),
+    ("addr", "address"), ("misc", "miscellaneous"),
+    ("kilo", "kilogram"), ("kilos", "kilogram"),
+    ("xmas", "christmas"), ("focussed", "focused"),
+    ("yd", "yard"), ("yds", "yard"), ("lbs", "pound"),
+    ("kgs", "kilogram"),
+    ("ok", "okay"), ("viz", "namely"),
+    ("hrs", "hour"), ("yrs", "year"), ("mos", "month"),
+    ("mins", "minute"), ("secs", "second"), ("g", "gram"),
+    ("favourite", "favorite"), ("enrolment", "enrollment"),
+    ("fulfilment", "fulfillment"), ("whisky", "whiskey"),
+    ("l", "litre"), ("l", "liter"), ("annual", "yearly"),
+    ("sceptical", "skeptical"), ("scepticism", "skepticism"),
     ("km", "kilometer"), ("km", "kilometre"),
     ("cm", "centimeter"), ("cm", "centimetre"),
     ("mm", "millimeter"), ("mm", "millimetre"),
@@ -1622,6 +1881,12 @@ _SPACE_COMPOUNDS = {
         "high|way", "foot|ball", "base|ball", "basket|ball",
         "news|paper", "book|store", "class|room", "bed|room",
         "bath|room", "living|room", "dining|room",
+        # P36-EXTRACT-RAG: family/everyday compounds and the
+        # phrasal-verb spellings (set up/setup, log in/login).
+        "grand|mother", "grand|father", "school|bag",
+        "water|bottle", "air|conditioner", "set|up",
+        "log|in", "sign|up", "check|in", "follow|up",
+        "wi|fi",
     )
 }
 _SPACE_COMPOUND_JOINED = {
@@ -1635,8 +1900,34 @@ _NEGATED_CONTRACTIONS = frozenset({
 # the prefilter (half in "1/2", not in "don't", website in
 # "web site", 21 in "twenty one").
 _PREFILTER_FORMS: dict[str, tuple[str, ...]] = {
-    "half": ("1/2", "½"),
-    "quarter": ("1/4", "¼"),
+    "half": ("1/2", "½", "0.5"),
+    "quarter": ("1/4", "¼", "0.25"),
+    # P33-EXTRACT-RAG: document spellings of the short forms.
+    "kmh": ("km/h", "KM/H", "km/hr", "KM/HR", "kmph", "KMPH"),
+    # P34-EXTRACT-RAG: document spellings of the litre symbol,
+    # metres-per-second and et cetera.
+    "litre": (" L", " l", " L.", " ltr", " Ltr"),
+    "liter": (" L", " l", " L.", " ltr", " Ltr"),
+    "metre": ("m/s",),
+    "meter": ("m/s",),
+    "etc": ("et cetera", "Et cetera"),
+    "permanent": ("PAN",),
+    # P35-EXTRACT-RAG: document spellings of the short forms.
+    "ie": ("i.e.", "that is", "That is"),
+    "account": ("a/c", "A/c"),
+    "without": ("w/o", "W/o"),
+    "square": ("m²", "ft²", "sq m", "sq. m.", "sq km",
+               "sq. km.", "sq cm", "sq ft", "sq. ft."),
+    "cubic": ("m³",),
+    "eg": ("e.g.", "e.g"),
+    # P36-EXTRACT-RAG: document spellings of the form
+    # shortenings and dotted meridiems.
+    "care": ("c/o", "C/o"),
+    "son": ("s/o", "S/o"),
+    "daughter": ("d/o", "D/o"),
+    "am": ("a.m.", "A.M.", "a.m"),
+    "pm": ("p.m.", "P.M.", "p.m"),
+    "example": ("e.g.", "e.g"),
     "percent": ("per cent", "Per cent", "PER CENT"),
     "not": ("don't", "dont", "can't", "cant", "won't", "wont",
             "isn't", "isnt", "doesn't", "doesnt", "didn't",
@@ -1649,6 +1940,19 @@ for _joined, _parts in _SPACE_COMPOUND_JOINED.items():
     _PREFILTER_FORMS[_joined] = (
         _spaced, _spaced.capitalize(), _spaced.upper())
 for _word, _digit in _COMPOUND_CARDINALS.items():
+    for _ten in _TENS:
+        if _word.startswith(_ten):
+            _spaced = f"{_ten} {_word[len(_ten):]}"
+            break
+    _forms = (_spaced, _spaced.capitalize(),
+              _spaced.replace(" ", "-"),
+              _spaced.capitalize().replace(" ", "-"))
+    _PREFILTER_FORMS[_digit] = _forms
+    _PREFILTER_FORMS[_word] = _forms
+# P33-EXTRACT-RAG: compound ordinals spell the same way
+# (21st prefetches "twenty-first"; the joined token alone
+# is not a substring of either document spelling).
+for _word, _digit in _COMPOUND_ORDINALS.items():
     for _ten in _TENS:
         if _word.startswith(_ten):
             _spaced = f"{_ten} {_word[len(_ten):]}"
@@ -1769,6 +2073,9 @@ def _variant_group(raw: str, term: str) -> set[str]:  # noqa: PLR0912 — one br
     if term in _ORDINALS:
         group.add(_ORDINALS[term])
         group.add(_ORDINALS[term][:-2])
+    elif term in _COMPOUND_ORDINALS:
+        group.add(_COMPOUND_ORDINALS[term])
+        group.add(_COMPOUND_ORDINALS[term][:-2])
     elif term in _ORDINAL_WORDS:
         group.add(_ORDINAL_WORDS[term])
         group.add(term[:-2])
@@ -1789,6 +2096,24 @@ def _variant_group(raw: str, term: str) -> set[str]:  # noqa: PLR0912 — one br
         group.add(_COMPOUND_CARDINAL_WORDS[term])
     if term in _NEGATED_CONTRACTIONS:
         group.add("not")
+    # P33-EXTRACT-RAG: a dozen is twelve, and the squared/
+    # cubed unit tokens carry their spelled form.
+    if term == "dozen":
+        group.add("12")
+    elif term == "12":
+        group.add("dozen")
+    elif term == "m2":
+        group.update(("square", "metre", "meter"))
+    elif term == "m3":
+        group.update(("cubic", "metre", "meter"))
+    elif term == "sqft":
+        group.update(("square", "foot", "feet"))
+    elif term == "sqm":
+        group.update(("square", "metre", "meter"))
+    elif term == "sqkm":
+        group.update(("square", "kilometre", "kilometer"))
+    elif term == "sqcm":
+        group.update(("square", "centimetre", "centimeter"))
     return {v for v in group if v and v not in _STOPWORDS}
 
 
@@ -1814,7 +2139,740 @@ def _space_compounds(text: str) -> list[tuple[str, list[str]]]:
     return out
 
 
-def tokenize(text: str) -> list[str]:
+# P33-EXTRACT-RAG: amount and clock-time phrases are one piece
+# of evidence spelled two ways — "five lakh"/500000, "2.5
+# crore"/25000000, "one hundred five"/105, "3 pm"/"15:00".
+# tokenize emits a canonical token beside the phrase's own
+# terms (the digits for an amount, timeHHMM for a clock time),
+# so either spelling scores against either document spelling;
+# coverage counts the phrase once, and the prefilter spells
+# the phrase back for a digit/canonical query. Indian scales
+# (lakh/crore) are first-class: they are how the user writes
+# amounts. A malformed number phrase ("twenty twenty",
+# "five lakh crore") emits nothing — never a guessed value.
+_AMOUNT_SCALES = {
+    "hundred": 100, "thousand": 1_000, "lakh": 100_000,
+    "lac": 100_000, "million": 1_000_000, "crore": 10_000_000,
+    "billion": 1_000_000_000, "trillion": 1_000_000_000_000,
+    "dozen": 12,
+}
+_AMOUNT_WORDS = (  # noqa: SIM905 — a word list reads as words
+    "zero one two three four five six seven eight nine ten "
+    "eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty thirty forty fifty sixty seventy "
+    "eighty ninety hundred thousand lakh lakhs lac lacs million "
+    "crore crores billion trillion dozen").split()  # noqa: SIM905
+_AMOUNT_PHRASE_RE = re.compile(
+    r"(?i)\b(?:a|an|half|quarter|"
+    + "|".join(_AMOUNT_WORDS)
+    + r")(?:[ -](?:and|a|an|half|quarter|"
+    + "|".join(_AMOUNT_WORDS) + r"))*\b")
+_AMOUNT_DIGIT_RE = re.compile(
+    r"(?<!\d)(\d+(?:\.\d+)?)\s*"
+    r"(thousand|lakh|lakhs|lac|lacs|million|crore|crores|"
+    r"billion|dozen)\b", re.IGNORECASE)
+_TIME_RE = re.compile(
+    r"(?<!\d)(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])\.?m\.?\b"
+    r"|(?<!\d)(\d{1,2}):(\d{2})(?::\d{2})?(?!\d)"
+    r"|(?<!\d)(\d{1,2})(?:\.(\d{2}))?\s*([ap])\.?m\.?\b"
+    r"|\b(noon|midnight)\b", re.IGNORECASE)
+# P34-EXTRACT-RAG: the remaining amount/time/phone/period
+# spellings — 5k/1.5k, compound Indian amounts (1 lakh 50
+# thousand), spoken times (quarter to four), grouped Indian
+# mobile numbers (+91 98765 43210) and period phrases
+# (fortnight/14 days, p.a./per annum).
+_K_AMOUNT_RE = re.compile(
+    r"(?<![\w.])(\d+(?:\.\d+)?)\s*k\b", re.IGNORECASE)
+_AMOUNT_GROUP_RE = re.compile(
+    r"\b(\d+(?:\.\d+)?|(?:twenty|thirty|forty|fifty|sixty|"
+    r"seventy|eighty|ninety)(?:[ -](?:one|two|three|four|five|"
+    r"six|seven|eight|nine))?|one|two|three|four|five|six|"
+    r"seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
+    r"fifteen|sixteen|seventeen|eighteen|nineteen)\s+"
+    r"(thousand|lakh|lakhs|lac|lacs|million|crore|crores|"
+    r"billion|trillion)\b", re.IGNORECASE)
+_SPOKEN_TIME_RE = re.compile(
+    r"\b(half|quarter|five|ten|twenty(?:[ -]five)?)\s+"
+    r"(past|to)\s+"
+    r"(one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|noon|midnight|\d{1,2})"
+    r"(?:\s*(a\.?m\.?|p\.?m\.?|in the morning|"
+    r"in the afternoon|in the evening))?\b", re.IGNORECASE)
+_PHONE_RE = re.compile(
+    r"\+91[\s-]?([6-9]\d{4})[\s-]?(\d{5})(?!\d)"
+    r"|(?<!\d)0([6-9]\d{4})[\s-](\d{5})(?!\d)"
+    r"|(?<!\d)([6-9]\d{4})[\s-](\d{5})(?!\d)"
+    # P36-EXTRACT-RAG: glued trunk/country code (09876543210,
+    # +919876543210) is the same bare mobile.
+    r"|\+91([6-9]\d{9})(?!\d)"
+    r"|(?<!\d)0([6-9]\d{9})(?!\d)")
+_PERIOD_RES = (
+    ("period1d", re.compile(r"\b(?:daily|per\s+day)\b", re.I)),
+    ("period7d", re.compile(r"\b(?:weekly|per\s+week)\b", re.I)),
+    ("period2d", re.compile(
+        r"\b(?:every\s+other\s+day|alternate\s+days|"
+        r"every\s+two\s+days|every\s+2\s+days)\b", re.I)),
+    ("period14d", re.compile(
+        r"\b(?:fortnight(?:ly)?|14\s+days|fourteen\s+days|"
+        r"two\s+weeks|2\s+weeks|every\s+other\s+week)\b", re.I)),
+    ("period1mo", re.compile(r"\b(?:monthly|per\s+month)\b", re.I)),
+    ("period3mo", re.compile(
+        r"\b(?:quarterly|per\s+quarter|every\s+three\s+months|"
+        r"every\s+3\s+months)\b", re.I)),
+    ("period6mo", re.compile(
+        r"\b(?:half[ -]yearly|semi[ -]?annual(?:ly)?|"
+        r"every\s+six\s+months|every\s+6\s+months)\b", re.I)),
+    ("period1y", re.compile(
+        r"\b(?:annual(?:ly)?|yearly|per\s+year|per\s+annum)\b"
+        r"|\bp\.a\.(?!\w)", re.I)),
+)
+_PERIOD_PREFILTER_FORMS = {
+    "period2d": ("every other day", "alternate days",
+                 "every two days"),
+    "period1d": ("daily", "Daily", "per day"),
+    "period7d": ("weekly", "Weekly", "per week"),
+    "period14d": ("fortnight", "Fortnight", "14 days",
+                  "fourteen days", "two weeks"),
+    "period1mo": ("monthly", "Monthly", "per month"),
+    "period3mo": ("quarterly", "Quarterly", "per quarter",
+                  "every three months"),
+    "period6mo": ("half-yearly", "half yearly", "semi-annual",
+                  "every six months"),
+    "period1y": ("annual", "Annual", "yearly", "Yearly",
+                 "per year", "per annum", "p.a."),
+}
+# P35-EXTRACT-RAG: the recorded P34 leftovers that are
+# presentation, not arithmetic — spoken years (twenty
+# twenty-six), STD landlines (011-4155 1234 is the bare
+# subscriber number with its area code), frequency phrases
+# (twice a day / two times daily) and night/noon spoken
+# times (9 at night, quarter past noon). Unit conversions
+# and biweekly (twice a week or every two weeks) stay
+# unfolded: arithmetic / genuinely ambiguous.
+_YEAR_CENTURIES = {
+    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
+    "fourteen": 14, "fifteen": 15, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "twenty": 20,
+}
+_SPOKEN_YEAR_RE = re.compile(
+    r"\b(ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
+    r"seventeen|eighteen|nineteen|twenty)[ -]"
+    r"(hundred|(?:oh|zero)[ -](?:one|two|three|four|five|six|"
+    r"seven|eight|nine)|ten|eleven|twelve|thirteen|fourteen|"
+    r"fifteen|sixteen|seventeen|eighteen|nineteen|"
+    r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+    r"(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?)"
+    r"\b", re.IGNORECASE)
+_LANDLINE_RE = re.compile(
+    r"(?<!\d)(?:\+91[\s-]?|0)"
+    r"(11|22|33|44|20|40|79|80|\d{3,4})[\s-]"
+    r"(\d[\d\s-]{4,}\d)(?!\d)")
+_FREQUENCY_RE = re.compile(
+    r"\b(once|twice|thrice|one\s+time|two\s+times|three\s+times|"
+    r"four\s+times|\d+\s+times)"
+    r"(?:\s+(?:a|per|every)\s+(day|week|month|year)"
+    r"|\s+(daily|weekly|monthly|yearly))?\b",
+    re.IGNORECASE)
+_FREQUENCY_COUNTS = {"once": 1, "twice": 2, "thrice": 3,
+                     "one": 1, "two": 2, "three": 3, "four": 4}
+_FREQUENCY_UNITS = {"day": "d", "daily": "d", "week": "w",
+                    "weekly": "w", "month": "mo",
+                    "monthly": "mo", "year": "y", "yearly": "y"}
+_FREQUENCY_PREFILTER_FORMS = {
+    "freq1x": ("once", "one time", "1 times"),
+    "freq2x": ("twice", "two times", "2 times"),
+    "freq3x": ("thrice", "three times", "3 times"),
+    "freq4x": ("four times", "4 times"),
+    "freq1d": ("once a day", "daily", "one time a day"),
+    "freq2d": ("twice a day", "two times daily",
+               "twice daily", "2 times a day"),
+    "freq3d": ("thrice a day", "three times daily"),
+    "freq1w": ("once a week", "weekly"),
+    "freq2w": ("twice a week", "two times weekly"),
+    "freq1mo": ("once a month", "monthly"),
+    "freq2mo": ("twice a month", "two times monthly"),
+    "freq1y": ("once a year", "yearly"),
+}
+_NIGHT_TIME_RE = re.compile(
+    r"\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|"
+    r"ten|eleven|twelve)(?::(\d{2}))?\s+"
+    r"(at\s+night|in\s+the\s+evening|in\s+the\s+afternoon|"
+    r"in\s+the\s+morning)\b", re.IGNORECASE)
+# P36-EXTRACT-RAG: duration fractions and hour/minute
+# durations (half an hour / 30 minutes, one and a half hours /
+# 90 minutes, 2 hours / 120 minutes) — the fortnight/14-days
+# precedent: one stated duration, two spellings. A different
+# duration never meets. Military clock (0930 hrs) is 9:30 am
+# with the unit stated; a bare 0930 is an amount, not a time.
+_DURATION_RE = re.compile(
+    r"\b(?:(half|quarter|three[ -]quarters?)(?:\s+of)?\s+an?\s+hour"
+    r"|(half|quarter)[ -]hour"
+    r"|(one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|\d+(?:\.\d+)?)(\s+and\s+a\s+half)?\s+"
+    r"(hours?|hrs?|minutes?|mins?)"
+    r"|(an?)\s+(hour|minute))\b", re.IGNORECASE)
+_DURATION_PREFILTER_FORMS = {
+    "dur15m": ("quarter of an hour", "quarter hour",
+               "15 minutes", "15 mins"),
+    "dur30m": ("half an hour", "half hour",
+               "30 minutes", "30 mins"),
+    "dur45m": ("three quarters of an hour", "45 minutes"),
+    "dur60m": ("an hour", "one hour", "60 minutes"),
+    "dur90m": ("one and a half hours", "90 minutes"),
+    "dur120m": ("two hours", "2 hours", "120 minutes"),
+}
+_MILITARY_TIME_RE = re.compile(
+    r"(?<!\d)([01]\d|2[0-3])([0-5]\d)\s*(?:hrs?|hours)\b",
+    re.IGNORECASE)
+# P36-EXTRACT-RAG: "one and a half lakh" is 150000 — the
+# spoken half-amount the digit spelling 1.5 lakh already met.
+_HALF_AMOUNT_RE = re.compile(
+    r"\b(one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
+    r"seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|"
+    r"sixty|seventy|eighty|ninety|\d+)\s+and\s+a\s+half\s+"
+    r"(thousand|lakh|lakhs|lac|lacs|million|crore|crores|"
+    r"billion)\b", re.IGNORECASE)
+
+
+def _parse_amount_phrase(  # noqa: PLR0911, PLR0912 — one return/branch per amount shape
+        words: list[str]) -> int | None:
+    """Value of an English/Indian amount phrase, else None."""
+    words = [w.rstrip("s") if w in ("lakhs", "lacs", "crores")
+             else w for w in words]
+    if len(words) < 2:
+        return None
+    if words[0] in ("half", "quarter"):
+        if len(words) != 2 or words[1] not in _AMOUNT_SCALES:
+            return None
+        value = _AMOUNT_SCALES[words[1]] // (
+            2 if words[0] == "half" else 4)
+        return value if value * (
+            2 if words[0] == "half" else 4) == \
+            _AMOUNT_SCALES[words[1]] else None
+    if words[0] in ("a", "an"):
+        words = ["one", *words[1:]]
+    total = current = 0
+    last_scale = None
+    hundred_used = False
+    saw_scale = False
+    for word in words:
+        if word == "and":
+            continue
+        if word in _AMOUNT_SCALES and word != "hundred":
+            scale = _AMOUNT_SCALES[word]
+            if last_scale is not None and scale >= last_scale:
+                return None  # scales must descend (lakh crore ✗)
+            total += (current or 1) * scale
+            current = 0
+            last_scale = scale
+            hundred_used = False
+            saw_scale = True
+        elif word == "hundred":
+            if hundred_used:
+                return None
+            current = (current or 1) * 100
+            hundred_used = True
+            saw_scale = True
+        elif word in _CARDINALS:
+            value = int(_CARDINALS[word])
+            if value >= 100:
+                return None
+            if value < 10:
+                if current % 10:
+                    return None  # five five ✗
+            elif current % 100:
+                return None  # twenty twenty ✗
+            current += value
+        else:
+            return None
+    if not saw_scale:
+        return None
+    value = total + current
+    return value if value > 0 else None
+
+
+def _phrase_canonicals(  # noqa: PLR0912, PLR0915 — amount/time/phone/period shapes
+        text: str) -> list[tuple[str, set[str]]]:
+    """(canonical token, source terms) per amount/time phrase."""
+    if not text:
+        return []
+    out: list[tuple[str, set[str]]] = []
+    lowered = text.casefold()
+    if any(word in lowered for word in
+           ("lakh", "crore", "hundred", "thousand", "million",
+            "billion", "dozen")):
+        for match in _AMOUNT_PHRASE_RE.finditer(text):
+            words = re.split(r"[ -]+", match.group(0).casefold())
+            value = _parse_amount_phrase(words)
+            if value is not None:
+                source = {term for _raw, term
+                          in _raw_terms(match.group(0))}
+                out.append((str(value), source))
+    for match in _AMOUNT_DIGIT_RE.finditer(text):
+        scale_word = match.group(2).casefold().rstrip("s")
+        value = float(match.group(1)) * _AMOUNT_SCALES[scale_word]
+        if value == int(value) and value > 0:
+            source = {term for _raw, term
+                      in _raw_terms(match.group(0))}
+            out.append((str(int(value)), source))
+    # P34-EXTRACT-RAG: 5k/1.5k are thousands (5kg is not —
+    # the word boundary after k excludes it).
+    for match in _K_AMOUNT_RE.finditer(text):
+        value = float(match.group(1)) * 1_000
+        if value == int(value) and value > 0:
+            source = {term for _raw, term
+                      in _raw_terms(match.group(0))}
+            out.append((str(int(value)), source))
+    # P34-EXTRACT-RAG: compound amounts mixing digit and word
+    # groups (1 lakh 50 thousand, 2 crore 50 lakh) — adjacent
+    # groups with strictly descending scales sum; ascending
+    # scales are malformed and emit no compound value.
+    groups = list(_AMOUNT_GROUP_RE.finditer(text))
+    chain: list = []
+
+    def flush_chain() -> None:
+        if len(chain) < 2:
+            return
+        total = 0.0
+        for group in chain:
+            coeff = group.group(1).casefold()
+            if coeff[0].isdigit():
+                number = float(coeff)
+            else:
+                number = sum(
+                    int(_CARDINALS[word])
+                    for word in re.split(r"[ -]+", coeff))
+            scale = _AMOUNT_SCALES[
+                group.group(2).casefold().rstrip("s")]
+            total += number * scale
+        if total == int(total) and total > 0:
+            span = text[chain[0].start():chain[-1].end()]
+            source = {term for _raw, term in _raw_terms(span)}
+            out.append((str(int(total)), source))
+
+    for group in groups:
+        scale = _AMOUNT_SCALES[group.group(2).casefold().rstrip("s")]
+        if chain:
+            gap = text[chain[-1].end():group.start()]
+            last_scale = _AMOUNT_SCALES[
+                chain[-1].group(2).casefold().rstrip("s")]
+            if not re.fullmatch(r"\s+(?:and\s+)?", gap) \
+                    or scale >= last_scale:
+                flush_chain()
+                chain = []
+        chain.append(group)
+    flush_chain()
+    # P34-EXTRACT-RAG: a grouped Indian mobile number is the
+    # bare ten digits (+91/0 trunk and 5-5 grouping are
+    # presentation).
+    for match in _PHONE_RE.finditer(text):
+        digits = "".join(g for g in match.groups() if g)
+        source = {term for _raw, term in _raw_terms(match.group(0))}
+        out.append((digits, source))
+    # P34-EXTRACT-RAG: period phrases are one piece of
+    # evidence (fortnight/14 days, p.a./per annum).
+    for canonical, pattern in _PERIOD_RES:
+        for match in pattern.finditer(text):
+            source = {term for _raw, term
+                      in _raw_terms(match.group(0))}
+            out.append((canonical, source))
+    # P35-EXTRACT-RAG: spoken years are the digit year
+    # (twenty twenty-six/2026); a plain amount (twenty five)
+    # never matches the year shape.
+    for match in _SPOKEN_YEAR_RE.finditer(text):
+        century = _YEAR_CENTURIES[match.group(1).casefold()]
+        rest = re.split(r"[ -]+", match.group(2).casefold())
+        if rest == ["hundred"]:
+            remainder = 0
+        elif rest[0] in ("oh", "zero"):
+            remainder = int(_CARDINALS[rest[1]])
+        else:
+            remainder = sum(int(_CARDINALS[word]) for word in rest)
+        source = {term for _raw, term
+                  in _raw_terms(match.group(0))}
+        out.append((str(century * 100 + remainder), source))
+    # P35-EXTRACT-RAG: an STD landline is its subscriber
+    # number with the area code stated (011-4155 1234 /
+    # 41551234); the national form rides beside it. The
+    # separator right after the STD code keeps a grouped
+    # mobile (098765 43210) out of this shape.
+    for match in _LANDLINE_RE.finditer(text):
+        std = match.group(1)
+        subscriber = re.sub(r"\D", "", match.group(2))
+        if len(std) + len(subscriber) != 10 \
+                or not 6 <= len(subscriber) <= 8:
+            continue
+        source = {term for _raw, term
+                  in _raw_terms(match.group(0))}
+        out.append((subscriber, source))
+        out.append((std + subscriber, source))
+    # P35-EXTRACT-RAG: frequency phrases (twice a day / two
+    # times daily) — the unit canonical and the bare count
+    # both ride, so "thrice" meets "three times daily"
+    # while twice-a-day never meets three-times-daily.
+    for match in _FREQUENCY_RE.finditer(text):
+        count_word = re.split(r"\s+", match.group(1).casefold())[0]
+        count = int(count_word) if count_word.isdigit() \
+            else _FREQUENCY_COUNTS[count_word]
+        unit = match.group(2) or match.group(3)
+        source = {term for _raw, term
+                  in _raw_terms(match.group(0))}
+        if unit:
+            unit_code = _FREQUENCY_UNITS[unit.casefold()]
+            out.append((f"freq{count}{unit_code}", source))
+            if count == 1:
+                # Once a day is daily (the period canonical).
+                out.append(({
+                    "d": "period1d", "w": "period7d",
+                    "mo": "period1mo", "y": "period1y",
+                }[unit_code], source))
+        out.append((f"freq{count}x", source))
+    # P35-EXTRACT-RAG: 9 at night / 9 in the evening is
+    # 21:00, stated half-day like a meridiem.
+    for match in _NIGHT_TIME_RE.finditer(text):
+        hour_word = match.group(1).casefold()
+        hour = int(hour_word) if hour_word.isdigit() \
+            else int(_CARDINALS[hour_word])
+        if not 1 <= hour <= 12:
+            continue
+        minute = int(match.group(2) or 0)
+        if minute > 59:
+            continue
+        phrase = match.group(3).casefold()
+        if "morning" in phrase:
+            hour24 = hour % 12
+        elif "afternoon" in phrase:
+            hour24 = hour % 12 + 12
+        else:  # at night / in the evening; 12 at night is 0
+            hour24 = hour % 12 + 12 if hour != 12 else 0
+        source = {term for _raw, term
+                  in _raw_terms(match.group(0))}
+        out.append((f"time{hour24:02d}{minute:02d}", source))
+    # P36-EXTRACT-RAG: durations (half an hour / 30 minutes)
+    # and military clock times (0930 hrs / 9:30 am), and
+    # spoken half-amounts (one and a half lakh / 150000).
+    for match in _DURATION_RE.finditer(text):
+        if _MILITARY_TIME_RE.fullmatch(match.group(0).strip()):
+            continue  # 0930 hrs is a clock time, not 930 hours
+        fraction = (match.group(1) or match.group(2) or "")\
+            .casefold()
+        if fraction:
+            minutes = {"half": 30, "quarter": 15}.get(
+                fraction, 45)
+        elif match.group(6):
+            minutes = 60 if match.group(7).casefold() == "hour" \
+                else 1
+        else:
+            coeff_word = match.group(3).casefold()
+            coeff = float(coeff_word) if coeff_word[0].isdigit() \
+                else float(int(_CARDINALS[coeff_word]))
+            if match.group(4):
+                coeff += 0.5
+            unit = match.group(5).casefold()
+            minutes = coeff * (60 if unit.startswith(
+                ("hour", "hr")) else 1)
+        if minutes == int(minutes) and minutes > 0:
+            source = {term for _raw, term
+                      in _raw_terms(match.group(0))}
+            out.append((f"dur{int(minutes)}m", source))
+    for match in _MILITARY_TIME_RE.finditer(text):
+        source = {term for _raw, term
+                  in _raw_terms(match.group(0))}
+        out.append((
+            f"time{match.group(1)}{match.group(2)}", source))
+    for match in _HALF_AMOUNT_RE.finditer(text):
+        coeff_word = match.group(1).casefold()
+        coeff = float(coeff_word) if coeff_word.isdigit() \
+            else float(int(_CARDINALS[coeff_word]))
+        scale = _AMOUNT_SCALES[
+            match.group(2).casefold().rstrip("s")]
+        value = (coeff + 0.5) * scale
+        if value == int(value) and value > 0:
+            source = {term for _raw, term
+                      in _raw_terms(match.group(0))}
+            out.append((str(int(value)), source))
+    # P34-EXTRACT-RAG: spoken clock times (quarter to four,
+    # half past three). Without a meridiem the phrase is
+    # genuinely ambiguous, so both canonicals ride; with one
+    # (pm / in the afternoon) only the stated half-day does.
+    if "past" in lowered or " to " in lowered:
+        offsets = {"half": 30, "quarter": 15, "five": 5,
+                   "ten": 10, "twenty": 20, "twenty-five": 25,
+                   "twenty five": 25}
+        for match in _SPOKEN_TIME_RE.finditer(text):
+            offset = offsets[match.group(1).casefold()]
+            hour_word = match.group(3).casefold()
+            # P35-EXTRACT-RAG: noon/midnight state the
+            # half-day themselves (quarter past noon).
+            if hour_word in ("noon", "midnight"):
+                hour = 12 if hour_word == "noon" else 0
+                bases = [hour]
+                source = {term for _raw, term
+                          in _raw_terms(match.group(0))}
+                minutes = (hour * 60 + (
+                    offset
+                    if match.group(2).casefold() == "past"
+                    else -offset)) % (24 * 60)
+                out.append((
+                    f"time{minutes // 60:02d}{minutes % 60:02d}",
+                    source))
+                continue
+            hour = int(hour_word) if hour_word.isdigit() \
+                else int(_CARDINALS[hour_word])
+            if not 1 <= hour <= 12:
+                continue
+            meridiem = (match.group(4) or "").casefold()
+            afternoon = meridiem.startswith("p") or \
+                "afternoon" in meridiem or "evening" in meridiem
+            morning = meridiem.startswith("a") or \
+                "morning" in meridiem
+            bases = []
+            if afternoon:
+                bases = [hour % 12 + 12]
+            elif morning:
+                bases = [hour % 12]
+            else:
+                bases = [hour % 12, hour % 12 + 12]
+            source = {term for _raw, term
+                      in _raw_terms(match.group(0))}
+            for base in bases:
+                minutes = base * 60 + (
+                    offset if match.group(2).casefold() == "past"
+                    else -offset)
+                minutes %= 24 * 60
+                out.append((
+                    f"time{minutes // 60:02d}{minutes % 60:02d}",
+                    source))
+    if ":" in text or "am" in lowered or "pm" in lowered \
+            or "noon" in lowered or "midnight" in lowered:
+        for match in _TIME_RE.finditer(text):
+            if match.group(9):
+                hour, minute = (12, 0) if match.group(
+                    9).casefold() == "noon" else (0, 0)
+            elif match.group(1) is not None or \
+                    match.group(4) is not None:
+                hour = int(match.group(1) or match.group(4))
+                minute = int(match.group(2) or match.group(5))
+                meridiem = match.group(3)
+                if meridiem:
+                    if not 1 <= hour <= 12:
+                        continue
+                    hour = hour % 12 + (
+                        12 if meridiem.casefold() == "p" else 0)
+                elif hour == 24 and minute == 0:
+                    hour = 0
+                elif hour > 23:
+                    continue
+            else:
+                hour = int(match.group(6))
+                minute = int(match.group(7) or 0)
+                if not 1 <= hour <= 12:
+                    continue
+                hour = hour % 12 + (
+                    12 if match.group(8).casefold() == "p" else 0)
+            if minute > 59:
+                continue
+            source = {term for _raw, term
+                      in _raw_terms(match.group(0))}
+            out.append((f"time{hour:02d}{minute:02d}", source))
+    return out
+
+
+def _english_number(value: int) -> str:
+    """105 -> 'one hundred five' (prefilter spelling)."""
+    ones = (  # noqa: SIM905 — a word list reads as words
+            "zero one two three four five six seven eight nine "
+            "ten eleven twelve thirteen fourteen fifteen sixteen "
+            "seventeen eighteen nineteen").split()  # noqa: SIM905
+    tens = ("", "", "twenty", "thirty", "forty", "fifty",
+            "sixty", "seventy", "eighty", "ninety")
+
+    def under_thousand(number: int) -> str:
+        parts = []
+        if number >= 100:
+            parts.append(f"{ones[number // 100]} hundred")
+            number %= 100
+        if number >= 20:
+            parts.append(tens[number // 10] + (
+                f" {ones[number % 10]}" if number % 10 else ""))
+        elif number:
+            parts.append(ones[number])
+        return " ".join(parts)
+
+    parts = []
+    for scale, name in ((1_000_000_000, "billion"),
+                        (1_000_000, "million"),
+                        (1_000, "thousand")):
+        if value >= scale:
+            parts.append(f"{under_thousand(value // scale)} {name}")
+            value %= scale
+    if value:
+        parts.append(under_thousand(value))
+    return " ".join(parts) or "zero"
+
+
+def _digit_phrase_forms(term: str) -> list[str]:  # noqa: PLR0912, PLR0915 — one branch per spelling family
+    """Phrase spellings of a digit term for the prefilter:
+    105 -> one hundred five; 500000 -> 5 lakh / five lakh."""
+    if not term.isdigit() or term.startswith("0"):
+        return []
+    value = int(term)
+    forms = []
+    if 100 <= value < 1_000_000_000_000:
+        english = _english_number(value)
+        forms.append(english)
+        if " hundred " in english:
+            forms.append(english.replace(
+                " hundred ", " hundred and ", 1))
+    for scale, name in ((10_000_000, "crore"), (100_000, "lakh")):
+        if value >= scale and value % scale == 0 \
+                and value // scale < 1000:
+            quotient = value // scale
+            forms.append(f"{quotient} {name}")
+            forms.append(f"{_english_number(quotient)} {name}")
+        elif value >= scale // 10 and value % (scale // 10) == 0 \
+                and value < scale * 100:
+            forms.append(f"{value / scale:g} {name}")
+    # P34-EXTRACT-RAG: digit-scale spellings (1 billion,
+    # 1.5 million), the k spelling (5k, 1.5k), the compound
+    # Indian spelling (1 lakh 50 thousand) and grouped phone
+    # spellings of a ten-digit mobile number.
+    for scale, name in ((1_000, "thousand"), (1_000_000, "million"),
+                        (1_000_000_000, "billion"),
+                        (1_000_000_000_000, "trillion")):
+        if value >= scale and value % scale == 0 \
+                and value // scale < 1000:
+            forms.append(f"{value // scale} {name}")
+        elif value >= scale // 10 and value % (scale // 10) == 0 \
+                and value < scale * 100:
+            forms.append(f"{value / scale:g} {name}")
+    if value >= 1_000 and value % 100 == 0 and value < 10_000_000:
+        forms.append(f"{value / 1_000:g}k")
+    if value >= 100_000 and value % 1_000 == 0:
+        remainder = value
+        parts = []
+        for scale, name in ((10_000_000, "crore"),
+                            (100_000, "lakh"), (1_000, "thousand")):
+            if remainder >= scale:
+                parts.append(f"{remainder // scale} {name}")
+                remainder %= scale
+        if len(parts) >= 2 and remainder == 0:
+            forms.append(" ".join(parts))
+    if len(term) == 10 and term[0] in "6789":
+        forms += [f"{term[:5]} {term[5:]}",
+                  f"{term[:5]}-{term[5:]}",
+                  f"+91 {term[:5]} {term[5:]}",
+                  f"+91-{term[:5]}-{term[5:]}",
+                  f"0{term[:5]} {term[5:]}",
+                  # P36-EXTRACT-RAG: glued trunk/country code.
+                  f"0{term}", f"+91{term}"]
+    # P35-EXTRACT-RAG: spoken-year spellings of a year-shaped
+    # digit term (2026 -> twenty twenty-six), grouped
+    # subscriber spellings of a 6-8 digit landline number,
+    # and STD spellings of a national landline number.
+    if 1000 <= value <= 2099:
+        century, remainder = value // 100, value % 100
+        century_word = _english_number(century)
+        if remainder == 0:
+            forms.append(f"{century_word} hundred")
+        elif remainder < 10:
+            forms.append(
+                f"{century_word} oh {_english_number(remainder)}")
+        else:
+            rest = _english_number(remainder)
+            forms.append(f"{century_word} {rest}")
+            forms.append(f"{century_word} {rest.replace(' ', '-')}")
+    if 6 <= len(term) <= 8:
+        split = len(term) // 2
+        forms += [f"{term[:split]} {term[split:]}",
+                  f"{term[:split]}-{term[split:]}"]
+        if len(term) == 7:
+            forms += [f"{term[:3]} {term[3:]}",
+                      f"{term[:4]} {term[4:]}"]
+    # P36-EXTRACT-RAG: spoken half-amount spelling
+    # (150000 -> one and a half lakh).
+    for scale, name in ((1_000, "thousand"),
+                        (100_000, "lakh"),
+                        (1_000_000, "million"),
+                        (10_000_000, "crore")):
+        quotient = value / scale
+        if quotient == int(quotient) + 0.5 \
+                and 1 <= int(quotient) <= 20:
+            forms.append(
+                f"{_english_number(int(quotient))} "
+                f"and a half {name}")
+    if len(term) == 10 and term[0] not in "6789":
+        for std_len in (2, 3, 4):
+            std, subscriber = term[:std_len], term[std_len:]
+            forms += [f"0{std} {subscriber}",
+                      f"0{std}-{subscriber}",
+                      f"+91 {std} {subscriber}"]
+    return forms
+
+
+def _time_prefilter_forms(term: str) -> list[str]:
+    """Clock spellings of a timeHHMM canonical for the prefilter."""
+    match = re.fullmatch(r"time(\d{2})(\d{2})", term)
+    if not match:
+        return []
+    hour, minute = int(match.group(1)), int(match.group(2))
+    hour12 = hour % 12 or 12
+    meridiem = "pm" if hour >= 12 else "am"
+    forms = [f"{hour:02d}:{minute:02d}", f"{hour}:{minute:02d}",
+             f"{hour12}:{minute:02d} {meridiem}",
+             f"{hour12}:{minute:02d} {meridiem.upper()}",
+             f"{hour12}:{minute:02d}{meridiem}"]
+    if minute == 0:
+        forms += [f"{hour12} {meridiem}",
+                  f"{hour12} {meridiem.upper()}",
+                  f"{hour12}{meridiem}"]
+    # P34-EXTRACT-RAG: dotted and spoken spellings (3.30 pm,
+    # half past three, quarter to four).
+    forms.append(f"{hour12}.{minute:02d} {meridiem}")
+    hour_words = ("twelve", "one", "two", "three", "four", "five",
+                  "six", "seven", "eight", "nine", "ten",
+                  "eleven", "twelve")
+    spoken = {5: "five past", 10: "ten past", 15: "quarter past",
+              20: "twenty past", 25: "twenty-five past",
+              30: "half past"}
+    if minute in spoken:
+        forms.append(f"{spoken[minute]} {hour_words[hour12]}")
+        forms.append(
+            f"{spoken[minute].capitalize()} {hour_words[hour12]}")
+    to_spoken = {35: "twenty-five to", 40: "twenty to",
+                 45: "quarter to", 50: "ten to", 55: "five to"}
+    if minute in to_spoken:
+        next_hour = hour12 % 12 + 1
+        forms.append(f"{to_spoken[minute]} {hour_words[next_hour]}")
+        forms.append(
+            f"{to_spoken[minute].capitalize()} "
+            f"{hour_words[next_hour]}")
+    if (hour, minute) == (12, 0):
+        forms.append("noon")
+    if (hour, minute) == (0, 0):
+        forms += ["midnight", "24:00"]
+    # P35-EXTRACT-RAG: night/evening and noon/midnight
+    # spoken spellings (9 at night, quarter past noon).
+    if minute == 0 and hour >= 17:
+        forms += [f"{hour12} at night",
+                  f"{hour12} in the evening"]
+    # P36-EXTRACT-RAG: military spellings (0930 hrs).
+    forms += [f"{hour:02d}{minute:02d} hrs",
+              f"{hour:02d}{minute:02d} hours"]
+    forms += {
+        (12, 15): ["quarter past noon"],
+        (12, 30): ["half past noon"],
+        (11, 45): ["quarter to noon"],
+        (0, 15): ["quarter past midnight"],
+        (0, 30): ["half past midnight"],
+        (23, 45): ["quarter to midnight"],
+    }.get((hour, minute), [])
+    return forms
+
+
+def tokenize(text: str) -> list[str]:  # noqa: PLR0912 — one branch per token family
     """Case-folded Unicode word tokens, stopwords removed.
 
     Spaceless-script runs (CJK, Thai, Lao, Khmer, Myanmar, Yi,
@@ -1855,6 +2913,13 @@ def tokenize(text: str) -> list[str]:
             joined = _fold_token(head + tail)
             if joined and joined not in _STOPWORDS:
                 tokens.append(joined)
+    # P33-EXTRACT-RAG: amount/clock-time canonicals ride beside
+    # the phrase terms (five lakh -> 500000, 3 pm -> time1500).
+    seen_tokens = set(tokens)
+    for canonical, _source in _phrase_canonicals(text):
+        if canonical not in seen_tokens:
+            tokens.append(canonical)
+            seen_tokens.add(canonical)
     return [t for t in tokens if t and t not in _STOPWORDS]
 
 
@@ -2002,7 +3067,17 @@ def query_term_coverage(query: str, text: str) -> float:
     for (_raw, term), group in zip(raw_terms, groups, strict=True):
         if group & present:
             covered.add(term)
-    effective = terms - joined_forms - variant_only
+    # P33-EXTRACT-RAG: an amount/clock-time phrase is one piece
+    # of evidence — its canonical in the text covers the phrase
+    # terms, and the canonical itself is not an extra term.
+    canonicals = _phrase_canonicals(query)
+    canonical_tokens = {canonical for canonical, _s in canonicals}
+    covered_source: set[str] = set()
+    for canonical, source in canonicals:
+        if canonical in present:
+            covered_source.update(source)
+    covered.update(covered_source & terms)
+    effective = terms - joined_forms - variant_only - canonical_tokens
     if not effective:
         effective = terms - variant_only or terms
     if len(effective) > 1 and "".join(
@@ -2011,7 +3086,9 @@ def query_term_coverage(query: str, text: str) -> float:
     score = len(covered & effective) / len(effective)
     if groups and any(len(group) > 1 for group in groups):
         group_score = sum(
-            1 for group in groups if group & present) / len(groups)
+            1 for (_raw, term), group in zip(
+                raw_terms, groups, strict=True)
+            if group & present or term in covered_source) / len(groups)
         # The group fraction is the honest one when variants are
         # in play; the compound score above can still win for a
         # joined-compound match the groups cannot see.

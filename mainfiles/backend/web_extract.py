@@ -115,6 +115,140 @@ class ExtractError(ValueError):
         super().__init__(message or default)
 
 
+_MONTH_NAMES = {
+    name: index for index, name in enumerate(
+        ("january", "february", "march", "april", "may", "june",
+         "july", "august", "september", "october", "november",
+         "december"), start=1)}
+_MONTH_NAMES.update({
+    name[:3]: index for name, index in list(_MONTH_NAMES.items())})
+_MONTH_NAMES["sept"] = 9
+
+
+def _valid_date_text(value) -> str:  # noqa: PLR0911, PLR0912 — one return/branch per date shape
+    """A published/modified date the page actually states, else "".
+
+    P33-EXTRACT-RAG: "2026-13-45" and "not-a-date" were handed
+    out as the published date (and an invalid first candidate
+    poisoned a valid fallback). ISO, RFC-822, human
+    ("16 December 2026") and year/year-month shapes are kept
+    exactly as published when they name a real date; an epoch
+    is converted to a readable UTC date instead of handed raw;
+    anything else proves nothing and is dropped.
+    """
+    from datetime import UTC, date, datetime  # noqa: PLC0415
+
+    text = " ".join(str(value or "").split())
+    if not text:
+        return ""
+    if re.fullmatch(r"\d{9,13}", text):
+        stamp = int(text)
+        if len(text) == 13:
+            stamp //= 1000
+        try:
+            moment = datetime.fromtimestamp(stamp, UTC)
+        except (OverflowError, OSError, ValueError):
+            return ""
+        return moment.date().isoformat() \
+            if 1970 <= moment.year <= 2100 else ""
+    match = re.fullmatch(r"(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?"
+                         r"(?:[T ](\d{1,2}):(\d{2})"
+                         r"(?::(\d{2})(?:\.\d+)?)?"
+                         r"(?:\s*(?:Z|[+-]\d{2}:?\d{2}))?)?", text)
+    if match:
+        year, month, day, hour, minute, second = (
+            int(part) if part else None for part in match.groups())
+        try:
+            date(year, month or 1, day or 1)
+            if hour is not None and not (
+                    hour <= 23 and minute <= 59
+                    and (second or 0) <= 60):
+                return ""
+        except ValueError:
+            return ""
+        return text
+    match = re.fullmatch(
+        r"(?:\w{3,9},?\s+)?(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+"
+        r"(\d{4})(?:\s+.*)?", text) or re.fullmatch(
+        r"(?:\w{3,9},?\s+)?([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+"
+        r"(\d{4})(?:\s+.*)?", text)
+    if match:
+        first, second, year = match.groups()
+        if first.isdigit():
+            day, month_name = int(first), second
+        else:
+            day, month_name = int(second), first
+        month = _MONTH_NAMES.get(month_name.casefold())
+        if not month:
+            return ""
+        try:
+            date(int(year), month, day)
+        except ValueError:
+            return ""
+        return text
+    match = re.fullmatch(
+        r"(\d{4})[/.](\d{1,2})[/.](\d{1,2})", text)
+    if match:
+        try:
+            date(*(int(part) for part in match.groups()))
+        except ValueError:
+            return ""
+        return text
+    match = re.fullmatch(
+        r"(\d{1,2})[/.](\d{1,2})[/.](\d{4})", text)
+    if match:
+        first, second, year = (int(part) for part in match.groups())
+        for day, month in ((first, second), (second, first)):
+            try:
+                date(year, month, day)
+            except ValueError:
+                continue
+            return text
+        return ""
+    return ""
+
+
+def _first_valid_date(*candidates) -> str:
+    for candidate in candidates:
+        valid = _valid_date_text(candidate)
+        if valid:
+            return valid
+    return ""
+
+
+def _valid_language(value) -> str:
+    """A language tag the page actually states, else "".
+
+    P34-EXTRACT-RAG: lang="xx-invalid-!!" was handed out as
+    the language and poisoned valid fallbacks, the same
+    dishonesty P33 fixed for dates. BCP-47-shaped tags are
+    kept (en_IN normalises to en-IN, as pages commonly write
+    it); a plain language name (dc.language: English) is
+    kept as stated; anything else proves nothing."""
+    text = " ".join(str(value or "").split()).split(",")[0].strip()
+    if not text:
+        return ""
+    normalised = text.replace("_", "-")
+    if re.fullmatch(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*",
+                    normalised):
+        parts = normalised.split("-")
+        parts[0] = parts[0].lower()
+        return "-".join(
+            part.upper() if len(part) == 2 and index
+            else part for index, part in enumerate(parts))
+    if re.fullmatch(r"[A-Za-z]{4,}", text):
+        return text
+    return ""
+
+
+def _first_valid_language(*candidates) -> str:
+    for candidate in candidates:
+        valid = _valid_language(candidate)
+        if valid:
+            return valid
+    return ""
+
+
 def _empty_metadata() -> dict:
     return {"description": "", "author": "", "published": "",
             "modified": "", "site_name": "", "language": "",
@@ -156,13 +290,39 @@ def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
         "truncated": truncated,
     }
     result.update(extra)
-    if truncated and not any("truncated" in w for w in result["warnings"]):
-        # P28-EXTRACT-RAG: state the true total, not only the cap.
+    # P35-EXTRACT-RAG: metadata text is plain text — a
+    # JSON-LD/meta description carrying raw HTML was handed
+    # out with tags while the markdown stripped them.
+    metadata = result.get("metadata") or {}
+    if isinstance(metadata.get("description"), str) \
+            and "<" in metadata["description"]:
+        metadata["description"] = _strip_html_fragment(
+            metadata["description"])
+    for field in ("open_graph", "twitter"):
+        values = metadata.get(field)
+        if isinstance(values, dict):
+            for key in ("description", "title"):
+                if isinstance(values.get(key), str) \
+                        and "<" in values[key]:
+                    values[key] = _strip_html_fragment(values[key])
+    if truncated and not any(
+            "full text is" in w for w in result["warnings"]):
+        # P28-EXTRACT-RAG: state the true total, not only the
+        # cap. P35: another cap's "truncated" warning (code
+        # blocks) must not suppress this one.
         result["warnings"] = [*result["warnings"],
                               f"Text was truncated at "
                               f"{MAX_MARKDOWN_CHARS:,} characters "
                               f"(the full text is {full_chars:,} "
                               f"characters)."]
+    # P35-EXTRACT-RAG: double-encoded page text is stated,
+    # not silently rewritten (search repairs it, P34).
+    if re.search(r"Ã[\u0080-\u00bf]|â€", markdown) and not any(
+            "double-encoded" in w for w in result["warnings"]):
+        result["warnings"] = [*result["warnings"],
+                              "Some text appears double-encoded "
+                              "(for example cafÃ© for café); it "
+                              "is shown as published."]
     return result
 
 
@@ -170,9 +330,18 @@ def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
 
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
          "link", "meta", "param", "source", "track", "wbr"}
-_DROP_ALWAYS = {"script", "style", "noscript", "form",
-                "button", "select", "textarea", "input", "nav", "aside",
-                "map", "template"}
+# P35-EXTRACT-RAG: form/select/textarea/input left
+# _DROP_ALWAYS — a labelled control in the content is
+# published content (options, textarea default, visible
+# value); _blocks renders it as a stated line, password/
+# hidden values never surface, and chrome forms (nav,
+# search/login class) stay boilerplate.
+_DROP_ALWAYS = {"script", "style", "noscript",
+                "button", "nav", "aside",
+                "template"}
+# P33-EXTRACT-RAG: <map>/<area> left _DROP_ALWAYS — an image
+# map's areas are published links with published names, and
+# dropping the map dropped every one of them.
 # P32-EXTRACT-RAG: iframe/object/embed left _DROP_ALWAYS — a
 # titled video embed or a PDF object is published content;
 # _blocks/_extract_html_inner surface it as a stated link
@@ -339,13 +508,25 @@ def _is_hidden(node: _Node) -> bool:
             or re.search(r"opacity:0(?:\.0+)?(?:;|$)", style) is not None)
 
 
-def _is_boilerplate(node: _Node, root_is_body: bool) -> bool:
+def _is_boilerplate(node: _Node, root_is_body: bool) -> bool:  # noqa: PLR0911 — one return per chrome shape
     if node.tag in _DROP_ALWAYS or _is_hidden(node):
         return True
     if node.tag == "dialog" and "open" not in node.attrs:
         return True  # a closed dialog is not visible content
     if root_is_body and node.tag in ("header", "footer"):
         return True
+    if node.tag == "form":
+        # P35-EXTRACT-RAG: a search/login/newsletter form is
+        # chrome wherever it sits; a content form is not.
+        if (node.attrs.get("role") or "").lower() == "search":
+            return True
+        hint = f"{node.attrs.get('class') or ''} " \
+               f"{node.attrs.get('id') or ''}"
+        tokens = {t for t in re.split(r"[^a-z0-9]+", hint.lower())
+                  if t}
+        if tokens & {"search", "login", "signin", "signup",
+                     "newsletter", "subscribe", "cookie"}:
+            return True
     if node.tag in ("div", "section", "ul", "span"):
         hint = f"{node.attrs.get('class') or ''} {node.attrs.get('id') or ''}"
         tokens = [t for t in re.split(r"[^a-z0-9]+", hint.lower()) if t]
@@ -924,14 +1105,16 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                 twitter[tw_key] = resolved
             else:
                 del twitter[tw_key]
-    published = (meta.get("article:published_time")
-                 or meta.get("citation_publication_date")
-                 or meta.get("citation_date") or meta.get("date")
-                 or meta.get("dc.date") or meta.get("dc.date.issued")
-                 or meta.get("prism.publicationdate")
-                 or meta.get("eprints.date")
-                 or meta.get("publishdate")
-                 or _ld_text(structured, "datePublished", "dateCreated"))
+    # P33-EXTRACT-RAG: the first *valid* date wins — an invalid
+    # article:published_time must not poison a valid fallback.
+    published = _first_valid_date(
+        meta.get("article:published_time"),
+        meta.get("citation_publication_date"),
+        meta.get("citation_date"), meta.get("date"),
+        meta.get("dc.date"), meta.get("dc.date.issued"),
+        meta.get("prism.publicationdate"),
+        meta.get("eprints.date"), meta.get("publishdate"),
+        _ld_text(structured, "datePublished", "dateCreated"))
     if not published:
         # P32: only a time the page itself labels as its
         # publication date counts — any <time> (an event, a
@@ -942,8 +1125,10 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
             props = set((node.attrs.get("itemprop") or "").split())
             if props & {"datePublished", "dateCreated"} or \
                     "pubdate" in node.attrs:
-                published = node.attrs["datetime"].strip()
-                break
+                published = _valid_date_text(
+                    node.attrs["datetime"])
+                if published:
+                    break
     author = (", ".join(citation_authors)
               or ", ".join(meta_authors)
               or ", ".join(article_authors) or "")
@@ -975,7 +1160,12 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
             if isinstance(entry, str) and entry.strip() \
                     and entry.strip() not in keywords:
                 keywords.append(entry.strip()[:200])
-    keywords = keywords[:20]
+    # P33-EXTRACT-RAG: "rain, Rain, rain" is one keyword stated
+    # three ways, not three keywords.
+    seen_keywords: set = set()
+    keywords = [keyword for keyword in keywords
+                if not (keyword.casefold() in seen_keywords
+                        or seen_keywords.add(keyword.casefold()))][:20]
     metadata = _empty_metadata()
     metadata.update({
         "description": (meta.get("description") or meta.get("og:description")
@@ -983,19 +1173,21 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                         or _ld_text(structured, "description")),
         "author": author,
         "published": published,
-        "modified": (meta.get("article:modified_time")
-                     or meta.get("og:updated_time")
-                     or meta.get("dc.date.modified")
-                     or meta.get("prism.modificationdate")
-                     or _ld_text(structured, "dateModified")),
+        "modified": _first_valid_date(
+            meta.get("article:modified_time"),
+            meta.get("og:updated_time"),
+            meta.get("dc.date.modified"),
+            meta.get("prism.modificationdate"),
+            _ld_text(structured, "dateModified")),
         "site_name": meta.get("og:site_name") or "",
         # P32: DC.language / citation_language / content-
         # language / JSON-LD inLanguage state the language
-        # when <html lang> does not.
-        "language": (lang or meta.get("dc.language")
-                     or meta.get("citation_language")
-                     or content_language
-                     or _ld_text(structured, "inLanguage")),
+        # when <html lang> does not. P34: the first *valid*
+        # candidate wins, like dates.
+        "language": _first_valid_language(
+            lang, meta.get("dc.language"),
+            meta.get("citation_language"), content_language,
+            _ld_text(structured, "inLanguage")),
         "canonical_url": canonical,
         "type": meta.get("og:type") or (
             _ld_text(structured, "@type").rsplit("/", 1)[-1]
@@ -1013,6 +1205,20 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         "twitter": twitter,
         "redirect_url": redirect_url,
     })
+    # P34-EXTRACT-RAG: a modified date earlier than the
+    # published date is a metadata conflict, not a fact to
+    # hand out — drop it and say so (ISO-shaped dates only;
+    # other shapes are kept exactly as published).
+    published_iso = re.match(
+        r"(\d{4}-\d{2}-\d{2})", metadata["published"] or "")
+    modified_iso = re.match(
+        r"(\d{4}-\d{2}-\d{2})", metadata["modified"] or "")
+    if published_iso and modified_iso and \
+            modified_iso.group(1) < published_iso.group(1):
+        metadata["modified"] = ""
+        warnings.append(
+            "The page states a modified date earlier than its "
+            "published date; the modified date was not used.")
     page_title = (title or meta.get("citation_title")
                   or meta.get("dc.title") or meta.get("prism.title")
                   or meta.get("eprints.title")
@@ -1076,6 +1282,55 @@ def _image_url(node: _Node) -> str:
     return ""
 
 
+def _image_alt(node) -> str:
+    """Alt text, else the title the page states for the image
+    (P33-EXTRACT-RAG: alt="" + title lost the only name)."""
+    if node is None:
+        return ""
+    return (node.attrs.get("alt") or "").strip() or \
+        (node.attrs.get("title") or "").strip()
+
+
+def _media_label(node: _Node) -> str:
+    """A video/audio element's published name (P36-EXTRACT-RAG:
+    aria-label/title was dropped and every clip read as the
+    bare word "Video"/"Audio")."""
+    label = " ".join((node.attrs.get("aria-label") or "").split()) \
+        or " ".join((node.attrs.get("title") or "").split())
+    return label or ("Video" if node.tag == "video" else "Audio")
+
+
+def _meter_text(node: _Node) -> str:
+    """A meter/progress value as plain words (P36-EXTRACT-RAG:
+    with no fallback text the value vanished entirely).
+    Published text stays; a bare value states its range —
+    percent only when the range really is 0-100/0-1 scaled,
+    never a guessed percent. An indeterminate progress (no
+    value) states nothing."""
+    inner = " ".join("".join(_walk_text(node)).split())
+    if inner:
+        return inner
+    try:
+        value = float(node.attrs.get("value") or "")
+    except ValueError:
+        return ""
+    def _num(name, default):
+        try:
+            return float(node.attrs.get(name) or default)
+        except ValueError:
+            return default
+    low = _num("min", 0.0) if node.tag == "meter" else 0.0
+    high = _num("max", 1.0 if node.tag == "meter" else 100.0)
+    def _fmt(number):
+        return f"{number:g}"
+    if high > low and (high - low) in (100.0, 1.0):
+        percent = (value - low) / (high - low) * 100
+        return f"{_fmt(round(percent, 1))}%"
+    if high > low:
+        return f"{_fmt(value)} of {_fmt(high)}"
+    return _fmt(value)
+
+
 def _media_url(node: _Node) -> str:
     """A video/audio element's own src, else its first <source>."""
     src = (node.attrs.get("src") or "").strip()
@@ -1098,6 +1353,13 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
             continue
         inner = _inline(child, base_url, root_is_body)
         tag = child.tag
+        # P35-EXTRACT-RAG: adjacent microdata fields are
+        # separate facts (author span + date time glued into
+        # "Asha Rao16 Dec"); a field boundary is a space.
+        if child.attrs.get("itemprop") and parts \
+                and "".join(parts).rstrip()[-1:].isalnum() \
+                and inner.strip()[:1].isalnum():
+            parts.append(" ")
         if tag in ("strong", "b"):
             parts.append(f"**{inner.strip()}**" if inner.strip() else "")
         elif tag in ("em", "i"):
@@ -1122,8 +1384,13 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
         elif tag == "time":
             stamp = (child.attrs.get("datetime") or "").strip()
             label = inner.strip()
-            parts.append(f"{label} ({stamp})" if stamp and label
-                         and stamp not in label else inner)
+            # P33-EXTRACT-RAG: a garbage datetime is not a date
+            # to state beside the label ("16 Dec (garbage)").
+            stated = stamp if _valid_date_text(stamp) or re.fullmatch(
+                r"\d{1,2}:\d{2}(?::\d{2})?|P[\dYMDTHMS.]+", stamp) \
+                else ""
+            parts.append(f"{label} ({stated})" if stated and label
+                         and stated not in label else inner)
         elif tag == "q":
             # P32: a <q cite> source is attribution, like the
             # blockquote cite kept since P21 — not decoration.
@@ -1164,11 +1431,25 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
                 # extraction kept only the first symbol ("E").
                 tex = (child.attrs.get("alttext") or "").strip()
             parts.append(f"${tex}$" if tex else inner)
+        elif tag in ("meter", "progress"):
+            parts.append(_meter_text(child))
+        elif tag == "data":
+            # P36-EXTRACT-RAG: the machine value beside the
+            # human label is published content (499 beside
+            # "four ninety nine"); identical values state once.
+            value = (child.attrs.get("value") or "").strip()
+            label = inner.strip()
+            parts.append(
+                f"{label} ({value})" if value and label
+                and value not in label else inner or value)
         elif tag in ("video", "audio"):
             media = _media_url(child)
             if media:
-                label = "Video" if tag == "video" else "Audio"
-                parts.append(f"[{label}]({urljoin(base_url, media)})")
+                label = _media_label(child)
+                # P34-EXTRACT-RAG: adjacent media glued into
+                # one link run ([Video](..)[Audio](..)).
+                parts.append(
+                    f" [{label}]({urljoin(base_url, media)}) ")
         elif tag == "a":
             href = _clean_href(child.attrs.get("href") or "")
             label = " ".join(inner.split())
@@ -1177,7 +1458,12 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
                 # aria-label lost both label and href.
                 label = " ".join(
                     (child.attrs.get("aria-label") or "").split())
-            if href and not href.lower().startswith(
+            if href.startswith("#") and label in (
+                    "#", "¶", "§", "🔗", "link"):
+                # P36-EXTRACT-RAG: a heading permalink glyph is
+                # chrome, not heading text ("Rainfall #").
+                parts.append("")
+            elif href and not href.lower().startswith(
                     ("#", "javascript:", "data:", "vbscript:")) \
                     and label and len(label) <= 200:
                 parts.append(
@@ -1187,12 +1473,20 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
         elif tag == "img":
             src = _image_url(child)
             if src:
-                parts.append(f"![{child.attrs.get('alt') or ''}]"
+                parts.append(f"![{_image_alt(child)}]"
                              f"({urljoin(base_url, src)})")
         elif tag == "picture":
             parts.append(_picture_markdown(child, base_url))
         elif tag == "br":
             parts.append("\n")
+        elif tag in ("table", "ul", "ol", "dl", "div", "p",
+                     "blockquote", "figure", "pre", "section",
+                     "article", "h1", "h2", "h3", "h4", "h5", "h6"):
+            # P33-EXTRACT-RAG: a block inside an inline context
+            # (a table in a list item) glued onto the words
+            # before it ("First itemcell one").
+            parts.append(f" {inner.strip()} " if inner.strip()
+                         else "")
         else:
             parts.append(inner)
     return "".join(parts)
@@ -1210,7 +1504,7 @@ def _picture_markdown(node: _Node, base_url: str) -> str:
         src = _image_url(img)
     if not src or src.startswith("data:"):
         return ""
-    alt = (img.attrs.get("alt") or "") if img is not None else ""
+    alt = _image_alt(img)
     return f"![{alt}]({urljoin(base_url, src)})"
 
 
@@ -1345,12 +1639,23 @@ def _table_data(  # noqa: PLR0912, PLR0915 — span grid + header/footer shapes
                 cell = cells[idx]
                 idx += 1
                 text = _text_of(cell, skip_tags=("table",))
-                if not text:
+                nested = [desc for desc in _walk(cell)
+                          if desc.tag == "table"]
+                if nested:
                     # P21-EXTRACT: a cell holding only a nested
                     # table read as empty; its text is the cell's
                     # content (the inner table also stays structured
-                    # in the tables list).
-                    text = _text_of(cell)
+                    # in the tables list). P33-EXTRACT-RAG: a
+                    # mixed cell (text + nested table) lost the
+                    # inner table from the markdown entirely —
+                    # the text RAG chunks — so it rides after
+                    # the cell's own words.
+                    inner_text = "; ".join(
+                        _text_of(table) for table in nested
+                        if _text_of(table))
+                    if inner_text and inner_text not in text:
+                        text = f"{text} ({inner_text})" if text \
+                            else inner_text
                 colspan, rowspan = _span(cell, "colspan"), _span(cell, "rowspan")
                 for offset in range(colspan):
                     row.append(text)
@@ -1593,6 +1898,7 @@ _INLINE_TAGS = frozenset({
     "picture", "q",
     "rp", "rt", "ruby", "s", "samp", "small", "span", "strong",
     "sub", "sup", "time", "u", "var", "video", "audio", "wbr",
+    "meter", "progress",
 })
 
 
@@ -1616,6 +1922,121 @@ def _embed_link(node: _Node, base_url: str) -> tuple[str, str]:
         if url and (node.attrs.get("type") or title):
             return (title or "Embedded content", url)
     return "", ""
+
+
+def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per control kind
+    """Labelled form controls as stated lines (P35-EXTRACT-RAG).
+
+    Select options, a textarea's published default and a
+    visible input's value are page content; hidden/password/
+    file/button values are never content and never surface.
+    Caps state their true totals in the line itself."""
+    labels: dict[str, str] = {}
+    for desc in _walk(node):
+        if desc.tag == "label" and desc.attrs.get("for"):
+            text = _text_of(desc, skip_tags=(
+                "select", "textarea", "input", "button"))
+            if text:
+                labels[desc.attrs["for"]] = text
+
+    def label_for(control: _Node, wrapping: str) -> str:
+        label = labels.get(control.attrs.get("id") or "") \
+            or wrapping \
+            or " ".join((control.attrs.get("aria-label")
+                         or "").split()) \
+            or " ".join((control.attrs.get("placeholder")
+                         or "").split())
+        if not label and control.attrs.get("name"):
+            label = re.sub(r"[_-]+", " ",
+                           control.attrs["name"]).strip().capitalize()
+        return label.rstrip(":").strip()
+
+    lines: list[str] = []
+
+    def visit(current: _Node, wrapping: str) -> None:  # noqa: PLR0912, PLR0915 — one branch per control kind
+        for child in current.children:
+            if not isinstance(child, _Node):
+                continue
+            if child.tag in ("script", "style", "button", "nav",
+                             "aside", "template") \
+                    or _is_hidden(child):
+                continue
+            child_wrapping = wrapping
+            if child.tag == "label":
+                child_wrapping = _text_of(child, skip_tags=(
+                    "select", "textarea", "input", "button")) \
+                    or wrapping
+            if child.tag == "fieldset":
+                # P36-EXTRACT-RAG: the legend is the group's
+                # published name; controls without it read as
+                # ungrouped choices.
+                legend = next(
+                    (_text_of(c) for c in child.children
+                     if isinstance(c, _Node)
+                     and c.tag == "legend"), "")
+                if legend:
+                    lines.append(f"**{legend}**")
+                visit(child, child_wrapping)
+                continue
+            if child.tag == "select":
+                options = []
+                selected = []
+                for desc in _walk(child):
+                    if desc.tag != "option":
+                        continue
+                    text = _text_of(desc)
+                    if text:
+                        options.append(text)
+                        if "selected" in desc.attrs:
+                            selected.append(text)
+                if options:
+                    shown = options[:50]
+                    value = ", ".join(shown)
+                    if len(options) > len(shown):
+                        value += f", and {len(options) - len(shown)}" \
+                                 " more options"
+                    if selected:
+                        value += " (selected: " \
+                                 + ", ".join(selected) + ")"
+                    label = label_for(child, child_wrapping)
+                    lines.append(f"- {label}: {value}" if label
+                                 else f"- {value}")
+                continue
+            if child.tag == "textarea":
+                value = " ".join(
+                    "".join(_walk_text(child)).split())
+                label = label_for(child, child_wrapping)
+                if value or label:
+                    shown = value[:2_000]
+                    if len(value) > 2_000:
+                        shown += f" [truncated at 2,000 of " \
+                                 f"{len(value):,} characters]"
+                    lines.append(f"- {label}: {shown}".rstrip()
+                                 if label else f"- {shown}")
+                continue
+            if child.tag == "input":
+                kind = (child.attrs.get("type")
+                        or "text").lower()
+                if kind in ("hidden", "password", "file",
+                            "submit", "button", "reset", "image"):
+                    continue
+                label = label_for(child, child_wrapping)
+                if kind in ("checkbox", "radio"):
+                    if label:
+                        state = "checked" if "checked" \
+                            in child.attrs else "not checked"
+                        lines.append(f"- {label}: {state}")
+                    continue
+                value = " ".join(
+                    (child.attrs.get("value") or "").split())
+                if label or value:
+                    lines.append(f"- {label}: {value}".rstrip()
+                                 if label else f"- {value}")
+                continue
+            visit(child, child_wrapping)
+
+    visit(node, "")
+    return lines
 
 
 def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
@@ -1719,8 +2140,30 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
                          if n.tag == "desc"), "")
             svg_title = next((_text_of(n) for n in _walk(child)
                               if n.tag == "title"), "")
-            text = desc or (svg_title
-                            if len(svg_title.split()) >= 3 else "")
+            # P33-EXTRACT-RAG: a chart's <text> axis/data labels
+            # are its published words; dropping them left the
+            # chart as a title with no data.
+            labels = [_text_of(n) for n in _walk(child)
+                      if n.tag == "text" and _text_of(n)]
+            # P36-EXTRACT-RAG: title and desc are both the
+            # chart's published words; keeping only the desc
+            # dropped the chart's name.
+            heading = ": ".join(
+                part for part in (svg_title, desc)
+                if part and part not in (svg_title if part == desc
+                                         else ""))
+            if svg_title and desc and svg_title in desc:
+                heading = desc
+            if labels:
+                text = (f"{heading}: " if heading else "") \
+                    + ", ".join(labels)
+            else:
+                text = heading or (svg_title
+                                   if len(svg_title.split()) >= 3
+                                   else "")
+                if text == svg_title and \
+                        len(svg_title.split()) < 3 and not desc:
+                    text = ""
             if text:
                 blocks.append(text)
         elif tag == "canvas":
@@ -1745,6 +2188,21 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
             text = " ".join(_inline(child, base_url, root_is_body).split())
             if text:
                 blocks.append(f"**{text}**")
+        elif tag in ("form", "fieldset", "select", "textarea",
+                     "input", "label"):
+            # P35-EXTRACT-RAG: published form controls as
+            # stated lines (see _form_lines); a bare label
+            # with no control keeps its text.
+            holder = _Node("div", {})
+            holder.children = [child]
+            lines = _form_lines(holder)
+            if lines:
+                blocks.append("\n".join(lines))
+            elif tag == "label":
+                text = " ".join(
+                    _inline(child, base_url, root_is_body).split())
+                if text:
+                    blocks.append(text)
         else:  # containers: div/section/article/header/footer/...
             blocks.extend(_blocks(child, base_url, root_is_body, depth + 1))
     flush_run()
@@ -1787,7 +2245,10 @@ def _ld_plain(value) -> str:
             if text:
                 return text
     if isinstance(value, list):
-        return " ".join(t for t in (_ld_plain(v) for v in value) if t)
+        # P35-EXTRACT-RAG: a list of names is comma-joined;
+        # space-joining glued two authors into one person.
+        return ", ".join(
+            t for t in (_ld_plain(v) for v in value) if t)
     return ""
 
 
@@ -1816,6 +2277,11 @@ def _ld_duration(value) -> str:
 
 def _ld_address(value) -> str:
     """PostalAddress dict (or nested {address: {...}}) as one line."""
+    if isinstance(value, dict) and isinstance(
+            value.get("address"), str) and value["address"].strip():
+        # P36-EXTRACT-RAG: a Place whose address is a plain
+        # string ("Pune") lost it — only dict addresses read.
+        return " ".join(value["address"].split())
     if isinstance(value, dict) and isinstance(value.get("address"), dict):
         value = value["address"]
     if isinstance(value, dict):
@@ -2146,6 +2612,17 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         step.get("itemListElement"), list):
                     steps.extend(_ld_plain(s)
                                  for s in step["itemListElement"])
+                elif isinstance(step, dict):
+                    # P35-EXTRACT-RAG: a HowToStep's name is
+                    # its heading; _ld_plain took text first
+                    # and dropped the name entirely.
+                    step_name = _ld_plain(step.get("name"))
+                    step_text = _ld_plain(step.get("text"))
+                    if step_name and step_text \
+                            and step_name != step_text:
+                        steps.append(f"{step_name}: {step_text}")
+                    else:
+                        steps.append(step_text or step_name)
                 else:
                     steps.append(_ld_plain(step))
             steps = [step for step in steps if step]
@@ -2313,6 +2790,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 facts.extend(_salary_facts(item))
                 if _ld_plain(item.get("jobLocationType")) == "TELECOMMUTE":
                     facts.append("Remote: yes")
+                # P35-EXTRACT-RAG: who may apply is part of
+                # the posting, not decoration.
+                eligible = _ld_plain(
+                    item.get("applicantLocationRequirements"))
+                if eligible:
+                    facts.append(f"Applicants from: {eligible}")
             elif kind == "Course":
                 provider = _ld_plain(item.get("provider"))
                 if provider:
@@ -2426,11 +2909,20 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         facts.append(f"{label}: {value}")
             elif kind == "Person":
                 for label, key in (("Job title", "jobTitle"),
+                                   ("Works for", "worksFor"),
                                    ("Affiliation", "affiliation"),
-                                   ("Born", "birthDate")):
+                                   ("Born", "birthDate"),
+                                   # P36-EXTRACT-RAG: contact
+                                   # facts the page itself
+                                   # publishes in structured data.
+                                   ("Email", "email"),
+                                   ("Phone", "telephone")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                place = _place_text(item.get("address"))
+                if place:
+                    facts.append(f"Address: {place}")
             elif kind in _ORG_KINDS:
                 place = _place_text(item.get("address")
                                     or item.get("location"))
@@ -2438,11 +2930,25 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     facts.append(f"Address: {place}")
                 for label, key in (("Phone", "telephone"),
                                    ("Email", "email"),
+                                   ("Website", "url"),
                                    ("Founded", "foundingDate"),
                                    ("Sport", "sport")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                # P36-EXTRACT-RAG: a published contact point
+                # is how the organisation says to reach it.
+                contact = item.get("contactPoint")
+                if isinstance(contact, list):
+                    contact = contact[0] if contact else {}
+                if isinstance(contact, dict):
+                    for label, key in (
+                            ("Contact phone", "telephone"),
+                            ("Contact email", "email"),
+                            ("Contact type", "contactType")):
+                        value = _ld_plain(contact.get(key))
+                        if value:
+                            facts.append(f"{label}: {value}")
                 facts.extend(_rating_facts(item))
             elif kind in ("Movie", "TVSeries"):
                 for label, key in (("Director", "director"),
@@ -2529,6 +3035,16 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 if isinstance(floor_size, dict):
                     size = _ld_plain(floor_size.get("value"))
                     unit = _ld_plain(floor_size.get("unitText"))
+                    if not unit:
+                        # P36-EXTRACT-RAG: a bare "1200" with
+                        # unitCode FTK dropped is a number
+                        # with no stated unit — dishonest.
+                        unit = {
+                            "FTK": "sq ft", "MTK": "sq m",
+                            "CMK": "sq cm", "INK": "sq in",
+                            "YDK": "sq yd",
+                        }.get(_ld_plain(
+                            floor_size.get("unitCode")).upper(), "")
                     if size:
                         facts.append(
                             f"Floor size: {size}"
@@ -3025,7 +3541,10 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
         # refusing it as js_only was the dishonest outcome.
         # Name-only structured data still produces no markdown
         # at all, so it stays refused.
-        if structured_words >= 8 and structured_words > word_count:
+        # P34-EXTRACT-RAG: floor 8 -> 4 — a short FAQ shell
+        # ("What is rain? Water falling.") is published Q&A,
+        # not a label; refusing it was the same dishonesty.
+        if structured_words >= 4 and structured_words > word_count:
             markdown = structured_md
             word_count = structured_words
             from_fallback = True
@@ -3091,7 +3610,10 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
     if has_paywall and word_count < 150:
         raise ExtractError("paywall")
     shell = _js_shell(root)
-    if word_count < 10:
+    # P34-EXTRACT-RAG: fallback content the page itself
+    # publishes (short structured Q&A) is not js_only just
+    # because it is under ten words.
+    if word_count < 10 and not from_fallback:
         if meta.get("redirect_url"):
             raise ExtractError(
                 "empty",
@@ -3156,9 +3678,11 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                     links.append({
                         "text": label, "url": url, "kind": "embed",
                         "rel": [], "title": label})
-        elif node.tag == "a":
+        elif node.tag in ("a", "area"):
             # P32: tab-obfuscated javascript:/data: is still
             # javascript:/data: once a browser reads it.
+            # P33-EXTRACT-RAG: image-map areas are links whose
+            # name is their alt text.
             href = _clean_href(node.attrs.get("href") or "")
             if href and not href.lower().startswith(
                     ("#", "javascript:", "data:", "vbscript:")):
@@ -3172,7 +3696,12 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                         links.append({
                             "text": _text_of(node) or " ".join(
                                 (node.attrs.get("aria-label")
-                                 or "").split()),
+                                 or "").split())
+                            or _image_alt(node)
+                            or next((_image_alt(desc)
+                                     for desc in _walk(node)
+                                     if desc.tag == "img"
+                                     and _image_alt(desc)), ""),
                             "url": absolute,
                             "kind": _link_kind(href, absolute, base_url),
                             "rel": (node.attrs.get("rel") or "").split(),
@@ -3197,8 +3726,7 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                     totals["images"] += 1
                     if len(images) < MAX_IMAGES:
                         images.append({
-                            "alt": (alt_node.attrs.get("alt") or "")
-                                   if alt_node is not None else "",
+                            "alt": _image_alt(alt_node),
                             "url": absolute,
                             "caption": captions.get(id(node), ""),
                             "width": _int_attr(alt_node, "width")
@@ -3214,9 +3742,9 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                     totals["links"] += 1
                     if len(links) < MAX_LINKS:
                         links.append({
-                            "text": "Video" if node.tag == "video" else "Audio",
+                            "text": _media_label(node),
                             "url": absolute, "kind": node.tag,
-                            "rel": [], "title": ""})
+                            "rel": [], "title": _media_label(node)})
             poster = (node.attrs.get("poster") or "").strip()
             if poster and not poster.startswith("data:"):
                 absolute = urljoin(base_url, poster)
@@ -3350,6 +3878,9 @@ def _entry(**fields) -> dict:
              "updated": "", "author": "", "summary": "", "content": "",
              "categories": [], "attachments": []}
     entry.update(fields)
+    # P33-EXTRACT-RAG: a feed's garbage date is not a date.
+    entry["published"] = _valid_date_text(entry["published"])
+    entry["updated"] = _valid_date_text(entry["updated"])
     return entry
 
 
@@ -3690,10 +4221,128 @@ def extract_json_document(text: str, url: str) -> dict:
                    warnings=_sanitize_cap_warnings(parsed))
 
 
+def _convert_inline_html(body: str) -> str:
+    """Inline HTML in a markdown document as markdown
+    (P35-EXTRACT-RAG: the recorded leftover — <strong>/<a>
+    stayed verbatim and the link was not a link). Fenced
+    code and inline code spans stay verbatim; unknown tags
+    keep their text, block tags become line breaks."""
+    def attr(attrs: str, name: str) -> str:
+        match = re.search(
+            rf"{name}\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|(\S+))",
+            attrs, re.IGNORECASE)
+        if not match:
+            return ""
+        return next(g for g in match.groups() if g is not None)
+
+    def convert(segment: str) -> str:
+        codes: list[str] = []
+
+        def stash(match):
+            codes.append(match.group(0))
+            return f"\x00{len(codes) - 1}\x00"
+
+        segment = re.sub(r"`[^`\n]+`", stash, segment)
+        # P36-EXTRACT-RAG: a full HTML table in a markdown
+        # document is a table (the P35 leftover glued its
+        # cells: "MonthRain", "June120"). Caption, header row
+        # and pipe-escaped cells render as a markdown table;
+        # a table with no rows keeps its text.
+        def _html_table(match):
+            inner = match.group(1)
+            caption_match = re.search(
+                r"<caption\b[^>]*>(.*?)</caption\s*>",
+                inner, re.IGNORECASE | re.DOTALL)
+            caption = _strip_html_fragment(
+                caption_match.group(1)) if caption_match else ""
+            rows = []
+            header = None
+            for row_match in re.finditer(
+                    r"<tr\b[^>]*>(.*?)</tr\s*>",
+                    inner, re.IGNORECASE | re.DOTALL):
+                cells = [
+                    " ".join(_strip_html_fragment(
+                        cell.group(2)).split())
+                    for cell in re.finditer(
+                        r"<(th|td)\b[^>]*>(.*?)</\1\s*>",
+                        row_match.group(1),
+                        re.IGNORECASE | re.DOTALL)]
+                if not cells:
+                    continue
+                if header is None and re.search(
+                        r"<th\b", row_match.group(1),
+                        re.IGNORECASE):
+                    header = cells
+                else:
+                    rows.append(cells)
+            if header is None and rows:
+                header, rows = rows[0], rows[1:]
+            if not header:
+                return _strip_html_fragment(inner)
+            width = max([len(header), *(len(r) for r in rows)])
+            header = (header + [""] * width)[:width]
+            lines = []
+            if caption:
+                lines.append(f"**{caption}**")
+            lines.append("| " + " | ".join(
+                c.replace("|", "\\|") for c in header) + " |")
+            lines.append("| " + " | ".join(
+                ["---"] * width) + " |")
+            for cells in rows:
+                padded = (cells + [""] * width)[:width]
+                lines.append("| " + " | ".join(
+                    c.replace("|", "\\|") for c in padded) + " |")
+            return "\n\n" + "\n".join(lines) + "\n\n"
+
+        segment = re.sub(
+            r"<table\b[^>]*>(.*?)</table\s*>", _html_table,
+            segment, flags=re.IGNORECASE | re.DOTALL)
+        segment = re.sub(
+            r"<img\b([^>]*)>",
+            lambda m: f"![{attr(m.group(1), 'alt')}]"
+                      f"({attr(m.group(1), 'src')})"
+            if attr(m.group(1), "src") else "",
+            segment, flags=re.IGNORECASE)
+        segment = re.sub(
+            r"<a\b([^>]*)>(.*?)</a\s*>",
+            lambda m: f"[{_strip_html_fragment(m.group(2))}]"
+                      f"({attr(m.group(1), 'href')})"
+            if attr(m.group(1), "href") else m.group(2),
+            segment, flags=re.IGNORECASE | re.DOTALL)
+        for tags, mark in ((("strong", "b"), "**"),
+                           (("em", "i"), "*"),
+                           (("del", "s"), "~~"),
+                           (("code", "kbd"), "`")):
+            segment = re.sub(
+                rf"<(?:{'|'.join(tags)})\b[^>]*>(.*?)"
+                rf"</(?:{'|'.join(tags)})\s*>",
+                lambda m, mark=mark:
+                    f"{mark}{m.group(1).strip()}{mark}"
+                    if m.group(1).strip() else "",
+                segment, flags=re.IGNORECASE | re.DOTALL)
+        segment = re.sub(r"<br\s*/?>", "\n", segment,
+                         flags=re.IGNORECASE)
+        segment = re.sub(
+            r"</?(?:div|p|section|article|header|footer|"
+            r"blockquote|ul|ol|li|table|tr|h[1-6])\b[^>]*>",
+            "\n", segment, flags=re.IGNORECASE)
+        segment = re.sub(r"</?[a-zA-Z][^>]*>", "", segment)
+        for index, code in enumerate(codes):
+            segment = segment.replace(f"\x00{index}\x00", code)
+        return segment
+
+    parts = re.split(r"(```.*?```|~~~.*?~~~)", body,
+                     flags=re.DOTALL)
+    return "".join(
+        part if part.startswith(("```", "~~~"))
+        else convert(part) for part in parts)
+
+
 def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per element kind
         text: str, url: str) -> dict:
     """A Markdown document URL: title/headings/links/images read
-    from the Markdown itself, body kept verbatim."""
+    from the Markdown itself; inline HTML converts to
+    markdown (P35), fenced code stays verbatim."""
     body = (text or "").strip().lstrip("\ufeff").strip()
     if not body:
         raise ExtractError("empty")
@@ -3724,6 +4373,7 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
                 break
     if not body:
         raise ExtractError("empty")
+    body = _convert_inline_html(body)
     headings, links, images = [], [], []
     seen_links, seen_images = set(), set()
     # P28-EXTRACT-RAG: caps stated with true totals (headings were
@@ -3731,20 +4381,32 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
     totals = {"headings": 0, "links": 0, "images": 0}
     title = ""
     in_fence = False
-    for line in body.splitlines():
+    lines = body.splitlines()
+    for index, line in enumerate(lines):
         if line.strip().startswith("```"):
             in_fence = not in_fence
             continue
         if in_fence:
             continue
         match = re.match(r"(#{1,6})\s+(.+?)\s*#*$", line)
-        if match:
+        level = len(match.group(1)) if match else 0
+        text = match.group(2).strip() if match else ""
+        if not match and index and re.fullmatch(
+                r"\s*(=+|-+)\s*", line):
+            # P34-EXTRACT-RAG: setext headings (Title over
+            # === / ---) are headings; the document's title
+            # was the filename and no heading was recorded.
+            previous = lines[index - 1].strip()
+            if previous and not previous.startswith(
+                    ("#", "-", "*", ">", "|", "```")):
+                level = 1 if line.strip().startswith("=") else 2
+                text = previous
+        if level and text:
             totals["headings"] += 1
-            if len(match.group(1)) == 1 and not title:
-                title = match.group(2).strip()
+            if level == 1 and not title:
+                title = text
             if len(headings) < MAX_HEADINGS:
-                headings.append({"level": len(match.group(1)),
-                                 "text": match.group(2).strip(),
+                headings.append({"level": level, "text": text,
                                  "id": "", "url": ""})
     for alt, target in re.findall(r"!\[([^\]]*)\]\(([^)\s]+)", body):
         absolute = urljoin(url, target)
@@ -3767,6 +4429,35 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
                 links.append({"text": label, "url": absolute,
                               "kind": _link_kind(target, absolute, url),
                               "rel": [], "title": ""})
+    # P34-EXTRACT-RAG: reference-style links ([text][ref],
+    # [ref]) are links too; only inline [text](url) counted.
+    definitions = {}
+    for label, target in re.findall(
+            r"(?m)^\[([^\]]+)\]:\s*(\S+)", body):
+        if not label.startswith("^"):
+            definitions.setdefault(
+                " ".join(label.casefold().split()), target)
+    if definitions:
+        usages = re.findall(
+            r"(?<!!)\[([^\]]+)\]\[([^\]]*)\]", body)
+        usages += [(label, label) for label in re.findall(
+            r"(?<!!)\[([^\]]+)\](?![\[(])", body)]
+        for label, ref in usages:
+            target = definitions.get(
+                " ".join((ref or label).casefold().split()))
+            if not target or target.startswith(
+                    ("#", "javascript:", "data:")):
+                continue
+            absolute = (target if target.lower().startswith(
+                ("mailto:", "tel:")) else urljoin(url, target))
+            if absolute not in seen_links:
+                seen_links.add(absolute)
+                totals["links"] += 1
+                if len(links) < MAX_LINKS:
+                    links.append({
+                        "text": label, "url": absolute,
+                        "kind": _link_kind(target, absolute, url),
+                        "rel": [], "title": ""})
     if frontmatter.get("title"):
         title = frontmatter["title"]
     if not title:
@@ -3775,9 +4466,10 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
     metadata.update({
         "description": frontmatter.get("description", ""),
         "author": frontmatter.get("author", ""),
-        "published": frontmatter.get("date", ""),
-        "language": frontmatter.get("lang")
-        or frontmatter.get("language", ""),
+        "published": _valid_date_text(frontmatter.get("date", "")),
+        "language": _first_valid_language(
+            frontmatter.get("lang"),
+            frontmatter.get("language", "")),
         "keywords": [k.strip(" []") for k in re.split(
             r"[,;]", frontmatter.get("tags")
             or frontmatter.get("keywords", ""))
@@ -3791,9 +4483,63 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
             ("links", MAX_LINKS, "links"),
             ("images", MAX_IMAGES, "images"))
         if totals[key] > cap]
+    # P36-EXTRACT-RAG: pipe tables (native, or converted from
+    # HTML above) are recorded as tables, not only markdown
+    # text; fenced code that looks like a table is not one.
+    # Caps state their true totals like every other kind.
+    tables = []
+    total_tables = 0
+    in_fence = False
+    body_lines = body.splitlines()
+    index = 0
+    while index < len(body_lines):
+        line = body_lines[index].strip()
+        if line.startswith(("```", "~~~")):
+            in_fence = not in_fence
+            index += 1
+            continue
+        if in_fence or not line.startswith("|") \
+                or index + 1 >= len(body_lines) or not re.fullmatch(
+                    r"\|[\s:|-]+\|",
+                    body_lines[index + 1].strip()):
+            index += 1
+            continue
+        def _cells(text):
+            return [cell.strip().replace("\\|", "|")
+                    for cell in re.split(
+                        r"(?<!\\)\|", text.strip().strip("|"))]
+        headers = _cells(line)
+        rows = []
+        index += 2
+        while index < len(body_lines) and \
+                body_lines[index].strip().startswith("|"):
+            rows.append(_cells(body_lines[index]))
+            index += 1
+        caption = ""
+        for back in range(index - len(rows) - 3, -1, -1):
+            if back < 0:
+                break
+            previous = body_lines[back].strip()
+            if not previous:
+                continue
+            caption_match = re.fullmatch(
+                r"\*\*(.+)\*\*", previous)
+            if caption_match:
+                caption = caption_match.group(1).strip()
+            break
+        total_tables += 1
+        table = _make_table(caption, headers, rows)
+        warnings.extend(_table_cap_warnings(
+            table, subject="A table in the document"))
+        if len(tables) < MAX_TABLES:
+            tables.append(table)
+    if total_tables > MAX_TABLES:
+        warnings.append(
+            f"The document has {total_tables} tables; only "
+            f"the first {MAX_TABLES} are included.")
     return _result("markdown", url, title, body, headings=headings,
-                   links=links, images=images, warnings=warnings,
-                   metadata=metadata)
+                   links=links, images=images, tables=tables,
+                   warnings=warnings, metadata=metadata)
 
 
 def extract_csv_document(text: str, url: str) -> dict:
@@ -3826,10 +4572,36 @@ def extract_csv_document(text: str, url: str) -> dict:
     if comments:
         warnings.append(
             f"{comments} leading comment line(s) were skipped.")
-    ragged = sum(1 for row in body if len(row) != len(headers))
-    if ragged:
-        warnings.append(f"{ragged} short or long row(s) were padded or "
-                        "trimmed to the header width.")
+    short = sum(1 for row in body if len(row) < len(headers))
+    long = sum(1 for row in body if len(row) > len(headers))
+    if short or long:
+        # P34-EXTRACT-RAG: say what actually happened — short
+        # rows are padded and the grid is widened for long
+        # rows; nothing is trimmed to the header width.
+        actions = []
+        if short:
+            actions.append("short rows were padded")
+        if long:
+            actions.append("the table was widened for long rows")
+        warnings.append(
+            f"{short + long} row(s) did not match the header "
+            f"width; {' and '.join(actions)}.")
+    # P34-EXTRACT-RAG: duplicate/blank headers make the
+    # markdown table ambiguous; records already disambiguate
+    # them, and that is stated instead of passed silently.
+    stripped = [h.strip() for h in headers]
+    duplicates = sorted({
+        h for h in stripped if h and stripped.count(h) > 1})
+    if duplicates:
+        warnings.append(
+            "The header row has duplicate column name(s) ("
+            + ", ".join(duplicates)
+            + "); records disambiguate them with a suffix.")
+    blanks = sum(1 for h in stripped if not h)
+    if blanks:
+        warnings.append(
+            f"The header row has {blanks} blank column "
+            "name(s); records name them by position.")
     table = _make_table("", [h.strip() for h in headers], body)
     warnings.extend(_table_cap_warnings(table, subject="The file"))
     title = urlparse(url).path.rsplit("/", 1)[-1] or url
@@ -3921,7 +4693,8 @@ def extract_pdf_document(  # noqa: PLR0912, PLR0915 — one branch per PDF kind
     metadata.update({
         "author": str(getattr(info, "author", "") or "").strip(),
         "description": str(getattr(info, "subject", "") or "").strip(),
-        "published": str(getattr(info, "creation_date", "") or ""),
+        "published": _valid_date_text(
+            str(getattr(info, "creation_date", "") or "")),
         "keywords": keywords[:20],
         "type": "pdf"})
     return _result("pdf", url, title, "\n\n".join(sections),
@@ -3986,10 +4759,19 @@ async def _robots_allowed(url: str, cache: dict) -> bool:
     return robots_allowed(cache[origin], parsed.path or "/")
 
 
+# P34-EXTRACT-RAG: a body opening with a block-level tag is
+# an HTML fragment, however it is labelled; plain text that
+# merely starts with "<" (a comparison) is not.
+_HTML_FRAGMENT_RE = re.compile(
+    r"<(?:article|section|div|p|h[1-6]|ul|ol|li|table|"
+    r"blockquote|figure|main|header|footer|nav|aside|pre|dl|"
+    r"form|fieldset|details|dialog|address)[\s>]")
+
 _EXTENSION_KINDS = {
     ".pdf": "pdf", ".csv": "csv", ".tsv": "csv", ".json": "json",
     ".xml": "feed", ".rss": "feed", ".atom": "feed", ".opml": "feed",
     ".md": "markdown", ".markdown": "markdown",
+    ".html": "html", ".htm": "html", ".svg": "svg",
 }
 
 
@@ -3998,6 +4780,37 @@ def _decode_body(body: bytes, declared_charset: str) -> str:
     charset, meta/XML sniff, windows-1252 recovery — the same
     decoding every ingest path uses (P24-EXTRACT-RAG)."""
     return decode_body(body, declared_charset)
+
+def extract_svg_document(text: str, url: str) -> dict:
+    """An SVG document's published words: title, description
+    and <text> labels (P33-EXTRACT-RAG — an SVG served as
+    image/svg+xml was refused as a non-feed XML). Shapes are
+    not rendered or guessed at; only stated text is read."""
+    parser = _DomParser()
+    parser.feed(text or "")
+    title = next((_text_of(n) for n in _walk(parser.root)
+                  if n.tag == "title" and _text_of(n)), "")
+    desc = next((_text_of(n) for n in _walk(parser.root)
+                 if n.tag == "desc" and _text_of(n)), "")
+    labels = [_text_of(n) for n in _walk(parser.root)
+              if n.tag == "text" and _text_of(n)][:200]
+    if not title and not desc and not labels:
+        raise ExtractError(
+            "empty",
+            "That image has no readable text in it.")
+    lines = []
+    if title:
+        lines.append(f"# {title}")
+    if desc:
+        lines.append(desc)
+    if labels:
+        lines.append(", ".join(labels))
+    metadata = _empty_metadata()
+    metadata["description"] = desc
+    metadata["type"] = "svg"
+    return _result("svg", url, title or "Image",
+                   "\n\n".join(lines), metadata=metadata)
+
 
 def _dispatch(  # noqa: PLR0911, PLR0912 — one return per document kind
         body: bytes, content_type: str, url: str) -> dict:
@@ -4026,18 +4839,58 @@ def _dispatch(  # noqa: PLR0911, PLR0912 — one return per document kind
         if "opml" in content_type:
             return extract_feed(text(), url)
         return extract_markdown_document(text(), url)
+    if "svg" in content_type:
+        return extract_svg_document(text(), url)
     if "xml" in content_type:
+        if b"<svg" in body[:1024].lower():
+            return extract_svg_document(text(), url)
         return extract_feed(text(), url)
     if "text/plain" in content_type:
+        # P33-EXTRACT-RAG: servers mislabel pages/documents as
+        # text/plain — an HTML page extracted as raw tags, a
+        # CSV/JSON stayed raw text. The body's own shape (and
+        # the extension) outranks the lying label; a plain
+        # document that merely starts with "[" stays plain
+        # unless it really parses as JSON.
         stripped = text().lstrip()
+        lowered = stripped[:512].lower()
+        if lowered.startswith(("<!doctype html", "<html",
+                               "<head", "<body")) or \
+                _HTML_FRAGMENT_RE.match(lowered):
+            # P34-EXTRACT-RAG: an HTML fragment (no <html>
+            # shell) is HTML too, not raw tags as text.
+            return extract_html(text(), url)
+        if lowered.startswith("<svg") or (
+                lowered.startswith("<?xml")
+                and "<svg" in lowered):
+            return extract_svg_document(text(), url)
         if stripped.startswith(("<?xml", "<rss", "<feed", "<opml",
                                 "<urlset", "<sitemapindex")):
             return extract_feed(text(), url)
-        if urlparse(url).path.lower().endswith((".md", ".markdown")):
+        path = urlparse(url).path.lower()
+        if path.endswith((".md", ".markdown")):
             return extract_markdown_document(text(), url)
+        if path.endswith((".csv", ".tsv")):
+            return extract_csv_document(text(), url)
+        if path.endswith(".json") or stripped[:1] in ("{", "["):
+            try:
+                json.loads(stripped)
+            except ValueError:
+                pass
+            else:
+                return extract_json_document(text(), url)
         return extract_plain_text(text(), url)
     # Undeclared / generic type: sniff, then trust the extension.
     stripped = body[:512].lstrip()
+    lowered = stripped.lower()
+    if lowered.startswith((b"<!doctype html", b"<html",
+                           b"<head", b"<body")) or \
+            _HTML_FRAGMENT_RE.match(
+                lowered.decode("ascii", "ignore")):
+        return extract_html(text(), url)
+    if lowered.startswith(b"<svg") or (
+            lowered.startswith(b"<?xml") and b"<svg" in lowered):
+        return extract_svg_document(text(), url)
     if stripped.startswith((b"<?xml", b"<rss", b"<feed", b"<opml",
                             b"<urlset", b"<sitemapindex")):
         return extract_feed(text(), url)
@@ -4054,6 +4907,10 @@ def _dispatch(  # noqa: PLR0911, PLR0912 — one return per document kind
                 return extract_csv_document(text(), url)
             if kind == "markdown":
                 return extract_markdown_document(text(), url)
+            if kind == "html":
+                return extract_html(text(), url)
+            if kind == "svg":
+                return extract_svg_document(text(), url)
             return extract_pdf_document(body, url)
     raise ExtractError("unsupported_type")
 

@@ -1,6 +1,543 @@
 # Sangam changelog
 
 ## Unreleased
+- Phase 36 COMPLETE (2026-12-16): 70 everyday spreadsheet functions in both engines (LibreOffice-verified spelling), search folding/extraction honesty depth, eval exactly-once + budget gate, UI round 29 Create-tools honesty, 8 no-AI everyday tools, lazy slice 12 (102/1,281, eager 37), docs accuracy. Milestone 8,112 passed-equivalent / 0 genuine / 112 skipped of 8,249; tabs 406 + smoke 155. Counts 729/4/0, local only.
+
+### Phase 36 P36-OFFICE — everyday formulas calculate (2026-12-16)
+
+- Seventy everyday spreadsheet functions that showed
+  `#NAME?` now calculate, in the grid and on the server
+  alike: PRODUCT, STDEV, ROUNDUP, CEILING, WORKDAY,
+  NETWORKDAYS, DATEDIF, XMATCH, LOOKUP, TEXTBEFORE,
+  TEXTAFTER and their families (rounding, statistics,
+  trig/log, clock parts, array shaping with spill).
+- Excel files carry the newer names in Excel's own
+  `_xlfn.` spelling and ODS files carry CEILING/FLOOR
+  the way LibreOffice writes them, both verified by
+  converting real files both ways; formulas LibreOffice
+  cannot calculate yet are named in the export note
+  instead of dropping silently.
+- A named range you already had with one of these names
+  (like a Fact function) keeps working exactly as
+  before.
+### Phase 36 P36-EXTRACT-RAG — glued units, durations, form abbreviations, markdown tables, meter/media labels (2026-12-16)
+
+- Search now meets glued units (`500ml`/`500 millilitres`,
+  `50kgs`), duration fractions (`half an hour`/`30 minutes`),
+  Indian form abbreviations (`pvt`, `dist`, `txn`, `dob`,
+  `c/o`, bare `a.m.`), space compounds (`grandmother`,
+  `setup`/`set up`), glued trunk-0 mobiles, military times
+  (`0930 hrs`) and spoken half-amounts (`one and a half
+  lakh`), with prefilter parity verified on real Chroma.
+- An HTML table inside a markdown document is a real table
+  (caption, header, recorded in `tables` with cap totals)
+  instead of glued cells; meter/progress/data values,
+  video/audio and svg labels, and fieldset legends are
+  stated as published; heading permalink glyphs are dropped.
+- Structured floor sizes state their unit, plain-string
+  place addresses and published Person/Organization contact
+  facts are kept; long subsection chunks carry their parent
+  headings; citations fold the new families as normalized,
+  never exact.
+- Counts stay 729/4/0; local only.
+### Phase 36 P36-AUTO-AGENT — eval exactly-once, proposal transitions exactly-once (2026-12-16)
+
+- Running an eval suite, evaluating a proposal (A/B),
+  drafting a proposal with a model, and running an eval task
+  now reserve against the global budget and claim one
+  idempotency key per intent: a double-click or lost response
+  re-shows the original results instead of spending every
+  model call again, and a hard-stopped budget refuses before
+  anything starts.
+- Judge calls count toward the 200-call run cap (they could
+  previously double it quietly); stored eval replies, judge
+  notes and model drafts are secret-scrubbed.
+- Proposal approve/reject/apply/rollback apply exactly once
+  under concurrent clicks; proposals are still never
+  auto-applied.
+### Phase 36 P36-UI29 — UI round 29: Create tools tell the truth (2026-12-16)
+
+- Design studio: example briefs and guide file picks ask
+  before replacing typed words (and keep words typed during
+  the dialog); downloading guide tokens after editing refuses
+  until saved again; a failed run labels the preview as the
+  previous design.
+- Writing studio: reader pass, clean text, citation and
+  polish fire once; results from earlier words say so;
+  editing a checked draft clears stale polish suggestions
+  and accepting a fix never overwrites newer words.
+- Data analysis: editing the CSV blocks Run until reload;
+  Run/Load stay disabled during a run; the large-run
+  confirmation is tied to the exact operations; a lost run
+  check retries in place; inserting results cannot duplicate.
+- Verified: 161 related tests passed, Chromium probe 54/54
+  desktop+mobile, first-load unchanged (lazy modules),
+  counts 729/4/0, local only.
+### Phase 36 P36-CREATIVE-EVERYDAY — newspaper, parking, cricket, SMS, candle, bread, slow motion, subnet (2026-12-16)
+- Eight new no-AI everyday tools on the existing everyday
+  text surface and agent tool, every rate/price/percent
+  entered by the user and refusals in plain words:
+  newspaper bill with Sunday price, missed regular days
+  and delivery; parking charge with part-hour and daily
+  cap; cricket current/required run rate from
+  overs-and-balls notation; SMS segment count for plain
+  and unicode (Hindi/emoji) messages; candle wax and
+  fragrance batch; baker's percentages both ways;
+  slow-motion playback time; IPv4 subnet facts explained
+  read-only (changes nothing). Exact Decimal/Fraction
+  arithmetic; password maker stays out of the agent tool.
+  9 new tests, neighbours 136 passed, Chromium probe
+  12/12 with 0 page errors. Counts stay 729/4/0; local
+  only.
+### Phase 36 P36-PERF-STRESS — lazy slice 12, media-job stress (2026-12-16)
+- Cold start: media + media_jobs (14 routes) register lazily
+  — 102 modules / 1,281 routes lazy, eager shared 51 → 37,
+  eager public 0; import CPU median 2.249 s → 2.204 s
+  interleaved (−2.0%, 4/7 pairs), peak RSS −0.6 MB (7/7),
+  OpenAPI byte-identical, no shadowing either lazy order.
+  Media helpers moved to light `backend.media_store`;
+  `tools.builtin` imports the media-job executor at call time.
+- Stress: media-job cancel is a conditional transition (a
+  concurrent approve can no longer be clobbered while its
+  executor runs); the executor claim is conditional and
+  corrupt stored state degrades instead of stranding the
+  job; chapters/steps/pipeline and other job inputs are
+  bounded with named 422s (the text cap was bypassable
+  through audiobook chapters).
+### Phase 36 P36-DOCS — docs accuracy vs Phase 35-close tree (2026-12-16)
+
+- Re-measured shape confirmed (1,329 routes, 578 test files,
+  lazy 100/1,267 (51 eager), first-load 448,751 B gz unchanged,
+  1,544 commits at base, counts 729/4/0, reference 95, credits
+  A1–A130); 6 stale groups fixed: DESIGN round ranges to UI28,
+  ARCHITECTURE §15 heading/TOC to Phase 35, §12.1 prior records
+  to Phase 34/33/32, tail first-load seam resolved, notices §5
+  row order, docs/DESIGN + credits re-verified. Drift pin
+  extended; 145 passed isolated, check scripts exit 0. Pairing
+  not claimed, pull unconfirmed, local only.
+  See `docs/planning/phase36/P36-DOCS.md`.
+
+### Phase 35 COMPLETE — milestone verification (2026-12-16)
+
+- Seven batches merged: office `_xlpm.`/ODS names/chart
+  re-link, extract spoken-year/landline/frequency search +
+  form controls, compare/approval exactly-once, UI round
+  28 canvas honesty, 8 everyday tools, lazy slice 11
+  (100 modules / 1,267 routes, eager 51), docs accuracy.
+- Verified 8,041 passed-equivalent / 0 genuine / 112
+  skipped of 8,178 collected reconciled in 24 sections +
+  integration (raw 8,037 / 29 / 112: 4 seam pins fixed,
+  25 known LAN environment failures, pairing not
+  claimed); tabs 406 PASS + smoke 155 PASS; first-load
+  448,751 B gz; counts 729/4/0; local only.
+
+### Phase 35 P35-OFFICE — Excel variable spelling, ODS hidden/dotted names, literal-title charts (2026-12-16)
+
+- Excel files now carry LET/LAMBDA variables in Excel's
+  own `_xlpm.` spelling (binder and every use, scope by
+  scope; checking/highlight rule formulas too), so Excel
+  reads them exactly as it writes them. ODS keeps the
+  spelling LibreOffice preserves.
+- A hidden named range pointing at cells stays hidden
+  through ODS files too; a hidden name holding a formula
+  still travels, and the export note says plainly it will
+  show in LibreOffice's name lists (export as Excel to
+  keep it hidden).
+- A named range with a dot in its name (`My.Name`) used
+  as a checking-rule choice list or a chart series now
+  imports from ODS reading that name, instead of a
+  sheet-qualified guess pointing nowhere; sheet-local
+  dotted names still read local.
+- A chart whose series title is typed words matching the
+  heading row of a named table re-links to that name on
+  Excel/ODS import, so repointing the name moves the
+  chart; words that do not match are never guessed.
+- Counts stay 729/4/0; local only.
+### Phase 35 P35-EXTRACT-RAG — spoken years, landlines, frequency, form controls, metadata honesty (2026-12-16)
+- Search: spoken years (twenty twenty-six/2026, nineteen
+  ninety-nine/1999), STD landlines (011-4155 1234 = the bare
+  subscriber number), frequency phrases (twice a day/two
+  times daily, thrice, every other day/alternate days),
+  night/noon spoken times (9 at night/21:00, quarter past
+  noon/12:15), and bldg/hwy/ok/hrs/sq m/i.e./a/c/w-o/bare-%
+  spellings meet in both directions, prefilter included.
+  Biweekly and unit conversions stay unfolded (ambiguous /
+  arithmetic, not spelling).
+- Extraction: published form controls in content render as
+  labelled lines (select options with the selected one
+  stated, textarea default, visible input value; hidden and
+  password values never surface, search/login chrome forms
+  stay out); metadata descriptions are plain text, never
+  raw HTML; structured author lists no longer glue and
+  Person/Organization/JobPosting/HowTo fields (worksFor,
+  website, applicants-from, step names) are stated; the
+  markdown truncation warning states its true total even
+  beside another cap warning; double-encoded text is stated
+  as published; inline HTML in markdown converts to
+  markdown (fenced code verbatim).
+- Chunking/citations: a list intro chunks with its list, a
+  long blockquote keeps its `>` marker on continuations, a
+  tiny claim rides with the following body; citation quotes
+  differing only in spoken year, landline, frequency, night
+  time, ok/okay or sq m fold as presentation.
+- Verified: P35 18 passed (17 failing-first on base),
+  P17–P35 extract-RAG 319 passed, neighbours 353 passed
+  (incl. P35), real-Chroma probe scored exactly the intended
+  chunks. Counts stay 729/4/0; local only.
+### Phase 35 P35-AUTO-AGENT — compare exactly-once, approval exactly-once (2026-12-16)
+- Comparing models, synthesising one answer, and asking for a
+  review now run exactly once per click: a double-click, a
+  lost connection, or pressing Compare again after a hiccup
+  shows the original replies instead of paying every model
+  again, and the status line says plainly it was not run
+  again. Blind comparisons keep the same hidden identities
+  on a retry — never re-shuffled, never revealed early.
+  A hard budget stop now also blocks compare spending before
+  it starts, and fixing the budget lets the same click run.
+- Approving a security run or resuming a paused media job
+  now applies exactly once even if Approve is pressed twice
+  at the same moment — the tool/job runs once, and the second
+  press is told plainly the decision was already made.
+### Phase 35 P35-UI28 — UI round 28: canvas editors tell the truth (2026-12-16)
+- Poster canvas, slide editor and diagrams unseen-state honesty:
+  edits made while a save is in flight stay visibly unsaved (the
+  save snapshots exactly what was sent), Save/Open/Delete/
+  Download/import fire one at a time with siblings disabled, and
+  words typed while a poster/diagram opens or imports are kept or
+  re-asked instead of silently replaced.
+- Changing a slide layout keeps every block (extra words and
+  shapes used to vanish), table edits never silently truncate,
+  Escape cancels a text/table edit, and deleting a slide/block
+  asks first (there is no undo there). Downloading diagram source
+  no longer marks it saved in Sangam, and SVG/PNG export waits
+  for the preview to match the words instead of shipping a stale
+  picture.
+- Load failures (saved posters, diagram catalogue/types/saved
+  list) retry in place with focus kept; editor caps (100 layers,
+  200 slides, 100 blocks) refuse early in plain words instead of
+  failing at save. Chromium probe 34/34 desktop+mobile, 0 page
+  errors; first-load unchanged (lazy modules, measured
+  448,751 B gz < 455,000). Counts 729/4/0; local only, no push.
+  See `docs/planning/phase35/P35-UI28.md`.
+### Phase 35 P35-CREATIVE-EVERYDAY — auto fare, parcel, catering, fees, frame, timelapse, voiceover, chmod (2026-12-16)
+- Eight new no-AI everyday tools on the existing everyday
+  text surface and agent tool, every rate/price/pace entered
+  by the user and refusals in plain words: auto fare from an
+  entered fare chart with waiting, parcel charge by weight
+  slab, catering plates with extra plates and advance
+  balance, fees instalments summing exactly to the paisa,
+  picture-frame moulding length and cost, timelapse frames/
+  clip/storage, voiceover speaking time from an entered
+  pace, and chmod permissions explained both ways
+  (read-only, changes no file). Exact Decimal/Fraction
+  arithmetic; password maker stays out of the agent tool.
+  9 new tests, neighbours 127 passed, Chromium probe 11/11
+  with 0 page errors. Counts stay 729/4/0; local only.
+### Phase 35 P35-PERF-STRESS — lazy slice 11, project/security stress (2026-12-16)
+- Cold start: projects + providers (47 routes) register lazily
+  — 100 modules / 1,267 routes lazy, eager shared 97 → 51,
+  eager public 1 → 0; import CPU median 2.350 s → 2.152 s
+  interleaved (−8.4%, 5/7 pairs), peak RSS −2.3 MB (7/7),
+  OpenAPI byte-identical, no shadowing either lazy order.
+  Project helpers moved to light `backend.project_access`;
+  `/api/health` is not the launcher readiness probe.
+- Stress: browser audit call sites no longer slice JSON before
+  the bounded writer (valid poc_reference again); editor
+  project edits take the project row lock; concurrent member
+  grants return the duplicate 409 instead of a primary-key 500.
+### Phase 35 P35-DOCS — docs accuracy vs Phase 34-close tree (2026-12-16)
+- Measured, not guessed: first-load re-measured 448,751 B gz
+  (Phase 34 record carried the Phase 33 value 448,154; +597 from
+  eager chat.js/style.css in UI round 27, still <455,000 budget);
+  TEST_EVIDENCE/UI_SIMPLIFICATION Phase 33 numbers under Phase 34
+  headlines corrected; ALL_IN_ONE Phase 33 lazy clause corrected
+  and Phase 34 clause added; frozen-audit/repo-coverage/notices/
+  register/credits/design pointers moved to Phase 34 close
+  (OLED `style.css:5242`); ARCHITECTURE sheet + debate/council
+  rows record P34 LAMBDA helpers/chart-name re-link and
+  idempotency; drift pin extended. Counts stay 729/4/0; local
+  only. Record: `docs/planning/phase35/P35-DOCS.md`.
+
+### Phase 34 COMPLETE — milestone verification + docs consolidation (2026-12-16)
+
+- Seven batches merged (office LAMBDA helpers + chart-name
+  round-trip, extract-RAG folding/honesty, debate/council
+  exactly-once + budget gate, UI round 27, gold/wage/printing/
+  milk/sheet/yarn/pump/bus-pass tools, lazy slice 10, docs
+  accuracy). Milestone: 7,975 passed-equivalent / 0 genuine /
+  112 skipped of 8,112 collected reconciled in 24 sections +
+  integration (raw 7,970/30/112; 4 seam pins fixed + 1 artifact
+  delta-verified, 25 known virtual-adapter LAN failures,
+  pairing not claimed); tabs 406 PASS + smoke 155 PASS.
+  Counts 729/4/0; local only, no push.
+
+### Phase 34 P34-OFFICE — LAMBDA helpers, chart name round-trip (2026-12-16)
+
+- `MAP`, `REDUCE`, `SCAN`, `BYROW`, `BYCOL` and `MAKEARRAY`
+  calculate in the grid and the backend: run a `LAMBDA` (or a
+  named function like `DoubleIt`) over cells, keep a running
+  total, total each row or column, or build a table from its
+  row and column numbers — bounded, with honest errors
+  instead of hangs. LibreOffice still cannot calculate them,
+  so ODS exports say so and the spelling is preserved.
+- A chart reading a named range keeps its name through Excel
+  and ODS files: export writes the cells every reader plots,
+  and import re-links the chart to the one name pointing at
+  exactly those cells (never guessing between two names), so
+  repointing the name still moves the chart after a
+  round-trip, LibreOffice conversions included. A series
+  that references a name directly also imports plotting the
+  same cells.
+- The Highlight rules, Checking rules and Named ranges
+  panels now actually stay closed until opened (a CSS rule
+  had kept them expanded always).
+- Counts stay 729/4/0; local only.
+### Phase 34 P34-EXTRACT-RAG — spoken times, amounts, phone/period/acronym folding, metadata honesty (2026-12-16)
+
+- Search: spoken clock times (quarter to four/3:45, half past
+  three/3:30 — the right minute now outranks the wrong one),
+  k-amounts (5k/5000, 1.5k/1500), compound Indian amounts
+  (1 lakh 50 thousand/150000), grouped mobile numbers
+  (+91 98765 43210 = the bare ten digits), period phrases
+  (fortnight/14 days, annual/yearly, p.a./per annum), Indian
+  acronyms (GST/EMI/UPI/NEFT/IFSC/PAN/OTP/KYC meet their
+  expansions; PAN the cooking word stays out), aadhar/
+  Aadhaar, km/hr, m/s, litres/5 L, favourite/enrolment and
+  double-encoded text (cafÃ© findable by café).
+- Extraction: HTML fragments under text/plain/octet-stream
+  labels extract as HTML; an invalid lang no longer poisons
+  a valid fallback (en_IN → en-IN) and a modified date
+  earlier than the published date is dropped with a warning;
+  adjacent video/audio no longer glue; CSV ragged warnings
+  say padded/widened (never "trimmed") and duplicate/blank
+  headers are stated; setext markdown headings/title and
+  reference links are read; a short published FAQ shell
+  extracts instead of refusing as js_only; a table caption
+  chunks with its table.
+- Citations: date spellings (16/12/2026 = 16 Dec 2026 =
+  2026-12-16, day-first), fraction glyphs (½/half),
+  k-amounts and meridiem-stated spoken times fold as
+  presentation; a different date/amount, or a spoken time
+  with no meridiem against 15:30, still proves nothing.
+- Verified: P34 18 passed (18 failing-first on base),
+  P17–P34 extract-RAG 301 passed, rag/document/knowledge
+  neighbours 335 passed, real-Chroma probe scored exactly
+  the intended chunks. Counts stay 729/4/0; local only.
+### Phase 34 P34-AUTO-AGENT — debate/council idempotency (2026-12-16)
+
+- Debate runs (the Phase 33 leftover) and council deliberation
+  now take a client idempotency key and reserve the global
+  budget worst case before any model call: exactly one
+  execution wins a double-click/retry/concurrent replay, a
+  replay returns the original stored result (secret-scrubbed)
+  from the durable run record — debate poll/report survive
+  job eviction/restart, council appends its outcome-ledger
+  entry exactly once and answers a still-running replay with a
+  plain 409 instead of a fake verdict. Budget refusals burn no
+  intent; undecidable claims fail closed (503); corrupt debate
+  caps (NaN/infinite/negative cost, bool/text counts) and
+  flood inputs are refused at the door. No new table, route,
+  tool or migration; counts stay 729/4/0; local only.
+### Phase 34 P34-UI27 — UI round 27: unseen states tell the truth (2026-12-16)
+
+- Chat panels (side chat, ask other models, edit reply, overview,
+  rewrite/drafts, background command) and Quality & checks: spend
+  fires once with siblings disabled together, the risky-command
+  confirmation belongs to the exact words judged (editing re-asks),
+  stale answers cannot be kept under edited words, ticking five
+  models is refused plainly instead of silently asking four,
+  overview/starters/notifications/folders retry in place with focus
+  kept, review/security results for earlier inputs are labelled or
+  discarded, triage/benchmark/red-team partial failures name the
+  part that failed, lists cap with showing-notes, and panel close
+  returns focus to the opener.
+- Verified: pins 4/4 failing-first then passing; isolated
+  ui27…ui16 + chat1/chat2 = 94 passed, red-team/PoC/hunt/budget =
+  94 passed; Chromium probe 40/40 PASS, 0 page errors, desktop +
+  mobile; first-load unchanged 448,154 B gz (< 455,000). Counts
+  stay 729/4/0; local only. Record:
+  `docs/planning/phase34/P34-UI27.md`.
+### Phase 34 P34-CREATIVE-EVERYDAY — gold/wage/printing/milk/sheet/yarn/pump/bus (2026-12-16)
+
+- Eight new no-AI everyday tools on the existing everyday
+  surface and agent `everyday_tool` (no new route/tool/table):
+  gold price by karat from the entered 24-karat rate (making
+  and tax parts paise-exact; karat above 24 refused, no live
+  rate), daily-wage pay with overtime and advance (advance
+  above earnings refused, no minimum wage stated), printing
+  cost with copies and binding (printed sides, duplex named),
+  monthly milk bill with missed days (litres or ml), sheet
+  cutting into pieces (exact grid, ft/inch/cm/m, grain
+  direction honoured, kerf named), yarn balls needed (dye
+  lot named), pump fill time/energy/cost (head losses named,
+  price without watts refused), and bus pass versus tickets
+  with break-even trips (operator validity named). Every
+  rate/price is the user's entered number.
+- Evidence: 9 new tests (9 failing-first), P18–P34 everyday
+  neighbours 118 passed, Chromium desktop+mobile probe 9/9
+  with 0 page errors and 0 mobile overflow, modules 155/155,
+  design-slop 0 FAIL, ruff 188 = base. Counts stay 729/4/0;
+  local only.
+### Phase 34 P34-PERF-STRESS — lazy slice 10, audit/KV stress (2026-12-16)
+
+- Cold start: fit+models and run_memory+runs (51 routes) now
+  register lazily as dependency-ordered pairs — the literal
+  routes (`/models/hardware`, `/runs/approaches`) still beat
+  their parameterised siblings on every load path. Lazy total
+  98 modules / 1,220 routes, eager shared 147 → 97, public
+  2 → 1, tables 184, OpenAPI byte-identical; import CPU median
+  2.238 → 2.049 s interleaved (−8.4%), peak RSS −2.1 MB.
+  projects stays eager honestly (eager helper importers).
+- Stress: the audit writer no longer slices JSON
+  `poc_reference` into invalid JSON (browser barrier/judge
+  records survive long runs), ambient question answers are
+  bounded valid JSON, a corrupt artifact-KV value reads as
+  null instead of 500ing the artifact, and KV set/batch/bind
+  serialise per artifact so concurrent writers cannot bypass
+  caps, lose a binding, or collide on the unique index.
+### Phase 34 P34-DOCS — docs accuracy (2026-12-16)
+
+- Stale current-state pointers brought to Phase 33 close
+  (frozen audits, repo coverage, design token references,
+  third-party notices/register/credits — Phase 33 recorded as
+  Sangam-original, no new credit row beyond A130).
+- Plain explanation added (README Windows steps +
+  `docs/OPERATOR_RUNBOOK.md` §10): GitHub pushes travel as
+  snapshots, so GitHub shows far fewer commits than the build
+  machine while the code is the same; the GitHub permission
+  offers only Ask and Deny (no Allow setting exists), so each
+  chunk of a push asks once. Windows cold-open, pull +
+  `Ctrl+Shift+R` once and Link-your-phone QR states re-verified
+  against the tree, unchanged.
+- Counts stay 729/4/0; local only.
+
+### Phase 33 COMPLETE — milestone verification (2026-12-16)
+
+- Seven batches merged (office named ranges/LAMBDA, extract-RAG
+  amounts/times/dispatch/date honesty, auto-agent streaming
+  idempotency, UI round 26, everyday slab-bill/CGPA/steel/
+  plaster/EV/recharge/grain/dilution, lazy slice 9 + bounded
+  JSON, docs accuracy); merge head `7945fdf2`, seams `6afcee55`
+  + `36e4446b`.
+- Verified: **7,907 passed-equivalent / 0 genuine / 112 skipped
+  of 8,044 collected** reconciled in 24 sections + integration
+  (raw 7,900 passed / 32 failed / 112 skipped: 7 genuine seam
+  failures fixed and delta-verified, 25 known virtual-adapter
+  LAN environment failures, pairing not claimed); tabs 406 PASS
+  + smoke 155 PASS; shape 1,329 routes / 111 modules / 184
+  tables / Alembic 68 / 155 JS / 566 test files (560 top-level)
+  / lazy 94 modules / 1,169 routes (147 eager shared) /
+  first-load 448,154 B gz. Counts stay 729/4/0; local only.
+
+### Phase 33 P33-OFFICE — named ranges you can manage (2026-12-16)
+
+- The sheet gains a **Named ranges** panel: create, edit and
+  delete named ranges (whole workbook or one sheet) in plain
+  words, with "Use selected cells" and errors that say exactly
+  what to fix. A named range can now feed a checking-rule
+  dropdown list (type its name as the choices source) and a
+  chart (Chart beside its name); both follow the name live.
+- `LAMBDA` formulas calculate: `=LAMBDA(x,x*2)(21)` is 42, a
+  name like `DoubleIt` can hold `LAMBDA(x,x*2)` and be called
+  as `DoubleIt(21)`, including optional arguments and
+  recursion, with honest caps instead of hangs. LibreOffice
+  still cannot calculate LAMBDA, so ODS exports say so.
+- Counts stay 729/4/0; local only.
+### Phase 33 P33-EXTRACT-RAG — amounts, times, dispatch, date honesty (2026-12-16)
+
+- Search: lakh/crore and compound amount phrases, compound
+  ordinals (twenty-first/21st) and clock times (3 pm/15:00)
+  meet their digit/other spellings via canonical tokens with
+  coverage counted once and prefilter spellings; weekday,
+  kmph, m², e.g., v2, 0.5/half and dozen spellings join.
+- Extraction: HTML/CSV/JSON/SVG bodies mislabelled
+  text/plain or octet-stream route by shape/extension (SVG
+  stated text read, never rendered); invalid published/
+  modified/feed/frontmatter dates are dropped instead of
+  handed out (first valid candidate wins, epoch converted);
+  nested-table cells, SVG chart labels, image-map area links
+  and img titles survive; keywords dedupe.
+- Chunking/citations: nested-list sub-items stay with their
+  parent (parent line repeated on splits); citation folding
+  covers ₹/Rs/rupees, grouped digits, month abbreviations,
+  number words, amounts and clock times — a different
+  currency/amount still proves nothing.
+- Evidence: 17 new tests (16 failing-first on base), P17–P33
+  extract-RAG 283 passed, wider RAG neighbours 349 + pin
+  delta-verified; counts 729/4/0; local only.
+### Phase 33 P33-AUTO-AGENT — streaming/team/crew-rerun idempotency (2026-12-16)
+
+- Foreground agent, chat-agent and code-agent streaming runs, team
+  run/stream/retry and crew review-notes rerun now take a client
+  idempotency key (P32 durable-claim pattern): exactly one
+  execution wins a double-click/retry/concurrent replay, a replay
+  re-streams the original run's stored steps (secret-scrubbed)
+  with a plain deduplicated marker, pre-effect refusals release
+  the claim, undecidable claims fail closed (503). No new table,
+  route, tool or migration.
+- Siblings: team paths had no budget gate at all — they now
+  reserve the global worst case and record a `kind="team"` run;
+  foreground agent run fails closed on corrupt stored caps
+  (P32 fixed delegate only); unbounded task/message/diff/tool-list
+  floods bounded at the door; canonical labelled-secret redaction
+  learns access_key/passcode/verification_code siblings; a crew
+  budget refusal no longer leaves review notes half-appended.
+- Evidence: new suite 17 passed (16 failed / 1 passed pre-fix);
+  neighbours P32+P31+P30+teams+streaming+redaction 66 passed,
+  crew/agents/usage/deep-teams 54 passed; frontend modules
+  155/155 parse + link, slop 0 FAIL / 1 deliberate WARN.
+  Counts unchanged 729/4/0; local only, no push.
+### P33-UI26 — UI round 26 unseen states (2026-12-16)
+
+- Workflows, Library developer Tools and Privacy overview swept for
+  unseen-state honesty: describe/open-draft/bundle/graph-server/
+  import/test/delete submits fire once, reloads and the runs live
+  refresh never wipe typed words or focus, partial loads show what
+  loaded and name what did not, failed toggles revert, validation
+  marks and focuses the field, lists are capped with showing-notes
+  and cut text is marked. Probe 37/37 desktop+mobile, 0 page
+  errors; isolated neighbours 77 passed; first-load unchanged
+  448,154 B gz. Counts 729/4/0; local only. See
+  `docs/planning/phase33/P33-UI26.md`.
+### Phase 33 P33-CREATIVE-EVERYDAY — slab/CGPA/steel/plaster/EV/recharge/grain/dilution tools (2026-12-16)
+
+- Eight new no-AI everyday tools on the existing everyday
+  surface (no new route/tool/table): slab-wise bill from the
+  user's own slabs with fixed charge and tax (parts paise-exact
+  and adding up), credit-weighted CGPA (no percentage invented),
+  steel rod weight/cost (7850 kg/m³ stated), plaster cement
+  bags and sand (1.33 dry factor stated, both-sides form), EV
+  charging energy/time/cost (taper named, before-losses without
+  efficiency), recharge cost a day and per GB, grain sale by
+  quintal with deduction and transport, and a parts dilution
+  mix (label ratio only, dose never decided). Every rate, price
+  and ratio is entered by the user; missing honesty inputs are
+  refused plainly. Also fixed `_plain_number` ignoring its
+  `places` argument (3-decimal displays were truncated).
+  Verified: 9 new tests (failing-first), neighbours 109 passed,
+  Chromium probe 9/9 with 0 page errors, frontend 155/155,
+  design-slop 0 FAIL/1 WARN, ruff 188 = base. Counts 729/4/0
+  unchanged; local only.
+### Phase 33 P33-PERF-STRESS — lazy slice 9, truncated-JSON blobs (2026-12-16)
+
+- Lazy route registration extended to 94 modules / 1,169 routes
+  (preferences, files, gateway_v1, agent_mcp; eager shared
+  170 → 147, public 2, skills 18, tables 184, OpenAPI canonical
+  byte-identical). Recorded eager reasons re-checked: preferences
+  serves no startup profile fetch, files' eager helper moved to
+  `backend/file_preview.py`, gateway/MCP mount on light router
+  objects in `backend/protocol_routers.py` with app-root-pinned
+  prefixes (the `/api/v1/*` alias tail must not load the gateway).
+  Measured interleaved A/B import CPU median 2.244 → 2.215 s
+  (−1.3%, 5/7 pairs), peak RSS 114.4 → 112.9 MB — honestly small,
+  domain dependencies are mostly eager already.
+- Persisted `*_json` columns no longer slice serialised JSON into
+  invalid JSON past their caps (run steps, document/conversation
+  checkpoints, tool-call journal previews silently vanished
+  whole on read): bounded dumps in `backend/jsonutil.py` store
+  valid JSON under the same caps, and an oversized durable-task
+  payload is refused (422) instead of queueing as `{}`.
+  Counts 729/4/0 unchanged; local only.
 
 ### Phase 32 COMPLETE — milestone verification (2026-12-16)
 

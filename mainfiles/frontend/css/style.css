@@ -4367,6 +4367,10 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .create-sheet-grid-host{min-width:0;}
 .sheet-wrap{display:flex; flex-direction:column; gap:var(--space-4);}
 .sheet-toolbar{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3);}
+/* P34-OFFICE: the flex rule above outranks the browser's
+   [hidden] rule, so the highlight/checking/named-ranges
+   panels stood open always; hidden must mean hidden. */
+.sheet-toolbar[hidden]{display:none;}
 .sheet-toolbar .sheet-format{margin-left:var(--space-2);}
 .sheet-import-label{cursor:pointer;}
 .sheet-formula-bar{display:flex; align-items:center; gap:var(--space-4);}

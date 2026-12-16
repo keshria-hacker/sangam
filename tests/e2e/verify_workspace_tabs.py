@@ -4317,7 +4317,9 @@ def verify_diagram_drafts(page, url):
             body.get_by_role('button', name='Download source').click()
         assert download.value.suggested_filename == 'diagram.mmd'
         assert download.value.path().read_text(encoding='utf-8') == newest
-        expect(source).to_have_attribute('data-workspace-draft', 'false')
+        # P35-UI28 honesty: downloading the source is not saving it
+        # in Sangam, so the draft state stays truthfully unsaved.
+        expect(source).to_have_attribute('data-workspace-draft', 'true')
         # Mermaid text view: the same "Read diagram" pattern as the saved flow
         # diagrams, rebuilt from the edited source — the old nodes are gone,
         # the decision and labeled connections are listed, and it opens and
@@ -15760,7 +15762,10 @@ def verify_hub_run_panel_model_picker(page, url):
         page.locator('#hubRunBtn').click()
         expect(page.locator('#hubLog')).to_contain_text('done')
         assert len(state['runs']) == 3, state['runs']
-        assert state['runs'][2] == {'task': 'Help me', 'model': 'tooler'}, \
+        # P33-AUTO-AGENT: hub run carries a client idempotency key.
+        run2 = dict(state['runs'][2])
+        assert run2.pop('idempotency_key', ''), state['runs'][2]
+        assert run2 == {'task': 'Help me', 'model': 'tooler'}, \
             state['runs'][2]
         print('PASS: Hub run panel shows a stale agent model as unavailable, '
               'blocks the run, and sends the picked model override')
@@ -16159,7 +16164,7 @@ def main():
             browser = pw.chromium.launch(args=['--enable-precise-memory-info'])
             page = browser.new_page(viewport={'width': 1280, 'height': 800})
             errors = []
-            page.on('pageerror', lambda error: errors.append(str(error)))
+            page.on('pageerror', lambda error: errors.append(f'{error}\n{getattr(error, "stack", "")}'))
             page.route('**/api/**', lambda route: route.fulfill(
                 content_type='application/json', body=json.dumps({'extensions': [], 'skills': [], 'packs': [], 'recommendations': []})))
             if selected:
