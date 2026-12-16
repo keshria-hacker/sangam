@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-16, Asia/Calcutta (Phase 35 COMPLETE: 8,041 passed-equivalent / 0 genuine / 112 skipped of 8,178 collected — full milestone reconciliation in 24 sequential sections round-robin (572 top-level files + 4 integration), raw 8,037 passed / 29 failed / 112 skipped: 4 genuine seam pins fixed and delta-verified (27 passed), 25 known virtual-adapter LAN environment failures (Q3-classified, pairing not claimed); browser release tabs 406 PASS + smoke 155 PASS (561 total), desktop+mobile, fresh-DB, 0 uncaught page errors; no single green full run claimed; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 155 frontend JS, 578 test files (572 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 100 modules / 1,267 routes (51 eager shared, 0 eager public), first-load 448,751 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched, local only, no push (Phase 32 pushed 2026-12-16 to integration/full-program-2026-12-14 remote `24a52903`, his pull unconfirmed; Phase 33+ local). White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31 (report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`). Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 35 COMPLETE section at the end of this file.)
+Updated 2026-12-16, Asia/Calcutta (Phase 36 COMPLETE: 8,112 passed-equivalent / 0 genuine / 112 skipped of 8,249 collected — full milestone reconciliation in 24 sequential sections round-robin (578 top-level files + 4 integration), raw 8,110 passed / 27 failed / 112 skipped: 2 genuine seam pins fixed and delta-verified (19 passed/1 skipped), 25 known virtual-adapter LAN environment failures (Q3-classified, pairing not claimed); browser release tabs 406 PASS + smoke 155 PASS (561 total), desktop+mobile, fresh-DB, 0 uncaught page errors; no single green full run claimed; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68 (`p32auto1a2b3`), 155 frontend JS, 584 test files (578 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public), first-load 448,751 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched, local only, no push (Phase 32 pushed 2026-12-16 to integration/full-program-2026-12-14 remote `24a52903`, his pull unconfirmed; Phase 33+ local). White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31 (report `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`). Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 36 COMPLETE section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 35 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 155 JS / 578 test files (572 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 100/1,267 (51 eager shared) / first-load 448,751 B gz; counts 729/4/0).
+> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 36 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 155 JS / 584 test files (578 top-level) / 29 tabs / 65 tools / 46 step types / 135 settings / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 (37 eager shared) / first-load 448,751 B gz; counts 729/4/0).
 
 | Item | Verified state |
 | --- | --- |
@@ -9458,3 +9458,84 @@ neighbours 145 passed isolated (`/dev/shm/p36docs`), check
 scripts exit 0 (slop 0 FAIL/1 WARN). Counts 729/4/0, i18n held,
 flagged untouched, local only, no push/packaging. Record:
 `docs/planning/phase36/P36-DOCS.md`.
+
+## Phase 36 COMPLETE (2026-12-16)
+
+Seven batches merged on base `684d0db5` (Phase 35 close):
+P36-OFFICE `70350914`+`ddd81a3c` (70 everyday spreadsheet
+functions that read `#NAME?` now evaluate identically in both
+engines — rounding variants, PRODUCT/SUMSQ, STDEV/VAR/
+PERCENTILE/QUARTILE/RANK/MODE, trig/log/GCD/LCM/FACT/COMBIN,
+XOR/TYPE/N/T, CHAR/CODE/CLEAN, clock parts, DATEDIF/
+NETWORKDAYS/WORKDAY/WEEKNUM, XMATCH/LOOKUP, TEXTBEFORE/
+TEXTAFTER, CHOOSE/WRAP spill; Excel `_xlfn.` + ODS
+COM.MICROSOFT.CEILING/FLOOR spelling LibreOffice-verified both
+ways; existing Fact-style defined names keep meaning; Py↔JS
+parity 157 formulas 0 diffs), P36-EXTRACT-RAG `12912518`
+(glued units/durations, Indian form abbreviations, space
+compounds, glued trunk-0 mobiles, military times, half-lakh;
+markdown HTML tables real, meter/media labels honest,
+nested-heading chunk context, citation normalized never
+verbatim; real Chroma 5/5), P36-AUTO-AGENT `e133c8a6` (eval
+suite/proposal/task exactly-once + worst-case budget reserve
+before claim, judge calls count toward MAX_RUN_CALLS,
+proposal transitions conditional exactly-once, secret-scrub
+siblings; email still NO send tool, proposals never
+auto-applied), P36-UI29 `bd66a551` (Create tools — Design/
+Writing/Data unseen-state honesty: typed words never silently
+overwritten, stale results labelled, busy guards, Run blocks
+on edited dataset; probe 54/54 desktop+mobile), 
+P36-CREATIVE-EVERYDAY `a142f024` (8 no-AI tools: newspaper
+bill, parking, cricket run rate, SMS segments, candle batch,
+bread hydration, slow motion, subnet; exact Decimal/paise),
+P36-PERF-STRESS `e2d9692d` (lazy slice 12 media+media_jobs:
+102 modules/1,281 routes, eager shared 51→37, import CPU
+median 2.249→2.204 s interleaved, RSS −0.6 MB, OpenAPI
+byte-identical; media-job cancel/approve races conditional,
+bounded inputs), P36-DOCS `b6fe80cf` (docs accuracy vs
+Phase 35-close tree, 6 stale groups fixed, first-load
+448,751 B gz confirmed). Merge head `dbc84795` (union
+conflicts in CHANGELOG/CODEX/RESUME/ARCHITECTURE only, all
+batch entries preserved); seam `1876b91f` (duplication audit
+shared names 33→34 regenerated; code-graph size tripwire
+re-based to 60% of 1 MiB guard, spreadsheet.py 536,545 B).
+
+**Milestone verification:** delta p36+drift 74 passed; 24
+sections round-robin (578 top-level) + integration 42/42 —
+raw **8,110 passed / 27 failed / 112 skipped = 8,249
+collected exactly**; 2 genuine seams fixed + delta-verified
+(19 passed/1 skipped); 25 remaining failures are the known
+virtual-adapter LAN environment family (batch6 17 + p7-qr 6 +
+p23-link 2, Q3-classified; only virtual adapters on this VM,
+pairing NOT claimed) — **8,112 passed-equivalent / 0 genuine
+/ 112 skipped**; no single green full run claimed, no
+split-run artifacts. Browser release **tabs 406 PASS + smoke
+155 PASS (561 total)**, desktop+mobile, fresh-DB, 0
+uncaught page errors (first tabs run hit known perf-stream
+timing flake, clean re-run). Slop 0 FAIL/1 deliberate WARN,
+arch exit 0, modules 155/155, icons/skills (46)/reference
+(95) clean, ruff `tests/` clean. First-load **448,751 B gz**
+re-measured (UI29's 448,422 omitted manifest.json 329 B —
+reconciled, recorded figure stands). Shape: **1,329 `/api`
+routes, 111 route modules, 184 tables, Alembic 68, 155
+frontend JS, 584 test files (578 top-level), 29 tabs, 65
+agent tools, 46 step types / 47 catalogue, 135 settings, 20
+artwork / 68 variants, 179 icons, 46 skills, lazy 102/1,281
+(37 eager shared, 0 eager public), first-load 448,751 B gz
+(<455,000)**. Counts 729/4/0.
+
+**Honest leftovers:** real Windows laptop + real phone/
+firewall retest pending (pairing not claimed; Phase 32
+pushed remote `24a52903`, pull + Ctrl+Shift+R once
+unconfirmed, browser should open by itself); live legs
+unexercised (providers, mailbox, engines, OAuth, yt-dlp
+live, physical screen reader); dotted formula spellings
+(STDEV.S etc.), YEARFRAC, TEXTSPLIT/REGEX*, RAND volatile
+still `#NAME?`/deferred; `_xlfn.` not verified vs real
+Excel; learn single-call family next exactly-once sibling;
+extraction no JS rendering; cold start breadth-bound on 37
+eager (first-paint floor); coverage gate not raised (86.39%
+measured Q3); Instagram teams UNVERIFIED; 4 Partials stay
+Partial (SG-0095, SG-0184, SG-0189, SG-0676). Gates stand:
+no push without fresh explicit instruction, no packaging,
+flagged untouched, language held. Phase 37 next, non-stop.

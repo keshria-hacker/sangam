@@ -3884,3 +3884,12 @@ Phase 35, the P35-UI28 first-load seam reads resolved, notices
 §5 rows are in phase order, docs/DESIGN and credits re-verified.
 No code, routes, tables or counts change. Record:
 `docs/planning/phase36/P36-DOCS.md`.
+
+Phase 36 close (2026-12-16): lazy routes 102 modules / 1,281
+routes (37 eager shared, 0 eager public; media+media_jobs
+slice 12, OpenAPI byte-identical), shape 1,329 routes / 111
+modules / 184 tables / Alembic 68 / 584 test files (578
+top-level) / first-load 448,751 B gz; milestone 8,112
+passed-equivalent / 0 genuine / 112 skipped of 8,249, tabs
+406 + smoke 155. Counts 729/4/0. See RESUME Phase 36
+COMPLETE section.

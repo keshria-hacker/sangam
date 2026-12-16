@@ -7942,3 +7942,25 @@ unconfirmed. Drift pin extended; evidence 145 passed isolated,
 check scripts exit 0. Counts 729/4/0, i18n held, flagged
 untouched, local only, no push. Record:
 docs/planning/phase36/P36-DOCS.md.
+
+## Phase 36 COMPLETE (2026-12-16)
+Seven batches merged on base `684d0db5`: P36-OFFICE
+`70350914`+`ddd81a3c`, P36-EXTRACT-RAG `12912518`,
+P36-AUTO-AGENT `e133c8a6`, P36-UI29 `bd66a551`,
+P36-CREATIVE-EVERYDAY `a142f024`, P36-PERF-STRESS
+`e2d9692d`, P36-DOCS `b6fe80cf`; merge head `dbc84795`
+(doc union conflicts only); seam `1876b91f`. Milestone:
+raw 8,110 passed / 27 failed / 112 skipped of 8,249
+(24 sections round-robin 578 top-level + integration
+42/42); 2 genuine seams fixed+delta-verified, 25 known
+virtual-adapter LAN environment failures (pairing not
+claimed) — **8,112 passed-equivalent / 0 genuine / 112
+skipped**, no single green full run claimed. Tabs 406 +
+smoke 155 PASS, desktop+mobile fresh-DB, 0 page errors.
+Shape 1,329 routes / 111 modules / 184 tables / Alembic
+68 / 155 JS / 584 test files (578 top-level) / 29 tabs /
+65 tools / 46 steps / 135 settings / 20 artwork 68
+variants / 179 icons / 46 skills / lazy 102/1,281 (37
+eager shared) / first-load 448,751 B gz. Counts 729/4/0,
+local only, no push. Detail: RESUME Phase 36 COMPLETE
+section + `docs/planning/phase36/`.
