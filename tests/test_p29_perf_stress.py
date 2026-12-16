@@ -165,7 +165,8 @@ def test_new_lazy_tables_registered_at_import():
                        / "database.py").read_text(encoding="utf-8")
     # WB-CODE unified the duplicated init/reset registration lists
     # into _register_models: each domain module appears once.
-    assert database_source.count("        diagrams,\n") == 1
+    # P40-PERF: diagram tables register via diagram_models.
+    assert database_source.count("        diagram_models,") == 1
     # P39-PERF: spec_chain tables register via spec_chain_models.
     assert database_source.count("        spec_chain_models,") == 1
 

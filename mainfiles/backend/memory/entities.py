@@ -28,14 +28,18 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, String, delete, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
-from ..database import Base
 from .graph import MemoryEntity, canonical_name, upsert_entity
+
+# P40-PERF: tables live in the light entity_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .entity_models import (  # noqa: F401,E402
+    MemoryEntityLink,
+)
 
 # Words that are capitalised by position/grammar, not because they
 # name an entity. Single capitalised words on this list never become
@@ -100,22 +104,6 @@ def extract_entities(text: str, known_names: tuple[str, ...] = ()) -> list[str]:
         if len(found) >= MAX_ENTITIES:
             break
     return found[:MAX_ENTITIES]
-
-
-class MemoryEntityLink(Base):
-    """(memory_id, entity_id) link. Idempotent: one row per pair.
-
-    The reference is soft (no FK): a link survives an entity row
-    being removed, the same way ``linked_memory_ids`` in Chroma
-    metadata survives a memory being deleted."""
-
-    __tablename__ = "memory_entity_links"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    memory_id: Mapped[str] = mapped_column(String(32), index=True)
-    entity_id: Mapped[str] = mapped_column(String(32), index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
 
 
 async def link_memory_entities(

@@ -10,27 +10,20 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, String, Text, desc, select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
-from ..database import Base
+
+# P40-PERF: tables live in the light transcript_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .transcript_models import (  # noqa: F401,E402
+    MemoryTranscript,
+)
 
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-class MemoryTranscript(Base):
-    """One verbatim chat message, full text, newest-first listing."""
-    __tablename__ = "memory_transcripts"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    chat_id: Mapped[str] = mapped_column(String(64), index=True)
-    role: Mapped[str] = mapped_column(String(16))  # "user" | "assistant"
-    text: Mapped[str] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 def transcript_out(row: MemoryTranscript) -> dict:

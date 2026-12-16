@@ -35,7 +35,6 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from .notify_channels import dispatch_notification
 from .models import Automation, Notification, WorkflowRun
 from .security_guardrails import audit_row
 
@@ -167,6 +166,13 @@ async def record_notification(  # noqa: PLR0913 — db + identity + content + so
         # notification; the POST happens while the transaction is
         # open, bounded at 10 s.
         try:
+            # P40-PERF: call-time import — the channel stack
+            # (notify_channels + gotify, ~50 KB) used to compile at
+            # every startup via the eager notifications route,
+            # although dispatch only runs when a notification is
+            # actually recorded with delivery on.
+            from .notify_channels import dispatch_notification
+
             await dispatch_notification(
                 db, user_id=user_id, kind=kind, title=title, body=body,
                 source_type=source_type, source_id=source_id,

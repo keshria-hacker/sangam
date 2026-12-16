@@ -132,6 +132,7 @@ export async function renderStudioSection(container) {
     let approvalReloaded = false;
     const timer = setInterval(async () => {
       if (!container.isConnected) { clearInterval(timer); return; }
+      if (document.hidden) return; // P40-PERF
       try {
         const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`)).json();
         if (!data || typeof data.status !== 'string') {

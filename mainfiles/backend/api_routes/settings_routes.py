@@ -18,11 +18,12 @@ leaves the stored blob untouched rather than guessing or destroying it.
 """
 import json
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
+from ..conditional_json import conditional_json
 from ..database import get_db
 from ..models import UserPreference
 from ..schema_migration import (
@@ -39,7 +40,8 @@ class SettingsIn(BaseModel):
 
 @router.get("/user/settings")
 async def get_user_settings(db: AsyncSession = Depends(get_db),
-                            user=Depends(get_current_user)):
+                            user=Depends(get_current_user),
+                            request: Request = None):
     """Return the user's settings blob, migrated to the current version.
 
     An empty dict when unset; a corrupt (non-JSON) blob also returns an
@@ -49,13 +51,16 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),
     """
     pref = await db.get(UserPreference, user.id)
     if not pref or not pref.settings_json:
-        return {"settings": {}, "migrated": False, "migration": None}
+        return conditional_json(request, {"settings": {}, "migrated": False,
+                                     "migration": None})
     try:
         stored = json.loads(pref.settings_json)
     except (ValueError, TypeError, RecursionError):
-        return {"settings": {}, "migrated": False, "migration": None}
+        return conditional_json(request, {"settings": {}, "migrated": False,
+                                     "migration": None})
     if not isinstance(stored, dict):
-        return {"settings": {}, "migrated": False, "migration": None}
+        return conditional_json(request, {"settings": {}, "migrated": False,
+                                     "migration": None})
     try:
         migrated, report = migrate_settings(stored)
     except ValueError as exc:
@@ -83,13 +88,18 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),
                 try:
                     migrated, report = migrate_settings(fresh)
                 except ValueError as exc:
-                    return {"settings": {}, "migrated": False,
-                            "migration": {"error": str(exc)}}
+                    return conditional_json(
+                    request, {"settings": {}, "migrated": False,
+                              "migration": {"error": str(exc)}})
                 if report["changed"]:
                     pref.settings_json = json.dumps(migrated)
                     await db.commit()
-    return {"settings": migrated, "migrated": report["changed"],
-            "migration": report}
+    # P40-PERF: the 30 s settings sync poll revalidates by ETag —
+    # an unchanged blob answers 304 instead of the whole settings
+    # body on the phone's LAN link.
+    return conditional_json(
+        request, {"settings": migrated, "migrated": report["changed"],
+                  "migration": report})
 
 
 @router.put("/user/settings")

@@ -32,15 +32,18 @@ from __future__ import annotations
 import json
 import re
 import xml.etree.ElementTree as ET
-from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, String
-from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import Base
 
-DEFAULT_ACCENT = "#3A7BD5"
-DEFAULT_FONT = "Inter, system-ui, sans-serif"
+# P40-PERF: tables live in the light diagram_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .diagram_models import (  # noqa: F401,E402
+    DEFAULT_ACCENT,
+    DEFAULT_FONT,
+    DiagramBrand,
+)
+
 
 _INIT = (
     "%%{init: {'theme': 'base', 'themeVariables': "
@@ -160,26 +163,6 @@ def lint_mermaid(mermaid: str) -> list[dict]:
 
 
 # ----------------------------------------------------------------- brands
-
-class DiagramBrand(Base):
-    """A saved brand profile: one accent, one font, optional logo text.
-
-    P4-B2 (D-P4-B2-2): scoped per account. ``user_id`` is NULL for
-    brands created before scoping (legacy rows stay readable by every
-    account, the single-owner-legacy precedent — no guessed owners,
-    no bulk backfill); every brand created now is stamped with its
-    owner and visible only to that account.
-    """
-
-    __tablename__ = "diagram_brands"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str | None] = mapped_column(String(64), index=True, default=None)
-    name: Mapped[str] = mapped_column(String(128))
-    accent: Mapped[str] = mapped_column(String(32), default=DEFAULT_ACCENT)
-    font: Mapped[str] = mapped_column(String(256), default=DEFAULT_FONT)
-    logo_text: Mapped[str] = mapped_column(String(128), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
 
 
 def apply_brand(template: str, accent: str, font: str | None = None) -> str:

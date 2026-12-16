@@ -27,15 +27,19 @@ import json
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Text, desc, select, update
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import desc, select, update
 
 import backend.learn.classroom as classroom_mod
-from backend.database import Base
 from backend.learn.classroom import LearnError
+
+# P40-PERF: tables live in the light pbl_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .pbl_models import (  # noqa: F401,E402
+    PBLSession,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -72,29 +76,6 @@ submission. Given the milestone, its check, and the learner's text:
 
 Return ONLY a JSON object, no other text:
 {"verdict": "done", "hint": "..."} — verdict is exactly "done" or "needs-work"."""
-
-
-class PBLSession(Base):
-    """One project-based learning session, owned by one account.
-
-    ``milestones_json`` is the milestone list:
-    ``[{id, title, check, status, submission, tutor_note}]`` — the
-    whole session is one row because a PBL session is small (≤5
-    milestones) and is always read and written as a unit.
-    """
-
-    __tablename__ = "pbl_sessions"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    topic: Mapped[str] = mapped_column(Text, default="")
-    goal: Mapped[str] = mapped_column(Text, default="")
-    deliverables_json: Mapped[str] = mapped_column(Text, default="[]")
-    milestones_json: Mapped[str] = mapped_column(Text, default="[]")
-    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
-    )
 
 
 def _new_id() -> str:

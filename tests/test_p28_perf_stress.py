@@ -164,7 +164,8 @@ def test_new_lazy_tables_registered_at_import():
                        / "database.py").read_text(encoding="utf-8")
     # WB-CODE unified init/reset registration into _register_models.
     # P39-PERF: team_mailbox tables register via team_mailbox_models.
-    for _mod in ("engineering_pipeline", "team_mailbox_models"):
+    # P40-PERF: engineering tables register via engineering_models.
+    for _mod in ("engineering_models", "team_mailbox_models"):
         assert database_source.count(f"        {_mod},") == 1
 
 

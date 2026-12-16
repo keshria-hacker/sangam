@@ -110,6 +110,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .common import router
 
 _MAX_CODE_CHARS = 200_000
+# P40-STRESS: one advance (or pause) per campaign at a time. The
+# stage machine used to be read-check-write: two concurrent advances
+# both ran the stage work (duplicate stage records, double submit /
+# learn), and a pause landing mid-advance was clobbered by the
+# advance's own writes. The in-process claim (crawl precedent,
+# single-process scope) plus a conditional DB claim on the exact
+# (status, current_stage, updated_at) read make exactly one win;
+# the loser answers a plain 409 and can retry.
+_ADVANCING: set[str] = set()
+_MAX_ADVANCE_PAYLOAD_CHARS = 300_000
+_MAX_ENDPOINTS_PER_ADVANCE = 200
 _MAX_NAME_CHARS = 256
 
 
@@ -552,13 +563,56 @@ async def advance_campaign(  # noqa: PLR0912, PLR0911, PLR0915 — one branch pe
                            user=Depends(get_current_user)):
     """Advance the stage machine one step, running the stage's work."""
     campaign = await _get_campaign(db, campaign_id, user.id)
+    # P40-STRESS bounds: the raw payload dict was unbounded — an
+    # endpoints list could mint brain rows without limit and stage
+    # text fields persisted whole. Code already had its own cap.
+    if len(json.dumps(payload.payload or {}, default=str)) \
+            > _MAX_ADVANCE_PAYLOAD_CHARS:
+        raise HTTPException(
+            status_code=422,
+            detail="advance payload is too large; split the stage work")
+    if campaign_id in _ADVANCING:
+        raise HTTPException(
+            status_code=409,
+            detail="This campaign is already advancing; wait for that "
+                   "stage to land, then retry.")
+    _ADVANCING.add(campaign_id)
+    try:
+        return await _advance_claimed(db, campaign, payload, user)
+    finally:
+        _ADVANCING.discard(campaign_id)
+
+
+async def _advance_claimed(db, campaign, payload, user):  # noqa: PLR0912, PLR0911, PLR0915
+    # Conditional claim on the exact state read: a concurrent
+    # advance/pause that already moved the campaign wins, this one
+    # answers 409 instead of re-running the stage. The claim bumps
+    # updated_at only, so a stage that then refuses (422) leaves the
+    # campaign retryable from its fresh state.
+    claim_values = {"updated_at": datetime.now(UTC)}
     if payload.pause:
         if campaign.status == "done":
             raise HTTPException(status_code=422,
                                 detail="a done campaign cannot be paused")
-        campaign.status = "paused"
-        campaign.updated_at = datetime.now(UTC)
-        await db.commit()
+        claim_values["status"] = "paused"
+    claimed = await db.execute(
+        update(HuntCampaign)
+        .where(HuntCampaign.id == campaign.id,
+               HuntCampaign.user_id == user.id,
+               HuntCampaign.status == campaign.status,
+               HuntCampaign.current_stage == campaign.current_stage,
+               HuntCampaign.updated_at == campaign.updated_at)
+        .values(**claim_values)
+        .execution_options(synchronize_session=False))
+    if not claimed.rowcount:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This campaign changed while advancing; reload "
+                   "and retry.")
+    await db.commit()
+    await db.refresh(campaign)
+    if payload.pause:
         return await _campaign_detail(db, campaign)
     if campaign.status == "paused" and not payload.resume:
         raise HTTPException(
@@ -588,6 +642,11 @@ async def advance_campaign(  # noqa: PLR0912, PLR0911, PLR0915 — one branch pe
         if not isinstance(endpoints, list):
             raise HTTPException(status_code=422,
                                 detail="payload.endpoints must be a list")
+        if len(endpoints) > _MAX_ENDPOINTS_PER_ADVANCE:
+            raise HTTPException(
+                status_code=422,
+                detail=f"at most {_MAX_ENDPOINTS_PER_ADVANCE} endpoints "
+                       "per advance; split the sync")
         scope = _scope_of(campaign)
         added = 0
         for endpoint in endpoints:
@@ -595,8 +654,8 @@ async def advance_campaign(  # noqa: PLR0912, PLR0911, PLR0915 — one branch pe
                 raise HTTPException(
                     status_code=422,
                     detail="each endpoint must be an object")
-            kind = str(endpoint.get("kind") or "")
-            identifier = str(endpoint.get("identifier") or "")
+            kind = str(endpoint.get("kind") or "")[:64]
+            identifier = str(endpoint.get("identifier") or "")[:500]
             if not scope_allows_endpoint(scope, kind, identifier):
                 raise HTTPException(
                     status_code=422,
@@ -604,7 +663,7 @@ async def advance_campaign(  # noqa: PLR0912, PLR0911, PLR0915 — one branch pe
                            "campaign scope and was not added")
             _, created = await _upsert_brain(
                 db, campaign, kind, identifier,
-                str(endpoint.get("detail") or ""))
+                str(endpoint.get("detail") or "")[:2000])
             added += int(created)
         detail = (f"{target}: brain holds "
                   f"{len((await db.execute(select(HuntBrainEndpoint).where(HuntBrainEndpoint.campaign_id == campaign.id))).scalars().all())} "
@@ -676,6 +735,10 @@ async def advance_campaign(  # noqa: PLR0912, PLR0911, PLR0915 — one branch pe
 
     if target == "chain":
         links = data.get("links") or []
+        if not isinstance(links, list) or len(links) > 20:
+            raise HTTPException(
+                status_code=422,
+                detail="payload.links must be a list of at most 20")
         if links:
             await _build_chain_for_campaign(db, campaign, links)
         await _record_stage(

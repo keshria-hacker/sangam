@@ -33,13 +33,18 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, String, Text, desc, select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
-from ..database import Base
 from .defense import scan_text
 from .models import MemoryKind, MemoryRecord
+
+# P40-PERF: tables live in the light log_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .log_models import (  # noqa: F401,E402
+    MemoryLogEntry,
+)
 
 LOG_EVENTS = ("ADD", "CORRECT", "SUPERSEDE", "RETRACT")
 
@@ -50,25 +55,6 @@ def _now() -> datetime:
 
 def _new_id() -> str:
     return f"log-{uuid.uuid4().hex[:12]}"
-
-
-class MemoryLogEntry(Base):
-    """One append-only memory write event. No update/delete API
-    exists for this table (see module docstring)."""
-
-    __tablename__ = "memory_log"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    memory_id: Mapped[str] = mapped_column(String(32), index=True)
-    event: Mapped[str] = mapped_column(String(16))
-    # Verbatim content of the record this event created (empty for
-    # RETRACT, which creates no record).
-    content: Mapped[str] = mapped_column(Text, default="")
-    kind: Mapped[str] = mapped_column(String(16), default="episodic")
-    chat_id: Mapped[str] = mapped_column(String(64), default="")
-    supersedes_id: Mapped[str | None] = mapped_column(String(32), nullable=True, default=None)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 def log_entry_out(row: MemoryLogEntry) -> dict:

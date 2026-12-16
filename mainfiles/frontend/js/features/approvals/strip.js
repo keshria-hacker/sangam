@@ -19,6 +19,8 @@ import { onLiveEvent } from '../../shared/live_events.js';
 const POLL_MS = 15000; // P39-MOBILE: live events push instantly; this poll is only a fallback (was 5s — 12 req/min on a phone forever)
 let wired = false;
 let lastSignature = '';
+let stripEtag = null; // P40-PERF: conditional fallback poll
+let planEtag = null;
 
 async function postJson(url, body) {
   const res = await apiFetch(url, {
@@ -191,7 +193,12 @@ function preserveStripState(listEl) {
 
 async function loadPlanPill(el) {
   try {
-    const data = await (await apiFetch('/plan-usage')).json();
+    const res = await apiFetch('/plan-usage', {
+      headers: planEtag ? { 'X-Sangam-If-None-Match': planEtag } : {},
+    });
+    if (res.status === 304) return;
+    planEtag = res.headers.get('etag') || planEtag;
+    const data = await res.json();
     const known = (data.providers || []).filter((p) => p.known);
     if (!known.length) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
@@ -215,7 +222,12 @@ export function initApprovalStrip() {
   async function refresh(force = false) {
     if (document.hidden && !force) return;
     try {
-      const data = await (await apiFetch('/approvals/strip')).json();
+      const res = await apiFetch('/approvals/strip', {
+        headers: stripEtag ? { 'X-Sangam-If-None-Match': stripEtag } : {},
+      });
+      if (res.status === 304) return; // unchanged pending set
+      stripEtag = res.headers.get('etag') || stripEtag;
+      const data = await res.json();
       const items = data.pending || [];
       const signature = items.map((i) => `${i.id}:${i.can_always ? 1 : 0}:${(i.questions || []).length}`).join(',');
       // Forced refreshes (live events) with the same items used to

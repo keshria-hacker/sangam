@@ -363,7 +363,7 @@ function watchJob(bodyEl, statusEl, jobId) {
   const schedule = () => { timer = setTimeout(poll, delay); };
   async function poll() {
     if (!bodyEl.isConnected) return;
-    // P40-UI33: a hidden tab (phone locked, app switched) does not
+    // P40-UI33 + P40-PERF: a hidden tab (phone locked, app switched) does not
     // poll; the job keeps running server-side and the next visible
     // poll announces the outcome. Slow polls never overlap.
     if (document.hidden || pollInFlight) { schedule(); return; }

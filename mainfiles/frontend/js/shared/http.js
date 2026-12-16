@@ -81,6 +81,9 @@ export class ApiError extends Error {
  * Check if response is OK, otherwise throw ApiError with details.
  */
 async function handleResponse(response, authorization, signal) {
+  // P40-PERF: 304 is the conditional-poll answer (unchanged), not an
+  // error — callers that sent X-Sangam-If-None-Match handle it.
+  if (response.status === 304) return response;
   if (!response.ok) {
     let detail = response.statusText;
     try {

@@ -30,12 +30,17 @@ import re
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Float, Integer, String, Text, desc, select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
-from ..database import Base
 from ..jsonutil import loads_or
+
+# P40-PERF: tables live in the light observation_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .observation_models import (  # noqa: F401,E402
+    Observation,
+)
 
 OBSERVATION_KINDS = ("fact", "decision", "preference", "correction")
 VERDICTS = ("supports", "contradicts", "extends")
@@ -54,29 +59,6 @@ def normalize_claim(claim: str) -> str:
     punctuation stripped. Display text keeps its original casing."""
     text = re.sub(r"\s+", " ", (claim or "").strip()).lower()
     return text.rstrip(".!?")
-
-
-class Observation(Base):
-    """A consolidated, evidence-backed belief. Tables live here (not
-    models.py), following the Batch 4 precedent in memory/graph.py:
-    importing the route module registers this table."""
-
-    __tablename__ = "observations"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    kind: Mapped[str] = mapped_column(String(16), default="fact")
-    claim: Mapped[str] = mapped_column(Text)
-    claim_norm: Mapped[str] = mapped_column(Text, index=True)
-    evidence_json: Mapped[str] = mapped_column(Text, default="[]")
-    refinement_history_json: Mapped[str] = mapped_column(Text, default="[]")
-    proof_count: Mapped[int] = mapped_column(Integer, default=0)
-    strength: Mapped[float] = mapped_column(Float, default=0.5)
-    status: Mapped[str] = mapped_column(String(16), default="open")
-    superseded_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 def observation_out(row: Observation) -> dict:

@@ -338,6 +338,7 @@ export async function renderMotionSection(bodyEl) {
     let failures = 0;
     const tick = async () => {
       if (disposed) { stopPolling(); return; }
+      if (document.hidden) return; // P40-PERF: resume next tick when visible
       try {
         const data = await (await apiGet(`/media-jobs/${encodeURIComponent(job.id)}`)).json();
         failures = 0;
