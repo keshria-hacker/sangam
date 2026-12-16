@@ -383,10 +383,8 @@ def _probe(frontend_url, backend_url) -> int:
         wire = {"requests": 0, "bytes": 0}
         def _on_resp(resp):
             wire["requests"] += 1
-            try:
+            with suppress(ValueError):
                 wire["bytes"] += int(resp.headers.get("content-length") or 0)
-            except ValueError:
-                pass
         mpage.on("response", _on_resp)
         mpage.route("**/*", lambda route: (
             route.continue_()

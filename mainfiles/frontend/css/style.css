@@ -6022,7 +6022,7 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
    Chat-only keeps the old .chat-view layer exactly. Dialogs stay
    solid (reading surfaces); the transparent tab bar is untouched. */
 body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"])::before{
-  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:var(--z-base);
   opacity:var(--chat-bg-opacity);filter:blur(var(--chat-bg-blur));
 }
 body[data-pref-background-scope="everywhere"][data-pref-chat-background="gradient"]::before{background:radial-gradient(60% 50% at 50% 0%,var(--accent-soft),transparent 70%);}
@@ -6033,7 +6033,7 @@ body[data-pref-background-scope="everywhere"]:is([data-pref-chat-background="ima
   background-size:cover;background-position:var(--chat-bg-position,center);
   opacity:calc(var(--chat-bg-opacity) * .8);
 }
-body[data-pref-background-scope="everywhere"] .app-shell{position:relative;z-index:1;}
+body[data-pref-background-scope="everywhere"] .app-shell{position:relative;z-index:var(--z-raised);}
 body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"]) .chat-view::before{content:none;}
 body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"]) .sidebar{
   background:color-mix(in srgb,var(--surface-panel) 84%,transparent);}

@@ -153,8 +153,11 @@ def test_kept_approval_row_models_still_exist():
     """D-STAB9-1 correction: the survey flagged these as dead, but batch 6
     (D-STAB6-5) made them live — startup table registration + Alembic
     revision 668a2ccbe121 + test_stab6_robustness.py use them. They stay."""
-    hook_names = _all_names(_BACKEND / "hook_monitor.py")
-    phone_names = _all_names(_BACKEND / "phone_approval.py")
+    # P40-PERF: HookApprovalRow moved to the light hook_models module
+    # (hook_monitor re-exports it; PhoneApprovalTokenRow likewise in
+    # phone_approval_models); the kept-model pins follow them there.
+    hook_names = _all_names(_BACKEND / "hook_models.py")
+    phone_names = _all_names(_BACKEND / "phone_approval_models.py")
     assert "HookApprovalRow" in hook_names
     assert "PhoneApprovalTokenRow" in phone_names
 

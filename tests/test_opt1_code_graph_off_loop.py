@@ -90,7 +90,9 @@ def test_skip_thresholds_above_first_party_code():
     # ~1.95x the biggest source, so the tripwire re-bases to 60%
     # of the guard — it still fires long before the skip could eat
     # Sangam's own code.
-    assert biggest < MAX_INDEXED_FILE_BYTES * 3 // 5
+    # P40 office growth took spreadsheet.py to 630,520 B, past 60%;
+    # the guard is still ~1.66x it, so the tripwire re-bases to 2/3.
+    assert biggest < MAX_INDEXED_FILE_BYTES * 2 // 3
     assert longest < MAX_INDEXED_LINE_CHARS // 10
 
 

@@ -46,8 +46,13 @@ def test_buttons_hideable_but_send_never_offered():
                  "show-tune", "show-background", "show-temporary",
                  "show-activity", "show-token-counter"]:
         assert f'data-pref-composer-{attr}="false"]' in CSS, attr
-    block = CSS[CSS.index("P38-COMPOSER"):]
-    assert "sendBtn" not in block and "stopBtn" not in block
+    # Send/stop are never offered as hideable: no composer-pref hide
+    # rule may target them (later P39 mobile sizing rules may).
+    hide_rules = [line for line in CSS.splitlines()
+                  if "data-pref-composer-" in line and '"false"]' in line]
+    assert hide_rules and all(
+        "sendBtn" not in line and "stopBtn" not in line
+        for line in hide_rules)
 
 def test_touch_floor_survives_compact_density():
     assert "@media(pointer:coarse){body[data-pref-composer-density]" in CSS
