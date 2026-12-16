@@ -216,6 +216,39 @@ def _first_valid_date(*candidates) -> str:
     return ""
 
 
+def _valid_language(value) -> str:
+    """A language tag the page actually states, else "".
+
+    P34-EXTRACT-RAG: lang="xx-invalid-!!" was handed out as
+    the language and poisoned valid fallbacks, the same
+    dishonesty P33 fixed for dates. BCP-47-shaped tags are
+    kept (en_IN normalises to en-IN, as pages commonly write
+    it); a plain language name (dc.language: English) is
+    kept as stated; anything else proves nothing."""
+    text = " ".join(str(value or "").split()).split(",")[0].strip()
+    if not text:
+        return ""
+    normalised = text.replace("_", "-")
+    if re.fullmatch(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*",
+                    normalised):
+        parts = normalised.split("-")
+        parts[0] = parts[0].lower()
+        return "-".join(
+            part.upper() if len(part) == 2 and index
+            else part for index, part in enumerate(parts))
+    if re.fullmatch(r"[A-Za-z]{4,}", text):
+        return text
+    return ""
+
+
+def _first_valid_language(*candidates) -> str:
+    for candidate in candidates:
+        valid = _valid_language(candidate)
+        if valid:
+            return valid
+    return ""
+
+
 def _empty_metadata() -> dict:
     return {"description": "", "author": "", "published": "",
             "modified": "", "site_name": "", "language": "",
@@ -1105,11 +1138,12 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         "site_name": meta.get("og:site_name") or "",
         # P32: DC.language / citation_language / content-
         # language / JSON-LD inLanguage state the language
-        # when <html lang> does not.
-        "language": (lang or meta.get("dc.language")
-                     or meta.get("citation_language")
-                     or content_language
-                     or _ld_text(structured, "inLanguage")),
+        # when <html lang> does not. P34: the first *valid*
+        # candidate wins, like dates.
+        "language": _first_valid_language(
+            lang, meta.get("dc.language"),
+            meta.get("citation_language"), content_language,
+            _ld_text(structured, "inLanguage")),
         "canonical_url": canonical,
         "type": meta.get("og:type") or (
             _ld_text(structured, "@type").rsplit("/", 1)[-1]
@@ -1127,6 +1161,20 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         "twitter": twitter,
         "redirect_url": redirect_url,
     })
+    # P34-EXTRACT-RAG: a modified date earlier than the
+    # published date is a metadata conflict, not a fact to
+    # hand out — drop it and say so (ISO-shaped dates only;
+    # other shapes are kept exactly as published).
+    published_iso = re.match(
+        r"(\d{4}-\d{2}-\d{2})", metadata["published"] or "")
+    modified_iso = re.match(
+        r"(\d{4}-\d{2}-\d{2})", metadata["modified"] or "")
+    if published_iso and modified_iso and \
+            modified_iso.group(1) < published_iso.group(1):
+        metadata["modified"] = ""
+        warnings.append(
+            "The page states a modified date earlier than its "
+            "published date; the modified date was not used.")
     page_title = (title or meta.get("citation_title")
                   or meta.get("dc.title") or meta.get("prism.title")
                   or meta.get("eprints.title")
@@ -1296,7 +1344,10 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
             media = _media_url(child)
             if media:
                 label = "Video" if tag == "video" else "Audio"
-                parts.append(f"[{label}]({urljoin(base_url, media)})")
+                # P34-EXTRACT-RAG: adjacent media glued into
+                # one link run ([Video](..)[Audio](..)).
+                parts.append(
+                    f" [{label}]({urljoin(base_url, media)}) ")
         elif tag == "a":
             href = _clean_href(child.attrs.get("href") or "")
             label = " ".join(inner.split())
@@ -3183,7 +3234,10 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
         # refusing it as js_only was the dishonest outcome.
         # Name-only structured data still produces no markdown
         # at all, so it stays refused.
-        if structured_words >= 8 and structured_words > word_count:
+        # P34-EXTRACT-RAG: floor 8 -> 4 — a short FAQ shell
+        # ("What is rain? Water falling.") is published Q&A,
+        # not a label; refusing it was the same dishonesty.
+        if structured_words >= 4 and structured_words > word_count:
             markdown = structured_md
             word_count = structured_words
             from_fallback = True
@@ -3249,7 +3303,10 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
     if has_paywall and word_count < 150:
         raise ExtractError("paywall")
     shell = _js_shell(root)
-    if word_count < 10:
+    # P34-EXTRACT-RAG: fallback content the page itself
+    # publishes (short structured Q&A) is not js_only just
+    # because it is under ten words.
+    if word_count < 10 and not from_fallback:
         if meta.get("redirect_url"):
             raise ExtractError(
                 "empty",
@@ -3898,20 +3955,32 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
     totals = {"headings": 0, "links": 0, "images": 0}
     title = ""
     in_fence = False
-    for line in body.splitlines():
+    lines = body.splitlines()
+    for index, line in enumerate(lines):
         if line.strip().startswith("```"):
             in_fence = not in_fence
             continue
         if in_fence:
             continue
         match = re.match(r"(#{1,6})\s+(.+?)\s*#*$", line)
-        if match:
+        level = len(match.group(1)) if match else 0
+        text = match.group(2).strip() if match else ""
+        if not match and index and re.fullmatch(
+                r"\s*(=+|-+)\s*", line):
+            # P34-EXTRACT-RAG: setext headings (Title over
+            # === / ---) are headings; the document's title
+            # was the filename and no heading was recorded.
+            previous = lines[index - 1].strip()
+            if previous and not previous.startswith(
+                    ("#", "-", "*", ">", "|", "```")):
+                level = 1 if line.strip().startswith("=") else 2
+                text = previous
+        if level and text:
             totals["headings"] += 1
-            if len(match.group(1)) == 1 and not title:
-                title = match.group(2).strip()
+            if level == 1 and not title:
+                title = text
             if len(headings) < MAX_HEADINGS:
-                headings.append({"level": len(match.group(1)),
-                                 "text": match.group(2).strip(),
+                headings.append({"level": level, "text": text,
                                  "id": "", "url": ""})
     for alt, target in re.findall(r"!\[([^\]]*)\]\(([^)\s]+)", body):
         absolute = urljoin(url, target)
@@ -3934,6 +4003,35 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
                 links.append({"text": label, "url": absolute,
                               "kind": _link_kind(target, absolute, url),
                               "rel": [], "title": ""})
+    # P34-EXTRACT-RAG: reference-style links ([text][ref],
+    # [ref]) are links too; only inline [text](url) counted.
+    definitions = {}
+    for label, target in re.findall(
+            r"(?m)^\[([^\]]+)\]:\s*(\S+)", body):
+        if not label.startswith("^"):
+            definitions.setdefault(
+                " ".join(label.casefold().split()), target)
+    if definitions:
+        usages = re.findall(
+            r"(?<!!)\[([^\]]+)\]\[([^\]]*)\]", body)
+        usages += [(label, label) for label in re.findall(
+            r"(?<!!)\[([^\]]+)\](?![\[(])", body)]
+        for label, ref in usages:
+            target = definitions.get(
+                " ".join((ref or label).casefold().split()))
+            if not target or target.startswith(
+                    ("#", "javascript:", "data:")):
+                continue
+            absolute = (target if target.lower().startswith(
+                ("mailto:", "tel:")) else urljoin(url, target))
+            if absolute not in seen_links:
+                seen_links.add(absolute)
+                totals["links"] += 1
+                if len(links) < MAX_LINKS:
+                    links.append({
+                        "text": label, "url": absolute,
+                        "kind": _link_kind(target, absolute, url),
+                        "rel": [], "title": ""})
     if frontmatter.get("title"):
         title = frontmatter["title"]
     if not title:
@@ -3943,8 +4041,9 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
         "description": frontmatter.get("description", ""),
         "author": frontmatter.get("author", ""),
         "published": _valid_date_text(frontmatter.get("date", "")),
-        "language": frontmatter.get("lang")
-        or frontmatter.get("language", ""),
+        "language": _first_valid_language(
+            frontmatter.get("lang"),
+            frontmatter.get("language", "")),
         "keywords": [k.strip(" []") for k in re.split(
             r"[,;]", frontmatter.get("tags")
             or frontmatter.get("keywords", ""))
@@ -3993,10 +4092,36 @@ def extract_csv_document(text: str, url: str) -> dict:
     if comments:
         warnings.append(
             f"{comments} leading comment line(s) were skipped.")
-    ragged = sum(1 for row in body if len(row) != len(headers))
-    if ragged:
-        warnings.append(f"{ragged} short or long row(s) were padded or "
-                        "trimmed to the header width.")
+    short = sum(1 for row in body if len(row) < len(headers))
+    long = sum(1 for row in body if len(row) > len(headers))
+    if short or long:
+        # P34-EXTRACT-RAG: say what actually happened — short
+        # rows are padded and the grid is widened for long
+        # rows; nothing is trimmed to the header width.
+        actions = []
+        if short:
+            actions.append("short rows were padded")
+        if long:
+            actions.append("the table was widened for long rows")
+        warnings.append(
+            f"{short + long} row(s) did not match the header "
+            f"width; {' and '.join(actions)}.")
+    # P34-EXTRACT-RAG: duplicate/blank headers make the
+    # markdown table ambiguous; records already disambiguate
+    # them, and that is stated instead of passed silently.
+    stripped = [h.strip() for h in headers]
+    duplicates = sorted({
+        h for h in stripped if h and stripped.count(h) > 1})
+    if duplicates:
+        warnings.append(
+            "The header row has duplicate column name(s) ("
+            + ", ".join(duplicates)
+            + "); records disambiguate them with a suffix.")
+    blanks = sum(1 for h in stripped if not h)
+    if blanks:
+        warnings.append(
+            f"The header row has {blanks} blank column "
+            "name(s); records name them by position.")
     table = _make_table("", [h.strip() for h in headers], body)
     warnings.extend(_table_cap_warnings(table, subject="The file"))
     title = urlparse(url).path.rsplit("/", 1)[-1] or url
@@ -4154,6 +4279,14 @@ async def _robots_allowed(url: str, cache: dict) -> bool:
     return robots_allowed(cache[origin], parsed.path or "/")
 
 
+# P34-EXTRACT-RAG: a body opening with a block-level tag is
+# an HTML fragment, however it is labelled; plain text that
+# merely starts with "<" (a comparison) is not.
+_HTML_FRAGMENT_RE = re.compile(
+    r"<(?:article|section|div|p|h[1-6]|ul|ol|li|table|"
+    r"blockquote|figure|main|header|footer|nav|aside|pre|dl|"
+    r"form|fieldset|details|dialog|address)[\s>]")
+
 _EXTENSION_KINDS = {
     ".pdf": "pdf", ".csv": "csv", ".tsv": "csv", ".json": "json",
     ".xml": "feed", ".rss": "feed", ".atom": "feed", ".opml": "feed",
@@ -4242,7 +4375,10 @@ def _dispatch(  # noqa: PLR0911, PLR0912 — one return per document kind
         stripped = text().lstrip()
         lowered = stripped[:512].lower()
         if lowered.startswith(("<!doctype html", "<html",
-                               "<head", "<body")):
+                               "<head", "<body")) or \
+                _HTML_FRAGMENT_RE.match(lowered):
+            # P34-EXTRACT-RAG: an HTML fragment (no <html>
+            # shell) is HTML too, not raw tags as text.
             return extract_html(text(), url)
         if lowered.startswith("<svg") or (
                 lowered.startswith("<?xml")
@@ -4268,7 +4404,9 @@ def _dispatch(  # noqa: PLR0911, PLR0912 — one return per document kind
     stripped = body[:512].lstrip()
     lowered = stripped.lower()
     if lowered.startswith((b"<!doctype html", b"<html",
-                           b"<head", b"<body")):
+                           b"<head", b"<body")) or \
+            _HTML_FRAGMENT_RE.match(
+                lowered.decode("ascii", "ignore")):
         return extract_html(text(), url)
     if lowered.startswith(b"<svg") or (
             lowered.startswith(b"<?xml") and b"<svg" in lowered):

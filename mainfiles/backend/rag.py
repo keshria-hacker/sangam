@@ -819,10 +819,24 @@ def chunk_text(
     # returns a bare title as evidence and the body chunk keeps
     # its stated topic.
     merged: list[str] = []
+    caption_re = re.compile(
+        r"(?i)^(table|figure|fig\.?|chart|image|photo)\s*"
+        r"\d*\s*[:.\-–—]\s*\S")
     for para in paragraphs:
         if merged and all(
                 re.match(r"#{1,6}\s+\S", line)
                 for line in merged[-1].splitlines()):
+            merged[-1] = merged[-1] + "\n\n" + para
+        elif merged and caption_re.match(merged[-1]) and \
+                "\n" not in merged[-1] and (
+                    para.lstrip().startswith(("|", "!["))):
+            # P34-EXTRACT-RAG: a table/figure caption alone is
+            # not a chunk either — it accrues with the table
+            # or image it captions (the table splitter keeps
+            # it as the prefix of the first piece).
+            merged[-1] = merged[-1] + "\n\n" + para
+        elif merged and merged[-1].lstrip().startswith("![") \
+                and caption_re.match(para) and "\n" not in para:
             merged[-1] = merged[-1] + "\n\n" + para
         else:
             merged.append(para)
@@ -1452,7 +1466,7 @@ def retrieve_corrective_chunks(
                   round(best, 3), False)
 
 
-def _normalize_quote(text: str) -> str:
+def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presentation family
     """Quote/evidence folding for citation matching: smart
     quotes, dash styles, whitespace (incl. NBSP), case and
     line-break hyphenation are presentation, not wording
@@ -1468,14 +1482,24 @@ def _normalize_quote(text: str) -> str:
         _AMOUNT_PHRASE_RE,
         _AMOUNT_SCALES,
         _CARDINALS,
+        _K_AMOUNT_RE,
         _ORDINALS,
+        _SPOKEN_TIME_RE,
         _TIME_RE,
         _fold_token,
         _parse_amount_phrase,
         _phrase_canonicals,
     )
 
-    folded = unicodedata.normalize("NFKC", text or "")
+    # P34-EXTRACT-RAG: fraction glyphs are the spelled
+    # fraction (½/half); NFKC alone turns ½ into 1⁄2, which
+    # matched neither.
+    folded = (text or "").translate(str.maketrans({
+        "½": " half ", "¼": " quarter ",
+        "¾": " three quarters ", "⅓": " one third ",
+        "⅔": " two thirds ", "⅛": " one eighth ",
+    }))
+    folded = unicodedata.normalize("NFKC", folded)
     folded = re.sub(r"([^\W_])[-­][ \t]*\n[ \t]*(?=[^\W_])",
                     r"\1", folded)
     folded = folded.translate(str.maketrans({
@@ -1497,6 +1521,14 @@ def _normalize_quote(text: str) -> str:
     folded = re.sub(r"\$(?=\d)|(?<=\d)\$", " dollars ", folded)
     folded = re.sub(r"\brs\.?(?=\s*\d)", "rupees", folded)
     folded = re.sub(r"\brupees?\b", "rupees", folded)
+    # P34-EXTRACT-RAG: k-amounts fold before the currency
+    # reorder below (5k rupees -> rupees 5000, like 5000
+    # rupees); folding after it left the word order apart.
+    folded = _K_AMOUNT_RE.sub(
+        lambda m: str(int(float(m.group(1)) * 1_000))
+        if float(m.group(1)) * 1_000
+        == int(float(m.group(1)) * 1_000) else m.group(0),
+        folded)
     folded = re.sub(
         r"(\d+(?:\.\d+)?)\s+(rupees|euros|pounds|dollars)\b",
         r"\2 \1", folded)
@@ -1524,6 +1556,69 @@ def _normalize_quote(text: str) -> str:
         return canonicals[0] if canonicals else match.group(0)
 
     folded = _TIME_RE.sub(_time_sub, folded)
+    # P34-EXTRACT-RAG: spoken times with a stated meridiem
+    # (half past three pm/15:30 — a spoken time without one
+    # does not prove a half-day, so it stays words), and
+    # date spellings (16/12/2026, 16 Dec 2026, December 16
+    # 2026, 2026-12-16 are one date; slash dates read
+    # day-first, the Indian format, unless only month-first
+    # names a real date).
+    def _spoken_sub(match):
+        if not match.group(4):
+            return match.group(0)
+        canonicals = [canonical for canonical, _s
+                      in _phrase_canonicals(match.group(0))
+                      if canonical.startswith("time")]
+        return canonicals[0] if canonicals else match.group(0)
+
+    folded = _SPOKEN_TIME_RE.sub(_spoken_sub, folded)
+    from datetime import date as _date  # noqa: PLC0415
+
+    def _date_canonical(year, month, day, original):
+        try:
+            _date(year, month, day)
+        except ValueError:
+            return original
+        return f"date{year:04d}{month:02d}{day:02d}"
+
+    folded = re.sub(
+        r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)",
+        lambda m: _date_canonical(
+            int(m.group(1)), int(m.group(2)), int(m.group(3)),
+            m.group(0)), folded)
+
+    def _slash_date(match):
+        first, second, year = (int(match.group(i))
+                               for i in (1, 2, 3))
+        if second > 12 and first <= 12:
+            month, day = first, second
+        else:
+            day, month = first, second
+        return _date_canonical(year, month, day, match.group(0))
+
+    folded = re.sub(
+        r"(?<!\d)(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?!\d)",
+        _slash_date, folded)
+    _months = {name: index for index, name in enumerate(
+        ("january", "february", "march", "april", "may", "june",
+         "july", "august", "september", "october", "november",
+         "december"), start=1)}
+    _months.update({name[:3]: index
+                    for name, index in list(_months.items())})
+    _months["sept"] = 9
+    _month_alt = "|".join(sorted(_months, key=len, reverse=True))
+    folded = re.sub(
+        rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_month_alt})\.?\s+"
+        r"(\d{4})\b",
+        lambda m: _date_canonical(
+            int(m.group(3)), _months[m.group(2)], int(m.group(1)),
+            m.group(0)), folded)
+    folded = re.sub(
+        rf"\b({_month_alt})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+"
+        r"(\d{4})\b",
+        lambda m: _date_canonical(
+            int(m.group(3)), _months[m.group(1)], int(m.group(2)),
+            m.group(0)), folded)
     for month, abbrev in (
             ("january", "jan"), ("february", "feb"),
             ("march", "mar"), ("april", "apr"), ("june", "jun"),
