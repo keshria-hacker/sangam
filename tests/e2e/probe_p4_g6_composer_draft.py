@@ -181,6 +181,55 @@ def main() -> int:
             frontend.server_close()
 
 
+def _check_mobile_workspace(page, composer):
+    page.set_viewport_size({"width": 320, "height": 680})
+    expect(page.locator("#welcomeScreen .suggestion-card").last).to_be_in_viewport(ratio=1)
+    more = page.locator("#composer .composer-more")
+    expect(page.locator("#tuneBtn")).to_be_hidden()
+    page.evaluate("async () => (await import('/js/core/state.js')).setTemperature(0.3)")
+    expect(page.locator("#tuneBtn")).to_be_visible()
+    page.evaluate("async () => (await import('/js/core/state.js')).setTemperature(0.7)")
+    expect(page.locator("#tuneBtn")).to_be_hidden()
+    composer.fill("Keep this draft")
+    more.press("Enter")
+    expect(page.locator("#tuneBtn")).to_be_visible()
+    sources = page.locator('#composer [data-chat-field="chatAnswerQuery"]')
+    sources.check()
+    sources.press("Escape")
+    expect(more).to_be_focused()
+    expect(sources).to_be_visible()
+    sources.uncheck()
+    expect(more).to_be_focused()
+    expect(page.locator("#tuneBtn")).to_be_hidden()
+    expect(composer).to_have_value("Keep this draft")
+    check("320px starters, keyboard options and active sources", True)
+
+    page.evaluate("async () => { (await import('/js/features/tabs/tabs.js')).openToolTab('settings'); }")
+    browse = page.locator(".sp-browse")
+    browse.click()
+    page.keyboard.press("Escape")
+    expect(browse).to_be_focused()
+    browse.click()
+    page.locator('#spCats [data-cat="appearance"]').click()
+    expect(page.locator("#spCats")).to_be_hidden()
+    expect(page.locator(".sg-preset-preview")).to_have_count(6)
+    page.locator("#spSearchInput").fill("Chat line spacing")
+    spacing = page.get_by_label("Chat line spacing", exact=True)
+    sample = page.locator(".sp-reading-sample")
+    leading = []
+    for choice in ("compact", "standard", "relaxed"):
+        spacing.select_option(choice)
+        leading.append(sample.evaluate("el => parseFloat(getComputedStyle(el).lineHeight)"))
+    assert leading[0] < leading[1] < leading[2], leading
+    expect(page.locator("#spSaveStatus")).to_contain_text("Settings saved")
+    page.locator("#mainTab").click()
+    expect(composer).to_have_value("Keep this draft")
+    page.set_viewport_size({"width": 1280, "height": 900})
+    expect(more).to_be_hidden()
+    expect(page.locator("#tuneBtn")).to_be_visible()
+    check("mobile settings navigation, live spacing and draft retention", True)
+
+
 def _probe(frontend_url, backend_url, snapshot) -> int:
     page_errors: list[str] = []
     with sync_playwright() as pw:
@@ -217,6 +266,7 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
             ".getDraftRecoveryPreference().enabled")
         check("draft recovery default-on", enabled is True, f"enabled={enabled}")
 
+        _check_mobile_workspace(page, composer)
         # 1. Unsent draft survives reload from localStorage.
         composer.fill("Unsent G-01 draft")
         page.wait_for_function(
@@ -226,7 +276,8 @@ def _probe(frontend_url, backend_url, snapshot) -> int:
         page.reload()
         expect(page.locator("#authOverlay")).to_be_hidden(timeout=30000)
         expect(composer).to_have_value("Unsent G-01 draft", timeout=30000)
-        check("unsent draft survives reload", True)
+        expect(page.locator("body")).to_have_attribute("data-pref-chat-line-spacing", "relaxed")
+        check("unsent draft and chat line spacing survive reload", True)
 
         # 2. Forced provider failure restores exact typed text; reload keeps it.
         expect(page.locator("#modelSelectorBtn")).to_contain_text(

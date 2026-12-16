@@ -932,6 +932,9 @@ export function initPopovers() {
       const levels = getModelReasoningEfforts(getSelectedModel());
       const effort = levels.includes(getReasoningEffort()) ? REASONING_EFFORT_LABELS.get(getReasoningEffort()) : 'automatic';
       const limit = hasLimit ? `${tokens.toLocaleString()} tokens` : 'automatic reply limit';
+      const changed = tuneDivergences({ tokens: getMaxTokens(), temperature: getTemperature() });
+      tuneBtn.toggleAttribute('data-custom-tuning', changed.length > 0 || hasLimit
+        || (getReasoningEffort() !== 'none' && effort !== 'automatic'));
       tuneSummary.textContent = `${t('tune')} · ${hasLimit ? compact.format(tokens) : 'Auto'}`;
       tuneBtn.title = `Tune generation. ${limit}, temperature ${temperature}${levels.length ? `, reasoning ${effort.toLowerCase()}` : ''}.`;
     };

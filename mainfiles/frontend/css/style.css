@@ -3686,7 +3686,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
      scroller hid Tune / Runs / the token counter behind an invisible
      scroll at 390px — no cue, hidden scrollbar. The footer wraps
      instead; wrap only takes effect where the row does not fit, so
-     wider widths keep one row, and no control is hidden. */
+     secondary controls now have an explicit More disclosure. */
   .composer-controls{flex-wrap:wrap; overflow-x:visible;}
   .composer-controls>*{flex:none;}
   .composer-select{max-width:42vw;}
@@ -5558,15 +5558,27 @@ body[data-pref-show-input-selections="false"] .model-tool-selection{display:none
   gap:var(--space-6); align-items:start;}
 .ca-explorer-grid .ca-file-preview{margin-top:0; max-height:22rem;}
 
-.sg-preset-preview{display:block; width:100%; border:1px solid var(--border-soft);
-  border-radius:var(--radius-sm); padding:var(--space-5); box-sizing:border-box;}
-.sg-preset-preview-panel{display:block; border-radius:var(--radius-xs);
-  padding:var(--space-4) var(--space-5);}
-.sg-preset-preview-line{display:block; height:var(--space-3); border-radius:var(--radius-pill);
-  margin-bottom:var(--space-3); max-width:75%;}
-.sg-preset-preview-line-short{max-width:45%;}
-.sg-preset-preview-btn{display:inline-block; border-radius:var(--radius-pill);
-  padding:var(--space-1) var(--space-5); font-size:var(--text-meta); font-weight:600;}
+.sg-preset-preview{
+  display:grid;grid-template-columns:22% 1fr;gap:var(--space-5);width:100%;
+  border:1px solid var(--border-soft);border-radius:var(--radius-sm);
+  padding:var(--space-4);box-sizing:border-box;
+}
+.sg-preview-sidebar{background:var(--preview-paper);border-radius:var(--radius-xs);padding:var(--space-3) var(--space-2);}
+.sg-preview-sidebar::before,.sg-preview-sidebar::after,.sg-preview-input::after{
+  content:"";display:block;height:var(--space-4);background:var(--preview-accent);border-radius:var(--radius-pill);
+}
+.sg-preview-sidebar::after{
+  height:var(--space-1);background:currentColor;opacity:.35;margin-top:var(--space-5);
+  box-shadow:0 var(--space-3) currentColor,0 var(--space-6) currentColor;
+}
+.sg-preset-preview-panel{display:flex;flex-direction:column;gap:var(--space-3);padding-block:var(--space-2);}
+.sg-preview-question{width:56%;align-self:flex-end;background:var(--preview-accent);height:var(--space-6);border-radius:var(--radius-pill);}
+.sg-preset-preview-line{height:var(--space-2);background:currentColor;border-radius:var(--radius-pill);width:80%;opacity:.8;}
+.sg-preset-preview-line-short{width:54%;opacity:.5;}
+.sg-preview-input{background:var(--preview-paper);padding:var(--space-2);border-radius:var(--radius-pill);}
+.sg-preview-input::after{width:var(--space-4);margin-inline-start:auto;}
+.sg-preset-label{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);width:100%;}
+.sg-preset-label i{color:var(--accent);}
 .sg-preset-desc{font-size:var(--text-meta); color:var(--text-secondary); line-height:1.45;}
 
 .writing-count-row{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-5);}
@@ -5627,8 +5639,7 @@ body[data-pref-show-input-selections="false"] .model-tool-selection{display:none
   .welcome-keyhints{display:none;}
   .composer-controls{gap:var(--space-2);}
   .pill-control{padding-left:var(--space-5); padding-right:var(--space-5);}
-  /* Q2 mobile composer calm: controls still wrap and none is hidden
-     (D-P4-A1-4 stands), but the decorative icon + chevron beside each
+  /* Controls wrap when expanded. The decorative icon + chevron beside each
      plain label step aside on narrow screens — the label a beginner
      reads stays, and the pills pack into fewer rows. 44px coarse
      targets are untouched. Desktop is unchanged. */
@@ -5854,3 +5865,98 @@ input[type="color"]{min-height:32px;}
 .slide-block:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
 @media(pointer:coarse){.slide-resize{width:24px;height:24px}}
 .create-new-menu{max-width:calc(100vw - 2rem)}
+
+/* Chat reading and writing surfaces. Keep the keyboard focus outline
+   around the composer instead of drawing two nested rings. */
+.composer-controls > .settings-hint{margin:0;}
+.composer .composer-row{background:transparent;align-items:center;}
+.composer .composer-textarea{min-width:0; padding-inline:var(--space-4);}
+:root .composer .composer-textarea:focus-visible{outline:none;}
+.composer:has(.composer-textarea:focus-visible){outline:2px solid var(--focus-ring);outline-offset:0;box-shadow:var(--shadow-2);}
+.composer-controls{border-top:1px solid var(--border-soft);margin-top:var(--space-3);padding-block:var(--space-3) var(--space-1);}
+.composer-controls :is(.pill-control,.query-mode-toggle,.token-counter):not(:hover,:focus-visible,.active,.warning,.danger,[aria-expanded="true"],:has(input:checked)){
+  background:transparent;border-color:transparent;
+}
+.composer-controls .pill-control[aria-expanded="true"]{color:var(--text-primary);background:var(--bg-active);border-color:var(--border);}
+.composer-controls .composer-more{display:none;}
+.composer-controls .composer-provider{padding-inline:var(--space-3);}
+.welcome-screen h1{line-height:1.2;text-wrap:balance;}
+.welcome-screen .welcome-sub{max-width:56ch;text-wrap:balance;}
+.welcome-mark{margin-bottom:var(--space-7);}
+.welcome-keyhints kbd{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg-surface);}
+.suggestion-card{font-weight:500;overflow-wrap:anywhere;text-align:start;}
+.chat-compare-bar .btn-secondary:not(:hover,:focus-visible){background:transparent;border-color:transparent;color:var(--text-secondary);}
+@media (max-width:640px){
+  .chat-column:has(.welcome-screen:not(.hidden)){padding-top:var(--space-4);}
+  .welcome-screen{padding:3dvh var(--space-2) var(--space-8);}
+  .welcome-logo-mark{width:56px;height:56px;}
+  .welcome-mark{margin-bottom:var(--space-4);}
+  .welcome-screen .welcome-sub{margin-bottom:var(--space-9);}
+  .suggestion-grid{gap:var(--space-4);}
+  .suggestion-card{padding:var(--space-5) var(--space-6);}
+  .chat-compare-bar{justify-content:center;padding:var(--space-2);gap:var(--space-1);}
+  .chat-compare-bar .btn-secondary{padding-inline:var(--space-4);}
+  .composer-controls .composer-more{display:flex;margin-inline-start:auto;}
+  .composer-controls .composer-more > i{display:inline-block;}
+  .composer-more[aria-expanded="true"] i{transform:rotate(180deg);}
+  /* Never fold away an active switch, open panel, or budget warning. */
+  .composer-more[aria-expanded="false"] ~ :is(
+    .query-mode-toggle:not(:has(:checked)),
+    .composer-popover-wrap:not(:has([aria-expanded="true"],[data-custom-tuning])),
+    [data-chat-field="chatBackgroundBtn"],
+    [data-chat-field="chatTemporaryBtn"][aria-pressed="false"],
+    [data-format-toggle][aria-expanded="false"],
+    .token-counter:not(.warning,.danger)
+  ){display:none;}
+  .composer-controls .composer-provider{font-size:var(--text-label);}
+  .composer-controls .model-selector-btn{max-width:100%;}
+  .composer .composer-row{gap:var(--space-1);}
+  .composer .composer-textarea{flex:1 1 8ch;order:0;padding-inline:var(--space-2);}
+  .composer-row:has(#micBtn:not(.hidden),#imageBtn:not(.hidden),.dict-timer:not(.hidden)) .composer-textarea{flex-basis:100%;order:-1;}
+  .composer-wrap .composer{padding-inline:var(--space-3);}
+  .composer-controls{margin-top:var(--space-2);padding-block:var(--space-2);}
+}
+@media (max-width:640px) and (max-height:740px){
+  .welcome-screen{padding-top:var(--space-2);}
+  .welcome-mark{margin-bottom:var(--space-2);}
+  .welcome-logo-mark{width:40px;height:40px;}
+  .welcome-screen .welcome-sub{margin-bottom:var(--space-5);}
+  .suggestion-card{padding:var(--space-3) var(--space-5);}
+}
+
+/* Reading preferences affect prose only. Headings and code retain
+   their own leading and the standard setting keeps the original 1.7. */
+body[data-pref-chat-line-spacing="compact"] :is(.chat-view .msg .msg-content,.chat-view .msg .assistant-response,.sp-reading-sample){line-height:1.5;}
+body[data-pref-chat-line-spacing="relaxed"] :is(.chat-view .msg .msg-content,.chat-view .msg .assistant-response,.sp-reading-sample){line-height:1.95;}
+body[data-font-size] :is(.chat-view .msg .assistant-response,.sp-reading-sample){font-size:calc(var(--text-prose) * var(--font-scale) * 15 / 14);}
+@media (max-width:640px){
+  .msg-meta .msg-response-time{width:auto;margin-inline-start:auto;padding:0;}
+  .composer-controls .composer-provider{margin-inline-end:auto;}
+  .composer-controls .token-counter{margin-inline-start:0;}
+  .composer-controls .model-selector-btn{gap:var(--space-1);}
+
+  .chat-followups{max-height:15dvh;overflow-y:auto;overscroll-behavior:contain;padding-inline:var(--space-2);}
+  .chat-followup-chip{flex-shrink:0;min-height:32px;white-space:normal;text-align:start;overflow-wrap:anywhere;}
+}
+
+/* Show the selected settings first on small screens. */
+.sp-sidebar .sp-browse{display:none;}
+.sp-reading-sample{
+  flex-basis:100%;max-width:54ch;line-height:1.7;background:var(--bg-surface);
+  padding:var(--space-6) var(--space-8);border-inline-start:3px solid var(--accent);
+  border-radius:var(--radius-sm);color:var(--text-primary);
+}
+.sg-preset-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(150px,28%)),1fr));}
+.sg-preset-card{min-width:0;overflow-wrap:anywhere;}
+@media (max-width:760px){
+  .sp-sidebar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-4);padding-bottom:var(--space-5);}
+  .sp-sidebar .sp-browse{display:inline-flex;min-height:44px;align-items:center;gap:var(--space-3);}
+  .sp-browse[aria-expanded="true"] i{transform:rotate(180deg);}
+  .sp-browse[aria-expanded="false"] + .sp-cats{display:none;}
+  .sp-sidebar .sp-cats{grid-column:1/-1;max-height:42dvh;overscroll-behavior:contain;}
+  .sp-sidebar .sp-search input{min-width:0;height:100%;font-size:var(--text-input-mobile);}
+  .sp-main .sp-header{margin-bottom:var(--space-5);}
+  .sp-main .sp-actions{flex-wrap:wrap;}
+  .sp-main .sg-preset-grid{gap:var(--space-4);grid-template-columns:repeat(2,minmax(0,1fr));}
+  .sp-main .sg-preset-card{padding:var(--space-4);}
+}

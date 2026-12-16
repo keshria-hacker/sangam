@@ -1,5 +1,5 @@
 import { apiFetch } from '../../shared/http.js';
-import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_preview.js';
+import { validArtifactId, validArtifactRevisionId } from '../../shared/utils.js';
 
 function readChat(id, signal) {
   // Stabilisation batch 5 (D-STAB5-4): GET /chats/{id} returns one page

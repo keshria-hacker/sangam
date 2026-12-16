@@ -8958,3 +8958,32 @@ width, forced quota failure and history switching. Eight selected workspace
 checks emitted 21 passes, including two-window opt-out and workspace
 isolation. Full release suites, live providers and Windows remain untested
 in this batch. No migration required.
+
+## Chat and Settings visual refinement
+
+Review branch `codex/chat-draft-privacy`, based on `8fed154`. This batch
+covers SG-0028, SG-0030, SG-0032, SG-0035, SG-0507 and SG-0525.
+
+- Chat keeps the primary controls in view. Below 641 CSS pixels, More
+  reveals secondary actions. Active source and temporary switches,
+  changed tuning and budget warnings stay visible. Escape closes the
+  disclosure and returns focus. The 320 × 680 mock-provider check
+  reaches all four starter prompts without scrolling.
+- On phones, Settings keeps search visible beside Categories. Appearance
+  previews six miniature layouts. Chat line spacing has three choices
+  with a live sample and persists through reload. It defaults to 1.7.
+  Both schemas include the new key (136 total). No migration required.
+- Resize events now update artwork once per frame without reapplying
+  all preferences. Lightweight artifact ID validation no longer pulls
+  diagram rendering and tweak controls into startup. The static gzip
+  test measures 440,510 bytes, down from 448,154 before this batch.
+- Linux checks passed in groups of 168 UI/settings and 44 performance
+  and related tests. The fresh-database Chromium probe passed 16 checks.
+  Selected browser checks produced 69 passes and one fixture skip.
+  The skipped Markdown check passed with the hash-matched vendored
+  libraries alongside the four Tune checks (six further passes).
+  A concurrent run exceeded the streaming frame threshold. The repeat
+  measured 16.8 ms p95 and 33.4 ms max for 60 frames.
+
+These are targeted checks using fixtures and a mock provider. Full release,
+physical touch devices, Windows and live providers remain unverified here.

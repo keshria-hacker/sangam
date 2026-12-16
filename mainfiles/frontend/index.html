@@ -448,15 +448,15 @@ if (location.protocol === 'file:') {
             </button>
             <div class="composer-popover hidden" id="modePopover" role="group" aria-label="Composer mode"></div>
           </div>
-          <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
-            <input type="checkbox" data-chat-field="chatAnswerQuery"> <span data-i18n="my_sources_only">My sources only</span>
-          </label>
           <div class="composer-popover-wrap">
             <button class="pill-control" id="toolsBtn" title="Tools for the next reply. Web search is one-shot: it applies to the next reply only, then turns off." aria-controls="toolsPopover" aria-expanded="false">
               <i class="fa-solid fa-wrench" aria-hidden="true"></i><span data-i18n="tools">Tools</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
             <div class="composer-popover hidden" id="toolsPopover" role="group" aria-label="Tools for this message"></div>
           </div>
+          <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
+            <input type="checkbox" data-chat-field="chatAnswerQuery"> <span data-i18n="my_sources_only">My sources only</span>
+          </label>
           <div class="composer-popover-wrap">
             <button class="pill-control" id="tuneBtn" title="Tune generation — reply length, creativity and style for the next reply" aria-controls="tunePopover" aria-expanded="false">
               <i class="fa-solid fa-sliders" aria-hidden="true"></i><span data-tune-summary>Tune</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>

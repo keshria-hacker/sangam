@@ -65,6 +65,8 @@ SETTINGS_TABLE: dict[str, dict] = {
     "fontFamily": {"type": "select", "default": "default",
                    "options": ["default", "system", "serif"]},
     "fontSize": {"type": "number", "default": 14, "min": 11, "max": 20},
+    "chatLineSpacing": {"type": "select", "default": "standard",
+                        "options": ["compact", "standard", "relaxed"]},
     "codeTheme": {"type": "select", "default": "auto",
                   "options": ["auto", "github", "github-dark"]},
     "reduceMotion": {"type": "boolean", "default": False},

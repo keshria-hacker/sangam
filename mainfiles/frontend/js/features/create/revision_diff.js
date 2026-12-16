@@ -1,5 +1,5 @@
 import { apiFetch } from '../../shared/http.js';
-import { validArtifactRevisionId } from '../../shared/artifact_preview.js';
+import { validArtifactRevisionId } from '../../shared/utils.js';
 
 export function wireRevisionDiff(panel, artifact) {
   const form = panel.querySelector('form');

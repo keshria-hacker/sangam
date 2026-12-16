@@ -737,16 +737,20 @@ export function renderThemeTokensSection(container) {
         ${THEME_PRESETS.map((preset) => `
           <button type="button" class="sg-preset-card" data-theme-preset="${preset.id}"
             aria-pressed="${presetIsCurrent(preset)}">
-            <span class="sg-preset-preview" aria-hidden="true" style="background:${preset.swatches[0]}">
-              <span class="sg-preset-preview-panel" style="background:${preset.swatches[1]}">
-                <span class="sg-preset-preview-line" style="background:${preset.swatches[3]}"></span>
-                <span class="sg-preset-preview-line sg-preset-preview-line-short" style="background:${preset.swatches[3]}"></span>
-                <span class="sg-preset-preview-btn" style="background:${preset.swatches[2]};color:${preset.swatches[0]}">Button</span>
+            <span class="sg-preset-preview" aria-hidden="true"
+              style="background:${preset.swatches[0]};color:${preset.swatches[3]};--preview-accent:${preset.swatches[2]};--preview-paper:${preset.swatches[1]}">
+              <span class="sg-preview-sidebar"></span>
+              <span class="sg-preset-preview-panel">
+                <span class="sg-preview-question"></span>
+                <span class="sg-preset-preview-line"></span>
+                <span class="sg-preset-preview-line sg-preset-preview-line-short"></span>
+                <span class="sg-preview-input"></span>
               </span>
             </span>
-            <span class="sg-preset-label">${escapeHtml(preset.label)}</span>
+            <span class="sg-preset-label">${escapeHtml(preset.label)}
+              ${presetIsCurrent(preset) ? '<i class="fa-solid fa-check" aria-hidden="true"></i><span class="sr-only">Current</span>' : ''}
+            </span>
             <span class="sg-preset-desc">${escapeHtml(preset.description || '')}</span>
-            ${presetIsCurrent(preset) ? '<span class="kn-chip">Current</span>' : ''}
           </button>`).join('')}
       </div>
       <p class="settings-hint">Applying a preset replaces custom token overrides — save your theme first to keep it.</p>`;
@@ -876,12 +880,12 @@ export function renderThemeTokensSection(container) {
   wrap.querySelector('[data-appearance-reset-all]').addEventListener('click', async () => {
     const ok = await showConfirmDialog({
       title: 'Reset everything to defaults?',
-      message: 'Resets the theme mode, density, accent colour, font family, font size, code theme, reduce motion and all theme token overrides to their defaults. Your saved themes are kept.',
+      message: 'Resets the theme mode, density, accent colour, font family, font size, chat line spacing, code theme, reduce motion and all theme token overrides to their defaults. Your saved themes are kept.',
       confirmLabel: 'Reset everything',
       danger: false,
     });
     if (!ok) return;
-    for (const key of ['theme', 'density', 'accentColor', 'fontFamily', 'fontSize', 'codeTheme', 'reduceMotion', 'customThemeTokens']) {
+    for (const key of ['theme', 'density', 'accentColor', 'fontFamily', 'fontSize', 'chatLineSpacing', 'codeTheme', 'reduceMotion', 'customThemeTokens']) {
       setSetting(key, getDefault(key));
     }
     showError('');

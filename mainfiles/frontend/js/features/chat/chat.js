@@ -4570,6 +4570,39 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
 
+  // Add the disclosure only once listeners are available. Without JS
+  // the controls still wrap, and each Chat workspace owns its own state.
+  function wireComposerOptions(signal) {
+    const controls = elements.composer?.querySelector('.composer-controls');
+    const firstOption = controls?.querySelector('.query-mode-toggle');
+    if (!firstOption) return;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'pill-control composer-more';
+    toggle.setAttribute('aria-label', 'More message options');
+    toggle.title = 'More message options';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.innerHTML = '<span>More</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>';
+    firstOption.before(toggle);
+    signal.addEventListener('abort', () => toggle.remove(), { once: true });
+    const expanded = () => toggle.getAttribute('aria-expanded') === 'true';
+    toggle.addEventListener('click', () => {
+      toggle.setAttribute('aria-expanded', String(!expanded()));
+    }, { signal });
+    // A checked source filter stays available while collapsed. When
+    // unchecked, move focus before that control leaves the tab order.
+    firstOption.addEventListener('change', () => {
+      if (!expanded() && toggle.offsetWidth && !firstOption.querySelector(':checked')) toggle.focus();
+    }, { signal });
+    controls.addEventListener('keydown', (event) => {
+      if (event.defaultPrevented || event.key !== 'Escape' || !expanded() || !toggle.offsetWidth
+          || controls.querySelector('.composer-popover:not(.hidden):not([hidden]), .model-selector.open')) return;
+      event.preventDefault();
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.focus({ preventScroll: true });
+    }, { signal });
+  }
+
   /**
    * Initialize chat event listeners.
    */
@@ -4578,6 +4611,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     chatListeners?.abort();
     chatListeners = new AbortController();
     const { signal } = chatListeners;
+    wireComposerOptions(signal);
     if (elements.toolSelection) {
       syncWorkspaceToolSelection = wireModelToolSelection(elements.toolSelection, {
         read: toolNamesForDraft,

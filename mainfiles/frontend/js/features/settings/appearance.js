@@ -87,6 +87,13 @@ export function applyPreferences() {
   else document.body.style.removeProperty('--font-mono');
   document.body.style.setProperty('--chat-bg-opacity', String(getSetting('chatBackgroundOpacity') ?? 0.35));
   document.body.style.setProperty('--chat-bg-blur', `${Number(getSetting('chatBackgroundBlur')) || 0}px`);
+  applyChatBackground();
+  applyAnnouncementBanner();
+  applyPersonalization();
+  checkVersionNotices();
+}
+
+function applyChatBackground() {
   // P9-WELCOME artwork backgrounds: perfect variant for this viewport,
   // fetched only when chosen (this runs after sign-in, never first-load).
   const art = artworkById(getSetting('chatBackground'));
@@ -102,9 +109,6 @@ export function applyPreferences() {
     document.body.style.removeProperty('--chat-bg-image');
     document.body.style.removeProperty('--chat-bg-position');
   }
-  applyAnnouncementBanner();
-  applyPersonalization();
-  checkVersionNotices();
 }
 
 // P8-PREF-1: language/direction, own button words, opt-in own CSS.
@@ -220,7 +224,16 @@ export function initAppearance() {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (getSetting('theme') === 'system') applyAppearance();
   });
-  window.addEventListener('resize', () => applyPreferences());
+  // Browser chrome and the mobile keyboard can fire many resizes.
+  // Only artwork depends on viewport size, not the whole settings store.
+  let frame = null;
+  window.addEventListener('resize', () => {
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      applyChatBackground();
+    });
+  });
   document.addEventListener('sangam:settings-changed', (e) => {
     const key = e.detail?.key;
     applyPreferences();

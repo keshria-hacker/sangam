@@ -45,6 +45,7 @@ A custom accent is derived/guarded so text on it stays readable.
 
 ## Typography
 
+Chat line spacing in Appearance changes message text independently of UI density.
 One comfortable reading scale (`--text-micro` to `--text-hero`), real
 hierarchy, one hero figure per screen at most. Headings name the job
 in plain words; hints are captions beside their control, capped to a
@@ -186,7 +187,7 @@ with a model, a key, or a strong laptop.
 
 ## Known gaps
 
-Line-height choice is not implemented. Some editor toolbars keep many
+Some editor toolbars keep many
 distinct Tab stops by decision. Live legs (real phone, real provider,
 physical screen reader) remain unproven until exercised on real
 devices — say so rather than claiming perfection from local probes.

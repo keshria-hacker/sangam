@@ -1,13 +1,7 @@
 import { escapeHtml } from './utils.js';
 import { DIAGRAM_TWEAKS_MANIFEST, normalizeTweakValues, tweakSurfaceAttributes } from './tweaks.js';
 
-export function validArtifactId(id) {
-  return typeof id === 'string' && /^art-[a-f0-9]{12}$/.test(id);
-}
-
-export function validArtifactRevisionId(id) {
-  return typeof id === 'string' && /^ver-[a-zA-Z0-9-]{1,60}$/.test(id);
-}
+export { validArtifactId, validArtifactRevisionId } from './utils.js';
 
 let diagramPreviewCount = 0;
 

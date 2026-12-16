@@ -429,6 +429,12 @@ function settingRow(def, opts = {}) {
   });
   right.appendChild(resetBtn);
   row.appendChild(right);
+  if (def.key === 'chatLineSpacing') {
+    const sample = document.createElement('p');
+    sample.className = 'sp-reading-sample';
+    sample.textContent = 'This is how a reply will read. Adjust the line spacing to see how comfortably you can follow a longer explanation.';
+    row.appendChild(sample);
+  }
   return row;
 }
 
@@ -495,6 +501,9 @@ export function renderSettingsPage(bodyEl) {
           <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
           <input type="search" id="spSearchInput" class="provider-key-input" placeholder="Search settings…" aria-label="Search settings" aria-controls="spList">
         </div>
+        <button class="btn-secondary sp-browse" type="button" aria-controls="spCats" aria-expanded="false">
+          Categories <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+        </button>
         <nav class="sp-cats" id="spCats" aria-label="Settings categories"></nav>
       </aside>
       <section class="sp-main" aria-labelledby="spTitle">
@@ -517,6 +526,23 @@ export function renderSettingsPage(bodyEl) {
     </div>`;
 
   const catsEl = bodyEl.querySelector('#spCats');
+  const browse = bodyEl.querySelector('.sp-browse');
+  function closeCategories() {
+    if (browse.offsetWidth && catsEl.contains(document.activeElement)) browse.focus();
+    browse.setAttribute('aria-expanded', 'false');
+  }
+  browse.addEventListener('click', () => {
+    if (browse.getAttribute('aria-expanded') === 'true') return closeCategories();
+    browse.setAttribute('aria-expanded', 'true');
+    syncCatsOverflow();
+    catsEl.querySelector('[tabindex="0"]')?.focus();
+  });
+  catsEl.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !browse.offsetWidth) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeCategories();
+  });
   const listEl = bodyEl.querySelector('#spList');
   const titleEl = bodyEl.querySelector('#spTitle');
   const searchInput = bodyEl.querySelector('#spSearchInput');
@@ -638,6 +664,8 @@ export function renderSettingsPage(bodyEl) {
   });
 
   function showCategory(category, sectionId, selector) {
+    closeCategories();
+    listEl.scrollTop = 0;
     activeCategory = category;
     activeSection = sectionId || null;
     if (sectionId && CATEGORY_GROUPS[category]) {
@@ -925,6 +953,8 @@ export function renderSettingsPage(bodyEl) {
   }
 
   searchInput.addEventListener('input', () => {
+    closeCategories();
+    listEl.scrollTop = 0;
     query = searchInput.value.trim();
     renderCats();
     renderList();

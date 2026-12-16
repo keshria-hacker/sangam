@@ -61,6 +61,8 @@ def test_first_load_headroom_reclaimed():
     # Interaction-only modules are out of the static graph...
     assert "js/features/inspector/inspector.js" not in names
     assert "js/features/sidebar/chat_sharing.js" not in names
+    assert "js/shared/artifact_preview.js" not in names
+    assert "js/shared/tweaks.js" not in names
     # ...while the global LAN banner stays eager in app.js.
     assert "js/features/settings/http-banner.js" in names
     files = list(graph) + [FRONTEND / rel for rel in (
