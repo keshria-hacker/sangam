@@ -39,6 +39,7 @@ Script execution approval flow (reuses the code agent's exact gate):
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import shutil
 import subprocess
@@ -399,9 +400,14 @@ async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends
         raise HTTPException(400, f"Unsupported script interpreter for {script.suffix}")
     tmp = tempfile.mkdtemp(prefix="sangam-skill-run-")
     try:
-        result = subprocess.run(cmd + args, cwd=tmp,
-                                capture_output=True, text=True,
-                                timeout=_RUN_TIMEOUT_S)
+        # P45-PERF: off the event loop. subprocess.run here froze the
+        # WHOLE app (chat, phone polls, every request) for the script's
+        # full runtime, up to the 60 s timeout — measured 0 ticker
+        # ticks during a 0.5 s script vs ~50 via to_thread. Same argv,
+        # cwd, capture and timeout; TimeoutExpired still propagates.
+        result = await asyncio.to_thread(
+            subprocess.run, cmd + args, cwd=tmp,
+            capture_output=True, text=True, timeout=_RUN_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         raise HTTPException(500, "Script timed out") from None
     finally:

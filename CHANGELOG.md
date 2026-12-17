@@ -1,5 +1,19 @@
 # Sangam changelog
 
+## Phase 45 (2026-12-17)
+- Performance/stress: the 15 s ops poll no longer sleeps
+  100 ms on the event loop (CPU measured once, then
+  non-blocking since-last-poll average; snapshot in a thread —
+  host_resources median 100.8 → 0.1 ms); an approved skill
+  script no longer freezes the whole app for its runtime
+  (subprocess off the event loop, same 60 s timeout/capture —
+  0 → ~50 event-loop ticks during a 0.5 s script); calendar
+  listing and the every-minute reminder loop SQL-prefilter
+  instead of loading every event ever made (5,030 → 30 rows,
+  ~130-260 → 9-16 ms on the fixture, identical occurrences,
+  reminder exactly-once preserved). Detail:
+  `docs/planning/phase45/P45-PERF-STRESS.md`.
+
 ## Phase 44 (2026-12-17)
 - Spreadsheet: the database family (DAVERAGE/DCOUNT/
   DCOUNTA/DGET/DMAX/DMIN/DPRODUCT/DSTDEV/DSTDEVP/
