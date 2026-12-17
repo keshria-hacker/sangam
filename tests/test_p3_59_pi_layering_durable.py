@@ -859,7 +859,7 @@ def test_audit_tool_surface_unknown_tool_is_unreviewed():
     by_name = {t["name"]: t for t in audit["tools"]}
     assert by_name["mcp_dynamic_tool"]["verdict"] == "unreviewed"
     assert audit["counts"]["unreviewed"] == 1
-    assert audit["counts"]["registered"] == 87  # 80 + dynamic (P48)
+    assert audit["counts"]["registered"] == 91  # 90 + dynamic (P50)
 
 
 def test_audit_tool_surface_reflects_registry():
@@ -867,4 +867,4 @@ def test_audit_tool_surface_reflects_registry():
         _restricted_registry_without("read_file"))
     by_name = {t["name"]: t for t in audit["tools"]}
     assert "read_file" not in by_name
-    assert audit["counts"]["registered"] == 85  # 80 - read_file (P48)
+    assert audit["counts"]["registered"] == 89  # 90 - read_file (P50)

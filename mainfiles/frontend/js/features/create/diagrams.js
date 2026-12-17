@@ -256,7 +256,7 @@ export async function renderDiagramsSection(bodyEl) {
   // indistinguishable "My diagram" and none could be reopened here.
   let openedId = null;
   let pendingSaveKey = null; // P49-PERF: create intent, cleared on success
-  let pendingCopyKey = null; // P50-PERF: duplicate intent {id, key}
+  let pendingCopyKey = null; // P50-PERF: artifact-duplicate intent {id, key}
   let pendingBrandKey = null; // P50-AUTO: diagram-brand intent
   let openedTitle = '';
   let openedVersion = null;

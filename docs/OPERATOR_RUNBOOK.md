@@ -1,6 +1,6 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-17 (Phase 49 complete: 30 feature tabs, 1,352 `/api` routes, 111 route modules, 71 Alembic revisions, 188 tables, 679 test files (673 top-level), 179 settings, first-load 452,642 B gz; Phase 44 pushed 2026-12-17 remote `805c5ee4`, pulled and retested on the owner's laptop; Phase 45–49 local only; QR pairing works on a real phone, mobile-quality + laptop chat retests pending; §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS); §10 GitHub snapshot-push/approval-card explanation added 2026-12-16 (Phase 34 P34-DOCS). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-17 (Phase 49 complete: 30 feature tabs, 1,352 `/api` routes, 111 route modules, 71 Alembic revisions, 188 tables, 686 test files (680 top-level), 179 settings, first-load 452,642 B gz; Phase 44 pushed 2026-12-17 remote `805c5ee4`, pulled and retested on the owner's laptop; Phase 45–49 local only; QR pairing works on a real phone, mobile-quality + laptop chat retests pending; §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS); §10 GitHub snapshot-push/approval-card explanation added 2026-12-16 (Phase 34 P34-DOCS). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
@@ -310,13 +310,13 @@ Plain explanation of two things that look wrong but are not
 (recorded 2026-12-16, Phase 34 P34-DOCS, from the owner's real
 pushes; no push happens without the owner's fresh instruction;
 Phase 44 was pushed 2026-12-17 remote `805c5ee4` and pulled,
-Phase 45–49 are local only):
+Phase 45–50 are local only):
 
 - **Why GitHub shows far fewer commits than the build machine.**
   Sangam is built in many small local commits (1,838 at Phase 49
   close; Phase 44 is the latest pushed state, remote `805c5ee4`
   pushed 2026-12-17, pulled and retested on the owner's laptop;
-  Phase 45–49 are local only). When the owner says push, the changed files travel to
+  Phase 45–50 are local only). When the owner says push, the changed files travel to
   GitHub as a **snapshot**: many local commits are compressed into
   a few large snapshot commits on the GitHub branch. So the
   GitHub commit count is much smaller than the local count —

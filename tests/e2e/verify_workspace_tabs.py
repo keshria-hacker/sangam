@@ -6884,13 +6884,15 @@ def verify_reasoning_rewrite_finalisation(page, url):
     }''', inline_math)
     reasoning = page.locator('.msg-reasoning')
     expect(reasoning).to_have_count(1)
-    expect(reasoning).to_contain_text('Checked the values')
     thinking = reasoning.locator('summary')
     # P46-CHAT: expand/collapse is remembered, so the panel may
     # already be open; only toggle when it is closed.
+    # P50-UI43: collapsed Thinking defers markdown rendering until
+    # opened (streaming smoothness), so assert content after expand.
     if reasoning.locator('details').get_attribute('open') is None:
         thinking.press('Enter')
     expect(reasoning.locator('details')).to_have_attribute('open', '')
+    expect(reasoning).to_contain_text('Checked the values')
     expect(thinking).to_be_focused()
     page.evaluate('async () => { finalizeReasoning(); await reasoningJob; }')
     # The Thinking section survives finalisation with its state intact.

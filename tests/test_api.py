@@ -800,7 +800,7 @@ class ChatManagementTests(unittest.TestCase):
 
         async def test():
             with self.assertRaises(HTTPException) as ctx:
-                await get_chat("nonexistent", mock_db, current_user=MagicMock(id="fixture-owner"))
+                await get_chat("nonexistent", MagicMock(headers={}), mock_db, current_user=MagicMock(id="fixture-owner"))  # P50: request param (ETag)
             self.assertEqual(ctx.exception.status_code, 404)
             self.assertIn("Chat not found", ctx.exception.detail)
 

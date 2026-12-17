@@ -532,15 +532,15 @@ def test_standing_guards_and_frontend_keys():
     names = set(registry.TOOLS) if hasattr(registry, "TOOLS") else set()
     if not names:  # fall back to the registry source shape
         src = (_ROOT / "mainfiles/backend/tools").glob("*.py")
-        text = "\n".join(p.read_text() for p in src)
+        text = "\n".join(p.read_text(encoding="utf-8") for p in src)
         assert "send_email" not in text
     else:
         assert not any("send" in n and "email" in n for n in names)
     wf = (_ROOT / "mainfiles/frontend/js/features/workflows/"
-          "workflows.js").read_text()
+          "workflows.js").read_text(encoding="utf-8")
     assert "playground/step" in wf and "idempotency_key" in wf
     assert "wf-test-node" in wf and "wf-playground" in wf
     diagrams = (_ROOT / "mainfiles/frontend/js/features/create/"
-                "diagrams.js").read_text()
+                "diagrams.js").read_text(encoding="utf-8")
     assert "artifact-duplicate" in diagrams
     assert "diagram-brand" in diagrams

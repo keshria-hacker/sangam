@@ -236,7 +236,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # unchanged (backend diff vs Phase 45 close shows only
     # those schema fields moving the spec).
     assert hashlib.sha256(blob).hexdigest() == (
-        "57775d2f44e6eb398b9d64fd0941a952be574a2c5224e85a3b671796852e63eb")
+        "296e6cee227be5e4e1399a5c32c66082fba65f9d7fdf4df6239931ef358e6e51")
     assert len(Base.metadata.tables) == 188
 
 

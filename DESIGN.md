@@ -164,7 +164,7 @@ changes something fires once and always re-enables, including
 email/calendar/routing/distribution double-send paths (UI rounds
 18–39); unseen states tell the truth — no silent returns, stuck
 loaders, or uncapped lists without a showing-note, and a capped
-list says how many it is showing (UI rounds 19–42, incl. approvals/
+list says how many it is showing (UI rounds 19–43, incl. approvals/
 group/podcast/settings-security/life/devices/theme, setup/profile/
 personalization/eval-suites/quality-loop and watched folders/everyday/
 library/actions-filters; home/doctor/notifications/inspector/
