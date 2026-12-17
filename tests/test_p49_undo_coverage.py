@@ -27,8 +27,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 def _api_client(tmp_path, monkeypatch, db_name):
     from backend.config import settings
-    from backend.database import (Base, _register_models, get_engine,
-                                  reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 
@@ -117,9 +116,11 @@ def _undo(owner, entry_id):
 def test_calendar_create_edit_delete_undo_and_conflicts(
         tmp_path, monkeypatch):
     client, headers, owner = _setup(tmp_path, monkeypatch, "cal.db")
-    from backend.tools.builtin import (calendar_create_event_handler,
-                                       calendar_delete_event_handler,
-                                       calendar_update_event_handler)
+    from backend.tools.builtin import (
+        calendar_create_event_handler,
+        calendar_delete_event_handler,
+        calendar_update_event_handler,
+    )
 
     created = _run_as(owner, calendar_create_event_handler(
         "Dentist", "2026-12-20T10:00:00", timezone="Asia/Kolkata",
@@ -174,9 +175,12 @@ def test_calendar_create_edit_delete_undo_and_conflicts(
 def test_automation_and_life_undo(tmp_path, monkeypatch):
     _client, _headers, owner = _setup(tmp_path, monkeypatch, "auto.db")
     from backend.tools.feature_tools import (
-        add_life_entry_handler, create_automation_handler,
-        delete_automation_handler, delete_life_entry_handler,
-        set_automation_enabled_handler)
+        add_life_entry_handler,
+        create_automation_handler,
+        delete_automation_handler,
+        delete_life_entry_handler,
+        set_automation_enabled_handler,
+    )
 
     created = _run_as(owner, create_automation_handler(
         "Morning brief", "daily@08:00", "Summarise my day"))
@@ -216,8 +220,11 @@ def test_task_goal_project_undo_and_attachment_guards(
         tmp_path, monkeypatch):
     _client, _headers, owner = _setup(tmp_path, monkeypatch, "work.db")
     from backend.tools.feature_tools import (
-        create_goal_handler, create_project_handler, create_task_handler,
-        update_task_status_handler)
+        create_goal_handler,
+        create_project_handler,
+        create_task_handler,
+        update_task_status_handler,
+    )
 
     goal = _run_as(owner, create_goal_handler("Ship Sangam"))
     project = _run_as(owner, create_project_handler("Sangam"))
@@ -332,11 +339,11 @@ def test_descriptors_and_ui_surface():
             tool, {"ok": True, "undo_journal_id": "x1"})["path"] \
             == "/undo/x1"
     # The bell panel carries the plain-words undo list.
-    index = (_ROOT / "mainfiles/frontend/index.html").read_text()
+    index = (_ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
     assert "Things you can undo" in index
     assert "data-undo-list" in index
     js = (_ROOT / "mainfiles/frontend/js/features/notifications/"
-          "notifications.js").read_text()
+          "notifications.js").read_text(encoding="utf-8")
     assert "loadUndoList" in js and "/undo?limit=10" in js
     # Automation snapshots never carry lease/check state or secrets.
     from backend.undo_journal import automation_snapshot

@@ -246,12 +246,12 @@ def test_suggestions_empty_state_and_caps(tmp_path, monkeypatch):
 
 def test_night_ui_surface_wiring():
     features = (_ROOT / "mainfiles/frontend/js/features/tabs"
-                / "features.js").read_text()
+                / "features.js").read_text(encoding="utf-8")
     assert "id: 'work.night'" in features
     assert "../night/night.js" in features
     assert "icon: 'fa-moon'" in features
     ui = (_ROOT / "mainfiles/frontend/js/features/night"
-          / "night.js").read_text()
+          / "night.js").read_text(encoding="utf-8")
     for needle in ("/night/suggestions", "/night/queue",
                    "/night/settings", "/night/report", "/night/run-due",
                    "/cancel", "No suggestions right now",
@@ -263,7 +263,7 @@ def test_night_ui_surface_wiring():
     assert "input.value = caps" in ui  # caps form only
     assert "budget_usd_cap: cap" in ui
     manifest = (_ROOT / "mainfiles/backend"
-                / "capability_manifest.py").read_text()
+                / "capability_manifest.py").read_text(encoding="utf-8")
     assert '"work.night"' in manifest
     assert '"queue_for_night": "work.night"' in manifest
     assert '"night_report": "work.night"' in manifest

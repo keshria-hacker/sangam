@@ -474,8 +474,9 @@ def test_docs_table_matches_live_routes():
     # ack/ack-all/spoken/settings GET+PUT) + VOICE +2 — 1329 -> 1339.
     # P48 merged: UNDO +3 + NIGHT +7 + WAKE voice +2 — 1339 -> 1351,
     # rows added in ARCHITECTURE.md §13.2 in the same seam.
-    assert len(live) == 1351, f"expected 1351 live routes, found {len(live)}"
-    assert len(table) == 1351, f"expected 1351 §13.2 rows, found {len(table)}"
+    # P49-NIGHT: +1 route GET /api/night/suggestions — 1351 -> 1352.
+    assert len(live) == 1352, f"expected 1352 live routes, found {len(live)}"
+    assert len(table) == 1352, f"expected 1352 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -549,8 +550,8 @@ def test_ia_counts_match_architecture():
         # create_subviews 9 -> 10 (Create > Poster), frontend_js_files
         # 151 -> 152 (features/design/poster-canvas.js);
         # ARCHITECTURE.md §4.2/§4.3 updated in the same batch.
-        "feature_tabs": 29,
-        "work_sections": 11,
+        "feature_tabs": 30,  # P49-NIGHT Night work tab
+        "work_sections": 12,  # P49-NIGHT Night work section
         "create_subviews": 10,
         "knowledge_sections": 12,
         "library_tabs": 5,
@@ -595,7 +596,7 @@ def test_ia_counts_match_architecture():
         # 151 -> 152 (create/slide_editor.js).
         "settings_custom_sections": 34,  # P47-TELLING section
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        "frontend_js_files": 161,  # P48 merged: +1 JS module over P47 160 (undo/night/wake/UI41 surfaces)
+        "frontend_js_files": 162,  # P49 merged: +1 JS module over P48 161 (night/night.js)
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

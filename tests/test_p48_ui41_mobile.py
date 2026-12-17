@@ -34,6 +34,10 @@ def test_thinking_auto_collapse_does_not_overwrite_expand_choice():
     # listener, which recorded remembered=0 + userToggled — so the
     # Expand setting silently stopped working after the first reply.
     assert "programmaticToggle" in VIEW
+    # P49 seam: the user choice is also recorded synchronously on
+    # summary click — the async toggle event lost the race against
+    # the done-phase auto-collapse on a fast-finishing reply.
+    assert "querySelector('summary').addEventListener('click'" in VIEW
     # Changing Show thinking in Settings clears the remembered
     # manual choice, so the setting is live again.
     assert "sangam:settings-changed" in VIEW

@@ -141,7 +141,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     )
 
     ensure_all()
-    assert len(router.routes) == 1282  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(router.routes) == 1283  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     assert len(public_router.routes) == 17
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
@@ -151,7 +151,7 @@ def test_no_route_shadowed_in_any_lazy_order():
 
     for source_router, lazy_total, eager_total in (
             # Public: 7 routes at import, one without methods.
-            (router, 1227, 54), (public_router, 16, 0)):  # P36-PERF  # P35-PERF (chat-stream WS has no methods)
+            (router, 1227, 55), (public_router, 16, 0)):  # P36-PERF  # P35-PERF (chat-stream WS has no methods)
         routes = [r for r in source_router.routes
                   if getattr(r, "methods", None)]
         eager = [r for r in routes if module_of(r) not in lazy_names]
@@ -190,7 +190,7 @@ def test_openapi_and_tables_unchanged():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2372
+    assert len(spec["paths"]) == 2374
     for path in ("/api/workflows", "/api/public/embed.js",
                  "/api/opensearch.xml", "/api/quick-notes",
                  "/api/run-budgets", "/api/notes/shared/{token}",
@@ -231,7 +231,7 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import public_router, router
 from backend.database import Base
-assert len(router.routes) == 55  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)  # P33-PERF
+assert len(router.routes) == 56  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)  # P33-PERF
 assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
 assert len(Base.metadata.tables) == 188
 for mod in ("distribution_routes", "polish_routes",
@@ -265,7 +265,7 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import public_router, router
 from backend.database import Base
-assert len(router.routes) == 1282, len(router.routes)
+assert len(router.routes) == 1283, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
 assert len(Base.metadata.tables) == 188  # P32: +run_idempotency_claims
 assert "get_workflow" in vars(api)

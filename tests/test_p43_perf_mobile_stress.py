@@ -84,8 +84,12 @@ def test_settings_schema_is_lazy_and_first_load_shrank():
     # instant-command + UI41 chat parity in the eager core grew it
     # 448,436 -> 450,075 B gz; budget 455,000 unchanged
     # (4,925 B headroom), tripwire follows the measured tree.
+    # Re-based at the Phase 49 seam: UI42 clipboard/draft guards
+    # (+1,934 B alone) + undo bell-panel + perf etag/intent keys
+    # grew the merged tree 450,075 -> 452,642 B gz; budget 455,000
+    # unchanged (2,358 B headroom), tripwire follows measured tree.
     assert total_gz < 455_000, total_gz
-    assert total_gz <= 450_600, total_gz
+    assert total_gz <= 453_000, total_gz
     # Eager importers read the core, not the schema.
     for rel in ("js/shared/settings_store.js",
                 "js/features/settings/appearance.js",

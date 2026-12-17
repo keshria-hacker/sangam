@@ -335,6 +335,17 @@ export function ensureThinkingPanel(node, opts = {}) {
       </div>
     </details>`;
   const details = section.querySelector('details');
+  // P49 seam: the toggle event fires asynchronously, so a reply that
+  // finishes right after the user expands Thinking could auto-collapse
+  // before the choice was recorded. Record it synchronously on the
+  // summary click (Enter/Space fire click too); details.open still
+  // holds the pre-toggle state here.
+  section.querySelector('summary').addEventListener('click', () => {
+    section.dataset.userToggled = '1';
+    try {
+      localStorage.setItem(THINKING_OPEN_KEY, details.open ? '0' : '1');
+    } catch { /* private mode: choice lasts this reply only */ }
+  });
   details.addEventListener('toggle', () => {
     // P48-UI41: the done-phase auto-collapse below is Sangam's own
     // doing, not the user's choice — recording it overwrote the

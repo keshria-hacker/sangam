@@ -515,7 +515,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | Top-level destination | Opens | Contains |
 |-----------------------|-------|----------|
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). Polish round (2026-12-09, D-POL-14 variant B): one combined empty state when recent work and attention are both empty, plus an Explore Sangam row (Knowledge / Library / Settings) filling the page bottom. |
-| **Work** | `work.*` | 11 sections (plain-language labels, Phase 8 P8-UI-1; ids unchanged): Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar (P7-8), Email (P7-9), Automations (P9-EXIST), Quality & checks. |
+| **Work** | `work.*` | 12 sections (plain-language labels, Phase 8 P8-UI-1; ids unchanged): Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar (P7-8), Email (P7-9), Automations (P9-EXIST), Quality & checks, Night work (P49-NIGHT). |
 | **Create** | `create.*` | 10 sub-views (P7-UI-2 de-nested Pipeline/Diagrams/Writing/Motion grouping; primary + More; P10-DESIGN added Poster): Documents, Image, Voice, Design, Poster, Media, Data, Diagrams, Writing, Motion. |
 | **Knowledge** | `knowledge.*` | 12 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4; P3-15 adds Learnings; P3-38 adds Watched folders): Graph, Memories, Learnings, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl, Watched folders. |
 | **Library** | `library.*` | 5 tabs: Skills, Tool servers, Extensions, Prompts, Reference. |
@@ -525,12 +525,12 @@ Settings is not a destination — it lives in the command palette ("Open Setting
 
 One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
-**Feature tabs — 29** (`features/tabs/features.js`, one registry; a feature tab
+**Feature tabs — 30** (`features/tabs/features.js`, one registry; a feature tab
 opened from inside a destination focuses that destination's section):
 
 | Destination | Feature tabs |
 |-------------|--------------|
-| Work (11) | Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Automations, Quality & checks |
+| Work (12) | Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Automations, Quality & checks, Night work |
 | Create (9) | Documents, Diagrams, Image, Voice, Design, Poster, Media, Multi-step media, Data |
 | Knowledge (3) | Files, Research, Projects |
 | Settings (1) | Models |
@@ -547,7 +547,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 161 modules total (verified by
+feature owns its own DOM, state, and logic. 162 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -2213,6 +2213,7 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/night/queue/{item_id}/cancel` | Yes | Cancel a queued night item (P48-NIGHT) |
 | POST | `/api/night/run-due` | Yes | Run due night items now (same runner as scheduler tick; caps re-checked) (P48-NIGHT) |
 | GET | `/api/night/report` | Yes | Morning report: done/failed/needs-you/still-queued + caps committed (P48-NIGHT) |
+| GET | `/api/night/suggestions` | Yes | Night idea suggestions mined from your own unfinished work — suggestion-only, no model/spend/write, redacted, no-repeat (P49-NIGHT) |
 | GET | `/api/night/settings` | Yes | Night envelope: enabled, max items, per-item/per-night caps (P48-NIGHT) |
 | PUT | `/api/night/settings` | Yes | Save night envelope, validated (P48-NIGHT) |
 | POST | `/api/compare` | Yes | Parallel model comparison (Phase 6.4c); P35 idempotency key + budget reservation, replay returns the stored result (blind: same letters/run id) |

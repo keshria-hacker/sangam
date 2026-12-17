@@ -1539,11 +1539,11 @@ def verify_chat_scroll_ownership(page, url):
             controllers[id].scrollToBottomIfNearBottom();
         }
     }''')
-    expect(page.get_by_role('button', name='Jump to first latest')).to_be_visible()
+    expect(page.locator('#firstJump')).to_be_visible()  # P49-UI42 aria-label names it 'Scroll to latest'
     expect(page.locator('#secondJump')).to_be_hidden()
     assert page.locator('#first').evaluate('element => element.scrollTop') == 0
     assert page.locator('#second').evaluate('element => element.scrollTop') == 900
-    page.get_by_role('button', name='Jump to first latest').click()
+    page.locator('#firstJump').click()
     expect(page.locator('#firstJump')).to_be_hidden()
     assert page.locator('#first').evaluate('element => element.scrollTop') == 900
     page.evaluate('''() => {
@@ -1629,7 +1629,7 @@ def verify_chat_autoscroll_reduced_motion(page, url):
             scrollCalls.length = 0;
             autoscroll.scrollToBottomIfNearBottom();
         }''')
-        expect(page.get_by_role('button', name='Jump to latest')).to_be_visible()
+        expect(page.get_by_role('button', name='Scroll to latest')).to_be_visible()
         assert page.evaluate('scrollCalls.length') == 0
         assert page.locator('#chatScroll').evaluate('element => element.scrollTop') == 0
         print('PASS: Chat autoscroll under reduced motion does not yank the user back down after scrolling up')
@@ -1637,7 +1637,7 @@ def verify_chat_autoscroll_reduced_motion(page, url):
         page.evaluate("document.body.removeAttribute('data-reduce-motion')")
         page.emulate_media(reduced_motion='reduce')
         page.evaluate('scrollCalls.length = 0')
-        page.get_by_role('button', name='Jump to latest').click()
+        page.get_by_role('button', name='Scroll to latest').click()
         expect(page.locator('#jumpBtn')).to_be_hidden()
         assert page.evaluate("scrollCalls.at(-1)?.behavior") == 'auto'
         assert page.locator('#chatScroll').evaluate('element => element.scrollTop') == 800
@@ -1727,7 +1727,7 @@ def verify_conversation_scroll_restore(page, url):
     assert position() == scroll.evaluate('(element) => element.scrollHeight - element.clientHeight')
     set_position(150)
     draft.fill('Keep the alpha draft')
-    jump = page.get_by_role('button', name='Jump to latest')
+    jump = page.get_by_role('button', name='Scroll to latest')
     expect(jump).to_be_visible()
     page.evaluate("openScrollFixture('beta')")
     set_position(420)
@@ -12067,7 +12067,7 @@ def verify_all_registered_tabs_open(page, url):
     # as library.reference, so the SG-0017 audit covers it too.
     # P7-8/P7-9: 25 -> 27 — work.calendar + work.email registered.
     # P9-EXIST: 27 -> 28 — work.automations registered.
-    assert len(feature_ids) == 29, feature_ids  # P10-DESIGN poster tab
+    assert len(feature_ids) == 30, feature_ids  # P49-NIGHT work.night tab (29 at P10-DESIGN poster)
     # Section ids match the feature suffix in every hub; the attribute
     # carrying the section tab differs per destination (Settings hosts
     # its sections instead of a tablist).
@@ -13133,7 +13133,7 @@ def verify_ui_polish_smooth_scroll(page, url):
     assert result['instant']['behavior'] == 'auto', result['instant']
     assert result['instant']['top'] == result['instant']['bottom'], result['instant']
     assert result['held'] == {'calls': 0, 'top': 0, 'jumpVisible': True}, result['held']
-    page.get_by_role('button', name='Jump to latest').click()
+    page.get_by_role('button', name='Scroll to latest').click()
     expect(page.locator('#jumpBtn')).to_be_hidden()
     assert page.locator('#chatScroll').evaluate('el => el.scrollTop') == 800
     print(f"PASS: smooth scroll arrives monotonically in {smooth['elapsed']}ms ({smooth['distinct']} sampled positions); streaming path stays instant; scroll-up holds position")
@@ -13877,15 +13877,18 @@ def verify_feedback_states_matrix(page, url):
     msg.locator('[data-test-id="copy-msg-btn"]').click()
     expect(toasts.locator('[data-test-id="toast"].success')).to_contain_text('Message copied')
     print('PASS: copy success shows a success toast')
-    # (2) Copy failure (clipboard rejects) -> error toast, distinct type.
+    # (2) Copy failure (clipboard rejects AND the P49-UI42 execCommand
+    # fallback fails) -> error toast, distinct type.
     page.evaluate('''() => {
         window.__origWrite = navigator.clipboard.writeText.bind(navigator.clipboard);
         navigator.clipboard.writeText = async () => { throw new Error('denied'); };
+        window.__origExec = document.execCommand.bind(document);
+        document.execCommand = () => false;
     }''')
     msg.locator('[data-test-id="copy-msg-btn"]').click()
     expect(toasts.locator('[data-test-id="toast"].error')).to_contain_text('Could not copy the message')
     print('PASS: copy failure shows an error toast')
-    page.evaluate('() => { navigator.clipboard.writeText = window.__origWrite; }')
+    page.evaluate('() => { navigator.clipboard.writeText = window.__origWrite; document.execCommand = window.__origExec; }')
     # (3) Feedback click -> thanks toast.
     msg.locator('[data-test-id="msg-more-btn"]').click()
     msg.locator('[data-test-id="feedback-btn"][data-value="up"]').click()

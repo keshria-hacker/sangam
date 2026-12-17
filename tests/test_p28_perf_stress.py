@@ -115,7 +115,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     )
 
     ensure_all()
-    assert len(router.routes) == 1282  # +2 P29 design-guide routes  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(router.routes) == 1283  # +2 P29 design-guide routes  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
@@ -148,7 +148,7 @@ def test_new_lazy_tables_registered_at_import():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2372  # +4 P29 design-guide paths
+    assert len(spec["paths"]) == 2374  # +4 P29 design-guide paths
     for path in ("/api/email/accounts", "/api/calendar/events",
                  "/api/projects/{project_id}/specs",
                  "/api/teams/{team_id}/board", "/api/research/jobs",

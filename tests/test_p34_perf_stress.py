@@ -122,7 +122,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     from backend.skills.api_skills import router as skills_router
 
     ensure_all()
-    assert len(router.routes) == 1282  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(router.routes) == 1283  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     assert len(public_router.routes) == 17
     assert len(skills_router.routes) == 45
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
@@ -150,7 +150,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
             served += [(mount, r) for r in eager] + [
                 (mount, r) for name in order
                 for r in by_module[name]]
-        assert len(served) == 1364, len(served)
+        assert len(served) == 1365, len(served)
         for mount, route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
             concrete = re.sub(r"\{[^}]+\}", "sample", concrete)
@@ -173,7 +173,7 @@ def test_openapi_and_tables_unchanged():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2372
+    assert len(spec["paths"]) == 2374
     for path in ("/api/models", "/api/models/hardware",
                  "/api/runs", "/api/runs/approaches",
                  "/api/runs/live", "/api/projects"):
@@ -194,7 +194,7 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app
-assert len(router.routes) == 55  # P36-PERF  # P35-PERF, len(router.routes)
+assert len(router.routes) == 56  # P36-PERF  # P35-PERF, len(router.routes)
 assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
 assert len(Base.metadata.tables) == 188, len(Base.metadata.tables)
 NEW = ("fit_routes", "models_routes",
@@ -243,7 +243,7 @@ from backend import api
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1282, len(router.routes)
+assert len(router.routes) == 1283, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
 assert len(Base.metadata.tables) == 188
 assert "get_models" in vars(api)

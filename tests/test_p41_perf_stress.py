@@ -78,7 +78,7 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app
-assert len(router.routes) == 55, len(router.routes)
+assert len(router.routes) == 56, len(router.routes)
 assert len(public_router.routes) == 0, len(public_router.routes)
 assert len(Base.metadata.tables) == 188, len(Base.metadata.tables)
 for table in ("workflow_versions", "watched_folders", "watched_files",
@@ -156,7 +156,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     spec = app.openapi()
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
-    assert len(spec["paths"]) == 2372  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(spec["paths"]) == 2374  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     # Re-based at the Phase 41 seam: P41-AUTO-AGENT added
     # idempotency_key fields to trigger/integration/memory/
     # notebook/budget/writing schemas; paths unchanged at
@@ -183,7 +183,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # unchanged (backend diff vs Phase 45 close shows only
     # those schema fields moving the spec).
     assert hashlib.sha256(blob).hexdigest() == (
-        "7c003bd88c0323ae5e2c4e4a013804599c1994a284936a486640f198d61d1167")
+        "57775d2f44e6eb398b9d64fd0941a952be574a2c5224e85a3b671796852e63eb")
     assert len(Base.metadata.tables) == 188
 
 
@@ -196,7 +196,7 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1282, len(router.routes)
+assert len(router.routes) == 1283, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
 assert len(Base.metadata.tables) == 188
 print("kill-switch-ok")
