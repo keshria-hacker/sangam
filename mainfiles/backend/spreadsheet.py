@@ -2844,7 +2844,10 @@ class _Evaluator:
                         "LOGEST",
                         # P43-OFFICE: ROW/COLUMN of a
                         # range spills its numbers.
-                        "ROW", "COLUMN"):
+                        "ROW", "COLUMN",
+                        # P44-OFFICE: matrix results
+                        # spill their array.
+                        "MMULT", "MINVERSE", "MUNIT"):
                 return True
             if name == "LET" and args:
                 return self._could_spill(args[-1])
@@ -7627,6 +7630,326 @@ class _Evaluator:
             ignore_nested, ignore_errors, fn=function)
         return aggregate_value(function, entries, k)
 
+    def _p44_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P44-OFFICE: the database family (DSUM and
+        # kin, recorded in P43) and the matrix family
+        # (MMULT/MINVERSE/MDETERM/MUNIT). Semantics
+        # verified against LibreOffice 24.2.7.2;
+        # where Excel and LibreOffice differ, Excel
+        # wins: a bad field/criteria label is #VALUE!
+        # (LibreOffice Err:504), DGET with several
+        # matches is #NUM! (Err:502) and with none
+        # #VALUE! (verified), sample/population
+        # spread of too few values is #DIV/0!
+        # (LibreOffice #NUM!), a non-square or
+        # mismatched matrix is #VALUE! (Err:502) and
+        # a singular inverse is #NUM! (Err:502).
+        # MUNIT is Excel 2013, so it rides _xlfn. in
+        # XLSX (bare reads #NAME? in LibreOffice,
+        # verified) and bare in ODS (verified); the
+        # rest are pre-2007 and ride bare in both.
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        if name in ("MMULT", "MINVERSE", "MDETERM", "MUNIT"):
+            if name == "MUNIT":
+                arity(1)
+                size = int(_to_number(
+                    self.scalar(args[0], sheet_idx)))
+                if size < 1 or size * size > MAX_RANGE_CELLS:
+                    raise _CellError("#VALUE!")
+                return _array_from_grid([
+                    [1 if r == c else 0 for c in range(size)]
+                    for r in range(size)])
+
+            def matrix(node):
+                grid = self._grid(node, sheet_idx)
+                out = []
+                for row in grid:
+                    line = []
+                    for value in row:
+                        if isinstance(
+                                value, (bool, int, float, date)):
+                            line.append(float(_a_number(value)))
+                        else:
+                            # Text (numeric text too) and
+                            # blanks are #VALUE! (verified);
+                            # an error cell already raised
+                            # its own code in _grid.
+                            raise _CellError("#VALUE!")
+                    out.append(line)
+                return out
+
+            if name == "MMULT":
+                arity(2)
+                left = matrix(args[0])
+                right = matrix(args[1])
+                if len(left[0]) != len(right):
+                    raise _CellError("#VALUE!")
+                return _array_from_grid([
+                    [_guard(sum(left[r][k] * right[k][c]
+                                 for k in range(len(right))))
+                     for c in range(len(right[0]))]
+                    for r in range(len(left))])
+            arity(1)
+            grid = matrix(args[0])
+            size = len(grid)
+            if any(len(row) != size for row in grid):
+                raise _CellError("#VALUE!")
+            # Gauss-Jordan with partial pivoting, the
+            # same steps in the JS mirror so both
+            # engines answer bit-for-bit alike. A
+            # pivot that vanishes against the matrix
+            # scale is a singular matrix: MDETERM
+            # answers 0 there, MINVERSE #NUM!.
+            scale = max((abs(v) for row in grid for v in row),
+                        default=0.0)
+            work = [row[:] + [1.0 if r == c else 0.0
+                               for c in range(size)]
+                    for r, row in enumerate(grid)]
+            determinant = 1.0
+            for col in range(size):
+                pivot = max(range(col, size),
+                            key=lambda r: abs(work[r][col]))
+                if abs(work[pivot][col]) <= 1e-12 * scale:
+                    if name == "MDETERM":
+                        return 0
+                    raise _CellError("#NUM!")
+                if pivot != col:
+                    work[col], work[pivot] = \
+                        work[pivot], work[col]
+                    determinant = -determinant
+                head = work[col][col]
+                determinant *= head
+                work[col] = [v / head for v in work[col]]
+                for r in range(size):
+                    if r != col and work[r][col] != 0:
+                        factor = work[r][col]
+                        work[r] = [
+                            v - factor * p
+                            for v, p in zip(work[r], work[col],
+                                            strict=True)]
+            if name == "MDETERM":
+                return _guard(determinant)
+            return _array_from_grid([
+                [_guard(v) for v in row[size:]]
+                for row in work])
+
+        # ---- database family ----
+        arity(3)
+
+        def read_grid(node):
+            """(grid, bounds): cell errors ride as their
+            _CellError so an error in a column nobody
+            reads never poisons the answer (verified:
+            DSUM ignores an error yield in a record
+            the criteria exclude); only a matching
+            record's field, or a tested criteria
+            column, propagates it."""
+            try:
+                bounds = self._ref_bounds(node, sheet_idx)
+            except _CellError as exc:
+                if exc.code != "#VALUE!":
+                    raise
+                return self._grid(node, sheet_idx), None
+            idx, r1, c1, r2, c2 = bounds
+            grid = []
+            for r in range(r1, r2 + 1):
+                row = []
+                for c in range(c1, c2 + 1):
+                    try:
+                        row.append(self.cell_value(
+                            idx, make_ref(r, c)))
+                    except _CellError as exc:
+                        row.append(exc)
+                grid.append(row)
+            return grid, bounds
+
+        def label_key(value):
+            if isinstance(value, str):
+                return ("text", value.strip().lower())
+            if isinstance(value, bool):
+                return ("bool", value)
+            if isinstance(value, (int, float)):
+                return ("number", float(value))
+            if isinstance(value, date):
+                return ("date", value)
+            return None
+
+        database, db_bounds = read_grid(args[0])
+        criteria, crit_bounds = read_grid(args[2])
+        if not database or not database[0] \
+                or not criteria or not criteria[0]:
+            raise _CellError("#VALUE!")
+        headers = database[0]
+        width = len(headers)
+
+        field_value = self.scalar(args[1], sheet_idx)
+        if field_value is _MISSING:
+            # An omitted field counts matching records
+            # (verified for DCOUNT/DCOUNTA); the other
+            # functions have nothing to aggregate.
+            if name not in ("DCOUNT", "DCOUNTA"):
+                raise _CellError("#VALUE!")
+            field = None
+        elif isinstance(field_value, (bool, int, float)):
+            # A column number, truncating (verified,
+            # TRUE reads as column 1); outside the
+            # database is #VALUE! (verified).
+            field = int(field_value) - 1
+            if not 0 <= field < width:
+                raise _CellError("#VALUE!")
+        elif isinstance(field_value, str):
+            wanted = label_key(field_value)
+            field = next(
+                (i for i, header in enumerate(headers)
+                 if label_key(header) == wanted), None)
+            if field is None:
+                raise _CellError("#VALUE!")
+        else:
+            raise _CellError("#VALUE!")
+
+        # Each criteria column either names a database
+        # column (case-insensitive label, verified) or
+        # is a computed column: a blank or unmatched
+        # header whose formula cells answer TRUE/FALSE
+        # per record, relative rows shifting from the
+        # first data row (Excel; LibreOffice answers
+        # Err:504 there, verified — Excel wins). A
+        # constant under an unmatched header is
+        # #VALUE! (LibreOffice Err:504).
+        crit_columns = []
+        for header in criteria[0]:
+            key = label_key(header)
+            match = next(
+                (i for i, db_header in enumerate(headers)
+                 if key is not None
+                 and label_key(db_header) == key), None)
+            crit_columns.append(match)
+
+        def shift_ref(ref, delta):
+            parsed = _REF_RE.match(ref)
+            if parsed is None or parsed.group(3) == "$":
+                return ref
+            row = int(parsed.group(4)) + delta
+            if not 1 <= row <= MAX_ROWS:
+                raise _CellError("#REF!")
+            return (f"{parsed.group(1)}{parsed.group(2)}"
+                    f"{row}")
+
+        def shifted(node, delta):
+            if isinstance(node, tuple):
+                if node and node[0] in ("ref", "spill"):
+                    return (node[0], node[1],
+                            shift_ref(node[2], delta))
+                if node and node[0] == "range":
+                    return ("range", node[1],
+                            shift_ref(node[2], delta),
+                            shift_ref(node[3], delta))
+                return tuple(shifted(item, delta)
+                             for item in node)
+            if isinstance(node, list):
+                return [shifted(item, delta) for item in node]
+            return node
+
+        def computed_test(row_index, col_index, record_row):
+            if crit_bounds is None or db_bounds is None:
+                raise _CellError("#VALUE!")
+            idx, r1, c1, _r2, _c2 = crit_bounds
+            cell = self.wb["sheets"][idx]["cells"].get(
+                make_ref(r1 + row_index, c1 + col_index))
+            raw = cell.get("v", "") if cell else ""
+            if not raw.startswith("="):
+                raise _CellError("#VALUE!")
+            delta = record_row - (db_bounds[1] + 1)
+            value = self.node(
+                shifted(_parse_formula(raw), delta), idx)
+            if isinstance(value, list):
+                if len(value) != 1:
+                    raise _CellError("#VALUE!")
+                value = value[0]
+            return _to_bool(value)
+
+        crit_rows = criteria[1:] or [[None] * len(criteria[0])]
+        matching = []
+        for record_index, record in enumerate(database[1:]):
+            record_row = (db_bounds[1] + 1 + record_index
+                          if db_bounds else record_index + 2)
+            for row_index, crit_row in enumerate(crit_rows, 1):
+                ok = True
+                for j, crit_value in enumerate(crit_row):
+                    if crit_value is None or crit_value == "":
+                        continue  # a blank criteria cell
+                        # restricts nothing (verified)
+                    column = crit_columns[j]
+                    if column is None:
+                        if not computed_test(
+                                row_index, j, record_row):
+                            ok = False
+                            break
+                        continue
+                    if isinstance(crit_value, _CellError):
+                        raise crit_value
+                    cell = record[column]
+                    if isinstance(cell, _CellError):
+                        raise cell
+                    if not _criteria_match(cell, crit_value):
+                        ok = False
+                        break
+                if ok:
+                    matching.append(record)
+                    break
+
+        if name == "DGET":
+            if not matching:
+                raise _CellError("#VALUE!")
+            if len(matching) > 1:
+                raise _CellError("#NUM!")
+            value = matching[0][field]
+            if isinstance(value, _CellError):
+                raise value
+            return 0 if value is None else value
+        if field is None:
+            return len(matching)
+        values = [record[field] for record in matching]
+        for value in values:
+            if isinstance(value, _CellError):
+                # Even DCOUNT/DCOUNTA propagate a
+                # matching record's error (verified).
+                raise value
+        if name == "DCOUNTA":
+            return sum(1 for v in values
+                       if v is not None and v != "")
+        nums = [n for v in values
+                if (n := _agg_number(v)) is not None]
+        if name == "DCOUNT":
+            return len(nums)
+        if name == "DSUM":
+            return _guard(sum(nums))
+        if name == "DAVERAGE":
+            if not nums:
+                raise _CellError("#DIV/0!")
+            return _guard(sum(nums) / len(nums))
+        if name in ("DMAX", "DMIN"):
+            if not nums:
+                return 0
+            return max(nums) if name == "DMAX" else min(nums)
+        if name == "DPRODUCT":
+            result = 1
+            for value in nums:
+                result = _guard(result * value)
+            return result if nums else 0
+        sample = name in ("DSTDEV", "DVAR")
+        if len(nums) < (2 if sample else 1):
+            raise _CellError("#DIV/0!")
+        mean = sum(nums) / len(nums)
+        variance = sum((v - mean) ** 2 for v in nums) / (
+            len(nums) - 1 if sample else len(nums))
+        return _guard(math.sqrt(variance)
+                      if name.startswith("DSTDEV")
+                      else variance)
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -7906,6 +8229,15 @@ class _Evaluator:
                 "SUBTOTAL", "AGGREGATE", "AMORDEGRC",
                 "AMORLINC", "ISERR", "ERROR.TYPE"):
             return self._p43_call(name, args, sheet_idx)
+        if name in (
+                # P44-OFFICE: the database and matrix
+                # families recorded in P43 — see
+                # _p44_call.
+                "DAVERAGE", "DCOUNT", "DCOUNTA", "DGET",
+                "DMAX", "DMIN", "DPRODUCT", "DSTDEV",
+                "DSTDEVP", "DSUM", "DVAR", "DVARP",
+                "MMULT", "MINVERSE", "MDETERM", "MUNIT"):
+            return self._p44_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -10444,6 +10776,16 @@ KNOWN_FUNCTIONS = frozenset({
     # ride bare in both.
     "SUBTOTAL", "AGGREGATE", "AMORDEGRC",
     "AMORLINC", "ISERR", "ERROR.TYPE",
+    # P44-OFFICE: the database family and the matrix
+    # family recorded in P43. MUNIT is Excel 2013, so
+    # it rides _xlfn. in XLSX (bare reads #NAME? in
+    # LibreOffice, verified) and bare in ODS
+    # (verified); the rest are pre-2007 and ride
+    # bare in both.
+    "DAVERAGE", "DCOUNT", "DCOUNTA", "DGET", "DMAX",
+    "DMIN", "DPRODUCT", "DSTDEV", "DSTDEVP", "DSUM",
+    "DVAR", "DVARP", "MMULT", "MINVERSE", "MDETERM",
+    "MUNIT",
 })
 
 
@@ -10548,6 +10890,16 @@ _EVERYDAY_FUNCTIONS = frozenset({
     # ride bare in both.
     "SUBTOTAL", "AGGREGATE", "AMORDEGRC",
     "AMORLINC", "ISERR", "ERROR.TYPE",
+    # P44-OFFICE: the database family and the matrix
+    # family recorded in P43. MUNIT is Excel 2013, so
+    # it rides _xlfn. in XLSX (bare reads #NAME? in
+    # LibreOffice, verified) and bare in ODS
+    # (verified); the rest are pre-2007 and ride
+    # bare in both.
+    "DAVERAGE", "DCOUNT", "DCOUNTA", "DGET", "DMAX",
+    "DMIN", "DPRODUCT", "DSTDEV", "DSTDEVP", "DSUM",
+    "DVAR", "DVARP", "MMULT", "MINVERSE", "MDETERM",
+    "MUNIT",
 })
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
@@ -12575,6 +12927,11 @@ _XLFN_FUNCTIONS = frozenset({
     # reads #NAME? in LibreOffice, with _xlfn. it
     # calculates (verified).
     "AGGREGATE",
+    # P44-OFFICE: MUNIT is Excel 2013 — bare it
+    # reads #NAME? in LibreOffice, with _xlfn. it
+    # calculates (verified); the database/matrix
+    # rest are pre-2007 and ride bare.
+    "MUNIT",
 })
 
 

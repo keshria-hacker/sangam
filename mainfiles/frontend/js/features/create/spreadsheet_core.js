@@ -2097,7 +2097,9 @@ class Evaluator {
         // P40-OFFICE regression arrays spill too.
         'TREND', 'GROWTH', 'LINEST', 'LOGEST',
         // P43-OFFICE: ROW/COLUMN of a range spills.
-        'ROW', 'COLUMN']
+        'ROW', 'COLUMN',
+        // P44-OFFICE: matrix results spill.
+        'MMULT', 'MINVERSE', 'MUNIT']
         .includes(node.name)) return true;
       if (node.name === 'LET' && node.args.length) {
         return this.couldSpill(node.args[node.args.length - 1]);
@@ -5995,6 +5997,310 @@ class Evaluator {
       ignoreHidden, ignoreNested, ignoreErrors, fn);
     return aggregateValue(fn, entries, k);
   }
+  p44Call(name, args, sheetIdx) {
+    // P44-OFFICE: the database family (DSUM and
+    // kin, recorded in P43) and the matrix family
+    // (MMULT/MINVERSE/MDETERM/MUNIT) — mirroring
+    // Python _p44_call exactly, including where
+    // Excel wins over LibreOffice (bad label
+    // #VALUE!, DGET several matches #NUM!, spread
+    // of too few #DIV/0!, non-square/mismatched
+    // matrix #VALUE!, singular inverse #NUM!).
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    if (['MMULT', 'MINVERSE', 'MDETERM', 'MUNIT']
+      .includes(name)) {
+      if (name === 'MUNIT') {
+        arity(1);
+        const size = Math.trunc(toNumber(
+          this.scalar(args[0], sheetIdx)));
+        if (size < 1 || size * size > MAX_RANGE_CELLS) {
+          throw new CellError('#VALUE!');
+        }
+        return arrayFromGrid(Array.from(
+          { length: size }, (_, r) => Array.from(
+            { length: size }, (_, c) => (r === c ? 1 : 0))));
+      }
+      const matrix = (node) => this.grid(node, sheetIdx)
+        .map((row) => row.map((value) => {
+          if (typeof value === 'boolean'
+              || typeof value === 'number'
+              || value instanceof Date) {
+            return aNumber(value);
+          }
+          // Text (numeric text too) and blanks are
+          // #VALUE! (verified); an error cell
+          // already raised its own code in grid().
+          throw new CellError('#VALUE!');
+        }));
+      if (name === 'MMULT') {
+        arity(2);
+        const left = matrix(args[0]);
+        const right = matrix(args[1]);
+        if (left[0].length !== right.length) {
+          throw new CellError('#VALUE!');
+        }
+        return arrayFromGrid(left.map((row) => right[0]
+          .map((_, c) => guard(row.reduce(
+            (sum, v, k) => sum + v * right[k][c], 0)))));
+      }
+      arity(1);
+      const grid = matrix(args[0]);
+      const size = grid.length;
+      if (grid.some((row) => row.length !== size)) {
+        throw new CellError('#VALUE!');
+      }
+      // Gauss-Jordan with partial pivoting, the
+      // same steps as the Python twin.
+      const scale = Math.max(0, ...grid.flat()
+        .map((v) => Math.abs(v)));
+      const work = grid.map((row, r) => [...row,
+        ...Array.from({ length: size },
+          (_, c) => (r === c ? 1 : 0))]);
+      let determinant = 1;
+      for (let col = 0; col < size; col += 1) {
+        let pivot = col;
+        for (let r = col + 1; r < size; r += 1) {
+          if (Math.abs(work[r][col])
+              > Math.abs(work[pivot][col])) pivot = r;
+        }
+        if (Math.abs(work[pivot][col]) <= 1e-12 * scale) {
+          if (name === 'MDETERM') return 0;
+          throw new CellError('#NUM!');
+        }
+        if (pivot !== col) {
+          [work[col], work[pivot]] = [work[pivot], work[col]];
+          determinant = -determinant;
+        }
+        const head = work[col][col];
+        determinant *= head;
+        work[col] = work[col].map((v) => v / head);
+        for (let r = 0; r < size; r += 1) {
+          if (r !== col && work[r][col] !== 0) {
+            const factor = work[r][col];
+            work[r] = work[r].map(
+              (v, i) => v - factor * work[col][i]);
+          }
+        }
+      }
+      if (name === 'MDETERM') return guard(determinant);
+      return arrayFromGrid(work.map(
+        (row) => row.slice(size).map((v) => guard(v))));
+    }
+    // ---- database family ----
+    arity(3);
+    const readGrid = (node) => {
+      // Cell errors ride as their CellError so an
+      // error in a column nobody reads never
+      // poisons the answer (verified).
+      let bounds;
+      try {
+        bounds = this.refBounds(node, sheetIdx);
+      } catch (err) {
+        if (!(err instanceof CellError)
+            || err.code !== '#VALUE!') throw err;
+        return [this.grid(node, sheetIdx), null];
+      }
+      const { idx, r1, c1, r2, c2 } = bounds;
+      const grid = [];
+      for (let r = r1; r <= r2; r += 1) {
+        const row = [];
+        for (let c = c1; c <= c2; c += 1) {
+          try {
+            row.push(this.cellValue(idx, makeRef(r, c)));
+          } catch (err) {
+            if (!(err instanceof CellError)) throw err;
+            row.push(err);
+          }
+        }
+        grid.push(row);
+      }
+      return [grid, bounds];
+    };
+    const labelKey = (value) => {
+      if (typeof value === 'string') {
+        return `text:${value.trim().toLowerCase()}`;
+      }
+      if (typeof value === 'boolean') return `bool:${value}`;
+      if (typeof value === 'number') return `number:${value}`;
+      if (value instanceof Date) {
+        return `date:${value.getTime()}`;
+      }
+      return null;
+    };
+    const [database, dbBounds] = readGrid(args[0]);
+    const [criteria, critBounds] = readGrid(args[2]);
+    if (!database.length || !database[0].length
+        || !criteria.length || !criteria[0].length) {
+      throw new CellError('#VALUE!');
+    }
+    const headers = database[0];
+    const width = headers.length;
+    const fieldValue = this.scalar(args[1], sheetIdx);
+    let field;
+    if (fieldValue === MISSING) {
+      if (!['DCOUNT', 'DCOUNTA'].includes(name)) {
+        throw new CellError('#VALUE!');
+      }
+      field = null;
+    } else if (typeof fieldValue === 'boolean'
+        || typeof fieldValue === 'number') {
+      field = Math.trunc(fieldValue === true ? 1
+        : fieldValue === false ? 0 : fieldValue) - 1;
+      if (field < 0 || field >= width) {
+        throw new CellError('#VALUE!');
+      }
+    } else if (typeof fieldValue === 'string') {
+      const wanted = labelKey(fieldValue);
+      field = headers.findIndex(
+        (header) => labelKey(header) === wanted);
+      if (field < 0) throw new CellError('#VALUE!');
+    } else {
+      throw new CellError('#VALUE!');
+    }
+    const critColumns = criteria[0].map((header) => {
+      const key = labelKey(header);
+      const match = headers.findIndex(
+        (dbHeader) => key !== null
+          && labelKey(dbHeader) === key);
+      return match < 0 ? null : match;
+    });
+    const shiftRef = (ref, delta) => {
+      const parsed = REF_RE.exec(ref);
+      if (!parsed || parsed[3] === '$') return ref;
+      const row = Number(parsed[4]) + delta;
+      if (row < 1 || row > MAX_ROWS) {
+        throw new CellError('#REF!');
+      }
+      return `${parsed[1]}${parsed[2]}${row}`;
+    };
+    const shifted = (node, delta) => {
+      if (Array.isArray(node)) {
+        return node.map((item) => shifted(item, delta));
+      }
+      if (node && typeof node === 'object') {
+        if (node.k === 'ref' || node.k === 'spill') {
+          return { ...node, ref: shiftRef(node.ref, delta) };
+        }
+        if (node.k === 'range') {
+          return { ...node, a: shiftRef(node.a, delta),
+            b: shiftRef(node.b, delta) };
+        }
+        return Object.fromEntries(Object.entries(node)
+          .map(([k, v]) => [k, shifted(v, delta)]));
+      }
+      return node;
+    };
+    const computedTest = (rowIndex, colIndex, recordRow) => {
+      if (!critBounds || !dbBounds) {
+        throw new CellError('#VALUE!');
+      }
+      const cell = this.wb.sheets[critBounds.idx]
+        .cells[makeRef(critBounds.r1 + rowIndex,
+          critBounds.c1 + colIndex)];
+      const raw = cell ? (cell.v || '') : '';
+      if (!raw.startsWith('=')) {
+        throw new CellError('#VALUE!');
+      }
+      const delta = recordRow - (dbBounds.r1 + 1);
+      let value = this.node(
+        shifted(parseFormula(raw), delta), critBounds.idx);
+      if (Array.isArray(value)) {
+        if (value.length !== 1) {
+          throw new CellError('#VALUE!');
+        }
+        value = value[0];
+      }
+      return toBool(value);
+    };
+    const critRows = criteria.length > 1
+      ? criteria.slice(1)
+      : [[...Array(criteria[0].length)].map(() => null)];
+    const matching = [];
+    database.slice(1).forEach((record, recordIndex) => {
+      const recordRow = dbBounds
+        ? dbBounds.r1 + 1 + recordIndex : recordIndex + 2;
+      for (let rowIndex = 1; rowIndex <= critRows.length;
+          rowIndex += 1) {
+        const critRow = critRows[rowIndex - 1];
+        let ok = true;
+        for (let j = 0; j < critRow.length; j += 1) {
+          const critValue = critRow[j];
+          if (critValue === null || critValue === undefined
+              || critValue === '') continue;
+          const column = critColumns[j];
+          if (column === null) {
+            if (!computedTest(rowIndex, j, recordRow)) {
+              ok = false;
+              break;
+            }
+            continue;
+          }
+          if (critValue instanceof CellError) throw critValue;
+          const cell = record[column];
+          if (cell instanceof CellError) throw cell;
+          if (!criteriaMatch(cell, critValue)) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) {
+          matching.push(record);
+          break;
+        }
+      }
+    });
+    if (name === 'DGET') {
+      if (!matching.length) throw new CellError('#VALUE!');
+      if (matching.length > 1) throw new CellError('#NUM!');
+      const value = matching[0][field];
+      if (value instanceof CellError) throw value;
+      return value === null || value === undefined ? 0 : value;
+    }
+    if (field === null) return matching.length;
+    const values = matching.map((record) => record[field]);
+    for (const value of values) {
+      if (value instanceof CellError) throw value;
+    }
+    if (name === 'DCOUNTA') {
+      return values.filter(
+        (v) => v !== null && v !== undefined && v !== '')
+        .length;
+    }
+    const nums = values.map(aggNumber)
+      .filter((v) => v !== null);
+    if (name === 'DCOUNT') return nums.length;
+    if (name === 'DSUM') {
+      return guard(nums.reduce((a, b) => a + b, 0));
+    }
+    if (name === 'DAVERAGE') {
+      if (!nums.length) throw new CellError('#DIV/0!');
+      return guard(nums.reduce((a, b) => a + b, 0)
+        / nums.length);
+    }
+    if (name === 'DMAX' || name === 'DMIN') {
+      if (!nums.length) return 0;
+      return name === 'DMAX'
+        ? Math.max(...nums) : Math.min(...nums);
+    }
+    if (name === 'DPRODUCT') {
+      if (!nums.length) return 0;
+      return guard(nums.reduce((a, v) => guard(a * v), 1));
+    }
+    const sample = name === 'DSTDEV' || name === 'DVAR';
+    if (nums.length < (sample ? 2 : 1)) {
+      throw new CellError('#DIV/0!');
+    }
+    const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+    const variance = nums.reduce(
+      (a, v) => a + (v - mean) ** 2, 0)
+      / (sample ? nums.length - 1 : nums.length);
+    return guard(name.startsWith('DSTDEV')
+      ? Math.sqrt(variance) : variance);
+  }
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -6261,6 +6567,12 @@ class Evaluator {
       'AMORLINC', 'ISERR', 'ERROR.TYPE']
       .includes(name)) {
       return this.p43Call(name, args, sheetIdx);
+    }
+    if (['DAVERAGE', 'DCOUNT', 'DCOUNTA', 'DGET', 'DMAX',
+      'DMIN', 'DPRODUCT', 'DSTDEV', 'DSTDEVP', 'DSUM',
+      'DVAR', 'DVARP', 'MMULT', 'MINVERSE', 'MDETERM',
+      'MUNIT'].includes(name)) {
+      return this.p44Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -8692,7 +9004,13 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   // depreciation pair recorded in P42, and
   // ISERR/ERROR.TYPE (see p43Call).
   'SUBTOTAL', 'AGGREGATE', 'AMORDEGRC', 'AMORLINC',
-  'ISERR', 'ERROR.TYPE']);
+  'ISERR', 'ERROR.TYPE',
+  // P44-OFFICE: the database and matrix families
+  // recorded in P43 (see p44Call).
+  'DAVERAGE', 'DCOUNT', 'DCOUNTA', 'DGET', 'DMAX',
+  'DMIN', 'DPRODUCT', 'DSTDEV', 'DSTDEVP', 'DSUM',
+  'DVAR', 'DVARP', 'MMULT', 'MINVERSE', 'MDETERM',
+  'MUNIT']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -8795,7 +9113,13 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   // depreciation pair recorded in P42, and
   // ISERR/ERROR.TYPE (see p43Call).
   'SUBTOTAL', 'AGGREGATE', 'AMORDEGRC', 'AMORLINC',
-  'ISERR', 'ERROR.TYPE']);
+  'ISERR', 'ERROR.TYPE',
+  // P44-OFFICE: the database and matrix families
+  // recorded in P43 (see p44Call).
+  'DAVERAGE', 'DCOUNT', 'DCOUNTA', 'DGET', 'DMAX',
+  'DMIN', 'DPRODUCT', 'DSTDEV', 'DSTDEVP', 'DSUM',
+  'DVAR', 'DVARP', 'MMULT', 'MINVERSE', 'MDETERM',
+  'MUNIT']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */

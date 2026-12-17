@@ -1,5 +1,15 @@
 # Sangam changelog
 
+## Phase 44 (2026-12-17)
+- Spreadsheet: the database family (DAVERAGE/DCOUNT/
+  DCOUNTA/DGET/DMAX/DMIN/DPRODUCT/DSTDEV/DSTDEVP/
+  DSUM/DVAR/DVARP, with computed criteria evaluated
+  per record) and the matrix family (MMULT/
+  MINVERSE/MDETERM/MUNIT, spilling) — 16 functions,
+  KNOWN_FUNCTIONS 397→413, both engines,
+  LibreOffice-verified both directions. Detail:
+  `docs/planning/phase44/P44-OFFICE.md`.
+
 ## Phase 43 (2026-12-17)
 - Spreadsheet: SUBTOTAL/AGGREGATE (filtered totals,
   hidden-row and nested-subtotal rules,
