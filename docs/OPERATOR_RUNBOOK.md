@@ -310,13 +310,13 @@ Plain explanation of two things that look wrong but are not
 (recorded 2026-12-16, Phase 34 P34-DOCS, from the owner's real
 pushes; no push happens without the owner's fresh instruction;
 Phase 44 was pushed 2026-12-17 remote `805c5ee4` and pulled,
-Phase 45–48 are local only):
+Phase 45–49 are local only):
 
 - **Why GitHub shows far fewer commits than the build machine.**
-  Sangam is built in many small local commits (1,820 at Phase 48
+  Sangam is built in many small local commits (1,838 at Phase 49
   close; Phase 44 is the latest pushed state, remote `805c5ee4`
   pushed 2026-12-17, pulled and retested on the owner's laptop;
-  Phase 45–48 are local only). When the owner says push, the changed files travel to
+  Phase 45–49 are local only). When the owner says push, the changed files travel to
   GitHub as a **snapshot**: many local commits are compressed into
   a few large snapshot commits on the GitHub branch. So the
   GitHub commit count is much smaller than the local count —
