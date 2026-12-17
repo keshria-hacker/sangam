@@ -62,6 +62,14 @@
   controls, Code checkbox labels and Files summaries floored at
   44px on coarse pointers. Detail:
   `docs/planning/phase45/P45-UI38.md`.
+- 8 new no-AI everyday tools (clay pots, notebook bundle,
+  cycle repair, milk packets, invitation cards, seed
+  packets, vegetable crates, soap bars) — exact Decimal/paise
+  arithmetic on user-entered rates, plain refusals
+  (including no live milk/vegetable price, no fair-repair
+  judgement and no known sprout rate), agent exposure for
+  all eight (password maker still excluded).
+  Detail: `docs/planning/phase45/P45-CREATIVE-EVERYDAY.md`.
 
 ## Phase 44 (2026-12-17)
 - Spreadsheet: the database family (DAVERAGE/DCOUNT/
