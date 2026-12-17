@@ -164,6 +164,7 @@ SETTINGS_TABLE: dict[str, dict] = {
     "chatBackgroundImage": {"type": "string", "default": ""},
     "chatBackgroundOpacity": {"type": "number", "default": 0.35, "min": 0, "max": 1},
     "chatBackgroundBlur": {"type": "number", "default": 0, "min": 0, "max": 24},
+    "backgroundScope": {"type": "select", "default": "everywhere", "options": ["everywhere", "chat"]},
     "announcementBanner": {"type": "string", "default": ""},
     "announcementBannerType": {"type": "select", "default": "info", "options": ["info", "success", "warning"]},
     "accessibilityMode": {"type": "boolean", "default": False},
@@ -259,6 +260,27 @@ SETTINGS_TABLE: dict[str, dict] = {
     "welcomeShloka": {"type": "boolean", "default": True},
     "showMessageTimes": {"type": "boolean", "default": True},
     "showMessageAvatars": {"type": "boolean", "default": True},
+    # P39-UI32-CUSTOM: "+" menu choice/order + hidden features (JSON
+    # lists of feature ids, content-validated below), letter spacing,
+    # exact chat width (mirrors settings_schema.js).
+    "pickerStartHere": {"type": "string", "default": '["create.documents","work.automations","work.email","work.calendar","create.image","knowledge.files"]'},
+    "pickerHiddenFeatures": {"type": "string", "default": "[]"},
+    "letterSpacing": {"type": "select", "default": "normal",
+                      "options": ["normal", "wide", "wider"]},
+    "chatColumnWidth": {"type": "number", "default": 0, "min": 0, "max": 1600},
+    # P40-UI33: inspector/details panel width (mirrors settings_schema.js).
+    "inspectorWidth": {"type": "number", "default": 300, "min": 240, "max": 560},
+    # P41-UI34: space between messages (mirrors settings_schema.js).
+    "messageSpacing": {"type": "select", "default": "comfortable",
+                       "options": ["compact", "comfortable", "roomy"]},
+    # P42-UI35: wrap long code lines (mirrors settings_schema.js).
+    "codeLinesWrap": {"type": "boolean", "default": False},
+    # P43-UI36: usage screen opening range (mirrors settings_schema.js).
+    "analyticsDefaultRange": {"type": "select", "default": "14",
+                              "options": ["7", "14", "30"]},
+    # P44-UI37: calendar opening view (mirrors settings_schema.js).
+    "calendarDefaultView": {"type": "select", "default": "month",
+                            "options": ["month", "week", "agenda"]},
 }
 
 
@@ -445,6 +467,46 @@ _SAVED_THEME_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _SAVED_THEME_MODES = ("dark", "light", "system", "contrast")
 # FIN-3 (D-FIN-3-4): the optional accent preset captured in a saved theme.
 _SAVED_THEME_ACCENTS = ("amber", "blue", "teal")
+# P39-UI32-CUSTOM: the optional tab-bar look captured in a saved theme
+# (P38-TABBAR leftover), mirroring shared/saved_themes.js.
+_SAVED_THEME_TAB_BAR_STYLES = ("transparent", "solid", "tint")
+
+
+def _is_valid_tab_bar(value) -> bool:
+    """True when a saved theme's optional tabBar field is well-formed:
+    exactly {style, opacity}, a known style, opacity a number 0-1."""
+    return (
+        isinstance(value, dict)
+        and set(value) == {"style", "opacity"}
+        and value["style"] in _SAVED_THEME_TAB_BAR_STYLES
+        and _is_number(value["opacity"])
+        and 0 <= value["opacity"] <= 1
+    )
+
+
+# P39-UI32-CUSTOM: "+" menu lists are JSON arrays of feature ids
+# (``dest.name``). Unknown-but-well-formed ids stay valid here — the
+# frontend registry filters them, so a feature removed in a later
+# version never invalidates the whole stored choice.
+_FEATURE_ID_RE = re.compile(r"^[a-z][a-z-]*\.[a-z][a-z-]*$")
+
+
+def validate_picker_feature_list(value) -> bool:
+    """True when ``value`` is a JSON list of at most 40 unique,
+    well-formed feature ids (pickerStartHere / pickerHiddenFeatures)."""
+    if not isinstance(value, str):
+        return False
+    try:
+        parsed = json.loads(value)
+    except (ValueError, TypeError):
+        return False
+    return (
+        isinstance(parsed, list)
+        and len(parsed) <= 40
+        and all(isinstance(item, str) and _FEATURE_ID_RE.match(item)
+                for item in parsed)
+        and len(set(parsed)) == len(parsed)
+    )
 
 
 def _parse_json_object(value):
@@ -479,7 +541,7 @@ def _is_valid_saved_theme(theme, seen_names: set, seen_ids: set) -> bool:
     duplicate name or id fails here."""
     if not isinstance(theme, dict):
         return False
-    if set(theme) - {"id", "name", "theme", "tokens", "accent"}:
+    if set(theme) - {"id", "name", "theme", "tokens", "accent", "tabBar"}:
         return False
     theme_id = theme.get("id")
     name = theme.get("name")
@@ -499,6 +561,8 @@ def _is_valid_saved_theme(theme, seen_names: set, seen_ids: set) -> bool:
         # the check is key presence, not a None default — the JS side
         # rejects an explicit null the same way.
         and ("accent" not in theme or theme["accent"] in _SAVED_THEME_ACCENTS)
+        # P39-UI32-CUSTOM: same presence rule for the tab-bar look.
+        and ("tabBar" not in theme or _is_valid_tab_bar(theme["tabBar"]))
         and isinstance(tokens, dict)
         and _theme_tokens_map_valid(tokens)
     )
@@ -617,6 +681,8 @@ def validate_setting_value(key: str, value) -> bool:
         "customThemeTokens": validate_custom_theme_tokens,
         "savedThemes": validate_saved_themes,
         "surfaceTweaks": validate_surface_tweaks,
+        "pickerStartHere": validate_picker_feature_list,
+        "pickerHiddenFeatures": validate_picker_feature_list,
     }
     if key in json_validators:
         return json_validators[key](value)

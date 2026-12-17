@@ -36,9 +36,11 @@ with the truncation stated, never a corrupt half-result.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import gzip
 import json
+import threading
 import uuid
 
 from fastapi import HTTPException
@@ -65,6 +67,31 @@ _STORED_CHUNK = 1800
 _STORED_CAP = 44_000
 
 
+class CrossLoopLock:
+    """Async lock that also works when callers run on different
+    event loops (P44-AUTO-AGENT).
+
+    A plain ``asyncio.Lock`` waiter parks on its own loop; under
+    threaded test clients (and any multi-loop embedding) the
+    holder's release can wake a future on a loop that is not
+    running it, deadlocking the critical section. Acquiring a
+    threading lock in a worker thread parks only that thread —
+    every loop stays free to run the holder. Uncontended acquire
+    is one thread hop on low-volume mutation paths.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+
+    async def __aenter__(self):
+        await asyncio.to_thread(self._lock.acquire)
+        return self
+
+    async def __aexit__(self, *exc):
+        self._lock.release()
+        return False
+
+
 class KeyedIn(BaseModel):
     """One idempotency key per user intent; a replay returns the
     original result instead of spending again (P37 shape)."""
@@ -89,6 +116,37 @@ class PreEffectRefusal(Exception):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+
+
+_LOCAL_PROVIDERS = frozenset({
+    "ollama", "mock", "gateway", "lmstudio", "llamacpp", "local",
+})
+
+
+def model_is_local_or_free(model_id: str | None) -> bool:
+    """P42-AUTO-AGENT: a local/free model bills nobody, so it is
+    never cap-refused (the no-money user must always be able to
+    fall back to it — budgets.py P38/P40 rule, extended to the
+    run-budget reservation, whose token axis otherwise refused a
+    local model under a crossed/corrupt cap). Locality is the
+    provider prefix (``ollama::…`` / ``ollama/…``); free is a
+    known-zero price in the bundled table. An unknown price is
+    NOT free — it still reserves on the token axis."""
+    if not model_id or not isinstance(model_id, str):
+        return False
+    provider = model_id.split("::", 1)[0] if "::" in model_id else \
+        model_id.split("/", 1)[0]
+    if provider.strip().lower() in _LOCAL_PROVIDERS:
+        return True
+    try:
+        from .providers.pricing import model_prices  # noqa: PLC0415
+
+        litellm_id = model_id.split("::", 1)[1] \
+            if "::" in model_id else model_id
+        prices = model_prices(litellm_id)
+    except Exception:  # noqa: BLE001 — pricing is best-effort
+        return False
+    return prices is not None and prices[0] == 0 and prices[1] == 0
 
 
 def scrubbed(out: dict) -> dict:
@@ -187,7 +245,7 @@ async def run_single_call_once(  # noqa: PLR0912, PLR0913, PLR0915 — claim + r
     )
 
     reservation_ids: tuple = ()
-    if model_id is not None:
+    if model_id is not None and not model_is_local_or_free(model_id):
         estimate = worst_case_estimate(
             text, steps=max(1, calls), model_id=model_id,
             output_tokens_per_step=max(1, output_tokens))
@@ -248,7 +306,8 @@ async def run_single_call_once(  # noqa: PLR0912, PLR0913, PLR0915 — claim + r
     except Exception as exc:  # noqa: BLE001 — recorded, then plain
         from .contracts import redact_error_message  # noqa: PLC0415
 
-        status, error = "error", redact_error_message(str(exc))
+        status, error = "error", scrub_replay_value(
+            redact_error_message(str(exc)))
         raise HTTPException(status_code=502, detail=error) from exc
     finally:
         if release_guard is not None:
@@ -265,3 +324,79 @@ async def run_single_call_once(  # noqa: PLR0912, PLR0913, PLR0915 — claim + r
                 resource_id=minted_run_id, outcome=status,
                 detail=error or "")
     return {**out, "deduplicated": False, "record_id": minted_run_id}
+
+
+async def run_create_once(  # noqa: PLR0913 — all inputs named, helper precedent
+        user_id: str, *, scope: str, label: str,
+                          kind: str, key: str | None, produce,
+                          shown_once: dict | None = None,
+                          headers: dict | None = None,
+                          status_code: int = 201,
+                          text: str = "",
+                          model_id: str | None = None,
+                          calls: int = 1,
+                          output_tokens: int = 1500):
+    """Exactly-once create (P40): duplicate-row sibling of the spend
+    paths. ``produce`` returns the stored-safe result; secrets that
+    are shown once (page/embed/webhook tokens) ride ``shown_once``,
+    a dict ``produce`` fills — they are merged into the winner's
+    answer only and never stored, so a replay cannot re-show them
+    (the plain deduplicated detail says it already ran). Unkeyed
+    callers keep the legacy behaviour exactly. A replay answers 200
+    with ``deduplicated: true``; the winner keeps ``status_code``.
+
+    P41: ``model_id`` turns this into a spend path too — the worst
+    case is reserved against the global budget BEFORE the claim (a
+    refusal, incl. a corrupt cap, burns no intent), and unkeyed
+    callers are budget-gated as well (only the claim is keyed), so
+    a hard-stopped account cannot spend by omitting the key. Exact
+    user text may ride ``shown_once``: the winner sees it verbatim,
+    the stored replay stays secret-scrubbed.
+    """
+    if not key:
+        reservation_ids: tuple = ()
+        if model_id is not None and not model_is_local_or_free(model_id):
+            from .run_guardrails import (  # noqa: PLC0415 — deferred
+                reserve_budget,
+                settle_budget_reservations,
+                worst_case_estimate,
+            )
+
+            estimate = worst_case_estimate(
+                text, steps=max(1, calls), model_id=model_id,
+                output_tokens_per_step=max(1, output_tokens))
+            verdict = await reserve_budget(
+                user_id, "global", None,
+                estimated_tokens=estimate["estimated_tokens"],
+                estimated_cost_usd=estimate["estimated_cost_usd"])
+            if not verdict.allowed:
+                raise HTTPException(status_code=429,
+                                    detail=verdict.reason)
+            reservation_ids = tuple(verdict.reservation_ids)
+            try:
+                out = await produce()
+            except PreEffectRefusal as exc:
+                raise HTTPException(status_code=exc.status_code,
+                                    detail=exc.detail) from exc
+            finally:
+                await settle_budget_reservations(reservation_ids, 0, 0.0)
+            return JSONResponse({**out, **(shown_once or {})},
+                                status_code=status_code, headers=headers)
+        try:
+            out = await produce()
+        except PreEffectRefusal as exc:
+            raise HTTPException(status_code=exc.status_code,
+                                detail=exc.detail) from exc
+        return JSONResponse({**out, **(shown_once or {})},
+                            status_code=status_code, headers=headers)
+    result = await run_single_call_once(
+        user_id, scope=scope, label=label, kind=kind, key=key,
+        produce=produce, text=text, model_id=model_id, calls=calls,
+        output_tokens=output_tokens)
+    if isinstance(result, JSONResponse):
+        return result
+    if not result.get("deduplicated"):
+        result = {**result, **(shown_once or {})}
+        return JSONResponse(result, status_code=status_code,
+                            headers=headers)
+    return JSONResponse(result, status_code=200, headers=headers)

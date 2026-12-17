@@ -52,14 +52,22 @@ import math
 import os
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Text, select
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import select
 
-from backend.database import AsyncSessionLocal, Base
+from backend.database import AsyncSessionLocal
 from backend.models import AgentRun
+
+# P39-PERF: tables live in the light run_memory_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .run_memory_models import (  # noqa: F401,E402
+    ApproachReuse,
+    RunApproach,
+    RunSummary,
+)
 
 logger = logging.getLogger("sangam.run_memory")
 
@@ -123,68 +131,6 @@ _STOPWORDS = frozenset(
 # Tables (P3-59/60/61 lesson: NOT NULL flags here are what create_all
 # produces, so the coordinator's Alembic revision must match them.)
 # ---------------------------------------------------------------------------
-
-
-class RunApproach(Base):
-    """One successful approach, learned from one completed run."""
-
-    __tablename__ = "run_approaches"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    # Runs carry no project id (AgentRun has none); approaches
-    # recorded from a run are project-less unless a caller supplies
-    # one. Retrieval filters on it only when given.
-    project_id: Mapped[str | None] = mapped_column(Text, nullable=True, index=True)
-    goal: Mapped[str] = mapped_column(Text)
-    plan_summary: Mapped[str] = mapped_column(Text, default="")
-    what_worked: Mapped[str] = mapped_column(Text, default="")
-    # Never empty for a stored approach: an approach with no source
-    # run is never shown, and the write path refuses one.
-    source_run_id: Mapped[str] = mapped_column(Text)
-    # Id of the procedural mirror record in the vector memory
-    # (memory/store.py), if the mirror succeeded.
-    memory_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    reflector_note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
-    )
-
-
-class RunSummary(Base):
-    """The two-level summary of one completed run, stored with it."""
-
-    __tablename__ = "run_summaries"
-
-    run_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    goal: Mapped[str] = mapped_column(Text, default="")
-    outcome: Mapped[str] = mapped_column(Text, default="done")
-    summary_text: Mapped[str] = mapped_column(Text, default="")
-    turn_summaries_json: Mapped[str] = mapped_column(Text, default="[]")
-    llm_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
-    summary_source: Mapped[str] = mapped_column(Text, default="extractive")
-    reflector_note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
-
-
-class ApproachReuse(Base):
-    """One reuse of an approach on a later run.
-
-    ``outcome`` stays NULL until that run finishes; the terminal
-    outcome is written by ``record_completed_run`` for the reused
-    run, whatever it was — a failed reuse counts toward the stale
-    flag just as a successful one counts against it.
-    """
-
-    __tablename__ = "approach_reuses"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    approach_id: Mapped[str] = mapped_column(Text, index=True)
-    run_id: Mapped[str] = mapped_column(Text, index=True)
-    outcome: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
 
 # ---------------------------------------------------------------------------

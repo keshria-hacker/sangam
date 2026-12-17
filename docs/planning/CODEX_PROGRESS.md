@@ -1,6 +1,6 @@
 # Sangam persistent implementation checkpoint
 
-Updated 2026-12-15 (Asia/Calcutta; Phase 29 COMPLETE — 7,582 passed-equivalent / 0 genuine / 112 skipped of 7,694 collected, reconciled in 24 sections + integration + late-batch delta, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,329 `/api` routes, 111 route modules, 182 tables, Alembic 66, 155 frontend JS, 534 test files (528 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 135 schema settings, 20 artwork images / 68 variants, 179 icons, 46 skills, first-load 444,790 B gz (<455,000). Counts 729/4/0, i18n held, flagged decisions untouched, local only, no push. The dated sections below are the historical record; the latest state is the Phase 29 section at the end of this file and in RESUME.md.) Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
+Updated 2026-12-17 (Asia/Calcutta; Phase 44 COMPLETE (2026-12-17): database+matrix spreadsheet functions both engines (413 functions, LibreOffice round-trip), renamed-place/food/acronym/compound search + DC/scholarly extraction honesty, agent create/import/duplicate/diary/share exactly-once + annotate/crew races closed, UI round 37 Calendar/Email/Automations honesty + calendar-default-view setting (174 settings), roti/chai/paneer/dung-cake/handloom/ration/cooler/dry-fruit no-AI tools, crew conditional poll + one-serialisation conditional answers + static gzip exactly-once, docs accuracy; milestone 8,634 passed-equivalent / 0 genuine / 112 skipped of 8,771 (raw 8,619 passed / 36 failed / 4 errors / 112 skipped reconciled in 24 sections + integration 42/42: 25 known virtual-adapter LAN environment failures, 9 seam failures fixed and delta-verified, 2 failures + 4 errors proven split-run artifacts standalone; no single green full run claimed), browser release tabs+smoke PASS, gates green (slop 0 FAIL/1 deliberate WARN, modules 157/157, icons/skills 46/reference 95). Shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 157 JS / 642 test files (636 top-level) / 29 tabs / 65 tools / 46 step types / 174 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 / first-load 441,144 B gz. Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled; Phase 39-44 local only, no push without fresh explicit instruction. QR pairing works on real phone; laptop chat + mobile-quality retests pending, chat/mobile not claimed fixed/perfect for him. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched.)
 
 ## Working history
 
@@ -8202,3 +8202,202 @@ only; real laptop/phone retest pending, pairing not
 claimed, language held, flagged untouched. Detail:
 RESUME.md Phase 38 COMPLETE section. Phase 39 next,
 non-stop.
+
+## Phase 39 COMPLETE (2026-12-16)
+
+Seven batches merged (office `b085dadf`, extract
+`7f05402e`, auto `c1f3ed9a`, ui32-custom `32ad4226`,
+creative `f385038e`, perf `09e0036a`, docs `d128251d`)
++ seams `46ff8e9e`/`29369af5`. Milestone: 24 sections
+round-robin (602 top-level) + integration 42/42 —
+raw 8,339 passed / 30 failed / 112 skipped = 8,481
+collected; 25 known virtual-adapter LAN environment
+failures (pairing not claimed), 5 seam failures fixed
++ delta-verified (51 passed) — **8,344
+passed-equivalent / 0 genuine / 112 skipped**, no
+single green full run claimed. Browser tabs 406 PASS
++ smoke 155 PASS (561), desktop+mobile, fresh-DB, 0
+uncaught page errors; harness pins: picker
+Customise-this-menu last row, image generate
+idempotency_key. Gates: slop 0/1, arch 0, modules
+156/156, icons/skills/reference clean, ruff tests/
+clean. Shape 1,329 routes / 111 modules / 184 tables
+/ Alembic 68 / 156 JS / 608 test files (602
+top-level) / 29 tabs / 65 tools / 46 step types /
+168 settings / 49 tokens / 20 artwork / 68 variants
+/ 179 icons / 46 skills / lazy 102/1,281 (37 eager
+shared) / first-load 449,895 B gz. Counts 729/4/0;
+Phase 36 pushed `3f464983` (pull unconfirmed), Phase
+37–39 local only; real laptop/phone retest pending,
+pairing not claimed, language held, flagged
+untouched. Detail: RESUME.md Phase 39 COMPLETE
+section. Phase 40 next, non-stop.
+
+## Phase 39 late defect fixes (2026-12-16, after milestone)
+
+Three branches merged in order after milestone
+`13099df1`: P39-CHATFIX `b4d1c937` (Auto falls back to
+working/local on provider-specific failure, budget gate
+walks candidates to free/local, local guaranteed in the
+fallback cap, plain one-line model rows, composer More
+disclosure, upgraded-DB history backstop + quiet retry,
+background artwork everywhere via `backgroundScope`),
+P39-MOBILE `6d43aec2` (9 phone defects, artwork −54%,
+warm-reload 304s, polling 15s; **QR pairing works on
+Abhishek's real phone 2026-12-16 23:09 IST**, mobile
+quality retest pending), P39-DESKTOP-RECORD `0d61c10e`
+(desktop-app end-stage requirement recorded in
+`docs/planning/DESKTOP_APP_REQUIREMENT.md`; packaging
+gate stands, nothing started). One conflict (style.css
+double append, both kept); seam pins `46ff8e9e`/
+`29369af5` untouched. Delta: new tests 20 passed;
+neighbours 356 passed + opt8 style tripwire re-based
+(78,594 B gz, first-load 453,796 B gz <455,000); tabs
+406 PASS + smoke 155 PASS after legitimate harness pins
+(plain model rows/'Key linked', capabilities in
+title/aria, composer More, history quiet retry) and two
+seam fixes (Settings divider overflow, More dot resync
+on draft restore); slop 0/1 (16px phone floor waived),
+arch exit 0, modules 156/156. Shape 1,329 routes / 111
+modules / 184 tables / Alembic 68 / 156 JS / 610 test
+files (604 top-level) / 29 tabs / 65 tools / 46 step
+types / 169 settings / 49 tokens / 20 artwork / 68
+variants / 179 icons / 46 skills / lazy 102/1,281 /
+first-load 453,796 B gz. Counts 729/4/0; local only, no
+push. His laptop chatfix retest + phone mobile retest
+pending — neither claimed fixed/perfect for him.
+Detail: RESUME.md Phase 39 late defect-fix addendum.
+Phase 40 next, non-stop.
+
+Phase 40 seam (2026-12-16): p40-office/extract/auto/ui/creative
+merged by coordinator; p40-perf merge conflict in media.js
+resolved keeping the UI33 watchJob rewrite (hidden-tab skip,
+no overlap, 2s->15s backoff, cancelled terminal), which already
+carries perf's hidden-tab guard; duplicate perf guard dropped
+in teams.js. p40-docs merged clean. Seam pins re-based with
+evidence: OpenAPI hash (P40-AUTO idempotency_key KeyedIn fields,
+paths 2,334/tables 184 unchanged, perf alone byte-identical),
+first-load sub-pin 452,000 -> 453,000 (merged tree measured
+452,364 B gz, 2,636 B under the unchanged 455,000 budget;
+perf branch alone 451,481, UI33 eager +~603), stale SLOP-02
+16px waiver removed (UI33 token). Delta: 6 new P40 files +
+docs drift 70 tests, first run 68 passed / 2 seam pins failed,
+after re-base with p26/p37/p38/p39 perf + opt8/p12/p14
+neighbours 132 passed. Slop 0 FAIL / 1 deliberate WARN, arch
+exit 0, modules 156/156. Shape: 616 test files (610 top-level),
+170 settings, first-load 452,364 B gz, counts 729/4/0.
+Phase in progress, no milestone claim; local only, no push.
+
+## Phase 40 COMPLETE (2026-12-17)
+
+Base `a3f86896` (1,628 commits). Batches: office `c764f67b`,
+extract `ab3ce687`, auto `ba84bf06`, UI33 `2318331c` (settings
+170), creative `f93b5900`, perf `5cd7fe6c`, docs `a46e2960`; seam
+`ae10675a`; milestone `d622a842` — 8,429 passed-equivalent / 0
+genuine / 112 skipped of 8,568 collected (raw 8,418/38/112: 25
+virtual-LAN + 2 Ollama-env + 11 seams fixed); tabs 406 + smoke
+155, gates green. Whole-night A-to-Z testing merged `93600248`
+(report `docs/planning/phase40/P40-NIGHT-TESTING.md`): white box
+1,329 ops 0 5xx, black box 15 destinations 0 page errors,
+conditional/utilization/memory/perf/security/requirements numbers
+in the report; 3 defects fixed (rate-limiter double-count,
+limiter leak, search cap). Live tiny local model merged
+`faa48faf` (report `P40-LOCAL-MODEL-LIVE-TEST.md`): Ollama
+0.40.22 + qwen2.5:0.5b Q4_K_M 491 MB outside git, A-to-Z 54
+checks 49 pass rest explained, 2 live defects fixed
+(agent/automation on local, budget known-zero). Consolidation
+delta: new night+local-model tests + neighbours 100 passed
+isolated (`/dev/shm/s40final`). Shape 1,329 routes / 111 modules
+/ 184 tables / Alembic 68 / 156 JS / 618 test files (612
+top-level) / 29 tabs / 65 tools / 46 step types / 170 settings /
+49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills /
+lazy 102/1,281 / first-load 452,364 B gz. Counts 729/4/0. Phase
+38 pushed `5152b7be` and pulled; Phase 39–40 local only, no push.
+QR pairing works on real phone; laptop chat + mobile-quality
+retests pending. Desktop-app requirement recorded only. Detail:
+RESUME.md Phase 40 COMPLETE section. Phase 41 next, non-stop.
+
+## Phase 41 COMPLETE (2026-12-17)
+
+Base `7c43bccf` (1,651 commits). Batches: office `8731103c`
+(75 distribution/DOLLAR/FIXED functions, 296→371), extract
+`4f20035e`, auto `d55c5d85` (exactly-once + spend gates),
+UI34 `b8fdb688` (settings 171), creative `2e166599` (8 no-AI
+tools), perf `2c22c892`+`17a5a454`+`7fcdd785` (fsync 168→0,
+ETag polls, crew merge), docs `3c067bdd`; merges
+`7d2123bf`/`f5f8bd99`/`1338cc27`/`3db53bdb`/`ac6397ab`/
+`3185ff93`/`6f9136a4`; seam `fdb80b59`; milestone fixes
+`b184e55a`; browser seams `21abdbbf`+`10594ee2` — 8,501 passed-equivalent / 0 genuine / 112 skipped of 8,640 collected
+(raw reconciled 8,490 passed / 38 failed / 112 skipped: 25 known virtual-adapter LAN environment failures + 2 Ollama-environment + 11 seam failures fixed and delta-verified; no single green full run claimed); tabs 406 + smoke 155, gates green. Shape 1,329
+routes / 111 modules / 184 tables / Alembic 68 / 156 JS /
+624 test files (618 top-level) / 29 tabs / 65 tools / 46
+step types / 171 settings / 49 tokens / 20 artwork / 68
+variants / 179 icons / 46 skills / lazy 102/1,281 /
+first-load 452,594 B gz. Counts 729/4/0. Phase 38 pushed
+`5152b7be` and pulled; Phase 39–41 local only, no push. QR
+pairing works on real phone; laptop chat + mobile-quality
+retests pending. Desktop-app requirement recorded only.
+Detail: RESUME.md Phase 41 COMPLETE section. Phase 42 next,
+non-stop.
+
+## Phase 42 COMPLETE (2026-12-17)
+
+Base `c7f72b8b` (1,672 commits). Batches: office `8730faaa`
+(20 bond-coupon functions, 371→391; ODDF* LibreOffice-
+unverified), extract `ffff175b`, auto `45250ccd`
+(group/podcast/typed/two-axis/media-graph/engineering
+exactly-once, local/free never cap-refused), UI35 `c60b7429`
+(settings 172), creative `a1eb2b46` (8 no-AI tools), perf
+`c5d45249` (bounded search, cached OpenAPI, conditional
+polls), docs `4f27c810`; merges `7d72de3b`/`e948e810`/
+`146dcf65`/`2b56c82b`/`a0b497b0`/`b1aece05`/`a54177cb`;
+seam `cd235825`; milestone fix `22abf64b` — 8,563
+passed-equivalent / 0 genuine / 112 skipped of 8,700
+collected (raw reconciled 8,558 passed / 30 failed / 112
+skipped: 25 known virtual-adapter LAN environment failures
++ 4 seam failures fixed and delta-verified + 1 split-run
+artifact proven standalone; no single green full run
+claimed); tabs 406 + smoke 155, gates green. Shape 1,329
+routes / 111 modules / 184 tables / Alembic 68 / 156 JS /
+630 test files (624 top-level) / 29 tabs / 65 tools / 46
+step types / 172 settings / 49 tokens / 20 artwork / 68
+variants / 179 icons / 46 skills / lazy 102/1,281 /
+first-load 452,886 B gz. Counts 729/4/0. Phase 38 pushed
+`5152b7be` and pulled; Phase 39–42 local only, no push. QR
+pairing works on real phone; laptop chat + mobile-quality
+retests pending. Desktop-app requirement recorded only.
+Spec-workflow siblings next. Detail: RESUME.md Phase 42
+COMPLETE section. Phase 43 next, non-stop.
+
+
+## Phase 43 COMPLETE (2026-12-17)
+
+Base `155e4657` (1,689 commits). Batches: office `c0dd7afd`
+(SUBTOTAL/AGGREGATE/AMOR*, 391→397), extract `ed997ce6`,
+auto `04fd8803` (spec-workflow exactly-once, verified bug
+terminal, Windows paths), UI36 `2fb62dcf` (settings 173),
+creative `fd658849` (8 no-AI tools), perf `5d5e731e`
+(settings-lazy first-load cut, single-flight polls,
+crew-rerun exactly-once), docs `50364cd6`; merges
+`a2c6cdae`/`ec7a5843`/`7eeb2cfa`/`14023407`/`0cd64311`/
+`e7d12d8c`; seams `1d729069`/`80f1f34d`/`d429dcab` — 8,576
+passed-equivalent / 0 genuine / 112 skipped of 8,713
+collected (raw reconciled 8,559 passed / 36 failed / 6
+errors / 112 skipped: 25 known virtual-adapter LAN
+environment failures + 11 seam failures fixed and
+delta-verified + 6 disk-full split-run errors proven
+standalone; no single green full run claimed); tabs 406 +
+smoke 155, gates green. Shape 1,329 routes / 111 modules /
+184 tables / Alembic 68 / 157 JS / 636 test files (630
+top-level) / 29 tabs / 65 tools / 46 step types / 173
+settings / 49 tokens / 20 artwork / 68 variants / 179 icons
+/ 46 skills / lazy 102/1,281 / first-load 440,908 B gz.
+Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled;
+Phase 39–43 local only, no push. QR pairing works on real
+phone; laptop chat + mobile-quality retests pending.
+Desktop-app requirement recorded only. Detail: RESUME.md
+Phase 43 COMPLETE section. Phase 44 next, non-stop.
+
+## Phase 44 COMPLETE (2026-12-17)
+
+Phase 44 COMPLETE (2026-12-17): database+matrix spreadsheet functions both engines (413 functions, LibreOffice round-trip), renamed-place/food/acronym/compound search + DC/scholarly extraction honesty, agent create/import/duplicate/diary/share exactly-once + annotate/crew races closed, UI round 37 Calendar/Email/Automations honesty + calendar-default-view setting (174 settings), roti/chai/paneer/dung-cake/handloom/ration/cooler/dry-fruit no-AI tools, crew conditional poll + one-serialisation conditional answers + static gzip exactly-once, docs accuracy; milestone 8,634 passed-equivalent / 0 genuine / 112 skipped of 8,771 (raw 8,619 passed / 36 failed / 4 errors / 112 skipped reconciled in 24 sections + integration 42/42: 25 known virtual-adapter LAN environment failures, 9 seam failures fixed and delta-verified, 2 failures + 4 errors proven split-run artifacts standalone; no single green full run claimed), browser release tabs+smoke PASS, gates green (slop 0 FAIL/1 deliberate WARN, modules 157/157, icons/skills 46/reference 95). Shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 157 JS / 642 test files (636 top-level) / 29 tabs / 65 tools / 46 step types / 174 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 / first-load 441,144 B gz. Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled; Phase 39-44 local only, no push without fresh explicit instruction. QR pairing works on real phone; laptop chat + mobile-quality retests pending, chat/mobile not claimed fixed/perfect for him. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched. Detail: RESUME.md Phase 44 COMPLETE section. Phase 45 next, non-stop.

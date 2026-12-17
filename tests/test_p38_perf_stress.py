@@ -172,9 +172,26 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # P38-AUTO-AGENT schema changes (idempotency_key intent fields
     # on its single-call inputs/query params, tightened bounds on
     # those same inputs, one route description). No perf-batch
-    # route/schema drift hides in the new hash.
+    # route/schema drift hides in the new hash. Re-based again at
+    # the Phase 39 milestone (P39-AUTO-AGENT idempotency_key fields).
+    # Re-based at the Phase 40 seam: P40-AUTO-AGENT added
+    # idempotency_key (KeyedIn) to automation/workflow/template/
+    # AI-assist/bundle-import schemas; paths unchanged at 2,334,
+    # tables unchanged at 184. P40-PERF alone was byte-identical
+    # to the Phase 39 hash, so no perf drift hides in the new hash.
+    # Re-based at the Phase 41 seam: P41-AUTO-AGENT added
+    # idempotency_key fields to trigger/integration/memory/
+    # notebook/budget/writing schemas; paths unchanged at
+    # 2,334, tables unchanged at 184. P41-PERF alone was
+    # byte-identical to the Phase 40 hash, so no perf drift
+    # hides in the new hash.
+    # Re-based at the Phase 42 seam: P42-AUTO-AGENT added
+    # idempotency_key fields to group/podcast/typed/two-axis/
+    # media-graph/engineering schemas; paths 2,334 / tables 184
+    # unchanged. P42-PERF alone was byte-identical to the
+    # Phase 41 hash, so no perf drift hides in the new hash.
     assert hashlib.sha256(blob).hexdigest() == (
-        "5c95dc19d49a215a44b54fccd746664347d89914d651712f9765da915fb3d631")
+        "d5c1c55fff5a8b7e1597791de9529aa3e7505892f7ce4383e8039a6ee322c65e")
     assert len(Base.metadata.tables) == 184
 
 

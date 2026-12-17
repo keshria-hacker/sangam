@@ -44,18 +44,23 @@ from datetime import UTC, datetime
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.research.pipeline_upgrade import extract_schema as _extract_schema
 
-from .database import Base
+# P39-PERF: tables live in the light crawl_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .crawl_models import (  # noqa: F401,E402
+    DEFAULT_MAX_DEPTH,
+    DEFAULT_MAX_PAGES,
+    CrawlJob,
+    CrawlPage,
+    CrawlResumeState,
+)
 from .http_client import async_client  # P9-PERF: shared SSL context
 from .jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
 
-DEFAULT_MAX_DEPTH = 2
-DEFAULT_MAX_PAGES = 20
 OPTIMAL_DEPTH = 3
 USER_AGENT = "Sangam/1.0 (+local-first)"
 
@@ -81,6 +86,28 @@ def is_crawl_cancelled(job_id: str) -> bool:
 
 def clear_crawl_cancel(job_id: str) -> None:
     _CANCELLED_CRAWL_JOBS.discard(job_id)
+
+
+#: P39-STRESS: in-process claim registry for in-flight crawls.
+#: A resume used to be read-check-write: two concurrent resumes of
+#: one interrupted job both ran the crawl and duplicated every
+#: page/file/index entry. The route claims here first (check-and-
+#: add with no await between is atomic on the event loop, the
+#: media-cancel-flag scope) and conditionally in the DB; a job
+#: still "running" in the DB but absent here is a crash leftover
+#: and may be reclaimed. Single-process scope, as elsewhere.
+_RUNNING_CRAWL_JOBS: set[str] = set()
+
+
+def try_claim_crawl(job_id: str) -> bool:
+    if job_id in _RUNNING_CRAWL_JOBS:
+        return False
+    _RUNNING_CRAWL_JOBS.add(job_id)
+    return True
+
+
+def release_crawl(job_id: str) -> None:
+    _RUNNING_CRAWL_JOBS.discard(job_id)
 
 
 _SKIP_EXTENSIONS = (
@@ -113,52 +140,6 @@ def _now() -> datetime:
 
 def _new_id(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:12]}"
-
-
-class CrawlJob(Base):
-    __tablename__ = "crawl_jobs"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    seed_url: Mapped[str] = mapped_column(String(512))
-    max_depth: Mapped[int] = mapped_column(Integer, default=DEFAULT_MAX_DEPTH)
-    max_pages: Mapped[int] = mapped_column(Integer, default=DEFAULT_MAX_PAGES)
-    status: Mapped[str] = mapped_column(String(16), default="pending")
-    pages_indexed: Mapped[int] = mapped_column(Integer, default=0)
-    error: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class CrawlPage(Base):
-    __tablename__ = "crawl_pages"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    job_id: Mapped[str] = mapped_column(String(32), ForeignKey("crawl_jobs.id"), index=True)
-    url: Mapped[str] = mapped_column(String(512))
-    parent_url: Mapped[str] = mapped_column(String(512), default="")
-    depth: Mapped[int] = mapped_column(Integer, default=0)
-    file_id: Mapped[str] = mapped_column(String(64), default="")
-    title: Mapped[str] = mapped_column(String(200), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class CrawlResumeState(Base):
-    """P3-8: persisted crawl frontier for one crawl job. A NEW table
-    (mirrored by Alembic revision ``eb6226b27b00`` — see
-    ResearchRunLedger). When a crawl ends cancelled or
-    page-budget-exhausted with frontier left, the route saves the
-    state here; a resume re-runs the SAME job row from the saved
-    frontier instead of restarting, and no page is re-fetched (the
-    visited set is restored)."""
-
-    __tablename__ = "crawl_resume_states"
-
-    job_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    frontier_json: Mapped[str] = mapped_column(Text, default="[]")
-    visited_json: Mapped[str] = mapped_column(Text, default="[]")
-    pages_json: Mapped[str] = mapped_column(Text, default="[]")
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 async def save_crawl_resume_state(db: AsyncSession, job_id: str, user_id: str, state: dict) -> None:

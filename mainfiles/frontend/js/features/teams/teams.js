@@ -318,11 +318,17 @@ async function wireTeamMailboxBoard(bodyEl) {
     return models;
   };
 
+  let monitorEtag = null; // P41-PERF: conditional 5 s monitor poll
   const loadMonitor = async () => {
     const id = teamId();
     if (!id) return;
     try {
-      const data = await (await apiFetch(`/teams/${encodeURIComponent(id)}/monitor`)).json();
+      const res = await apiFetch(`/teams/${encodeURIComponent(id)}/monitor`, {
+        headers: monitorEtag ? { 'X-Sangam-If-None-Match': monitorEtag } : {},
+      });
+      if (res.status === 304) return; // unchanged rows; keep the table
+      monitorEtag = res.headers.get('etag') || monitorEtag;
+      const data = await res.json();
       const rows = data.agents || [];
       const modelList = await loadModels();
       monitorEl.innerHTML = rows.length ? `<table class="tm-monitor-table">
@@ -437,7 +443,11 @@ async function wireTeamMailboxBoard(bodyEl) {
         body: JSON.stringify({ task }),
       })).json();
       monitorStatus.textContent = data.error ? `Restart failed: ${data.error}` : `Restarted ${aid} — new run ${data.run_id}.`;
-      section.querySelector('#tmRestartTask').value = '';
+      // P40-UI33: only the words that were sent are cleared; a newer
+      // task typed while restarting stays.
+      if (!data.error && section.querySelector('#tmRestartTask').value === task) {
+        section.querySelector('#tmRestartTask').value = '';
+      }
       await loadMonitor();
     } catch (err) {
       monitorStatus.textContent = `Could not restart: ${err?.message || err}`;
@@ -446,12 +456,17 @@ async function wireTeamMailboxBoard(bodyEl) {
     }
   });
   await refreshAll();
+  // P40-UI33: hidden tabs do not poll (phone locked / app switched);
+  // slow monitor loads never overlap.
+  let monitorInFlight = false;
   pollTimer = setInterval(() => {
     if (!bodyEl.isConnected) {
       clearInterval(pollTimer);
       return;
     }
-    loadMonitor().catch(() => {});
+    if (document.hidden || monitorInFlight) return;
+    monitorInFlight = true;
+    loadMonitor().catch(() => {}).finally(() => { monitorInFlight = false; });
   }, 5000);
 }
 

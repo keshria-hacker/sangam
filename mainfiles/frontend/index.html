@@ -356,7 +356,7 @@ if (location.protocol === 'file:') {
           </div>
         </div>
 
-        <button type="button" class="btn-secondary btn-sm chat-failed-turn" id="chatFailedTurnBtn" aria-controls="inspectorPanel" hidden>Inspect last failed attempt</button>
+        <button type="button" class="btn-secondary btn-sm chat-failed-turn" id="chatFailedTurnBtn" aria-controls="inspectorPanel" hidden><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Why did the last reply fail?</button>
 
         <!-- Backend-down state (the whole app can't reach the server) -->
         <div class="error-state backend-down hidden" id="backendDownState" role="alert">
@@ -449,9 +449,6 @@ if (location.protocol === 'file:') {
             </button>
             <div class="composer-popover hidden" id="modePopover" role="group" aria-label="Composer mode"></div>
           </div>
-          <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
-            <input type="checkbox" data-chat-field="chatAnswerQuery"> <span data-i18n="my_sources_only">My sources only</span>
-          </label>
           <div class="composer-popover-wrap">
             <button type="button" class="pill-control" id="toolsBtn" title="Tools for the next reply. Web search is one-shot: it applies to the next reply only, then turns off." aria-controls="toolsPopover" aria-expanded="false">
               <i class="fa-solid fa-wrench" aria-hidden="true"></i><span data-i18n="tools">Tools</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
@@ -464,6 +461,13 @@ if (location.protocol === 'file:') {
             </button>
             <div class="composer-popover hidden" id="tunePopover" role="group" aria-label="Generation tuning"></div>
           </div>
+          <button type="button" class="pill-control composer-more-btn" id="composerMoreBtn" aria-expanded="false" aria-controls="composerMore" title="More message options — sources, background, temporary chat, activity and cost estimate">
+            <i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+          </button>
+          <div class="composer-more" id="composerMore" hidden>
+          <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
+            <input type="checkbox" data-chat-field="chatAnswerQuery"> <span data-i18n="my_sources_only">My sources only</span>
+          </label>
           <button type="button" class="pill-control" data-chat-field="chatBackgroundBtn" title="Background — send this message as a detached reply that keeps running if you close the tab; you are notified when it lands"><i class="fa-solid fa-moon" aria-hidden="true"></i><span data-i18n="background">Background</span></button>
           <button type="button" class="pill-control toggle-pill" data-chat-field="chatTemporaryBtn" aria-pressed="false" title="Temporary chat — start a conversation that is never saved">
             <i class="fa-solid fa-ghost" aria-hidden="true"></i><span data-i18n="temporary">Temporary</span>
@@ -484,6 +488,7 @@ if (location.protocol === 'file:') {
           <button type="button" class="pill-control chat-project-source" id="chatProjectSource" aria-haspopup="dialog" hidden>Project source</button>
           <span class="composer-provider" id="chatProviderNotice" hidden></span>
           <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
+          </div>
         </div>
       </div>
     </div>
@@ -511,7 +516,7 @@ if (location.protocol === 'file:') {
               <div><strong>Could not load the reply</strong><p></p><span class="error-detail"></span></div>
               <div class="error-btns"><button type="button" class="btn-secondary" data-chat-field="retryBtn">Retry</button></div>
             </div>
-            <button type="button" class="btn-secondary btn-sm chat-failed-turn" data-chat-field="chatFailedTurnBtn" aria-controls="inspectorPanel" hidden>Inspect last failed attempt</button>
+            <button type="button" class="btn-secondary btn-sm chat-failed-turn" data-chat-field="chatFailedTurnBtn" aria-controls="inspectorPanel" hidden><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Why did the last reply fail?</button>
           </div>
         </div>
         <button type="button" class="scroll-bottom-btn hidden" data-chat-field="scrollBottomBtn" aria-label="Scroll to latest" data-i18n-aria="scroll_latest">
@@ -546,16 +551,6 @@ if (location.protocol === 'file:') {
                 <button type="button" class="btn-secondary" data-chat-field="chatWorkspaceModel"
                         aria-haspopup="dialog" disabled>Choose a model</button>
               </div>
-              <label class="settings-hint">
-                <input type="checkbox" data-chat-field="chatWorkspaceWebSearch"> Search web for next reply
-              </label>
-              <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
-                <input type="checkbox" data-chat-field="chatAnswerQuery"> <span data-i18n="my_sources_only">My sources only</span>
-              </label>
-              <label class="settings-hint" hidden data-chat-field="chatWorkspaceToolControl">
-                <input type="checkbox" data-chat-field="chatWorkspaceDisableTools"> Skip model tools for next reply
-              </label>
-              <div data-chat-field="chatWorkspaceToolSelection" hidden></div>
               <label class="settings-hint">Mode
                 <select class="provider-key-input" data-chat-field="chatWorkspaceMode" aria-label="Task mode">
                   <option value="chat">Chat</option>
@@ -568,6 +563,20 @@ if (location.protocol === 'file:') {
               </label>
               <span class="settings-hint" data-chat-field="chatWorkspaceModeStatus" role="status" hidden></span>
               <div data-chat-field="chatWorkspaceTune"></div>
+              <button type="button" class="pill-control composer-more-btn" data-chat-field="composerMoreBtn" aria-expanded="false" title="More message options — web search, sources, tools, background, temporary chat and cost estimate">
+                <i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+              </button>
+              <div class="composer-more" data-chat-field="composerMore" hidden>
+              <label class="settings-hint">
+                <input type="checkbox" data-chat-field="chatWorkspaceWebSearch"> Search web for next reply
+              </label>
+              <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
+                <input type="checkbox" data-chat-field="chatAnswerQuery"> <span data-i18n="my_sources_only">My sources only</span>
+              </label>
+              <label class="settings-hint" hidden data-chat-field="chatWorkspaceToolControl">
+                <input type="checkbox" data-chat-field="chatWorkspaceDisableTools"> Skip model tools for next reply
+              </label>
+              <div data-chat-field="chatWorkspaceToolSelection" hidden></div>
               <label class="settings-hint" data-chat-field="chatReplyMediaControl" hidden> Next reply format
                 <select class="provider-key-input" data-chat-field="chatReplyMedia" disabled>
                   <option value="">Text</option>
@@ -582,6 +591,7 @@ if (location.protocol === 'file:') {
               </button>
               <span class="composer-provider" data-chat-field="chatProviderNotice" hidden></span>
               <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
+              </div>
             </div>
           </div>
         </div>

@@ -421,7 +421,7 @@ def _frontend_file_response(rel_path: str, request: Request | None = None):
     response = static_file_response(
         rel_path,
         accept_encoding=request.headers.get("accept-encoding") if request else None,
-        if_none_match=request.headers.get("if-none-match") if request else None,
+        if_none_match=(request.headers.get("if-none-match") or request.headers.get("x-sangam-if-none-match")) if request else None,
         query_string=request.url.query if request else "",
     )
     if response is None:
@@ -560,93 +560,152 @@ def create_app() -> FastAPI:
         except Exception as exc:  # noqa: BLE001
             _startup_warning("analytics", exc)
             _record_skipped_extension("analytics", exc)
-        # Foundation F3: connect configured MCP servers (best-effort).
-        if settings.FEATURE_MCP:
-            try:
-                from .mcp.bridge import setup_mcp_servers
-                configs = settings.mcp_server_configs()
-                if configs:
-                    connected = await setup_mcp_servers(configs)
-                    logger.info(f"MCP servers connected: {connected}")
-                # P8-BIG-1: reconnect catalogue servers the user
-                # approved+enabled in Library › MCP Servers.
-                from .database import AsyncSessionLocal
-                from .mcp_catalogue import reconnect_enabled
-                async with AsyncSessionLocal() as _mcp_db:
-                    _cat = await reconnect_enabled(_mcp_db)
-                if _cat:
-                    logger.info(f"MCP catalogue servers reconnected: {_cat}")
-            except Exception as exc:  # noqa: BLE001
-                _startup_warning("MCP servers", exc)
-        # Phase 3: workflow scheduler loop (opt-in via env, off in tests).
+        # P41-PERF: deferred startup. The MCP connect, the scheduler
+        # loops (each sleeps 30-60 s before its first tick; the
+        # workflow/trigger loops are opt-in), the crash reconciles
+        # and the calendar/watched-folder loops used to run inline
+        # before the banner, importing ~460 KB of heavy modules
+        # (workflows/kb_sync/crew/calendar/durable/mcp_catalogue,
+        # now table-split) and — for MCP — potentially waiting on
+        # external servers, all before first paint. They now run in
+        # one background task created before the yield: imports
+        # compile in a thread, then MCP connects, reconciles run
+        # and loops start, seconds after the app answers. Every
+        # step stays best-effort with its own warning, exactly as
+        # before. TEST_MODE and SANGAM_DEFERRED_STARTUP=0 keep the
+        # old inline order (deterministic suite / kill switch).
         import asyncio as _asyncio
 
-        from .workflows import start_workflow_scheduler
+        app.state.deferred_loop_tasks = []
 
-        _scheduler_task = _asyncio.create_task(start_workflow_scheduler())
-        # P3-3: run-trigger scheduler loop (opt-in via
-        # SANGAM_RUN_TRIGGERS=1, off by default — no silent scheduled
-        # runs). Best-effort — startup never fails on it.
-        try:
-            from .run_guardrails import start_run_trigger_scheduler
+        async def _deferred_startup() -> None:
+            def _import_heavy() -> None:
+                import importlib as _importlib
 
-            _trigger_task = _asyncio.create_task(start_run_trigger_scheduler())
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("run-trigger scheduler", exc)
-            _trigger_task = None
-        # Workflow runs (D-WF-5, SG-0636): runs left ``running`` when the
-        # process died are marked ``interrupted`` with their checkpoint
-        # preserved for resume. Best-effort — startup never fails on it.
-        try:
-            from .workflows import reconcile_interrupted_workflow_runs
+                for _name in ("backend.workflows", "backend.run_history",
+                              "backend.durable_tasks", "backend.crew",
+                              "backend.calendar_events", "backend.kb_sync",
+                              "backend.mcp_catalogue", "backend.run_guardrails"):
+                    try:
+                        _importlib.import_module(_name)
+                    except Exception:  # noqa: BLE001 — each step below warns by name
+                        pass
 
-            _interrupted = await reconcile_interrupted_workflow_runs()
-            if _interrupted:
-                logger.info("{} unfinished workflow run(s) from last time were "
-                            "marked interrupted — you can resume them.", _interrupted)
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("workflow recovery", exc)
-        # P3-3: agent runs left ``running`` when the process died are
-        # marked ``interrupted`` the same way (run_history), with
-        # their checkpointed steps kept for review / resume.
-        # Best-effort — startup never fails on it.
-        try:
-            from .run_history import reconcile_interrupted_agent_runs
+            await _asyncio.to_thread(_import_heavy)
+            # Foundation F3: connect configured MCP servers (best-effort).
+            if settings.FEATURE_MCP:
+                try:
+                    from .mcp.bridge import setup_mcp_servers
+                    configs = settings.mcp_server_configs()
+                    if configs:
+                        connected = await setup_mcp_servers(configs)
+                        logger.info(f"MCP servers connected: {connected}")
+                    # P8-BIG-1: reconnect catalogue servers the user
+                    # approved+enabled in Library › MCP Servers.
+                    from .database import AsyncSessionLocal
+                    from .mcp_catalogue import reconnect_enabled
+                    async with AsyncSessionLocal() as _mcp_db:
+                        _cat = await reconnect_enabled(_mcp_db)
+                    if _cat:
+                        logger.info(f"MCP catalogue servers reconnected: {_cat}")
+                except Exception as exc:  # noqa: BLE001
+                    _startup_warning("MCP servers", exc)
+            # Phase 3: workflow scheduler loop (opt-in via env, off in tests).
 
-            _interrupted_agents = await reconcile_interrupted_agent_runs()
-            if _interrupted_agents:
-                logger.info("{} unfinished agent run(s) from last time were "
-                            "marked interrupted — you can resume them.", _interrupted_agents)
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("agent-run recovery", exc)
-        # P3-21: durable tasks left ``claimed`` when the process died
-        # are returned to ``queued`` the same way (durable_tasks),
-        # with their checkpointed state kept — a document task resumes
-        # from its saved sections, never from scratch. Claims newer
-        # than the staleness window are left alone, so a live worker's
-        # fresh claim is never stolen. Best-effort — startup never
-        # fails on it.
-        try:
-            from .durable_tasks import reconcile_stale_tasks
+            from .workflows import start_workflow_scheduler
 
-            _stale_tasks = await reconcile_stale_tasks()
-            if _stale_tasks:
-                logger.info("{} unfinished background task(s) from last time "
-                            "were put back in the queue.", _stale_tasks)
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("background-task recovery", exc)
-        # Phase 3 P3-16: crews left running by a crash are marked
-        # interrupted the same way, with their worktrees listed as
-        # orphaned (never auto-deleted at boot). Best-effort.
-        try:
-            from .crew import reconcile_interrupted_crews
+            app.state.deferred_loop_tasks.append(
+                    _asyncio.create_task(start_workflow_scheduler()))
+            # P3-3: run-trigger scheduler loop (opt-in via
+            # SANGAM_RUN_TRIGGERS=1, off by default — no silent scheduled
+            # runs). Best-effort — startup never fails on it.
+            try:
+                from .run_guardrails import start_run_trigger_scheduler
 
-            _interrupted_crews = await reconcile_interrupted_crews()
-            if _interrupted_crews:
-                logger.info("{} unfinished crew run(s) from last time were "
-                            "marked interrupted.", _interrupted_crews)
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("crew recovery", exc)
+                app.state.deferred_loop_tasks.append(
+                        _asyncio.create_task(start_run_trigger_scheduler()))
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("run-trigger scheduler", exc)
+            # Workflow runs (D-WF-5, SG-0636): runs left ``running`` when the
+            # process died are marked ``interrupted`` with their checkpoint
+            # preserved for resume. Best-effort — startup never fails on it.
+            try:
+                from .workflows import reconcile_interrupted_workflow_runs
+
+                _interrupted = await reconcile_interrupted_workflow_runs()
+                if _interrupted:
+                    logger.info("{} unfinished workflow run(s) from last time were "
+                                "marked interrupted — you can resume them.", _interrupted)
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("workflow recovery", exc)
+            # P3-3: agent runs left ``running`` when the process died are
+            # marked ``interrupted`` the same way (run_history), with
+            # their checkpointed steps kept for review / resume.
+            # Best-effort — startup never fails on it.
+            try:
+                from .run_history import reconcile_interrupted_agent_runs
+
+                _interrupted_agents = await reconcile_interrupted_agent_runs()
+                if _interrupted_agents:
+                    logger.info("{} unfinished agent run(s) from last time were "
+                                "marked interrupted — you can resume them.", _interrupted_agents)
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("agent-run recovery", exc)
+            # P3-21: durable tasks left ``claimed`` when the process died
+            # are returned to ``queued`` the same way (durable_tasks),
+            # with their checkpointed state kept — a document task resumes
+            # from its saved sections, never from scratch. Claims newer
+            # than the staleness window are left alone, so a live worker's
+            # fresh claim is never stolen. Best-effort — startup never
+            # fails on it.
+            try:
+                from .durable_tasks import reconcile_stale_tasks
+
+                _stale_tasks = await reconcile_stale_tasks()
+                if _stale_tasks:
+                    logger.info("{} unfinished background task(s) from last time "
+                                "were put back in the queue.", _stale_tasks)
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("background-task recovery", exc)
+            # Phase 3 P3-16: crews left running by a crash are marked
+            # interrupted the same way, with their worktrees listed as
+            # orphaned (never auto-deleted at boot). Best-effort.
+            try:
+                from .crew import reconcile_interrupted_crews
+
+                _interrupted_crews = await reconcile_interrupted_crews()
+                if _interrupted_crews:
+                    logger.info("{} unfinished crew run(s) from last time were "
+                                "marked interrupted.", _interrupted_crews)
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("crew recovery", exc)
+            # P7-8: calendar reminder + subscription-refresh loop
+            # (minutely; off in TEST_MODE, where tests drive it directly).
+            try:
+                from .calendar_events import start_calendar_reminder_loop
+                app.state.deferred_loop_tasks.append(
+                    _asyncio.create_task(start_calendar_reminder_loop()))
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("calendar reminders", exc)
+            # P3-76 (D-P3-76-1): watched-folder auto-poll. Per-source
+            # opt-in interval (default off); the loop only syncs sources
+            # the user set an interval on.
+            try:
+                from .kb_sync import start_watched_folder_poller
+
+                app.state.deferred_loop_tasks.append(
+                    _asyncio.create_task(start_watched_folder_poller()))
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("watched folders", exc)
+        import os as _os_deferred
+
+        if (_os_deferred.environ.get("TEST_MODE") == "1"
+                or _os_deferred.environ.get("SANGAM_DEFERRED_STARTUP") == "0"):
+            await _deferred_startup()
+            app.state.deferred_startup_task = None
+        else:
+            app.state.deferred_startup_task = _asyncio.create_task(
+                _deferred_startup())
         # OPT-3 (D-OPT3-2) / P4-E4 (D-P4-E4-1): warm FastAPI's lazy
         # router materialisation in a BACKGROUND thread so the
         # readiness probe (and serving) is not blocked on the ~2 s
@@ -687,27 +746,9 @@ def create_app() -> FastAPI:
         app.state.router_warm_task = _asyncio.create_task(
             _asyncio.to_thread(_warm_in_background)
         )
-        # P7-8: calendar reminder + subscription-refresh loop
-        # (minutely; off in TEST_MODE, where tests drive it directly).
-        try:
-            from .calendar_events import start_calendar_reminder_loop
-            _calendar_task = _asyncio.create_task(start_calendar_reminder_loop())
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("calendar reminders", exc)
-            _calendar_task = None
         # OPT-3 (D-OPT3-3): background Ollama status refresher — /health
         # serves the cached value and never blocks on the probe.
         _ollama_task = _asyncio.create_task(_ollama_status_refresher())
-        # P3-76 (D-P3-76-1): watched-folder auto-poll. Per-source
-        # opt-in interval (default off); the loop only syncs sources
-        # the user set an interval on.
-        try:
-            from .kb_sync import start_watched_folder_poller
-
-            _watched_task = _asyncio.create_task(start_watched_folder_poller())
-        except Exception as exc:  # noqa: BLE001
-            _startup_warning("watched folders", exc)
-            _watched_task = None
         # OPT-1 (D-OPT1-4): warm the code graph in the background so
         # the first user request after a restart usually finds a ready
         # graph. Best-effort daemon thread — never delays or fails
@@ -741,14 +782,12 @@ def create_app() -> FastAPI:
         print(startup_banner(), flush=True)
         logger.info("Sangam is running.")
         yield
-        _scheduler_task.cancel()
-        if _trigger_task is not None:  # P3-3 run-trigger scheduler
-            _trigger_task.cancel()
-        if _calendar_task is not None:
-            _calendar_task.cancel()
+        # P41-PERF: stop the deferred startup + every loop it started.
+        if app.state.deferred_startup_task is not None:
+            app.state.deferred_startup_task.cancel()
+        for _loop_task in app.state.deferred_loop_tasks:
+            _loop_task.cancel()
         _ollama_task.cancel()
-        if _watched_task is not None:
-            _watched_task.cancel()
         # Cleanup auto-started Ollama process (if any)
         from .llm import _cleanup_ollama
         _cleanup_ollama()
@@ -877,7 +916,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-History-Cursor", "Content-Disposition"],
+        expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-History-Cursor", "Content-Disposition", "ETag"],  # P40-PERF: polling ETags readable cross-origin (desktop :5500 -> :8001)
     )
 
     # P5-B: gzip JSON responses (chat list/history are 22-150 KB

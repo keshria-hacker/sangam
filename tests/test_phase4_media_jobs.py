@@ -215,7 +215,12 @@ def test_media_uploads_and_generated_outputs_stay_private(tmp_path, monkeypatch)
     assert reader.get(output["result"]["url"], headers=reader_headers).status_code == 404
 
     image = GeneratedImage(picture, "image/png")
-    engine = SimpleNamespace(name="fixture-image", generate=lambda *_args, **_kwargs: [image])
+    engine = SimpleNamespace(
+        name="fixture-image",
+        generate=lambda *_args, **_kwargs: [image],
+        # P39 pre-claim check: vary must exist on the engine itself,
+        # not only as the stubbed route function below.
+        vary=lambda *_args, **_kwargs: [image])
     monkeypatch.setattr("backend.image_gen.service._get_engine", lambda: engine)
     monkeypatch.setattr("backend.api_routes.image_routes.vary", lambda *_args: ([image], "fixture"))
     outputs = []

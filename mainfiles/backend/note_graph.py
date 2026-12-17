@@ -32,10 +32,14 @@ import re
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, String
-from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import Base
+
+# P40-PERF: tables live in the light note_graph_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .note_graph_models import (  # noqa: F401,E402
+    NoteLinkIndex,
+)
 
 __all__ = [
     "NoteLinkIndex", "parse_note_links", "resolve_links",
@@ -61,20 +65,6 @@ MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-class NoteLinkIndex(Base):
-    """One row per link occurrence in a note. target_note_id NULL
-    means dangling (no note with that title exists yet)."""
-    __tablename__ = "note_link_index"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    notebook_id: Mapped[str] = mapped_column(String(32), index=True)
-    source_note_id: Mapped[str] = mapped_column(String(32), index=True)
-    target_title: Mapped[str] = mapped_column(String(200), index=True)
-    target_note_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
-    kind: Mapped[str] = mapped_column(String(16))  # wikilink | piped | markdown
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 def _new_id(prefix: str = "nli") -> str:

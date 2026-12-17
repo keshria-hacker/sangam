@@ -40,12 +40,26 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
-from datetime import UTC, datetime
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Text, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .database import Base
+# P39-PERF: tables live in the light spec_chain_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .spec_chain_models import (  # noqa: F401,E402
+    ChainReview,
+    PipelineTaskRun,
+    ReviewPackage,
+    SpecChainArtifact,
+)
+
+# P43-AUTO-AGENT: one chain mutation per pipeline at a time across
+# different intents, shared by the engineering and spec-workflow
+# routes (concurrent converge/bug-fix/chain-run minted duplicate
+# rows, rounds and artifact versions). Same-intent twins are
+# claimed durably before produce (single_call_once).
+CHAIN_BUSY: set[str] = set()
 
 CHAIN_STAGES = ["constitution", "spec", "clarify", "plan", "tasks",
                 "implement", "analyze", "converge"]
@@ -335,72 +349,6 @@ def sha(text: str) -> str:
 
 
 # ------------------------------------------------------------------- tables
-class SpecChainArtifact(Base):
-    __tablename__ = "spec_chain_artifacts"
-
-    id = Column(String, primary_key=True)
-    pipeline_id = Column(String, ForeignKey("engineering_pipelines.id"), nullable=False)
-    stage = Column(String, nullable=False)
-    artifact = Column(Text, nullable=False, default="")
-    position = Column(Integer, nullable=False, default=0)
-    created_at = Column(DateTime, default=lambda: datetime.now(UTC))
-
-
-class PipelineTaskRun(Base):
-    """Per-task agent-run ledger: real run, real diff, test evidence.
-
-    A row is written for every task run attempt. The chain may advance
-    past implement only when the LATEST row per task has
-    test_passed=True. Rows are append-only; a fix round appends a new
-    row with a higher ``fix_round`` instead of overwriting history.
-    """
-    __tablename__ = "pipeline_task_runs"
-
-    id = Column(String, primary_key=True)
-    pipeline_id = Column(String, ForeignKey("engineering_pipelines.id"), nullable=False)
-    task_id = Column(String, nullable=False)
-    brief = Column(Text, nullable=False, default="")
-    agent_source = Column(String, nullable=False, default="agent")  # agent|mock
-    diff = Column(Text, nullable=False, default="")
-    test_command = Column(String, nullable=False, default="")
-    test_passed = Column(Integer, nullable=False, default=0)  # 0/1
-    test_output = Column(Text, nullable=False, default="")
-    fix_round = Column(Integer, nullable=False, default=0)
-    fresh_context = Column(Integer, nullable=False, default=0)  # 0/1
-    error = Column(Text, nullable=False, default="")
-    created_at = Column(DateTime, default=lambda: datetime.now(UTC))
-
-
-class ReviewPackage(Base):
-    """BASE/HEAD diff package for two-stage review.
-
-    base_ref hashes the pre-implement snapshot (the tasks artifact);
-    head_ref hashes the concatenated per-task diffs. Reviews must
-    reference this package id; pasted text alone never satisfies finish.
-    """
-    __tablename__ = "pipeline_review_packages"
-
-    id = Column(String, primary_key=True)
-    pipeline_id = Column(String, ForeignKey("engineering_pipelines.id"), nullable=False)
-    base_ref = Column(String, nullable=False, default="")
-    head_ref = Column(String, nullable=False, default="")
-    diff = Column(Text, nullable=False, default="")
-    fix_rounds = Column(Integer, nullable=False, default=0)
-    created_at = Column(DateTime, default=lambda: datetime.now(UTC))
-
-
-class ChainReview(Base):
-    __tablename__ = "pipeline_chain_reviews"
-
-    id = Column(String, primary_key=True)
-    pipeline_id = Column(String, ForeignKey("engineering_pipelines.id"), nullable=False)
-    axis = Column(String, nullable=False)  # spec | quality
-    verdict = Column(String, nullable=False)  # pass | fail
-    review_package_id = Column(String, nullable=False)
-    artifact = Column(Text, nullable=False, default="")
-    created_at = Column(DateTime, default=lambda: datetime.now(UTC))
-
-
 def new_chain_id(prefix: str) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:12]}"
 

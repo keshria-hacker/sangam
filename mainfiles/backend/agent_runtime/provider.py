@@ -74,18 +74,41 @@ class LiteLLMAdapter:
         import litellm  # noqa: PLC0415
 
         from backend.providers.key_resolver import resolve_api_key  # noqa: PLC0415
+        from backend.providers.registry import (  # noqa: PLC0415
+            init_provider_registry, registry)
 
+        init_provider_registry()
+
+        # P40-LOCAL-MODEL (live defect, 2026-12-17): a local provider
+        # (Ollama) has no API key by design — auth_type "none" — but
+        # this adapter demanded one, so every agent/automation run on
+        # a local model failed with "No API key configured for
+        # provider 'ollama'" while plain chat worked. Local no-auth
+        # providers skip the key and get their configured api_base;
+        # litellm's ollama_chat/ route is the chat+tools endpoint
+        # (ollama/ is the generate endpoint and drops tool calls).
+        cfg = registry.get_config(self.provider_id)
+        local_no_auth = bool(
+            cfg is not None and cfg.local and cfg.auth_type == "none")
         api_key = await resolve_api_key(
             self.provider_id, self.db, user_id=self.user_id)
-        if not api_key:
+        if not api_key and not local_no_auth:
             raise RuntimeError(
                 f"No API key configured for provider '{self.provider_id}'")
+        model = self.litellm_id
+        kwargs: dict[str, Any] = {}
+        if local_no_auth:
+            if cfg.api_base:
+                kwargs["api_base"] = cfg.api_base
+            if model.startswith("ollama/"):
+                model = "ollama_chat/" + model.removeprefix("ollama/")
         return await litellm.acompletion(
-            model=self.litellm_id,
+            model=model,
             messages=messages,
             tools=tools or None,
             tool_choice="auto" if tools else None,
-            api_key=api_key,
+            api_key=api_key or None,
+            **kwargs,
         )
 
 
