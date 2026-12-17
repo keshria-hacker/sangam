@@ -336,16 +336,47 @@ async def _add_missing_columns(conn: Any) -> None:
             "source_priority": f"ALTER TABLE {link_table} ADD COLUMN source_priority VARCHAR(9) NOT NULL DEFAULT 'normal'",
             "source_trusted": f"ALTER TABLE {link_table} ADD COLUMN source_trusted BOOLEAN NOT NULL DEFAULT 0",
         }
-    for table, cols in needed.items():
+    # P48-PERF: one joined pragma_table_info scan for every table's
+    # columns, instead of a PRAGMA round-trip per table (201
+    # statements on every startup of an existing database — the
+    # explicit list plus all 185 metadata tables — measured
+    # 66-85 ms median on the shared VM, the largest slice of
+    # init_db). The map is updated as ALTERs land, so the generic
+    # pass below sees explicit additions exactly as the old
+    # re-read did. If the joined scan itself fails (mocked
+    # connection, ancient SQLite), fall back to the per-table
+    # PRAGMA reads so upgrade behaviour is unchanged.
+    columns_by_table: dict[str, set[str]] | None = None
+    try:
+        result = await conn.execute(text(
+            "SELECT m.name, p.name FROM sqlite_master m "
+            "JOIN pragma_table_info(m.name) p WHERE m.type = 'table'"))
+        columns_by_table = {}
+        for table_name, column_name in result.fetchall():
+            columns_by_table.setdefault(table_name, set()).add(column_name)
+    except Exception:
+        columns_by_table = None
+
+    async def _existing_columns(table: str) -> set[str] | None:
+        if columns_by_table is not None:
+            return columns_by_table.get(table, set())
         try:
             result = await conn.execute(text(f"PRAGMA table_info({table})"))
-            existing = {row[1] for row in result.fetchall()}
+            return {row[1] for row in result.fetchall()}
         except Exception:
+            return None
+
+    for table, cols in needed.items():
+        if columns_by_table is not None and table not in columns_by_table:
+            continue  # create_all owns new tables; ALTER would only fail
+        existing = await _existing_columns(table)
+        if existing is None:
             continue
         for col, ddl in cols.items():
             if col not in existing:
                 try:
                     await conn.execute(text(ddl))
+                    existing.add(col)
                 except Exception:
                     pass
     # P39-CHATFIX: generic backstop. The explicit table above missed
@@ -361,12 +392,7 @@ async def _add_missing_columns(conn: Any) -> None:
     from sqlalchemy.dialects import sqlite as _sqlite_dialect
 
     for table in Base.metadata.sorted_tables:
-        try:
-            result = await conn.execute(
-                text(f"PRAGMA table_info({table.name})"))
-            existing = {row[1] for row in result.fetchall()}
-        except Exception:
-            continue
+        existing = await _existing_columns(table.name)
         if not existing:
             continue  # create_all owns new tables
         for column in table.columns:
@@ -381,6 +407,7 @@ async def _add_missing_columns(conn: Any) -> None:
                 await conn.execute(text(
                     f"ALTER TABLE {table.name} "
                     f"ADD COLUMN {column.name} {col_type}"))
+                existing.add(column.name)
             except Exception:
                 pass
 
