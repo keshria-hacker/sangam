@@ -225,6 +225,14 @@ if (location.protocol === 'file:') {
            were invisible until hover and absent on touch. -->
       <p role="status" data-notifications-status>Loading…</p>
       <ul data-notifications-list></ul>
+      <!-- P49-UNDO: recent actions that can still be undone, in
+           plain words, with the retention limit stated. Loaded
+           with the panel; each Undo works once. -->
+      <div data-undo-section hidden>
+        <p class="settings-hint" data-undo-heading><strong>Things you can undo</strong></p>
+        <p role="status" data-undo-status></p>
+        <ul data-undo-list></ul>
+      </div>
       <!-- FIN-5 (M-P53): cross-link to briefing deliveries — briefings live
            in Agents › Automations, where each briefing automation has its
            Deliveries list. -->

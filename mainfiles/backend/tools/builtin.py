@@ -837,9 +837,23 @@ async def calendar_create_event_handler(
     async with AsyncSessionLocal() as db:
         ev = CalendarEvent(user_id=owner_id, source="manual", **values)
         db.add(ev)
+        await db.flush()
+        # P49-UNDO: same transaction; undo removes it unless it
+        # changed since (fingerprint guard in the journal).
+        from ..undo_journal import calendar_snapshot, journal_add, state_fingerprint
+        entry = await journal_add(
+            db, owner_id, action="calendar_create_event",
+            surface="work.calendar",
+            label=f"Created event '{ev.title}'",
+            inverse_kind="calendar_delete",
+            payload={"event_id": ev.id, "after_fingerprint":
+                     state_fingerprint(calendar_snapshot(ev))})
         await db.commit()
         await db.refresh(ev)
-        return {"ok": True, "event": event_out(ev)}
+        result = {"ok": True, "event": event_out(ev)}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 calendar_create_event_tool = ToolDefinition(
@@ -892,11 +906,25 @@ async def calendar_update_event_handler(
             values = normalise_event_payload(payload, existing=ev)
         except CalendarError as exc:
             return {"error": str(exc)}
+        from ..undo_journal import calendar_snapshot, journal_add, state_fingerprint
+        previous = calendar_snapshot(ev)
         for key, value in values.items():
             setattr(ev, key, value)
+        await db.flush()
+        entry = await journal_add(
+            db, owner_id, action="calendar_update_event",
+            surface="work.calendar",
+            label=f"Edited event '{ev.title}'",
+            inverse_kind="calendar_restore",
+            payload={"mode": "update", "event": previous,
+                     "after_fingerprint":
+                     state_fingerprint(calendar_snapshot(ev))})
         await db.commit()
         await db.refresh(ev)
-        return {"ok": True, "event": event_out(ev)}
+        result = {"ok": True, "event": event_out(ev)}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 calendar_update_event_tool = ToolDefinition(
@@ -935,9 +963,22 @@ async def calendar_delete_event_handler(event_id: str) -> dict[str, Any]:
         ev = await db.get(CalendarEvent, event_id)
         if ev is None or ev.user_id != owner_id:
             return {"error": "Event not found"}
+        # P49-UNDO: soft-delete snapshot, same transaction.
+        from ..undo_journal import calendar_snapshot, journal_add
+        entry = await journal_add(
+            db, owner_id, action="calendar_delete_event",
+            surface="work.calendar",
+            label=f"Deleted event '{ev.title}'",
+            inverse_kind="calendar_restore",
+            payload={"mode": "recreate",
+                     "event": calendar_snapshot(ev)})
         await db.delete(ev)
         await db.commit()
-    return {"ok": True, "deleted": event_id}
+    result = {"ok": True, "deleted": event_id,
+              "note": "Deleted. Undo can bring it back."}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
 
 
 calendar_delete_event_tool = ToolDefinition(

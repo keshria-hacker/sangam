@@ -60,9 +60,11 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
     "update_note": ("restore", None,
                     "The previous note text is kept with the result."),
     "calendar_update_event": ("restore", None,
-                              "Edit the event back in Calendar."),
+                              "The previous event is kept in the "
+                              "undo journal."),
     "update_task_status": ("restore", None,
-                           "Move the task back to its previous status."),
+                           "Undo moves the task back to its "
+                           "previous status."),
     # P47-WORKFLOW-AGENT: real restore — the previous definition
     # was snapshotted; Undo POSTs the version-restore route.
     "update_workflow": ("restore",
@@ -94,10 +96,18 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
                   "The previous file text is kept in the undo "
                   "journal."),
     # Cannot be undone — labelled, never silent.
-    "delete_automation": ("none", None, "Deleting cannot be undone."),
-    "delete_life_entry": ("none", None, "Deleting cannot be undone."),
-    "calendar_delete_event": ("none", None,
-                              "Deleting cannot be undone."),
+    # P49-UNDO: these deletes journal a soft-delete snapshot;
+    # undo restores it (automation back off). No journal id ->
+    # honest "none" via _JOURNAL_ONLY_RESTORE below.
+    "delete_automation": ("restore", None,
+                          "The deleted automation is kept in the "
+                          "undo journal."),
+    "delete_life_entry": ("restore", None,
+                          "The deleted entry is kept in the "
+                          "undo journal."),
+    "calendar_delete_event": ("restore", None,
+                              "The deleted event is kept in the "
+                              "undo journal."),
     "run_bash": ("none", None,
                  "Shell commands cannot be undone automatically."),
     "execute_code": ("none", None,
@@ -178,6 +188,10 @@ _RESTORE_PATHS = {
 _JOURNAL_ONLY_RESTORE = frozenset({
     "delete_note", "delete_artifact", "delete_workflow",
     "write_file", "edit_file",
+    # P49-UNDO
+    "delete_automation", "delete_life_entry",
+    "calendar_delete_event", "calendar_update_event",
+    "update_task_status",
 })
 
 

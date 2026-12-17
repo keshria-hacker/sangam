@@ -222,11 +222,13 @@ async def undo_list(limit: int = 50, pending_only: bool = True,
                     db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     """Recent journal entries, newest first (no payloads)."""
-    from ..undo_journal import list_entries
+    from ..undo_journal import RETENTION_NOTE, list_entries
 
     entries = await list_entries(db, user.id, limit=limit,
                                  pending_only=pending_only)
-    return {"entries": entries, "count": len(entries)}
+    # P49-UNDO: pruning is stated, never silent.
+    return {"entries": entries, "count": len(entries),
+            "retention": RETENTION_NOTE}
 
 
 @router.post("/undo/last")

@@ -27,7 +27,7 @@ async def list_undoable_handler(limit: int = 20) -> dict[str, Any]:
     owner_id = tool_owner_id.get()
     if not owner_id:
         return {"error": _OWNER_ERROR}
-    from ..undo_journal import list_entries
+    from ..undo_journal import RETENTION_NOTE, list_entries
 
     async with AsyncSessionLocal() as db:
         entries = await list_entries(db, owner_id, limit=limit)
@@ -37,17 +37,19 @@ async def list_undoable_handler(limit: int = 20) -> dict[str, Any]:
         lines = [f"{i + 1}. {e['label']}"
                  for i, e in enumerate(entries[:10])]
         message = "These can still be undone, newest first:\n" + \
-            "\n".join(lines)
+            "\n".join(lines) + "\n" + RETENTION_NOTE
     return {"ok": True, "entries": entries, "count": len(entries),
-            "message": message}
+            "message": message, "retention": RETENTION_NOTE}
 
 
 list_undoable_tool = ToolDefinition(
     name="list_undoable",
     description=(
         "List the user's recent actions that can still be undone "
-        "(settings/model changes, note/document/workflow creates, "
-        "edits and deletes, file writes), newest first. Use before "
+        "(settings/model changes; note, document, workflow, "
+        "calendar event, automation, life entry, task, goal and "
+        "project creates, edits and deletes; file writes), newest "
+        "first. Use before "
         "undo_action when the user asks what can be undone, or "
         "which one they mean. Read-only."),
     parameters={"type": "object", "properties": {
@@ -96,8 +98,11 @@ undo_action_tool = ToolDefinition(
     description=(
         "Undo one of the user's recent actions for real: a setting "
         "or model change goes back, a created note/document/"
-        "workflow/file is removed, an edited or deleted one is "
-        "restored from its snapshot. With no entry_id it undoes "
+        "workflow/event/automation/entry/task/goal/project/file is "
+        "removed, an edited or deleted one is restored from its "
+        "snapshot. If it changed since, undo refuses plainly "
+        "instead of overwriting newer work. With no entry_id it "
+        "undoes "
         "the most recent action ('undo that'). Use list_undoable "
         "first when unsure which one. Each action can be undone "
         "once only. Requires user approval."),

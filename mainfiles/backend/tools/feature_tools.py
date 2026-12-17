@@ -530,13 +530,27 @@ async def create_automation_handler(name: str, trigger: str, task: str,
         trigger, None, tz_name=config_timezone(config))
     async with AsyncSessionLocal() as db:
         db.add(auto)
+        await db.flush()
+        # P49-UNDO: undo removes the draft; refused once it has
+        # been turned on or has run (journal guard).
+        from ..undo_journal import automation_snapshot, journal_add, state_fingerprint
+        entry = await journal_add(
+            db, owner_id, action="create_automation",
+            surface="work.automations",
+            label=f"Created automation draft '{auto.name}'",
+            inverse_kind="automation_delete",
+            payload={"automation_id": auto.id, "after_fingerprint":
+                     state_fingerprint(automation_snapshot(auto))})
         await db.commit()
-    return {"ok": True, "automation": _automation_out(auto),
+    result = {"ok": True, "automation": _automation_out(auto),
             "note": ("Saved as a draft (off) — automations created "
                      "by the agent never turn themselves on. The "
                      "user can turn it on in Work > Agents."
                      + (" (enabled=true was ignored.)" if enabled
                         else ""))}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
 
 
 create_automation_tool = ToolDefinition(
@@ -623,9 +637,20 @@ async def add_life_entry_handler(kind: str, title: str, note: str = "",
                           amount=clean_amount, currency=clean_currency,
                           due_at=due)
         db.add(entry)
+        await db.flush()
+        from ..undo_journal import journal_add, life_snapshot, state_fingerprint
+        journal_entry = await journal_add(
+            db, owner_id, action="add_life_entry", surface="home",
+            label=f"Added {entry.kind} entry '{entry.title}'",
+            inverse_kind="life_delete",
+            payload={"entry_id": entry.id, "after_fingerprint":
+                     state_fingerprint(life_snapshot(entry))})
         await db.commit()
         await db.refresh(entry)
-        return {"ok": True, "entry": entry_out(entry)}
+        result = {"ok": True, "entry": entry_out(entry)}
+        if journal_entry is not None:
+            result["undo_journal_id"] = journal_entry.id
+        return result
 
 
 add_life_entry_tool = ToolDefinition(
@@ -1630,7 +1655,8 @@ async def set_automation_enabled_handler(
                    f"{'on' if auto.enabled else 'off'}"),
             inverse_kind="automation_restore",
             payload={"automation_id": auto.id,
-                     "previous_enabled": previous_enabled})
+                     "previous_enabled": previous_enabled,
+                     "after_enabled": bool(auto.enabled)})
         await db.commit()
         await db.refresh(auto)
         result = {"ok": True, "automation": _automation_out(auto),
@@ -1668,15 +1694,28 @@ async def delete_automation_handler(automation_id: str) -> dict[str, Any]:
         if auto is None or auto.user_id != owner_id:
             return {"error": "Automation not found"}
         deleted = {"id": auto.id, "name": auto.name}
+        # P49-UNDO: soft-delete snapshot (recreated off; run
+        # history is not kept).
+        from ..undo_journal import automation_snapshot, journal_add
+        entry = await journal_add(
+            db, owner_id, action="delete_automation",
+            surface="work.automations",
+            label=f"Deleted automation '{auto.name}'",
+            inverse_kind="automation_restore",
+            payload={"mode": "recreate", "automation_id": auto.id,
+                     "automation": automation_snapshot(auto)})
         await db.delete(auto)
         await db.commit()
-    return {"ok": True, "deleted": deleted,
-            "note": "Deleted. This cannot be undone."}
+    result = {"ok": True, "deleted": deleted,
+              "note": "Deleted. Undo can bring it back, turned off."}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
 
 
 delete_automation_tool = ToolDefinition(
     name="delete_automation",
-    description="Delete one of the user's automations permanently. This cannot be undone. Requires user approval.",
+    description="Delete one of the user's automations. Undo can bring it back turned off. Requires user approval.",
     parameters={"type": "object", "properties": {
         "automation_id": {"type": "string"}},
         "required": ["automation_id"], "additionalProperties": False},
@@ -3181,15 +3220,25 @@ async def delete_life_entry_handler(entry_id: str) -> dict[str, Any]:
             return {"error": "Life entry not found"}
         deleted = {"id": entry.id, "kind": entry.kind,
                    "title": entry.title}
+        from ..undo_journal import journal_add, life_snapshot
+        journal_entry = await journal_add(
+            db, owner_id, action="delete_life_entry",
+            surface="home",
+            label=f"Deleted {entry.kind} entry '{entry.title}'",
+            inverse_kind="life_restore",
+            payload={"entry": life_snapshot(entry)})
         await db.delete(entry)
         await db.commit()
-    return {"ok": True, "deleted": deleted,
-            "note": "Deleted. This cannot be undone."}
+    result = {"ok": True, "deleted": deleted,
+              "note": "Deleted. Undo can bring it back."}
+    if journal_entry is not None:
+        result["undo_journal_id"] = journal_entry.id
+    return result
 
 
 delete_life_entry_tool = ToolDefinition(
     name="delete_life_entry",
-    description="Delete one of the user's life entries (reminder, expense, shopping item...) permanently. This cannot be undone. Requires user approval.",
+    description="Delete one of the user's life entries (reminder, expense, shopping item...). Undo can bring it back. Requires user approval.",
     parameters={"type": "object", "properties": {
         "entry_id": {"type": "string"}},
         "required": ["entry_id"], "additionalProperties": False},
@@ -3248,9 +3297,20 @@ async def create_project_handler(name: str,
                           instructions=(instructions or "").strip()[:4000]
                           or None)
         db.add(project)
+        await db.flush()
+        from ..undo_journal import journal_add, project_fields, state_fingerprint
+        entry = await journal_add(
+            db, owner_id, action="create_project", surface="knowledge.projects",
+            label=f"Created project '{project.name}'",
+            inverse_kind="project_delete",
+            payload={"project_id": project.id, "after_fingerprint":
+                     state_fingerprint(project_fields(project))})
         await db.commit()
         await db.refresh(project)
-        return {"ok": True, "project": _project_out(project)}
+        result = {"ok": True, "project": _project_out(project)}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 create_project_tool = ToolDefinition(
@@ -3308,9 +3368,20 @@ async def create_goal_handler(title: str,
         goal = Goal(id=f"goal-{uuid.uuid4().hex[:12]}", user_id=owner_id, title=title.strip()[:200],
                     description=(description or "").strip()[:4000])
         db.add(goal)
+        await db.flush()
+        from ..undo_journal import goal_snapshot, journal_add, state_fingerprint
+        entry = await journal_add(
+            db, owner_id, action="create_goal", surface="home",
+            label=f"Created goal '{goal.title}'",
+            inverse_kind="goal_delete",
+            payload={"goal_id": goal.id, "after_fingerprint":
+                     state_fingerprint(goal_snapshot(goal))})
         await db.commit()
         await db.refresh(goal)
-        return {"ok": True, "goal": goal_out(goal)}
+        result = {"ok": True, "goal": goal_out(goal)}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 create_goal_tool = ToolDefinition(
@@ -3354,9 +3425,20 @@ async def create_task_handler(title: str, description: str = "",
                     goal_id=goal_id or None,
                     project_id=project_id or None, priority=priority)
         db.add(task)
+        await db.flush()
+        from ..undo_journal import journal_add, state_fingerprint, task_snapshot
+        entry = await journal_add(
+            db, owner_id, action="create_task", surface="home",
+            label=f"Created task '{task.title}'",
+            inverse_kind="task_delete",
+            payload={"task_id": task.id, "after_fingerprint":
+                     state_fingerprint(task_snapshot(task))})
         await db.commit()
         await db.refresh(task)
-        return {"ok": True, "task": task_out(task)}
+        result = {"ok": True, "task": task_out(task)}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 create_task_tool = ToolDefinition(
@@ -3389,10 +3471,23 @@ async def update_task_status_handler(task_id: str,
             return {"error": "Task not found"}
         previous_status = task.status
         set_task_status(task, status)
+        await db.flush()
+        from ..undo_journal import journal_add
+        entry = await journal_add(
+            db, owner_id, action="update_task_status",
+            surface="home",
+            label=f"Moved task '{task.title}' to {status}",
+            inverse_kind="task_restore",
+            payload={"mode": "status", "task_id": task.id,
+                     "previous_status": previous_status,
+                     "after_status": task.status})
         await db.commit()
         await db.refresh(task)
-        return {"ok": True, "task": task_out(task),
-                "previous_status": previous_status}
+        result = {"ok": True, "task": task_out(task),
+                  "previous_status": previous_status}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 update_task_status_tool = ToolDefinition(

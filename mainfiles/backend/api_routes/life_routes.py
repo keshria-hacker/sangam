@@ -168,9 +168,18 @@ async def patch_life_entry(entry_id: str, payload: LifePatchIn,
 async def delete_life_entry(entry_id: str, db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     entry = await _owned(db, entry_id, user.id)
+    from ..undo_journal import journal_add, life_snapshot
+    journal_entry = await journal_add(
+        db, user.id, action="delete_life_entry", surface="home",
+        label=f"Deleted {entry.kind} entry '{entry.title}'",
+        inverse_kind="life_restore",
+        payload={"entry": life_snapshot(entry)}, actor="user")
     await db.delete(entry)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if journal_entry is not None:
+        out["undo_journal_id"] = journal_entry.id
+    return out
 
 
 @router.get("/life/summary")

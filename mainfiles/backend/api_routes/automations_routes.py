@@ -203,9 +203,21 @@ async def delete_automation(automation_id: str, db: AsyncSession = Depends(get_d
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
         raise HTTPException(status_code=404, detail="Automation not found")
+    from ..undo_journal import automation_snapshot, journal_add
+    entry = await journal_add(
+        db, user.id, action="delete_automation",
+        surface="work.automations",
+        label=f"Deleted automation '{auto.name}'",
+        inverse_kind="automation_restore",
+        payload={"mode": "recreate", "automation_id": auto.id,
+                 "automation": automation_snapshot(auto)},
+        actor="user")
     await db.delete(auto)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.get("/automations/{automation_id}/briefings")
