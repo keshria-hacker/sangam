@@ -2901,6 +2901,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 .scroll-bottom-btn:hover{background:var(--bg-hover); color:var(--text-primary); transform:translateX(-50%) translateY(-2px);}
 .scroll-bottom-btn:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
+/* P49-UI42: new reply text arrived below while reading above. */
+.scroll-bottom-btn[data-new-below]::after{content:""; position:absolute; top:2px; right:2px; width:9px; height:9px; border-radius:50%; background:var(--accent); border:2px solid var(--bg-elevated);}
 
 /* ---------- Composer ---------- */
 .composer-wrap{flex:none; padding:0 var(--space-8) var(--space-5);}

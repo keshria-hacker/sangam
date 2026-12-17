@@ -294,6 +294,9 @@ SETTINGS_TABLE: dict[str, dict] = {
     # P47-UI40: message action rows (mirrors settings_schema.js).
     "messageActionsVisibility": {"type": "select", "default": "latest",
                                  "options": ["latest", "always", "hover"]},
+    # P49-UI42: copy message format (mirrors settings_schema.js).
+    "copyMessageFormat": {"type": "select", "default": "markdown",
+                          "options": ["markdown", "plain"]},
 }
 
 

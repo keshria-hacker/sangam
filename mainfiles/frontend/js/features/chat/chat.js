@@ -5,7 +5,7 @@
 import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { copyTextToClipboard, debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
 import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraftRecoveryPreference,
@@ -836,6 +836,20 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     dialog.showModal();
   }
 
+  // P49-UI42: a typed draft is never silently replaced. Suggestion
+  // cards, follow-up chips and floating quick actions used to
+  // overwrite the composer (and a follow-up chip then sent itself,
+  // taking the draft with it). Returns true when the replacement
+  // must not happen; the draft stays and the user is told plainly.
+  function draftBlocksReplacement(nextText) {
+    const input = elements.messageInput;
+    if (!input?.value.trim() || input.value === nextText) return false;
+    showToast({ type: 'info', title: 'Your draft was kept',
+      message: 'Send or clear your draft first, then pick this.' });
+    input.focus();
+    return true;
+  }
+
   function quoteMessage(message) {
     const input = elements.messageInput;
     if (!input || !getMessages().includes(message)) return;
@@ -859,7 +873,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const url = new URL(window.location.pathname, window.location.origin);
     url.hash = `chat=${chatId}&message=${message.id}`;
     try {
-      await navigator.clipboard.writeText(url.href);
+      await copyTextToClipboard(url.href);
       showToast({ type: 'success', title: 'Message link copied', message: 'Opening the link requires access to this Sangam backend.' });
     } catch {
       showToast({ type: 'error', title: 'Could not copy the message link' });
@@ -1934,9 +1948,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   async function handleFileSelection(fileList) {
     const accepted = [];
     let rejected = 0;
+    let emptyFiles = 0;
     let blockedImages = 0;
     let extraImages = 0;
     let extraFiles = 0;
+    let extraAudio = 0;
+    let audioCount = getAttachedFiles().filter((file) => file.isAudio).length;
     let mediaCount = getAttachedFiles().filter((file) => file.isImage || file.mediaId).length;
     let fileCount = getAttachedFiles().filter((file) => !file.isImage && !file.isAudio && !file.mediaId).length;
     const model = getWorkspaceModel();
@@ -1947,6 +1964,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const ext = extOf(name);
       const isImage = CHAT_IMAGE_EXTENSIONS.has(ext);
       const isAudio = CHAT_AUDIO_EXTENSIONS.has(ext);
+      if (!file.size) { emptyFiles++; return; }
+      if (isAudio && audioCount >= MAX_CHAT_FILES) { extraAudio++; return; }
+      if (isAudio) audioCount++;
       if (isImage && !supportsComposerImages(model)) { blockedImages++; return; }
       if (isImage && !acceptsChatImageExtension(ext, model)) { rejected++; return; }
       if (isImage && mediaCount >= 10) { extraImages++; return; }
@@ -1964,6 +1984,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (blockedImages) showToast({ type: 'info', title: 'Choose a model that accepts Chat images' });
     if (extraImages) showToast({ type: 'info', title: 'Up to 10 media attachments per message' });
     if (extraFiles) showToast({ type: 'info', title: 'Up to 10 files per message' });
+    if (extraAudio) showToast({ type: 'info', title: 'Up to 10 audio attachments per message' });
+    if (emptyFiles) showToast({ type: 'error', title: 'Empty file skipped', message: `${emptyFiles} file(s) had nothing in them.` });
 
     if (!accepted.length) return;
     const pending = accepted.map(({ file, name, ext, isImage, isAudio }) => {
@@ -2553,14 +2575,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
   async function copyReplyText(text) {
-    if (getSetting('copyFormattedText') === true && window.ClipboardItem) {
+    if (getSetting('copyFormattedText') === true && window.ClipboardItem
+        && navigator.clipboard?.write) {
       const html = renderMarkdown(text);
       await navigator.clipboard.write([new ClipboardItem({
         'text/html': new Blob([html], { type: 'text/html' }),
         'text/plain': new Blob([text], { type: 'text/plain' }),
       })]);
     } else {
-      await navigator.clipboard.writeText(text);
+      await copyTextToClipboard(text);
     }
   }
   function initPreferenceBehaviours(signal) {
@@ -2600,7 +2623,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         btn.type = 'button'; btn.textContent = String(action.label).slice(0, 40);
         btn.addEventListener('mousedown', (e) => {
           e.preventDefault();
-          elements.messageInput.value = String(action.prompt).replaceAll('{{CONTENT}}', text);
+          const next = String(action.prompt).replaceAll('{{CONTENT}}', text);
+          if (draftBlocksReplacement(next)) { bar.remove(); return; }
+          elements.messageInput.value = next;
           autoResizeTextarea(); elements.messageInput.focus(); bar.remove();
         });
         bar.appendChild(btn);
@@ -2654,6 +2679,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         chip.textContent = text;
         chip.title = data.source === 'model' ? 'Suggested follow-up' : 'Suggested follow-up (from the reply itself)';
         chip.addEventListener('click', () => {
+          // Queueing while generating keeps the draft; inserting or
+          // sending would replace it, so those paths ask first.
+          const queueing = getIsGenerating()
+            && getSetting('insertFollowUpToInput') !== true;
+          if (!queueing && draftBlocksReplacement(text)) return;
           if (getSetting('keepFollowUpPrompts') !== true) box.hidden = true;
           if (getSetting('insertFollowUpToInput') === true) {
             elements.messageInput.value = text;
@@ -3409,10 +3439,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       showToast({ type: 'info', title: 'Temporary chat', message: 'Send a new message instead — temporary replies are not saved.' });
       return;
     }
-    if (getChatHistoryLoad().status !== 'ready' || needsLatestHistory() || getIsGenerating() || !getLastUserText()) return;
+    if (getIsGenerating()) {
+      showToast({ type: 'info', title: 'Wait for this reply to finish',
+        message: 'Regenerate works once the current reply is done.' });
+      return;
+    }
+    if (getChatHistoryLoad().status !== 'ready' || needsLatestHistory() || !getLastUserText()) return;
     const messages = getMessages();
     const latest = messages.at(-1);
-    if (response && response !== latest) return;
+    if (response && response !== latest) {
+      showToast({ type: 'info', title: 'Only the latest reply can be regenerated',
+        message: 'Use Branch from here on this message to retry from this point.' });
+      return;
+    }
     if (latest?.generation?.audio_input) {
       showToast({ type: 'info', title: 'Attach the original WAV to a new message to use it again' });
       return;
@@ -3477,7 +3516,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   function continueResponse(response) {
     const interrupted = interruptedReplies.get(response);
-    if (getMessages().at(-1) !== response || response.content.length > 100_000) return;
+    if (getIsGenerating()) {
+      showToast({ type: 'info', title: 'Wait for this reply to finish',
+        message: 'Continue works once the current reply is done.' });
+      return;
+    }
+    if (getMessages().at(-1) !== response
+        || (typeof response.content === 'string' && response.content.length > 100_000)) {
+      showToast({ type: 'info', title: 'Only the latest reply can be continued',
+        message: 'Use Branch from here on this message to carry on from this point.' });
+      return;
+    }
     const pending = pendingForChat(getActiveChatId())
       || rearmRestoredPendingDraft(getActiveChatId());
     if (interrupted) {
@@ -3693,6 +3742,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         streamMetrics?.finishRender(startedAt, responseEl);
       }
       autoscroll?.scrollToBottomIfNearBottom();
+      autoscroll?.noteNewContent();
     };
     let generation = null;
     let replySaved = false;
@@ -5267,6 +5317,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // so the user attaches first and then sends. All other cards send.
     elements.suggestionCards.forEach((card) => {
       card.addEventListener('click', () => {
+        if (draftBlocksReplacement(card.dataset.prompt || '')) return;
         if (card.dataset.needsFile === 'true' && getAttachedFiles().length === 0) {
           elements.messageInput.value = card.dataset.prompt || '';
           autoResizeTextarea();
