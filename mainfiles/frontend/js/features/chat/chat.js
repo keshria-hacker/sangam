@@ -1064,6 +1064,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     return enabled;
   }
 
+  // P50-UI43: message-row prefs, CSS-applied.
+  function syncMessageActionPrefs(container) {
+    container.dataset.messageActions =
+      ['always', 'hover'].includes(getSetting('messageActionsVisibility'))
+        ? getSetting('messageActionsVisibility') : 'latest';
+    container.dataset.messageActionLabels =
+      getSetting('messageActionLabels') === 'icons' ? 'icons' : 'words';
+  }
+
   /**
    * Set unified send/stop button visual state.
    * - idle:       accent bg, ▲ send-arrow (sendBtn visible, stopBtn hidden)
@@ -1077,11 +1086,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     elements.messages?.toggleAttribute('data-generating', generating);
     // P47-UI40: append-path sends never re-render the list, so keep
     // the quiet-actions mode synced here too.
-    if (elements.messages) {
-      elements.messages.dataset.messageActions =
-        ['always', 'hover'].includes(getSetting('messageActionsVisibility'))
-          ? getSetting('messageActionsVisibility') : 'latest';
-    }
+    if (elements.messages) syncMessageActionPrefs(elements.messages);
     if (elements.retryBtn) elements.retryBtn.disabled = generating;
     syncReplyMediaControl(getWorkspaceModel());
     updateSendAvailability();
@@ -1232,7 +1237,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // Keep the previously-first message where it was on screen.
       if (scrollEl) scrollEl.scrollTop = oldTop + (scrollEl.scrollHeight - oldHeight);
     } catch (error) {
-      // Leave the button in place so the user can retry.
+      // P50-UI43: failed load-older says so; button stays for retry.
+      if (getActiveChatId() === chatId && getChatHistoryLoad() === history) {
+        showToast({ type: 'error', title: 'Could not load older messages',
+          message: error?.message || 'Try again in a moment.' });
+      }
     } finally {
       historyLoadingOlder = false;
       renderLoadOlderButton();
@@ -1245,9 +1254,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const container = elements.messages;
     if (!container) return;
     // P47-UI40: quiet message actions (setting-governed, CSS-applied).
-    container.dataset.messageActions =
-      ['always', 'hover'].includes(getSetting('messageActionsVisibility'))
-        ? getSetting('messageActionsVisibility') : 'latest';
+    syncMessageActionPrefs(container);
 
     const history = document.createDocumentFragment();
     for (const message of messages) history.append(buildMessageNode(message));
@@ -2954,7 +2961,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // Routing: check if a rule matches this message (backend evaluation).
     // P7-1: temporary chat uses the chosen model as-is.
     try {
-      if (temporaryMode) throw new Error('temporary');
+      if (temporaryMode) throw Object.assign(new Error('temporary'), { temporarySkip: true });
       const { evaluateRoutes } = await import('../routing/routes.js');
       if (!isCurrentSend()) return;
       const routedModel = requireImageInput || replyMedia ? null : await evaluateRoutes(text);
@@ -2990,7 +2997,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           showToast({ type: 'info', title: 'Routed', message: `Using ${match.name} (routing rule)` });
         }
       }
-    } catch {}
+    } catch (error) {
+      // P50-UI43: routing-check failure is announced, not silent.
+      if (!error?.temporarySkip && isCurrentSend()) {
+        showToast({ type: 'info', title: 'Routing check could not run',
+          message: `Sending with ${initialModel.name} as chosen.` });
+      }
+    }
 
     if (!isCurrentSend()) return;
     if (requireImageInput && !supportsComposerImages()) return;

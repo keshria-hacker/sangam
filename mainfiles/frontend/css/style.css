@@ -6327,3 +6327,11 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .provider-status-row{min-height:44px;}
   .inspector-panel .btn-secondary,.inspector-panel .btn-sm{min-height:44px;}
 }
+
+/* P50-UI43: icon-only message actions + chat 44px floors. */
+.messages[data-message-action-labels="icons"] .msg-action-label{display:none;}
+.messages[data-message-action-labels="icons"] .msg-actions > .msg-action-btn{padding-inline:var(--space-4);}
+@media (pointer:coarse){
+  .msg-edit-actions button{min-width:44px;min-height:44px;}
+  .clarify-btn{min-height:44px;}
+}

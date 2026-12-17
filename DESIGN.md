@@ -159,7 +159,7 @@ move, Enter to edit, Escape to close) with focus restored after
 re-renders (UI round 15); keep dialogs truly modal — Tab stays
 inside, focus returns on close (UI round 16); when a form needs
 something first, mark and focus the exact field instead of only
-showing a message (UI rounds 17–42); a submit that spends or
+showing a message (UI rounds 17–43); a submit that spends or
 changes something fires once and always re-enables, including
 email/calendar/routing/distribution double-send paths (UI rounds
 18–39); unseen states tell the truth — no silent returns, stuck
@@ -231,7 +231,12 @@ draft is never silently replaced by a suggestion, follow-up,
 quick or custom action, dead Regenerate/Continue clicks say why,
 malformed message rows never crash the render, empty/over-cap
 audio attachments are named, and the jump-to-latest button says
-when new reply text arrived below); one calm
+when new reply text arrived below; Chat UI43 — collapsed Thinking
+never re-renders unseen reasoning, one More menu open at a time
+(outside press closes, arrows move), empty replies never fake-copy
+or fake-save, feedback cannot double-toggle, message edit is
+IME-safe, auto-scroll-off still marks new text below, and
+load-older/routing/custom-action/panel failures say so); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
@@ -253,7 +258,9 @@ default, earlier rows on hover/focus, always on touch, Always
 one setting away) and how many recent chats Home lists
 (`homeRecentChats`, UI41) and what Copy puts on the clipboard
 (`copyMessageFormat`, UI42 — Markdown as written, or plain text
-as shown) are plain Appearance/Chat
+as shown) and message action labels (`messageActionLabels`, UI43
+— icon and word by default, icon only for a tighter row) are
+plain Appearance/Chat
 settings, and the details/inspector panel width is the user's
 (240–560px, UI33; phones still stack it full-width); verify in a
 real browser at desktop and mobile widths, empty and data-filled.

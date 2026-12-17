@@ -18,8 +18,10 @@ export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen })
   }
 
   function updateJumpButton() {
-    if (following || distanceFromBottom() < REENGAGE_THRESHOLD_PX) newBelow = false;
-    scrollBottomBtn?.classList.toggle('hidden', following || distanceFromBottom() < FOLLOW_THRESHOLD_PX);
+    // P50-UI43: auto-scroll off must still mark new text below.
+    const pinned = following && getSetting('autoScrollResponses') !== false;
+    if (pinned || distanceFromBottom() < REENGAGE_THRESHOLD_PX) newBelow = false;
+    scrollBottomBtn?.classList.toggle('hidden', pinned || distanceFromBottom() < FOLLOW_THRESHOLD_PX);
     // P49-UI42: scrolled up reading while a reply streams in, the
     // plain arrow said nothing about the new text below.
     if (scrollBottomBtn) {
@@ -96,7 +98,8 @@ export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen })
       finishScroll();
     },
     noteNewContent() {
-      if (!following && distanceFromBottom() >= FOLLOW_THRESHOLD_PX) {
+      if ((!following || getSetting('autoScrollResponses') === false)
+          && distanceFromBottom() >= FOLLOW_THRESHOLD_PX) {
         newBelow = true;
         updateJumpButton();
       }
