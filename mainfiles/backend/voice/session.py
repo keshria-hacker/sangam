@@ -171,6 +171,28 @@ def session_capabilities() -> dict:
             "actions (delete, publish, spend, send, activate, run "
             "code) always need a tap on the card."),
         "wake_word": WAKE_WORD,
+        "push_to_talk": True,
+        "push_to_talk_note": (
+            "Hold the microphone button to talk, release to "
+            "send; Ctrl+Shift+Space dictates into the field "
+            "you are in. This is the wake path until an "
+            "on-device wake-word engine is measured and "
+            "approved."),
+        "instant_commands": True,
+        "instant_commands_note": (
+            "Deterministic no-model commands (open surface, "
+            "time/date, what needs me, note, reminder, "
+            "calculate, spoken replies on/off, stop) run "
+            "before any model call, typed or spoken. Say "
+            "'instant help' for the list."),
+        "spoken_replies_by_default_setting": "voiceAutoSpeak",
+        "spoken_replies_note": (
+            "Voice conversation always speaks replies. For "
+            "typed chat, 'Speak replies aloud by default' in "
+            "Voice settings (or saying 'speak replies aloud') "
+            "turns spoken replies on through the configured "
+            "TTS engine, with browser read-aloud fallback."),
+        "egress_table": "/api/voice/egress",
         "live_speech_to_speech": False,
         "live_speech_to_speech_note": (
             "Turn-based voice over the configured STT/TTS engines "

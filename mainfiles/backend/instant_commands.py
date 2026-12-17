@@ -1,0 +1,410 @@
+"""backend.instant_commands — P48-WAKE instant no-model commands.
+
+Deterministic commands parsed and run with NO model call, so they
+work with no provider, no key, no net and a weak laptop — the
+voice/chat floor from REQ-L-05. A spoken turn reaches here through
+the same chat send a typed turn uses (voice session transcribes,
+then sends), so voice and text share this router by construction.
+
+Grammar is strict on purpose: a command must be the whole message
+in a known shape. Anything else returns ``handled: False`` and the
+normal chat pipeline (model) decides — the router never guesses,
+never half-runs a compound request, and never fakes a capability
+(wake word, general undo, OS volume/media/lock are answered
+honestly as not available in this form of Sangam).
+
+Commands: open <surface>, time/date, what needs me, note: <text>,
+remind me to <text> [in N minutes/hours | tomorrow | at H[:MM]
+am/pm], calculate <arithmetic> / what is <arithmetic>, speak
+replies aloud on/off, stop (speaking), undo (honest scope), wake
+word (honest not-available), instant help.
+
+Writes (note/reminder) are the signed-in user's own explicit
+command — the same consent as creating them in the UI — owner
+scoped, and carry an undo handle the frontend can act on.
+"""
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+_MAX_TEXT = 500
+
+_HELP = (
+    "Instant commands work with no model, no key and no internet:\n"
+    "- Open image tab (or any Sangam place: documents, workflows, "
+    "settings, calendar…)\n"
+    "- What time is it? / What is today's date?\n"
+    "- What needs me?\n"
+    "- Note: buy milk  (saves a quick note)\n"
+    "- Remind me to call home in 2 hours (or tomorrow, or at 5 pm)\n"
+    "- Calculate 12 * 30\n"
+    "- Speak replies aloud / Stop speaking replies\n"
+    "- Stop (stops Sangam talking)\n"
+    "- Undo (undoes your last instant note, reminder or setting "
+    "change in this session)\n"
+    "Anything else goes to your chosen model as usual."
+)
+
+_WAKE_ANSWER = (
+    "Wake word is not available yet, so Sangam is not listening "
+    "for one — I will not pretend otherwise. No on-device "
+    "wake-word engine is bundled, and always-listening needs an "
+    "engine whose model licence, Windows behaviour and "
+    "false-wake rate have been measured on your laptop first. "
+    "Use push-to-talk instead: hold the microphone button to "
+    "talk, release to send, or start Voice conversation from "
+    "the composer's More menu. The microphone is only on while "
+    "you speak."
+)
+
+_UNDO_ANSWER = (
+    "There is nothing from an instant command to undo in this "
+    "session. Undo on a result card still reverses that card's "
+    "change; a general undo for everything is not built yet, so "
+    "I have not undone anything."
+)
+
+_OS_ANSWER = (
+    "I cannot do that instantly yet: Sangam runs in its own "
+    "window and does not control your computer's volume, media, "
+    "brightness or lock screen. That belongs to the desktop-app "
+    "phase, with its own safety design. Nothing was changed."
+)
+
+
+def _clean(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip())
+
+
+def _strip_prefix(text: str) -> str:
+    """Drop a leading 'Sangam,' / 'please' so spoken forms match."""
+    text = re.sub(r"^(?:hey\s+)?sangam[,!\s]+", "", text,
+                  flags=re.IGNORECASE)
+    text = re.sub(r"^please\s+", "", text, flags=re.IGNORECASE)
+    return text.strip()
+
+
+def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command, strict grammar
+        text: str) -> dict[str, Any] | None:
+    """Parse one deterministic command, or None (not a command).
+
+    Pure: no I/O, no model. The returned dict is the plan;
+    ``run_instant_command`` executes it owner-scoped.
+    """
+    if not isinstance(text, str) or len(text) > _MAX_TEXT:
+        return None
+    raw = _strip_prefix(_clean(text))
+    low = raw.lower().rstrip(".!?").strip()
+    if not low:
+        return None
+
+    if low in ("instant help", "instant commands",
+               "what can you do without a model",
+               "what works without a model",
+               "commands without a model"):
+        return {"command": "help"}
+    if low in ("stop", "stop talking", "stop speaking",
+               "be quiet", "quiet"):
+        return {"command": "stop"}
+    if low in ("undo", "undo that", "undo it"):
+        return {"command": "undo"}
+    if re.fullmatch(
+            r"(turn on|enable|start|use|set up)?\s*(the\s+)?"
+            r"wake[ -]?word( please)?", low) or low in (
+            "hey sangam", "wake up sangam"):
+        return {"command": "wake_word"}
+    if re.fullmatch(
+            r"(speak|read) (replies|responses|answers) aloud"
+            r"( by default)?", low) or low in (
+            "speak replies", "read replies aloud by default",
+            "turn on spoken replies", "spoken replies on"):
+        return {"command": "spoken_replies", "value": True}
+    if re.fullmatch(
+            r"(stop|don't|do not) (speak|speaking|read|reading)"
+            r" (replies|responses|answers)( aloud)?", low) or low in (
+            "turn off spoken replies", "spoken replies off",
+            "mute replies"):
+        return {"command": "spoken_replies", "value": False}
+    if re.fullmatch(
+            r"(what('s| is) the )?(time|current time)"
+            r"( is it| now)?", low) or low in (
+            "what time is it", "tell me the time"):
+        return {"command": "time"}
+    if re.fullmatch(
+            r"(what('s| is) )?(today'?s date|the date|today)"
+            r"( is it)?", low) or low in (
+            "what day is it", "what is the date today"):
+        return {"command": "date"}
+    if low in ("what needs me", "what needs my attention",
+               "anything need me", "does anything need me",
+               "what happened", "status digest"):
+        return {"command": "what_needs_me"}
+    if re.fullmatch(
+            r"(turn (the )?volume (up|down)|volume (up|down)|"
+            r"mute( the)? (volume|sound|computer)|"
+            r"(play|pause|stop) (the )?(music|media|song)|"
+            r"next (song|track)|lock (the )?(computer|screen|pc)|"
+            r"(raise|lower|set) (the )?brightness.*)", low):
+        return {"command": "os_unavailable"}
+
+    # Arithmetic: only a bare expression after calculate/what is,
+    # validated again by the exact calculator before answering.
+    match = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)\s+"
+        r"([0-9][0-9.+*/() %\-]*)", low)
+    if match and re.search(r"[+*/%\-]", match.group(1)):
+        return {"command": "calculate",
+                "expression": match.group(1).strip()}
+
+    # Note: keep the user's own words/case for the saved text.
+    match = re.match(
+        r"(?:note|make a note|take a note|create a note|"
+        r"save a note|note that|remember that)"
+        r"(?:\s+saying|\s+that)?[:\s]+(.+)$",
+        raw, flags=re.IGNORECASE)
+    if match and match.group(1).strip(" ."):
+        return {"command": "note",
+                "text": match.group(1).strip()[:2000]}
+
+    match = re.match(r"remind me (?:to\s+)?(.+)$", raw,
+                     flags=re.IGNORECASE)
+    if match and match.group(1).strip(" ."):
+        return _parse_reminder(match.group(1).strip())
+
+    # Open surface: reuse the one manifest grammar; pure only —
+    # a compound ask belongs to the model path (which opens first).
+    from .capability_manifest import parse_open_intent  # noqa: PLC0415 — lazy: keep instant import light
+
+    intent = parse_open_intent(raw)
+    if intent and intent["pure"]:
+        return {"command": "open_surface",
+                "surface_id": intent["surface_id"]}
+    return None
+
+
+def _parse_reminder(rest: str) -> dict[str, Any] | None:
+    """'call home in 2 hours' / 'pay rent tomorrow at 9 am'.
+
+    Returns the plan with a relative due spec, or a plain
+    no-time reminder. An unparseable time phrase is kept in the
+    title and no due time is invented.
+    """
+    title = rest.rstrip(".").strip()
+    due: dict[str, Any] = {"kind": "none"}
+
+    match = re.search(
+        r"\s+in\s+(\d{1,4})\s*(minutes?|mins?|hours?|hrs?|days?)$",
+        title, flags=re.IGNORECASE)
+    if match:
+        amount = int(match.group(1))
+        unit = match.group(2).lower()
+        minutes = amount * (1 if unit.startswith("min") else
+                            60 if unit.startswith(("hour", "hr"))
+                            else 60 * 24)
+        if 1 <= minutes <= 60 * 24 * 366:
+            due = {"kind": "in_minutes", "minutes": minutes}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+(tomorrow|today)(?:\s+at\s+"
+            r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?$",
+            title, flags=re.IGNORECASE)
+        if match:
+            hour = int(match.group(2)) if match.group(2) else 9
+            minute = int(match.group(3) or 0)
+            hour = _hour24(hour, match.group(4))
+            if hour is not None and minute < 60:
+                due = {"kind": "day_at",
+                       "day": match.group(1).lower(),
+                       "hour": hour, "minute": minute}
+                title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        match = re.search(
+            r"\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            hour = _hour24(int(match.group(1)), match.group(3))
+            minute = int(match.group(2) or 0)
+            if hour is not None and minute < 60:
+                due = {"kind": "next_at", "hour": hour,
+                       "minute": minute}
+                title = title[:match.start()].strip()
+    if not title:
+        return None
+    return {"command": "reminder", "title": title[:200], "due": due}
+
+
+def _hour24(hour: int, meridiem: str | None) -> int | None:
+    if meridiem:
+        if not 1 <= hour <= 12:
+            return None
+        if meridiem.lower() == "pm" and hour != 12:
+            return hour + 12
+        if meridiem.lower() == "am" and hour == 12:
+            return 0
+        return hour
+    return hour if 0 <= hour <= 23 else None
+
+
+def _due_at(due: dict[str, Any],
+            now_local: datetime) -> datetime | None:
+    """Resolve a due spec to a naive-UTC instant (life_data shape).
+
+    ``now_local`` is this computer's local time; the reminder is
+    for the person at this computer, so 'at 5 pm' means 5 pm here.
+    """
+    kind = due.get("kind")
+    if kind == "in_minutes":
+        local = now_local + timedelta(minutes=int(due["minutes"]))
+    elif kind == "day_at":
+        local = now_local.replace(hour=int(due["hour"]),
+                                  minute=int(due["minute"]),
+                                  second=0, microsecond=0)
+        if due.get("day") == "tomorrow":
+            local += timedelta(days=1)
+    elif kind == "next_at":
+        local = now_local.replace(hour=int(due["hour"]),
+                                  minute=int(due["minute"]),
+                                  second=0, microsecond=0)
+        if local <= now_local:
+            local += timedelta(days=1)
+    else:
+        return None
+    return local.astimezone(UTC).replace(tzinfo=None)
+
+
+def _result(command: str, message: str, **extra: Any) -> dict:
+    return {"handled": True, "command": command,
+            "message": message, "model_used": False, **extra}
+
+
+async def run_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command
+        db: Any, *, user_id: str, text: str,
+        now_local: datetime | None = None) -> dict[str, Any]:
+    """Execute one instant command, or ``{"handled": False}``.
+
+    Owner-scoped; the caller commits. No model, no network.
+    """
+    plan = parse_instant_command(text)
+    if plan is None:
+        return {"handled": False, "model_used": False}
+    command = plan["command"]
+    moment = now_local or datetime.now().astimezone()
+
+    if command == "help":
+        return _result(command, _HELP)
+    if command == "stop":
+        return _result(
+            command, "Stopped speaking.",
+            visible_action={"kind": "stop_speaking"})
+    if command == "undo":
+        # The frontend intercepts undo when it holds an instant
+        # undo handle; reaching here means there is none.
+        return _result(command, _UNDO_ANSWER)
+    if command == "wake_word":
+        return _result(command, _WAKE_ANSWER)
+    if command == "os_unavailable":
+        return _result(command, _OS_ANSWER)
+    if command == "spoken_replies":
+        value = bool(plan["value"])
+        return _result(
+            command,
+            "Spoken replies are on. Sangam will read replies "
+            "aloud by default; voice conversation always speaks."
+            if value else
+            "Spoken replies are off. Voice conversation still "
+            "speaks while it is on.",
+            visible_action={"kind": "setting_changed",
+                            "key": "voiceAutoSpeak",
+                            "value": value},
+            undo_action={"kind": "setting",
+                         "key": "voiceAutoSpeak",
+                         "value": not value})
+    if command == "time":
+        return _result(command, (
+            f"It is {moment:%I:%M %p} on this computer "
+            f"({moment:%A, %d %B %Y}).").replace(" 0", " "))
+    if command == "date":
+        return _result(command, (
+            f"Today is {moment:%A, %d %B %Y} on this computer."))
+    if command == "calculate":
+        from .tools.calculator import calculate_arithmetic  # noqa: PLC0415 — lazy: keep instant import light
+
+        try:
+            answer = calculate_arithmetic(plan["expression"])
+        except ValueError as exc:
+            return _result(command, f"I cannot calculate that: {exc}")
+        return _result(
+            command,
+            f"{answer['expression']} = {answer['exact_result']}.")
+    if command == "open_surface":
+        from .capability_manifest import SURFACES  # noqa: PLC0415 — lazy: keep instant import light
+
+        surface_id = plan["surface_id"]
+        title = SURFACES[surface_id]["title"]
+        return _result(
+            command, f"Opening {title} for you now.",
+            visible_action={"kind": "open_surface",
+                            "surface_id": surface_id,
+                            "title": title,
+                            "item_id": None, "focus": None})
+    if command == "what_needs_me":
+        from .telling import what_needs_me  # noqa: PLC0415 — lazy: keep instant import light
+
+        payload = await what_needs_me(db, user_id=user_id)
+        return _result(command, payload["summary"],
+                       counts=payload["counts"],
+                       held_count=payload["held_count"])
+    if command == "note":
+        from .quick_notes import QuickNote, note_out, validate_note  # noqa: PLC0415 — lazy: keep instant import light
+
+        body = plan["text"]
+        title = body.split("\n", 1)[0][:80]
+        try:
+            clean_title, clean_body = validate_note(title, body)
+        except ValueError as exc:
+            return _result(command, f"I could not save that note: {exc}")
+        note = QuickNote(user_id=user_id, title=clean_title,
+                         body=clean_body, pinned=False)
+        db.add(note)
+        await db.flush()
+        return _result(
+            command, f"Saved as a quick note: “{clean_title}”. "
+                     "Say undo to remove it.",
+            note=note_out(note),
+            undo_action={"kind": "instant_note", "id": note.id,
+                         "label": clean_title})
+    if command == "reminder":
+        from .life_data import LifeEntry, entry_out, validate_entry  # noqa: PLC0415 — lazy: keep instant import light
+
+        try:
+            kind, title, _amount, _currency = validate_entry(
+                "reminder", plan["title"], None, "")
+        except ValueError as exc:
+            return _result(
+                command, f"I could not save that reminder: {exc}")
+        due_at = _due_at(plan["due"], moment)
+        entry = LifeEntry(user_id=user_id, kind=kind, title=title,
+                          note="", due_at=due_at)
+        db.add(entry)
+        await db.flush()
+        if due_at is None:
+            when = ("No time was given, so it is saved without a "
+                    "due time and Sangam will not announce it. "
+                    "Add a time like “in 2 hours” or “tomorrow "
+                    "at 9 am” next time.")
+        else:
+            local_due = due_at.replace(tzinfo=UTC).astimezone(
+                moment.tzinfo)
+            when = (f"Due {local_due:%A %d %B at %I:%M %p} "
+                    "on this computer.").replace(" 0", " ")
+        return _result(
+            command,
+            f"Reminder saved: “{title}”. {when} Say undo to "
+            "remove it.",
+            reminder=entry_out(entry),
+            undo_action={"kind": "instant_reminder",
+                         "id": entry.id, "label": title})
+    return {"handled": False, "model_used": False}

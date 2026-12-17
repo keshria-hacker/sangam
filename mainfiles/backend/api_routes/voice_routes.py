@@ -23,6 +23,15 @@ ordinary pending approval while sensitive ones still need a tap on
 the on-screen card. Wake word and live speech-to-speech are recorded
 as not available, never faked (SG-0676 stays Partial).
 
+P48-WAKE: ``POST /voice/instant-command`` runs deterministic
+no-model commands (open surface, time/date, what needs me, note,
+reminder, calculate, spoken-replies on/off, stop, honest wake-word
+answer) for typed and spoken turns alike — deliberately not gated
+by FEATURE_VOICE, because the no-model floor must work when voice
+is off too (the /voice prefix is this module's lazy-route prefix). ``GET /voice/egress`` serves the per-mode egress table
+(what leaves this computer, built from live engine/provider
+configuration). Wake word remains not available, never faked.
+
 P3-9: a local speech engine (VoiceStudio local-API shape — the engine is
 a separate local service, never vendored) can be configured per account
 via the ``voiceEngineBaseUrl`` setting (existing per-account settings
@@ -460,6 +469,46 @@ async def detect_recording_language(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+class InstantCommandIn(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/voice/instant-command")
+async def instant_command(
+    payload: InstantCommandIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Run one deterministic no-model command (P48-WAKE, REQ-L-05).
+
+    ``handled: false`` means the text is not an instant command
+    and the caller should send it through the normal chat
+    pipeline. No model is called either way; note/reminder
+    writes are owner-scoped and committed here.
+    """
+    from ..instant_commands import run_instant_command
+
+    result = await run_instant_command(
+        db, user_id=user.id, text=payload.text)
+    if result.get("handled"):
+        await db.commit()
+    return result
+
+
+@router.get("/voice/egress")
+async def voice_egress(user=Depends(get_current_user)):
+    """Per-mode egress table (P48-WAKE, REQ-L-07).
+
+    What leaves this computer in each chat/voice mode, built
+    from the live voice-engine resolution and configured
+    endpoints — never a static promise. Authenticated because
+    it names configured hosts; keys never appear.
+    """
+    from ..voice.egress import egress_table
+
+    return egress_table()
+
+
 @router.get("/voice/manifest")
 async def voice_manifest(user=Depends(get_current_user)):
     """P47-VOICE: voice-session tool manifest + honest capabilities.
@@ -477,8 +526,10 @@ async def voice_manifest(user=Depends(get_current_user)):
     register_builtin_tools()  # idempotent; registry is the chat source
     manifest = voice_tool_manifest(
         [t.name for t in tool_registry.get_enabled()])
+    from ..voice.egress import egress_table
+
     return {**manifest, "capabilities": session_capabilities(),
-            "engines": voice_status()}
+            "engines": voice_status(), "egress": egress_table()}
 
 
 class VoiceApprovalIn(BaseModel):

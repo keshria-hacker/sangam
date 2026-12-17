@@ -3226,6 +3226,10 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 /* D-P4-A3 (F-P2-06): engine status is a short list, not run-on fragments. */
 .voice-status-list{list-style:none; margin:0 0 var(--space-4); padding:0; display:flex; flex-direction:column; gap:var(--space-1); font-size:var(--text-sm); color:var(--text-secondary);}
 .voice-status-list strong{color:var(--text-primary); font-weight:600;}
+/* P48-WAKE egress rows: plain list, hairline dividers, no cards. */
+.voice-egress-row{padding:var(--space-4) 0; border-top:1px solid var(--border-soft);}
+.voice-egress-row p{margin:0; font-size:var(--text-sm); color:var(--text-primary);}
+.voice-egress-row .settings-hint{margin-top:var(--space-1);}
 .provider-status-row{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-5) var(--space-2); flex-wrap:wrap;}
 .provider-status-row .provider-dot{width:8px; height:8px;}
 .provider-status-row .provider-label{font-size:var(--text-sm); flex:1;}

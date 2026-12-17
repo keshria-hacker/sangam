@@ -1,0 +1,136 @@
+/**
+ * instant_commands.js — P48-WAKE deterministic no-model commands.
+ *
+ * A cheap candidate check runs before any model call; only
+ * candidate shapes reach POST /voice/instant-command, where
+ * the backend grammar is authoritative (backend/instant_commands.py
+ * — keep the candidate shapes in step; a candidate the backend
+ * declines falls through to the normal chat send untouched).
+ * Typed and spoken turns share this path because a voice turn is
+ * transcribed into the same chat send. Works with no model
+ * connected: chat.js runs this before the model check.
+ *
+ * Undo here is real but narrow: the last instant note, reminder
+ * or spoken-replies change from this session. Anything else gets
+ * the backend's honest answer — no general undo is claimed.
+ */
+import { apiDelete, apiPost } from '../../shared/http.js';
+import { getSetting } from '../../shared/settings_store.js';
+
+const CANDIDATE_RE = new RegExp(
+  '^(?:hey\\s+)?(?:sangam[,!\\s]+)?(?:please\\s+)?(?:'
+  + 'instant (?:help|commands)|what can you do without a model'
+  + '|what works without a model|commands without a model'
+  + '|stop(?: talking| speaking)?|be quiet|quiet'
+  + '|undo(?: that| it)?'
+  + '|(?:turn on |enable |start |use |set up )?(?:the )?wake[ -]?word'
+  + '|hey sangam|wake up sangam'
+  + '|(?:speak|read) (?:replies|responses|answers) aloud(?: by default)?'
+  + '|speak replies|turn on spoken replies|spoken replies on'
+  + '|(?:stop|don\'t|do not) (?:speak|speaking|read|reading)'
+  + ' (?:replies|responses|answers)(?: aloud)?'
+  + '|turn off spoken replies|spoken replies off|mute replies'
+  + '|what(?:\'s| is) the time|what time is it|tell me the time'
+  + '|time|current time'
+  + '|what(?:\'s| is) (?:today\'?s date|the date|today)'
+  + '|what day is it|what is the date today|today\'?s date|the date'
+  + '|what needs me|what needs my attention|anything need me'
+  + '|does anything need me|what happened|status digest'
+  + '|turn (?:the )?volume (?:up|down)|volume (?:up|down)'
+  + '|mute(?: the)? (?:volume|sound|computer)'
+  + '|(?:play|pause|stop) (?:the )?(?:music|media|song)'
+  + '|next (?:song|track)|lock (?:the )?(?:computer|screen|pc)'
+  + '|(?:raise|lower|set) (?:the )?brightness.*'
+  + '|(?:calculate|compute|what is|what\'s) [0-9][0-9.+*/() %\\-]*'
+  + '|(?:note|make a note|take a note|create a note|save a note'
+  + '|note that|remember that)[:\\s]+.+'
+  + '|remind me .+'
+  + ')[.!?]?\\s*$', 'i');
+
+/** True when the text could be an instant command (open-surface
+ * intents are checked separately by surface_actions). */
+export function isInstantCandidate(text) {
+  return typeof text === 'string' && text.length <= 500
+    && CANDIDATE_RE.test(text.trim());
+}
+
+let lastUndo = null; // {kind, id?, key?, value?, label}
+
+/**
+ * Try to run `text` as an instant command.
+ * Returns {message, command} when handled, else null (send
+ * normally). Network failure also returns null — the draft is
+ * never lost to the instant path; the model path decides.
+ */
+export async function tryInstantCommand(text) {
+  const trimmed = String(text || '').trim();
+  if (/^undo( that| it)?[.!?]?$/i.test(
+    trimmed.replace(/^(?:hey\s+)?sangam[,!\s]+/i, '')) && lastUndo) {
+    return runInstantUndo();
+  }
+  let result;
+  try {
+    const res = await apiPost(
+      '/voice/instant-command', { text: trimmed }, false);
+    if (!res.ok) return null;
+    result = await res.json();
+  } catch { return null; }
+  if (!result?.handled) return null;
+
+  const action = result.visible_action;
+  if (action?.kind === 'stop_speaking') {
+    try {
+      const voice = await import('../voice/controller.js');
+      voice.stopSpeaking();
+    } catch { /* nothing speaking */ }
+  } else if (action) {
+    // Capture the real previous setting before applying, so
+    // undo restores what was there — not just the opposite.
+    const previous = action.kind === 'setting_changed'
+      ? getSetting(action.key) : undefined;
+    try {
+      const surfaceActions = await import('./surface_actions.js');
+      await surfaceActions.executeVisibleAction(action);
+    } catch { /* message still tells the truth */ }
+    if (action.kind === 'setting_changed'
+        && result.undo_action?.kind === 'setting') {
+      lastUndo = { ...result.undo_action, value: previous,
+        label: 'spoken replies setting' };
+      return { message: result.message, command: result.command };
+    }
+  }
+  if (result.undo_action?.kind === 'instant_note'
+      || result.undo_action?.kind === 'instant_reminder') {
+    lastUndo = result.undo_action;
+  }
+  return { message: result.message, command: result.command };
+}
+
+async function runInstantUndo() {
+  const undo = lastUndo;
+  lastUndo = null;
+  try {
+    if (undo.kind === 'instant_note') {
+      await apiDelete(`/quick-notes/${encodeURIComponent(undo.id)}`);
+      return { message: `Undone — removed the note “${undo.label}”.`,
+        command: 'undo' };
+    }
+    if (undo.kind === 'instant_reminder') {
+      await apiDelete(`/life/entries/${encodeURIComponent(undo.id)}`);
+      return { message: `Undone — removed the reminder “${undo.label}”.`,
+        command: 'undo' };
+    }
+    if (undo.kind === 'setting') {
+      const surfaceActions = await import('./surface_actions.js');
+      await surfaceActions.executeVisibleAction({
+        kind: 'setting_changed', key: undo.key, value: undo.value });
+      return { message: 'Undone — spoken replies setting restored.',
+        command: 'undo' };
+    }
+  } catch {
+    lastUndo = undo; // failed undo stays undoable; say so plainly
+    return { message: 'Undo did not work — nothing was removed. '
+      + 'Try again, or delete it where it lives.', command: 'undo' };
+  }
+  return null;
+}
