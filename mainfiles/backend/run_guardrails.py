@@ -1814,5 +1814,16 @@ async def start_run_trigger_scheduler(app=None) -> None:
                     logger.info("Automations fired: %s",
                                 [(r["automation_id"], r["status"])
                                  for r in autos])
+                # P48-NIGHT: due overnight-queue items run in the
+                # same opt-in loop (caps + exactly-once claim in
+                # backend.night); finished nights get their morning
+                # report told, held until quiet hours end.
+                from .night import run_due as run_due_night_items
+
+                night = await run_due_night_items(db)
+                if night["ran"] or night["reports_told"]:
+                    logger.info("Night queue tick: %s",
+                                [(r["id"], r["status"])
+                                 for r in night["ran"]])
         except Exception:  # noqa: BLE001 — the scheduler never crashes the app
             logger.warning("run-trigger tick failed", exc_info=True)

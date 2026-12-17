@@ -573,6 +573,9 @@ CHAT_APPROVAL_TOOLS = frozenset({
     # Allow. Creating a draft (off) and reading run live.
     "update_workflow", "set_workflow_enabled", "delete_workflow",
     "run_workflow", "test_workflow_node",
+    # P48-NIGHT: queueing overnight work inside a budget cap is
+    # schedule + spend — waits for Allow.
+    "queue_for_night",
 })
 
 

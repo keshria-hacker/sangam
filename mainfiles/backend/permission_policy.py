@@ -122,7 +122,9 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      "delete_workflow", "run_workflow", "test_workflow_node",
      # P47-SURFACE-SETTINGS: settings/model writes ask in agent loop;
      # in chat only sensitive keys gate (providers._chat_approval).
-     "set_setting", "switch_model"}
+     "set_setting", "switch_model",
+     # P48-NIGHT: queueing overnight work/spend asks.
+     "queue_for_night"}
 )
 
 
@@ -165,6 +167,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "list_life_entries": "allow",
     "budget_status": "allow",
     "what_needs_me": "allow",  # P47-TELLING digest read
+    "night_report": "allow",  # P48-NIGHT morning report read
     "list_models_status": "allow",
     "list_connectors_status": "allow",
     "list_agents_skills": "allow",
@@ -229,6 +232,8 @@ PERMISSION_MATRIX: dict[str, str] = {
     # Writes: ask-tier (sensitive keys also gate in chat).
     "set_setting": "ask",
     "switch_model": "ask",
+    # P48-NIGHT: schedule + spend approval for tonight.
+    "queue_for_night": "ask",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

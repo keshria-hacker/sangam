@@ -506,6 +506,8 @@ const TOOL_ACTIVITY = {
   set_setting: ['Changing your setting', 'settings'],
   switch_model: ['Switching your model', 'settings.models'],
   what_needs_me: ['Checking what needs you', null],  // P47-TELLING (merged)
+  queue_for_night: ['Queueing it for tonight', 'work.automations'],  // P48-NIGHT
+  night_report: ['Reading your morning report', null],  // P48-NIGHT
 };
 
 export function toolActivityLabel(name) {
@@ -581,6 +583,12 @@ export function toolResultCard(toolCall) {
     case 'create_automation':
       return card(`${data.automation?.name || 'Automation'} (draft, off)`,
         data.automation?.id ? `/automations/${encodeURIComponent(data.automation.id)}` : null);
+    case 'queue_for_night':
+      // P48-NIGHT: undo cancels via the server descriptor; Open
+      // goes to automations where the night run history lives.
+      return card(`Tonight: ${data.item?.title || 'night task'} (queued)`);
+    case 'night_report':
+      return card(data.summary || 'Morning report');
     case 'add_life_entry':
       return card(data.entry?.title || 'Life entry',
         data.entry?.id ? `/life/entries/${encodeURIComponent(data.entry.id)}` : null);

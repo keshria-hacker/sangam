@@ -42,6 +42,9 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
     "create_task": ("delete", "task.id", None),
     "edit_photo": ("delete", "media_id", None),
     "create_workflow": ("delete", "workflow.id", None),  # P47 draft
+    # P48-NIGHT: undo cancels the queued night task (POST cancel).
+    "queue_for_night": ("restore", "item.id",
+                        "Cancel it any time before it starts."),
     # Previous state is kept: undo restores it.
     "update_artifact": ("restore", None,
                         "The previous version is kept in history."),
@@ -135,6 +138,7 @@ _DELETE_PATHS = {
 # plain-language note only.
 _RESTORE_PATHS = {
     "update_workflow": "/workflows/{id}/versions/{version_id}/restore",
+    "queue_for_night": "/night/queue/{id}/cancel",  # P48-NIGHT
 }
 
 
@@ -182,6 +186,15 @@ def undo_descriptor(tool_name: str,
                 "reason": "Undo is not available for this result."}
     if kind == "restore":
         template = _RESTORE_PATHS.get(tool_name)
+        if template and locator and "+" not in locator:
+            # P48-NIGHT: single-id restore (cancel the queued item).
+            created_id = _dig(result, locator)
+            if isinstance(created_id, str) and created_id.strip():
+                return {"kind": "restore",
+                        "path": template.format(
+                            id=quote(created_id, safe="")),
+                        "method": "POST", "label": "Undo",
+                        "reason": reason or ""}
         if template and locator and "+" in locator:
             id_path, version_path = locator.split("+", 1)
             created_id = _dig(result, id_path)

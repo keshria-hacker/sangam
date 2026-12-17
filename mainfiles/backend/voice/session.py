@@ -57,6 +57,7 @@ _SENSITIVE_EXPLICIT = frozenset({
     # for a sensitive key, which likewise needs the on-screen tap.
     "update_workflow", "set_workflow_enabled", "run_workflow",
     "test_workflow_node", "set_setting",
+    "queue_for_night",  # P48-NIGHT schedule+spend, tap-only
 })
 _SENSITIVE_PREFIXES = ("delete_", "publish_", "send_")
 

@@ -311,7 +311,7 @@ def test_everyday_agent_tool_read_only_no_password():
 
     names = registry.list_all()
     assert "everyday_tool" in names
-    assert len(names) == 78  # 63 + P17 extract_web_page + everyday_tool + P47 workflow x7 + surface/settings x5 + what_needs_me (merged)
+    assert len(names) == 80  # 63 + P17 extract_web_page + everyday_tool + P47 workflow x7 + surface/settings x5 + what_needs_me (merged) + P48 night x2
     tool = registry.get("everyday_tool")
     assert tool.read_only is True
     assert PERMISSION_MATRIX["everyday_tool"] == "allow"

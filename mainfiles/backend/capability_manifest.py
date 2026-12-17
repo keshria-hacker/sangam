@@ -157,6 +157,8 @@ TOOL_SURFACE: dict[str, str] = {
     "set_setting": "settings",
     "switch_model": "settings.models",
     "what_needs_me": "core",  # P47-TELLING (merged)
+    "queue_for_night": "work.automations",  # P48-NIGHT
+    "night_report": "core",  # P48-NIGHT morning report
     # Core chat helpers
     "web_search": "knowledge.research",
     "extract_web_page": "knowledge.files",

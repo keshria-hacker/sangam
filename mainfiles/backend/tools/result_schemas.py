@@ -338,6 +338,14 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "quiet_now": {"type": "boolean"},
         "items": {"type": "array", "items": _TOOL_RESULT},
     }, ["ok", "summary", "counts", "held_count", "quiet_now", "items"]),
+    "queue_for_night": _schema({
+        "ok": {"const": True}, "created": {"type": "boolean"},
+        "item": _TOOL_RESULT, "note": {"type": "string"},
+    }, ["ok", "created", "item", "note"]),
+    "night_report": _schema({
+        "ok": {"const": True}, "report": _TOOL_RESULT,
+        "summary": {"type": "string"}, "counts": _TOOL_RESULT,
+    }, ["ok", "report", "summary", "counts"]),
     "list_models_status": _schema({
         "models": {"type": "array", "items": _schema({
             "id": {"type": "string"}, "name": {"type": "string"},

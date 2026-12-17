@@ -659,6 +659,97 @@ async def what_needs_me_handler() -> dict[str, Any]:
     return payload
 
 
+async def queue_for_night_handler(title: str, task: str = "",
+                                  kind: str = "agent",
+                                  budget_usd_cap: float | None = None,
+                                  model: str = "",
+                                  run_after: str | None = None) -> dict[str, Any]:
+    """P48-NIGHT: pin a task for tonight. Ask-tier + chat-gated —
+    queueing is approving overnight work (and, for agent tasks, a
+    budget cap), so it waits for the user's Allow like scheduling.
+    Agent tasks need an explicit cap; nothing runs without one."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not all(isinstance(v, str) for v in (title, task, kind, model)):
+        return {"error": "title, task, kind and model must be text"}
+    from ..night import item_out, queue_item, scheduler_enabled
+
+    async with AsyncSessionLocal() as db:
+        try:
+            item, created = await queue_item(
+                db, user_id=owner_id, kind=kind.strip() or "agent",
+                title=title, task=task, model=model,
+                budget_usd_cap=budget_usd_cap, run_after=run_after)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        await db.commit()
+        out = item_out(item)
+    return {"ok": True, "created": created, "item": out,
+            "note": (f"Queued for the night of {out['night_date']} "
+                     f"inside a ${out['budget_usd_cap']:.2f} cap. "
+                     "Sangam will tell you the result in the "
+                     "morning report."
+                     if out["kind"] == "agent" else
+                     f"Queued for the night of {out['night_date']} "
+                     "(no model call, no spend). Sangam will tell "
+                     "you the result in the morning report.")
+            + ("" if scheduler_enabled() else
+               " The background scheduler is off, so it runs when "
+               "run-due is pressed while Sangam is open.")}
+
+
+queue_for_night_tool = ToolDefinition(
+    name="queue_for_night",
+    description="Queue a task for tonight: an agent task inside an explicit budget cap (required), or a no-spend briefing/backup/chat task. Use when the user says do it tonight / overnight / while I sleep. Requires user approval; Sangam reports back in the morning.",
+    parameters={"type": "object", "properties": {
+        "title": {"type": "string"},
+        "task": {"type": "string",
+                 "description": "What to do (agent), or the message to deliver (chat)"},
+        "kind": {"type": "string",
+                 "enum": ["agent", "briefing", "backup", "chat"],
+                 "default": "agent"},
+        "budget_usd_cap": {"type": "number",
+                           "description": "Explicit spending ceiling in USD; required for agent tasks"},
+        "model": {"type": "string",
+                  "description": "Optional provider::model id; empty = default model"},
+        "run_after": {"type": "string",
+                      "description": "Optional ISO start time; empty = tonight's quiet-hours start"}},
+        "required": ["title"], "additionalProperties": False},
+    handler=queue_for_night_handler, capabilities=["night_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def night_report_handler(night_date: str = "") -> dict[str, Any]:
+    """P48-NIGHT: "what did you do last night?" — the morning
+    report (done / failed / needs-you + caps), deterministic."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..night import morning_report
+
+    async with AsyncSessionLocal() as db:
+        payload = await morning_report(
+            db, user_id=owner_id,
+            night_date=night_date.strip() if isinstance(night_date, str) else "")
+        await db.commit()
+    return {"ok": True, "report": payload,
+            "summary": payload["summary"], "counts": payload["counts"]}
+
+
+night_report_tool = ToolDefinition(
+    name="night_report",
+    description="Read the morning report from night work: what was done, what failed, what needs the user, and the budget caps committed. Use when the user asks what happened overnight / last night / while they slept.",
+    parameters={"type": "object", "properties": {
+        "night_date": {"type": "string",
+                       "description": "Optional evening date YYYY-MM-DD; empty = most recent night"}},
+        "required": [], "additionalProperties": False},
+    handler=night_report_handler, capabilities=["night_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
 what_needs_me_tool = ToolDefinition(
     name="what_needs_me",
     description="Answer 'what needs me?': approvals waiting, failures, reminders due, calendar starting soon and finished work, in plain words. Use when the user asks what needs them, what happened, or for a status digest.",
@@ -3243,7 +3334,8 @@ FEATURE_TOOLS = [
     search_chats_tool, list_notes_tool, create_note_tool,
     list_artifacts_tool, create_artifact_tool, list_automations_tool,
     create_automation_tool, list_life_entries_tool, add_life_entry_tool,
-    budget_status_tool, what_needs_me_tool, list_models_status_tool,
+    budget_status_tool, what_needs_me_tool, queue_for_night_tool,
+    night_report_tool, list_models_status_tool,
     list_connectors_status_tool, list_agents_skills_tool, speak_text_tool,
     publish_artifact_tool, list_eval_tasks_tool, create_eval_task_tool,
     # P10-AGENT: read/update/delete existing work + projects/goals/tasks.

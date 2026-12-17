@@ -1,0 +1,759 @@
+"""night.py — P48-NIGHT: overnight queue + morning report (REQ-I).
+
+The SleepyToken pattern adapted inside Sangam's rules, never its
+no-questions autonomy: he pins tasks for tonight, each agent task
+carries an explicit budget cap he approved, Sangam runs them while
+he sleeps, and in the morning Sangam *tells* him what happened
+(REQ-I-16, on the P47 telling queue). Honest boundaries:
+
+* **Pinned tasks only.** Nothing mines his notes or picks its own
+  work in this slice (REQ-I-04→08 stay later). Queueing is the
+  approval: from the API he queues it himself; from chat the
+  ``queue_for_night`` tool is ask-tier and chat-approval-gated.
+* **Caps before spend, never silent.** Per-item cap (required for
+  agent items), per-item and per-night ceilings in prefs, checked
+  at queue time and again at run time. Execution goes through the
+  existing automation executor, so the per-run worst-case budget
+  gate, the global budget reservation, run history, notifications
+  and the agent approval tiers all apply unchanged — a sensitive
+  step at 3 a.m. still waits for his Allow and lands in the report
+  as needs-you, it is never auto-approved. Nothing here activates,
+  publishes, sends or pushes anything.
+* **No other vendor's quota.** Sangam runs its own agents/models
+  (local or his API routes) inside those caps. It does not drive
+  consumer subscriptions or claim free quota (REQ-I-03).
+* **Exactly once.** A conditional UPDATE claims a queued item;
+  only the winner runs it. A run whose process died is marked
+  interrupted and reported, never silently re-run (re-running
+  could spend twice).
+* **Quiet hours govern telling.** Default start is tonight's
+  quiet-hours start (telling prefs); the morning report telling is
+  held until quiet ends by the telling engine itself. An explicit
+  start time he set is honoured as given.
+* The runner rides the existing opt-in scheduler
+  (``SANGAM_RUN_TRIGGERS=1``); without it, queued items wait and
+  ``POST /night/run-due`` (or the report read) says so plainly.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import math
+import os
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import func, select, update
+
+from .night_models import NightItem, NightReport
+
+logger = logging.getLogger(__name__)
+
+KINDS = ("agent", "briefing", "backup", "chat")
+DETERMINISTIC_KINDS = ("briefing", "backup", "chat")
+STATUSES = ("queued", "running", "done", "failed", "needs_you",
+            "cancelled", "interrupted")
+TERMINAL = ("done", "failed", "needs_you", "cancelled", "interrupted")
+# A running item older than this belongs to a dead process.
+STALE_RUNNING = timedelta(hours=2)
+
+DEFAULT_PREFS: dict[str, Any] = {
+    "enabled": True,
+    "max_items_per_night": 6,
+    "max_budget_usd_per_item": 1.0,
+    "max_budget_usd_per_night": 2.0,
+}
+
+_NIGHT_TASK_NOTE = (
+    "\n\n[Night task: the user queued this for overnight with an "
+    "explicit budget cap and is asleep. Do the work inside Sangam. "
+    "Do not delete, publish, send, spend beyond the cap, or turn "
+    "anything on; if a step needs the user's approval, stop and say "
+    "plainly what needs them in the morning.]"
+)
+
+
+def _naive_utc(now: datetime | None) -> datetime:
+    if now is None:
+        return datetime.now(UTC).replace(tzinfo=None)
+    if now.tzinfo is not None:
+        return now.astimezone(UTC).replace(tzinfo=None)
+    return now
+
+
+def _zone(name: Any) -> ZoneInfo:
+    try:
+        return ZoneInfo(str(name or "UTC"))
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def scheduler_enabled() -> bool:
+    return os.environ.get("SANGAM_RUN_TRIGGERS") == "1"
+
+
+# ---------------------------------------------------------------------------
+# Prefs (settings blob's backend-owned "night" key, telling precedent)
+# ---------------------------------------------------------------------------
+
+def validate_prefs(payload: Any) -> dict[str, Any]:
+    """Normalise night prefs or raise ValueError, plainly. Unknown
+    keys are refused, never stored; caps fail closed."""
+    if not isinstance(payload, dict):
+        raise ValueError("Night settings must be an object.")  # noqa: TRY004 — ValueError is the 422 contract
+    unknown = set(payload) - set(DEFAULT_PREFS)
+    if unknown:
+        raise ValueError(f"Unknown night setting(s): {', '.join(sorted(unknown))}.")
+    prefs = dict(DEFAULT_PREFS)
+    if "enabled" in payload:
+        if not isinstance(payload["enabled"], bool):
+            raise ValueError("enabled must be true or false.")
+        prefs["enabled"] = payload["enabled"]
+    if "max_items_per_night" in payload:
+        value = payload["max_items_per_night"]
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not 1 <= value <= 24:
+            raise ValueError("max_items_per_night must be a whole number from 1 to 24.")
+        prefs["max_items_per_night"] = value
+    for key in ("max_budget_usd_per_item", "max_budget_usd_per_night"):
+        if key in payload:
+            value = payload[key]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                    or not math.isfinite(float(value)) \
+                    or not 0 <= float(value) <= 10_000:
+                raise ValueError(f"{key} must be an amount from 0 to 10000.")
+            prefs[key] = float(value)
+    if prefs["max_budget_usd_per_item"] > prefs["max_budget_usd_per_night"] \
+            and prefs["max_budget_usd_per_night"] > 0:
+        raise ValueError(
+            "The per-item budget cap cannot be above the per-night cap.")
+    return prefs
+
+
+def _prefs_from_blob(blob: dict) -> dict[str, Any]:
+    stored = blob.get("night") if isinstance(blob, dict) else None
+    if not isinstance(stored, dict):
+        return validate_prefs({})
+    try:
+        return validate_prefs(stored)
+    except ValueError:
+        # Damaged stored caps must not silently widen: calm defaults.
+        return validate_prefs({})
+
+
+async def load_prefs(db: Any, user_id: str) -> tuple[dict[str, Any], dict]:
+    from .models import UserPreference  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+    from .settings_blob import parse_settings_blob  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+
+    pref = await db.get(UserPreference, user_id)
+    blob = parse_settings_blob(pref.settings_json if pref else None)
+    return _prefs_from_blob(blob), blob
+
+
+async def save_prefs(db: Any, user_id: str, payload: Any) -> dict[str, Any]:
+    from .models import UserPreference  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+    from .settings_blob import (  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+        SettingsBlobCorrupt,
+        parse_settings_blob,
+        settings_write_lock,
+    )
+
+    prefs = validate_prefs(payload)
+    async with settings_write_lock(user_id):
+        pref = await db.get(UserPreference, user_id)
+        if pref is None:
+            pref = UserPreference(user_id=user_id)
+            db.add(pref)
+        try:
+            blob = parse_settings_blob(pref.settings_json, for_write=True)
+        except SettingsBlobCorrupt as exc:
+            raise ValueError(str(exc)) from None
+        blob["night"] = prefs
+        pref.settings_json = json.dumps(blob)
+        await db.commit()
+    return prefs
+
+
+# ---------------------------------------------------------------------------
+# When is "tonight"?
+# ---------------------------------------------------------------------------
+
+def night_date_for(moment_utc: datetime, zone: ZoneInfo) -> str:
+    """The evening date a moment belongs to: 23:00 → today, 02:00 →
+    yesterday (the night that started yesterday evening)."""
+    local = moment_utc.replace(tzinfo=UTC).astimezone(zone)
+    return (local - timedelta(hours=12)).strftime("%Y-%m-%d")
+
+
+def default_run_after(telling_prefs: dict, now: datetime) -> datetime:
+    """Tonight's quiet-hours start (naive UTC); now if already in
+    quiet hours; 23:00 local when quiet hours are switched off."""
+    from .telling import in_quiet_hours  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+
+    if in_quiet_hours(telling_prefs, now):
+        return now
+    zone = _zone(telling_prefs.get("timezone"))
+    start_raw = telling_prefs.get("quiet_start") or "23:00"
+    hour, minute = (int(part) for part in start_raw.split(":"))
+    local = now.replace(tzinfo=UTC).astimezone(zone)
+    start_local = local.replace(hour=hour, minute=minute, second=0,
+                                microsecond=0)
+    if start_local <= local:
+        start_local += timedelta(days=1)
+    return start_local.astimezone(UTC).replace(tzinfo=None)
+
+
+def _parse_run_after(raw: Any) -> datetime:
+    if isinstance(raw, datetime):
+        return _naive_utc(raw)
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("run_after must be an ISO date-time.")
+    try:
+        parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError("run_after must be an ISO date-time.") from None
+    return _naive_utc(parsed)
+
+
+# ---------------------------------------------------------------------------
+# Queue
+# ---------------------------------------------------------------------------
+
+def item_out(item: NightItem) -> dict[str, Any]:
+    return {
+        "id": item.id, "kind": item.kind, "title": item.title,
+        "task": item.task, "model": item.model,
+        "budget_usd_cap": item.budget_usd_cap, "status": item.status,
+        "night_date": item.night_date,
+        "run_after": item.run_after.isoformat() if item.run_after else None,
+        "automation_id": item.automation_id, "detail": item.detail,
+        "model_invoked": bool(item.model_invoked),
+        "created_at": item.created_at.isoformat() if item.created_at else None,
+        "started_at": item.started_at.isoformat() if item.started_at else None,
+        "finished_at": item.finished_at.isoformat() if item.finished_at else None,
+    }
+
+
+async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
+    db: Any, *, user_id: str, kind: str, title: str, task: str = "",
+    model: str = "", budget_usd_cap: Any = None, run_after: Any = None,
+    dedupe_key: str = "", now: datetime | None = None,
+) -> tuple[NightItem, bool]:
+    """Queue one night task. Returns (item, created).
+
+    The approval envelope is enforced here, before anything is
+    stored: agent items need an explicit positive cap inside the
+    per-item/per-night ceilings; deterministic kinds carry no cap
+    and make no model call. Never commits — the caller owns the
+    transaction (telling precedent)."""
+    from .telling import load_prefs as load_telling_prefs  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+
+    moment = _naive_utc(now)
+    if kind not in KINDS:
+        raise ValueError(
+            f"kind must be one of {', '.join(KINDS)}.")
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("A night task needs a title.")
+    if not isinstance(task, str):
+        raise ValueError("task must be text.")  # noqa: TRY004 — ValueError is the 422 contract
+    if kind in ("agent", "chat") and not task.strip():
+        raise ValueError(
+            "An agent night task needs task text saying what to do."
+            if kind == "agent" else
+            "A chat night task needs the message text to deliver.")
+    if not isinstance(model, str):
+        raise ValueError("model must be text.")  # noqa: TRY004 — ValueError is the 422 contract
+    prefs, _blob = await load_prefs(db, user_id)
+    if not prefs["enabled"]:
+        raise ValueError(
+            "Night work is switched off in night settings; "
+            "nothing was queued.")
+    if kind == "agent":
+        if budget_usd_cap is None:
+            raise ValueError(
+                "An agent night task needs an explicit budget cap "
+                "(budget_usd_cap) — Sangam never spends overnight "
+                "without one.")
+        if isinstance(budget_usd_cap, bool) \
+                or not isinstance(budget_usd_cap, (int, float)) \
+                or not math.isfinite(float(budget_usd_cap)) \
+                or float(budget_usd_cap) <= 0:
+            raise ValueError("budget_usd_cap must be a positive amount.")
+        cap = float(budget_usd_cap)
+        if cap > prefs["max_budget_usd_per_item"]:
+            raise ValueError(
+                f"That cap (${cap:.2f}) is above your per-item night "
+                f"cap (${prefs['max_budget_usd_per_item']:.2f}). "
+                "Lower it, or raise the cap in night settings.")
+        if cap > prefs["max_budget_usd_per_night"]:
+            raise ValueError(
+                f"That cap (${cap:.2f}) is above your per-night cap "
+                f"(${prefs['max_budget_usd_per_night']:.2f}).")
+    else:
+        if budget_usd_cap not in (None, 0, 0.0):
+            raise ValueError(
+                f"A {kind} night task makes no model call, so it "
+                "takes no budget cap.")
+        cap = 0.0
+
+    telling_prefs, _tb = await load_telling_prefs(db, user_id)
+    explicit = run_after is not None
+    start = _parse_run_after(run_after) if explicit else \
+        default_run_after(telling_prefs, moment)
+    zone = _zone(telling_prefs.get("timezone"))
+    night_date = night_date_for(start, zone)
+
+    key = f"{user_id}:{dedupe_key}"[:200] if dedupe_key else None
+    if key:
+        existing = (await db.execute(select(NightItem).where(
+            NightItem.dedupe_key == key))).scalars().first()
+        if existing is not None and existing.status in ("queued", "running"):
+            return existing, False
+        if existing is not None:
+            # A finished item with the same key is history; queueing
+            # again is a new decision, under a fresh key.
+            key = f"{key}:{uuid.uuid4().hex[:8]}"[:200]
+
+    queued_count = (await db.execute(select(func.count()).where(
+        NightItem.user_id == user_id,
+        NightItem.night_date == night_date,
+        NightItem.status != "cancelled",
+    ))).scalar() or 0
+    if queued_count >= prefs["max_items_per_night"]:
+        raise ValueError(
+            f"Tonight already has {queued_count} task(s) "
+            f"(your cap is {prefs['max_items_per_night']} a night). "
+            "Cancel one, or raise the cap in night settings.")
+
+    item = NightItem(
+        user_id=user_id, kind=kind, title=title.strip()[:200],
+        task=task.strip()[:8000], model=model.strip()[:200],
+        budget_usd_cap=cap, status="queued", night_date=night_date,
+        run_after=start, run_after_explicit=explicit, dedupe_key=key,
+        created_at=moment, updated_at=moment)
+    db.add(item)
+    await db.flush()
+    return item, True
+
+
+async def list_items(db: Any, *, user_id: str, night_date: str = "",
+                     limit: int = 50) -> list[NightItem]:
+    query = select(NightItem).where(NightItem.user_id == user_id)
+    if night_date:
+        query = query.where(NightItem.night_date == night_date)
+    rows = (await db.execute(
+        query.order_by(NightItem.run_after, NightItem.created_at)
+        .limit(max(1, min(int(limit or 50), 200))))).scalars().all()
+    return list(rows)
+
+
+async def cancel_item(db: Any, *, user_id: str, item_id: str,
+                      now: datetime | None = None) -> NightItem | None:
+    """Cancel a still-queued item (owner-scoped, idempotent). A
+    running item cannot be cancelled from here — it finishes and
+    the report says what happened."""
+    item = await db.get(NightItem, item_id)
+    if item is None or item.user_id != user_id:
+        return None
+    if item.status == "queued":
+        item.status = "cancelled"
+        item.detail = "Cancelled before it started."
+        item.finished_at = _naive_utc(now)
+        item.updated_at = _naive_utc(now)
+        await db.flush()
+    return item
+
+
+# ---------------------------------------------------------------------------
+# Runner
+# ---------------------------------------------------------------------------
+
+async def _recover_stale(db: Any, now: datetime) -> int:
+    """Running items whose process died: interrupted, reported,
+    never silently re-run."""
+    result = await db.execute(
+        update(NightItem)
+        .where(NightItem.status == "running",
+               NightItem.started_at.is_not(None),
+               NightItem.started_at < now - STALE_RUNNING)
+        .values(status="interrupted", finished_at=now, updated_at=now,
+                detail=("Sangam stopped while this was running, so it "
+                        "did not finish. It was not re-run "
+                        "automatically, because re-running could "
+                        "spend twice — queue it again if you still "
+                        "want it.")))
+    return int(result.rowcount or 0)
+
+
+async def _night_started(db: Any, user_id: str, night_date: str) -> list[NightItem]:
+    rows = (await db.execute(select(NightItem).where(
+        NightItem.user_id == user_id,
+        NightItem.night_date == night_date,
+        NightItem.started_at.is_not(None),
+    ))).scalars().all()
+    return list(rows)
+
+
+def _automation_for(item: NightItem) -> Any:
+    """The one-shot automation that executes this item: disabled (the
+    scheduler never fires it), max one run, per-run budget ceiling =
+    the approved cap. All spend gates/history/notifications are the
+    automation executor's, unchanged."""
+    from .models import Automation  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+
+    config: dict[str, Any] = {
+        "night_item_id": item.id,
+        "max_runs": 1,
+        "max_model_runs": 1,
+    }
+    if item.kind == "agent":
+        config["task"] = item.task + _NIGHT_TASK_NOTE
+        config["budget_usd_per_run"] = item.budget_usd_cap
+        if item.model:
+            config["model"] = item.model
+    elif item.kind == "chat":
+        config["task"] = item.task
+        config["message"] = item.task
+    return Automation(
+        id=f"night-{uuid.uuid4().hex[:12]}", user_id=item.user_id,
+        name=f"Night: {item.title}"[:200], trigger="daily",
+        action=item.kind, config_json=json.dumps(config), enabled=False,
+        created_at=datetime.now(UTC))
+
+
+async def _run_one(  # noqa: PLR0915 — claim, caps, execute, report in one place
+        db: Any, item: NightItem, now: datetime) -> dict[str, Any]:
+    """Claim (exactly once) and execute one due item."""
+    from .automations import execute_automation  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+
+    item_id, user_id, night_date = item.id, item.user_id, item.night_date
+    title, kind, cap = item.title, item.kind, item.budget_usd_cap
+    prefs, _blob = await load_prefs(db, user_id)
+
+    async def _needs_you(detail: str) -> dict[str, Any]:
+        # Only a still-queued item can be parked; a concurrent claim
+        # winner owns it otherwise.
+        result = await db.execute(
+            update(NightItem)
+            .where(NightItem.id == item_id, NightItem.status == "queued")
+            .values(status="needs_you", detail=detail,
+                    finished_at=now, updated_at=now))
+        await db.commit()
+        return {"id": item_id, "title": title, "status": "needs_you"
+                if result.rowcount else "already_claimed",
+                "detail": detail}
+
+    if not prefs["enabled"]:
+        return await _needs_you(
+            "Night work was switched off before this ran, so it did "
+            "not run. Turn it back on in night settings and queue it "
+            "again if you still want it.")
+    started = await _night_started(db, user_id, night_date)
+    if len(started) >= prefs["max_items_per_night"]:
+        return await _needs_you(
+            f"Tonight's task cap ({prefs['max_items_per_night']}) was "
+            "already reached, so this did not run.")
+    if kind == "agent":
+        committed = sum(row.budget_usd_cap for row in started
+                        if row.kind == "agent")
+        if committed + cap > prefs["max_budget_usd_per_night"]:
+            return await _needs_you(
+                f"Tonight's budget cap "
+                f"(${prefs['max_budget_usd_per_night']:.2f}) would be "
+                f"passed by this task's cap (${cap:.2f}; "
+                f"${committed:.2f} already committed tonight), so "
+                "the model was not called.")
+
+    token = uuid.uuid4().hex
+    claimed = await db.execute(
+        update(NightItem)
+        .where(NightItem.id == item_id, NightItem.status == "queued")
+        .values(status="running", claim_token=token, started_at=now,
+                updated_at=now))
+    await db.commit()
+    if not claimed.rowcount:
+        return {"id": item_id, "title": title, "status": "already_claimed",
+                "detail": "Another runner claimed this task; it runs once."}
+
+    fresh = await db.get(NightItem, item_id)
+    auto = _automation_for(fresh)
+    db.add(auto)
+    fresh.automation_id = auto.id
+    await db.commit()
+    await db.refresh(auto)
+
+    # Approvals already waiting are not this item's doing; new ones
+    # after the run are its needs-you.
+    from .agent_runtime.approval import CHANNEL  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+
+    approvals_before = {entry.id for entry in
+                        CHANNEL.pending(owner_id=user_id, filter_owner=True)}
+    status, detail, model_invoked = "done", "", kind == "agent"
+    try:
+        result = await execute_automation(auto, db)
+        run_status = str(result.get("status") or "completed")
+        model_invoked = bool(result.get("model_invoked"))
+        if run_status in ("budget_blocked", "capped"):
+            status = "needs_you"
+            detail = str(result.get("detail") or
+                         "A budget cap stopped this before any spend.")
+        elif not result.get("ok", True):
+            status = "failed"
+            detail = str(result.get("detail") or result.get("error") or
+                         "It did not finish.")
+        else:
+            detail = _done_detail(kind, result)
+    except Exception as exc:  # noqa: BLE001 — plain failure, reported
+        status = "failed"
+        detail = (f"It did not finish: {str(exc)[:400]}" if str(exc)
+                  else "It did not finish.")
+        with contextlib.suppress(Exception):
+            await db.rollback()
+    new_approvals = [entry for entry in
+                     CHANNEL.pending(owner_id=user_id, filter_owner=True)
+                     if entry.id not in approvals_before]
+    if new_approvals and status == "done":
+        status = "needs_you"
+        tools = ", ".join(sorted({entry.tool for entry in new_approvals}))
+        detail = (f"{detail} It stopped at a step that needs your "
+                  f"approval ({tools}) — nothing was approved for you; "
+                  "decide in the approval strip.").strip()
+    # Terminal write only if the claim is still ours.
+    await db.execute(
+        update(NightItem)
+        .where(NightItem.id == item_id, NightItem.status == "running",
+               NightItem.claim_token == token)
+        .values(status=status, detail=detail[:2000],
+                model_invoked=model_invoked, finished_at=_naive_utc(None),
+                updated_at=_naive_utc(None)))
+    await db.commit()
+    return {"id": item_id, "title": title, "status": status,
+            "detail": detail, "night_date": night_date}
+
+
+def _done_detail(kind: str, result: dict) -> str:
+    if kind == "agent":
+        return "Finished. The result is in Automations run history " \
+               f"({result.get('run_id') or 'night run'})."
+    if kind == "briefing":
+        return "Morning briefing prepared in chat."
+    if kind == "backup":
+        return "Backup finished and recorded in Automations history."
+    if kind == "chat":
+        return "Message delivered to a new chat."
+    return "Finished."
+
+
+async def run_due(db: Any, *, now: datetime | None = None, limit: int = 20,
+                  force: bool = False,
+                  user_id: str | None = None) -> dict[str, Any]:
+    """Run due queued items (the scheduler tick and the manual
+    run-due route share this). Quiet-hours hold: a default-timed
+    item only starts inside quiet hours (or when quiet hours are
+    off); an explicit start time, or ``force`` from the user who is
+    present, overrides the hold — caps are never overridden."""
+    from .telling import in_quiet_hours  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+    from .telling import load_prefs as load_telling_prefs  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+
+    moment = _naive_utc(now)
+    recovered = await _recover_stale(db, moment)
+    await db.commit()
+    query = select(NightItem).where(
+        NightItem.status == "queued", NightItem.run_after <= moment)
+    if user_id:
+        query = query.where(NightItem.user_id == user_id)
+    rows = (await db.execute(
+        query.order_by(NightItem.run_after, NightItem.created_at)
+        .limit(max(1, min(int(limit or 20), 100))))).scalars().all()
+    results: list[dict[str, Any]] = []
+    held = 0
+    prefs_cache: dict[str, dict] = {}
+    for item in rows:
+        if not force and not item.run_after_explicit:
+            if item.user_id not in prefs_cache:
+                prefs_cache[item.user_id], _b = await load_telling_prefs(
+                    db, item.user_id)
+            telling_prefs = prefs_cache[item.user_id]
+            if telling_prefs.get("quiet_start") and \
+                    not in_quiet_hours(telling_prefs, moment):
+                held += 1
+                continue
+        try:
+            results.append(await _run_one(db, item, moment))
+        except Exception as exc:  # noqa: BLE001 — one item never stops the night
+            logger.warning("night item %s failed to run: %s", item.id, exc)
+            with contextlib.suppress(Exception):
+                await db.rollback()
+            results.append({"id": item.id, "title": item.title,
+                            "status": "failed",
+                            "detail": f"It did not finish: {str(exc)[:300]}"})
+    reports = await _tell_finished_nights(db, moment)
+    return {"ran": results, "held_for_quiet_hours": held,
+            "recovered_interrupted": recovered, "reports_told": reports,
+            "scheduler_enabled": scheduler_enabled()}
+
+
+# ---------------------------------------------------------------------------
+# Morning report
+# ---------------------------------------------------------------------------
+
+def _report_payload(items: list[NightItem], night_date: str) -> dict[str, Any]:
+    done = [i for i in items if i.status == "done"]
+    failed = [i for i in items if i.status in ("failed", "interrupted")]
+    needs = [i for i in items if i.status == "needs_you"]
+    queued = [i for i in items if i.status in ("queued", "running")]
+    cancelled = [i for i in items if i.status == "cancelled"]
+    # Committed = actually started; a cap-parked needs-you item
+    # never started and committed nothing.
+    agent_items = [i for i in items if i.kind == "agent"
+                   and i.started_at is not None]
+    cap_committed = round(sum(i.budget_usd_cap for i in agent_items), 4)
+    parts = []
+    if needs:
+        parts.append(f"{len(needs)} need(s) you")
+    if failed:
+        parts.append(f"{len(failed)} did not finish")
+    if done:
+        parts.append(f"{len(done)} done")
+    if queued:
+        parts.append(f"{len(queued)} still queued")
+    summary = ("Morning report for the night of "
+               f"{night_date}: " + (", ".join(parts) if parts
+                                    else "nothing was queued") + ".")
+    return {
+        "night_date": night_date, "summary": summary,
+        "counts": {"done": len(done), "failed": len(failed),
+                   "needs_you": len(needs), "queued": len(queued),
+                   "cancelled": len(cancelled)},
+        "budget": {
+            "cap_committed_usd": cap_committed,
+            "agent_items_started": len(agent_items),
+            "model_invoked_items": sum(1 for i in items if i.model_invoked),
+            "note": ("Caps are ceilings checked before the model "
+                     "call, not actual spend; actual spend is in "
+                     "your budget status. Sangam runs its own "
+                     "models inside these caps — it does not use "
+                     "other apps' subscriptions or quotas."),
+        },
+        "needs_you": [item_out(i) for i in needs + failed],
+        "done": [item_out(i) for i in done],
+        "still_queued": [item_out(i) for i in queued],
+        "cancelled": [item_out(i) for i in cancelled],
+    }
+
+
+async def morning_report(db: Any, *, user_id: str, night_date: str = "",
+                         now: datetime | None = None,
+                         tell_user: bool = False) -> dict[str, Any]:
+    """Build (and store) the morning report for one night — default
+    the most recent night with items. With ``tell_user``, also
+    queue it on the telling queue (held until quiet hours end by
+    the telling engine). Never commits; the caller owns it."""
+    from .telling import load_prefs as load_telling_prefs  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+    from .telling import tell  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+
+    moment = _naive_utc(now)
+    telling_prefs, _tb = await load_telling_prefs(db, user_id)
+    zone = _zone(telling_prefs.get("timezone"))
+    if not night_date:
+        # Default: the most recent night that has items (last night
+        # in the morning, tonight once he starts queueing), else
+        # last night by the clock.
+        latest = (await db.execute(
+            select(NightItem.night_date)
+            .where(NightItem.user_id == user_id)
+            .order_by(NightItem.night_date.desc()).limit(1))).scalar()
+        night_date = latest or night_date_for(
+            moment - timedelta(hours=12), zone)
+    items = await list_items(db, user_id=user_id, night_date=night_date,
+                             limit=200)
+    payload = _report_payload(items, night_date)
+    payload["scheduler_enabled"] = scheduler_enabled()
+    if not scheduler_enabled():
+        payload["scheduler_note"] = (
+            "The background scheduler is off (SANGAM_RUN_TRIGGERS "
+            "is not 1), so queued night tasks only run when you "
+            "press run-due while Sangam is open.")
+    row = (await db.execute(select(NightReport).where(
+        NightReport.user_id == user_id,
+        NightReport.night_date == night_date))).scalars().first()
+    if row is None:
+        row = NightReport(user_id=user_id, night_date=night_date,
+                          created_at=moment, updated_at=moment)
+        db.add(row)
+    row.summary_json = json.dumps(payload)
+    row.updated_at = moment
+    await db.flush()
+    if tell_user and items:
+        counts = payload["counts"]
+        importance = "needs-you" if counts["needs_you"] or counts["failed"] \
+            else "info"
+        lines = [payload["summary"]]
+        for entry in payload["needs_you"][:5]:
+            lines.append(f"Needs you: {entry['title']} — {entry['detail']}")
+        for entry in payload["done"][:5]:
+            lines.append(f"Done: {entry['title']}")
+        signature = (f"{counts['done']}-{counts['failed']}-"
+                     f"{counts['needs_you']}-{counts['queued']}")
+        _event, created, _reason = await tell(
+            db, user_id=user_id, source="night", importance=importance,
+            title=payload["summary"][:200], body="\n".join(lines)[:2000],
+            dedupe_key=f"night-report:{night_date}:{signature}",
+            surface="work", now=moment, prefs=telling_prefs)
+        if _event is not None:
+            row.told_at = moment
+            await db.flush()
+    return payload
+
+
+async def _tell_finished_nights(db: Any, now: datetime) -> int:
+    """After a tick: nights with terminal items and nothing left
+    queued/running get their morning report told (the telling
+    engine holds it until quiet hours end)."""
+    rows = (await db.execute(
+        select(NightItem.user_id, NightItem.night_date)
+        .where(NightItem.status.in_(TERMINAL))
+        .group_by(NightItem.user_id, NightItem.night_date)
+    )).all()
+    told = 0
+    for user_id, night_date in rows:
+        open_count = (await db.execute(select(func.count()).where(
+            NightItem.user_id == user_id,
+            NightItem.night_date == night_date,
+            NightItem.status.in_(("queued", "running"))))).scalar() or 0
+        if open_count:
+            continue
+        report = (await db.execute(select(NightReport).where(
+            NightReport.user_id == user_id,
+            NightReport.night_date == night_date))).scalars().first()
+        if report is not None and report.told_at is not None:
+            # Re-tell only if the counts changed since (signature
+            # dedupe inside morning_report decides).
+            stored = json.loads(report.summary_json or "{}")
+            items = await list_items(db, user_id=user_id,
+                                     night_date=night_date, limit=200)
+            if stored.get("counts") == _report_payload(
+                    items, night_date)["counts"]:
+                continue
+        await morning_report(db, user_id=user_id, night_date=night_date,
+                             now=now, tell_user=True)
+        told += 1
+    await db.commit()
+    return told
+
+
+# Re-exported for route/tool layers that need a plain local "tonight".
+def tonight(telling_prefs: dict, now: datetime | None = None) -> str:
+    return night_date_for(_naive_utc(now), _zone(telling_prefs.get("timezone")))
+
+
+__all__ = [
+    "KINDS", "DETERMINISTIC_KINDS", "STATUSES", "DEFAULT_PREFS",
+    "validate_prefs", "load_prefs", "save_prefs", "queue_item",
+    "list_items", "cancel_item", "run_due", "morning_report",
+    "item_out", "scheduler_enabled", "night_date_for",
+    "default_run_after", "tonight",
+]
