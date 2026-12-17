@@ -124,7 +124,9 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      # in chat only sensitive keys gate (providers._chat_approval).
      "set_setting", "switch_model",
      # P48-UNDO: undoing deletes/restores saved work — ask.
-     "undo_action"}
+     "undo_action",
+     # P48-DELEGATE: delegating spends; cancelling stops work.
+     "delegate_to_agent", "cancel_delegation"}
 )
 
 
@@ -171,6 +173,8 @@ PERMISSION_MATRIX: dict[str, str] = {
     "list_models_status": "allow",
     "list_connectors_status": "allow",
     "list_agents_skills": "allow",
+    "list_agents": "allow",  # P48-DELEGATE read
+    "get_delegation": "allow",  # P48-DELEGATE read
     "list_eval_tasks": "allow",
     # P10-AGENT feature reads — owner-scoped, no side effects.
     "get_artifact": "allow",
@@ -234,6 +238,11 @@ PERMISSION_MATRIX: dict[str, str] = {
     "switch_model": "ask",
     # P48-UNDO: undo deletes/restores saved work — ask.
     "undo_action": "ask",
+    # P48-DELEGATE: delegate spends (ask + chat gate); cancel
+    # stops in-progress work (ask in the agent loop, never
+    # chat-gated — "stop it" must work at once).
+    "delegate_to_agent": "ask",
+    "cancel_delegation": "ask",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

@@ -191,6 +191,13 @@ EVAL_CASES: list[EvalCase] = [
     _case("Delete my old workflow", "likely", {"delete_workflow"}, {"delete_workflow", "list_automations"}),
     _case("Edit my workflow to add a notification step", "likely", {"update_workflow"}, {"update_workflow", "list_automations"}),
     _case("Test this step with sample input", "likely", {"test_workflow_node"}, {"test_workflow_node", "list_automations"}),
+    # P48-DELEGATE: delegation prompts pre-route to the
+    # delegation tools (delegate/cancel with their list companion).
+    _case("Delegate this research to my Researcher agent", "likely", {"delegate_to_agent"}, {"delegate_to_agent", "list_agents"}),
+    _case("Ask my agent to summarise these notes", "likely", {"delegate_to_agent"}, {"delegate_to_agent", "list_agents"}),
+    _case("Is my agent done yet?", "likely", {"get_delegation"}, {"get_delegation"}),
+    _case("Cancel the delegation, it is taking too long", "likely", {"cancel_delegation"}, {"cancel_delegation", "get_delegation"}),
+    _case("Which agents do I have?", "likely", {"list_agents"}, {"list_agents", "list_agents_skills"}),
 ]
 
 

@@ -610,7 +610,13 @@ def worst_case_estimate(prompt_text: str, *, steps: int = 1,
         try:
             from .providers.pricing import model_prices  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
 
-            prices = model_prices(model_id)
+            # P48-DELEGATE: Sangam model ids are "provider::model";
+            # the price table keys the litellm id after "::".
+            # Without this every :: model's estimate was honestly
+            # unknown — and per-run caps could never refuse early.
+            prices = model_prices(
+                model_id.split("::", 1)[1]
+                if "::" in model_id else model_id)
         except Exception:  # noqa: BLE001 — pricing is best-effort
             prices = None
         if prices is not None:

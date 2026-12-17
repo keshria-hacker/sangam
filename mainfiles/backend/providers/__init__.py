@@ -575,6 +575,9 @@ CHAT_APPROVAL_TOOLS = frozenset({
     "run_workflow", "test_workflow_node",
     # P48-UNDO: undo deletes/restores saved work — Allow first.
     "undo_action",
+    # P48-DELEGATE: delegating spends model budget — Allow first.
+    # Cancelling is deliberately absent: stopping spend never waits.
+    "delegate_to_agent",
 })
 
 

@@ -33,6 +33,14 @@ from .schemas import (    AuthCredentialsIn,
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 tool_owner_id: ContextVar[str | None] = ContextVar("tool_owner_id", default=None)
+# P48-DELEGATE: how deep delegation nesting is in this execution
+# context (0 = the user's own chat/voice turn). A delegated agent
+# runs at depth 1 and may not delegate further — one hand-off is
+# the flow; chains of agents handing to agents spend unboundedly
+# and nobody can follow them. Set by the delegated runner, read
+# by the delegate_to_agent tool handler.
+delegation_depth: ContextVar[int] = ContextVar(
+    "delegation_depth", default=0)
 SESSION_LIFETIME = timedelta(days=30)
 
 # Brute-force lockout: after MAX_LOGIN_ATTEMPTS consecutive failed logins

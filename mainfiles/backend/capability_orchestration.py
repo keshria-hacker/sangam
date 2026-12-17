@@ -288,6 +288,29 @@ EXPLICIT_TOOL_KEYWORDS = {
         "list my agents", "show my agents", "list my skills",
         "my agents and skills",
     ],
+    # P48-DELEGATE: delegation pre-routing for weak/local models.
+    # "list/show my agents" stays with list_agents_skills above
+    # (both may fire; the model picks) — these phrases are the
+    # delegation-shaped ones.
+    "list_agents": [
+        "which agents do i have", "who can i delegate to",
+        "my specialist agents",
+    ],
+    "delegate_to_agent": [
+        "delegate", "hand this to my", "hand it to my",
+        "ask my agent", "get my agent to", "have my agent",
+        "give this task to", "assign this to my",
+    ],
+    "get_delegation": [
+        "delegation status", "is my agent done",
+        "did my agent finish", "agent result",
+        "what did my agent say", "check the delegation",
+        "my delegations",
+    ],
+    "cancel_delegation": [
+        "cancel the delegation", "stop my agent",
+        "cancel that delegated", "stop the delegated",
+    ],
     "speak_text": [
         "read this aloud", "read it aloud", "speak this",
         "say this out loud", "text to speech",
@@ -485,6 +508,9 @@ BUILTIN_TOOL_NAMES = frozenset({
     "set_setting", "switch_model",
     "what_needs_me",  # P47-TELLING
     "list_undoable", "undo_action",  # P48-UNDO
+    # P48-DELEGATE delegation tools.
+    "list_agents", "delegate_to_agent", "get_delegation",
+    "cancel_delegation",
 })
 
 
@@ -938,7 +964,10 @@ def capability_decide(
                   "open_surface", "list_surface_actions", "get_setting",
                   "set_setting", "switch_model",
                   # P48-UNDO explicit undo.
-                  "list_undoable", "undo_action"):
+                  "list_undoable", "undo_action",
+                  # P48-DELEGATE delegation tools.
+                  "list_agents", "delegate_to_agent",
+                  "get_delegation", "cancel_delegation"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)
@@ -986,6 +1015,10 @@ def capability_decide(
         "switch_model": "list_models_status",
         # P48-UNDO: undoing may need the list to pick an entry.
         "undo_action": "list_undoable",
+        # P48-DELEGATE: delegate needs the agent list for names;
+        # cancel needs the delegation list for run ids.
+        "delegate_to_agent": "list_agents",
+        "cancel_delegation": "get_delegation",
     }
     for _name in list(explicit_tool_names):
         _companion = _ID_COMPANIONS.get(_name)

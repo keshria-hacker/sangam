@@ -122,6 +122,16 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
                                "P9-AGENT-LIVE connector status read"),
     "list_agents_skills": ("other", "keep",
                            "P9-AGENT-LIVE agents/skills list"),
+    "list_agents": ("other", "keep",
+                    "P48-DELEGATE agents list for delegation"),
+    "delegate_to_agent": ("other", "keep",
+                          "P48-DELEGATE delegate to a named agent, "
+                          "ask-tier + chat gate, idempotent, "
+                          "budget-reserved, telling on completion"),
+    "get_delegation": ("other", "keep",
+                       "P48-DELEGATE delegation status/result read"),
+    "cancel_delegation": ("other", "keep",
+                          "P48-DELEGATE stop a delegated run for real"),
     "speak_text": ("other", "keep",
                    "P9-AGENT-LIVE voice TTS to saved audio, ask-tier"),
     "publish_artifact": ("other", "keep",

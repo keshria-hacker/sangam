@@ -55,6 +55,8 @@ const PLAIN_TOOL_NAMES = {
   delete_workflow: 'delete a workflow',
   run_workflow: 'run your workflow',
   test_workflow_node: 'test one workflow step',
+  delegate_to_agent: 'hand this task to your agent',
+  cancel_delegation: 'stop the delegated task',
   create_artifact: 'create it for you',
   update_artifact: 'update your saved work',
   delete_artifact: 'delete your saved work',

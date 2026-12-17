@@ -237,6 +237,12 @@ TOOL_SURFACE: dict[str, str] = {
     "list_models_status": "settings.models",
     "list_connectors_status": "library.mcp",
     "list_agents_skills": "work.agents",
+    # P48-DELEGATE: delegation operates Agents; its run record
+    # lives in Activity.
+    "list_agents": "work.agents",
+    "delegate_to_agent": "work.agents",
+    "get_delegation": "work.activity",
+    "cancel_delegation": "work.activity",
     "list_eval_tasks": "work.devqa",
     "create_eval_task": "work.devqa",
 }

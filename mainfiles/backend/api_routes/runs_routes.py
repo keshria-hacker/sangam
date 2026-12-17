@@ -460,6 +460,16 @@ async def cancel_run(run_id: str, db: AsyncSession = Depends(get_db),
         raise HTTPException(
             status_code=409,
             detail=f"Run is {run.status}; only running or interrupted runs can be cancelled")
+    # P48-DELEGATE: a delegated run's background task is real
+    # work still spending — cancelling only the row left it
+    # running. Stop the live task too (its terminal record keeps
+    # this cancelled status; steps/tokens still land).
+    try:
+        from .agents_routes import cancel_delegated_run
+
+        await cancel_delegated_run(run_id)
+    except Exception:  # noqa: BLE001 — row cancel already landed
+        pass
     try:
         record = run_store.get(run_id)
         if record is not None and not record.state.is_terminal:

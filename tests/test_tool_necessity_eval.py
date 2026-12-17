@@ -36,12 +36,12 @@ def test_eval_clears_all_thresholds():
 
 
 def test_eval_covers_the_whole_set():
-    assert len(EVAL_CASES) == 100  # 58 + P9 x20 + P10 x16 + P47 workflow x6
+    assert len(EVAL_CASES) == 105  # 58 + P9 x20 + P10 x16 + P47 workflow x6 + P48 delegate x5
     result = evaluate_tool_necessity()
-    assert result["need_total"] == 100
+    assert result["need_total"] == 105
     # 5 code/artifact cases measure need only (selection N/A by design).
-    assert result["selection_total"] == 95  # 53 + 20 + 16 + P47 workflow x6
-    assert len(result["rows"]) == 100
+    assert result["selection_total"] == 100  # 53 + 20 + 16 + P47 workflow x6 + P48 delegate x5
+    assert len(result["rows"]) == 105
 
 
 def test_no_tool_slice_offers_nothing():

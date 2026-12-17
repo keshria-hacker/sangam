@@ -319,6 +319,11 @@ NOTIFICATION_TELLING: dict[str, tuple[str, str, str]] = {
     "automation_attention": ("automation", "needs-you", "work"),
     "background_turn_done": ("job", "info", "chat"),
     "background_turn_failed": ("job", "needs-you", "chat"),
+    # P48-DELEGATE: a delegated agent finishing is told, two-way —
+    # done/cancelled quietly, failed as needs-you.
+    "delegated_run_completed": ("job", "info", "work"),
+    "delegated_run_cancelled": ("job", "info", "work"),
+    "delegated_run_failed": ("job", "needs-you", "work"),
     "background_turn_interrupted": ("job", "needs-you", "chat"),
     "backup_completed": ("job", "info", "settings"),
     "backup_failed": ("job", "needs-you", "settings"),
