@@ -1737,6 +1737,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(row).to_contain_text('File added to Files workspace fixture.')
             expect(files_tab).not_to_have_attribute('data-unsaved-workspace', '')
             project_scope.select_option(project_id)
+            # P45-SEAM: since P45-UI38 the shown files stay (frozen,
+            # dimmed) until the scoped view loads, so the summary
+            # press must wait for that load — pressing during it
+            # acted on the stale row and the fresh collapsed row
+            # then hid "Remove from project" (30 s timeout, 2/2
+            # quiet reproductions). Waiting for the scoped page
+            # status also asserts the reload landed.
+            expect(files_panel.locator('[data-file-status]')).to_have_text('Page 1 · 1 file')
             row.locator('summary').press('Enter')
             row.get_by_role('button', name='Remove from project').press('Enter')
             expect(files_panel.locator('[data-file-status]')).to_have_text('No results for "files-workspace.txt".')
