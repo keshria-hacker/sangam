@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, UTC
 from pathlib import Path
 
-from fastapi import Depends, File, HTTPException, Query, UploadFile
+from fastapi import Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -61,6 +61,13 @@ from backend.artifact_staging import (  # noqa: F401 — re-exported for existin
     stage_reply_document,
     visible_reply_family,
 )
+from backend.single_call_once import (
+    KeyedIn,
+    PreEffectRefusal,
+    rollback_on_error,
+    run_create_once,
+)
+
 from .common import public_router, router
 
 # Phase 1: artifact type -> download file extension / media type.
@@ -145,7 +152,6 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
     # commit + manifest are the claimed effect. A double-tap or a
     # lost response on the phone used to duplicate the artifact
     # (diagram saves ride this route too).
-    from ..single_call_once import rollback_on_error, run_create_once  # noqa: PLC0415, TID252 — deferred: lazy route module
 
     async def _produce():
         art, ver = stage_artifact(db, user.id, payload)
@@ -161,7 +167,7 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
         produce=rollback_on_error(db, _produce))
 
 
-class ArtifactDuplicateIn(BaseModel):
+class ArtifactDuplicateIn(KeyedIn):
     title: str | None = Field(default=None, max_length=200)
 
 
@@ -195,13 +201,29 @@ async def duplicate_artifact(artifact_id: str,
         title = f"{art.title} copy"[:200]
     latest = (await db.execute(
         _artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
-    copy, ver = stage_artifact(db, user.id, ArtifactIn(
-        title=title, type=art.type,
-        content=latest.content if latest else "",
-        language=art.language))
-    await db.commit()
-    return {"id": copy.id, "title": copy.title, "type": copy.type,
-            "version": ver.version}
+    content = latest.content if latest else ""
+    shown_once: dict = {}
+
+    async def _produce():
+        copy, ver = stage_artifact(db, user.id, ArtifactIn(
+            title=title, type=art.type, content=content,
+            language=art.language))
+        await db.commit()
+        out = {"id": copy.id, "title": copy.title, "type": copy.type,
+               "version": ver.version}
+        shown_once.update(out)
+        return out
+
+    # P50-AUTO: exactly-once sibling — ownership/blank-name
+    # refusals above are pre-effect and burn no intent; the exact
+    # copy title rides shown_once, the stored replay is scrubbed.
+
+    return await run_create_once(
+        user.id, scope=f"artifact-duplicate-{artifact_id}",
+        label="artifact copy", kind="artifact",
+        key=payload.idempotency_key if payload else None,
+        produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
 
 
 class ChartRowIn(BaseModel):
@@ -209,7 +231,7 @@ class ChartRowIn(BaseModel):
     value: float
 
 
-class ArtifactFromDataIn(BaseModel):
+class ArtifactFromDataIn(KeyedIn):
     title: str = Field(min_length=1, max_length=200)
     kind: str = "bar"
     rows: list[ChartRowIn] = Field(min_length=1, max_length=20)
@@ -231,21 +253,39 @@ async def create_chart_artifact_from_data(payload: ArtifactFromDataIn,
         chart = chart_from_rows(payload.title, [row.model_dump() for row in payload.rows], payload.kind)
     except DocumentCapabilityError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    art, ver = stage_artifact(
-        db, user.id, ArtifactIn(title=payload.title, type="chart",
-                                content=_json.dumps(chart, ensure_ascii=False)))
-    await db.commit()
-    # P3-48: a chart from rows is deterministic, so its reproduce
-    # manifest is populated at generation time — the rows are the
-    # recipe, and Reproduce rebuilds the identical chart.
-    save_manifest(art.id, build_manifest(
-        kind="chart", params={"kind": payload.kind, "title": payload.title},
-        source_text=_json.dumps(chart, ensure_ascii=False),
-        rows=[row.model_dump() for row in payload.rows]))
-    return {"id": art.id, "version": ver.version, "type": "chart"}
+    shown_once: dict = {}
+
+    async def _produce():
+        art, ver = stage_artifact(
+            db, user.id, ArtifactIn(
+                title=payload.title, type="chart",
+                content=_json.dumps(chart, ensure_ascii=False)))
+        await db.commit()
+        # P3-48: a chart from rows is deterministic, so its
+        # reproduce manifest is populated at generation time —
+        # the rows are the recipe, and Reproduce rebuilds the
+        # identical chart.
+        save_manifest(art.id, build_manifest(
+            kind="chart",
+            params={"kind": payload.kind, "title": payload.title},
+            source_text=_json.dumps(chart, ensure_ascii=False),
+            rows=[row.model_dump() for row in payload.rows]))
+        out = {"id": art.id, "version": ver.version, "type": "chart",
+               "title": payload.title}
+        shown_once.update(out)
+        return out
+
+    # P50-AUTO: exactly-once sibling; chart validation above is
+    # pure and pre-claim, so a refusal burns no intent.
+
+    return await run_create_once(
+        user.id, scope="artifact-from-data", label="chart",
+        kind="artifact", key=payload.idempotency_key,
+        produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
 
 
-class RegenerateIn(BaseModel):
+class RegenerateIn(KeyedIn):
     # Alias keeps the API field ``schema``; the attribute name must
     # not shadow ``BaseModel.schema`` (startup UserWarning).
     model_config = ConfigDict(populate_by_name=True)
@@ -274,8 +314,10 @@ async def regenerate_artifact(artifact_id: str, payload: RegenerateIn,
         raise HTTPException(status_code=404, detail="Artifact not found")
     latest = (await db.execute(_artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
     current_version = latest.version if latest else 1
-    if payload.expected_version is not None and payload.expected_version != current_version:
-        raise HTTPException(status_code=409, detail="The saved artifact version has changed.")
+    # P50-AUTO: the stale-expected check lives inside produce,
+    # not before the claim, so the winning intent's replay
+    # answers from its stored result instead of 409-ing on the
+    # version it itself created (P45 extract precedent).
     try:
         content = regenerate_content(
             art.type, latest.content if latest else "",
@@ -284,14 +326,45 @@ async def regenerate_artifact(artifact_id: str, payload: RegenerateIn,
             schema=payload.json_schema)
     except DocumentCapabilityError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    now = _dt.now(UTC)
-    new_version = current_version + 1
-    revision_id = f"ver-{uuid.uuid4().hex[:12]}"
-    db.add(ArtifactVersion(id=revision_id, artifact_id=artifact_id, version=new_version,
-                           content=content, created_at=now))
-    art.updated_at = now
-    await db.commit()
-    return {"id": artifact_id, "version": new_version, "revision_id": revision_id}
+    seen_updated_at = art.updated_at
+
+    async def _produce():
+        # P50-AUTO CAS: claim the exact row read — a concurrent
+        # regenerate/save landing first loses with a plain 409
+        # (intent released) instead of minting a duplicate
+        # version number. Same-intent twins replay via the claim.
+        if payload.expected_version is not None \
+                and payload.expected_version != current_version:
+            raise PreEffectRefusal(
+                409, "The saved artifact version has changed.")
+        now = _dt.now(UTC)
+        guard = Artifact.updated_at.is_(None) \
+            if seen_updated_at is None \
+            else Artifact.updated_at == seen_updated_at
+        result = await db.execute(
+            update(Artifact).where(
+                Artifact.id == artifact_id,
+                Artifact.user_id == user.id, guard)
+            .values(updated_at=now)
+            .execution_options(synchronize_session=False))
+        if result.rowcount != 1:
+            raise PreEffectRefusal(
+                409, "The saved artifact version has changed.")
+        new_version = current_version + 1
+        revision_id = f"ver-{uuid.uuid4().hex[:12]}"
+        db.add(ArtifactVersion(
+            id=revision_id, artifact_id=artifact_id,
+            version=new_version, content=content, created_at=now))
+        await db.commit()
+        return {"id": artifact_id, "version": new_version,
+                "revision_id": revision_id}
+
+
+    return await run_create_once(
+        user.id, scope=f"artifact-regenerate-{artifact_id}",
+        label="regeneration", kind="artifact",
+        key=payload.idempotency_key,
+        produce=rollback_on_error(db, _produce))
 
 
 # --- External binary artifacts (SG-0376, D-DOC-8) ---------------------------
@@ -345,7 +418,7 @@ def _fetch_external(url: str) -> tuple[str, str, bytes]:
     name = re.sub(r"[^a-zA-Z0-9._-]", "_", name) or f"external.{_EXTERNAL_TYPES[content_type]}"
     return content_type, name, body
 
-class ImportExternalIn(BaseModel):
+class ImportExternalIn(KeyedIn):
     url: str = Field(min_length=1, max_length=2048)
 
 
@@ -365,21 +438,43 @@ async def import_external_artifact(payload: ImportExternalIn,
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     extension = _EXTERNAL_TYPES[content_type]
-    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    file_id = uuid.uuid4().hex[:12]
-    stored_path = settings.UPLOAD_DIR / f"{file_id}_{filename}"
-    await run_in_threadpool(stored_path.write_bytes, body)
-    extracted = await run_in_threadpool(extract_text, stored_path, extension)
-    if extracted:
-        await run_in_threadpool(index_document, file_id, extracted, filename)
-    record = UploadedFile(id=file_id, owner_id=user.id, filename=filename,
-                          stored_path=str(stored_path), extension=extension,
-                          size_bytes=len(body), extracted_text=extracted)
-    db.add(record)
-    await db.commit()
-    return {"file_id": file_id, "filename": filename, "extension": extension,
-            "size_bytes": len(body), "preview": truncate_preview(extracted) if extracted else None,
-            "original_download_available": True}
+    shown_once: dict = {}
+
+    async def _produce():
+        settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        file_id = uuid.uuid4().hex[:12]
+        stored_path = settings.UPLOAD_DIR / f"{file_id}_{filename}"
+        await run_in_threadpool(stored_path.write_bytes, body)
+        extracted = await run_in_threadpool(
+            extract_text, stored_path, extension)
+        if extracted:
+            await run_in_threadpool(
+                index_document, file_id, extracted, filename)
+        record = UploadedFile(
+            id=file_id, owner_id=user.id, filename=filename,
+            stored_path=str(stored_path), extension=extension,
+            size_bytes=len(body), extracted_text=extracted)
+        db.add(record)
+        await db.commit()
+        out = {"file_id": file_id, "filename": filename,
+               "extension": extension, "size_bytes": len(body),
+               "preview": truncate_preview(extracted)
+               if extracted else None,
+               "original_download_available": True}
+        shown_once.update(out)
+        return out
+
+    # P50-AUTO: exactly-once sibling. The fetch above is
+    # pre-claim (a fetch refusal burns no intent; losing twins
+    # each pay the fetch — the pack-to-chat precedent), the
+    # stored file/record/index are the claimed effect.
+
+    return await run_create_once(
+        user.id, scope="artifact-import-external",
+        label="external import", kind="artifact",
+        key=payload.idempotency_key,
+        produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
 
 
 @router.get("/artifacts")
@@ -940,7 +1035,7 @@ _SHEET_IMPORT_MAX_BYTES = 5 * 1024 * 1024
 
 
 @router.post("/artifacts/import-sheet", status_code=201)
-async def import_sheet(file: UploadFile = File(...),
+async def import_sheet(request: Request, file: UploadFile = File(...),
                        db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
     """Import a CSV, Excel or ODS file as a spreadsheet the caller owns.
@@ -960,12 +1055,38 @@ async def import_sheet(file: UploadFile = File(...),
     except SpreadsheetError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     stem = re.sub(r"\.[^.]+$", "", file.filename or "Spreadsheet").strip()
-    art, ver = stage_artifact(db, user.id, ArtifactIn(
-        title=(stem or "Spreadsheet")[:200], type="sheet",
-        content=serialize_workbook(wb)))
-    await db.commit()
-    return {"id": art.id, "version": ver.version, "title": art.title,
-            "sheets": [sheet["name"] for sheet in wb["sheets"]]}
+    # P50-AUTO: the body is the file itself, so the intent key
+    # rides X-Idempotency-Key (project-import precedent); size /
+    # parse refusals above are pre-claim and burn no intent.
+    from backend.run_guardrails import clean_client_idempotency_key
+
+    raw_key = request.headers.get("x-idempotency-key")
+    if raw_key is not None and len(raw_key) > 128:
+        raise HTTPException(status_code=422,
+                            detail="Idempotency key is too long.")
+    try:
+        key = clean_client_idempotency_key(raw_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    shown_once: dict = {}
+
+    async def _produce():
+        art, ver = stage_artifact(db, user.id, ArtifactIn(
+            title=(stem or "Spreadsheet")[:200], type="sheet",
+            content=serialize_workbook(wb)))
+        await db.commit()
+        out = {"id": art.id, "version": ver.version,
+               "title": art.title,
+               "sheets": [sheet["name"] for sheet in wb["sheets"]]}
+        shown_once.update(out)
+        return out
+
+
+    return await run_create_once(
+        user.id, scope="artifact-import-sheet",
+        label="spreadsheet import", kind="artifact", key=key,
+        produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
 
 
 class RetentionPruneIn(BaseModel):

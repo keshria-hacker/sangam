@@ -1855,12 +1855,17 @@ async function openCanvas(bodyEl, workflowId) {
       let input = {};
       try { input = JSON.parse(box.querySelector('#wfPlayInput')?.value || '{}'); } catch { /* sample input optional */ }
       try {
+        // P50-AUTO: one intent per test click — a lost response
+        // replays instead of spending on the step again.
+        const testScope = `wf-test-node:${node.id}:${JSON.stringify(node)}:${JSON.stringify(input)}`;
         const res = await apiFetch('/workflows/test-node', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ node, input, node_outputs: playground.outputs || {} }),
+          body: JSON.stringify({ node, input, node_outputs: playground.outputs || {},
+            idempotency_key: intentKey(testScope) }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        clearIntentKey(testScope);
         out.textContent = data.status === 'succeeded'
           ? `Works — gave: ${JSON.stringify(data.output).slice(0, 200)}`
           : `${data.status}: ${data.error || data.prompt || ''}`;
@@ -2024,13 +2029,19 @@ async function openCanvas(bodyEl, workflowId) {
       catch { status.textContent = 'Input is not valid JSON.'; return; }
       status.textContent = 'Stepping…';
       try {
+        // P50-AUTO: one intent per checkpoint step — a lost
+        // response replays the checkpoint instead of re-running
+        // (and re-spending on) the same nodes.
+        const playScope = `wf-playground:${playground.next || 'start'}:${steps}:${JSON.stringify(playground.results || {})}`;
         const res = await apiFetch('/workflows/playground/step', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ definition: def, input,
-            outputs: playground.outputs, node_results: playground.results, steps }),
+            outputs: playground.outputs, node_results: playground.results, steps,
+            idempotency_key: intentKey(playScope) }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        clearIntentKey(playScope);
         playground.outputs = data.outputs || {};
         playground.results = data.node_results || {};
         playground.next = data.next_node;

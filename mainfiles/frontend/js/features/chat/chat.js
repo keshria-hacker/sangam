@@ -3352,8 +3352,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       return false;
     }
 
+    // P50-AUTO: one intent per branch click — a lost response
+    // replays the same branch instead of copying the chat again.
+    const branchKey = globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const branch = await (await apiPost(`/chats/${encodeURIComponent(sourceId)}/branches`, {
       message_id: message.id, content, model: model.id,
+      idempotency_key: branchKey,
     })).json();
     const sidebar = await import('../sidebar/sidebar.js');
     sidebar.loadChatList();

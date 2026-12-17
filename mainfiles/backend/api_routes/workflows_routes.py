@@ -79,6 +79,7 @@ from ..workflows import (
     playground_step,
     run_workflow_row,
     validate_definition,
+    _expanded,
 )
 from .common import public_router, router
 
@@ -382,12 +383,55 @@ async def instantiate_template(template_id: str, payload: TemplateIn,
         produce=_produce)
 
 
-class PlaygroundIn(BaseModel):
+class PlaygroundIn(KeyedIn):
     definition: dict
     input: dict = Field(default_factory=dict)
     outputs: dict = Field(default_factory=dict)
     node_results: dict = Field(default_factory=dict)
     steps: int = Field(default=1, ge=1, le=50)
+
+
+# P50-AUTO: the canvas playground/test-node routes executed spend
+# steps for real with no intent key and no budget reserve (the P47
+# agent tool was gated; these HTTP siblings were not), so a
+# double-click or lost response spent again and a hard-stopped /
+# corrupt-cap account could spend through them.
+_WF_SPEND_NODE_TYPES = frozenset({
+    "llm", "agent", "skill", "image_generate", "voice_speak",
+    "workflow"})
+
+
+async def _spend_gate(db, user_id, nodes, *, max_calls):
+    """(model_id, calls) for the worst-case reserve, or (None, 0)
+    when nothing in ``nodes`` can spend. A paid model anywhere in
+    the set is what reserves; an all-local/free set reserves
+    against that local model, which the helper never cap-refuses.
+    No model resolvable at all means no real spend to gate (the
+    engine answers honestly), so nothing is reserved."""
+    from backend.single_call_once import model_is_local_or_free
+
+    spend = [n for n in nodes if isinstance(n, dict)
+              and n.get("type") in _WF_SPEND_NODE_TYPES
+              and "pinned_output" not in n]
+    if not spend:
+        return None, 0
+    models = []
+    for node in spend:
+        config = node.get("config")
+        model = config.get("model") if isinstance(config, dict) else None
+        models.append(model if isinstance(model, str) and model else None)
+    if any(model is None for model in models):
+        from backend.llm import default_model_id
+
+        default = await default_model_id(db, user_id=user_id)
+        models = [model or default for model in models]
+    paid = [m for m in models if m and not model_is_local_or_free(m)]
+    if paid:
+        return paid[0], max(1, min(max_calls, len(paid)))
+    local = [m for m in models if m]
+    if local:
+        return local[0], max(1, min(max_calls, len(local)))
+    return None, 0
 
 
 @router.post("/workflows/playground/step")
@@ -397,16 +441,45 @@ async def playground(payload: PlaygroundIn, db: AsyncSession = Depends(get_db),
 
     The client holds the checkpoint (outputs + node_results) between
     steps — succeeded nodes are reused, never re-executed.
+
+    P50-AUTO: validation refuses pre-claim (intent not burned);
+    spend steps reserve the worst case before the claim (a corrupt
+    cap fails closed keyed and unkeyed, local/free never refused)
+    and a keyed retry replays the stored checkpoint secret-scrubbed
+    instead of executing (and spending) again.
     """
     try:
-        return await playground_step(
-            payload.definition, payload.input, payload.outputs,
-            payload.node_results, steps=payload.steps, db=db, user_id=user.id)
+        validate_definition(payload.definition)
     except WorkflowError as exc:
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    nodes = [n for n in _expanded(payload.definition).get("nodes") or []
+             if isinstance(n, dict)
+             and (payload.node_results.get(n.get("id")) or {}
+                  ).get("status") != "succeeded"]
+    model_id, calls = await _spend_gate(
+        db, user.id, nodes, max_calls=payload.steps)
+
+    async def _produce():
+        try:
+            out = await playground_step(
+                payload.definition, payload.input, payload.outputs,
+                payload.node_results, steps=payload.steps, db=db,
+                user_id=user.id)
+        except WorkflowError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=redact_error_message(str(exc))) from exc
+        return scrubbed(out) if model_id else out
+
+    return await run_create_once(
+        user.id, scope="workflow-playground", label="playground step",
+        kind="workflow", key=payload.idempotency_key,
+        produce=_produce, status_code=200,
+        text=json.dumps(payload.definition, default=str)[:6000],
+        model_id=model_id, calls=calls, output_tokens=2000)
 
 
-class TestNodeIn(BaseModel):
+class TestNodeIn(KeyedIn):
     node: dict
     input: dict = Field(default_factory=dict)
     node_outputs: dict = Field(default_factory=dict)
@@ -415,13 +488,36 @@ class TestNodeIn(BaseModel):
 @router.post("/workflows/test-node")
 async def test_node(payload: TestNodeIn, db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
-    """Test one step with sample input; persists nothing (P9-AUTO)."""
+    """Test one step with sample input; persists nothing (P9-AUTO).
+
+    P50-AUTO: same spend gate as the playground — a spend step
+    reserves the worst case first and a keyed retry replays
+    instead of spending again; validation/pinned refusals burn
+    no intent."""
     try:
-        return await test_single_node(
-            payload.node, payload.input, payload.node_outputs,
-            db=db, user_id=user.id)
+        validate_definition({"nodes": [payload.node], "edges": []})
     except WorkflowError as exc:
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    model_id, calls = await _spend_gate(
+        db, user.id, [payload.node], max_calls=1)
+
+    async def _produce():
+        try:
+            out = await test_single_node(
+                payload.node, payload.input, payload.node_outputs,
+                db=db, user_id=user.id)
+        except WorkflowError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=redact_error_message(str(exc))) from exc
+        return scrubbed(out) if model_id else out
+
+    return await run_create_once(
+        user.id, scope="workflow-test-node", label="step test",
+        kind="workflow", key=payload.idempotency_key,
+        produce=_produce, status_code=200,
+        text=json.dumps(payload.node, default=str)[:6000],
+        model_id=model_id, calls=calls, output_tokens=2000)
 
 
 class AiAssistIn(KeyedIn):

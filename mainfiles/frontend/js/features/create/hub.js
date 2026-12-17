@@ -1028,7 +1028,13 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           try {
             const form = new FormData();
             form.append('file', file);
-            const res = await apiFetch('/artifacts/import-sheet', { method: 'POST', body: form });
+            // P50-AUTO: one intent per import file — a lost
+            // response replays instead of importing twice.
+            const importKey = globalThis.crypto?.randomUUID?.()
+              || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            const res = await apiFetch('/artifacts/import-sheet', {
+              method: 'POST', body: form,
+              headers: { 'X-Idempotency-Key': importKey } });
             if (!res.ok) {
               const err = await res.json().catch(() => ({}));
               throw new Error(err.detail || `Import failed (HTTP ${res.status})`);

@@ -43,6 +43,8 @@ from ..diagrams import (
     import_diagram,
     lint_mermaid,
 )
+from backend.single_call_once import KeyedIn, run_create_once
+
 from .common import router
 
 
@@ -78,7 +80,7 @@ async def diagrams_lint(payload: LintIn, user=Depends(get_current_user)):
     }
 
 
-class BrandIn(BaseModel):
+class BrandIn(KeyedIn):
     name: str = Field(min_length=1, max_length=128)
     accent: str = Field(default="#3A7BD5", pattern=r"^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$")
     font: str | None = None
@@ -112,23 +114,37 @@ async def list_brands(db: AsyncSession = Depends(get_db), user=Depends(get_curre
 async def create_brand(
     payload: BrandIn, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)
 ):
-    row = DiagramBrand(
-        id=uuid.uuid4().hex[:12],
-        user_id=user.id,
-        name=payload.name,
-        accent=payload.accent,
-        font=payload.font or "Inter, system-ui, sans-serif",
-        logo_text=payload.logo_text or "",
-    )
-    db.add(row)
-    await db.commit()
-    return {
-        "id": row.id,
-        "name": row.name,
-        "accent": row.accent,
-        "font": row.font,
-        "logo_text": row.logo_text,
-    }
+    shown_once: dict = {}
+
+    async def _produce():
+        row = DiagramBrand(
+            id=uuid.uuid4().hex[:12],
+            user_id=user.id,
+            name=payload.name,
+            accent=payload.accent,
+            font=payload.font or "Inter, system-ui, sans-serif",
+            logo_text=payload.logo_text or "",
+        )
+        db.add(row)
+        await db.commit()
+        out = {
+            "id": row.id,
+            "name": row.name,
+            "accent": row.accent,
+            "font": row.font,
+            "logo_text": row.logo_text,
+        }
+        shown_once.update(out)
+        return out
+
+    # P50-AUTO: exactly-once sibling — a double-click used to
+    # save the same brand twice. Exact name/logo ride
+    # shown_once; the stored replay is secret-scrubbed. The
+    # legacy 200 status is preserved.
+    return await run_create_once(
+        user.id, scope="diagram-brand-create", label="brand",
+        kind="diagram", key=payload.idempotency_key,
+        produce=_produce, shown_once=shown_once, status_code=200)
 
 
 class BrandApplyIn(BaseModel):

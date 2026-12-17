@@ -54,7 +54,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -561,6 +561,10 @@ class NotebookIn(KeyedIn):
 class NotebookUpdateIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
+    # P50-AUTO CAS: when given, the save only lands if the row
+    # still carries this updated_at; a concurrent save wins and
+    # this one answers a plain 409 instead of overwriting it.
+    expected_updated_at: str | None = None
 
 
 @router.post("/notebooks", status_code=201)
@@ -615,11 +619,36 @@ async def update_notebook(
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     row = await _get_notebook(db, user.id, nb_id)
+    values = {"updated_at": _now()}
     if payload.name is not None:
-        row.name = payload.name
+        values["name"] = payload.name
     if payload.description is not None:
-        row.description = payload.description
-    row.updated_at = _now()
+        values["description"] = payload.description
+    stmt = update(Notebook).where(
+        Notebook.id == nb_id, Notebook.user_id == user.id)
+    if payload.expected_updated_at is not None:
+        try:
+            expected = datetime.fromisoformat(
+                payload.expected_updated_at.replace("Z", "+00:00"))
+        except ValueError:
+            raise HTTPException(
+                status_code=422,
+                detail="expected_updated_at must be an ISO "
+                       "timestamp.") from None
+        if row.updated_at is not None \
+                and row.updated_at.tzinfo is None \
+                and expected.tzinfo is not None:
+            expected = expected.astimezone(UTC).replace(tzinfo=None)
+        stmt = stmt.where(Notebook.updated_at == expected)
+    result = await db.execute(
+        stmt.values(**values)
+        .execution_options(synchronize_session=False))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This notebook changed while you were saving "
+                   "— reload it and save again.")
     await db.commit()
     await db.refresh(row)
     return _nb_out(row)
@@ -768,6 +797,9 @@ async def list_notebook_sources(
 
 class SourceContextIn(BaseModel):
     context_mode: Literal["excluded", "summary", "full"]
+    # P50-AUTO CAS: only land if the mode is still this value.
+    expected_context_mode: Literal[
+        "excluded", "summary", "full"] | None = None
 
 
 @router.put("/notebooks/{nb_id}/sources/{source_id}/context")
@@ -777,7 +809,23 @@ async def set_source_context(
 ):
     await _get_notebook(db, user.id, nb_id)
     row = await _get_source(db, user.id, nb_id, source_id)
-    row.context_mode = payload.context_mode
+    stmt = update(NotebookSource).where(
+        NotebookSource.id == source_id,
+        NotebookSource.user_id == user.id,
+        NotebookSource.notebook_id == nb_id)
+    if payload.expected_context_mode is not None:
+        stmt = stmt.where(
+            NotebookSource.context_mode
+            == payload.expected_context_mode)
+    result = await db.execute(
+        stmt.values(context_mode=payload.context_mode)
+        .execution_options(synchronize_session=False))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This source changed while you were saving "
+                   "— reload it and save again.")
     await db.commit()
     await db.refresh(row)
     return _source_out(row)
@@ -1394,6 +1442,12 @@ class NoteUpdateIn(BaseModel):
     # |actual| <= max_documents, blocks <= max_blocks, else 409 and
     # nothing is written. Blocks = content paragraphs + 1 per
     # rewritten backlink note.
+    # P50-AUTO CAS: when given, the save only lands if the
+    # note still carries this title/content; a concurrent save
+    # wins and this one answers a plain 409 (no silent
+    # last-writer-wins overwrite of newer work).
+    expected_title: str | None = None
+    expected_content: str | None = None
     declared_touch_note_ids: list[str] | None = None
     max_documents: int | None = Field(default=None, ge=1)
     max_blocks: int | None = Field(default=None, ge=0)
@@ -1417,48 +1471,63 @@ async def update_notebook_note(  # noqa: PLR0913 — FastAPI route: path + body 
     does not fit the declared budget (exact-match touch set, see
     ``check_touch_budget``). All writes commit once, so a failure
     before commit leaves zero notes changed (D-P318-6)."""
-    notebook = await _get_notebook(db, user.id, nb_id)
-    target = await _get_note(db, user.id, nb_id, note_id)
-    rows = (await db.execute(
-        select(NotebookNote).where(NotebookNote.notebook_id == notebook.id)
-        .order_by(NotebookNote.created_at, NotebookNote.id)
-    )).scalars().all()
-    by_id = {r.id: r for r in rows}
-    note_dicts = [{"id": r.id, "title": r.title, "content": r.content or ""}
-                  for r in rows]
-    rename_result = None
-    dangling_before: list[dict] = []
-    if payload.title is not None and payload.title != target.title:
-        rename_result = rename_note_propagate(note_dicts, target.id,
-                                             payload.title)
-        if "error" in rename_result:
-            raise HTTPException(status_code=404, detail=rename_result["error"])
-        dangling_before = find_unrewritten_references(note_dicts, target.title)
-    if preview:
-        return _rename_preview_payload(rename_result, rows, target.title,
-                                       dangling_before)
-    _enforce_guarded_write(payload, target.id, rename_result)
-    updates_applied = 0
-    if rename_result:
-        for upd in rename_result["updates"]:
-            by_id[upd["note_id"]].content = upd["new_content"]
-            updates_applied += 1
-        target.title = payload.title
-    if payload.content is not None:
-        target.content = payload.content
-    await db.commit()
-    await db.refresh(target)
-    await _rebuild_note_index(db, notebook.id)
-    dangling_after: list[dict] = []
-    if rename_result:
-        updated_dicts = [
-            {"id": r.id, "title": (payload.title if r.id == target.id else r.title),
-             "content": (by_id[r.id].content or "")} for r in rows]
-        dangling_after = find_unrewritten_references(
-            updated_dicts, rename_result["renamed"]["old_title"])
-    return {"note": _note_out(target, with_links=True),
-            "links_rewritten_in": updates_applied,
-            "dangling_after_rename": dangling_after}
+    # P50-AUTO: serialise under the mutation lock with a fresh
+    # snapshot, so the expected-title/content check and the
+    # write (incl. rename propagation) are one critical section
+    # — 4 concurrent same-expected saves land exactly one.
+    user_id = user.id
+    async with _NOTEBOOK_MUTATION_LOCK:
+        await db.rollback()
+        notebook = await _get_notebook(db, user_id, nb_id)
+        target = await _get_note(db, user_id, nb_id, note_id)
+        if (payload.expected_title is not None
+                and payload.expected_title != target.title) or (
+                payload.expected_content is not None
+                and payload.expected_content != (target.content or "")):
+            raise HTTPException(
+                status_code=409,
+                detail="This note changed while you were saving — "
+                       "reload it and save again.")
+        rows = (await db.execute(
+            select(NotebookNote).where(NotebookNote.notebook_id == notebook.id)
+            .order_by(NotebookNote.created_at, NotebookNote.id)
+        )).scalars().all()
+        by_id = {r.id: r for r in rows}
+        note_dicts = [{"id": r.id, "title": r.title, "content": r.content or ""}
+                      for r in rows]
+        rename_result = None
+        dangling_before: list[dict] = []
+        if payload.title is not None and payload.title != target.title:
+            rename_result = rename_note_propagate(note_dicts, target.id,
+                                                 payload.title)
+            if "error" in rename_result:
+                raise HTTPException(status_code=404, detail=rename_result["error"])
+            dangling_before = find_unrewritten_references(note_dicts, target.title)
+        if preview:
+            return _rename_preview_payload(rename_result, rows, target.title,
+                                           dangling_before)
+        _enforce_guarded_write(payload, target.id, rename_result)
+        updates_applied = 0
+        if rename_result:
+            for upd in rename_result["updates"]:
+                by_id[upd["note_id"]].content = upd["new_content"]
+                updates_applied += 1
+            target.title = payload.title
+        if payload.content is not None:
+            target.content = payload.content
+        await db.commit()
+        await db.refresh(target)
+        await _rebuild_note_index(db, notebook.id)
+        dangling_after: list[dict] = []
+        if rename_result:
+            updated_dicts = [
+                {"id": r.id, "title": (payload.title if r.id == target.id else r.title),
+                 "content": (by_id[r.id].content or "")} for r in rows]
+            dangling_after = find_unrewritten_references(
+                updated_dicts, rename_result["renamed"]["old_title"])
+        return {"note": _note_out(target, with_links=True),
+                "links_rewritten_in": updates_applied,
+                "dangling_after_rename": dangling_after}
 
 
 def _already_extracted(result: dict, new_title: str) -> bool:
