@@ -47,7 +47,8 @@ def test_cls_reserves_are_loading_state_only():
                     "[data-mcp-catalogue]:has(>p:only-child){min-height:min(40rem,110dvh);}",
                     "#wfTemplates:has(>p:only-child){min-height:min(52rem,115dvh);}",
                     "#dqTemplates{min-height:min(28rem,110dvh);}",
-                    "#needsYou{min-height:3.5rem;}"):
+                    "#needsYou{min-height:3.5rem;}",
+                    "[data-kn-mount]:has(>p:only-child){min-height:min(42rem,110dvh);}"):
         assert reserve in CSS, reserve
 
 
@@ -98,3 +99,7 @@ def test_server_error_detail_never_reaches_the_screen():
 def test_focused_toast_dismissal_returns_focus():
     assert "const returnFocus = document.activeElement;" in TOAST
     assert "returnFocus.focus({ preventScroll: true });" in TOAST
+
+
+def test_section_activation_polls_per_frame_not_120ms():
+    assert "tab.sectionTimer = requestAnimationFrame(attempt);" in TABS

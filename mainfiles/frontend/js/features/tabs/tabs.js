@@ -78,7 +78,15 @@ function whenSectionReady(tabId, select) {
   const attempt = () => {
     const mount = document.getElementById(`tabbody-${tabId}`);
     if (!mount || activeTabId !== tabId || !openTabs.includes(tab)) return;
-    if (!select(mount) && ++attempts <= 25) tab.sectionTimer = setTimeout(attempt, 120);
+    if (select(mount)) return;
+    // FIX3-SCREENS-SMOOTH: poll per frame first. The old 120ms
+    // timer let the destination paint its default section (Graph)
+    // for several frames before the requested section (Files)
+    // activated — a visible wrong-screen flash and CLS 0.30 on
+    // phones. Frame polling activates before the next paint in
+    // the common case; the timer remains for slow async renders.
+    if (++attempts <= 60) tab.sectionTimer = requestAnimationFrame(attempt);
+    else if (attempts <= 85) tab.sectionTimer = setTimeout(attempt, 120);
   };
   attempt();
 }
@@ -1463,6 +1471,7 @@ export function switchTab(tabId) {
   if (tabId !== 'main' && !openTabs.some((t) => t.id === tabId)) return;
   if (activeTabId !== tabId) {
     clearTimeout(openTabs.find((tab) => tab.id === activeTabId)?.sectionTimer);
+    cancelAnimationFrame(openTabs.find((tab) => tab.id === activeTabId)?.sectionTimer);
     besideTabId = tabId === besideTabId ? activeTabId : null;
     // FIX3-SCREENS-SMOOTH: every tool tab shares one scroller, so
     // scroll position leaked between tabs (deep in Extensions,

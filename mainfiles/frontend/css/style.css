@@ -6499,3 +6499,18 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
    Only the newest message animates. */
 .msg{animation:none;}
 .messages .msg:last-child{animation:fadeUp var(--dur-med) var(--ease);}
+/* FIX3: Knowledge header async text (stats chips, tool-servers line)
+   inserted above the open panel and pushed it 79px on phones
+   (Files CLS 0.30-0.37). Reserve their settled height. */
+#knStats{min-height:2rem;}
+#knMcp{min-height:1.5em;}
+@media (max-width:760px){
+  #knMcp{min-height:4.5em;}
+}
+/* FIX3: Knowledge lazy mounts (Files/Research/Projects) grew from a
+   one-line loading note and pushed the sections below them through
+   the viewport (Files CLS 0.30-0.37 mobile). Reserve while loading. */
+[data-kn-mount]:has(>p:only-child){min-height:min(42rem,110dvh);}
+@media (min-width:761px){
+  [data-kn-mount]:has(>p:only-child){min-height:24rem;}
+}

@@ -274,16 +274,7 @@ INIT = ("window.__cls=0;window.__shifts=[];try{new PerformanceObserver(l=>{for(c
   "window.__long=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push(Math.round(e.duration));})"
   ".observe({type:'longtask',buffered:true});}catch(e){}")
 
-INIT = ("window.__cls=0;window.__shifts=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())"
-  "if(!e.hadRecentInput){window.__cls+=e.value;"
-  "window.__shifts.push({v:Math.round(e.value*1000)/1000,s:(e.sources||[]).slice(0,3).map(s=>{try{const n=s.node;return (n?.className||n?.tagName||'?').toString().slice(0,45)+' | '+(n?.innerText||'').trim().replace(/\\s+/g,' ').slice(0,35)+' | prev='+(s.previousRect?Math.round(s.previousRect.y)+','+Math.round(s.previousRect.height):'')+' cur='+(s.currentRect?Math.round(s.currentRect.y)+','+Math.round(s.currentRect.height):'')}catch(x){return '?'}})});}})"
-  ".observe({type:'layout-shift',buffered:true});}catch(e){}"
-  "window.__long=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push(Math.round(e.duration));})"
-  ".observe({type:'longtask',buffered:true});}catch(e){}")
 
-CHECKS=[]
-def check(name,ok,detail=""):
-    CHECKS.append((name,ok,detail)); print(f"{'PASS' if ok else 'FAIL'} {name} {detail}")
 
 def run(furl,burl):
     api(burl,"/api/auth/register",{"username":"fix3probe","password":"Probe-Test-Password-123"})
