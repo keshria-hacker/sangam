@@ -288,3 +288,51 @@ def test_frontend_poll_pins():
     assert "packLoads" in i18n  # single-flight
     app = (_FRONTEND / "js/app.js").read_text(encoding="utf-8")
     assert "ensureLang(initialLang)" in app
+
+
+def test_local_model_warm_keepalive_and_tiny_context():
+    """P51-FIX: owner laptop — smollm2:360m took 47 s for "hi"
+    (cold load, then Ollama unloaded it after 5 min). The provider
+    keeps local models resident, preloads on selection, and uses a
+    small stable context tier for tiny models."""
+    from backend.providers.ollama import (
+        OLLAMA_KEEP_ALIVE,
+        ollama_model_size_b,
+        ollama_num_ctx,
+        schedule_ollama_preload,
+    )
+
+    assert OLLAMA_KEEP_ALIVE == "30m"
+    assert ollama_model_size_b("smollm2:360m") == 0.36
+    assert ollama_model_size_b("qwen2.5:0.5b") == 0.5
+    assert ollama_model_size_b("llama3.1:8b") == 8.0
+    assert ollama_model_size_b("mystery") is None
+    hi = [{"role": "user", "content": "hi"}]
+    assert ollama_num_ctx("smollm2:360m", hi) == 4096  # preload tier
+    # Tier only grows (a num_ctx change reloads the model).
+    big = [{"role": "user", "content": "x" * 30000}]
+    assert ollama_num_ctx("smollm2:360m", big) == 8192  # tiny cap
+    assert ollama_num_ctx("smollm2:360m", hi) == 8192  # never shrinks
+    src = (_ROOT / "mainfiles/backend/providers/ollama.py").read_text(
+        encoding="utf-8")
+    assert '"keep_alive": OLLAMA_KEEP_ALIVE' in src
+    assert '"messages": []' in src  # preload is an empty request
+    models_js = (_FRONTEND / "js/features/models/models.js").read_text(
+        encoding="utf-8")
+    assert "/models/ollama?warm=" in models_js  # warm on selection
+    assert schedule_ollama_preload("") is False
+
+
+def test_tiny_local_plain_chat_skips_tool_loop():
+    from backend.providers.ollama import tiny_local_plain_chat
+
+    assert tiny_local_plain_chat("smollm2:360m", "hi") is True
+    assert tiny_local_plain_chat("qwen2.5:0.5b", "hello, how are you?") is True
+    assert tiny_local_plain_chat("smollm2:360m", "create a note") is False
+    assert tiny_local_plain_chat("smollm2:360m", "search my files") is False
+    assert tiny_local_plain_chat("llama3.1:8b", "hi") is False
+    assert tiny_local_plain_chat("smollm2:360m", "x" * 200) is False
+    # Tool-description embeddings are cached across turns.
+    sel = (_ROOT / "mainfiles/backend/agent_runtime"
+           / "tool_selection.py").read_text(encoding="utf-8")
+    assert "_DESC_VECTOR_CACHE" in sel

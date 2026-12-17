@@ -4,6 +4,7 @@ Ollama provider - local models with native streaming.
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -37,6 +38,119 @@ _ollama_last_start_attempt = 0.0
 # restart (P38-LOCAL-MODEL).
 _OLLAMA_START_RETRY_SECONDS = 60.0
 OLLAMA_SAMPLING_PARAMETERS = ("top_p", "top_k", "repeat_penalty", "seed")  # P8-MISC-1 deterministic seed
+
+# P51-FIX (owner laptop 2026-12-17): a tiny local model took 47 s to
+# answer "hi" — cold load + prompt evaluation on a weak laptop, then
+# Ollama unloaded it after its 5-minute default so the next message
+# paid the cold load again. Fixes, all measured with qwen2.5:0.5b:
+# keep the model resident 30 min, preload it when selected (empty
+# request, single-flight), and use a small stable context for tiny
+# models (a changing num_ctx forces a reload, so tiers only grow).
+OLLAMA_KEEP_ALIVE = "30m"
+_preload_tasks: dict[str, asyncio.Task] = {}
+_preload_last: dict[str, float] = {}
+_ctx_tier_by_model: dict[str, int] = {}
+_SIZE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*([bm])\b", re.IGNORECASE)
+
+
+def ollama_model_size_b(model_name: str) -> float | None:
+    """Parameter size in billions from a name like smollm2:360m."""
+    match = None
+    for match in _SIZE_RE.finditer(model_name or ""):
+        pass
+    if match is None:
+        return None
+    value = float(match.group(1))
+    return value / 1000.0 if match.group(2).lower() == "m" else value
+
+
+def ollama_num_ctx(model_name: str, messages: list[dict],
+                   max_tokens: int | None = None) -> int:
+    """Stable context tier: enough for the prompt, small for tiny
+    models, and never shrinking within a process (Ollama reloads the
+    model when num_ctx changes, so shrinking would re-pay cold load).
+    """
+    chars = sum(len(str(m.get("content") or "")) for m in messages or [])
+    needed = chars // 3 + 256 + (max_tokens or 512)
+    size = ollama_model_size_b(model_name)
+    cap = 8192 if size is not None and size <= 2.0 else 32768
+    # Floor 4096 = Ollama's own default and the preload tier, so
+    # the first real message never reloads for a context change.
+    tier = 4096
+    while tier < min(cap, needed) and tier < cap:
+        tier *= 2
+    tier = min(tier, cap)
+    previous = _ctx_tier_by_model.get(model_name, 0)
+    tier = max(tier, previous)
+    _ctx_tier_by_model[model_name] = tier
+    return tier
+
+
+_TOOL_INTENT_WORDS = frozenset({
+    "create", "make", "open", "search", "find", "list", "show", "run",
+    "delete", "remove", "edit", "write", "read", "send", "book",
+    "schedule", "remind", "note", "task", "calendar", "email",
+    "file", "image", "draw", "generate", "download", "upload",
+    "check", "save", "add", "update", "cancel", "play", "convert",
+})
+
+
+def tiny_local_plain_chat(model_name: str, prompt: str) -> bool:
+    """True when a tiny local model should answer directly, without
+    the agent/tool loop. Measured: the tool loop adds a second
+    model call (~230 prompt tokens of tool schemas) before the
+    answer, doubling first-token time for a plain "hi" on a weak
+    laptop. Short prompts with any tool-intent word keep tools."""
+    size = ollama_model_size_b(model_name)
+    if size is None or size > 2.0:
+        return False
+    text = (prompt or "").strip()
+    if len(text) > 80:
+        return False
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    return not (words & _TOOL_INTENT_WORDS)
+
+
+async def preload_ollama_model(model_name: str) -> bool:
+    """Load a local model into memory now (empty request), so the
+    first real message does not pay the cold load. Best-effort."""
+    name = (model_name or "").removeprefix("ollama::").removeprefix("ollama/")
+    if not name:
+        return False
+    await _try_start_ollama()
+    try:
+        async with async_client(timeout=httpx.Timeout(120.0, connect=5.0)) as client:
+            response = await client.post(
+                f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat",
+                json={"model": name, "messages": [], "stream": False,
+                      "keep_alive": OLLAMA_KEEP_ALIVE,
+                      "options": {"num_ctx": ollama_num_ctx(name, [])}},
+            )
+            response.raise_for_status()
+        return True
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
+def schedule_ollama_preload(model_name: str) -> bool:
+    """Fire-and-forget preload, single-flight with a 60 s cooldown
+    per model so model-picker browsing cannot thrash the laptop."""
+    name = (model_name or "").removeprefix("ollama::").removeprefix("ollama/")
+    if not name:
+        return False
+    now = time.monotonic()
+    task = _preload_tasks.get(name)
+    if task is not None and not task.done():
+        return False
+    if now - _preload_last.get(name, 0.0) < 60.0:
+        return False
+    _preload_last[name] = now
+    try:
+        _preload_tasks[name] = asyncio.get_running_loop().create_task(
+            preload_ollama_model(name))
+    except RuntimeError:
+        return False
+    return True
 
 
 async def read_model_details(client: httpx.AsyncClient, base_url: str, model: str) -> dict:
@@ -307,12 +421,21 @@ class OllamaProvider(BaseProvider):
             "model": model_name,
             "messages": _native_messages(messages),
             "stream": True,
+            "keep_alive": OLLAMA_KEEP_ALIVE,
         }
-        options = {}
+        tool_chars = len(json.dumps(kwargs.get("tools") or []))
+        options = {"num_ctx": ollama_num_ctx(
+            model_name,
+            [*messages, {"content": "x" * tool_chars}], max_tokens)}
         if temperature is not None:
             options["temperature"] = temperature
         if max_tokens is not None:
             options["num_predict"] = max_tokens
+        elif (ollama_model_size_b(model_name) or 99) <= 2.0:
+            # Tiny models ramble: an uncapped reply at ~15 tok/s on a
+            # weak laptop runs for a minute. 512 tokens is plenty for
+            # a chat reply; an explicit Tune limit still wins above.
+            options["num_predict"] = 512
         sampling = kwargs.get("sampling") or {}
         options.update({field: sampling[field] for field in OLLAMA_SAMPLING_PARAMETERS if field in sampling})
         if options:

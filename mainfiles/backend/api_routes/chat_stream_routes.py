@@ -74,6 +74,7 @@ from ..providers.ollama import (
     ollama_accepts_chat_images,
     ollama_chat_capabilities,
     read_ollama_chat_details,
+    tiny_local_plain_chat,
 )
 from ..providers.model_discovery import OPENROUTER_CHAT_IMAGE_BYTES, OPENROUTER_CHAT_IMAGE_MIMES
 from ..providers.anthropic import (
@@ -640,6 +641,12 @@ async def chat_stream(  # noqa: PLR0912
         allow_tools = allow_tools and local_capabilities.tools
         if reasoning_effort not in local_capabilities.reasoning_efforts:
             reasoning_effort = None
+        # P51-FIX: tiny local model + plain short chat answers
+        # directly (no tool loop = no second model call before the
+        # first token). Tool-intent words keep the full loop.
+        if allow_tools and tool_names is None and tiny_local_plain_chat(
+                payload.model, tool_prompt):
+            allow_tools = False
     if claude_efforts:
         chart_name = requested_chart_tool(tool_prompt)
         allow_tools = allow_tools and not (

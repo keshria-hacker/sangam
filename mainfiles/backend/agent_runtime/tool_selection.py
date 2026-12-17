@@ -57,6 +57,9 @@ DEFAULT_MAX_TOOLS_PER_TURN = 5
 #: Exact name-token bonus weight (see module docstring).
 _NAME_TOKEN_WEIGHT = 0.10
 
+#: P51-FIX: description-text -> embedding vector (see select_tools).
+_DESC_VECTOR_CACHE: dict[str, Any] = {}
+
 
 def _stem(token: str) -> str:
     """Light stemming for name-token matching: reads/files -> read/file."""
@@ -138,20 +141,41 @@ def select_tools(
     if len(offered) <= cap:
         return {"selected": list(offered), "scores": {}, "narrowed": False,
                 "fallback": False, "offered": offered}
+    cacheable = embed_fn is None
     if embed_fn is None:
         from backend.embeddings import embed_texts  # noqa: PLC0415 — lazy: importing embeddings at module import would load chromadb/onnx at startup
 
         embed_fn = embed_texts
     try:
-        texts = [str(query or "")] + [
+        # P51-FIX: candidate descriptions are static, but every turn
+        # re-embedded all ~82 of them before the model was even
+        # asked — seconds of ONNX work on a weak laptop in front of
+        # a local model's first token. Cache description vectors by
+        # text; per turn only the query (and any new description)
+        # is embedded. Injected embedders (tests) bypass the cache.
+        desc_texts = [
             _description_text(str(c.get("name", "")),
                               str(c.get("description", "") or ""))
             for c in candidates
         ]
-        vectors = embed_fn(texts)
+        missing = [text for text in desc_texts
+                   if not cacheable or text not in _DESC_VECTOR_CACHE]
+        vectors = embed_fn([str(query or "")] + missing)
         query_vec = vectors[0]
+        fresh = iter(vectors[1:])
+        desc_vectors = []
+        for text in desc_texts:
+            if cacheable and text in _DESC_VECTOR_CACHE:
+                desc_vectors.append(_DESC_VECTOR_CACHE[text])
+            else:
+                vector = next(fresh)
+                if cacheable:
+                    if len(_DESC_VECTOR_CACHE) >= 512:
+                        _DESC_VECTOR_CACHE.clear()
+                    _DESC_VECTOR_CACHE[text] = vector
+                desc_vectors.append(vector)
         scored = [
-            (name, _cosine(query_vec, vectors[i + 1])
+            (name, _cosine(query_vec, desc_vectors[i])
              + _name_token_bonus(str(query or ""), name))
             for i, name in enumerate(offered)
         ]

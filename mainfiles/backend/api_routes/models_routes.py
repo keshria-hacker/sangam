@@ -32,7 +32,11 @@ from ..providers.gemini import (
 )
 from ..providers.nvidia import nvidia_reasoning_options
 from ..providers.openai_models import openai_chat_profile
-from ..providers.ollama import ollama_chat_capabilities, read_model_details
+from ..providers.ollama import (
+    ollama_chat_capabilities,
+    read_model_details,
+    schedule_ollama_preload,
+)
 from ..response_events import ModelCapabilities
 from ..schemas import ModelInfo, ProviderModelEntry
 from .common import router
@@ -143,11 +147,24 @@ async def get_models(
 @router.get("/models/{provider}", response_model=list[ProviderModelEntry])
 async def get_provider_models(
     provider: str,
+    warm: str | None = None,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    """Get the selectable models that belong to one provider."""
+    """Get the selectable models that belong to one provider.
+
+    P51-FIX: ``?warm=<model>`` (Ollama only) also preloads that local
+    model in the background when it is one of the installed models,
+    so selecting it in the picker does not leave the first message
+    paying the cold load (owner laptop: 47 s for "hi")."""
     entries = [_to_model_info(m) for m in await llm.list_models(db, user_id=user.id)]
+    if provider == "ollama" and warm:
+        installed = {
+            m.litellm_id.removeprefix("ollama/")
+            for m in entries if m.provider == "ollama"
+        }
+        if warm in installed:
+            schedule_ollama_preload(warm)
     return [
         ProviderModelEntry(id=m.id, name=m.name, provider=m.provider)
         for m in entries
