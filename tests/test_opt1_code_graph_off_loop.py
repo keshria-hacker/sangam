@@ -42,7 +42,7 @@ def _opt1_tree(tmp_path: Path) -> Path:
         "function vendored() { return 1; }\n", encoding="utf-8")
     (tmp_path / "app.min.js").write_text(
         "function minified() { return 2; }\n", encoding="utf-8")
-    (tmp_path / "big.js").write_text("x" * 2_000_000 + "\n", encoding="utf-8")
+    (tmp_path / "big.js").write_text("x" * 3_000_000 + "\n", encoding="utf-8")
     (tmp_path / "longline.js").write_text(
         "var q = '" + "y" * 150_000 + "';\nfunction ll() {}\n", encoding="utf-8")
     (tmp_path / "ok.js").write_text("export function okFn() { return 3; }\n", encoding="utf-8")
@@ -56,7 +56,7 @@ def test_vendor_minified_oversize_longline_excluded(tmp_path):
     assert files == ["a.py", "ok.js"]
     stats = g["stats"]
     assert stats["skipped_minified"] == 1  # app.min.js
-    assert stats["skipped_oversize"] == 1  # big.js (> 1 MiB)
+    assert stats["skipped_oversize"] == 1  # big.js (> 2 MiB, P47 threshold)
     assert stats["skipped_long_line"] == 1  # longline.js (> 100k-char line)
     assert stats["skipped_dirs"] == ["vendor"]
     assert sorted(stats["skipped_files"]) == [

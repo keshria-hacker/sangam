@@ -150,7 +150,11 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # shifted accent/font blocks (2011,2022)->(2015,2032) and the OLED line
 # 5339->5344; exact brace spans verified by scanning, hex total still
 # 138, rgba total still 97, same 11 waived / 9 scrims, no new value.
-TOKEN_RANGES = [(18, 140), (143, 210), (213, 284), (389, 394), (474, 481), (1820, 1828), (2015, 2032), (5344, 5344)]
+# P47 milestone re-base: surface/telling/voice/UI40 CSS shifted HC
+# (1820,1828)->(1827,1835), accent/font (2015,2032)->(2022,2039), OLED
+# 5344->5384 (incl. the P47 reduced-motion block merge); exact brace spans verified by scanning, hex total still
+# 138, rgba total still 97, same 11 waived / 9 scrims, no new value.
+TOKEN_RANGES = [(18, 140), (143, 210), (213, 284), (389, 394), (474, 481), (1827, 1835), (2022, 2039), (5384, 5384)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -225,18 +229,18 @@ def _contrast(a, b):
 # P8-FIX-3: same 11 literals, same content, Phase 8 line shifts only
 # (verified by scan; preview/QR lines also -1 for a duplicate-rule
 # deletion in the same fix).
-WAIVED_HEX = [  # P46 milestone re-base: same 11 literals, line shifts only
-    (757, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1863, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1863, "#222"),   # D-FIN-4-1 diagram text
-    (1871, "#222"),   # D-FIN-4-1 diagram text fill
-    (1872, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1872, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1873, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1874, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (4414, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (4415, "#fff"),   # D-FIN-4-2 React preview frame
-    (4917, "#fff"),   # D-FIN-4-3 QR quiet zone
+WAIVED_HEX = [  # P47 milestone re-base: same 11 literals, line shifts only
+    (764, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1870, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1870, "#222"),   # D-FIN-4-1 diagram text
+    (1878, "#222"),   # D-FIN-4-1 diagram text fill
+    (1879, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1879, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1880, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1881, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (4448, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (4449, "#fff"),   # D-FIN-4-2 React preview frame
+    (4951, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -295,16 +299,16 @@ def test_no_hex_outside_token_blocks_except_waived():
 # 684->686, 1000->1002, 1120->1122, 2659->2664, 2839->2844,
 # 2977->2982, 2987->2992; values identical, rgba total still 93.
 # P8-FIX-3: same 8 scrims, same values, Phase 8 line shifts only.
-WAIVED_SCRIMS = [  # P46 milestone re-base: same 9 scrims, line shifts only
-    (752, "rgba(0,0,0,.6)"),    # gallery gradient
-    (757, "rgba(0,0,0,.5)"),    # gallery icon button
-    (1110, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1288, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2900, "rgba(0,0,0,.55)"),   # file-preview dialog backdrop
-    (3080, "rgba(10,10,12,.6)"),  # modal overlay
-    (3221, "rgba(10,10,12,.6)"),  # confirm overlay
-    (3231, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
-    (4405, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
+WAIVED_SCRIMS = [  # P47 milestone re-base: same 9 scrims, line shifts only
+    (759, "rgba(0,0,0,.6)"),    # gallery gradient
+    (764, "rgba(0,0,0,.5)"),    # gallery icon button
+    (1117, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1295, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2934, "rgba(0,0,0,.55)"),   # file-preview dialog backdrop
+    (3114, "rgba(10,10,12,.6)"),  # modal overlay
+    (3255, "rgba(10,10,12,.6)"),  # confirm overlay
+    (3265, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (4439, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
 ]
 
 

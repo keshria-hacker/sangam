@@ -225,8 +225,11 @@ def test_message_actions_reveal_on_keyboard_focus_for_all_messages():
     assert reveal is not None, "focus-within reveal must cover every .msg, not just .msg.assistant"
     # The quiet styling that makes always-visible actions unobtrusive.
     assert ".msg-action-btn{" in css
-    action = re.search(r"\.msg-action-btn\{(.*?)\}", css, re.S)
-    assert action is not None
-    assert "color:var(--text-tertiary)" in action.group(1)
+    # P47-UI40: a coarse-pointer .msg-action-btn{min-height:44px}
+    # block precedes the main rule — check every block, the quiet
+    # colour must be in one of them.
+    blocks = re.findall(r"\.msg-action-btn\{(.*?)\}", css, re.S)
+    assert blocks
+    assert any("color:var(--text-tertiary)" in b for b in blocks)
     # SG-0031 (D-P0X-1): 12px is the --text-meta token now.
-    assert "font-size:var(--text-meta)" in action.group(1)
+    assert any("font-size:var(--text-meta)" in b for b in blocks)

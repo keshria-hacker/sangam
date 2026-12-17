@@ -122,7 +122,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     from backend.skills.api_skills import router as skills_router
 
     ensure_all()
-    assert len(router.routes) == 1260
+    assert len(router.routes) == 1270
     assert len(public_router.routes) == 17
     assert len(skills_router.routes) == 45
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
@@ -147,7 +147,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
                          for name in lazy_names}
             served += eager + [r for name in order
                                for r in by_module[name]]
-        assert len(served) == 1328
+        assert len(served) == 1338
         for route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
             concrete = re.sub(r"\{[^}]+\}", "sample", concrete)
@@ -167,12 +167,12 @@ def test_openapi_and_tables_unchanged():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2334
+    assert len(spec["paths"]) == 2352
     for path in ("/api/artifacts", "/api/devices",
                  "/api/knowledge/graph", "/api/chats/shared",
                  "/api/notifications/gotify", "/api/skills/install"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 184  # P32-AUTO: +run_idempotency_claims
+    assert len(Base.metadata.tables) == 185  # P32-AUTO: +run_idempotency_claims
 
 
 def test_new_lazy_first_hit_reaches_handler():
@@ -214,10 +214,10 @@ from backend import api
 from backend.api import public_router, router
 from backend.database import Base
 from backend.skills.api_skills import router as skills_router
-assert len(router.routes) == 37  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)  # P33-PERF
+assert len(router.routes) == 45  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)  # P33-PERF
 assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
 assert len(skills_router.routes) == 18, len(skills_router.routes)
-assert len(Base.metadata.tables) == 184  # P32-AUTO: +run_idempotency_claims
+assert len(Base.metadata.tables) == 185  # P32-AUTO: +run_idempotency_claims
 for mod in ("chat_share_routes", "gotify_routes",
             "knowledge_routes", "devices_routes",
             "artifacts_routes", "skills_v2_routes"):
@@ -255,10 +255,10 @@ from backend import api
 from backend.api import public_router, router
 from backend.database import Base
 from backend.skills.api_skills import router as skills_router
-assert len(router.routes) == 1260, len(router.routes)
+assert len(router.routes) == 1270, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
 assert len(skills_router.routes) == 45, len(skills_router.routes)
-assert len(Base.metadata.tables) == 184  # P32-AUTO: +run_idempotency_claims
+assert len(Base.metadata.tables) == 185  # P32-AUTO: +run_idempotency_claims
 assert "create_artifact" in vars(api)
 print("eager-ok")
 """

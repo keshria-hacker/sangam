@@ -77,9 +77,9 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app
-assert len(router.routes) == 37, len(router.routes)
+assert len(router.routes) == 45, len(router.routes)
 assert len(public_router.routes) == 0, len(public_router.routes)
-assert len(Base.metadata.tables) == 184, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 185, len(Base.metadata.tables)
 for table in ("email_accounts", "email_messages", "egress_events",
               "ledger_state", "hunt_campaigns", "hunt_dry_run_plans",
               "team_verdicts", "team_pipeline_runs", "run_budgets",
@@ -164,7 +164,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     spec = app.openapi()
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
-    assert len(spec["paths"]) == 2334
+    assert len(spec["paths"]) == 2352
     # Re-based at the P38 merge seam: 9e80d630 was the Phase 37-close
     # spec this batch alone left byte-identical. The merged tree's
     # diff against that spec was verified path-by-path — no path
@@ -205,8 +205,8 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # unchanged (backend diff vs Phase 45 close shows only
     # those schema fields moving the spec).
     assert hashlib.sha256(blob).hexdigest() == (
-        "d0a606d9fcec8506f177e11b4dc5ebdd339b2759957d41fb6cb6ab4ccedc8a23")
-    assert len(Base.metadata.tables) == 184
+        "f84e9baa37e2b45cb9708ca1380ebe3e304319ba977f078e05d4cbdfc69b193f")
+    assert len(Base.metadata.tables) == 185
 
 
 def test_eager_kill_switch_registers_everything():
@@ -218,9 +218,9 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1260, len(router.routes)
+assert len(router.routes) == 1270, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
-assert len(Base.metadata.tables) == 184
+assert len(Base.metadata.tables) == 185
 print("kill-switch-ok")
 """
     result = subprocess.run(

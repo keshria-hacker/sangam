@@ -150,6 +150,7 @@ def test_builtin_tool_names_match_the_registered_builtins():
     from backend.tools.calculator import arithmetic_tool
     from backend.tools.charts import bar_chart_tool, line_chart_tool
     from backend.tools.feature_tools import FEATURE_TOOLS
+    from backend.tools.surface_tools import SURFACE_TOOLS
 
     assert {t.name for t in (
         web_search_tool, arithmetic_tool, bar_chart_tool, line_chart_tool,
@@ -166,4 +167,6 @@ def test_builtin_tool_names_match_the_registered_builtins():
         ask_user_tool, wait_timer_tool, diary_write_tool,
         # P9-AGENT-LIVE feature tools x20 (48 total)
         *FEATURE_TOOLS,
+        # P47-SURFACE-SETTINGS surface/settings/model tools x5
+        *SURFACE_TOOLS,
     )} == set(BUILTIN_TOOL_NAMES)

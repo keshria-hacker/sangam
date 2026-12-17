@@ -107,7 +107,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     from backend.skills.api_skills import router as skills_router
 
     ensure_all()
-    assert len(router.routes) == 1260
+    assert len(router.routes) == 1270
     assert len(public_router.routes) == 17
     assert len(skills_router.routes) == 45
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
@@ -135,7 +135,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
             served += [(mount, r) for r in eager] + [
                 (mount, r) for name in order
                 for r in by_module[name]]
-        assert len(served) == 1342, len(served)
+        assert len(served) == 1352, len(served)
         for mount, route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
             concrete = re.sub(r"\{[^}]+\}", "sample", concrete)
@@ -158,13 +158,13 @@ def test_openapi_and_tables_unchanged():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2334
+    assert len(spec["paths"]) == 2352
     for path in ("/api/projects", "/api/projects/import",
                  "/api/providers", "/api/providers/status",
                  "/api/settings/providers", "/api/health",
                  "/api/version", "/api/about"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 184
+    assert len(Base.metadata.tables) == 185
 
 
 def test_project_helpers_are_light_and_identical():
@@ -200,9 +200,9 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app
-assert len(router.routes) == 37, len(router.routes)  # P36-PERF
+assert len(router.routes) == 45, len(router.routes)  # P36-PERF
 assert len(public_router.routes) == 0, len(public_router.routes)
-assert len(Base.metadata.tables) == 184, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 185, len(Base.metadata.tables)
 NEW = ("projects_routes", "providers_routes")
 for mod in NEW:
     assert f"backend.api_routes.{mod}" not in sys.modules, mod
@@ -243,9 +243,9 @@ from backend import api
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1260, len(router.routes)
+assert len(router.routes) == 1270, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
-assert len(Base.metadata.tables) == 184
+assert len(Base.metadata.tables) == 185
 assert "health" in vars(api)
 assert "get_providers" in vars(api)
 print("kill-switch-ok")

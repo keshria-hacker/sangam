@@ -115,7 +115,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     )
 
     ensure_all()
-    assert len(router.routes) == 1260  # +2 P29 design-guide routes
+    assert len(router.routes) == 1270  # +2 P29 design-guide routes
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
@@ -126,7 +126,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 1223  # P36-PERF +14 shared  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30-PERF (791+64)
+    assert sum(len(v) for v in by_module.values()) == 1225  # P36-PERF +14 shared  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30-PERF (791+64)
     for order in (dependency_order(lazy_names),
                       dependency_order(
                           list(reversed(lazy_names)))):  # P34-PERF dependency pairs
@@ -148,13 +148,13 @@ def test_new_lazy_tables_registered_at_import():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2334  # +4 P29 design-guide paths
+    assert len(spec["paths"]) == 2352  # +4 P29 design-guide paths
     for path in ("/api/email/accounts", "/api/calendar/events",
                  "/api/projects/{project_id}/specs",
                  "/api/teams/{team_id}/board", "/api/research/jobs",
                  "/api/lessons/player", "/api/memory/notes"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 184  # P32: +run_idempotency_claims
+    assert len(Base.metadata.tables) == 185  # P32: +run_idempotency_claims
     for table in ("email_accounts", "engineering_pipelines", "habits",
                   "hook_approvals", "life_entries",
                   "phone_approval_tokens", "research_jobs",

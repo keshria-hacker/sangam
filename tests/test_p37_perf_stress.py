@@ -72,9 +72,9 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app
-assert len(router.routes) == 37, len(router.routes)
+assert len(router.routes) == 45, len(router.routes)
 assert len(public_router.routes) == 0, len(public_router.routes)
-assert len(Base.metadata.tables) == 184, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 185, len(Base.metadata.tables)
 assert "habits" in Base.metadata.tables
 assert "habit_checkins" in Base.metadata.tables
 DEFERRED = __DEFERRED__
@@ -163,7 +163,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     spec = app.openapi()
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
-    assert len(spec["paths"]) == 2334
+    assert len(spec["paths"]) == 2352
     # Canonical hash re-based at Phase 37 merge, then again at the
     # Phase 38 milestone: sibling batches changed descriptions
     # (everyday enum, settings); path count unchanged at 2,334.
@@ -201,8 +201,8 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # unchanged (backend diff vs Phase 45 close shows only
     # those schema fields moving the spec).
     assert hashlib.sha256(blob).hexdigest() == (
-        "d0a606d9fcec8506f177e11b4dc5ebdd339b2759957d41fb6cb6ab4ccedc8a23")
-    assert len(Base.metadata.tables) == 184
+        "f84e9baa37e2b45cb9708ca1380ebe3e304319ba977f078e05d4cbdfc69b193f")
+    assert len(Base.metadata.tables) == 185
 
 
 def test_no_route_shadowed_cross_router_any_lazy_order():
@@ -224,7 +224,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     from backend.skills.api_skills import router as skills_router
 
     ensure_all()
-    assert len(router.routes) == 1260
+    assert len(router.routes) == 1270
     assert len(public_router.routes) == 17
     assert len(skills_router.routes) == 45
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
@@ -253,7 +253,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
             served += [(mount, r) for r in eager] + [
                 (mount, r) for name in order
                 for r in by_module[name]]
-        assert len(served) == 1342, len(served)
+        assert len(served) == 1352, len(served)
         for mount, route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
             concrete = re.sub(r"\{[^}]+\}", "sample", concrete)
@@ -280,9 +280,9 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1260, len(router.routes)
+assert len(router.routes) == 1270, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
-assert len(Base.metadata.tables) == 184
+assert len(Base.metadata.tables) == 185
 print("kill-switch-ok")
 """
     result = subprocess.run(

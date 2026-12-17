@@ -141,7 +141,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     from backend.skills.api_skills import router as skills_router
 
     ensure_all()
-    assert len(router.routes) == 1260
+    assert len(router.routes) == 1270
     assert len(public_router.routes) == 17
     assert len(skills_router.routes) == 45
     assert len(gateway_router.routes) == 7
@@ -179,7 +179,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
             served += [(mount, r) for r in eager] + [
                 (mount, r) for name in order
                 for r in by_module[name]]
-        assert len(served) == 1342, len(served)
+        assert len(served) == 1352, len(served)
         for mount, route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
             concrete = re.sub(r"\{[^}]+\}", "sample", concrete)
@@ -202,12 +202,12 @@ def test_openapi_and_tables_unchanged():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2334
+    assert len(spec["paths"]) == 2352
     for path in ("/api/files", "/api/user/profile",
                  "/api/gateway/info", "/v1/models",
                  "/v1beta/models", "/api/tags", "/mcp/analytics"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 184
+    assert len(Base.metadata.tables) == 185
 
 
 def test_fresh_import_first_hit_and_identity():
@@ -226,14 +226,14 @@ from backend.protocol_routers import (
     GeminiError, gateway_router, gemini_router, mcp_router,
     ollama_router)
 from backend.skills.api_skills import router as skills_router
-assert len(router.routes) == 37  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)
+assert len(router.routes) == 45  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)
 assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
 assert len(skills_router.routes) == 18, len(skills_router.routes)
 assert len(gateway_router.routes) == 0
 assert len(ollama_router.routes) == 0
 assert len(gemini_router.routes) == 0
 assert len(mcp_router.routes) == 0
-assert len(Base.metadata.tables) == 184, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 185, len(Base.metadata.tables)
 NEW = ("preferences_routes", "files_routes",
        "gateway_v1_routes", "agent_mcp_routes")
 for mod in NEW:
@@ -325,14 +325,14 @@ from backend.main import app  # noqa: F401 — mounts protocol routers
 from backend.protocol_routers import (
     gateway_router, gemini_router, mcp_router, ollama_router)
 from backend.skills.api_skills import router as skills_router
-assert len(router.routes) == 1260, len(router.routes)
+assert len(router.routes) == 1270, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
 assert len(skills_router.routes) == 45, len(skills_router.routes)
 assert len(gateway_router.routes) == 7
 assert len(ollama_router.routes) == 3
 assert len(gemini_router.routes) == 2
 assert len(mcp_router.routes) == 2
-assert len(Base.metadata.tables) == 184
+assert len(Base.metadata.tables) == 185
 assert "upload_file" in vars(api)
 print("eager-ok")
 """

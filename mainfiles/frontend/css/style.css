@@ -468,6 +468,7 @@ a{color:var(--accent);}
     transition: none !important;
   }
   .msg-phase-status .thinking-dot { animation: none; }
+  .surface-highlight { transition: none; }  /* P47 surface highlight */
 }
 
 /* High contrast mode support */
@@ -2454,9 +2455,6 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   outline-offset: 3px;
   border-radius: var(--radius-sm);
   transition: outline-color 300ms ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .surface-highlight { transition: none; }
 }
 @media (max-width: 640px) {
   .tool-result-card { flex-wrap: wrap; }
