@@ -1,5 +1,18 @@
 # Sangam changelog
 
+## Phase 46 (2026-12-17)
+- Spreadsheet: the recorded tail — SUMX2MY2/
+  SUMX2PY2/SUMXMY2, NUMBERVALUE (explicit decimal/
+  group separators; Excel wins on empty text,
+  separator first character and omitted separators),
+  ARRAYTOTEXT/VALUETOTEXT (concise/strict, errors
+  as code text) and volatile RANDARRAY — 7
+  functions, KNOWN_FUNCTIONS 454→461, both engines;
+  SUMX*/NUMBERVALUE LibreOffice-verified both
+  directions, the other three preserved through
+  LibreOffice conversion (it reads them #NAME?).
+  Detail: `docs/planning/phase46/P46-OFFICE.md`.
+
 ## Phase 45 (2026-12-17)
 - Seam-2 fix: Files keyboard focus is preserved across a
   reload — the inert freeze no longer drops focus to the page
