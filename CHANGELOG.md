@@ -65,6 +65,41 @@
   Decimal/paise, plain refusals, a missing price
   never fakes a margin, no live rate claimed.
   Record: `docs/planning/phase51/P51-OFFICE.md`.
+## Phase 51 (2026-12-17) — P51-EXTRACT-RAG
+- Search folding continued: 116 renamed-place pairs, 62
+  food/ingredient transliterations, 51 Indian acronyms plus
+  6 dropped-PSU-"Limited" edits (NPCIL/KRCL/MOIL/NALCO/
+  NSDL/CDSL), 124 joined/spaced compounds; rival readings
+  (Indur/Nizamabad, beer, sail/bel/gail/cwc/dst) and synonyms
+  stay out, pinned. Single-term prefilter parity held;
+  real-Chroma probe 80/80.
+- Extraction honesty: metadata icon/apple-touch-icon/
+  pingback/webmention/me/privacy/terms destinations stated,
+  never fetched (stylesheet/preload/preconnect stay out);
+  srcset variants with descriptor and media/type/sizes
+  condition stated beside the chosen image (P50 leftover),
+  image dimensions in markdown; Legislation known kind and
+  AnatomicalStructure/SpecialAnnouncement facts, plus a
+  structured extra-facts sweep (course/business/media/
+  service/medical/game/vehicle fields, track ISRC, episode
+  number/date) with private/name-only/breadcrumb shells
+  still refused; string-amenity letter bug and petsAllowed
+  yes/no fixed; audio transcript track, form progress/meter,
+  object params and iframe sandbox/allow/loading stated
+  labelled, never loaded; template stays out whole (P20
+  ghost pin re-checked). No JS rendering faked.
+- RAG: 91 labelled-entry labels, roman/letter labelled
+  numbers, letter/roman/bracketed/number-colon-dash/
+  abbreviated/time-range entry shapes; citation folding for
+  the new families, normalized never exact.
+- Tests: failing-first 12 failed / 2 passed, new
+  `test_p51_extract` 14 passed, neighbours 710 passed,
+  Ruff same 25 pre-existing findings as base, none added,
+  count check exit 0 (687 test files). Counts 729/4/0;
+  language held, flagged untouched, owner retest pending,
+  no push, packaging gate stands, Phase 51 not claimed
+  complete. Record:
+  `docs/planning/phase51/P51-EXTRACT-RAG.md`.
 ## Phase 50 (2026-12-17) — P50-DOCS
 - Docs accuracy vs the measured Phase 49 tree (1,352 routes /
   111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files
