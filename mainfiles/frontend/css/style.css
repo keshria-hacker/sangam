@@ -2318,7 +2318,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .msg-phase-status.connecting i{animation:phasePulse 1.2s var(--ease) infinite;}
 .msg-phase-status.thinking i{animation:thinkBrain 1.2s var(--ease) infinite;}
 .msg-phase-status.writing i{animation:none;}
-@keyframes phasePulse{0%,100%{opacity:.5; transform:scale(1);} 50%{opacity:1; transform:scale(1.1);}}
+/* P51-FIX: one calm opacity pulse, no scale bounce. */
+@keyframes phasePulse{0%,100%{opacity:.55;} 50%{opacity:1;}}
 
 .msg-thinking-elapsed{font-size:var(--text-label); color:var(--text-tertiary); font-weight:500; margin-left:var(--space-2);}
 
@@ -2353,8 +2354,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 .thinking-badge i{animation:thinkBrain 1.2s var(--ease) infinite;}
 @keyframes thinkBrain{
-  0%,100%{opacity:.6; transform:scale(1);}
-  50%{opacity:1; transform:scale(1.08);}
+  0%,100%{opacity:.6;}
+  50%{opacity:1;}
 }
 
 /* ---------- Tool calls ---------- */
