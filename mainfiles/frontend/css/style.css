@@ -2156,6 +2156,18 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .msg:hover .msg-actions,
 .msg:focus-within .msg-actions{opacity:1;}
 .msg-actions.always-visible{opacity:1;}
+/* P47-UI40 quiet actions: latest message only by default (setting
+   messageActionsVisibility); earlier rows return on hover/focus.
+   Touch has no hover, so coarse pointers always show them. The row
+   keeps its height either way — no layout jump while streaming. */
+.messages[data-message-actions="latest"] > .msg:not(:last-child) .msg-actions,
+.messages[data-message-actions="hover"] > .msg .msg-actions{opacity:0;}
+.messages[data-message-actions="latest"] > .msg:not(:last-child):is(:hover,:focus-within) .msg-actions,
+.messages[data-message-actions="hover"] > .msg:is(:hover,:focus-within) .msg-actions{opacity:1;}
+@media (pointer:coarse){
+  .messages[data-message-actions] > .msg .msg-actions{opacity:1;}
+  .msg-action-btn{min-height:44px;}
+}
 .messages > .msg:not(:last-child) .regenerate-btn,
 .messages > .msg:not(:last-child) .continue-reply-btn,
 .messages[data-generating] :is(.regenerate-btn, .continue-reply-btn){display:none;}
@@ -6270,4 +6282,12 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .poster-studio summary{min-height:44px;display:flex;align-items:center;}
   .design-studio summary{min-height:44px;display:flex;align-items:center;}
   .poster-check{min-height:44px;display:inline-flex;align-items:center;gap:var(--space-3);}
+}
+/* P47-UI40 mobile: Home rows, Inspector evidence rows and provider
+   status rows were under the 44px touch floor on coarse pointers. */
+@media (pointer:coarse){
+  .home-row{min-height:44px;}
+  .insp-ev-item{min-height:44px;display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;}
+  .provider-status-row{min-height:44px;}
+  .inspector-panel .btn-secondary,.inspector-panel .btn-sm{min-height:44px;}
 }

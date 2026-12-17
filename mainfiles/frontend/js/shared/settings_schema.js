@@ -178,6 +178,14 @@ export const SETTINGS_SCHEMA = [
     default: 'fit', category: 'general' },
 
   // ---- Chat & Composer ----
+  // P47-UI40: every message used to show its action row always —
+  // clutter down a long chat. Quiet by default: only the latest
+  // message shows actions; earlier ones appear on hover/focus
+  // (always on touch, where there is no hover).
+  { key: 'messageActionsVisibility', label: 'Message actions', type: 'select',
+    description: 'Copy, Regenerate and friends under each message. Latest only keeps long chats calm; earlier messages show theirs when you point at or tab to them.',
+    options: [{ v: 'latest', l: 'Latest message only' }, { v: 'always', l: 'Always show' },
+              { v: 'hover', l: 'Only on hover or focus' }], default: 'latest', category: 'chat' },
   { key: 'composerSendKey', label: 'Send message with', type: 'select',
     description: 'Automatic sends with Enter on wide screens; on narrow screens Enter makes a new line and Shift+Enter sends. Ctrl+Enter or Command+Enter always sends.',
     options: [{ v: 'auto', l: 'Automatic' }, { v: 'enter', l: 'Enter' },

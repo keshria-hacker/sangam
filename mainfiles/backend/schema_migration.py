@@ -288,6 +288,9 @@ SETTINGS_TABLE: dict[str, dict] = {
     # P46-UI39: design preview opening width (mirrors settings_schema.js).
     "designPreviewWidth": {"type": "select", "default": "fit",
                            "options": ["fit", "390", "768", "1280"]},
+    # P47-UI40: message action rows (mirrors settings_schema.js).
+    "messageActionsVisibility": {"type": "select", "default": "latest",
+                                 "options": ["latest", "always", "hover"]},
 }
 
 

@@ -592,6 +592,10 @@ async def chat_stream(  # noqa: PLR0912
                 pass
             if saved_settings.get("audio_input") is True:
                 raise HTTPException(422, "Attach the original WAV to a new message to use it again.")
+            # P47-UI40: continuing a saved reply may only extend the
+            # exact stored text — never rewrite it under a Continue.
+            if payload.resume_prefix and payload.resume_prefix != (response.content or ""):
+                raise HTTPException(409, "The reply changed. Reopen the conversation to refresh it.")
 
     project = await db.scalar(select(Project).where(
         Project.id == chat.project_id, Project.user_id == current_user.id,
@@ -2427,7 +2431,9 @@ async def chat_stream(  # noqa: PLR0912
                     # P8-CHAT-1: regenerate keeps the outgoing reply as
                     # a version on the message (pager + restore in UI).
                     _old_reply = await stream_db.get(Message, payload.replace_response_id)
-                    if _old_reply is not None and (_old_reply.content or "").strip():
+                    # P47-UI40: a Continue keeps the old text as its
+                    # prefix, so it is not an earlier version to page.
+                    if not payload.resume_prefix and _old_reply is not None and (_old_reply.content or "").strip():
                         from ..chat_perfection import parse_generation as _parse_gen
                         from ..chat_perfection import push_version as _push_version
                         _kept = _push_version(
@@ -2436,6 +2442,13 @@ async def chat_stream(  # noqa: PLR0912
                             reason="regenerated")
                         generation["versions"] = _kept["versions"]
                         response_fields["generation_json"] = json.dumps(generation)
+                    elif payload.resume_prefix and _old_reply is not None:
+                        # Earlier regenerated versions survive a Continue.
+                        from ..chat_perfection import parse_generation as _parse_gen
+                        _versions = _parse_gen(_old_reply.generation_json).get("versions")
+                        if isinstance(_versions, list) and _versions:
+                            generation["versions"] = _versions
+                            response_fields["generation_json"] = json.dumps(generation)
                     reply = await stream_db.execute(
                         update(Message)
                         .where(Message.id == payload.replace_response_id,
