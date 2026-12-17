@@ -266,6 +266,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // The guard releases the moment generation starts, so queueing a
   // follow-up while a reply streams still works.
   let sendStarting = false;
+  let chipsFor = null;
   let queueDrainTimer = null;
 
   // Monotonic generation counter — prevents a stale minimum-duration
@@ -862,12 +863,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     return true;
   }
 
-  function quoteMessage(message) {
+  function quoteMessage(message, override) {
     const input = elements.messageInput;
     if (!input || !getMessages().includes(message)) return;
-    const text = message.content?.trim();
-    if (!text) return;
-    const quote = text.split('\n').map((line) => `> ${line}`).join('\n');
+    const text = (override ?? message.content)?.trim();
+    if (!text) { showToast({ type: 'info', title: 'Nothing to quote' }); return; }
+    const quote = getSetting('quoteStyle') === 'plain' ? text
+      : text.split('\n').map((line) => `> ${line}`).join('\n');
     const separator = input.value ? '\n\n' : '';
     if (input.value.length + separator.length + quote.length + 2 > 100_000) {
       showToast({ type: 'info', title: 'The quote would exceed the message limit' });
@@ -881,7 +883,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   async function copyMessageLink(message) {
     const chatId = getActiveChatId();
-    if (!/^[a-f0-9]{12}$/.test(chatId) || !/^[a-f0-9]{12}$/.test(message.id)) return;
+    if (!/^[a-f0-9]{12}$/.test(chatId) || !/^[a-f0-9]{12}$/.test(message.id)) {
+      showToast({ type: 'info', title: 'This message has no link yet', message: 'Saved messages get links.' });
+      return;
+    }
     const url = new URL(window.location.pathname, window.location.origin);
     url.hash = `chat=${chatId}&message=${message.id}`;
     try {
@@ -892,8 +897,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
 
-  function exportMessage(message) {
-    const url = URL.createObjectURL(new Blob([message.content || ''], { type: 'text/markdown;charset=utf-8' }));
+  function exportMessage(message, override) {
+    const text = override ?? message.content ?? '';
+    if (!text.trim()) { showToast({ type: 'info', title: 'Nothing to download' }); return; }
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = `sangam-message-${/^[a-f0-9]{12}$/.test(message.id) ? message.id : 'draft'}.md`;
@@ -1122,6 +1129,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       stopBtn.classList.add('hidden');
       if (refocus) elements.messageInput?.focus({ preventScroll: true });
       syncComposerSendState();
+      // P51-UI44: follow-up chips after the reply, not only on reopen.
+      if (getActiveChatId()) void loadFollowupChips(getActiveChatId());
       if (isPinned) {
         // P7-11b: chat title in tab (setting-gated).
         const chat = getChats?.().find((c) => c.id === getActiveChatId());
@@ -2385,6 +2394,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     backgroundPollGeneration += 1;
     backgroundKnownStatus = new Map();
     backgroundEtag = null;
+    chipsFor = null;
     if (elements.followups) { elements.followups.hidden = true; elements.followups.replaceChildren(); }
     if (!chatId || temporaryMode) { renderBackgroundBar([]); return; }
     await pollBackgroundTurns(chatId, true);
@@ -2686,12 +2696,18 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       box.hidden = true;
       return;
     }
+    if (chipsFor === last) return; // one suggestion spend per reply
+    chipsFor = last;
     try {
       const res = await apiPost(`/chats/${encodeURIComponent(chatId)}/follow-up-suggestions`,
         { model: getWorkspaceModel()?.id || null });
       const data = await res.json();
-      if (getActiveChatId() !== chatId || !data.suggestions?.length) return;
-      box.replaceChildren(...data.suggestions.map((text) => {
+      const texts = (Array.isArray(data.suggestions) ? data.suggestions : [])
+        .filter((text) => typeof text === 'string' && text.trim());
+      // P51-UI44: chips belong to the reply they were made for.
+      if (getActiveChatId() !== chatId || getMessages().at(-1) !== last
+          || getIsGenerating() || !texts.length) return;
+      box.replaceChildren(...texts.map((text) => {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'chat-followup-chip';
@@ -2703,6 +2719,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           const queueing = getIsGenerating()
             && getSetting('insertFollowUpToInput') !== true;
           if (!queueing && draftBlocksReplacement(text)) return;
+          box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+          chip.disabled = true;
           if (getSetting('keepFollowUpPrompts') !== true) box.hidden = true;
           if (getSetting('insertFollowUpToInput') === true) {
             elements.messageInput.value = text;
@@ -2718,7 +2736,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         return chip;
       }));
       box.hidden = false;
-    } catch { /* chips are optional; never block the chat */ }
+    } catch { chipsFor = null; /* chips optional; retry on reopen */ }
   }
 
   async function openBranchTree() {
@@ -3409,7 +3427,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const messages = getMessages();
     const index = messages.indexOf(response);
     const prompt = index > 0 ? messages.slice(0, index).findLast((message) => message.role === 'user') : null;
-    if (!prompt?.id || !getActiveChatId() || getIsGenerating() || modelBranchDialog?.open) return;
+    if (modelBranchDialog?.open) return;
+    if (getIsGenerating()) {
+      showToast({ type: 'info', title: 'Wait for this reply to finish',
+        message: 'Works once this reply is done.' });
+      return;
+    }
+    if (!prompt?.id || !getActiveChatId()) {
+      showToast({ type: 'info', title: 'Reopen the conversation to branch from this message' });
+      return;
+    }
     const alternatives = getModels().filter((model) => model.id !== response.model);
     if (!alternatives.length) {
       showToast({ type: 'info', title: 'Connect another model to create a model branch' });
@@ -3478,7 +3505,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         message: 'Regenerate works once the current reply is done.' });
       return;
     }
-    if (getChatHistoryLoad().status !== 'ready' || needsLatestHistory() || !getLastUserText()) return;
+    if (getChatHistoryLoad().status !== 'ready' || needsLatestHistory() || !getLastUserText()) {
+      showToast({ type: 'info', title: 'Regenerate is not ready yet', message: 'Wait for loading to finish.' });
+      return;
+    }
     const messages = getMessages();
     const latest = messages.at(-1);
     if (response && response !== latest) {
@@ -3573,7 +3603,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // makes the server replace that reply instead of duplicating it.
     if (response.generation?.truncated !== true || temporaryMode
         || getChatHistoryLoad().status !== 'ready' || needsLatestHistory()
-        || getIsGenerating() || !getLastUserText()) return;
+        || getIsGenerating() || !getLastUserText()) {
+      showToast({ type: 'info', title: 'This reply cannot be continued here',
+        message: temporaryMode ? 'Temporary replies are not saved.' : 'Wait for loading to finish.' });
+      return;
+    }
     const model = response.model
       ? getModels().find((item) => item.id === response.model) : getWorkspaceModel();
     if (!model) {
@@ -5344,11 +5378,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }, { signal });
     signal.addEventListener('abort', clearFileDrag, { once: true });
 
-    // Suggestion cards — every suggestion must trigger a real action
-    // (UX-refine wave). Cards that need a file (e.g. "summarize an
-    // uploaded document") do NOT send a prompt about a document that was
-    // never attached: they prefill the composer and open the file picker,
-    // so the user attaches first and then sends. All other cards send.
+    // Suggestion cards: file cards prefill + open picker; others send.
     elements.suggestionCards.forEach((card) => {
       card.addEventListener('click', () => {
         if (draftBlocksReplacement(card.dataset.prompt || '')) return;

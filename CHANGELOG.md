@@ -1,5 +1,24 @@
 # Sangam changelog
 
+## Phase 51 (2026-12-17) — P51-UI44-CHAT
+- UI round 44 chat parity: Thinking Hide never paints
+  reasoning and Expand never auto-collapses at done;
+  version-pager actions use the version on screen
+  (server actions say use-this-version first);
+  Workflow/Ask-other-models use this reply's prompt,
+  not the latest; follow-up chips load after each
+  reply (once per reply, malformed dropped, no stale
+  or double-send); quality check/rewrite never race
+  or fake-copy; empty quote/download/link and dead
+  branch/regenerate/continue clicks say why;
+  save-as-prompt fires once. New `quoteStyle` setting
+  (181; quote marks default, plain words); mobile 44px
+  floors for chips/branch rows/file-chip/floating
+  actions. First-load 454,287 B gz (713 B headroom);
+  counts 729/4/0; owner retest pending, no push,
+  packaging gate stands.
+  Record: `docs/planning/phase51/P51-UI44.md`.
+
 ## Phase 50 (2026-12-17) — P50-DOCS
 - Docs accuracy vs the measured Phase 49 tree (1,352 routes /
   111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files

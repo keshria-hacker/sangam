@@ -53,6 +53,7 @@ export const SETTINGS_CORE = [
   ["messageActionsVisibility","select","latest",["latest","always","hover"]],
   ["copyMessageFormat","select","markdown",["markdown","plain"]],
   ["messageActionLabels","select","words",["words","icons"]],
+  ["quoteStyle","select","quote",["quote","plain"]],
   ["composerSendKey","select","auto",["auto","enter","modifier"]],
   ["composerSize","select","compact",["compact","comfortable","roomy"]],
   ["composerPlaceholder","string","",[]],
