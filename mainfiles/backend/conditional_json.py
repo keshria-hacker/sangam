@@ -47,16 +47,14 @@ def _canonical_body(payload: dict | list) -> bytes:
         separators=(",", ":")).encode()
 
 
-def conditional_json(request: Request | None, payload: dict | list,
-                     extra_headers: dict | None = None) -> Any:
-    """``payload`` as a JSON response with ETag, or 304 when the
-    client's conditional matches. Plain payload when ``request`` is
-    None (direct callers/tests). P49-PERF: list payloads (chat
-    history) and extra headers (its pagination cursor, which must
-    ride both the 200 and the 304) are supported."""
-    if request is None:
-        return payload
-    body = _canonical_body(payload)
+def conditional_body(request: Request, body: bytes,
+                     extra_headers: dict | None = None) -> Response:
+    """Pre-serialised JSON ``body`` with a strong ETag over the exact
+    bytes, or 304/0 B when the client's conditional matches
+    (P50-PERF: chat-detail reload, whose body is built chunk-wise
+    and is not a plain dict). Freshness is unchanged: any byte
+    change is a different ETag and the full body in the same
+    response."""
     etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
     headers = {"ETag": etag, "Cache-Control": "private, no-cache",
                **(extra_headers or {})}
@@ -69,3 +67,16 @@ def conditional_json(request: Request | None, payload: dict | list,
         return Response(status_code=304, headers=headers)
     return Response(content=body, media_type="application/json",
                     headers=headers)
+
+
+def conditional_json(request: Request | None, payload: dict | list,
+                     extra_headers: dict | None = None) -> Any:
+    """``payload`` as a JSON response with ETag, or 304 when the
+    client's conditional matches. Plain payload when ``request`` is
+    None (direct callers/tests). P49-PERF: list payloads (chat
+    history) and extra headers (its pagination cursor, which must
+    ride both the 200 and the 304) are supported."""
+    if request is None:
+        return payload
+    return conditional_body(request, _canonical_body(payload),
+                            extra_headers)

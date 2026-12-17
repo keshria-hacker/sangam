@@ -21,7 +21,7 @@ from sqlalchemy.orm import selectinload
 
 from .. import llm
 from ..auth import get_current_user
-from ..conditional_json import conditional_json
+from ..conditional_json import conditional_body, conditional_json  # noqa: TID252
 from ..contracts import PaginationParams
 from ..database import get_db
 from ..jsonutil import loads_or
@@ -813,6 +813,8 @@ class ChatBranchIn(BaseModel):
     message_id: str = Field(min_length=1, max_length=12)
     content: str | None = Field(default=None, min_length=1, max_length=100_000)
     model: str = Field(min_length=1)
+    # P50-PERF: one intent key per branch tap (exactly-once sibling).
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/chats/{chat_id}/branches", status_code=201)
@@ -840,73 +842,91 @@ async def branch_chat(
     if content is not None and source_message.role != "user":
         raise HTTPException(status_code=409, detail="Only a user prompt can be edited.")
 
-    now = datetime.now(UTC)
-    title = content if content is not None else source.title
-    branch = Chat(title=f"Branch · {title[:60]}", model=payload.model,
-                  instructions=source.instructions, group_name=source.group_name, project_id=source.project_id,
-                  owner_id=current_user.id,
-                  # P7-13: record the fork tree link + fork point.
-                  parent_chat_id=source.id,
-                  forked_from_message_id=source_message.id,
-                  use_saved_memory=source.use_saved_memory,
-                  archive_retention_days=source.archive_retention_days,
-                  created_at=now, updated_at=now)
-    db.add(branch)
-    await db.flush()
-    copied_count = cutoff if content is not None else cutoff + 1
-    copies = {}
-    for message in source.messages[:copied_count]:
-        copy = Message(
-            chat_id=branch.id, role=message.role, content=message.content,
-            model=message.model, file_ids=message.file_ids, response_time=message.response_time,
-            media_json=message.media_json, tool_calls_json=message.tool_calls_json,
-            citations_json=message.citations_json, artifacts_json=message.artifacts_json,
-            generation_json=message.generation_json, labels_json=message.labels_json,
-            created_at=message.created_at,
-        )
-        copies[message.id] = copy
-        db.add(copy)
-    linked = [link for link in await _chat_artifact_links(db, chat_id, current_user.id) if link.message_id in copies]
-    code_links = [
-        link for link in await db.scalars(select(SavedChatCode)
-            .join(Message, Message.id == SavedChatCode.message_id)
-            .where(Message.chat_id == chat_id, SavedChatCode.user_id == current_user.id))
-        if link.message_id in copies
-    ]
-    media_links = [
-        link for link in await db.scalars(select(ChatMediaReference)
-            .join(Message, Message.id == ChatMediaReference.message_id).where(Message.chat_id == chat_id))
-        if link.message_id in copies
-    ]
-    copied_replies = {message_id: copy for message_id, copy in copies.items() if copy.role == "assistant"}
-    if copied_replies:
-        origins = dict((await db.execute(select(ChatReplyOrigin.message_id, ChatReplyOrigin.origin_message_id)
-            .join(Message, Message.id == ChatReplyOrigin.message_id).where(Message.chat_id == chat_id))).all())
-    if linked or code_links or media_links or copied_replies:
+    # P50-PERF: exactly-once sibling — every refusal above is
+    # pre-effect (read-only checks), so a refused intent burns
+    # nothing; the copy below is the claimed effect. A double-tap
+    # or lost response used to fork two identical branches.
+    from ..run_guardrails import clean_client_idempotency_key  # noqa: PLC0415, TID252 — deferred: eager route module
+    from ..single_call_once import rollback_on_error, run_create_once  # noqa: PLC0415, TID252
+
+    try:
+        key = clean_client_idempotency_key(payload.idempotency_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    async def _produce():
+        now = datetime.now(UTC)
+        title = content if content is not None else source.title
+        branch = Chat(title=f"Branch · {title[:60]}", model=payload.model,
+                      instructions=source.instructions, group_name=source.group_name, project_id=source.project_id,
+                      owner_id=current_user.id,
+                      # P7-13: record the fork tree link + fork point.
+                      parent_chat_id=source.id,
+                      forked_from_message_id=source_message.id,
+                      use_saved_memory=source.use_saved_memory,
+                      archive_retention_days=source.archive_retention_days,
+                      created_at=now, updated_at=now)
+        db.add(branch)
         await db.flush()
-        db.add_all(SavedChatArtifact(
-            user_id=current_user.id, message_id=copies[link.message_id].id,
-            position=link.position, revision_id=link.revision_id,
-        ) for link in linked)
-        db.add_all(SavedChatCode(
-            user_id=current_user.id, message_id=copies[link.message_id].id,
-            source_digest=link.source_digest, revision_id=link.revision_id,
-        ) for link in code_links)
-        db.add_all(ChatMediaReference(message_id=copies[link.message_id].id, media_id=link.media_id)
-                   for link in media_links)
+        copied_count = cutoff if content is not None else cutoff + 1
+        copies = {}
+        for message in source.messages[:copied_count]:
+            copy = Message(
+                chat_id=branch.id, role=message.role, content=message.content,
+                model=message.model, file_ids=message.file_ids, response_time=message.response_time,
+                media_json=message.media_json, tool_calls_json=message.tool_calls_json,
+                citations_json=message.citations_json, artifacts_json=message.artifacts_json,
+                generation_json=message.generation_json, labels_json=message.labels_json,
+                created_at=message.created_at,
+            )
+            copies[message.id] = copy
+            db.add(copy)
+        linked = [link for link in await _chat_artifact_links(db, chat_id, current_user.id) if link.message_id in copies]
+        code_links = [
+            link for link in await db.scalars(select(SavedChatCode)
+                .join(Message, Message.id == SavedChatCode.message_id)
+                .where(Message.chat_id == chat_id, SavedChatCode.user_id == current_user.id))
+            if link.message_id in copies
+        ]
+        media_links = [
+            link for link in await db.scalars(select(ChatMediaReference)
+                .join(Message, Message.id == ChatMediaReference.message_id).where(Message.chat_id == chat_id))
+            if link.message_id in copies
+        ]
+        copied_replies = {message_id: copy for message_id, copy in copies.items() if copy.role == "assistant"}
         if copied_replies:
-            db.add_all(ChatReplyOrigin(message_id=copy.id, origin_message_id=origins.get(message_id, message_id))
-                       for message_id, copy in copied_replies.items())
-    if content is not None:
-        db.add(Message(chat_id=branch.id, role="user", content=content,
-                       file_ids=source_message.file_ids, media_json=source_message.media_json, created_at=now))
-    await db.commit()
-    return {
-        "id": branch.id,
-        "parent_chat_id": source.id,
-        "forked_from_message_id": source_message.id,
-        "file_ids": source_message.file_ids.split(",") if content is not None and source_message.file_ids else [],
-    }
+            origins = dict((await db.execute(select(ChatReplyOrigin.message_id, ChatReplyOrigin.origin_message_id)
+                .join(Message, Message.id == ChatReplyOrigin.message_id).where(Message.chat_id == chat_id))).all())
+        if linked or code_links or media_links or copied_replies:
+            await db.flush()
+            db.add_all(SavedChatArtifact(
+                user_id=current_user.id, message_id=copies[link.message_id].id,
+                position=link.position, revision_id=link.revision_id,
+            ) for link in linked)
+            db.add_all(SavedChatCode(
+                user_id=current_user.id, message_id=copies[link.message_id].id,
+                source_digest=link.source_digest, revision_id=link.revision_id,
+            ) for link in code_links)
+            db.add_all(ChatMediaReference(message_id=copies[link.message_id].id, media_id=link.media_id)
+                       for link in media_links)
+            if copied_replies:
+                db.add_all(ChatReplyOrigin(message_id=copy.id, origin_message_id=origins.get(message_id, message_id))
+                           for message_id, copy in copied_replies.items())
+        if content is not None:
+            db.add(Message(chat_id=branch.id, role="user", content=content,
+                           file_ids=source_message.file_ids, media_json=source_message.media_json, created_at=now))
+        await db.commit()
+        return {
+            "id": branch.id,
+            "parent_chat_id": source.id,
+            "forked_from_message_id": source_message.id,
+            "file_ids": source_message.file_ids.split(",") if content is not None and source_message.file_ids else [],
+        }
+
+    return await run_create_once(
+        current_user.id, scope="chat-branch", label="branch",
+        kind="chat", key=key,
+        produce=rollback_on_error(db, _produce))
 
 
 @router.post("/chats/{chat_id}/messages/{message_id}/artifacts/{position}")
@@ -1057,8 +1077,8 @@ async def retry_failed_tool_call(
 
 
 @router.get("/chats/{chat_id}", response_model=ChatDetailOut)
-async def get_chat(
-    chat_id: str,
+async def get_chat(  # noqa: PLR0913, PLR0917 — route params
+    chat_id: str, request: Request,
     db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
     limit: int = Query(default=200),
     before: str | None = Query(default=None, max_length=12),
@@ -1143,27 +1163,30 @@ async def get_chat(
         has_more=has_more,
     )
 
-    async def stream_history():
-        # The page is bounded (at most 200 messages), but the response
-        # still streams in 64 KiB chunks like the old whole-history read.
-        chunk = bytearray(b'{"messages":[')
-        for index, message in enumerate(messages):
-            if index:
-                chunk.extend(b",")
-            entry = MessageOut.model_validate(message)
-            for position, artifact in enumerate(entry.artifacts):
-                artifact.pop("saved_artifact", None)
-                if reference := linked.get((message.id, position)):
-                    artifact["saved_artifact"] = reference
-            chunk.extend(entry.model_dump_json(by_alias=True).encode("utf-8"))
-            if len(chunk) >= 64 * 1024:
-                yield bytes(chunk)
-                chunk.clear()
-        chunk.extend(b"],")
-        chunk.extend(details.model_dump_json(by_alias=True, exclude={"messages"})[1:].encode("utf-8"))
-        yield bytes(chunk)
-
-    return StreamingResponse(stream_history(), media_type="application/json", headers={"Cache-Control": "no-store"})
+    # P50-PERF: conditional reload. Reopening a chat re-shipped the
+    # whole page (measured 468,036 B for 200 seeded messages) even
+    # when nothing changed — the biggest repeated body on the
+    # phone. The page is bounded (at most 200 messages, already
+    # loaded as rows), so the exact body is materialised once and
+    # answered through a strong ETag: unchanged reopens are
+    # 304/0 B, any change (new message, in-place feedback/label/
+    # tool-call edit, rename, artifact link) is a different ETag
+    # and the full body in the same response. history_revision
+    # alone could not be the validator — it hashes message ids
+    # only and misses in-place edits.
+    chunk = bytearray(b'{"messages":[')
+    for index, message in enumerate(messages):
+        if index:
+            chunk.extend(b",")
+        entry = MessageOut.model_validate(message)
+        for position, artifact in enumerate(entry.artifacts):
+            artifact.pop("saved_artifact", None)
+            if reference := linked.get((message.id, position)):
+                artifact["saved_artifact"] = reference
+        chunk.extend(entry.model_dump_json(by_alias=True).encode("utf-8"))
+    chunk.extend(b"],")
+    chunk.extend(details.model_dump_json(by_alias=True, exclude={"messages"})[1:].encode("utf-8"))
+    return conditional_body(request, bytes(chunk))
 
 
 @router.get("/chat/last-failed-turn")

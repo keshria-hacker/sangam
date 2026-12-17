@@ -163,6 +163,8 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
 
 class ArtifactDuplicateIn(BaseModel):
     title: str | None = Field(default=None, max_length=200)
+    # P50-PERF: one intent key per copy tap (exactly-once sibling).
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/artifacts/{artifact_id}/duplicate", status_code=201)
@@ -195,13 +197,30 @@ async def duplicate_artifact(artifact_id: str,
         title = f"{art.title} copy"[:200]
     latest = (await db.execute(
         _artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
-    copy, ver = stage_artifact(db, user.id, ArtifactIn(
-        title=title, type=art.type,
-        content=latest.content if latest else "",
-        language=art.language))
-    await db.commit()
-    return {"id": copy.id, "title": copy.title, "type": copy.type,
-            "version": ver.version}
+    # P50-PERF: exactly-once sibling — the 404/422 refusals above
+    # are pre-effect; staging + commit is the claimed effect.
+    from ..run_guardrails import clean_client_idempotency_key  # noqa: PLC0415, TID252 — deferred: lazy route module
+    from ..single_call_once import rollback_on_error, run_create_once  # noqa: PLC0415, TID252
+
+    try:
+        key = clean_client_idempotency_key(
+            payload.idempotency_key if payload else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    async def _produce():
+        copy, ver = stage_artifact(db, user.id, ArtifactIn(
+            title=title, type=art.type,
+            content=latest.content if latest else "",
+            language=art.language))
+        await db.commit()
+        return {"id": copy.id, "title": copy.title, "type": copy.type,
+                "version": ver.version}
+
+    return await run_create_once(
+        user.id, scope="artifact-duplicate", label="artifact copy",
+        kind="artifact", key=key,
+        produce=rollback_on_error(db, _produce))
 
 
 class ChartRowIn(BaseModel):
@@ -213,6 +232,8 @@ class ArtifactFromDataIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     kind: str = "bar"
     rows: list[ChartRowIn] = Field(min_length=1, max_length=20)
+    # P50-PERF: one intent key per chart intent (exactly-once sibling).
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/artifacts/from-data", status_code=201)
@@ -231,18 +252,34 @@ async def create_chart_artifact_from_data(payload: ArtifactFromDataIn,
         chart = chart_from_rows(payload.title, [row.model_dump() for row in payload.rows], payload.kind)
     except DocumentCapabilityError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    art, ver = stage_artifact(
-        db, user.id, ArtifactIn(title=payload.title, type="chart",
-                                content=_json.dumps(chart, ensure_ascii=False)))
-    await db.commit()
-    # P3-48: a chart from rows is deterministic, so its reproduce
-    # manifest is populated at generation time — the rows are the
-    # recipe, and Reproduce rebuilds the identical chart.
-    save_manifest(art.id, build_manifest(
-        kind="chart", params={"kind": payload.kind, "title": payload.title},
-        source_text=_json.dumps(chart, ensure_ascii=False),
-        rows=[row.model_dump() for row in payload.rows]))
-    return {"id": art.id, "version": ver.version, "type": "chart"}
+    # P50-PERF: exactly-once sibling — chart validation above is
+    # pure/pre-effect; staging + commit + manifest is the claim.
+    from ..run_guardrails import clean_client_idempotency_key  # noqa: PLC0415, TID252 — deferred: lazy route module
+    from ..single_call_once import rollback_on_error, run_create_once  # noqa: PLC0415, TID252
+
+    try:
+        key = clean_client_idempotency_key(payload.idempotency_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    async def _produce():
+        art, ver = stage_artifact(
+            db, user.id, ArtifactIn(title=payload.title, type="chart",
+                                    content=_json.dumps(chart, ensure_ascii=False)))
+        await db.commit()
+        # P3-48: a chart from rows is deterministic, so its reproduce
+        # manifest is populated at generation time — the rows are the
+        # recipe, and Reproduce rebuilds the identical chart.
+        save_manifest(art.id, build_manifest(
+            kind="chart", params={"kind": payload.kind, "title": payload.title},
+            source_text=_json.dumps(chart, ensure_ascii=False),
+            rows=[row.model_dump() for row in payload.rows]))
+        return {"id": art.id, "version": ver.version, "type": "chart"}
+
+    return await run_create_once(
+        user.id, scope="artifact-from-data", label="chart artifact",
+        kind="artifact", key=key,
+        produce=rollback_on_error(db, _produce))
 
 
 class RegenerateIn(BaseModel):
