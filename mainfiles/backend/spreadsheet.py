@@ -9225,6 +9225,107 @@ class _Evaluator:
             return _Array(encoded, 1, len(encoded))
         return encode(value)
 
+    def _p48_call(self, name, args, sheet_idx):  # noqa: PLR0911,PLR0912 — one branch per function shape
+        # P48-OFFICE: the reference-inspection family —
+        # HYPERLINK and AREAS are pre-2007 and ride bare
+        # in XLSX and ODS (verified calculating in
+        # LibreOffice 24.2.7.2 both formats);
+        # ISFORMULA, FORMULATEXT, SHEET and SHEETS are
+        # Excel 2013 and ride _xlfn. in XLSX (bare
+        # reads #NAME? in LibreOffice, verified), bare
+        # in ODS except FORMULATEXT, whose native ODS
+        # spelling is FORMULA (verified by conversion
+        # both ways). CELL/INFO stay #NAME?: INFO's
+        # system/release and CELL's filename/format
+        # answers would need Sangam to fake an Excel
+        # platform identity or invent format codes.
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def bounds():
+            # The reference the argument points at, or
+            # None when it is not a reference at all (a
+            # plain value, an unknown name). A reference
+            # outside the sheet stays #REF!.
+            try:
+                return self._ref_bounds(args[0], sheet_idx)
+            except _CellError as exc:
+                if exc.code in ("#VALUE!", "#NAME?"):
+                    return None
+                raise
+
+        # ---- HYPERLINK ----
+        if name == "HYPERLINK":
+            arity(1, 2)
+            link = _to_text(self.scalar(args[0], sheet_idx))
+            if len(args) == 2:
+                return _guard(_to_text(
+                    self.scalar(args[1], sheet_idx)))
+            return _guard(link)
+
+        # ---- ISFORMULA / FORMULATEXT ----
+        if name in ("ISFORMULA", "FORMULATEXT"):
+            arity(1)
+            found = bounds()
+            if found is None:
+                # A plain value holds no formula
+                # (verified): ISFORMULA is FALSE,
+                # FORMULATEXT is #N/A.
+                if name == "ISFORMULA":
+                    return False
+                raise _CellError("#N/A")
+            idx, r1, c1, r2, c2 = found
+            if r1 != r2 or c1 != c2:
+                # A range is not one formula cell:
+                # ISFORMULA is FALSE, FORMULATEXT is
+                # #VALUE! (both verified).
+                if name == "ISFORMULA":
+                    return False
+                raise _CellError("#VALUE!")
+            cell = self.wb["sheets"][idx]["cells"].get(
+                make_ref(r1, c1))
+            raw = cell.get("v", "") if cell else ""
+            if not isinstance(raw, str) \
+                    or not raw.startswith("="):
+                if name == "ISFORMULA":
+                    return False
+                raise _CellError("#N/A")
+            return True if name == "ISFORMULA" else _guard(raw)
+
+        # ---- SHEET / SHEETS ----
+        if name in ("SHEET", "SHEETS"):
+            arity(0, 1)
+            if not args:
+                return sheet_idx + 1 if name == "SHEET" \
+                    else len(self.wb["sheets"])
+            found = bounds()
+            if found is not None:
+                # SHEETS of a reference counts the sheets
+                # it spans — one here, as 3-D references
+                # do not parse yet (verified).
+                return found[0] + 1 if name == "SHEET" else 1
+            if name == "SHEET":
+                # A sheet name as text reads that sheet
+                # (verified); an unknown name is #N/A
+                # (LibreOffice Err:502, verified).
+                value = self.scalar(args[0], sheet_idx)
+                if isinstance(value, str) \
+                        and value.lower() in self.by_name:
+                    return self.by_name[value.lower()] + 1
+                if isinstance(value, str):
+                    raise _CellError("#N/A")
+            raise _CellError("#VALUE!")
+
+        # ---- AREAS ----
+        arity(1)
+        if bounds() is None:
+            raise _CellError("#VALUE!")
+        # One reference, one area: union references
+        # (A1:B2,D1:E2) do not parse yet, so AREAS
+        # cannot count more until they do.
+        return 1
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -9547,6 +9648,12 @@ class _Evaluator:
                 "FREQUENCY", "REPLACE", "EXPAND",
                 "ENCODEURL"):
             return self._p47_call(name, args, sheet_idx)
+        if name in (
+                # P48-OFFICE: reference inspection —
+                # see _p48_call.
+                "HYPERLINK", "ISFORMULA", "FORMULATEXT",
+                "SHEET", "SHEETS", "AREAS"):
+            return self._p48_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -12137,6 +12244,17 @@ KNOWN_FUNCTIONS = frozenset({
     "BESSELI", "BESSELJ", "BESSELK", "BESSELY",
     "DELTA", "GESTEP", "FREQUENCY", "REPLACE",
     "EXPAND", "ENCODEURL",
+    # P48-OFFICE: the reference-inspection family.
+    # HYPERLINK/AREAS are pre-2007 and ride bare in
+    # XLSX and ODS (verified); ISFORMULA/FORMULATEXT/
+    # SHEET/SHEETS are Excel 2013 — _xlfn. in XLSX
+    # (bare reads #NAME? in LibreOffice, verified),
+    # bare in ODS except FORMULATEXT, whose native
+    # ODS spelling is FORMULA (verified both ways).
+    # CELL/INFO stay #NAME?: their platform/format
+    # answers would need a faked Excel identity.
+    "HYPERLINK", "ISFORMULA", "FORMULATEXT",
+    "SHEET", "SHEETS", "AREAS",
 })
 
 
@@ -12282,6 +12400,12 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "BESSELI", "BESSELJ", "BESSELK", "BESSELY",
     "DELTA", "GESTEP", "FREQUENCY", "REPLACE",
     "EXPAND", "ENCODEURL",
+    # P48-OFFICE: dispatch in _everyday_call via
+    # _p48_call; rides this set so an existing
+    # defined name with its spelling keeps winning,
+    # as before.
+    "HYPERLINK", "ISFORMULA", "FORMULATEXT",
+    "SHEET", "SHEETS", "AREAS",
 })
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
@@ -14326,6 +14450,12 @@ _XLFN_FUNCTIONS = frozenset({
     # DELTA/GESTEP/FREQUENCY/REPLACE rest are
     # pre-2007 and ride bare.
     "ENCODEURL",
+    # P48-OFFICE: ISFORMULA/FORMULATEXT/SHEET/SHEETS
+    # are Excel 2013 — _xlfn. in XLSX, where
+    # LibreOffice calculates them (verified; bare
+    # reads #NAME?). HYPERLINK/AREAS are pre-2007
+    # and ride bare.
+    "ISFORMULA", "FORMULATEXT", "SHEET", "SHEETS",
     # P44-OFFICE: MUNIT is Excel 2013 — bare it
     # reads #NAME? in LibreOffice, with _xlfn. it
     # calculates (verified); the database/matrix
@@ -17065,6 +17195,11 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                 # F.INV left tail); import maps
                 # LEGACY.* back.
                 out.append(f"LEGACY.{upper}")
+            elif upper == "FORMULATEXT":
+                # P48-OFFICE: LibreOffice's native ODS
+                # spelling (verified by conversion both
+                # ways); import maps FORMULA back.
+                out.append("FORMULA")
             elif upper == "SKEW.P":
                 # LibreOffice's native ODS spelling
                 # (P39-OFFICE, verified by conversion);

@@ -7467,6 +7467,89 @@ class Evaluator {
     }
     return encode(value);
   }
+  p48Call(name, args, sheetIdx) {
+    // P48-OFFICE: the reference-inspection family,
+    // mirroring Python _p48_call exactly. HYPERLINK
+    // and AREAS ride bare in files; ISFORMULA,
+    // FORMULATEXT, SHEET and SHEETS ride _xlfn. in
+    // XLSX (bare reads #NAME? in LibreOffice,
+    // verified), bare in ODS except FORMULATEXT,
+    // whose native ODS spelling is FORMULA
+    // (verified both ways). CELL/INFO stay #NAME?:
+    // their platform/format answers would need a
+    // faked Excel identity.
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const bounds = () => {
+      try {
+        return this.refBounds(args[0], sheetIdx);
+      } catch (err) {
+        if (err instanceof CellError
+            && (err.code === '#VALUE!'
+              || err.code === '#NAME?')) return null;
+        throw err;
+      }
+    };
+    if (name === 'HYPERLINK') {
+      arity(1, 2);
+      const link = valueToText(this.scalar(args[0], sheetIdx));
+      if (args.length === 2) {
+        return guard(valueToText(
+          this.scalar(args[1], sheetIdx)));
+      }
+      return guard(link);
+    }
+    if (name === 'ISFORMULA' || name === 'FORMULATEXT') {
+      arity(1);
+      const found = bounds();
+      if (found === null) {
+        if (name === 'ISFORMULA') return false;
+        throw new CellError('#N/A');
+      }
+      const { idx, r1, c1, r2, c2 } = found;
+      if (r1 !== r2 || c1 !== c2) {
+        if (name === 'ISFORMULA') return false;
+        throw new CellError('#VALUE!');
+      }
+      const cell = this.wb.sheets[idx].cells[makeRef(r1, c1)];
+      const raw = cell ? cell.v : '';
+      if (typeof raw !== 'string' || !raw.startsWith('=')) {
+        if (name === 'ISFORMULA') return false;
+        throw new CellError('#N/A');
+      }
+      return name === 'ISFORMULA' ? true : guard(raw);
+    }
+    if (name === 'SHEET' || name === 'SHEETS') {
+      arity(0, 1);
+      if (!args.length) {
+        return name === 'SHEET'
+          ? sheetIdx + 1 : this.wb.sheets.length;
+      }
+      const found = bounds();
+      if (found !== null) {
+        return name === 'SHEET' ? found.idx + 1 : 1;
+      }
+      if (name === 'SHEET') {
+        const value = this.scalar(args[0], sheetIdx);
+        if (typeof value === 'string') {
+          const at = this.wb.sheets.findIndex(
+            (sheet) => sheet.name.toLowerCase()
+              === value.toLowerCase());
+          if (at >= 0) return at + 1;
+          throw new CellError('#N/A');
+        }
+      }
+      throw new CellError('#VALUE!');
+    }
+    // AREAS: one reference, one area; union
+    // references do not parse yet.
+    arity(1);
+    if (bounds() === null) throw new CellError('#VALUE!');
+    return 1;
+  }
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -7764,6 +7847,11 @@ class Evaluator {
       'EXPAND', 'ENCODEURL'].includes(name)) {
       // P47-OFFICE: the next recorded family.
       return this.p47Call(name, args, sheetIdx);
+    }
+    if (['HYPERLINK', 'ISFORMULA', 'FORMULATEXT',
+      'SHEET', 'SHEETS', 'AREAS'].includes(name)) {
+      // P48-OFFICE: reference inspection.
+      return this.p48Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -10231,7 +10319,10 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   // p47Call).
   'BESSELI', 'BESSELJ', 'BESSELK', 'BESSELY',
   'DELTA', 'GESTEP', 'FREQUENCY', 'REPLACE',
-  'EXPAND', 'ENCODEURL']);
+  'EXPAND', 'ENCODEURL',
+  // P48-OFFICE: reference inspection (see p48Call).
+  'HYPERLINK', 'ISFORMULA', 'FORMULATEXT',
+  'SHEET', 'SHEETS', 'AREAS']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -10361,7 +10452,10 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   // p47Call).
   'BESSELI', 'BESSELJ', 'BESSELK', 'BESSELY',
   'DELTA', 'GESTEP', 'FREQUENCY', 'REPLACE',
-  'EXPAND', 'ENCODEURL']);
+  'EXPAND', 'ENCODEURL',
+  // P48-OFFICE: reference inspection (see p48Call).
+  'HYPERLINK', 'ISFORMULA', 'FORMULATEXT',
+  'SHEET', 'SHEETS', 'AREAS']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */

@@ -703,6 +703,14 @@ export function renderEverydaySection(container) {
           <option value="paan_leaves">Paan leaves (paan 40 bundles, 100 leaves a bundle, sell ₹2 a leaf)</option>
           <option value="rice_milling">Rice milling (rice milling 100 quintal paddy, 67 kg rice per quintal)</option>
           <option value="gym_members">Gym members (gym 120 members, fee ₹800 a month)</option>
+          <option value="jaggery_making">Jaggery (jaggery 10 tonne cane, 100 kg jaggery per tonne, sell ₹60 per kg)</option>
+          <option value="cashew_kernels">Cashew kernels (cashew 500 kg raw nuts, 24 kg kernel per 100 kg, sell ₹700 per kg)</option>
+          <option value="rubber_tapping">Rubber tapping (rubber 400 trees, 0.4 kg latex a tree a month, 10 months)</option>
+          <option value="tea_plucking">Tea plucking (tea plucking 20 workers, 25 kg green leaf a worker a day, 26 days)</option>
+          <option value="fish_pond">Fish pond (fish pond 5000 fingerlings, survived 4000 fish, 0.8 kg a fish)</option>
+          <option value="coir_rope">Coir rope (coir rope 100 kg fibre, 12 metres rope a kg, sell ₹8 per metre)</option>
+          <option value="turmeric_drying">Turmeric drying (turmeric 20 quintal fresh, 18 kg dry per quintal, sell ₹150 per kg)</option>
+          <option value="goat_milk">Goat milk (goat milk 15 goats, 1.2 litre a goat a day, 30 days, sell ₹60 per litre)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
