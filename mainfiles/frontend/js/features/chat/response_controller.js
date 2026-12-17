@@ -355,7 +355,7 @@ export function createResponseController(handlers = {}, options = {}) {
         return;
       }
       if (lastSequence >= 0 && event.sequence > lastSequence + 1) {
-        missingEventCount = Math.min(1_000_000, event.sequence - lastSequence - 1);
+        missingEventCount = Math.min(1_000_000, missingEventCount + event.sequence - lastSequence - 1);
         terminal = true;
         flush();
         emit("error", {
@@ -526,6 +526,9 @@ export function createResponseController(handlers = {}, options = {}) {
         break;
       case RESPONSE_EVENT_TYPES.MESSAGE_END:
         if (textOpen || reasoningOpen || toolOpen || mediaOpen) {
+          // FIX3-CHAT: render what did arrive before reporting the
+          // truncation — buffered text was silently dropped.
+          flush();
           emit("error", {
             category: "stream_error",
             message: "Response ended with an incomplete content block.",

@@ -197,13 +197,15 @@ async def create_note(payload: NoteIn, db: AsyncSession = Depends(get_db),
     db.add(note)
     await db.flush()
     # P48-UNDO: the user's own actions journal too (actor=user).
-    from ..undo_journal import journal_add
+    from ..undo_journal import journal_add, note_snapshot, state_fingerprint
 
     entry = await journal_add(
         db, user.id, action="create_note",
         surface="create.documents",
         label=f"Created note '{title or 'Untitled'}'",
-        inverse_kind="note_delete", payload={"note_id": note.id},
+        inverse_kind="note_delete",
+        payload={"note_id": note.id,
+                 "after_fingerprint": state_fingerprint(note_snapshot(note))},
         actor="user")
     await db.commit()
     out = note_out(note)

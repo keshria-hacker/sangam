@@ -245,13 +245,15 @@ async def create_note_handler(title: str = "", body: str = "",
         db.add(note)
         await db.flush()
         # P48-UNDO: same transaction — undo deletes this note.
-        from ..undo_journal import journal_add
+        from ..undo_journal import journal_add, note_snapshot, state_fingerprint
 
         entry = await journal_add(
             db, owner_id, action="create_note",
             surface="create.documents",
             label=f"Created note '{clean_title or 'Untitled'}'",
-            inverse_kind="note_delete", payload={"note_id": note.id})
+            inverse_kind="note_delete",
+            payload={"note_id": note.id,
+                     "after_fingerprint": state_fingerprint(note_snapshot(note))})
         await db.commit()
         await db.refresh(note)
         result = {"ok": True, "note": note_out(note)}
@@ -401,14 +403,18 @@ async def create_artifact_handler(title: str, content: str,
         db.add(artifact)
         await db.flush()
         # P48-UNDO: same transaction — undo removes the document.
-        from ..undo_journal import journal_add
+        from ..undo_journal import (
+            artifact_snapshot, journal_add, state_fingerprint,
+        )
 
         entry = await journal_add(
             db, owner_id, action="create_artifact",
             surface="create.documents",
             label=f"Created document '{artifact.title}'",
             inverse_kind="artifact_delete",
-            payload={"artifact_id": artifact.id})
+            payload={"artifact_id": artifact.id,
+                     "after_fingerprint": state_fingerprint(
+                         artifact_snapshot(artifact, content or ""))})
         await db.commit()
     result = {"ok": True,
               "artifact": {"id": artifact.id,
@@ -2650,14 +2656,15 @@ async def _wf_save_draft(owner_id: str, name: str, definition: dict,
         await db.flush()
         # P48-UNDO: undo removes the draft (refused if since
         # turned on — a live workflow is never deleted by undo).
-        from ..undo_journal import journal_add
+        from ..undo_journal import journal_add, state_fingerprint, workflow_snapshot
 
         entry = await journal_add(
             db, owner_id, action="create_workflow",
             surface="work.workflows",
             label=f"Created workflow draft '{wf.name}'",
             inverse_kind="workflow_delete",
-            payload={"workflow_id": wf.id})
+            payload={"workflow_id": wf.id,
+                     "after_fingerprint": state_fingerprint(workflow_snapshot(wf))})
         await db.commit()
         await db.refresh(wf)
         result = {"ok": True, "workflow": _wf_out(wf),

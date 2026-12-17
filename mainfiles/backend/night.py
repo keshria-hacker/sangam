@@ -36,6 +36,7 @@ he sleeps, and in the morning Sangam *tells* him what happened
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -59,6 +60,12 @@ STATUSES = ("queued", "running", "done", "failed", "needs_you",
 TERMINAL = ("done", "failed", "needs_you", "cancelled", "interrupted")
 # A running item older than this belongs to a dead process.
 STALE_RUNNING = timedelta(hours=2)
+# FIX3-CHAT: items executing in THIS process — stale recovery must
+# never interrupt a legitimately long run that is still alive here.
+_ACTIVE_RUNS: set[str] = set()
+# FIX3-CHAT: cap check + claim serialised per (user, night) so two
+# concurrent runners cannot both pass the item/budget caps.
+_CAP_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
 
 DEFAULT_PREFS: dict[str, Any] = {
     "enabled": True,
@@ -359,11 +366,26 @@ async def cancel_item(db: Any, *, user_id: str, item_id: str,
     if item is None or item.user_id != user_id:
         return None
     if item.status == "queued":
+        # FIX3-CHAT: conditional update — a runner claiming the item
+        # between our read and write must win; cancelling a running
+        # item would report "cancelled" for work that still ran/spent.
+        moment = _naive_utc(now)
+        result = await db.execute(
+            update(NightItem)
+            .where(NightItem.id == item_id,
+                   NightItem.user_id == user_id,
+                   NightItem.status == "queued")
+            .values(status="cancelled",
+                    detail="Cancelled before it started.",
+                    finished_at=moment, updated_at=moment))
+        await db.flush()
+        if not result.rowcount:
+            await db.refresh(item)
+            return item
         item.status = "cancelled"
         item.detail = "Cancelled before it started."
-        item.finished_at = _naive_utc(now)
-        item.updated_at = _naive_utc(now)
-        await db.flush()
+        item.finished_at = moment
+        item.updated_at = moment
     return item
 
 
@@ -374,11 +396,13 @@ async def cancel_item(db: Any, *, user_id: str, item_id: str,
 async def _recover_stale(db: Any, now: datetime) -> int:
     """Running items whose process died: interrupted, reported,
     never silently re-run."""
-    result = await db.execute(
-        update(NightItem)
+    query = (update(NightItem)
         .where(NightItem.status == "running",
                NightItem.started_at.is_not(None),
-               NightItem.started_at < now - STALE_RUNNING)
+               NightItem.started_at < now - STALE_RUNNING))
+    if _ACTIVE_RUNS:
+        query = query.where(NightItem.id.notin_(_ACTIVE_RUNS))
+    result = await db.execute(query
         .values(status="interrupted", finished_at=now, updated_at=now,
                 detail=("Sangam stopped while this was running, so it "
                         "did not finish. It was not re-run "
@@ -446,6 +470,37 @@ async def _run_one(  # noqa: PLR0915 — claim, caps, execute, report in one pla
                 if result.rowcount else "already_claimed",
                 "detail": detail}
 
+    lock = _CAP_LOCKS.setdefault((user_id, night_date), asyncio.Lock())
+    await lock.acquire()
+    try:
+        return await _run_one_locked(db, item, now, prefs)
+    finally:
+        lock.release()
+
+
+async def _run_one_locked(db: Any, item: NightItem, now: datetime,
+                          prefs: dict) -> dict[str, Any]:
+    """Cap checks + exactly-once claim + execute (cap lock held by
+    the caller only through the claim — released in _run_one after
+    this returns, so execution itself is serialised per night too:
+    caps count started items, and serial execution is the honest
+    overnight behaviour on a weak laptop)."""
+    from .automations import execute_automation  # noqa: PLC0415
+
+    item_id, user_id, night_date = item.id, item.user_id, item.night_date
+    title, kind, cap = item.title, item.kind, item.budget_usd_cap
+
+    async def _needs_you(detail: str) -> dict[str, Any]:
+        result = await db.execute(
+            update(NightItem)
+            .where(NightItem.id == item_id, NightItem.status == "queued")
+            .values(status="needs_you", detail=detail,
+                    finished_at=now, updated_at=now))
+        await db.commit()
+        return {"id": item_id, "title": title, "status": "needs_you"
+                if result.rowcount else "already_claimed",
+                "detail": detail}
+
     if not prefs["enabled"]:
         return await _needs_you(
             "Night work was switched off before this ran, so it did "
@@ -477,6 +532,19 @@ async def _run_one(  # noqa: PLR0915 — claim, caps, execute, report in one pla
     if not claimed.rowcount:
         return {"id": item_id, "title": title, "status": "already_claimed",
                 "detail": "Another runner claimed this task; it runs once."}
+
+    _ACTIVE_RUNS.add(item_id)
+    try:
+        return await _execute_claimed(db, item_id, user_id, night_date,
+                                      title, kind, token)
+    finally:
+        _ACTIVE_RUNS.discard(item_id)
+
+
+async def _execute_claimed(db: Any, item_id: str, user_id: str,
+                           night_date: str, title: str, kind: str,
+                           token: str) -> dict[str, Any]:
+    from .automations import execute_automation  # noqa: PLC0415
 
     fresh = await db.get(NightItem, item_id)
     auto = _automation_for(fresh)
@@ -565,11 +633,32 @@ async def run_due(db: Any, *, now: datetime | None = None, limit: int = 20,
         NightItem.status == "queued", NightItem.run_after <= moment)
     if user_id:
         query = query.where(NightItem.user_id == user_id)
-    rows = (await db.execute(
-        query.order_by(NightItem.run_after, NightItem.created_at)
-        .limit(max(1, min(int(limit or 20), 100))))).scalars().all()
-    results: list[dict[str, Any]] = []
+    # FIX3-CHAT: page through due items in batches — quiet-held items
+    # used to consume the whole batch, starving explicit-time items
+    # behind them forever.
+    batch_size = max(1, min(int(limit or 20), 100))
+    rows: list[NightItem] = []
     held = 0
+    offset = 0
+    while len(rows) < batch_size:
+        batch = (await db.execute(
+            query.order_by(NightItem.run_after, NightItem.created_at)
+            .offset(offset).limit(batch_size))).scalars().all()
+        if not batch:
+            break
+        offset += len(batch)
+        for candidate in batch:
+            if not force and not candidate.run_after_explicit:
+                tp, _b = await load_telling_prefs(db, candidate.user_id)
+                if tp.get("quiet_start") and not in_quiet_hours(tp, moment):
+                    held += 1
+                    continue
+            rows.append(candidate)
+            if len(rows) >= batch_size:
+                break
+        if len(batch) < batch_size:
+            break
+    results: list[dict[str, Any]] = []
     prefs_cache: dict[str, dict] = {}
     for item in rows:
         if not force and not item.run_after_explicit:
@@ -579,8 +668,7 @@ async def run_due(db: Any, *, now: datetime | None = None, limit: int = 20,
             telling_prefs = prefs_cache[item.user_id]
             if telling_prefs.get("quiet_start") and \
                     not in_quiet_hours(telling_prefs, moment):
-                held += 1
-                continue
+                continue  # counted during paging above
         try:
             results.append(await _run_one(db, item, moment))
         except Exception as exc:  # noqa: BLE001 — one item never stops the night
@@ -703,6 +791,7 @@ async def morning_report(db: Any, *, user_id: str, night_date: str = "",
             title=payload["summary"][:200], body="\n".join(lines)[:2000],
             dedupe_key=f"night-report:{night_date}:{signature}",
             surface="work", now=moment, prefs=telling_prefs)
+        payload["told"] = _event is not None
         if _event is not None:
             row.told_at = moment
             await db.flush()
@@ -741,9 +830,14 @@ async def _tell_finished_nights(db: Any, now: datetime) -> int:
             if stored.get("counts") == _report_payload(
                     items, night_date)["counts"]:
                 continue
-        await morning_report(db, user_id=user_id, night_date=night_date,
-                             now=now, tell_user=True)
-        told += 1
+        payload = await morning_report(
+            db, user_id=user_id, night_date=night_date, now=now,
+            tell_user=True)
+        # FIX3-CHAT: count only reports actually told (telling off /
+        # night source off suppresses the telling; counting it lied
+        # and retried every tick).
+        if payload.get("told"):
+            told += 1
     await db.commit()
     return told
 

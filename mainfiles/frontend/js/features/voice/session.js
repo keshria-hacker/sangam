@@ -25,6 +25,7 @@ import {
 let active = false;
 let announcedApprovals = new Set();
 let bargeStream = null;
+let bargeStarting = false; // FIX3-CHAT: one monitor start at a time
 let bargeTimer = null;
 let bargeLoudChecks = 0;
 let speakingSince = 0;
@@ -117,10 +118,13 @@ const BARGE_CHECKS = 3; // ~300 ms sustained
 const BARGE_GRACE_MS = 700;
 
 async function startBargeMonitor() {
-  if (!active || bargeStream || !navigator.mediaDevices?.getUserMedia) return;
+  if (!active || bargeStream || bargeStarting
+      || !navigator.mediaDevices?.getUserMedia) return;
+  bargeStarting = true;
   try {
     bargeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch { return; } // tap interrupt still works
+  finally { bargeStarting = false; }
   if (!active || !isSpeaking()) { stopBargeMonitor(); return; }
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   const source = ctx.createMediaStreamSource(bargeStream);

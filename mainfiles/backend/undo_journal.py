@@ -40,7 +40,7 @@ import hashlib
 import json
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -82,9 +82,16 @@ RETENTION_NOTE = (
     "actions drop off the list and can no longer be undone.")
 
 _SECRET_KEY_RE = re.compile(
-    r"(secret|token|password|passwd|api[_-]?key|apikey|"
+    r"(secret|token|password|passwd|api[_-]?key|apikey|access[_-]?key|"
     r"authorization|credential|private[_-]?key|share[_-]?token|"
-    r"webhook|cookie|session[_-]?id)", re.IGNORECASE)
+    r"webhook|cookie|session[_-]?id|bearer)", re.IGNORECASE)
+# FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
+# is credential-shaped — setting_restore payloads legitimately carry
+# {"key": "theme"} and must survive journaling.
+_BARE_SECRET_KEY_RE = re.compile(r"^(key|auth)$", re.IGNORECASE)
+_CREDENTIAL_SHAPE_RE = re.compile(
+    r"^(sk-[A-Za-z0-9_-]{8,}|Bearer\s+\S+|gh[pousr]_[A-Za-z0-9]{16,}|"
+    r"AKIA[0-9A-Z]{12,}|[A-Za-z0-9+/=_-]{32,})$")
 # Content fields are the user's own words; key-based scrubbing still
 # applies inside structured content (a workflow definition's http
 # headers), but a note body that merely mentions a password is the
@@ -111,6 +118,10 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
         for key, item in value.items():
             name = str(key)
             if _SECRET_KEY_RE.search(name) and name not in _CONTENT_KEYS:
+                out[name] = "[redacted — never journaled]"
+            elif (_BARE_SECRET_KEY_RE.match(name)
+                    and isinstance(item, str)
+                    and _CREDENTIAL_SHAPE_RE.match(item.strip())):
                 out[name] = "[redacted — never journaled]"
             else:
                 out[name] = scrub_payload(item, name)
@@ -160,6 +171,22 @@ def _parse_dt(value: Any) -> datetime | None:
 # (leases, check state, subscription links, external ids) are
 # excluded by construction, and automation config is scrubbed as
 # structured data, not as an opaque string.
+
+def note_snapshot(note: Any) -> dict[str, Any]:
+    return {"id": note.id, "title": note.title or "",
+            "body": note.body or "", "pinned": bool(note.pinned)}
+
+
+def artifact_snapshot(artifact: Any, content: str = "") -> dict[str, Any]:
+    return {"id": artifact.id, "title": artifact.title or "",
+            "type": artifact.type or "", "content": content}
+
+
+def workflow_snapshot(wf: Any) -> dict[str, Any]:
+    return {"id": wf.id, "name": wf.name or "",
+            "definition_json": wf.definition_json or "{}",
+            "trigger": wf.trigger or "", "enabled": bool(wf.enabled)}
+
 
 def calendar_snapshot(ev: Any) -> dict[str, Any]:
     return {
@@ -248,7 +275,8 @@ async def journal_add(db: AsyncSession, user_id: str, *, action: str,
     entry = UndoJournalEntry(
         user_id=user_id, action=action[:64], surface=surface[:32],
         label=(label or action)[:200], inverse_kind=inverse_kind,
-        payload_json=encoded, status="pending", actor=actor[:16])
+        payload_json=encoded, status="pending", actor=actor[:16],
+        updated_at=_now())
     db.add(entry)
     await db.flush()
     # Retention, in the same transaction: keep the newest entries.
@@ -305,9 +333,31 @@ def entry_out(entry: UndoJournalEntry) -> dict[str, Any]:
     }
 
 
+#: An "undoing" claim older than this with no completion belongs to
+#: a dead process; the entry returns to pending (FIX3-CHAT).
+STALE_UNDOING = timedelta(minutes=10)
+
+
+async def _recover_stuck_undoing(db: AsyncSession, user_id: str) -> int:
+    cutoff = _now() - STALE_UNDOING
+    result = await db.execute(
+        update(UndoJournalEntry)
+        .where(UndoJournalEntry.user_id == user_id,
+               UndoJournalEntry.status == "undoing",
+               UndoJournalEntry.updated_at.is_not(None),
+               UndoJournalEntry.updated_at < cutoff)
+        .values(status="pending", updated_at=_now(),
+                error="The last undo attempt was interrupted; "
+                      "you can try again."))
+    if result.rowcount:
+        await db.commit()
+    return int(result.rowcount or 0)
+
+
 async def list_entries(db: AsyncSession, user_id: str, *,
                        limit: int = 50,
                        pending_only: bool = True) -> list[dict[str, Any]]:
+    await _recover_stuck_undoing(db, user_id)
     limit = max(1, min(int(limit or 50), 200))
     stmt = select(UndoJournalEntry).where(
         UndoJournalEntry.user_id == user_id)
@@ -348,6 +398,10 @@ async def _restore_setting(db: AsyncSession, user_id: str,
         blob, _report = migrate_settings(stored)
     except (SettingsBlobCorrupt, ValueError) as exc:
         raise UndoError(str(exc)) from exc
+    if "after" in payload and blob.get(key) != payload.get("after"):
+        raise UndoError(
+            f"{key} was changed again since that action, so undo "
+            "would fight the newer change. Nothing was changed.")
     blob[key] = payload.get("previous")
     for internal in INTERNAL_SETTINGS_KEYS:
         if internal in stored and internal not in blob:
@@ -392,6 +446,9 @@ async def _delete_note(db: AsyncSession, user_id: str,
     if note is None or note.user_id != user_id:
         raise UndoError("That note is already gone, so there is "
                         "nothing to undo.")
+    expected = str(payload.get("after_fingerprint") or "")
+    if expected and state_fingerprint(note_snapshot(note)) != expected:
+        raise _changed_since("Note", note.title or "Untitled")
     title = note.title
     await db.delete(note)
     await db.flush()
@@ -459,6 +516,19 @@ async def _delete_artifact(db: AsyncSession, user_id: str,
     if artifact is None or artifact.user_id != user_id:
         raise UndoError("That document is already gone, so there is "
                         "nothing to undo.")
+    expected = str(payload.get("after_fingerprint") or "")
+    if expected:
+        from .models import ArtifactVersion
+
+        latest = (await db.execute(
+            select(ArtifactVersion)
+            .where(ArtifactVersion.artifact_id == artifact.id)
+            .order_by(desc(ArtifactVersion.version)).limit(1))
+        ).scalar_one_or_none()
+        current = artifact_snapshot(
+            artifact, latest.content if latest else "")
+        if state_fingerprint(current) != expected:
+            raise _changed_since("Document", artifact.title)
     title = artifact.title
     await db.delete(artifact)
     await db.flush()
@@ -534,6 +604,9 @@ async def _delete_workflow(db: AsyncSession, user_id: str,
             f"Workflow '{wf.name}' has been turned on since it was "
             "created, so undo will not delete a live workflow. "
             "Turn it off first, then undo.")
+    expected = str(payload.get("after_fingerprint") or "")
+    if expected and state_fingerprint(workflow_snapshot(wf)) != expected:
+        raise _changed_since("Workflow", wf.name)
     name = wf.name
     await db.delete(wf)
     await db.flush()
@@ -1101,6 +1174,24 @@ async def _requeue_night(db: AsyncSession, user_id: str,
             f"The start time for {item.title!r} has already "
             "passed, so undo would run it straight away. Queue it "
             "again for tonight instead; nothing was changed.")
+    from .night import load_prefs as _load_night_prefs
+
+    night_prefs, _blob = await _load_night_prefs(db, user_id)
+    if not night_prefs["enabled"]:
+        raise UndoError(
+            "Night work is switched off, so that task was not "
+            "re-queued. Turn it back on in night settings first.")
+    from sqlalchemy import func as _func
+
+    queued_count = (await db.execute(select(_func.count()).where(
+        NightItem.user_id == user_id,
+        NightItem.night_date == item.night_date,
+        NightItem.status != "cancelled",
+        NightItem.id != item.id))).scalar() or 0
+    if queued_count >= night_prefs["max_items_per_night"]:
+        raise UndoError(
+            "That night is already at your task cap, so the "
+            "cancelled task was not re-queued.")
     item.status = "queued"
     item.detail = ""
     item.finished_at = None
@@ -1143,6 +1234,7 @@ async def undo_entry(db: AsyncSession, user_id: str,
     yours / not found, already undone, or a restore that cannot
     run (entry returns to pending for a later retry).
     """
+    await _recover_stuck_undoing(db, user_id)
     if entry_id:
         entry = await db.get(UndoJournalEntry, entry_id)
         if entry is None or entry.user_id != user_id:
@@ -1175,7 +1267,7 @@ async def undo_entry(db: AsyncSession, user_id: str,
         .where(UndoJournalEntry.id == entry_id,
                UndoJournalEntry.user_id == user_id,
                UndoJournalEntry.status == "pending")
-        .values(status="undoing"))
+        .values(status="undoing", updated_at=_now()))
     if claimed.rowcount != 1:
         await db.rollback()
         raise UndoError(f"'{label}' is already being undone, "
@@ -1193,6 +1285,7 @@ async def undo_entry(db: AsyncSession, user_id: str,
         fresh = await db.get(UndoJournalEntry, entry_id)
         if fresh is not None:
             fresh.status = "undone"
+            fresh.updated_at = _now()
             fresh.undone_at = _now()
             fresh.undone_via = via[:16]
             fresh.error = ""
@@ -1202,6 +1295,7 @@ async def undo_entry(db: AsyncSession, user_id: str,
         fresh = await db.get(UndoJournalEntry, entry_id)
         if fresh is not None and fresh.status == "undoing":
             fresh.status = "pending"
+            fresh.updated_at = _now()
             fresh.error = str(exc)
             await db.commit()
         raise
@@ -1210,6 +1304,7 @@ async def undo_entry(db: AsyncSession, user_id: str,
         fresh = await db.get(UndoJournalEntry, entry_id)
         if fresh is not None and fresh.status == "undoing":
             fresh.status = "pending"
+            fresh.updated_at = _now()
             fresh.error = f"Undo failed: {exc}"
             await db.commit()
         raise UndoError(f"Undo failed: {exc}. Nothing was marked "

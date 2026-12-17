@@ -4165,6 +4165,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           } catch { /* Ignore a malformed optional fallback notice. */ }
           continue;
         }
+        if (event === 'provider_cache') {
+          // FIX3-CHAT: honest Thinking step for a replayed reply.
+          addThinkingStatus(typingNode,
+            'Answered from cache — the same question as before, so no model was called.');
+          continue;
+        }
         if (event === 'routing_decision') {
           try {
             const parsed = JSON.parse(data);

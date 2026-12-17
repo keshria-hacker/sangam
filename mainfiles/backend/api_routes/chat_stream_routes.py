@@ -1756,6 +1756,7 @@ async def chat_stream(  # noqa: PLR0912
             # fallback note arrives on the answering attempt's
             # message_start metadata.
             fallback_info: dict | None = None
+            cache_hit = False  # FIX3-CHAT: cached reply honesty
             # P3-34: the routing rule that decided this turn's model
             # (read off the answering attempt's message_start
             # metadata, like the fallback note above).
@@ -1878,7 +1879,8 @@ async def chat_stream(  # noqa: PLR0912
                             answered_model_id, (input_price, output_price))
                         input_price, output_price = answered_prices
                     if (
-                        not payload.reply_media and input_price is not None and output_price is not None
+                        not cache_hit
+                        and not payload.reply_media and input_price is not None and output_price is not None
                         and {"input_tokens", "output_tokens"} <= usage_totals.keys()
                     ):
                         cost = usage_totals["input_tokens"] * input_price + usage_totals["output_tokens"] * output_price
@@ -1889,6 +1891,11 @@ async def chat_stream(  # noqa: PLR0912
                 # ledger, so the Usage view can count it.
                 if fallback_info:
                     details["fallback"] = fallback_info
+                if cache_hit:
+                    # FIX3-CHAT: a replayed cached reply is recorded as
+                    # such — never presented (or costed) as a fresh
+                    # provider answer.
+                    details["cache_hit"] = True
                 # P3-34: the routing rule that decided this turn's
                 # model, when one matched — stored with the turn so
                 # the reply carries its "why this model" note.
@@ -2071,6 +2078,13 @@ async def chat_stream(  # noqa: PLR0912
                         fallback_info = event.metadata["fallback"]
                         yield sse_event(
                             json.dumps(fallback_info), event="provider_fallback")
+                    if (event.type == ResponseEventType.MESSAGE_START
+                            and isinstance(event.metadata, dict)
+                            and event.metadata.get("cache_hit")):
+                        cache_hit = True
+                        yield sse_event(
+                            json.dumps({"cache_hit": True}),
+                            event="provider_cache")
                     # P3-34: the routing note arrives on the same
                     # message_start metadata; re-emitted as a
                     # route-level event (the provider_fallback

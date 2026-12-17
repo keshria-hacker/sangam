@@ -1,5 +1,20 @@
 # Sangam changelog
 
+## Fix-and-perfect round 3 — FIX3-CHAT (2026-12-18)
+- Chat/Jarvis defect hunt, no new features, counts 729/4/0:
+  telling off silences queued tellings, stale reminder/calendar/
+  notification tellings resolve, fresh calendar titles, budget
+  single-row upgrade, backfill newest-first; night cancel CAS,
+  held items no longer starve run-due, stale recovery spares
+  active runs, cap lock, honest told counting; undo scrub
+  key/auth, stuck-undoing recovery, note/artifact/workflow +
+  setting conflict guards, night requeue caps; cache-hit
+  honesty; voice transcription-token/discard-mic/speak-supersede/
+  PTT/barge races, truncated-stream flush, draft account reset,
+  Thinking toggle race. Tests: test_fix3_chat 16 failing-first,
+  neighbours 103 passed. Record: `docs/planning/phase51/FIX3-CHAT.md`.
+  Owner retest pending, no push.
+
 ## Fix-and-perfect round 2 (2026-12-18)
 - Chat/screens/perf/reliability defect hunts merged, no new
   features, counts 729/4/0: 15 chat defects, whole-app 44px
