@@ -16,9 +16,13 @@ import { showToast } from '../../shared/toast.js';
 import { onLiveEvent } from '../../shared/live_events.js';
 
 
-const POLL_MS = 5000; // same interval as the live run board
+const POLL_MS = 15000; // P39-MOBILE: live events push instantly; this poll is only a fallback (was 5s — 12 req/min on a phone forever)
 let wired = false;
 let lastSignature = '';
+let stripEtag = null; // P40-PERF: conditional fallback poll
+let planEtag = null;
+let refreshInFlight = false; // P43-PERF: live-event bursts share one check
+let refreshPending = false;
 
 async function postJson(url, body) {
   const res = await apiFetch(url, {
@@ -191,7 +195,12 @@ function preserveStripState(listEl) {
 
 async function loadPlanPill(el) {
   try {
-    const data = await (await apiFetch('/plan-usage')).json();
+    const res = await apiFetch('/plan-usage', {
+      headers: planEtag ? { 'X-Sangam-If-None-Match': planEtag } : {},
+    });
+    if (res.status === 304) return;
+    planEtag = res.headers.get('etag') || planEtag;
+    const data = await res.json();
     const known = (data.providers || []).filter((p) => p.known);
     if (!known.length) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
@@ -213,9 +222,29 @@ export function initApprovalStrip() {
   const pillEl = strip.querySelector('[data-plan-pill]');
 
   async function refresh(force = false) {
+    // P43-PERF: a burst of live events used to fire overlapping
+    // checks; a slow earlier answer could re-render over a fresher
+    // one. One in flight, and a forced refresh that arrives during
+    // it replays exactly once after, so nothing is missed.
+    if (refreshInFlight) { refreshPending = refreshPending || force; return; }
+    refreshInFlight = true;
+    try {
+      await refreshOnce(force);
+    } finally {
+      refreshInFlight = false;
+      if (refreshPending) { refreshPending = false; void refresh(true); }
+    }
+  }
+
+  async function refreshOnce(force = false) {
     if (document.hidden && !force) return;
     try {
-      const data = await (await apiFetch('/approvals/strip')).json();
+      const res = await apiFetch('/approvals/strip', {
+        headers: stripEtag ? { 'X-Sangam-If-None-Match': stripEtag } : {},
+      });
+      if (res.status === 304) return; // unchanged pending set
+      stripEtag = res.headers.get('etag') || stripEtag;
+      const data = await res.json();
       const items = data.pending || [];
       const signature = items.map((i) => `${i.id}:${i.can_always ? 1 : 0}:${(i.questions || []).length}`).join(',');
       // Forced refreshes (live events) with the same items used to
@@ -246,5 +275,5 @@ export function initApprovalStrip() {
     if (!pillEl.hidden) strip.hidden = false;
   });
   window.setInterval(() => { void refresh(); }, POLL_MS);
-  window.setInterval(() => { void loadPlanPill(pillEl); }, 60000);
+  window.setInterval(() => { if (!document.hidden) void loadPlanPill(pillEl); }, 60000);
 }

@@ -10,7 +10,7 @@ import { applyThemeTokens, parseStoredThemeTokens } from '../../shared/theme_tok
 import { CODE_THEME_URLS, STORAGE_KEYS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
 import { apiFetch } from '../../shared/http.js';
-import { SETTINGS_SCHEMA } from '../../shared/settings_schema.js';
+import { SETTING_KEYS } from '../../shared/settings_core.js';
 import { applyI18n, resolveInitialLang, setLang, setLabelOverrides } from '../../shared/i18n.js';
 import { artworkById, backgroundVariant } from '../../shared/artwork.js';
 
@@ -93,7 +93,7 @@ function applyLineHeight() {
 // P7-11b: every preference key is applied as body[data-pref-<kebab>] so
 // CSS + chat behaviours share one source of truth; theme keys also set
 // CSS vars (UI scale, any-installed-font, chat background, banner).
-const PREF_KEYS = SETTINGS_SCHEMA.map((d) => d.key);
+const PREF_KEYS = SETTING_KEYS; // P43-PERF: keys only, no schema parse
 function kebab(key) { return key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()); }
 function safeFont(name) {
   const clean = String(name || '').replace(/[^a-zA-Z0-9 \-]/g, '').trim().slice(0, 80);
@@ -130,6 +130,24 @@ export function applyPreferences() {
   document.body.style.setProperty('--tab-bar-opacity',
     String(Number.isFinite(tabBarOpacity) ? Math.min(1, Math.max(0, tabBarOpacity)) : 1));
   document.body.style.setProperty('--chat-bg-blur', `${Number(getSetting('chatBackgroundBlur')) || 0}px`);
+  // P39-UI32-CUSTOM: exact chat column width. 0 (the default) leaves
+  // the Widescreen preset in charge; a set value is held to
+  // 560-1600px and moves messages + composer together. Inline on
+  // body so it wins over the preset rules; removing it is exact.
+  const chatPx = Number(getSetting('chatColumnWidth')) || 0;
+  if (chatPx > 0) {
+    const px = `${Math.min(1600, Math.max(560, Math.round(chatPx)))}px`;
+    document.body.style.setProperty('--chat-column-width', px);
+    document.body.style.setProperty('--chat-max-w', px);
+  } else {
+    document.body.style.removeProperty('--chat-column-width');
+    document.body.style.removeProperty('--chat-max-w');
+  }
+  // P40-UI33: details/inspector panel width (300px default is exact;
+  // phones stack full-width in CSS regardless).
+  const inspPx = Number(getSetting('inspectorWidth')) || 300;
+  document.body.style.setProperty('--inspector-width',
+    `${Math.min(560, Math.max(240, Math.round(inspPx)))}px`);
   // P9-WELCOME artwork backgrounds: perfect variant for this viewport,
   // fetched only when chosen (this runs after sign-in, never first-load).
   const art = artworkById(getSetting('chatBackground'));

@@ -67,9 +67,15 @@ def test_round3_comfort_and_overlap_fixes():
     # (a translucent colour layer over the composer ground, incl.
     # the see-through choice) — not a decorative gradient. Every
     # other linear-gradient in this block is still banned.
+    # P39-CHATFIX: background-everywhere grid/scrim gradients are the
+    # deliberate artwork layer (token colours), and mask-image fades
+    # are functional overflow cues — neither is a decorative tell.
     scrubbed = "\n".join(
         line for line in block.splitlines()
-        if "data-pref-composer-tint" not in line)
+        if "data-pref-composer-tint" not in line
+        and "data-pref-background-scope" not in line
+        and "--chat-bg-image" not in line
+        and "mask-image:" not in line)
     for tell in ("linear-gradient", "backdrop-filter", "box-shadow:0 0"):
         assert tell not in scrubbed, tell
 

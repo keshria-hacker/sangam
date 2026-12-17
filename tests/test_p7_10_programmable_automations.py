@@ -253,7 +253,9 @@ def test_check_failure_is_honest_and_state_not_advanced(tmp_path, monkeypatch):
     auto_id = _create(client, h, config={
         "message": "x", "check": {"kind": "file", "path": "missing.txt"}})
     r = _run(client, h, auto_id)
-    assert r.status_code == 500
+    # P40-LOCAL-MODEL: recorded failure shape, not a generic 500.
+    assert r.status_code == 200
+    assert r.json()["ok"] is False
     runs = _runs(client, h, auto_id)
     assert runs[0]["status"] == "check_failed"
     assert "no such file" in runs[0]["detail"]
@@ -262,7 +264,7 @@ def test_check_failure_is_honest_and_state_not_advanced(tmp_path, monkeypatch):
     # Path escaping the workspace is refused, not followed.
     escape_id = _create(client, h, name="escape", config={
         "message": "x", "check": {"kind": "file", "path": "../outside.txt"}})
-    assert _run(client, h, escape_id).status_code == 500
+    assert _run(client, h, escape_id).status_code == 200
     assert "inside the workspace" in _runs(client, h, escape_id)[0]["detail"]
 
 

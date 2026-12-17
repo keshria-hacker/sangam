@@ -17,9 +17,10 @@ from backend.run_guardrails import (
     complete_run_idempotency,
     release_run_idempotency,
 )
+from backend.single_call_once import KeyedIn, run_create_once
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -36,7 +37,7 @@ from ..models import Automation, AutomationRun, BriefingDelivery
 from .common import router
 
 
-class AutomationIn(BaseModel):
+class AutomationIn(KeyedIn):
     name: str
     trigger: str  # hourly|daily|weekly|weekdays|weekends[@HH:MM]|cron
     action: str  # agent|chat|briefing|backup|dependency-brief
@@ -106,24 +107,35 @@ def _serialize(a: Automation) -> dict:
 @router.post("/automations", status_code=201)
 async def create_automation(payload: AutomationIn, db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    # P40-AUTO-AGENT: validation first (a refusal burns no intent),
+    # then one claim per create intent — a double-click or lost
+    # response used to create a second enabled automation that
+    # fired (and spent) on the same schedule.
     expires_at = _validate(payload)
-    auto = Automation(
-        id=f"auto-{uuid.uuid4().hex[:12]}",
-        user_id=user.id,
-        name=payload.name[:200],
-        trigger=payload.trigger,
-        action=payload.action,
-        config_json=json.dumps(payload.config),
-        enabled=payload.enabled,
-        created_at=datetime.now(UTC),
-        expires_at=expires_at,
-    )
-    auto.next_run = compute_next_run(
-        payload.trigger, expires_at,
-        tz_name=config_timezone(payload.config))
-    db.add(auto)
-    await db.commit()
-    return {"id": auto.id}
+
+    async def _produce():
+        auto = Automation(
+            id=f"auto-{uuid.uuid4().hex[:12]}",
+            user_id=user.id,
+            name=payload.name[:200],
+            trigger=payload.trigger,
+            action=payload.action,
+            config_json=json.dumps(payload.config),
+            enabled=payload.enabled,
+            created_at=datetime.now(UTC),
+            expires_at=expires_at,
+        )
+        auto.next_run = compute_next_run(
+            payload.trigger, expires_at,
+            tz_name=config_timezone(payload.config))
+        db.add(auto)
+        await db.commit()
+        return {"id": auto.id}
+
+    return await run_create_once(
+        user.id, scope="automation-create", label="automation",
+        kind="automation", key=payload.idempotency_key,
+        produce=_produce)
 
 
 @router.get("/automations")
@@ -152,16 +164,35 @@ async def update_automation(automation_id: str, payload: AutomationIn,
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
         raise HTTPException(status_code=404, detail="Automation not found")
+    # P40-AUTO-AGENT: conditional on the exact row read — a toggle,
+    # edit or delete landing between read and write loses with a
+    # plain 409 instead of being silently overwritten/resurrected.
+    seen = (auto.name, auto.trigger, auto.action, auto.config_json,
+            auto.enabled, auto.expires_at)
     expires_at = _validate(payload)
-    auto.name = payload.name[:200]
-    auto.trigger = payload.trigger
-    auto.action = payload.action
-    auto.config_json = json.dumps(payload.config)
-    auto.enabled = payload.enabled
-    auto.expires_at = expires_at
-    auto.next_run = compute_next_run(
-        payload.trigger, expires_at,
-        tz_name=config_timezone(payload.config))
+    result = await db.execute(
+        update(Automation).where(
+            Automation.id == automation_id,
+            Automation.user_id == user.id,
+            Automation.name == seen[0], Automation.trigger == seen[1],
+            Automation.action == seen[2],
+            Automation.config_json == seen[3],
+            Automation.enabled == seen[4],
+            Automation.expires_at == seen[5])
+        .values(
+            name=payload.name[:200], trigger=payload.trigger,
+            action=payload.action,
+            config_json=json.dumps(payload.config),
+            enabled=payload.enabled, expires_at=expires_at,
+            next_run=compute_next_run(
+                payload.trigger, expires_at,
+                tz_name=config_timezone(payload.config))))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This automation changed while you were saving — "
+                   "reload it and save again.")
     await db.commit()
     return {"ok": True}
 
@@ -281,11 +312,20 @@ async def run_automation_now(automation_id: str,
         # The failure is recorded in history (run id rides the
         # exception); complete the claim so a replay returns that
         # recorded failure instead of executing a second time.
+        # P40-LOCAL-MODEL (live defect): re-raising turned a recorded,
+        # plainly-worded run failure into a generic 500 "Internal
+        # server error" toast. Return the same recorded-failure shape
+        # the deduplicated replay returns (ok/error/detail), so the
+        # user sees the real reason and history keeps the record.
         await complete_run_idempotency(
             claim["id"] if claim else None, "failed",
             resource_id=getattr(exc, "run_id", None),
             outcome="failed", detail=str(exc))
-        raise
+        return {"ok": False, "status": "failed", "changed": False,
+                "model_invoked": False, "diff": "",
+                "detail": str(exc), "error": str(exc),
+                "run_id": getattr(exc, "run_id", None),
+                "deduplicated": False}
     if result.get("status") == "already_running":
         # The scheduler/another run holds the lease — this intent
         # never ran, so it must not burn the key.

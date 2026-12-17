@@ -181,12 +181,23 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
   const fieldsBox = panel.querySelector('[data-le-fields]');
   const status = panel.querySelector('[data-le-status]');
   const runBtn = panel.querySelector('[data-le-run]');
+  // P40-UI33: switching the edit keeps each edit's typed values —
+  // coming back finds your numbers, not the defaults.
+  const fieldValues = {};
+  let shownOp = '';
   const syncFields = () => {
+    if (shownOp) {
+      fieldValues[shownOp] = {};
+      fieldsBox.querySelectorAll('[data-le-field]').forEach((input) => {
+        fieldValues[shownOp][input.dataset.leField] = input.value;
+      });
+    }
+    shownOp = opSel.value;
     const fields = LOCAL_EDIT_FIELDS[opSel.value] || [];
     fieldsBox.innerHTML = fields.map(([key, label, value]) =>
       `<label class="settings-hint">${escapeHtml(label)}
          <input class="provider-key-input" type="number" step="any" min="0"
-                data-le-field="${key}" value="${value}" aria-label="${escapeHtml(label)}">
+                data-le-field="${key}" value="${escapeHtml(fieldValues[shownOp]?.[key] ?? value)}" aria-label="${escapeHtml(label)}">
        </label>`).join('');
     panel.querySelector('[data-le-format-wrap]').hidden = !LOCAL_EDIT_FORMAT_OPS.has(opSel.value);
     panel.querySelector('[data-le-fast-wrap]').hidden = opSel.value !== 'video_trim';
@@ -194,16 +205,28 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
     if (note) status.textContent = note;
   };
   opSel.addEventListener('change', syncFields);
+  // P40-UI33: no operation is known yet, so Run cannot fire an empty
+  // operation while capabilities load — or after they fail to load.
+  runBtn.disabled = true;
+  status.textContent = 'Checking local editing on this computer…';
   apiFetch('/media-edit/capabilities').then((r) => r.json()).then((caps) => {
     if (!panel.isConnected) return;
     opSel.innerHTML = (caps.operations || []).map((op) =>
       `<option value="${escapeHtml(op.id)}" data-note="${escapeHtml(op.note)}">${escapeHtml(op.label)}</option>`).join('');
-    if (!caps.available) {
+    if (!caps.available || !opSel.value) {
       runBtn.disabled = true;
-      panel.querySelector('[data-le-note]').textContent = caps.note;
+      panel.querySelector('[data-le-note]').textContent = caps.note
+        || 'Local editing is not available on this computer.';
+    } else {
+      runBtn.disabled = false;
+      status.textContent = '';
     }
     syncFields();
-  }).catch(() => { if (panel.isConnected) status.textContent = 'Could not check local editing on this computer.'; });
+  }).catch(() => {
+    if (!panel.isConnected) return;
+    runBtn.disabled = true;
+    status.textContent = 'Could not check local editing on this computer, so this panel is paused. Reload the tab to try again.';
+  });
   runBtn.addEventListener('click', async () => {
     if (runBtn.disabled) return;
     const mediaIds = panel.querySelector('[data-le-ids]').value
@@ -238,7 +261,7 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
     } catch (err) {
       status.textContent = `Could not start: ${err?.message || String(err)}`;
     } finally {
-      runBtn.disabled = false;
+      runBtn.disabled = !opSel.value;
       if (!createdJobId) bodyEl.removeAttribute('data-workspace-pending-action');
     }
   });
@@ -259,22 +282,29 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
         <div id="mjList" class="sg-gallery"></div>
       </section>`;
   let historyTimer = null;
+  let historySeq = 0;
   panel.querySelector('[data-media-history-q]')?.addEventListener('input', (event) => {
     clearTimeout(historyTimer);
     const q = event.target.value.trim();
     const box = panel.querySelector('[data-media-history]');
+    // P40-UI33: clearing stops any in-flight search resurrecting
+    // results; a slow earlier search never overwrites a newer one.
+    const seq = ++historySeq;
     if (!q) { box.innerHTML = ''; return; }
     historyTimer = setTimeout(async () => {
       try {
         const data = await (await apiFetch(
           `/media-history?q=${encodeURIComponent(q)}`)).json();
-        if (!panel.isConnected) return;
-        box.innerHTML = (data.items || []).length
-          ? `<p class="settings-hint">${data.count} matching item(s):</p>`
-            + data.items.map((i) => `<p class="settings-hint">${escapeHtml(i.kind)} · ${escapeHtml(i.status)} · ${escapeHtml(i.title)}</p>`).join('')
+        if (!panel.isConnected || seq !== historySeq) return;
+        const items = data.items || [];
+        box.innerHTML = items.length
+          ? `<p class="settings-hint">${data.count > items.length
+              ? `Showing ${items.length} of ${data.count} matching item(s):`
+              : `${data.count} matching item(s):`}</p>`
+            + items.map((i) => `<p class="settings-hint">${escapeHtml(i.kind)} · ${escapeHtml(i.status)} · ${escapeHtml(i.title)}</p>`).join('')
           : '<p class="settings-hint">No history matches that search.</p>';
       } catch {
-        if (panel.isConnected) box.innerHTML = '<p class="settings-hint">Could not search history.</p>';
+        if (panel.isConnected && seq === historySeq) box.innerHTML = '<p class="settings-hint">Could not search history.</p>';
       }
     }, 300);
   });
@@ -285,7 +315,7 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
   });
 }
 
-const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed']);
+const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
 
 // SG-0033: announce a job outcome once, in the tab's persistent
 // live region and as a global toast, so a screen-reader user hears
@@ -306,6 +336,10 @@ function announceJobOutcome(statusEl, jobId, kind, jobStatus, error) {
     text = error ? `${label} failed: ${error}` : `${label} failed.`;
     type = 'error';
     title = 'Media job failed';
+  } else if (jobStatus === 'cancelled') {
+    text = `${label} was cancelled. Completed work was kept.`;
+    type = 'info';
+    title = 'Media job cancelled';
   } else if (jobStatus === 'awaiting_approval') {
     text = `${label} is awaiting approval.`;
     type = 'info';
@@ -321,20 +355,31 @@ function announceJobOutcome(statusEl, jobId, kind, jobStatus, error) {
 // announcing the outcome and clearing the pending marker then.
 function watchJob(bodyEl, statusEl, jobId) {
   let approvalAnnounced = false;
-  const timer = setInterval(async () => {
-    if (!bodyEl.isConnected) { clearInterval(timer); return; }
+  let pollInFlight = false;
+  let failures = 0;
+  let done = false;
+  let delay = 2000;
+  let timer = null;
+  const schedule = () => { timer = setTimeout(poll, delay); };
+  async function poll() {
+    if (!bodyEl.isConnected) return;
+    // P40-UI33 + P40-PERF: a hidden tab (phone locked, app switched) does not
+    // poll; the job keeps running server-side and the next visible
+    // poll announces the outcome. Slow polls never overlap.
+    if (document.hidden || pollInFlight) { schedule(); return; }
+    pollInFlight = true;
     try {
       const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`)).json();
+      failures = 0; delay = 2000;
       if (!data || typeof data.status !== 'string') {
         // Cannot see a job status at all (e.g. a fixture list
         // response): treat as terminal so the marker cannot stick
         // forever. Nothing to announce without a status.
-        clearInterval(timer);
+        done = true;
         if (bodyEl.isConnected) {
           bodyEl.removeAttribute('data-workspace-pending-action');
           loadJobs(bodyEl);
         }
-        return;
       }
       if (data.status === 'awaiting_approval' && !approvalAnnounced) {
         // Paused for approval: not terminal — keep polling — but
@@ -345,10 +390,9 @@ function watchJob(bodyEl, statusEl, jobId) {
           announceJobOutcome(statusEl, jobId, data.kind, data.status, data.error);
           loadJobs(bodyEl);
         }
-        return;
       }
       if (TERMINAL_JOB_STATUSES.has(data.status)) {
-        clearInterval(timer);
+        done = true;
         if (bodyEl.isConnected) {
           announceJobOutcome(statusEl, jobId, data.kind, data.status, data.error);
           bodyEl.removeAttribute('data-workspace-pending-action');
@@ -356,10 +400,16 @@ function watchJob(bodyEl, statusEl, jobId) {
         }
       }
     } catch {
-      // Transient poll failure: keep watching; the marker stays
-      // until a later poll proves the job finished.
+      // Transient poll failure: keep watching (backing off to 15s);
+      // the marker stays until a poll proves the job finished.
+      failures += 1;
+      delay = Math.min(15000, 2000 * 2 ** failures);
+    } finally {
+      pollInFlight = false;
     }
-  }, 2000);
+    if (!done && bodyEl.isConnected) schedule();
+  }
+  schedule();
 }
 
 async function loadJobs(bodyEl) {
@@ -378,11 +428,14 @@ async function loadJobs(bodyEl) {
     box.dataset.focusJobIndex = String(Math.max(0, buttons.indexOf(document.activeElement)));
     box.dataset.restoreListFocus = '1';
   }
-  box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  // P40-UI33: a refresh keeps the shown jobs on screen (labelled if
+  // it fails) instead of wiping to Loading / an error-only box.
+  if (!box.dataset.hasJobs) box.innerHTML = '<p class="settings-hint">Loading…</p>';
   try {
     const data = await (await apiFetch('/media-jobs')).json();
     if (!bodyEl.isConnected || box.dataset.loadVersion !== current) return;
     const jobs = data.jobs || [];
+    box.dataset.hasJobs = jobs.length ? '1' : '';
     if (!jobs.length) {
       // REF-9 (principle 4): the empty state names the job, the one
       // action that fills it, and where that action lives — in the
@@ -449,8 +502,15 @@ async function loadJobs(bodyEl) {
     restoreListFocus(bodyEl, box);
   } catch {
     if (bodyEl.isConnected && box.dataset.loadVersion === current) {
-      box.innerHTML = '<p class="settings-hint">Could not load media jobs.</p>'
-        + '<button class="btn-secondary btn-sm" type="button" data-mj-retry>Retry</button>';
+      if (box.dataset.hasJobs) {
+        box.querySelector('[data-mj-stale]')?.remove();
+        box.insertAdjacentHTML('afterbegin',
+          '<p class="settings-hint" data-mj-stale>Could not refresh — the jobs below may be out of date. '
+          + '<button class="btn-secondary btn-sm" type="button" data-mj-retry>Retry</button></p>');
+      } else {
+        box.innerHTML = '<p class="settings-hint">Could not load media jobs.</p>'
+          + '<button class="btn-secondary btn-sm" type="button" data-mj-retry>Retry</button>';
+      }
       restoreListFocus(bodyEl, box);
     }
   }
@@ -519,13 +579,21 @@ function renderRef2Panel(bodyEl, panel, goTrack) {
     panel.querySelector('[data-r2-fetch-note]').textContent =
       caps.fetch_url?.note || '';
     fetchBtn.disabled = !caps.fetch_url?.available;
+    if (fetchBtn.disabled) fetchBtn.dataset.capsOff = '1';
     panel.querySelector('[data-r2-story-note]').textContent =
       caps.storyboard_video?.note || '';
     storyBtn.disabled = !caps.storyboard_video?.available;
+    if (storyBtn.disabled) storyBtn.dataset.capsOff = '1';
   }).catch(() => {
     if (panel.isConnected) status.textContent = 'Could not check this computer.';
   });
+  let ref2Busy = false;
   const submit = async (payload, label) => {
+    // P40-UI33: one job at a time from this panel — a double-click or
+    // the sibling button cannot start (and spend on) a second job.
+    if (ref2Busy) return;
+    ref2Busy = true;
+    fetchBtn.disabled = storyBtn.disabled = true;
     bodyEl.setAttribute('data-workspace-pending-action', '');
     status.textContent = label;
     let jobId = null;
@@ -539,12 +607,17 @@ function renderRef2Panel(bodyEl, panel, goTrack) {
     } catch (err) {
       status.textContent = `Could not start: ${err?.message || String(err)}`;
     } finally {
+      ref2Busy = false;
+      // Buttons return only if capabilities allowed them in the first
+      // place (their note says why when they stay disabled).
+      if (!fetchBtn.dataset.capsOff) fetchBtn.disabled = false;
+      if (!storyBtn.dataset.capsOff) storyBtn.disabled = false;
       if (!jobId) bodyEl.removeAttribute('data-workspace-pending-action');
     }
   };
   fetchBtn.addEventListener('click', () => {
     const url = panel.querySelector('[data-r2-url]').value.trim();
-    if (!url) { status.textContent = 'Paste a link first.'; return; }
+    if (!url) { status.textContent = 'Paste a link first.'; markInvalid(panel.querySelector('[data-r2-url]')); return; }
     submit({ kind: 'fetch_url', url,
              fetch_mode: panel.querySelector('[data-r2-mode]').value,
              max_height: Number(panel.querySelector('[data-r2-height]').value) },
@@ -556,7 +629,7 @@ function renderRef2Panel(bodyEl, panel, goTrack) {
         const [title = '', body = '', seconds = '3'] = line.split('|').map((v) => v.trim());
         return { title, body, seconds: Number(seconds) || 3 };
       });
-    if (!scenes.length) { status.textContent = 'Write at least one scene.'; return; }
+    if (!scenes.length) { status.textContent = 'Write at least one scene.'; markInvalid(panel.querySelector('[data-r2-scenes]')); return; }
     submit({ kind: 'storyboard_video', scenes, title: 'storyboard' },
            'Making the film on this computer…');
   });

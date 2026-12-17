@@ -488,6 +488,12 @@ async def update_email_draft(draft_id: str, request: Request,
     if draft.status == "sent":
         raise HTTPException(status_code=422,
                             detail="A sent draft cannot be edited")
+    if draft.status == "sending":
+        # P39-STRESS: editing mid-send would make the stored draft
+        # differ from the mail actually delivered.
+        raise HTTPException(
+            status_code=422,
+            detail="This draft is being sent; wait for it to finish")
     payload = await json_body(request)
     if payload.get("account_id"):
         await _own_account(db, user, payload["account_id"])
@@ -515,6 +521,10 @@ async def delete_email_draft(draft_id: str,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
     draft = await _own_draft(db, user, draft_id)
+    if draft.status == "sending":
+        raise HTTPException(
+            status_code=422,
+            detail="This draft is being sent; wait for it to finish")
     await db.delete(draft)
     await db.commit()
     return {"ok": True, "id": draft_id}

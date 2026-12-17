@@ -40,6 +40,35 @@ function makeOnce() {
   };
 }
 
+// P41-UI34: a failed load offers its retry in place, beside the words.
+function retryStatus(status, message, retry) {
+  status.textContent = `${message} `;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn-secondary btn-sm';
+  btn.textContent = 'Try again';
+  btn.addEventListener('click', () => void retry());
+  status.appendChild(btn);
+}
+
+// P42-AUTO-AGENT: one idempotency key per spend/create intent,
+// scoped to the exact submitted content, kept while the outcome
+// is unknown (lost response / still running) and rotated after a
+// definitive answer, so a deliberate repeat is a new action.
+const intentKeys = new Map();
+function intentKey(scope) {
+  if (!intentKeys.has(scope)) {
+    intentKeys.set(scope, globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
+  return intentKeys.get(scope);
+}
+function settleIntent(scope, error) {
+  if (!error || (error.status && error.status !== 409)) {
+    intentKeys.delete(scope);
+  }
+}
+
 const FOCI = ['all', 'academic', 'news', 'code', 'docs', 'discussion', 'images', 'videos'];
 
 // ------------------------------------------------------------------ search
@@ -103,7 +132,9 @@ async function openSearchOverlay(query, focus) {
     const q = input.value.trim();
     if (!q) {
       // Was a silent return leaving stale results/status behind.
-      status.textContent = 'Type something to search for.';
+      status.textContent = resultsBox.children.length
+        ? 'Type something to search for. The results below are for the earlier search.'
+        : 'Type something to search for.';
       input.setAttribute('aria-invalid', 'true');
       input.focus();
       return;
@@ -112,8 +143,8 @@ async function openSearchOverlay(query, focus) {
     retry.hidden = true;
     const seq = ++runSeq;
     status.textContent = 'Searching…';
-    mediaBox.replaceChildren();
-    resultsBox.replaceChildren();
+    // P41-UI34: earlier results stay until the new answer lands; a
+    // failure labels them instead of blanking the screen.
     try {
       const data = await (await apiGet(
         `/search?q=${encodeURIComponent(q)}&focus=${currentFocus}`)).json();
@@ -121,6 +152,8 @@ async function openSearchOverlay(query, focus) {
       status.textContent = `${data.results.length} web result(s) · focus ${data.focus_label}`
         + (data.effective_query !== data.query ? ` · searched: ${data.effective_query}` : '')
         + ` · provider ${data.provider}`;
+      mediaBox.replaceChildren();
+      resultsBox.replaceChildren();
       const media = Array.isArray(data.media) ? data.media : [];
       const mediaTitle = document.createElement('h4');
       mediaTitle.textContent = 'Media';
@@ -172,7 +205,9 @@ async function openSearchOverlay(query, focus) {
       resultsBox.appendChild(list);
     } catch (error) {
       if (overlay.isConnected && seq === runSeq) {
-        status.textContent = `Search failed. ${error.message}`;
+        status.textContent = resultsBox.children.length
+          ? `Search failed. ${error.message} Below, showing the earlier results — they may be out of date.`
+          : `Search failed. ${error.message}`;
         retry.hidden = false;
       }
     }
@@ -251,11 +286,20 @@ export async function renderGroupChatSection(container) {
         redo.addEventListener('click', (event) => {
           void once(event.currentTarget, async () => {
           status.textContent = `Redoing ${msg.speaker_name}…`;
+          const scope = `gc-redo:${group.id}:${msg.id}`;
           try {
-            await apiPost(`/group-chats/${group.id}/messages/${msg.id}/redo`, {});
+            const result = await (await apiPost(
+              `/group-chats/${group.id}/messages/${msg.id}/redo`,
+              { idempotency_key: intentKey(scope) })).json();
+            settleIntent(scope);
             await loadGroup(group.id);
-            status.textContent = 'Reply redone; the previous version is kept in its history.';
-          } catch (error) { status.textContent = `Redo failed. ${error.message}`; }
+            status.textContent = result.deduplicated
+              ? 'That redo already ran, so it was not run again.'
+              : 'Reply redone; the previous version is kept in its history.';
+          } catch (error) {
+            settleIntent(scope, error);
+            status.textContent = `Redo failed. ${error.message}`;
+          }
           });
         });
         row.appendChild(redo);
@@ -314,16 +358,33 @@ export async function renderGroupChatSection(container) {
       markInvalid(participantsEl);
       return;
     }
+    const payload = {
+      title: titleEl.value.trim(),
+      participants,
+      order_mode: wrap.querySelector('[data-gc-order]').value,
+    };
+    const scope = `gc-create:${JSON.stringify(payload)}`;
     try {
       const group = await (await apiPost('/group-chats', {
-        title: titleEl.value.trim(),
-        participants,
-        order_mode: wrap.querySelector('[data-gc-order]').value,
+        ...payload, idempotency_key: intentKey(scope),
       })).json();
-      status.textContent = 'Group created.';
-      await refreshList(group.id);
+      settleIntent(scope);
+      status.textContent = group.deduplicated
+        ? 'That group already exists — showing it.'
+        : 'Group created.';
+      try {
+        await refreshList(group.id);
+      } catch {
+        // The group exists; saying "could not create" invites a duplicate.
+        retryStatus(status, 'Group created, but the list could not refresh.',
+          () => refreshList(group.id));
+        return;
+      }
       wrap.querySelector('[data-gc-input]')?.focus();
-    } catch (error) { status.textContent = `Could not create group. ${error.message}`; }
+    } catch (error) {
+      settleIntent(scope, error);
+      status.textContent = `Could not create group. ${error.message}`;
+    }
     });
   });
   wrap.querySelector('[data-gc-send]').addEventListener('click', (event) => {
@@ -341,19 +402,26 @@ export async function renderGroupChatSection(container) {
       return;
     }
     status.textContent = 'Speakers are replying in order…';
+    const scope = `gc-turn:${current.id}:${sent}`;
     try {
       const result = await (await apiPost(`/group-chats/${current.id}/turn`,
-        { content: sent })).json();
+        { content: sent, idempotency_key: intentKey(scope) })).json();
+      settleIntent(scope);
       // Never lose words typed while the speakers were replying.
       if (input.value === sent) input.value = '';
       await loadGroup(current.id);
-      status.textContent = result.failures?.length
-        ? `Done, with failures: ${result.failures.map((f) => `${f.speaker_name} (${f.error})`).join('; ')}`
-        : 'All speakers replied.';
-    } catch (error) { status.textContent = `Send failed. ${error.message}`; }
+      status.textContent = result.deduplicated
+        ? 'That message already ran, so it was not sent again.'
+        : result.failures?.length
+          ? `Done, with failures: ${result.failures.map((f) => `${f.speaker_name} (${f.error})`).join('; ')}`
+          : 'All speakers replied.';
+    } catch (error) {
+      settleIntent(scope, error);
+      status.textContent = `Send failed. ${error.message}`;
+    }
     });
   });
-  try { await refreshList(); } catch { status.textContent = 'Could not load group chats.'; }
+  try { await refreshList(); } catch { retryStatus(status, 'Could not load group chats.', refreshList); }
 }
 
 // ----------------------------------------------------------------- podcast
@@ -484,20 +552,35 @@ export async function renderPodcastSection(container) {
       return;
     }
     if (!await confirmDiscardScript()) return;
+    const payload = {
+      title: titleEl.value.trim(),
+      topic: wrap.querySelector('[data-pod-topic]').value,
+      source_text: wrap.querySelector('[data-pod-source]').value,
+      profile: {
+        preset: wrap.querySelector('[data-pod-profile]').value,
+        length_minutes: length,
+      },
+      speakers,
+    };
+    const scope = `pod-create:${JSON.stringify(payload)}`;
     try {
       const ep = await (await apiPost('/podcasts', {
-        title: titleEl.value.trim(),
-        topic: wrap.querySelector('[data-pod-topic]').value,
-        source_text: wrap.querySelector('[data-pod-source]').value,
-        profile: {
-          preset: wrap.querySelector('[data-pod-profile]').value,
-          length_minutes: length,
-        },
-        speakers,
+        ...payload, idempotency_key: intentKey(scope),
       })).json();
-      status.textContent = 'Episode created.';
-      await refreshList(ep.id);
-    } catch (error) { status.textContent = `Could not create episode. ${error.message}`; }
+      settleIntent(scope);
+      status.textContent = ep.deduplicated
+        ? 'That episode already exists — showing it.'
+        : 'Episode created.';
+      try {
+        await refreshList(ep.id);
+      } catch {
+        retryStatus(status, 'Episode created, but the list could not refresh.',
+          () => refreshList(ep.id));
+      }
+    } catch (error) {
+      settleIntent(scope, error);
+      status.textContent = `Could not create episode. ${error.message}`;
+    }
     });
   });
   wrap.querySelector('[data-pod-generate]').addEventListener('click', (event) => {
@@ -508,15 +591,30 @@ export async function renderPodcastSection(container) {
       return;
     }
     if (!await confirmDiscardScript()) return;
+    const submittedScript = scriptBox.value;
     status.textContent = 'Writing the script…';
+    const model = wrap.querySelector('[data-pod-model]').value.trim();
+    const scope = `pod-script:${current.id}:${model}:${savedScript}`;
     try {
       const result = await (await apiPost(`/podcasts/${current.id}/script/generate`,
-        { model: wrap.querySelector('[data-pod-model]').value.trim() })).json();
+        { model, idempotency_key: intentKey(scope) })).json();
+      settleIntent(scope);
+      const typedWhileGenerating = scriptBox.value;
       showEpisode(result.episode);
+      if (typedWhileGenerating !== submittedScript) {
+        scriptBox.value = typedWhileGenerating;
+        status.textContent += ' Words you typed while it wrote are kept in the box, unsaved.';
+      }
+      if (result.deduplicated) {
+        status.textContent += ' That generation already ran, so it was not run again.';
+      }
       if (result.model_error) {
         status.textContent += ` Model failed (${result.model_error}); extractive fallback used and labelled.`;
       }
-    } catch (error) { status.textContent = `Script generation failed. ${error.message}`; }
+    } catch (error) {
+      settleIntent(scope, error);
+      status.textContent = `Script generation failed. ${error.message}`;
+    }
     });
   });
   wrap.querySelector('[data-pod-save-script]').addEventListener('click', (event) => {
@@ -546,10 +644,17 @@ export async function renderPodcastSection(container) {
       markInvalid(scriptBox);
       return;
     }
+    const submittedScript = scriptBox.value;
     try {
       const ep = await (await apiPatch(`/podcasts/${current.id}`, { script })).json();
+      const typedWhileSaving = scriptBox.value;
       showEpisode(ep);
-      status.textContent = 'Script saved.';
+      if (typedWhileSaving !== submittedScript) {
+        scriptBox.value = typedWhileSaving;
+        status.textContent = 'Script saved. Your newer edits are kept in the box, unsaved.';
+      } else {
+        status.textContent = 'Script saved.';
+      }
     } catch (error) { status.textContent = `Could not save script. ${error.message}`; }
     });
   });
@@ -589,12 +694,19 @@ export async function renderPodcastSection(container) {
     }
     });
   });
+  // P41-UI34: the voice-lane check and the episode list load
+  // independently — one failing must not hide the other.
   try {
     const data = await (await apiGet('/podcasts/profiles')).json();
     const tts = data.tts || {};
     wrap.querySelector('[data-pod-tts]').textContent = tts.available
       ? `Voice lane ready: ${tts.engine}${tts.voices?.length ? ` · voices: ${tts.voices.map((v) => v.id).join(', ')}` : ''}`
       : `Voice lane unavailable: ${tts.detail || 'no TTS engine'} Scripts still work.`;
-    await refreshList();
-  } catch { status.textContent = 'Could not load the podcast studio.'; }
+  } catch {
+    wrap.querySelector('[data-pod-tts]').textContent =
+      'Could not check the voice lane. Scripts still work; rendering will say plainly if it cannot.';
+  }
+  try { await refreshList(); } catch {
+    retryStatus(status, 'Could not load your episodes.', refreshList);
+  }
 }

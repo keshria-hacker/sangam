@@ -453,7 +453,7 @@ export function renderThemeTokensSection(container) {
     }).join('');
     savedEl.innerHTML = `
       <h4 class="sp-section-subtitle">Saved themes</h4>
-      <p class="settings-hint">Applying a saved theme restores colours, radii, mode and accent.</p>
+      <p class="settings-hint">Applying a saved theme restores colours, radii, mode, accent and the tab bar look.</p>
       ${store.themes.length ? rows : '<p class="settings-hint" data-saved-empty>No saved themes yet — design one above and save it here.</p>'}
       <div class="studio-row">
         <input type="text" data-saved-name placeholder="Name for the current theme" aria-label="Name for the current theme"
@@ -481,6 +481,11 @@ export function renderThemeTokensSection(container) {
         // D-FIN-3-4: capture the accent preset; the custom accent (if
         // any) already rides along in tokens['--accent'].
         accent: getSetting('accentColor') || 'amber', tokens: readStoredMap(),
+        // P39-UI32-CUSTOM: capture the tab-bar look too (P38-TABBAR
+        // leftover), so a saved theme restores the whole top of the app.
+        tabBar: { style: getSetting('tabBarStyle') || 'transparent',
+          opacity: Number.isFinite(Number(getSetting('tabBarOpacity')))
+            ? Math.min(1, Math.max(0, Number(getSetting('tabBarOpacity')))) : 1 },
       }] };
       const err = writeThemes(next);
       if (!err) {
@@ -506,6 +511,11 @@ export function renderThemeTokensSection(container) {
         // theme captured one. A FIN-2 theme (no accent field) leaves
         // the current preset untouched, never resets it.
         if (theme.accent !== undefined) setSetting('accentColor', theme.accent);
+        // P39-UI32-CUSTOM: same presence rule for the tab-bar look.
+        if (theme.tabBar !== undefined) {
+          setSetting('tabBarStyle', theme.tabBar.style);
+          setSetting('tabBarOpacity', theme.tabBar.opacity);
+        }
         setSetting('customThemeTokens', JSON.stringify(theme.tokens));
         showToast({ type: 'success', title: `Theme "${theme.name}" applied` });
         render();
@@ -527,6 +537,7 @@ export function renderThemeTokensSection(container) {
           id: newSavedThemeId(), name, theme: theme.theme, tokens: { ...theme.tokens },
           // D-FIN-3-4: a duplicate carries the accent preset too.
           ...(theme.accent !== undefined ? { accent: theme.accent } : {}),
+          ...(theme.tabBar !== undefined ? { tabBar: { ...theme.tabBar } } : {}),
         }] };
         const err = writeThemes(next);
         if (!err) {

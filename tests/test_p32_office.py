@@ -75,7 +75,12 @@ def test_defined_names_evaluate_in_every_scope():
     ]
     assert _values(formulas) == [
         50, 312, 11, 7, 7, "#NAME?", 18.0, 6, "#NAME?", 312,
-        5, "#REF!", 1, 4, True, False, 100, 107, 78.0]
+        # P43-OFFICE: ROW of a range is its row numbers
+        # as an array (modern Excel), so in a column of
+        # formulas it is a blocked spill, not the old
+        # implicit-intersection 1.
+        5, "#REF!", "#SPILL!", 4, True, False, 100, 107,
+        78.0]
     # A workbook name reads from another sheet; a sheet-local
     # name does not leak there.
     from backend.spreadsheet import evaluate_workbook

@@ -670,7 +670,7 @@ const MAX_LAMBDA_CALLS = 200000;
 // P32-OFFICE: identifiers/sheet names may carry unicode
 // letters, and a reference must not be the head of a longer
 // name (Q1Sales is a defined name, not Q1 plus junk).
-const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]])/yu;
+const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]?])/yu;
 
 function tokenize(formula) {
   const tokens = [];
@@ -789,7 +789,23 @@ class Parser {
       this.expect(')');
       return node;
     }
-    if (kind === 'op' && text === '#') throw new CellError('#REF!');
+    if (kind === 'op' && text === '#') {
+      // An error literal (P43-OFFICE), mirroring
+      // Python: #VALUE!/#N/A/… are values ERROR.TYPE
+      // and ISERR read; anything else stays #REF!.
+      let literal = '#';
+      while (['ident', 'number', 'sheet']
+          .includes(this.peek().kind)
+          || ['/', '!', '?'].includes(this.peek().text)) {
+        literal += this.next().text;
+        if (literal.endsWith('!') || literal.endsWith('?')) break;
+      }
+      const code = literal.toUpperCase();
+      if (['#NULL!', '#DIV/0!', '#VALUE!', '#REF!',
+        '#NAME?', '#NUM!', '#N/A', '#GETTING_DATA']
+        .includes(code)) return { k: 'error', code };
+      throw new CellError('#REF!');
+    }
     if (kind === 'op' && text === '[') {
       // An optional LAMBDA parameter, [y] (P33-OFFICE):
       // [name] followed by , or ).
@@ -904,6 +920,9 @@ function literal(raw) {
 }
 
 function toNumber(value) {
+  // An error element from a tolerant array evaluation
+  // (P43-OFFICE) stays an error.
+  if (value instanceof CellError) throw value;
   if (value === MISSING) return 0;
   if (typeof value === 'boolean') return value ? 1 : 0;
   if (typeof value === 'number') return value;
@@ -913,6 +932,7 @@ function toNumber(value) {
 }
 
 export function valueToText(value) {
+  if (value instanceof CellError) throw value;
   if (value instanceof LambdaValue) throw new CellError('#CALC!');
   if (value === OMITTED) throw new CellError('#VALUE!');
   if (value === MISSING || value === null
@@ -923,6 +943,7 @@ export function valueToText(value) {
 }
 
 function toBool(value) {
+  if (value instanceof CellError) throw value;
   if (value === MISSING) return false;
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number') return value !== 0;
@@ -1790,6 +1811,13 @@ class Evaluator {
     this.spillState = wb.sheets.map(() => new Map());
     this.spillCandidates = wb.sheets.map(() => null);
     this.spillsReady = false;
+    // P43-OFFICE, mirroring Python: AGGREGATE's
+    // ignore-errors options evaluate their array
+    // argument tolerantly (error elements ride as
+    // CellError), and the nested-subtotal test is
+    // cached per cell.
+    this.tolerant = 0;
+    this.nestedCache = new Map();
   }
   nameEntry(sheet, name, sheetIdx) {
     const lower = name.toLowerCase();
@@ -2065,7 +2093,13 @@ class Evaluator {
         // P36-OFFICE array shapers spill too.
         'CHOOSECOLS', 'CHOOSEROWS', 'WRAPROWS', 'WRAPCOLS',
         // P37-OFFICE array results spill too.
-        'MODE.MULT', 'TEXTSPLIT', 'REGEXEXTRACT']
+        'MODE.MULT', 'TEXTSPLIT', 'REGEXEXTRACT',
+        // P40-OFFICE regression arrays spill too.
+        'TREND', 'GROWTH', 'LINEST', 'LOGEST',
+        // P43-OFFICE: ROW/COLUMN of a range spills.
+        'ROW', 'COLUMN',
+        // P44-OFFICE: matrix results spill.
+        'MMULT', 'MINVERSE', 'MUNIT']
         .includes(node.name)) return true;
       if (node.name === 'LET' && node.args.length) {
         return this.couldSpill(node.args[node.args.length - 1]);
@@ -2363,6 +2397,7 @@ class Evaluator {
   }
   scalar(node, sheetIdx) {
     const value = this.node(node, sheetIdx);
+    if (value instanceof CellError) throw value;
     if (value instanceof LambdaValue) throw new CellError('#CALC!');
     if (value === OMITTED) throw new CellError('#VALUE!');
     if (Array.isArray(value)) {
@@ -2373,6 +2408,7 @@ class Evaluator {
   }
   node(node, sheetIdx) {
     switch (node.k) {
+      case 'error': throw new CellError(node.code);
       case 'num': case 'str': case 'bool': return guard(node.v);
       case 'ref': return this.cellValue(this.sheetIndex(node.sheet, sheetIdx), node.ref);
       case 'name': return this.nameValue(node.sheet, node.name, sheetIdx);
@@ -2387,6 +2423,23 @@ class Evaluator {
       case 'missing': return MISSING;
       case 'range': {
         const { idx, r1, c1, r2, c2 } = this.rangeBounds(node, sheetIdx);
+        if (this.tolerant) {
+          // P43-OFFICE tolerant array evaluation:
+          // error cells ride as their CellError,
+          // never cached.
+          const out = [];
+          for (let r = r1; r <= r2; r += 1) {
+            for (let c = c1; c <= c2; c += 1) {
+              try {
+                out.push(this.cellValue(idx, makeRef(r, c)));
+              } catch (err) {
+                if (!(err instanceof CellError)) throw err;
+                out.push(err);
+              }
+            }
+          }
+          return makeArray(out, r2 - r1 + 1, c2 - c1 + 1);
+        }
         const key = `${idx}:${r1}:${c1}:${r2}:${c2}`;
         const cached = this.rangeCache.get(key);
         if (cached) return cached;
@@ -2430,8 +2483,16 @@ class Evaluator {
       case 'unary': {
         const raw = this.node(node.v, sheetIdx);
         const apply = (v) => {
-          const n = toNumber(v);
-          return guard(node.op === '-' ? -n : node.op === '%' ? n / 100 : n);
+          try {
+            const n = toNumber(v);
+            return guard(node.op === '-' ? -n
+              : node.op === '%' ? n / 100 : n);
+          } catch (err) {
+            if (this.tolerant && err instanceof CellError) {
+              return err;
+            }
+            throw err;
+          }
         };
         if (Array.isArray(raw)) {
           const values = raw.map(apply);
@@ -2473,9 +2534,18 @@ class Evaluator {
       const out = [];
       for (let r = 0; r < rows; r += 1) {
         for (let c = 0; c < cols; c += 1) {
-          out.push(this.binaryValues(op,
-            lGrid[Math.min(r, lRows - 1)][Math.min(c, lCols - 1)],
-            rGrid[Math.min(r, rRows - 1)][Math.min(c, rCols - 1)]));
+          try {
+            out.push(this.binaryValues(op,
+              lGrid[Math.min(r, lRows - 1)][Math.min(c, lCols - 1)],
+              rGrid[Math.min(r, rRows - 1)][Math.min(c, rCols - 1)]));
+          } catch (err) {
+            // P43-OFFICE: inside AGGREGATE's
+            // ignore-errors evaluation an error
+            // element stays an element.
+            if (!this.tolerant
+                || !(err instanceof CellError)) throw err;
+            out.push(err);
+          }
         }
       }
       return makeArray(out, rows, cols);
@@ -2483,6 +2553,8 @@ class Evaluator {
     return this.binaryValues(op, left, right);
   }
   binaryValues(op, left, right) {
+    if (left instanceof CellError) throw left;
+    if (right instanceof CellError) throw right;
     if (op === '&') return guard(valueToText(left) + valueToText(right));
     if (['=', '<>', '<', '<=', '>', '>='].includes(op)) {
       return compareValues(op, left, right);
@@ -2900,7 +2972,9 @@ class Evaluator {
       const pmt = this.financialCall('PMT',
         [args[0], args[2], args[3], ...args.slice(4)], sheetIdx);
       let interest = 0;
-      if (rate !== 0) {
+      // A type-1 first payment carries no interest
+      // (P39-OFFICE fix, mirroring Python).
+      if (rate !== 0 && !(kind === 1 && per === 1)) {
         const factor = (1 + rate) ** (per - 1);
         interest = -(pv * factor
           + pmt * (1 + rate * kind) * (factor - 1) / rate)
@@ -2997,6 +3071,226 @@ class Evaluator {
         if (v < 0) present += v / (1 + finance) ** i;
       });
       return guard((future / -present) ** (1 / last) - 1);
+    }
+    if (name === 'DOLLARDE' || name === 'DOLLARFR') {
+      // Fractional-price conversion (P39-OFFICE),
+      // mirroring Python: digits are
+      // ceil(log10(fraction)); zero fraction #DIV/0!,
+      // negative #NUM!.
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      const value = num(0);
+      if (num(1) < 0) throw new CellError('#NUM!');
+      const fraction = Math.trunc(num(1));
+      if (fraction === 0) throw new CellError('#DIV/0!');
+      const digits = fraction > 1
+        ? Math.ceil(Math.log10(fraction)) : 0;
+      const whole = Math.floor(Math.abs(value));
+      const part = Math.abs(value) - whole;
+      const result = name === 'DOLLARDE'
+        ? whole + part * 10 ** digits / fraction
+        : whole + part * fraction / 10 ** digits;
+      return guard(Math.sign(value) * result);
+    }
+    if (name === 'FVSCHEDULE') {
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      let result = num(0);
+      for (const rate of this.flat(args.slice(1), sheetIdx)
+        .map(aggNumber).filter((v) => v !== null)) {
+        result = guard(result * (1 + rate));
+      }
+      return result;
+    }
+    if (name === 'CUMIPMT' || name === 'CUMPRINC') {
+      // Cumulative interest/principal (P39-OFFICE),
+      // closed form mirroring Python; bad shapes
+      // #NUM!.
+      if (args.length !== 6) throw new CellError('#VALUE!');
+      const rate = num(0);
+      const nper = Math.trunc(num(1)); const pv = num(2);
+      const start = Math.trunc(num(3));
+      const end = Math.trunc(num(4));
+      const kind = Math.trunc(num(5));
+      if (rate <= 0 || nper <= 0 || start < 1
+        || end < start || end > nper
+        || ![0, 1].includes(kind)) {
+        throw new CellError('#NUM!');
+      }
+      const q = 1 + rate;
+      const pmt = -(pv * q ** nper) * rate
+        / (q ** nper - 1) / (1 + rate * kind);
+      const cTerm = pmt * (1 + rate * kind) / rate;
+      const span = end - start + 1;
+      const geometric = q ** (start - 1)
+        * (q ** span - 1) / rate;
+      let interest = -((pv + cTerm) * geometric
+        - cTerm * span) * rate / (1 + rate * kind);
+      if (kind === 1 && start === 1) {
+        interest += pv * rate / (1 + rate);
+      }
+      return guard(name === 'CUMIPMT'
+        ? interest : span * pmt - interest);
+    }
+    if (name === 'ISPMT') {
+      if (args.length !== 4) throw new CellError('#VALUE!');
+      const nper = num(2);
+      if (nper === 0) throw new CellError('#DIV/0!');
+      return guard(num(3) * num(0) * (num(1) / nper - 1));
+    }
+    if (name === 'PDURATION' || name === 'RRI') {
+      if (args.length !== 3) throw new CellError('#VALUE!');
+      if (name === 'PDURATION') {
+        const rate = num(0); const pv = num(1);
+        const fv = num(2);
+        if (rate <= 0 || pv <= 0 || fv <= 0) {
+          throw new CellError('#NUM!');
+        }
+        return guard((Math.log(fv) - Math.log(pv))
+          / Math.log(1 + rate));
+      }
+      const nper = num(0); const pv = num(1);
+      const fv = num(2);
+      if (nper <= 0 || pv <= 0 || fv < 0) {
+        throw new CellError('#NUM!');
+      }
+      return guard((fv / pv) ** (1 / nper) - 1);
+    }
+    if (name === 'DB') {
+      // Fixed-declining-balance (P39-OFFICE), mirroring
+      // Python: rate rounds to three decimals, first
+      // period prorates by month, short first year
+      // leaves a life+1th period.
+      if (args.length < 4 || args.length > 5) {
+        throw new CellError('#VALUE!');
+      }
+      const cost = num(0); const salvage = num(1);
+      const life = Math.trunc(num(2));
+      const per = Math.trunc(num(3));
+      const month = args.length === 5
+        ? Math.trunc(num(4)) : 12;
+      if (cost < 0 || salvage < 0 || life <= 0 || per < 1
+        || month < 1 || month > 12
+        || per > life + (month < 12 ? 1 : 0)) {
+        throw new CellError('#NUM!');
+      }
+      if (cost === 0) return 0;
+      const rate = roundHalfAway(
+        1 - (salvage / cost) ** (1 / life), 3);
+      let accumulated = 0; let result = 0;
+      for (let period = 1; period <= per; period += 1) {
+        if (period === 1) {
+          result = cost * rate * month / 12;
+        } else if (period === life + 1) {
+          result = (cost - accumulated) * rate
+            * (12 - month) / 12;
+        } else {
+          result = (cost - accumulated) * rate;
+        }
+        accumulated += result;
+      }
+      return guard(result);
+    }
+    if (name === 'VDB') {
+      // Variable declining balance (P39-OFFICE),
+      // mirroring Python.
+      if (args.length < 5 || args.length > 7) {
+        throw new CellError('#VALUE!');
+      }
+      const cost = num(0); const salvage = num(1);
+      const life = num(2); const start = num(3);
+      const end = num(4); const factor = opt(5, 2);
+      const noSwitch = args.length === 7 && toBool(scalar(6));
+      if (cost < 0 || salvage < 0 || life <= 0 || start < 0
+        || end < start || end > life || factor <= 0
+        || end - start > 1000000) {
+        throw new CellError('#NUM!');
+      }
+      let book = cost; let total = 0;
+      for (let period = 0; period < end; period += 1) {
+        const declining = book * factor / life;
+        const straight = (book - salvage) / (life - period);
+        let depreciation = noSwitch || declining >= straight
+          ? declining : straight;
+        depreciation = Math.max(
+          Math.min(depreciation, book - salvage), 0);
+        const overlap = Math.min(end, period + 1)
+          - Math.max(start, period);
+        if (overlap > 0) total += depreciation * overlap;
+        book -= depreciation;
+      }
+      return guard(total);
+    }
+    if (['DISC', 'INTRATE', 'RECEIVED', 'TBILLEQ',
+      'TBILLPRICE', 'TBILLYIELD'].includes(name)) {
+      // Discount securities (P39-OFFICE), mirroring
+      // Python: basis 1 counts actual days over the
+      // settlement year's length; TBILL* count actual
+      // days (Excel), not LibreOffice's DAYS360+1.
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const dayMs = (d) => Date.UTC(d.getUTCFullYear(),
+        d.getUTCMonth(), d.getUTCDate());
+      const days = Math.round(
+        (dayMs(maturity) - dayMs(settle)) / 86400000);
+      if (name.startsWith('TBILL')) {
+        if (args.length !== 3) throw new CellError('#VALUE!');
+        if (days <= 0
+          || dayMs(maturity) > dayMs(addMonths(settle, 12))) {
+          throw new CellError('#NUM!');
+        }
+        if (name === 'TBILLYIELD') {
+          const price = num(2);
+          if (price <= 0) throw new CellError('#NUM!');
+          return guard((100 - price) / price * 360 / days);
+        }
+        const discount = num(2);
+        if (discount <= 0) throw new CellError('#NUM!');
+        if (name === 'TBILLPRICE') {
+          return guard(100 * (1 - discount * days / 360));
+        }
+        const denominator = 360 - discount * days;
+        if (denominator <= 0) throw new CellError('#NUM!');
+        return guard(365 * discount / denominator);
+      }
+      if (args.length < 4 || args.length > 5) {
+        throw new CellError('#VALUE!');
+      }
+      const basis = args.length === 5
+        ? Math.trunc(num(4)) : 0;
+      if (![0, 1, 2, 3, 4].includes(basis) || days <= 0) {
+        throw new CellError('#NUM!');
+      }
+      let fraction;
+      if (basis === 1) {
+        const year = settle.getUTCFullYear();
+        const leap = year % 4 === 0
+          && (year % 100 !== 0 || year % 400 === 0);
+        fraction = days / (leap ? 366 : 365);
+      } else {
+        fraction = yearfrac(settle, maturity, basis);
+      }
+      if (fraction <= 0) throw new CellError('#NUM!');
+      if (name === 'DISC') {
+        const price = num(2); const redemption = num(3);
+        if (price <= 0 || redemption <= 0) {
+          throw new CellError('#NUM!');
+        }
+        return guard((redemption - price)
+          / redemption / fraction);
+      }
+      if (name === 'INTRATE') {
+        const invested = num(2); const redemption = num(3);
+        if (invested <= 0 || redemption <= 0) {
+          throw new CellError('#NUM!');
+        }
+        return guard((redemption - invested)
+          / invested / fraction);
+      }
+      const invested = num(2); const discount = num(3);
+      if (invested <= 0 || discount <= 0
+        || discount * fraction >= 1) {
+        throw new CellError('#NUM!');
+      }
+      return guard(invested / (1 - discount * fraction));
     }
     const cost = num(0); const salvage = num(1); const life = num(2);
     if (life === 0) throw new CellError('#DIV/0!');
@@ -3485,6 +3779,2528 @@ class Evaluator {
   // GCD/LCM/FACT/COMBIN/PERMUT, XOR + IS/TYPE/N/T,
   // CHAR/CODE/CLEAN, clock parts and workday dates,
   // XMATCH/LOOKUP, TEXTBEFORE/TEXTAFTER, CHOOSE/WRAP.
+  // P40-OFFICE, mirroring backend/spreadsheet.py
+  // _p40_call exactly: regression (SLOPE…LOGEST, COVAR
+  // family, STANDARDIZE, FISHER pair), hyperbolic /
+  // reciprocal trig, the math tail and ROMAN/ARABIC,
+  // BASE/DECIMAL, BIT*, UNICHAR/UNICODE.
+  p40Call(name, args, sheetIdx) {
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const boolArg = (i, fallback) => {
+      if (i >= args.length || args[i].k === 'missing') {
+        return fallback;
+      }
+      const value = scalar(i);
+      return typeof value === 'boolean'
+        ? value : toNumber(value) !== 0;
+    };
+    const paired = (yArg, xArg) => {
+      const yg = this.grid(yArg, sheetIdx);
+      const xg = this.grid(xArg, sheetIdx);
+      if (yg.length !== xg.length
+        || yg.some((row, i) => row.length !== xg[i].length)) {
+        throw new CellError('#N/A');
+      }
+      const ys = []; const xs = [];
+      yg.forEach((row, r) => row.forEach((yVal, c) => {
+        const yNum = aggNumber(yVal);
+        const xNum = aggNumber(xg[r][c]);
+        if (yNum !== null && xNum !== null) {
+          ys.push(yNum); xs.push(xNum);
+        }
+      }));
+      return [ys, xs];
+    };
+    const pairStats = (ys, xs) => {
+      const count = ys.length;
+      const meanY = count
+        ? ys.reduce((a, b) => a + b, 0) / count : 0;
+      const meanX = count
+        ? xs.reduce((a, b) => a + b, 0) / count : 0;
+      let sxx = 0; let syy = 0; let sxy = 0;
+      ys.forEach((y, i) => {
+        sxx += (xs[i] - meanX) ** 2;
+        syy += (y - meanY) ** 2;
+        sxy += (y - meanY) * (xs[i] - meanX);
+      });
+      return { count, meanY, meanX, sxx, syy, sxy };
+    };
+    const fit = (ys, xcols, constant) => {
+      // Least squares by modified Gram-Schmidt; a
+      // collinear column drops with coefficient and
+      // standard error 0, as Excel's LINEST does.
+      const count = ys.length;
+      const cols = xcols.map((col) => [...col]);
+      if (constant) cols.push(new Array(count).fill(1));
+      const basis = []; const rCols = []; const kept = [];
+      cols.forEach((col, index) => {
+        let vec = [...col];
+        const coeffs = [];
+        for (const unit of basis) {
+          const coeff = vec.reduce(
+            (sum, v, i) => sum + v * unit[i], 0);
+          coeffs.push(coeff);
+          vec = vec.map((v, i) => v - coeff * unit[i]);
+        }
+        const norm = Math.sqrt(
+          vec.reduce((sum, v) => sum + v * v, 0));
+        const orig = Math.sqrt(
+          col.reduce((sum, v) => sum + v * v, 0));
+        if (norm === 0 || norm <= 1e-10 * orig) return;
+        basis.push(vec.map((v) => v / norm));
+        rCols.push([...coeffs, norm]);
+        kept.push(index);
+      });
+      const size = kept.length;
+      const qty = basis.map((unit) => unit.reduce(
+        (sum, v, i) => sum + v * ys[i], 0));
+      const betaKept = new Array(size).fill(0);
+      for (let i = size - 1; i >= 0; i -= 1) {
+        let rest = qty[i];
+        for (let j = i + 1; j < size; j += 1) {
+          rest -= rCols[j][i] * betaKept[j];
+        }
+        betaKept[i] = rest / rCols[i][i];
+      }
+      const beta = new Array(cols.length).fill(0);
+      kept.forEach((index, pos) => {
+        beta[index] = betaKept[pos];
+      });
+      const fitted = ys.map((_, i) => cols.reduce(
+        (sum, col, j) => sum + beta[j] * col[i], 0));
+      const ssResid = ys.reduce(
+        (sum, y, i) => sum + (y - fitted[i]) ** 2, 0);
+      const df = count - size;
+      const seY = df > 0 ? Math.sqrt(ssResid / df) : 0;
+      const se = new Array(cols.length).fill(0);
+      if (df > 0 && size) {
+        const rInv = Array.from({ length: size },
+          () => new Array(size).fill(0));
+        for (let colI = 0; colI < size; colI += 1) {
+          for (let i = colI; i >= 0; i -= 1) {
+            let rest = i === colI ? 1 : 0;
+            for (let j = i + 1; j <= colI; j += 1) {
+              rest -= rCols[j][i] * rInv[j][colI];
+            }
+            rInv[i][colI] = rest / rCols[i][i];
+          }
+        }
+        kept.forEach((index, pos) => {
+          let variance = 0;
+          for (let j = pos; j < size; j += 1) {
+            variance += rInv[pos][j] ** 2;
+          }
+          se[index] = seY * Math.sqrt(variance);
+        });
+      }
+      let ssTotal; let ssReg; let numDf;
+      if (constant) {
+        const meanY = count
+          ? ys.reduce((a, b) => a + b, 0) / count : 0;
+        ssTotal = ys.reduce(
+          (sum, v) => sum + (v - meanY) ** 2, 0);
+        ssReg = fitted.reduce(
+          (sum, v) => sum + (v - meanY) ** 2, 0);
+        numDf = size - 1;
+      } else {
+        ssTotal = ys.reduce((sum, v) => sum + v * v, 0);
+        ssReg = fitted.reduce((sum, v) => sum + v * v, 0);
+        numDf = size;
+      }
+      const r2 = ssTotal === 0
+        ? (ssResid === 0 ? 1 : 0) : 1 - ssResid / ssTotal;
+      let fStat;
+      if (df <= 0 || numDf <= 0) fStat = '#N/A';
+      else if (ssResid === 0) fStat = '#DIV/0!';
+      else fStat = (ssReg / numDf) / (ssResid / df);
+      return { beta, se, r2, seY, f: fStat, df,
+        ssReg, ssResid };
+    };
+    const regressionData = (yArg, xArg) => {
+      const yg = this.grid(yArg, sheetIdx);
+      const yIsRow = yg.length === 1 && yg[0].length > 1;
+      let yVals;
+      if (yIsRow) yVals = [...yg[0]];
+      else if (yg.every((row) => row.length === 1)) {
+        yVals = yg.map((row) => row[0]);
+      } else throw new CellError('#VALUE!');
+      const count = yVals.length;
+      let xRows;
+      if (xArg === null) {
+        xRows = yVals.map((_, i) => [i + 1]);
+      } else {
+        const xg = this.grid(xArg, sheetIdx);
+        if (yIsRow) {
+          if (xg.some((row) => row.length !== count)) {
+            throw new CellError('#N/A');
+          }
+          xRows = yVals.map((_, i) => xg.map((row) => row[i]));
+        } else if (xg.length === count) {
+          xRows = xg.map((row) => [...row]);
+        } else if (count === 1 && xg.length === 1) {
+          xRows = [[...xg[0]]];
+        } else throw new CellError('#N/A');
+      }
+      const ys = []; const keptRows = [];
+      yVals.forEach((yVal, i) => {
+        const yNum = aggNumber(yVal);
+        const xNums = xRows[i].map(aggNumber);
+        if (yNum === null || xNums.includes(null)) return;
+        ys.push(yNum); keptRows.push(xNums);
+      });
+      const width = xRows.length ? xRows[0].length : 1;
+      const xcols = Array.from({ length: width },
+        (_, j) => keptRows.map((row) => row[j]));
+      return [ys, xcols, yIsRow];
+    };
+    if (['SLOPE', 'INTERCEPT', 'CORREL', 'RSQ', 'STEYX',
+      'COVAR', 'COVARIANCE.P', 'COVARIANCE.S']
+      .includes(name)) {
+      arity(2);
+      const [ys, xs] = paired(args[0], args[1]);
+      const { count, meanY, meanX, sxx, syy, sxy }
+        = pairStats(ys, xs);
+      if (name === 'COVAR' || name === 'COVARIANCE.P') {
+        if (!count) throw new CellError('#DIV/0!');
+        return guard(sxy / count);
+      }
+      if (name === 'COVARIANCE.S') {
+        if (count < 2) throw new CellError('#DIV/0!');
+        return guard(sxy / (count - 1));
+      }
+      if (!count || sxx === 0) throw new CellError('#DIV/0!');
+      if (name === 'SLOPE') return guard(sxy / sxx);
+      if (name === 'INTERCEPT') {
+        return guard(meanY - (sxy / sxx) * meanX);
+      }
+      if (name === 'STEYX') {
+        if (count <= 2) throw new CellError('#DIV/0!');
+        return guard(Math.sqrt(
+          Math.max(syy - (sxy * sxy) / sxx, 0)
+          / (count - 2)));
+      }
+      if (syy === 0) throw new CellError('#DIV/0!');
+      const correl = sxy / Math.sqrt(sxx * syy);
+      return guard(name === 'CORREL' ? correl : correl ** 2);
+    }
+    if (name === 'FORECAST' || name === 'FORECAST.LINEAR') {
+      arity(3);
+      const value = num(0);
+      const [ys, xs] = paired(args[1], args[2]);
+      const { count, meanY, meanX, sxx, sxy }
+        = pairStats(ys, xs);
+      if (!count || sxx === 0) throw new CellError('#DIV/0!');
+      return guard(meanY + (sxy / sxx) * (value - meanX));
+    }
+    if (name === 'STANDARDIZE') {
+      arity(3);
+      if (num(2) <= 0) throw new CellError('#NUM!');
+      return guard((num(0) - num(1)) / num(2));
+    }
+    if (name === 'FISHER' || name === 'FISHERINV') {
+      arity(1);
+      const value = num(0);
+      if (name === 'FISHER') {
+        if (!(value > -1 && value < 1)) {
+          throw new CellError('#NUM!');
+        }
+        return guard(Math.atanh(value));
+      }
+      return guard(Math.tanh(value));
+    }
+    if (['TREND', 'GROWTH', 'LINEST', 'LOGEST']
+      .includes(name)) {
+      arity(1, 4);
+      const constant = boolArg(
+        name === 'LINEST' || name === 'LOGEST' ? 2 : 3,
+        true);
+      const xArg = args.length >= 2
+        && args[1].k !== 'missing' ? args[1] : null;
+      const [ys, xcols, yIsRow] = regressionData(
+        args[0], xArg);
+      if (!ys.length) throw new CellError('#VALUE!');
+      const logForm = name === 'GROWTH' || name === 'LOGEST';
+      if (logForm && ys.some((v) => v <= 0)) {
+        throw new CellError('#NUM!');
+      }
+      const result = fit(
+        logForm ? ys.map((v) => Math.log(v)) : ys,
+        xcols, constant);
+      const { beta, se } = result;
+      const width = xcols.length;
+      const intercept = constant ? beta[width] : 0;
+      if (name === 'LINEST' || name === 'LOGEST') {
+        let coeffs = beta.slice(0, width).reverse();
+        const errors = se.slice(0, width).reverse();
+        let head;
+        if (logForm) {
+          coeffs = coeffs.map((v) => Math.exp(v));
+          head = constant ? Math.exp(intercept) : 1;
+        } else head = intercept;
+        const grid = [[...coeffs.map(guard), guard(head)]];
+        if (boolArg(3, false)) {
+          const pad = new Array(width - 1).fill('#N/A');
+          grid.push([...errors.map(guard),
+            constant ? guard(se[width]) : '#N/A']);
+          grid.push([guard(result.r2), guard(result.seY),
+            ...pad]);
+          grid.push([typeof result.f === 'string'
+            ? result.f : guard(result.f), result.df, ...pad]);
+          grid.push([guard(result.ssReg),
+            guard(result.ssResid), ...pad]);
+        }
+        return arrayFromGrid(grid);
+      }
+      const predict = (row) => {
+        const total = intercept + row.reduce(
+          (sum, v, j) => sum + beta[j] * v, 0);
+        return guard(logForm ? Math.exp(total) : total);
+      };
+      return this.p40Trend(
+        args, sheetIdx, xcols, yIsRow, predict, width);
+    }
+    return this.p40Scalar(name, args, sheetIdx);
+  }
+  p40Trend(args, sheetIdx, xcols, yIsRow, predict, width) {
+    // TREND/GROWTH predictions (P40-OFFICE), mirroring
+    // Python _p40_trend.
+    if (args.length < 3 || args[2].k === 'missing') {
+      const rows = xcols[0].map((_, i) => xcols.map(
+        (col) => col[i]));
+      const values = rows.map(predict);
+      return arrayFromGrid(
+        yIsRow ? [values] : values.map((v) => [v]));
+    }
+    const grid = this.grid(args[2], sheetIdx);
+    if (width === 1) {
+      return arrayFromGrid(grid.map((row) => row.map((v) => {
+        const n = aggNumber(v);
+        return n === null ? '#VALUE!' : predict([n]);
+      })));
+    }
+    if (yIsRow) {
+      if (grid.length !== width
+        || grid.some((row) => row.length !== grid[0].length)) {
+        throw new CellError('#N/A');
+      }
+      const rows = grid[0].map((_, i) => grid.map(
+        (row) => row[i]));
+      return arrayFromGrid([rows.map((row) => {
+        const nums = row.map(aggNumber);
+        return nums.includes(null) ? '#VALUE!' : predict(nums);
+      })]);
+    }
+    if (grid.some((row) => row.length !== width)) {
+      throw new CellError('#N/A');
+    }
+    return arrayFromGrid(grid.map((row) => {
+      const nums = row.map(aggNumber);
+      return [nums.includes(null) ? '#VALUE!' : predict(nums)];
+    }));
+  }
+  p40Scalar(name, args, sheetIdx) {
+    // P40-OFFICE scalar tail, mirroring Python
+    // _p40_scalar exactly.
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    if (['SINH', 'COSH', 'TANH', 'ASINH', 'ACOSH', 'ATANH',
+      'SEC', 'CSC', 'COT', 'SECH', 'CSCH', 'COTH', 'ACOT',
+      'ACOTH', 'SQRTPI'].includes(name)) {
+      arity(1);
+      const value = num(0);
+      if (name === 'SQRTPI') {
+        if (value < 0) throw new CellError('#NUM!');
+        return guard(Math.sqrt(value * Math.PI));
+      }
+      if (name === 'ACOSH' && value < 1) {
+        throw new CellError('#NUM!');
+      }
+      if (name === 'ATANH' && !(value > -1 && value < 1)) {
+        throw new CellError('#NUM!');
+      }
+      if (name === 'ACOTH' && value >= -1 && value <= 1) {
+        throw new CellError('#NUM!');
+      }
+      if ((name === 'CSC' || name === 'COT')
+        && Math.sin(value) === 0) {
+        throw new CellError('#DIV/0!');
+      }
+      if (name === 'SEC' && Math.cos(value) === 0) {
+        throw new CellError('#DIV/0!');
+      }
+      if ((name === 'CSCH' || name === 'COTH')
+        && value === 0) {
+        throw new CellError('#DIV/0!');
+      }
+      const plain = {
+        SINH: Math.sinh, COSH: Math.cosh, TANH: Math.tanh,
+        ASINH: Math.asinh, ACOSH: Math.acosh,
+        ATANH: Math.atanh,
+        SEC: (v) => 1 / Math.cos(v),
+        CSC: (v) => 1 / Math.sin(v),
+        COT: (v) => 1 / Math.tan(v),
+        SECH: (v) => 1 / Math.cosh(v),
+        CSCH: (v) => 1 / Math.sinh(v),
+        COTH: (v) => 1 / Math.tanh(v),
+        ACOT: (v) => Math.PI / 2 - Math.atan(v),
+        ACOTH: (v) => Math.atanh(1 / v),
+      };
+      return guard(plain[name](value));
+    }
+    if (name === 'FACTDOUBLE') {
+      arity(1);
+      const count = Math.trunc(num(0));
+      if (count < 0) throw new CellError('#NUM!');
+      let result = 1;
+      for (let term = count; term > 0; term -= 2) {
+        result *= term;
+        if (!Number.isFinite(result)) {
+          throw new CellError('#VALUE!');
+        }
+      }
+      return guard(result);
+    }
+    if (name === 'MULTINOMIAL') {
+      if (!args.length) throw new CellError('#VALUE!');
+      const counts = this.flat(args, sheetIdx)
+        .map(aggNumber).filter((v) => v !== null)
+        .map((v) => Math.trunc(v));
+      if (counts.some((v) => v < 0)) {
+        throw new CellError('#NUM!');
+      }
+      let result = 1; let total = 0;
+      for (const count of counts) {
+        for (let i = 1; i <= count; i += 1) {
+          result = (result * (total + i)) / i;
+        }
+        total += count;
+      }
+      return guard(result);
+    }
+    if (name === 'SERIESSUM') {
+      arity(4);
+      const value = num(0); const start = num(1);
+      const step = num(2);
+      const coeffs = this.flat(args.slice(3), sheetIdx)
+        .map(aggNumber).filter((v) => v !== null);
+      let total = 0;
+      coeffs.forEach((coeff, i) => {
+        const power = start + i * step;
+        if (value === 0 && power < 0 && coeff) {
+          throw new CellError('#DIV/0!');
+        }
+        total += coeff * value ** power;
+      });
+      return guard(total);
+    }
+    if (name === 'COMBINA' || name === 'PERMUTATIONA') {
+      arity(2);
+      const total = Math.trunc(num(0));
+      const pick = Math.trunc(num(1));
+      if (total < 0 || pick < 0) throw new CellError('#NUM!');
+      if (name === 'PERMUTATIONA') {
+        if (total === 0 && pick === 0) return 1;
+        return guard(total ** pick);
+      }
+      if (total === 0) {
+        if (pick === 0) return 0;
+        throw new CellError('#NUM!');
+      }
+      let result = 1;
+      for (let i = 1; i <= pick; i += 1) {
+        result = (result * (total + pick - i)) / i;
+      }
+      return guard(result);
+    }
+    if (name === 'ROMAN') {
+      arity(1, 2);
+      let number = Math.trunc(num(0));
+      const form = args.length === 2 ? Math.trunc(num(1)) : 0;
+      if (form < 0 || form > 4 || number < 0
+        || number > 3999) {
+        throw new CellError('#VALUE!');
+      }
+      if (number === 0) return '';
+      const table = [[1000, 'M'], [900, 'CM'], [500, 'D'],
+        [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'],
+        [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'],
+        [4, 'IV'], [1, 'I']];
+      const extra = {
+        1: [[950, 'LM'], [450, 'LD'], [95, 'VC'], [45, 'VL']],
+        2: [[990, 'XM'], [490, 'XD'], [99, 'IC'], [49, 'IL']],
+        3: [[995, 'VM'], [495, 'VD']],
+        4: [[999, 'IM'], [499, 'ID']],
+      };
+      for (let level = 1; level <= form; level += 1) {
+        table.push(...extra[level]);
+      }
+      table.sort((a, b) => b[0] - a[0]);
+      let out = '';
+      for (const [value, glyph] of table) {
+        while (number >= value) {
+          out += glyph; number -= value;
+        }
+      }
+      return out;
+    }
+    if (name === 'ARABIC') {
+      arity(1);
+      let text = valueToText(scalar(0)).trim().toUpperCase();
+      let sign = 1;
+      if (text.startsWith('-')) {
+        sign = -1; text = text.slice(1);
+      }
+      if (!text) return 0;
+      const values = { I: 1, V: 5, X: 10, L: 50, C: 100,
+        D: 500, M: 1000 };
+      if (text.length > 255
+        || [...text].some((ch) => !(ch in values))) {
+        throw new CellError('#VALUE!');
+      }
+      let total = 0; let previous = 0;
+      for (const ch of [...text].reverse()) {
+        const value = values[ch];
+        if (value < previous) {
+          if (![1, 10, 100].includes(value)) {
+            throw new CellError('#VALUE!');
+          }
+          total -= value;
+        } else {
+          total += value; previous = value;
+        }
+      }
+      return sign * total;
+    }
+    if (name === 'BASE') {
+      arity(2, 3);
+      let number = Math.trunc(num(0));
+      const radix = Math.trunc(num(1));
+      const length = args.length === 3
+        ? Math.trunc(num(2)) : 0;
+      if (number < 0 || radix < 2 || radix > 36
+        || length < 0) {
+        throw new CellError('#NUM!');
+      }
+      if (length > 255) throw new CellError('#VALUE!');
+      const digits
+        = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      let out = number === 0 ? '0' : '';
+      while (number) {
+        out = digits[number % radix] + out;
+        number = Math.floor(number / radix);
+      }
+      return out.padStart(length, '0');
+    }
+    if (name === 'DECIMAL') {
+      arity(2);
+      const text = valueToText(scalar(0)).trim().toUpperCase();
+      const radix = Math.trunc(num(1));
+      if (radix < 2 || radix > 36 || text.length > 255) {
+        throw new CellError('#NUM!');
+      }
+      if (!text) return 0;
+      const digits
+        = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      let total = 0;
+      for (const ch of text) {
+        const digit = digits.indexOf(ch);
+        if (digit < 0 || digit >= radix) {
+          throw new CellError('#NUM!');
+        }
+        total = total * radix + digit;
+      }
+      return guard(total);
+    }
+    if (['BITAND', 'BITOR', 'BITXOR', 'BITLSHIFT',
+      'BITRSHIFT'].includes(name)) {
+      arity(2);
+      const left = Math.trunc(num(0));
+      const right = Math.trunc(num(1));
+      const ceiling = 2 ** 48 - 1;
+      if (name === 'BITLSHIFT' || name === 'BITRSHIFT') {
+        if (left < 0 || left > ceiling) {
+          throw new CellError('#NUM!');
+        }
+        const shift = name === 'BITLSHIFT' ? right : -right;
+        if (shift >= 0) {
+          if (left && shift > 47) {
+            throw new CellError('#NUM!');
+          }
+          const result = left * 2 ** shift;
+          if (result > ceiling) throw new CellError('#NUM!');
+          return result;
+        }
+        return Math.floor(left / 2 ** Math.min(-shift, 63));
+      }
+      if (left < 0 || left > ceiling || right < 0
+        || right > ceiling) {
+        throw new CellError('#NUM!');
+      }
+      const a = BigInt(left); const b = BigInt(right);
+      return Number(name === 'BITAND' ? a & b
+        : name === 'BITOR' ? a | b : a ^ b);
+    }
+    if (name === 'UNICHAR') {
+      arity(1);
+      const code = Math.trunc(num(0));
+      if (code < 1 || code > 0x10FFFF
+        || (code >= 0xD800 && code <= 0xDFFF)) {
+        throw new CellError('#VALUE!');
+      }
+      return String.fromCodePoint(code);
+    }
+    if (name === 'UNICODE') {
+      arity(1);
+      const text = valueToText(scalar(0));
+      if (!text) throw new CellError('#VALUE!');
+      return text.codePointAt(0);
+    }
+    throw new CellError('#NAME?');
+  }
+  p41Call(name0, args, sheetIdx) {
+    // P41-OFFICE: the distribution family recorded in
+    // P40 (modern and legacy spellings), CONFIDENCE /
+    // Z.TEST / T.TEST / CHISQ.TEST / F.TEST / PROB,
+    // ERF/ERFC and DOLLAR/FIXED, mirroring Python
+    // _p41_call exactly — same Lanczos / incomplete-
+    // gamma / incomplete-beta arithmetic both engines.
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const numError = () => { throw new CellError('#NUM!'); };
+    const lgamma = (x0) => {
+      const coeff = [0.99999999999980993, 676.5203681218851,
+        -1259.1392167224028, 771.32342877765313,
+        -176.61502916214059, 12.507343278686905,
+        -0.13857109526572012, 9.9843695780195716e-6,
+        1.5056327351493116e-7];
+      if (x0 < 0.5) {
+        return Math.log(Math.PI)
+          - Math.log(Math.abs(Math.sin(Math.PI * x0)))
+          - lgamma(1 - x0);
+      }
+      const x = x0 - 1;
+      let total = coeff[0];
+      for (let i = 1; i < 9; i += 1) {
+        total += coeff[i] / (x + i);
+      }
+      const t = x + 7.5;
+      return 0.5 * Math.log(2 * Math.PI)
+        + (x + 0.5) * Math.log(t) - t + Math.log(total);
+    };
+    const gammaFn = (x) => {
+      if (x === Math.trunc(x) && x <= 0) numError();
+      let result;
+      if (x < 0) {
+        result = Math.PI / (Math.sin(Math.PI * x)
+          * Math.exp(lgamma(1 - x)));
+      } else {
+        result = Math.exp(lgamma(x));
+      }
+      if (!Number.isFinite(result)) numError();
+      return result;
+    };
+    const gammaP = (a, x) => {
+      if (x <= 0) return 0;
+      if (x < a + 1) {
+        let term = 1 / a;
+        let total = term;
+        for (let n = 1; n < 10000; n += 1) {
+          term *= x / (a + n);
+          total += term;
+          if (Math.abs(term) < Math.abs(total) * 1e-16) break;
+        }
+        return total * Math.exp(-x + a * Math.log(x)
+          - lgamma(a));
+      }
+      return 1 - gammaQ(a, x);
+    };
+    const gammaQ = (a, x) => {
+      if (x <= 0) return 1;
+      if (x < a + 1) return 1 - gammaP(a, x);
+      const tiny = 1e-300;
+      let b = x + 1 - a;
+      let c = 1 / tiny;
+      let d = b ? 1 / b : 1 / tiny;
+      let h = d;
+      for (let i = 1; i < 10000; i += 1) {
+        const an = -i * (i - a);
+        b += 2;
+        d = an * d + b;
+        if (Math.abs(d) < tiny) d = tiny;
+        c = b + an / c;
+        if (Math.abs(c) < tiny) c = tiny;
+        d = 1 / d;
+        const delta = d * c;
+        h *= delta;
+        if (Math.abs(delta - 1) < 1e-16) break;
+      }
+      return Math.exp(-x + a * Math.log(x) - lgamma(a)) * h;
+    };
+    const betaI = (x, a, b) => {
+      if (x <= 0) return 0;
+      if (x >= 1) return 1;
+      const front = Math.exp(lgamma(a + b) - lgamma(a)
+        - lgamma(b) + a * Math.log(x)
+        + b * Math.log(1 - x));
+      const fraction = (aa, bb, xx) => {
+        const tiny = 1e-300;
+        const qab = aa + bb; const qap = aa + 1;
+        const qam = aa - 1;
+        let c = 1;
+        let d = 1 - qab * xx / qap;
+        if (Math.abs(d) < tiny) d = tiny;
+        d = 1 / d;
+        let h = d;
+        for (let m = 1; m < 10000; m += 1) {
+          const m2 = 2 * m;
+          let step = (m * (bb - m) * xx)
+            / ((qam + m2) * (aa + m2));
+          d = 1 + step * d;
+          if (Math.abs(d) < tiny) d = tiny;
+          c = 1 + step / c;
+          if (Math.abs(c) < tiny) c = tiny;
+          d = 1 / d;
+          h *= d * c;
+          step = (-(aa + m) * (qab + m) * xx)
+            / ((aa + m2) * (qap + m2));
+          d = 1 + step * d;
+          if (Math.abs(d) < tiny) d = tiny;
+          c = 1 + step / c;
+          if (Math.abs(c) < tiny) c = tiny;
+          d = 1 / d;
+          const delta = d * c;
+          h *= delta;
+          if (Math.abs(delta - 1) < 3e-16) break;
+        }
+        return h;
+      };
+      if (x < (a + 1) / (a + b + 2)) {
+        return front * fraction(a, b, x) / a;
+      }
+      return 1 - front * fraction(b, a, 1 - x) / b;
+    };
+    const erfFn = (x) => (x === 0 ? 0
+      : Math.sign(x) * gammaP(0.5, x * x));
+    const erfcFn = (x) => (x >= 0 ? gammaQ(0.5, x * x)
+      : 2 - gammaQ(0.5, x * x));
+    const normCdf = (z) => 0.5 * erfcFn(-z / Math.sqrt(2));
+    const normPdf = (z) => Math.exp(-z * z / 2)
+      / Math.sqrt(2 * Math.PI);
+    const normInv = (p) => {
+      const a = [-3.969683028665376e+01, 2.209460984245205e+02,
+        -2.759285984469534e+02, 1.383577518672690e+02,
+        -3.066479806614716e+01, 2.506628277459239e+00];
+      const b = [-5.447609879822406e+01, 1.615858368580409e+02,
+        -1.556989798598866e+02, 6.680131188771972e+01,
+        -1.328068155288572e+01];
+      const c = [-7.784894002430293e-03, -3.223964580411365e-01,
+        -2.400758277161838e+00, -2.549732539343734e+00,
+        4.374664141464968e+00, 2.938163982698783e+00];
+      const d = [7.784695709041462e-03, 3.224671290700398e-01,
+        2.445134137142996e+00, 3.754408661907416e+00];
+      let x;
+      if (p < 0.02425) {
+        const q = Math.sqrt(-2 * Math.log(p));
+        x = (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q
+          + c[4]) * q + c[5])
+          / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q
+            + 1);
+      } else if (p <= 1 - 0.02425) {
+        const q = p - 0.5;
+        const r = q * q;
+        x = (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r
+          + a[4]) * r + a[5]) * q
+          / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r
+            + b[4]) * r + 1);
+      } else {
+        const q = Math.sqrt(-2 * Math.log(1 - p));
+        x = -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q
+          + c[4]) * q + c[5])
+          / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q
+            + 1);
+      }
+      for (let i = 0; i < 2; i += 1) {
+        const err = normCdf(x) - p;
+        const u = err * Math.sqrt(2 * Math.PI)
+          * Math.exp(x * x / 2);
+        x -= u / (1 + x * u / 2);
+      }
+      return x;
+    };
+    const invert = (cdf, p, lo0, hi0) => {
+      let lo = lo0; let hi = hi0;
+      while (cdf(lo) > p) {
+        hi = lo;
+        lo -= Math.max(1, Math.abs(lo));
+        if (lo < -1e18) break;
+      }
+      while (cdf(hi) < p) {
+        lo = hi;
+        hi += Math.max(1, Math.abs(hi));
+        if (hi > 1e18) break;
+      }
+      for (let i = 0; i < 200; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (cdf(mid) < p) lo = mid; else hi = mid;
+      }
+      return (lo + hi) / 2;
+    };
+    const tCdf = (t, df) => {
+      const tail = 0.5 * betaI(df / (df + t * t), df / 2, 0.5);
+      return t >= 0 ? 1 - tail : tail;
+    };
+    const tPdf = (t, df) => Math.exp(lgamma((df + 1) / 2)
+      - lgamma(df / 2) - 0.5 * Math.log(df * Math.PI)
+      - (df + 1) / 2 * Math.log(1 + t * t / df));
+    const chisqCdf = (x, df) => gammaP(df / 2, x / 2);
+    const fCdf = (x, d1, d2) => (x <= 0 ? 0
+      : betaI(d1 * x / (d1 * x + d2), d1 / 2, d2 / 2));
+    const logComb = (n, k) => lgamma(n + 1) - lgamma(k + 1)
+      - lgamma(n - k + 1);
+    const binomPmf = (k, n, p) => {
+      if (k < 0 || k > n) return 0;
+      if (p === 0) return k === 0 ? 1 : 0;
+      if (p === 1) return k === n ? 1 : 0;
+      return Math.exp(logComb(n, k) + k * Math.log(p)
+        + (n - k) * Math.log(1 - p));
+    };
+    const binomCdf = (k, n, p) => {
+      if (k < 0) return 0;
+      if (k >= n) return 1;
+      if (p === 0) return 1;
+      if (p === 1) return 0;
+      let term = binomPmf(k, n, p);
+      let total = term;
+      for (let i = k; i > 0; i -= 1) {
+        term *= (i / (n - i + 1)) * ((1 - p) / p);
+        total += term;
+      }
+      return Math.min(total, 1);
+    };
+    const poissonPmf = (k, mean) => {
+      if (mean === 0) return k === 0 ? 1 : 0;
+      return Math.exp(-mean + k * Math.log(mean)
+        - lgamma(k + 1));
+    };
+    const poissonCdf = (k, mean) => {
+      if (k < 0) return 0;
+      if (mean === 0) return 1;
+      let term = poissonPmf(k, mean);
+      let total = term;
+      for (let i = k; i > 0; i -= 1) {
+        term *= i / mean;
+        total += term;
+      }
+      return Math.min(total, 1);
+    };
+    const negbinomPmf = (x, r, p) => Math.exp(
+      logComb(x + r - 1, x) + r * Math.log(p)
+      + x * Math.log(1 - p));
+    const negbinomCdf = (x, r, p) => {
+      let term = negbinomPmf(x, r, p);
+      let total = term;
+      for (let i = x; i > 0; i -= 1) {
+        term *= (i / (i + r - 1)) / (1 - p);
+        total += term;
+      }
+      return Math.min(total, 1);
+    };
+    const hypgeomPmf = (x, sample, successes, population) =>
+      Math.exp(logComb(successes, x)
+        + logComb(population - successes, sample - x)
+        - logComb(population, sample));
+    const hypgeomCdf = (x, sample, successes, population) => {
+      const low = Math.max(0,
+        sample - (population - successes));
+      if (x < low) return 0;
+      let term = hypgeomPmf(x, sample, successes, population);
+      let total = term;
+      for (let i = x; i > low; i -= 1) {
+        term *= (i / (successes - i + 1))
+          * ((population - successes - sample + i)
+            / (sample - i + 1));
+        total += term;
+      }
+      return Math.min(total, 1);
+    };
+    const dfArg = (i) => {
+      const df = Math.trunc(num(i));
+      if (df < 1) numError();
+      return df;
+    };
+    const probOpen = (p) => {
+      if (!(p > 0 && p < 1)) numError();
+      return p;
+    };
+    const name = ({
+      NORMDIST: 'NORM.DIST', NORMINV: 'NORM.INV',
+      NORMSDIST: 'NORM.S.DIST1', NORMSINV: 'NORM.S.INV',
+      LOGINV: 'LOGNORM.INV', BINOMDIST: 'BINOM.DIST',
+      CRITBINOM: 'BINOM.INV', POISSON: 'POISSON.DIST',
+      EXPONDIST: 'EXPON.DIST', GAMMADIST: 'GAMMA.DIST',
+      GAMMAINV: 'GAMMA.INV', WEIBULL: 'WEIBULL.DIST',
+      CONFIDENCE: 'CONFIDENCE.NORM', ZTEST: 'Z.TEST',
+      TTEST: 'T.TEST', CHITEST: 'CHISQ.TEST',
+      FTEST: 'F.TEST',
+    })[name0] || name0;
+    if (['NORM.DIST', 'NORM.S.DIST', 'NORM.S.DIST1']
+      .includes(name)) {
+      if (name === 'NORM.S.DIST1') {
+        arity(1);
+        return guard(normCdf(num(0)));
+      }
+      if (name === 'NORM.S.DIST') {
+        arity(2);
+        const z = num(0);
+        return guard(toBool(scalar(1)) ? normCdf(z)
+          : normPdf(z));
+      }
+      arity(4);
+      const sd = num(2);
+      if (sd <= 0) numError();
+      const z = (num(0) - num(1)) / sd;
+      return guard(toBool(scalar(3)) ? normCdf(z)
+        : normPdf(z) / sd);
+    }
+    if (['NORM.INV', 'NORM.S.INV', 'LOGNORM.INV']
+      .includes(name)) {
+      if (name === 'NORM.S.INV') {
+        arity(1);
+        return guard(normInv(probOpen(num(0))));
+      }
+      arity(3);
+      const p = probOpen(num(0));
+      const mean = num(1); const sd = num(2);
+      if (sd <= 0) numError();
+      const z = normInv(p);
+      return guard(name === 'LOGNORM.INV'
+        ? Math.exp(mean + sd * z) : mean + sd * z);
+    }
+    if (name === 'LOGNORM.DIST' || name === 'LOGNORMDIST') {
+      let cumulative = true;
+      if (name === 'LOGNORMDIST') arity(3);
+      else { arity(4); cumulative = toBool(scalar(3)); }
+      const x = num(0); const mean = num(1); const sd = num(2);
+      if (x <= 0 || sd <= 0) numError();
+      const z = (Math.log(x) - mean) / sd;
+      return guard(cumulative ? normCdf(z)
+        : normPdf(z) / (x * sd));
+    }
+    if (['T.DIST', 'T.DIST.RT', 'T.DIST.2T', 'TDIST']
+      .includes(name)) {
+      if (name === 'TDIST') {
+        arity(3);
+        const x = num(0); const df = dfArg(1);
+        const tails = Math.trunc(num(2));
+        if (x < 0 || (tails !== 1 && tails !== 2)) numError();
+        const right = 0.5 * betaI(df / (df + x * x),
+          df / 2, 0.5);
+        return guard(tails === 1 ? right : 2 * right);
+      }
+      if (name === 'T.DIST') {
+        arity(3);
+        const x = num(0); const df = dfArg(1);
+        return guard(toBool(scalar(2)) ? tCdf(x, df)
+          : tPdf(x, df));
+      }
+      arity(2);
+      const x = num(0); const df = dfArg(1);
+      if (name === 'T.DIST.2T' && x < 0) numError();
+      // Right tail direct from the incomplete beta,
+      // never 1 - cdf (that cancels to 0 far out).
+      const tail = 0.5 * betaI(df / (df + x * x),
+        df / 2, 0.5);
+      const right = x >= 0 ? tail : 1 - tail;
+      return guard(name === 'T.DIST.RT' ? right
+        : 2 * tail);
+    }
+    if (['T.INV', 'T.INV.2T', 'TINV'].includes(name)) {
+      arity(2);
+      const p = num(0); const df = dfArg(1);
+      if (name === 'T.INV') {
+        probOpen(p);
+        return guard(invert((t) => tCdf(t, df), p, -1, 1));
+      }
+      if (!(p > 0 && p <= 1)) numError();
+      if (p === 1) return 0;
+      return guard(invert((t) => tCdf(t, df), 1 - p / 2,
+        0, 1));
+    }
+    if (['CHISQ.DIST', 'CHISQ.DIST.RT', 'CHIDIST']
+      .includes(name)) {
+      if (name === 'CHISQ.DIST') {
+        arity(3);
+        const x = num(0); const df = dfArg(1);
+        const cumulative = toBool(scalar(2));
+        if (x < 0) numError();
+        if (cumulative) return guard(chisqCdf(x, df));
+        if (x === 0) {
+          if (df < 2) numError();
+          return df === 2 ? 0.5 : 0;
+        }
+        return guard(Math.exp((df / 2 - 1) * Math.log(x)
+          - x / 2 - (df / 2) * Math.log(2)
+          - lgamma(df / 2)));
+      }
+      arity(2);
+      const x = num(0); const df = dfArg(1);
+      if (x < 0) numError();
+      return guard(gammaQ(df / 2, x / 2));
+    }
+    if (['CHISQ.INV', 'CHISQ.INV.RT', 'CHIINV']
+      .includes(name)) {
+      arity(2);
+      let p = num(0); const df = dfArg(1);
+      if (name === 'CHISQ.INV') {
+        if (!(p >= 0 && p < 1)) numError();
+        if (p === 0) return 0;
+      } else {
+        if (!(p > 0 && p <= 1)) numError();
+        if (p === 1) return 0;
+        p = 1 - p;
+      }
+      return guard(invert((x) => chisqCdf(x, df), p, 0,
+        Math.max(1, df)));
+    }
+    if (['F.DIST', 'F.DIST.RT', 'FDIST'].includes(name)) {
+      if (name === 'F.DIST'
+        || (name === 'FDIST' && args.length === 4)) {
+        arity(4);
+        const x = num(0); const d1 = dfArg(1);
+        const d2 = dfArg(2);
+        const cumulative = toBool(scalar(3));
+        if (x < 0) numError();
+        if (cumulative) return guard(fCdf(x, d1, d2));
+        if (x === 0) {
+          if (d1 < 2) numError();
+          return d1 === 2 ? 1 : 0;
+        }
+        return guard(Math.exp(lgamma((d1 + d2) / 2)
+          - lgamma(d1 / 2) - lgamma(d2 / 2)
+          + (d1 / 2) * Math.log(d1 / d2)
+          + (d1 / 2 - 1) * Math.log(x)
+          - (d1 + d2) / 2 * Math.log(1 + d1 * x / d2)));
+      }
+      arity(3);
+      const x = num(0); const d1 = dfArg(1); const d2 = dfArg(2);
+      if (x < 0) numError();
+      if (x === 0) return 1;
+      return guard(betaI(d2 / (d2 + d1 * x), d2 / 2,
+        d1 / 2));
+    }
+    if (['F.INV', 'F.INV.RT', 'FINV'].includes(name)) {
+      arity(3);
+      let p = num(0); const d1 = dfArg(1); const d2 = dfArg(2);
+      if (name === 'F.INV') {
+        if (!(p >= 0 && p < 1)) numError();
+        if (p === 0) return 0;
+      } else {
+        if (!(p > 0 && p <= 1)) numError();
+        if (p === 1) return 0;
+        p = 1 - p;
+      }
+      return guard(invert((x) => fCdf(x, d1, d2), p, 0, 1));
+    }
+    if (name === 'BINOM.DIST') {
+      arity(4);
+      const k = Math.trunc(num(0));
+      const n = Math.trunc(num(1)); const p = num(2);
+      const cumulative = toBool(scalar(3));
+      if (k < 0 || n < 0 || k > n || p < 0 || p > 1) {
+        numError();
+      }
+      return guard(cumulative ? binomCdf(k, n, p)
+        : binomPmf(k, n, p));
+    }
+    if (name === 'BINOM.DIST.RANGE') {
+      arity(3, 4);
+      const n = Math.trunc(num(0)); const p = num(1);
+      const low = Math.trunc(num(2));
+      const high = args.length === 4
+        ? Math.trunc(num(3)) : n;
+      if (n < 0 || p < 0 || p > 1 || low < 0 || high > n
+        || high < low) numError();
+      let total = 0;
+      let term = binomPmf(low, n, p);
+      for (let i = low; i <= high; i += 1) {
+        if (i > low) {
+          term *= p > 0 && p < 1
+            ? ((n - i + 1) / i) * (p / (1 - p)) : 0;
+          if (p === 1) term = i === n ? 1 : 0;
+        }
+        total += term;
+      }
+      return guard(Math.min(total, 1));
+    }
+    if (name === 'BINOM.INV') {
+      arity(3);
+      const n = Math.trunc(num(0)); const p = num(1);
+      const alpha = num(2);
+      if (n < 0 || p < 0 || p > 1 || alpha < 0
+        || alpha > 1) numError();
+      if (alpha === 0 || p === 0) return 0;
+      if (p === 1) return n;
+      let lo = 0; let hi = n;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (binomCdf(mid, n, p) >= alpha) hi = mid;
+        else lo = mid + 1;
+      }
+      return lo;
+    }
+    if (name === 'POISSON.DIST') {
+      arity(3);
+      const k = Math.trunc(num(0)); const mean = num(1);
+      const cumulative = toBool(scalar(2));
+      if (k < 0 || mean < 0) numError();
+      return guard(cumulative ? poissonCdf(k, mean)
+        : poissonPmf(k, mean));
+    }
+    if (name === 'EXPON.DIST') {
+      arity(3);
+      const x = num(0); const rate = num(1);
+      const cumulative = toBool(scalar(2));
+      if (x < 0 || rate <= 0) numError();
+      return guard(cumulative ? 1 - Math.exp(-rate * x)
+        : rate * Math.exp(-rate * x));
+    }
+    if (name === 'GAMMA.DIST') {
+      arity(4);
+      const x = num(0); const alpha = num(1);
+      const beta = num(2);
+      const cumulative = toBool(scalar(3));
+      if (x < 0 || alpha <= 0 || beta <= 0) numError();
+      if (cumulative) return guard(gammaP(alpha, x / beta));
+      if (x === 0) {
+        if (alpha < 1) numError();
+        return alpha === 1 ? 1 / beta : 0;
+      }
+      return guard(Math.exp((alpha - 1) * Math.log(x)
+        - x / beta - lgamma(alpha)
+        - alpha * Math.log(beta)));
+    }
+    if (name === 'GAMMA.INV') {
+      arity(3);
+      const p = num(0); const alpha = num(1);
+      const beta = num(2);
+      if (!(p >= 0 && p < 1) || alpha <= 0 || beta <= 0) {
+        numError();
+      }
+      if (p === 0) return 0;
+      return guard(beta * invert((x) => gammaP(alpha, x),
+        p, 0, Math.max(1, alpha)));
+    }
+    if (name === 'GAMMALN' || name === 'GAMMALN.PRECISE') {
+      arity(1);
+      const x = num(0);
+      if (x <= 0) numError();
+      return guard(lgamma(x));
+    }
+    if (name === 'GAMMA') {
+      arity(1);
+      return guard(gammaFn(num(0)));
+    }
+    if (name === 'BETA.DIST' || name === 'BETADIST') {
+      let x; let a; let b; let cumulative; let low; let high;
+      if (name === 'BETADIST') {
+        arity(3, 5);
+        cumulative = true;
+        x = num(0); a = num(1); b = num(2);
+        low = args.length >= 4 ? num(3) : 0;
+        high = args.length === 5 ? num(4) : 1;
+      } else {
+        arity(4, 6);
+        x = num(0); a = num(1); b = num(2);
+        cumulative = toBool(scalar(3));
+        low = args.length >= 5 ? num(4) : 0;
+        high = args.length === 6 ? num(5) : 1;
+      }
+      if (a <= 0 || b <= 0 || low >= high || x < low
+        || x > high) numError();
+      const scaled = (x - low) / (high - low);
+      if (cumulative) return guard(betaI(scaled, a, b));
+      if (scaled === 0 || scaled === 1) {
+        const edge = scaled === 0 ? a : b;
+        if (edge < 1) numError();
+        if (edge > 1) return 0;
+        const other = scaled === 0 ? b : a;
+        return guard(other / (high - low));
+      }
+      return guard(Math.exp((a - 1) * Math.log(scaled)
+        + (b - 1) * Math.log(1 - scaled)
+        - (lgamma(a) + lgamma(b) - lgamma(a + b)))
+        / (high - low));
+    }
+    if (name === 'BETA.INV' || name === 'BETAINV') {
+      arity(3, 5);
+      const p = num(0); const a = num(1); const b = num(2);
+      const low = args.length >= 4 ? num(3) : 0;
+      const high = args.length === 5 ? num(4) : 1;
+      if (p < 0 || p > 1 || a <= 0 || b <= 0
+        || low >= high) numError();
+      if (p === 0) return guard(low);
+      if (p === 1) return guard(high);
+      const scaled = invert((x) => betaI(x, a, b), p, 0, 1);
+      return guard(low + scaled * (high - low));
+    }
+    if (name === 'WEIBULL.DIST') {
+      arity(4);
+      const x = num(0); const alpha = num(1);
+      const beta = num(2);
+      const cumulative = toBool(scalar(3));
+      if (x < 0 || alpha <= 0 || beta <= 0) numError();
+      if (cumulative) {
+        return guard(1 - Math.exp(-((x / beta) ** alpha)));
+      }
+      if (x === 0) {
+        if (alpha < 1) numError();
+        return alpha === 1 ? 1 / beta : 0;
+      }
+      return guard((alpha / beta)
+        * (x / beta) ** (alpha - 1)
+        * Math.exp(-((x / beta) ** alpha)));
+    }
+    if (name === 'HYPGEOM.DIST' || name === 'HYPGEOMDIST') {
+      let cumulative = false;
+      if (name === 'HYPGEOMDIST') arity(4);
+      else { arity(5); cumulative = toBool(scalar(4)); }
+      const x = Math.trunc(num(0));
+      const sample = Math.trunc(num(1));
+      const successes = Math.trunc(num(2));
+      const population = Math.trunc(num(3));
+      if (x < 0 || sample < 0 || successes < 0
+        || population < 0 || sample > population
+        || successes > population || x > sample
+        || x > successes
+        || sample - x > population - successes) numError();
+      return guard(cumulative
+        ? hypgeomCdf(x, sample, successes, population)
+        : hypgeomPmf(x, sample, successes, population));
+    }
+    if (name === 'NEGBINOM.DIST' || name === 'NEGBINOMDIST') {
+      let cumulative = false;
+      if (name === 'NEGBINOMDIST') arity(3);
+      else { arity(4); cumulative = toBool(scalar(3)); }
+      const x = Math.trunc(num(0));
+      const r = Math.trunc(num(1)); const p = num(2);
+      if (x < 0 || r < 1 || !(p > 0 && p < 1)) numError();
+      return guard(cumulative ? negbinomCdf(x, r, p)
+        : negbinomPmf(x, r, p));
+    }
+    if (name === 'CONFIDENCE.NORM'
+      || name === 'CONFIDENCE.T') {
+      arity(3);
+      const alpha = num(0); const sd = num(1);
+      const size = Math.trunc(num(2));
+      if (!(alpha > 0 && alpha < 1) || sd <= 0 || size < 1) {
+        numError();
+      }
+      if (name === 'CONFIDENCE.NORM') {
+        return guard(normInv(1 - alpha / 2) * sd
+          / Math.sqrt(size));
+      }
+      if (size < 2) numError();
+      const crit = invert((t) => tCdf(t, size - 1),
+        1 - alpha / 2, 0, 1);
+      return guard(crit * sd / Math.sqrt(size));
+    }
+    if (name === 'ERF' || name === 'ERF.PRECISE') {
+      if (name === 'ERF') arity(1, 2); else arity(1);
+      if (args.length === 2) {
+        return guard(erfFn(num(1)) - erfFn(num(0)));
+      }
+      return guard(erfFn(num(0)));
+    }
+    if (name === 'ERFC' || name === 'ERFC.PRECISE') {
+      arity(1);
+      return guard(erfcFn(num(0)));
+    }
+    if (name === 'DOLLAR' || name === 'FIXED') {
+      let decimals; let noCommas = false;
+      if (name === 'DOLLAR') {
+        arity(1, 2);
+        decimals = args.length === 2
+          ? Math.trunc(num(1)) : 2;
+      } else {
+        arity(1, 3);
+        decimals = args.length >= 2
+          ? Math.trunc(num(1)) : 2;
+        noCommas = args.length === 3 && toBool(scalar(2));
+      }
+      if (decimals < -100 || decimals > 100) {
+        throw new CellError('#VALUE!');
+      }
+      const rounded = roundHalfAway(num(0), decimals);
+      const negative = rounded < 0;
+      const text = Math.abs(rounded)
+        .toFixed(Math.max(decimals, 0));
+      let [whole, frac] = text.split('.');
+      if (!noCommas) {
+        whole = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      }
+      let shown = whole + (frac ? `.${frac}` : '');
+      if (name === 'DOLLAR') shown = `$${shown}`;
+      return guard((negative ? '-' : '') + shown);
+    }
+    if (name === 'PROB') {
+      arity(3, 4);
+      const xs = this.flat(args.slice(0, 1), sheetIdx);
+      const probs = this.flat(args.slice(1, 2), sheetIdx);
+      if (xs.length !== probs.length) {
+        throw new CellError('#N/A');
+      }
+      let lower = num(2);
+      let upper = args.length === 4 ? num(3) : lower;
+      if (upper < lower) [lower, upper] = [upper, lower];
+      let total = 0; let picked = 0;
+      xs.forEach((xVal, i) => {
+        const xNum = aggNumber(xVal);
+        const pNum = aggNumber(probs[i]);
+        if (xNum === null || pNum === null) return;
+        if (!(pNum > 0 && pNum <= 1)) numError();
+        total += pNum;
+        if (xNum >= lower && xNum <= upper) picked += pNum;
+      });
+      if (Math.abs(total - 1) > 1e-9) numError();
+      return guard(picked);
+    }
+    if (['Z.TEST', 'T.TEST', 'CHISQ.TEST', 'F.TEST']
+      .includes(name)) {
+      return this.p41TestCall(name, args, sheetIdx,
+        erfcFn, betaI, gammaQ, fCdf);
+    }
+    throw new CellError('#NAME?');
+  }
+
+  p41TestCall(name, args, sheetIdx, erfcFn, betaI,
+    gammaQ, fCdf) {
+    // P41-OFFICE test family, mirroring Python
+    // _p41_test_call exactly.
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const nums = (i) => this.flat(args.slice(i, i + 1),
+      sheetIdx).map(aggNumber).filter((v) => v !== null);
+    const meanVar = (values) => {
+      const count = values.length;
+      const mean = values.reduce((a, b) => a + b, 0) / count;
+      const variance = count > 1
+        ? values.reduce((a, v) => a + (v - mean) ** 2, 0)
+          / (count - 1) : 0;
+      return [count, mean, variance];
+    };
+    if (name === 'Z.TEST') {
+      arity(2, 3);
+      const values = nums(0);
+      if (!values.length) throw new CellError('#N/A');
+      const [count, mean, variance] = meanVar(values);
+      const sd = args.length === 3 ? num(2)
+        : Math.sqrt(variance);
+      if (sd <= 0) {
+        throw new CellError(args.length === 3
+          ? '#NUM!' : '#DIV/0!');
+      }
+      const z = (mean - num(1)) / (sd / Math.sqrt(count));
+      return guard(0.5 * erfcFn(z / Math.sqrt(2)));
+    }
+    if (name === 'F.TEST') {
+      arity(2);
+      const first = nums(0); const second = nums(1);
+      if (first.length < 2 || second.length < 2) {
+        throw new CellError('#DIV/0!');
+      }
+      const var1 = meanVar(first)[2];
+      const var2 = meanVar(second)[2];
+      if (var1 === 0 || var2 === 0) {
+        throw new CellError('#DIV/0!');
+      }
+      const ratio = var1 / var2;
+      const d1 = first.length - 1;
+      const d2 = second.length - 1;
+      const left = fCdf(ratio, d1, d2);
+      const right = betaI(d2 / (d2 + d1 * ratio),
+        d2 / 2, d1 / 2);
+      return guard(2 * Math.min(left, right));
+    }
+    if (name === 'CHISQ.TEST') {
+      arity(2);
+      const actual = this.flat(args.slice(0, 1), sheetIdx);
+      const expected = this.flat(args.slice(1, 2), sheetIdx);
+      if (actual.length !== expected.length) {
+        throw new CellError('#N/A');
+      }
+      const pairs = [];
+      actual.forEach((aVal, i) => {
+        const aNum = aggNumber(aVal);
+        const eNum = aggNumber(expected[i]);
+        if (aNum !== null && eNum !== null) {
+          pairs.push([aNum, eNum]);
+        }
+      });
+      if (pairs.length < 2
+        || pairs.some(([, e]) => e === 0)) {
+        throw new CellError('#DIV/0!');
+      }
+      const stat = pairs.reduce(
+        (a, [x, e]) => a + (x - e) ** 2 / e, 0);
+      return guard(gammaQ((pairs.length - 1) / 2,
+        stat / 2));
+    }
+    arity(4);
+    const first = nums(0); const second = nums(1);
+    const tails = Math.trunc(num(2));
+    const kind = Math.trunc(num(3));
+    if (![1, 2].includes(tails) || ![1, 2, 3].includes(kind)) {
+      throw new CellError('#NUM!');
+    }
+    let stat; let df;
+    if (kind === 1) {
+      const raw1 = this.flat(args.slice(0, 1), sheetIdx);
+      const raw2 = this.flat(args.slice(1, 2), sheetIdx);
+      if (raw1.length !== raw2.length) {
+        throw new CellError('#N/A');
+      }
+      const diffs = [];
+      raw1.forEach((aVal, i) => {
+        const aNum = aggNumber(aVal);
+        const bNum = aggNumber(raw2[i]);
+        if (aNum !== null && bNum !== null) {
+          diffs.push(aNum - bNum);
+        }
+      });
+      if (diffs.length < 2) throw new CellError('#DIV/0!');
+      const [count, mean, variance] = meanVar(diffs);
+      if (variance === 0) throw new CellError('#DIV/0!');
+      stat = mean / Math.sqrt(variance / count);
+      df = count - 1;
+    } else {
+      if (first.length < 2 || second.length < 2) {
+        throw new CellError('#DIV/0!');
+      }
+      const [n1, mean1, var1] = meanVar(first);
+      const [n2, mean2, var2] = meanVar(second);
+      if (kind === 2) {
+        const pooled = ((n1 - 1) * var1 + (n2 - 1) * var2)
+          / (n1 + n2 - 2);
+        if (pooled === 0) throw new CellError('#DIV/0!');
+        stat = (mean1 - mean2)
+          / Math.sqrt(pooled * (1 / n1 + 1 / n2));
+        df = n1 + n2 - 2;
+      } else {
+        if (var1 === 0 && var2 === 0) {
+          throw new CellError('#DIV/0!');
+        }
+        const se2 = var1 / n1 + var2 / n2;
+        stat = (mean1 - mean2) / Math.sqrt(se2);
+        // Welch df stays fractional (verified).
+        df = se2 ** 2
+          / ((var1 / n1) ** 2 / (n1 - 1)
+            + (var2 / n2) ** 2 / (n2 - 1));
+        if (df < 1) throw new CellError('#DIV/0!');
+      }
+    }
+    const right = 0.5 * betaI(df / (df + stat * stat),
+      df / 2, 0.5);
+    return guard(tails === 1 ? right : 2 * right);
+  }
+
+  p42Call(name, args, sheetIdx) {
+    // P42-OFFICE: the bond-coupon family recorded in
+    // P41, mirroring Python _p42_call exactly — coupon
+    // dates anchor at maturity, basis day counts
+    // follow the P37/P39 rules, domain errors are
+    // #NUM!. ODDFPRICE/ODDFYIELD read #VALUE! in
+    // LibreOffice 24.2 for every valid shape probed,
+    // so those follow the documented Excel cash-flow
+    // structure; the rest are verified against
+    // LibreOffice values both file directions.
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => Number(toNumber(scalar(i)));
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const numError = () => { throw new CellError('#NUM!'); };
+    const dayMs = (d) => Date.UTC(d.getUTCFullYear(),
+      d.getUTCMonth(), d.getUTCDate());
+    const daysBetween = (a, b) => Math.round(
+      (dayMs(b) - dayMs(a)) / 86400000);
+    const freqBasis = (freqI, basisI) => {
+      const freq = Math.trunc(num(freqI));
+      const basis = basisI !== null && args.length > basisI
+        ? Math.trunc(num(basisI)) : 0;
+      if (![1, 2, 4].includes(freq)
+          || ![0, 1, 2, 3, 4].includes(basis)) numError();
+      return [freq, basis];
+    };
+    const basisOnly = (basisI) => {
+      const basis = args.length > basisI
+        ? Math.trunc(num(basisI)) : 0;
+      if (![0, 1, 2, 3, 4].includes(basis)) numError();
+      return basis;
+    };
+    const countDays = (start, end, basis) => {
+      if (dayMs(end) < dayMs(start)) {
+        return -countDays(end, start, basis);
+      }
+      if ([1, 2, 3].includes(basis)) {
+        return daysBetween(start, end);
+      }
+      return Math.round(yearfrac(start, end, basis) * 360);
+    };
+    const fraction = (start, end, basis) => {
+      if (dayMs(end) < dayMs(start)) {
+        return -fraction(end, start, basis);
+      }
+      if (basis === 2) return daysBetween(start, end) / 360;
+      if (basis === 3) return daysBetween(start, end) / 365;
+      return yearfrac(start, end, basis);
+    };
+    const periodDays = (pcd, ncd, freq, basis) => (basis === 1
+      ? daysBetween(pcd, ncd)
+      : (basis === 3 ? 365 : 360) / freq);
+    const schedule = (settle, maturity, freq) => {
+      if (dayMs(settle) >= dayMs(maturity)) numError();
+      const months = 12 / freq;
+      const span = (maturity.getUTCFullYear()
+        - settle.getUTCFullYear()) * 12
+        + maturity.getUTCMonth() - settle.getUTCMonth();
+      let k = Math.max(0, Math.floor(span / months) - 1);
+      while (dayMs(addMonths(maturity, -k * months))
+          <= dayMs(settle)) {
+        k -= 1;
+        if (k < 0) numError();
+      }
+      while (dayMs(addMonths(maturity, -(k + 1) * months))
+          > dayMs(settle)) k += 1;
+      return [addMonths(maturity, -k * months),
+        addMonths(maturity, -(k + 1) * months), k + 1];
+    };
+    const regular = (settle, maturity, freq, basis) => {
+      const [ncd, pcd, count] = schedule(
+        settle, maturity, freq);
+      return { ncd, pcd, count,
+        a: countDays(pcd, settle, basis),
+        dsc: countDays(settle, ncd, basis),
+        e: periodDays(pcd, ncd, freq, basis) };
+    };
+    const priceRegular = (rate, yld, redemption, reg, freq) => {
+      const coupon = 100 * rate / freq;
+      const exponent = reg.dsc / reg.e;
+      let dirty;
+      if (yld === 0) {
+        dirty = redemption + coupon * reg.count;
+      } else {
+        const v = 1 / (1 + yld / freq);
+        dirty = redemption * v ** (reg.count - 1 + exponent)
+          + coupon * v ** exponent
+          * (1 - v ** reg.count) / (1 - v);
+      }
+      return dirty - coupon * reg.a / reg.e;
+    };
+    const solveYield = (priceOf, target, freq) => {
+      let delta = freq / 2;
+      let low = -freq + delta;
+      while (priceOf(low) < target) {
+        delta /= 4;
+        if (delta < 1e-15) numError();
+        low = -freq + delta;
+      }
+      let high = 1;
+      while (priceOf(high) > target) {
+        high *= 2;
+        if (high > 1e15) numError();
+      }
+      for (let i = 0; i < 200; i += 1) {
+        const middle = (low + high) / 2;
+        if (priceOf(middle) > target) low = middle;
+        else high = middle;
+      }
+      return (low + high) / 2;
+    };
+    const quasiUnits = (start, end, anchor, freq, basis) => {
+      const months = 12 / freq;
+      const span = (anchor.getUTCFullYear()
+        - start.getUTCFullYear()) * 12
+        + anchor.getUTCMonth() - start.getUTCMonth();
+      let k = Math.floor(span / months) + 1;
+      while (dayMs(addMonths(anchor, -k * months))
+          > dayMs(start)) k += 1;
+      while (dayMs(addMonths(anchor, -(k - 1) * months))
+          <= dayMs(start)) k -= 1;
+      let total = 0;
+      let guardCount = 0;
+      for (;;) {
+        const qStart = addMonths(anchor, -k * months);
+        const qEnd = addMonths(anchor, -(k - 1) * months);
+        const overlapStart = dayMs(start) > dayMs(qStart)
+          ? start : qStart;
+        const overlapEnd = dayMs(end) < dayMs(qEnd)
+          ? end : qEnd;
+        if (dayMs(overlapEnd) > dayMs(overlapStart)) {
+          total += countDays(overlapStart, overlapEnd, basis)
+            / periodDays(qStart, qEnd, freq, basis);
+        }
+        if (dayMs(qEnd) >= dayMs(end)) return total;
+        k -= 1;
+        guardCount += 1;
+        if (guardCount > 100000) numError();
+      }
+    };
+    if (name.startsWith('COUP')) {
+      arity(3, 4);
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const [freq, basis] = freqBasis(2, 3);
+      const reg = regular(settle, maturity, freq, basis);
+      if (name === 'COUPNCD') return reg.ncd;
+      if (name === 'COUPPCD') return reg.pcd;
+      if (name === 'COUPNUM') return reg.count;
+      if (name === 'COUPDAYS') return guard(reg.e);
+      if (name === 'COUPDAYBS') return guard(reg.a);
+      return guard(reg.dsc);
+    }
+    if (['PRICE', 'YIELD', 'DURATION', 'MDURATION']
+        .includes(name)) {
+      let freq;
+      let basis;
+      if (name === 'PRICE' || name === 'YIELD') {
+        arity(6, 7);
+        [freq, basis] = freqBasis(5, 6);
+      } else {
+        arity(5, 6);
+        [freq, basis] = freqBasis(4, 5);
+      }
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const rate = num(2);
+      if (rate < 0) numError();
+      const reg = regular(settle, maturity, freq, basis);
+      if (name === 'YIELD') {
+        const price = num(3);
+        const redemption = num(4);
+        if (price <= 0 || redemption <= 0) numError();
+        return guard(solveYield(
+          (y) => priceRegular(rate, y, redemption, reg, freq),
+          price, freq));
+      }
+      const yld = num(3);
+      if (yld < 0) numError();
+      if (name === 'PRICE') {
+        const redemption = num(4);
+        if (redemption <= 0) numError();
+        return guard(priceRegular(
+          rate, yld, redemption, reg, freq));
+      }
+      const coupon = 100 * rate / freq;
+      const exponent = reg.dsc / reg.e;
+      const base = 1 + yld / freq;
+      let dirty = 0;
+      let weighted = 0;
+      for (let i = 0; i < reg.count; i += 1) {
+        const when = (i + exponent) / freq;
+        const cash = coupon
+          + (i === reg.count - 1 ? 100 : 0);
+        const present = cash / base ** (i + exponent);
+        dirty += present;
+        weighted += when * present;
+      }
+      if (dirty <= 0) numError();
+      const duration = weighted / dirty;
+      return guard(name === 'DURATION'
+        ? duration : duration / base);
+    }
+    if (name === 'ACCRINT' || name === 'ACCRINTM') {
+      if (name === 'ACCRINT') {
+        arity(6, 8);
+        const issue = asDate(scalar(0));
+        const first = asDate(scalar(1));
+        const settle = asDate(scalar(2));
+        const rate = num(3);
+        const par = num(4);
+        const [, basis] = freqBasis(5, 6);
+        let start = issue;
+        if (args.length === 8
+            && dayMs(settle) > dayMs(first)
+            && !toBool(scalar(7))) {
+          start = first;
+        }
+        if (dayMs(issue) >= dayMs(settle)
+            || rate <= 0 || par <= 0) numError();
+        const span = basis === 1
+          ? daysBetween(start, settle) / 365
+          : fraction(start, settle, basis);
+        return guard(par * rate * span);
+      }
+      arity(3, 5);
+      const issue = asDate(scalar(0));
+      const settle = asDate(scalar(1));
+      const rate = num(2);
+      const par = args.length > 3 ? num(3) : 1000;
+      const basis = basisOnly(4);
+      if (dayMs(issue) >= dayMs(settle)
+          || rate <= 0 || par <= 0) numError();
+      let span;
+      if (basis === 1) {
+        const year = issue.getUTCFullYear();
+        const leap = year % 4 === 0
+          && (year % 100 !== 0 || year % 400 === 0);
+        span = daysBetween(issue, settle) / (leap ? 366 : 365);
+      } else {
+        span = fraction(issue, settle, basis);
+      }
+      return guard(par * rate * span);
+    }
+    if (name === 'PRICEDISC' || name === 'YIELDDISC') {
+      arity(4, 5);
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const basis = basisOnly(4);
+      if (dayMs(settle) >= dayMs(maturity)) numError();
+      let span;
+      if (basis === 1) {
+        const year = settle.getUTCFullYear();
+        const leap = year % 4 === 0
+          && (year % 100 !== 0 || year % 400 === 0);
+        span = daysBetween(settle, maturity)
+          / (leap ? 366 : 365);
+      } else {
+        span = fraction(settle, maturity, basis);
+      }
+      if (name === 'PRICEDISC') {
+        const discount = num(2);
+        const redemption = num(3);
+        if (discount <= 0 || redemption <= 0) numError();
+        return guard(redemption * (1 - discount * span));
+      }
+      const price = num(2);
+      const redemption = num(3);
+      if (price <= 0 || redemption <= 0 || span <= 0) {
+        numError();
+      }
+      return guard((redemption - price) / price / span);
+    }
+    if (name === 'PRICEMAT' || name === 'YIELDMAT') {
+      arity(5, 6);
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const issue = asDate(scalar(2));
+      const rate = num(3);
+      const basis = basisOnly(5);
+      if (dayMs(settle) >= dayMs(maturity)
+          || dayMs(issue) >= dayMs(settle)
+          || rate < 0) numError();
+      const toMaturity = fraction(issue, maturity, basis);
+      const settleSpan = fraction(settle, maturity, basis);
+      const accruedSpan = fraction(issue, settle, basis);
+      if (name === 'PRICEMAT') {
+        const yld = num(4);
+        if (yld < 0) numError();
+        return guard((100 + 100 * rate * toMaturity)
+          / (1 + yld * settleSpan)
+          - 100 * rate * accruedSpan);
+      }
+      const price = num(4);
+      if (price <= 0 || settleSpan <= 0) numError();
+      return guard(((100 + 100 * rate * toMaturity)
+        / (price + 100 * rate * accruedSpan) - 1)
+        / settleSpan);
+    }
+    if (name === 'ODDFPRICE' || name === 'ODDFYIELD') {
+      arity(8, 9);
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const issue = asDate(scalar(2));
+      const first = asDate(scalar(3));
+      const rate = num(4);
+      const redemption = num(6);
+      const [freq, basis] = freqBasis(7, 8);
+      if (!(dayMs(issue) < dayMs(settle)
+          && dayMs(settle) < dayMs(first)
+          && dayMs(first) <= dayMs(maturity))
+          || rate < 0 || redemption <= 0) numError();
+      const months = 12 / freq;
+      const coupon = 100 * rate / freq;
+      const longFirst = dayMs(issue)
+        < dayMs(addMonths(first, -months));
+      const firstCash = longFirst
+        ? coupon * quasiUnits(issue, first, first, freq, basis)
+        : coupon;
+      const accrued = coupon
+        * quasiUnits(issue, settle, first, freq, basis);
+      const exponent = quasiUnits(
+        settle, first, first, freq, basis);
+      const dates = [];
+      let when = first;
+      while (dayMs(when) < dayMs(maturity)) {
+        dates.push(when);
+        when = addMonths(when, months);
+        if (dates.length > 100000) numError();
+      }
+      dates.push(maturity);
+      const oddfPrice = (yld) => {
+        const base = 1 + yld / freq;
+        let dirty = 0;
+        for (let i = 0; i < dates.length; i += 1) {
+          let cash = i === 0 ? firstCash : coupon;
+          if (i === dates.length - 1) cash += redemption;
+          dirty += cash / base ** (exponent + i);
+        }
+        return dirty - accrued;
+      };
+      if (name === 'ODDFPRICE') {
+        const yld = num(5);
+        if (yld < 0) numError();
+        return guard(oddfPrice(yld));
+      }
+      const price = num(5);
+      if (price <= 0) numError();
+      return guard(solveYield(oddfPrice, price, freq));
+    }
+    if (name === 'ODDLPRICE' || name === 'ODDLYIELD') {
+      arity(7, 8);
+      const settle = asDate(scalar(0));
+      const maturity = asDate(scalar(1));
+      const last = asDate(scalar(2));
+      const rate = num(3);
+      const redemption = num(5);
+      const [freq, basis] = freqBasis(6, 7);
+      void freq;
+      if (!(dayMs(last) < dayMs(settle)
+          && dayMs(settle) < dayMs(maturity))
+          || rate < 0 || redemption <= 0) numError();
+      const finalSpan = fraction(last, maturity, basis);
+      const settleSpan = fraction(settle, maturity, basis);
+      const accruedSpan = fraction(last, settle, basis);
+      if (name === 'ODDLPRICE') {
+        const yld = num(4);
+        if (yld < 0) numError();
+        return guard((redemption + 100 * rate * finalSpan)
+          / (1 + yld * settleSpan)
+          - 100 * rate * accruedSpan);
+      }
+      const price = num(4);
+      if (price <= 0 || settleSpan <= 0) numError();
+      return guard(((redemption + 100 * rate * finalSpan)
+        / (price + 100 * rate * accruedSpan) - 1)
+        / settleSpan);
+    }
+    throw new CellError('#VALUE!');
+  }
+
+  p43Call(name, args, sheetIdx) {
+    // P43-OFFICE: SUBTOTAL and AGGREGATE, the French
+    // depreciation pair AMORDEGRC/AMORLINC recorded
+    // in P42, and ISERR/ERROR.TYPE — mirroring
+    // Python _p43_call exactly, including where
+    // Excel wins over LibreOffice (bad function/
+    // options numbers #VALUE!, MODE no-repeat
+    // #N/A, MEDIAN of nothing #NUM!, AMOR domain
+    // errors #NUM!, LARGE/SMALL k outside #NUM!).
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    if (name === 'ISERR' || name === 'ERROR.TYPE') {
+      arity(1);
+      try {
+        scalar(0);
+      } catch (err) {
+        if (!(err instanceof CellError)) throw err;
+        if (name === 'ISERR') return err.code !== '#N/A';
+        const code = { '#NULL!': 1, '#DIV/0!': 2,
+          '#VALUE!': 3, '#REF!': 4, '#NAME?': 5,
+          '#NUM!': 6, '#N/A': 7 }[err.code];
+        if (code === undefined) {
+          throw new CellError('#N/A');
+        }
+        return code;
+      }
+      if (name === 'ISERR') return false;
+      throw new CellError('#N/A');
+    }
+    if (name === 'AMORDEGRC' || name === 'AMORLINC') {
+      arity(6, 7);
+      const cost = num(0);
+      const salvage = num(3);
+      const purchase = asDate(scalar(1));
+      const firstEnd = asDate(scalar(2));
+      const period = Math.trunc(num(4));
+      const rate = num(5);
+      const basis = args.length === 7
+        ? Math.trunc(num(6)) : 0;
+      if (cost <= 0 || salvage < 0 || salvage > cost
+          || purchase.getTime() > firstEnd.getTime()
+          || period < 0 || rate <= 0
+          || ![0, 1, 2, 3, 4].includes(basis)) {
+        throw new CellError('#NUM!');
+      }
+      const firstFraction = yearfrac(
+        purchase, firstEnd, basis);
+      if (name === 'AMORLINC') {
+        const annual = cost * rate;
+        const first = annual * firstFraction;
+        if (period === 0) return guard(first);
+        const before = first + (period - 1) * annual;
+        return guard(Math.min(annual,
+          Math.max(0, cost - salvage - before)));
+      }
+      const life = 1 / rate;
+      const coefficient = life < 3 ? 1
+        : life < 5 ? 1.5 : life <= 6 ? 2 : 2.5;
+      let book = cost;
+      let amount = 0;
+      for (let index = 0; index <= period; index += 1) {
+        if (index > 1000000) {
+          throw new CellError('#NUM!');
+        }
+        let declining = book * rate * coefficient;
+        if (index === 0) {
+          declining *= firstFraction;
+        } else if (book - declining < salvage) {
+          amount = roundHalfAway(book / 2, 0);
+          if (index < period) return 0;
+          break;
+        }
+        amount = roundHalfAway(declining, 0);
+        if (amount === 0 && index < period) return 0;
+        book -= amount;
+      }
+      return guard(amount);
+    }
+    const filterHidden = (idx, row) => {
+      const sheet = this.wb.sheets[idx];
+      for (const cond of sheet.filter || []) {
+        const ref = makeRef(row, cond.col);
+        let value;
+        try {
+          value = this.cellValue(idx, ref);
+        } catch (err) {
+          if (!(err instanceof CellError)) throw err;
+          value = err.code;
+        }
+        const shown = formatValue(value,
+          sheet.cells[ref]?.fmt || 'general');
+        if (!shown.toLowerCase()
+          .includes(cond.text.toLowerCase())) return true;
+      }
+      return false;
+    };
+    const nestedAggregate = (idx, ref) => {
+      const key = `${idx}:${ref}`;
+      if (this.nestedCache.has(key)) {
+        return this.nestedCache.get(key);
+      }
+      const cell = this.wb.sheets[idx].cells[ref];
+      const raw = cell ? (cell.v || '') : '';
+      let found = false;
+      if (raw.startsWith('=')) {
+        let stack;
+        try {
+          stack = [parseFormula(raw)];
+        } catch {
+          stack = [];
+        }
+        while (stack.length && !found) {
+          const node = stack.pop();
+          if (node && typeof node === 'object') {
+            if (node.k === 'call'
+                && ['SUBTOTAL', 'AGGREGATE']
+                  .includes(node.name)) {
+              found = true;
+            } else {
+              stack.push(...Object.values(node));
+            }
+          }
+        }
+      }
+      this.nestedCache.set(key, found);
+      return found;
+    };
+    const collect = (argNodes, ignoreManual,
+      ignoreFilter, ignoreNested, ignoreErrors, fn) => {
+      const entries = [];
+      for (const node of argNodes) {
+        let bounds = null;
+        let isRange = false;
+        if (node.k === 'range') {
+          bounds = this.rangeBounds(node, sheetIdx);
+          isRange = true;
+        } else if (node.k === 'ref') {
+          const idx = this.sheetIndex(node.sheet, sheetIdx);
+          const { row, col } = parseRef(node.ref);
+          if (row < 1 || row > MAX_ROWS
+              || col < 1 || col > MAX_COLS) {
+            throw new CellError('#REF!');
+          }
+          bounds = { idx, r1: row, c1: col,
+            r2: row, c2: col };
+        } else if (node.k === 'name'
+            || (node.k === 'call'
+              && ['OFFSET', 'INDIRECT', 'INDEX']
+                .includes(node.name))) {
+          try {
+            bounds = this.refBounds(node, sheetIdx);
+            isRange = true;
+          } catch (err) {
+            if (!(err instanceof CellError)
+                || err.code !== '#VALUE!') throw err;
+            bounds = null;
+          }
+        }
+        if (bounds) {
+          const sheet = this.wb.sheets[bounds.idx];
+          const hidden = new Set(sheet.hidden_rows || []);
+          for (let row = bounds.r1; row <= bounds.r2;
+            row += 1) {
+            if (ignoreManual && hidden.has(row)) continue;
+            if (ignoreFilter && sheet.filter
+                && filterHidden(bounds.idx, row)) {
+              continue;
+            }
+            for (let col = bounds.c1; col <= bounds.c2;
+              col += 1) {
+              const ref = makeRef(row, col);
+              if (isRange && ignoreNested
+                  && nestedAggregate(bounds.idx, ref)) {
+                continue;
+              }
+              try {
+                entries.push([this.cellValue(
+                  bounds.idx, ref), false]);
+              } catch (err) {
+                if (!(err instanceof CellError)) throw err;
+                if (ignoreErrors || fn === 2) continue;
+                if (fn === 3) {
+                  entries.push([err, false]);
+                  continue;
+                }
+                throw err;
+              }
+            }
+          }
+          continue;
+        }
+        let value;
+        try {
+          if (ignoreErrors) {
+            this.tolerant += 1;
+            try {
+              value = this.node(node, sheetIdx);
+            } finally {
+              this.tolerant -= 1;
+            }
+          } else {
+            value = this.node(node, sheetIdx);
+          }
+        } catch (err) {
+          if (ignoreErrors
+              && err instanceof CellError) continue;
+          throw err;
+        }
+        if (value instanceof LambdaValue) {
+          throw new CellError('#CALC!');
+        }
+        if (Array.isArray(value)) {
+          if (name === 'SUBTOTAL') {
+            throw new CellError('#VALUE!');
+          }
+          for (const item of value) {
+            if (item instanceof CellError) {
+              if (ignoreErrors || fn === 2) continue;
+              if (fn === 3) {
+                entries.push([item, false]);
+                continue;
+              }
+              throw item;
+            }
+            entries.push([item, false]);
+          }
+        } else {
+          entries.push([value, true]);
+        }
+      }
+      return entries;
+    };
+    const aggregateValue = (fn, entries, k) => {
+      const entryNumber = ([value, direct]) => {
+        if (value instanceof CellError) return null;
+        if (direct) {
+          if (typeof value === 'boolean') {
+            return value ? 1 : 0;
+          }
+          if (value instanceof Date) return aNumber(value);
+        }
+        return aggNumber(value);
+      };
+      if (fn === 3) {
+        return entries.filter(([value]) => value !== null
+          && value !== undefined && value !== '').length;
+      }
+      const nums = entries.map(entryNumber)
+        .filter((v) => v !== null);
+      if (fn === 2) return nums.length;
+      const total = nums.reduce((a, b) => a + b, 0);
+      if (fn === 9) return guard(total);
+      if (fn === 1) {
+        if (!nums.length) throw new CellError('#DIV/0!');
+        return guard(total / nums.length);
+      }
+      if (fn === 4 || fn === 5) {
+        if (!nums.length) return 0;
+        return fn === 4 ? Math.max(...nums)
+          : Math.min(...nums);
+      }
+      if (fn === 6) {
+        let result = 1;
+        for (const value of nums) {
+          result = guard(result * value);
+        }
+        return nums.length ? result : 0;
+      }
+      if ([7, 8, 10, 11].includes(fn)) {
+        const sample = fn === 7 || fn === 10;
+        if (nums.length < (sample ? 2 : 1)) {
+          throw new CellError('#DIV/0!');
+        }
+        const mean = total / nums.length;
+        const variance = nums.reduce(
+          (a, v) => a + (v - mean) ** 2, 0)
+          / (sample ? nums.length - 1 : nums.length);
+        return guard(fn === 7 || fn === 8
+          ? Math.sqrt(variance) : variance);
+      }
+      if (fn === 12) {
+        if (!nums.length) throw new CellError('#NUM!');
+        const ordered = [...nums].sort((a, b) => a - b);
+        const middle = Math.floor(ordered.length / 2);
+        if (ordered.length % 2) return ordered[middle];
+        return guard((ordered[middle - 1]
+          + ordered[middle]) / 2);
+      }
+      if (fn === 13) {
+        const counts = new Map();
+        for (const value of nums) {
+          counts.set(value, (counts.get(value) || 0) + 1);
+        }
+        const best = Math.max(0, ...counts.values());
+        if (best < 2) throw new CellError('#N/A');
+        return nums.find((v) => counts.get(v) === best);
+      }
+      const ordered = [...nums].sort((a, b) => a - b);
+      if (fn === 14 || fn === 15) {
+        const pick = Math.trunc(k);
+        if (pick < 1 || pick > ordered.length) {
+          throw new CellError('#NUM!');
+        }
+        return fn === 14
+          ? ordered[ordered.length - pick]
+          : ordered[pick - 1];
+      }
+      if (fn === 16 || fn === 17) {
+        let fraction;
+        if (fn === 16) {
+          fraction = k;
+          if (fraction < 0 || fraction > 1) {
+            throw new CellError('#NUM!');
+          }
+        } else {
+          const quart = Math.trunc(k);
+          if (quart < 0 || quart > 4) {
+            throw new CellError('#NUM!');
+          }
+          fraction = quart / 4;
+        }
+        if (!ordered.length) throw new CellError('#NUM!');
+        return guard(percentile(ordered, fraction * 100));
+      }
+      let fraction;
+      if (fn === 18) {
+        fraction = k;
+      } else {
+        const quart = Math.trunc(k);
+        if (![1, 2, 3].includes(quart)) {
+          throw new CellError('#NUM!');
+        }
+        fraction = quart / 4;
+      }
+      const rank = fraction * (ordered.length + 1);
+      if (!ordered.length || rank < 1
+          || rank > ordered.length) {
+        throw new CellError('#NUM!');
+      }
+      const low = Math.floor(rank);
+      if (low >= ordered.length) {
+        return guard(ordered[ordered.length - 1]);
+      }
+      return guard(ordered[low - 1]
+        + (ordered[low] - ordered[low - 1])
+        * (rank - low));
+    };
+    if (name === 'SUBTOTAL') {
+      if (args.length < 2) throw new CellError('#VALUE!');
+      let fn = Math.trunc(num(0));
+      let ignoreManual;
+      if (fn >= 101 && fn <= 111) {
+        ignoreManual = true;
+        fn -= 100;
+      } else if (fn >= 1 && fn <= 11) {
+        ignoreManual = false;
+      } else {
+        throw new CellError('#VALUE!');
+      }
+      const entries = collect(args.slice(1),
+        ignoreManual, true, true, false, fn);
+      return aggregateValue(fn, entries, null);
+    }
+    if (args.length < 3) throw new CellError('#VALUE!');
+    const fn = Math.trunc(num(0));
+    const options = Math.trunc(num(1));
+    if (fn < 1 || fn > 19 || options < 0 || options > 7) {
+      throw new CellError('#VALUE!');
+    }
+    const ignoreNested = [0, 1, 2, 3].includes(options);
+    const ignoreHidden = [1, 3, 5, 7].includes(options);
+    const ignoreErrors = [2, 3, 6, 7].includes(options);
+    let k = null;
+    let refArgs = args.slice(2);
+    if (fn >= 14) {
+      if (args.length !== 4) throw new CellError('#VALUE!');
+      k = num(3);
+      refArgs = args.slice(2, 3);
+    }
+    const entries = collect(refArgs, ignoreHidden,
+      ignoreHidden, ignoreNested, ignoreErrors, fn);
+    return aggregateValue(fn, entries, k);
+  }
+  p44Call(name, args, sheetIdx) {
+    // P44-OFFICE: the database family (DSUM and
+    // kin, recorded in P43) and the matrix family
+    // (MMULT/MINVERSE/MDETERM/MUNIT) — mirroring
+    // Python _p44_call exactly, including where
+    // Excel wins over LibreOffice (bad label
+    // #VALUE!, DGET several matches #NUM!, spread
+    // of too few #DIV/0!, non-square/mismatched
+    // matrix #VALUE!, singular inverse #NUM!).
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    if (['MMULT', 'MINVERSE', 'MDETERM', 'MUNIT']
+      .includes(name)) {
+      if (name === 'MUNIT') {
+        arity(1);
+        const size = Math.trunc(toNumber(
+          this.scalar(args[0], sheetIdx)));
+        if (size < 1 || size * size > MAX_RANGE_CELLS) {
+          throw new CellError('#VALUE!');
+        }
+        return arrayFromGrid(Array.from(
+          { length: size }, (_, r) => Array.from(
+            { length: size }, (_, c) => (r === c ? 1 : 0))));
+      }
+      const matrix = (node) => this.grid(node, sheetIdx)
+        .map((row) => row.map((value) => {
+          if (typeof value === 'boolean'
+              || typeof value === 'number'
+              || value instanceof Date) {
+            return aNumber(value);
+          }
+          // Text (numeric text too) and blanks are
+          // #VALUE! (verified); an error cell
+          // already raised its own code in grid().
+          throw new CellError('#VALUE!');
+        }));
+      if (name === 'MMULT') {
+        arity(2);
+        const left = matrix(args[0]);
+        const right = matrix(args[1]);
+        if (left[0].length !== right.length) {
+          throw new CellError('#VALUE!');
+        }
+        return arrayFromGrid(left.map((row) => right[0]
+          .map((_, c) => guard(row.reduce(
+            (sum, v, k) => sum + v * right[k][c], 0)))));
+      }
+      arity(1);
+      const grid = matrix(args[0]);
+      const size = grid.length;
+      if (grid.some((row) => row.length !== size)) {
+        throw new CellError('#VALUE!');
+      }
+      // Gauss-Jordan with partial pivoting, the
+      // same steps as the Python twin.
+      const scale = Math.max(0, ...grid.flat()
+        .map((v) => Math.abs(v)));
+      const work = grid.map((row, r) => [...row,
+        ...Array.from({ length: size },
+          (_, c) => (r === c ? 1 : 0))]);
+      let determinant = 1;
+      for (let col = 0; col < size; col += 1) {
+        let pivot = col;
+        for (let r = col + 1; r < size; r += 1) {
+          if (Math.abs(work[r][col])
+              > Math.abs(work[pivot][col])) pivot = r;
+        }
+        if (Math.abs(work[pivot][col]) <= 1e-12 * scale) {
+          if (name === 'MDETERM') return 0;
+          throw new CellError('#NUM!');
+        }
+        if (pivot !== col) {
+          [work[col], work[pivot]] = [work[pivot], work[col]];
+          determinant = -determinant;
+        }
+        const head = work[col][col];
+        determinant *= head;
+        work[col] = work[col].map((v) => v / head);
+        for (let r = 0; r < size; r += 1) {
+          if (r !== col && work[r][col] !== 0) {
+            const factor = work[r][col];
+            work[r] = work[r].map(
+              (v, i) => v - factor * work[col][i]);
+          }
+        }
+      }
+      if (name === 'MDETERM') return guard(determinant);
+      return arrayFromGrid(work.map(
+        (row) => row.slice(size).map((v) => guard(v))));
+    }
+    // ---- database family ----
+    arity(3);
+    const readGrid = (node) => {
+      // Cell errors ride as their CellError so an
+      // error in a column nobody reads never
+      // poisons the answer (verified).
+      let bounds;
+      try {
+        bounds = this.refBounds(node, sheetIdx);
+      } catch (err) {
+        if (!(err instanceof CellError)
+            || err.code !== '#VALUE!') throw err;
+        return [this.grid(node, sheetIdx), null];
+      }
+      const { idx, r1, c1, r2, c2 } = bounds;
+      const grid = [];
+      for (let r = r1; r <= r2; r += 1) {
+        const row = [];
+        for (let c = c1; c <= c2; c += 1) {
+          try {
+            row.push(this.cellValue(idx, makeRef(r, c)));
+          } catch (err) {
+            if (!(err instanceof CellError)) throw err;
+            row.push(err);
+          }
+        }
+        grid.push(row);
+      }
+      return [grid, bounds];
+    };
+    const labelKey = (value) => {
+      if (typeof value === 'string') {
+        return `text:${value.trim().toLowerCase()}`;
+      }
+      if (typeof value === 'boolean') return `bool:${value}`;
+      if (typeof value === 'number') return `number:${value}`;
+      if (value instanceof Date) {
+        return `date:${value.getTime()}`;
+      }
+      return null;
+    };
+    const [database, dbBounds] = readGrid(args[0]);
+    const [criteria, critBounds] = readGrid(args[2]);
+    if (!database.length || !database[0].length
+        || !criteria.length || !criteria[0].length) {
+      throw new CellError('#VALUE!');
+    }
+    const headers = database[0];
+    const width = headers.length;
+    const fieldValue = this.scalar(args[1], sheetIdx);
+    let field;
+    if (fieldValue === MISSING) {
+      if (!['DCOUNT', 'DCOUNTA'].includes(name)) {
+        throw new CellError('#VALUE!');
+      }
+      field = null;
+    } else if (typeof fieldValue === 'boolean'
+        || typeof fieldValue === 'number') {
+      field = Math.trunc(fieldValue === true ? 1
+        : fieldValue === false ? 0 : fieldValue) - 1;
+      if (field < 0 || field >= width) {
+        throw new CellError('#VALUE!');
+      }
+    } else if (typeof fieldValue === 'string') {
+      const wanted = labelKey(fieldValue);
+      field = headers.findIndex(
+        (header) => labelKey(header) === wanted);
+      if (field < 0) throw new CellError('#VALUE!');
+    } else {
+      throw new CellError('#VALUE!');
+    }
+    const critColumns = criteria[0].map((header) => {
+      const key = labelKey(header);
+      const match = headers.findIndex(
+        (dbHeader) => key !== null
+          && labelKey(dbHeader) === key);
+      return match < 0 ? null : match;
+    });
+    const shiftRef = (ref, delta) => {
+      const parsed = REF_RE.exec(ref);
+      if (!parsed || parsed[3] === '$') return ref;
+      const row = Number(parsed[4]) + delta;
+      if (row < 1 || row > MAX_ROWS) {
+        throw new CellError('#REF!');
+      }
+      return `${parsed[1]}${parsed[2]}${row}`;
+    };
+    const shifted = (node, delta) => {
+      if (Array.isArray(node)) {
+        return node.map((item) => shifted(item, delta));
+      }
+      if (node && typeof node === 'object') {
+        if (node.k === 'ref' || node.k === 'spill') {
+          return { ...node, ref: shiftRef(node.ref, delta) };
+        }
+        if (node.k === 'range') {
+          return { ...node, a: shiftRef(node.a, delta),
+            b: shiftRef(node.b, delta) };
+        }
+        return Object.fromEntries(Object.entries(node)
+          .map(([k, v]) => [k, shifted(v, delta)]));
+      }
+      return node;
+    };
+    const computedTest = (rowIndex, colIndex, recordRow) => {
+      if (!critBounds || !dbBounds) {
+        throw new CellError('#VALUE!');
+      }
+      const cell = this.wb.sheets[critBounds.idx]
+        .cells[makeRef(critBounds.r1 + rowIndex,
+          critBounds.c1 + colIndex)];
+      const raw = cell ? (cell.v || '') : '';
+      if (!raw.startsWith('=')) {
+        throw new CellError('#VALUE!');
+      }
+      const delta = recordRow - (dbBounds.r1 + 1);
+      let value = this.node(
+        shifted(parseFormula(raw), delta), critBounds.idx);
+      if (Array.isArray(value)) {
+        if (value.length !== 1) {
+          throw new CellError('#VALUE!');
+        }
+        value = value[0];
+      }
+      return toBool(value);
+    };
+    const critRows = criteria.length > 1
+      ? criteria.slice(1)
+      : [[...Array(criteria[0].length)].map(() => null)];
+    const matching = [];
+    database.slice(1).forEach((record, recordIndex) => {
+      const recordRow = dbBounds
+        ? dbBounds.r1 + 1 + recordIndex : recordIndex + 2;
+      for (let rowIndex = 1; rowIndex <= critRows.length;
+          rowIndex += 1) {
+        const critRow = critRows[rowIndex - 1];
+        let ok = true;
+        for (let j = 0; j < critRow.length; j += 1) {
+          const critValue = critRow[j];
+          if (critValue === null || critValue === undefined
+              || critValue === '') continue;
+          const column = critColumns[j];
+          if (column === null) {
+            if (!computedTest(rowIndex, j, recordRow)) {
+              ok = false;
+              break;
+            }
+            continue;
+          }
+          if (critValue instanceof CellError) throw critValue;
+          const cell = record[column];
+          if (cell instanceof CellError) throw cell;
+          if (!criteriaMatch(cell, critValue)) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) {
+          matching.push(record);
+          break;
+        }
+      }
+    });
+    if (name === 'DGET') {
+      if (!matching.length) throw new CellError('#VALUE!');
+      if (matching.length > 1) throw new CellError('#NUM!');
+      const value = matching[0][field];
+      if (value instanceof CellError) throw value;
+      return value === null || value === undefined ? 0 : value;
+    }
+    if (field === null) return matching.length;
+    const values = matching.map((record) => record[field]);
+    for (const value of values) {
+      if (value instanceof CellError) throw value;
+    }
+    if (name === 'DCOUNTA') {
+      return values.filter(
+        (v) => v !== null && v !== undefined && v !== '')
+        .length;
+    }
+    const nums = values.map(aggNumber)
+      .filter((v) => v !== null);
+    if (name === 'DCOUNT') return nums.length;
+    if (name === 'DSUM') {
+      return guard(nums.reduce((a, b) => a + b, 0));
+    }
+    if (name === 'DAVERAGE') {
+      if (!nums.length) throw new CellError('#DIV/0!');
+      return guard(nums.reduce((a, b) => a + b, 0)
+        / nums.length);
+    }
+    if (name === 'DMAX' || name === 'DMIN') {
+      if (!nums.length) return 0;
+      return name === 'DMAX'
+        ? Math.max(...nums) : Math.min(...nums);
+    }
+    if (name === 'DPRODUCT') {
+      if (!nums.length) return 0;
+      return guard(nums.reduce((a, v) => guard(a * v), 1));
+    }
+    const sample = name === 'DSTDEV' || name === 'DVAR';
+    if (nums.length < (sample ? 2 : 1)) {
+      throw new CellError('#DIV/0!');
+    }
+    const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+    const variance = nums.reduce(
+      (a, v) => a + (v - mean) ** 2, 0)
+      / (sample ? nums.length - 1 : nums.length);
+    return guard(name.startsWith('DSTDEV')
+      ? Math.sqrt(variance) : variance);
+  }
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -3605,6 +6421,158 @@ class Evaluator {
         }
       }
       return arrayFromGrid(modes.map((v) => [v]));
+    }
+    if (['SKEW', 'SKEW.P', 'KURT', 'AVEDEV', 'DEVSQ']
+      .includes(name)) {
+      // Shape/spread statistics (P39-OFFICE), mirroring
+      // Python.
+      if (!args.length) throw new CellError('#VALUE!');
+      const nums = numsOf(args);
+      if (name === 'AVEDEV' && !nums.length) {
+        throw new CellError('#NUM!');
+      }
+      if (name === 'DEVSQ' && !nums.length) {
+        throw new CellError('#DIV/0!');
+      }
+      if (name === 'SKEW' && nums.length < 3) {
+        throw new CellError('#DIV/0!');
+      }
+      if (name === 'SKEW.P' && nums.length < 2) {
+        throw new CellError('#DIV/0!');
+      }
+      if (name === 'KURT' && nums.length < 4) {
+        throw new CellError('#DIV/0!');
+      }
+      const count = nums.length;
+      const mean = nums.reduce((a, b) => a + b, 0) / count;
+      if (name === 'AVEDEV') {
+        return guard(nums.reduce(
+          (a, v) => a + Math.abs(v - mean), 0) / count);
+      }
+      const variance = nums.reduce(
+        (a, v) => a + (v - mean) ** 2, 0);
+      if (name === 'DEVSQ') return guard(variance);
+      if (variance === 0) throw new CellError('#DIV/0!');
+      if (name === 'SKEW.P') {
+        return guard((nums.reduce(
+          (a, v) => a + (v - mean) ** 3, 0) / count)
+          / (variance / count) ** 1.5);
+      }
+      const sample = Math.sqrt(variance / (count - 1));
+      if (name === 'SKEW') {
+        return guard(count / ((count - 1) * (count - 2))
+          * nums.reduce(
+            (a, v) => a + ((v - mean) / sample) ** 3, 0));
+      }
+      return guard(count * (count + 1)
+        / ((count - 1) * (count - 2) * (count - 3))
+        * nums.reduce(
+          (a, v) => a + ((v - mean) / sample) ** 4, 0)
+        - 3 * (count - 1) ** 2
+        / ((count - 2) * (count - 3)));
+    }
+    if (name === 'TRIMMEAN') {
+      arity(2);
+      const nums = numsOf(args.slice(0, 1))
+        .sort((a, b) => a - b);
+      const percent = num(1);
+      if (!nums.length || percent < 0 || percent >= 1) {
+        throw new CellError('#NUM!');
+      }
+      const trim = Math.floor(
+        Math.trunc(percent * nums.length) / 2);
+      const kept = trim
+        ? nums.slice(trim, nums.length - trim) : nums;
+      return guard(kept.reduce((a, b) => a + b, 0)
+        / kept.length);
+    }
+    if (['PERCENTRANK', 'PERCENTRANK.INC',
+      'PERCENTRANK.EXC'].includes(name)) {
+      // PERCENTRANK family (P39-OFFICE), mirroring
+      // Python: interpolated rank rounded to
+      // significance digits; outside the data #N/A.
+      arity(2, 3);
+      const nums = numsOf(args.slice(0, 1))
+        .sort((a, b) => a - b);
+      const value = num(1);
+      const significance = args.length === 3
+        ? Math.trunc(num(2)) : 3;
+      if (significance < 1) throw new CellError('#NUM!');
+      if (!nums.length || value < nums[0]
+        || value > nums[nums.length - 1]) {
+        throw new CellError('#N/A');
+      }
+      let index = nums.indexOf(value);
+      if (index < 0) {
+        let below = 0;
+        nums.forEach((v, i) => { if (v < value) below = i; });
+        index = below + (value - nums[below])
+          / (nums[below + 1] - nums[below]);
+      }
+      let rank;
+      if (name === 'PERCENTRANK.EXC') {
+        rank = (index + 1) / (nums.length + 1);
+      } else if (nums.length === 1) {
+        rank = 1;
+      } else {
+        rank = index / (nums.length - 1);
+      }
+      return guard(roundHalfAway(rank, significance));
+    }
+    if (['SLOPE', 'INTERCEPT', 'CORREL', 'RSQ', 'STEYX',
+      'FORECAST', 'FORECAST.LINEAR', 'TREND', 'GROWTH',
+      'LINEST', 'LOGEST', 'COVAR', 'COVARIANCE.P',
+      'COVARIANCE.S', 'STANDARDIZE', 'FISHER', 'FISHERINV',
+      'SINH', 'COSH', 'TANH', 'ASINH', 'ACOSH', 'ATANH',
+      'SEC', 'CSC', 'COT', 'SECH', 'CSCH', 'COTH', 'ACOT',
+      'ACOTH', 'SQRTPI', 'FACTDOUBLE', 'MULTINOMIAL',
+      'SERIESSUM', 'COMBINA', 'PERMUTATIONA', 'ROMAN',
+      'ARABIC', 'BASE', 'DECIMAL', 'BITAND', 'BITOR',
+      'BITXOR', 'BITLSHIFT', 'BITRSHIFT', 'UNICHAR',
+      'UNICODE'].includes(name)) {
+      return this.p40Call(name, args, sheetIdx);
+    }
+    if (['NORM.DIST', 'NORM.S.DIST', 'NORM.INV',
+      'NORM.S.INV', 'LOGNORM.DIST', 'LOGNORM.INV',
+      'T.DIST', 'T.DIST.RT', 'T.DIST.2T', 'T.INV',
+      'T.INV.2T', 'CHISQ.DIST', 'CHISQ.DIST.RT',
+      'CHISQ.INV', 'CHISQ.INV.RT', 'F.DIST', 'F.DIST.RT',
+      'F.INV', 'F.INV.RT', 'BINOM.DIST',
+      'BINOM.DIST.RANGE', 'BINOM.INV', 'POISSON.DIST',
+      'EXPON.DIST', 'GAMMA.DIST', 'GAMMA.INV',
+      'GAMMALN.PRECISE', 'GAMMA', 'BETA.DIST', 'BETA.INV',
+      'WEIBULL.DIST', 'HYPGEOM.DIST', 'NEGBINOM.DIST',
+      'CONFIDENCE.NORM', 'CONFIDENCE.T', 'Z.TEST',
+      'T.TEST', 'CHISQ.TEST', 'F.TEST', 'NORMDIST',
+      'NORMSDIST', 'NORMINV', 'NORMSINV', 'LOGNORMDIST',
+      'LOGINV', 'TDIST', 'TINV', 'CHIDIST', 'CHIINV',
+      'FDIST', 'FINV', 'BINOMDIST', 'CRITBINOM',
+      'POISSON', 'EXPONDIST', 'GAMMADIST', 'GAMMAINV',
+      'GAMMALN', 'BETADIST', 'BETAINV', 'WEIBULL',
+      'HYPGEOMDIST', 'NEGBINOMDIST', 'CONFIDENCE',
+      'ZTEST', 'TTEST', 'CHITEST', 'FTEST', 'PROB', 'ERF',
+      'ERFC', 'ERF.PRECISE', 'ERFC.PRECISE', 'DOLLAR',
+      'FIXED'].includes(name)) {
+      return this.p41Call(name, args, sheetIdx);
+    }
+    if (['ACCRINT', 'ACCRINTM', 'COUPDAYBS', 'COUPDAYS',
+      'COUPDAYSNC', 'COUPNCD', 'COUPNUM', 'COUPPCD',
+      'DURATION', 'MDURATION', 'ODDFPRICE', 'ODDFYIELD',
+      'ODDLPRICE', 'ODDLYIELD', 'PRICE', 'PRICEDISC',
+      'PRICEMAT', 'YIELD', 'YIELDDISC', 'YIELDMAT']
+        .includes(name)) {
+      return this.p42Call(name, args, sheetIdx);
+    }
+    if (['SUBTOTAL', 'AGGREGATE', 'AMORDEGRC',
+      'AMORLINC', 'ISERR', 'ERROR.TYPE']
+      .includes(name)) {
+      return this.p43Call(name, args, sheetIdx);
+    }
+    if (['DAVERAGE', 'DCOUNT', 'DCOUNTA', 'DGET', 'DMAX',
+      'DMIN', 'DPRODUCT', 'DSTDEV', 'DSTDEVP', 'DSUM',
+      'DVAR', 'DVARP', 'MMULT', 'MINVERSE', 'MDETERM',
+      'MUNIT'].includes(name)) {
+      return this.p44Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -4470,7 +7438,12 @@ class Evaluator {
       return this.callDefinedName(node.sheet, name, args, sheetIdx);
     }
     if (['AVERAGEA', 'MAXA', 'MINA', 'MIRR', 'EFFECT',
-      'NOMINAL'].includes(name)
+      'NOMINAL',
+      // P39-OFFICE financial tail, same rule.
+      'DOLLARDE', 'DOLLARFR', 'FVSCHEDULE', 'CUMIPMT',
+      'CUMPRINC', 'ISPMT', 'PDURATION', 'RRI', 'DB',
+      'VDB', 'DISC', 'INTRATE', 'RECEIVED', 'TBILLEQ',
+      'TBILLPRICE', 'TBILLYIELD'].includes(name)
       && (this.letEnv.some(
         (frame) => name.toLowerCase() in frame)
         || this.nameEntry(null, name, sheetIdx)[1])) {
@@ -4569,6 +7542,23 @@ class Evaluator {
       }
       if (args.length === 1) {
         const bounds = this.refBounds(args[0], sheetIdx);
+        // P43-OFFICE: ROW/COLUMN of a range is the
+        // array of its row/column numbers, as in
+        // Excel; a single cell stays scalar.
+        if (name === 'ROW' && bounds.r2 > bounds.r1) {
+          const rows = [];
+          for (let r = bounds.r1; r <= bounds.r2; r += 1) {
+            rows.push(r);
+          }
+          return makeArray(rows, rows.length, 1);
+        }
+        if (name === 'COLUMN' && bounds.c2 > bounds.c1) {
+          const cols = [];
+          for (let c = bounds.c1; c <= bounds.c2; c += 1) {
+            cols.push(c);
+          }
+          return makeArray(cols, 1, cols.length);
+        }
         return name === 'ROW' ? bounds.r1 : bounds.c1;
       }
       throw new CellError('#VALUE!');
@@ -4729,7 +7719,12 @@ class Evaluator {
     }
     if (['PMT', 'PV', 'FV', 'NPER', 'RATE', 'IPMT', 'PPMT',
       'NPV', 'IRR', 'XNPV', 'XIRR', 'SLN', 'SYD', 'DDB',
-      'MIRR', 'EFFECT', 'NOMINAL'].includes(name)) {
+      'MIRR', 'EFFECT', 'NOMINAL',
+      // P39-OFFICE: the classic financial tail.
+      'DOLLARDE', 'DOLLARFR', 'FVSCHEDULE', 'CUMIPMT',
+      'CUMPRINC', 'ISPMT', 'PDURATION', 'RRI', 'DB',
+      'VDB', 'DISC', 'INTRATE', 'RECEIVED', 'TBILLEQ',
+      'TBILLPRICE', 'TBILLYIELD'].includes(name)) {
       return this.financialCall(name, args, sheetIdx);
     }
     if (['SORT', 'SORTBY', 'UNIQUE', 'FILTER', 'SEQUENCE',
@@ -5952,7 +8947,70 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   // this set so existing defined names keep winning).
   'STDEVA', 'STDEVPA', 'VARA', 'VARPA', 'DAYS360',
   'AVERAGEA', 'MAXA', 'MINA', 'MIRR', 'EFFECT',
-  'NOMINAL']);
+  'NOMINAL',
+  // P39-OFFICE: statistics dispatch in everydayCall;
+  // the financial tail dispatches in financialCall and
+  // rides this set so existing defined names win.
+  'SKEW', 'SKEW.P', 'KURT', 'AVEDEV', 'DEVSQ',
+  'TRIMMEAN', 'PERCENTRANK', 'PERCENTRANK.INC',
+  'PERCENTRANK.EXC', 'DOLLARDE', 'DOLLARFR',
+  'FVSCHEDULE', 'CUMIPMT', 'CUMPRINC', 'ISPMT',
+  'PDURATION', 'RRI', 'DB', 'VDB', 'DISC', 'INTRATE',
+  'RECEIVED', 'TBILLEQ', 'TBILLPRICE', 'TBILLYIELD',
+  // P40-OFFICE: regression, hyperbolic/reciprocal trig
+  // and the math/text tail (see p40Call).
+  'SLOPE', 'INTERCEPT', 'CORREL', 'RSQ', 'STEYX',
+  'FORECAST', 'FORECAST.LINEAR', 'TREND', 'GROWTH',
+  'LINEST', 'LOGEST', 'COVAR', 'COVARIANCE.P',
+  'COVARIANCE.S', 'STANDARDIZE', 'FISHER', 'FISHERINV',
+  'SINH', 'COSH', 'TANH', 'ASINH', 'ACOSH', 'ATANH',
+  'SEC', 'CSC', 'COT', 'SECH', 'CSCH', 'COTH', 'ACOT',
+  'ACOTH', 'SQRTPI', 'FACTDOUBLE', 'MULTINOMIAL',
+  'SERIESSUM', 'COMBINA', 'PERMUTATIONA', 'ROMAN',
+  'ARABIC', 'BASE', 'DECIMAL', 'BITAND', 'BITOR',
+  'BITXOR', 'BITLSHIFT', 'BITRSHIFT', 'UNICHAR',
+  'UNICODE',
+  // P41-OFFICE: the distribution family recorded in
+  // P40 (modern and legacy spellings), the test
+  // family, ERF/ERFC and DOLLAR/FIXED (see p41Call).
+  'NORM.DIST', 'NORM.S.DIST', 'NORM.INV', 'NORM.S.INV',
+  'LOGNORM.DIST', 'LOGNORM.INV', 'T.DIST', 'T.DIST.RT',
+  'T.DIST.2T', 'T.INV', 'T.INV.2T', 'CHISQ.DIST',
+  'CHISQ.DIST.RT', 'CHISQ.INV', 'CHISQ.INV.RT', 'F.DIST',
+  'F.DIST.RT', 'F.INV', 'F.INV.RT', 'BINOM.DIST',
+  'BINOM.DIST.RANGE', 'BINOM.INV', 'POISSON.DIST',
+  'EXPON.DIST', 'GAMMA.DIST', 'GAMMA.INV',
+  'GAMMALN.PRECISE', 'GAMMA', 'BETA.DIST', 'BETA.INV',
+  'WEIBULL.DIST', 'HYPGEOM.DIST', 'NEGBINOM.DIST',
+  'CONFIDENCE.NORM', 'CONFIDENCE.T', 'Z.TEST', 'T.TEST',
+  'CHISQ.TEST', 'F.TEST', 'NORMDIST', 'NORMSDIST',
+  'NORMINV', 'NORMSINV', 'LOGNORMDIST', 'LOGINV',
+  'TDIST', 'TINV', 'CHIDIST', 'CHIINV', 'FDIST', 'FINV',
+  'BINOMDIST', 'CRITBINOM', 'POISSON', 'EXPONDIST',
+  'GAMMADIST', 'GAMMAINV', 'GAMMALN', 'BETADIST',
+  'BETAINV', 'WEIBULL', 'HYPGEOMDIST', 'NEGBINOMDIST',
+  'CONFIDENCE', 'ZTEST', 'TTEST', 'CHITEST', 'FTEST',
+  'PROB', 'ERF', 'ERFC', 'ERF.PRECISE', 'ERFC.PRECISE',
+  'DOLLAR', 'FIXED',
+  // P42-OFFICE: the bond-coupon family recorded in
+  // P41 (see p42Call). All pre-2007 spellings, bare
+  // in XLSX and ODS (verified).
+  'ACCRINT', 'ACCRINTM', 'COUPDAYBS', 'COUPDAYS',
+  'COUPDAYSNC', 'COUPNCD', 'COUPNUM', 'COUPPCD',
+  'DURATION', 'MDURATION', 'ODDFPRICE', 'ODDFYIELD',
+  'ODDLPRICE', 'ODDLYIELD', 'PRICE', 'PRICEDISC',
+  'PRICEMAT', 'YIELD', 'YIELDDISC', 'YIELDMAT',
+  // P43-OFFICE: SUBTOTAL/AGGREGATE, the French
+  // depreciation pair recorded in P42, and
+  // ISERR/ERROR.TYPE (see p43Call).
+  'SUBTOTAL', 'AGGREGATE', 'AMORDEGRC', 'AMORLINC',
+  'ISERR', 'ERROR.TYPE',
+  // P44-OFFICE: the database and matrix families
+  // recorded in P43 (see p44Call).
+  'DAVERAGE', 'DCOUNT', 'DCOUNTA', 'DGET', 'DMAX',
+  'DMIN', 'DPRODUCT', 'DSTDEV', 'DSTDEVP', 'DSUM',
+  'DVAR', 'DVARP', 'MMULT', 'MINVERSE', 'MDETERM',
+  'MUNIT']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -6000,7 +9058,68 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'REGEXEXTRACT', 'REGEXREPLACE', 'RAND', 'RANDBETWEEN',
   // P38-OFFICE: A-variants, MIRR/EFFECT/NOMINAL, DAYS360.
   'AVERAGEA', 'MAXA', 'MINA', 'STDEVA', 'STDEVPA', 'VARA',
-  'VARPA', 'MIRR', 'EFFECT', 'NOMINAL', 'DAYS360']);
+  'VARPA', 'MIRR', 'EFFECT', 'NOMINAL', 'DAYS360',
+  // P39-OFFICE: classic financial/statistical tail.
+  'SKEW', 'SKEW.P', 'KURT', 'AVEDEV', 'DEVSQ',
+  'TRIMMEAN', 'PERCENTRANK', 'PERCENTRANK.INC',
+  'PERCENTRANK.EXC', 'DOLLARDE', 'DOLLARFR',
+  'FVSCHEDULE', 'CUMIPMT', 'CUMPRINC', 'ISPMT',
+  'PDURATION', 'RRI', 'DB', 'VDB', 'DISC', 'INTRATE',
+  'RECEIVED', 'TBILLEQ', 'TBILLPRICE', 'TBILLYIELD',
+  // P40-OFFICE: regression, hyperbolic/reciprocal trig
+  // and the math/text tail (see p40Call).
+  'SLOPE', 'INTERCEPT', 'CORREL', 'RSQ', 'STEYX',
+  'FORECAST', 'FORECAST.LINEAR', 'TREND', 'GROWTH',
+  'LINEST', 'LOGEST', 'COVAR', 'COVARIANCE.P',
+  'COVARIANCE.S', 'STANDARDIZE', 'FISHER', 'FISHERINV',
+  'SINH', 'COSH', 'TANH', 'ASINH', 'ACOSH', 'ATANH',
+  'SEC', 'CSC', 'COT', 'SECH', 'CSCH', 'COTH', 'ACOT',
+  'ACOTH', 'SQRTPI', 'FACTDOUBLE', 'MULTINOMIAL',
+  'SERIESSUM', 'COMBINA', 'PERMUTATIONA', 'ROMAN',
+  'ARABIC', 'BASE', 'DECIMAL', 'BITAND', 'BITOR',
+  'BITXOR', 'BITLSHIFT', 'BITRSHIFT', 'UNICHAR',
+  'UNICODE',
+  // P41-OFFICE: the distribution family recorded in
+  // P40 (modern and legacy spellings), the test
+  // family, ERF/ERFC and DOLLAR/FIXED (see p41Call).
+  'NORM.DIST', 'NORM.S.DIST', 'NORM.INV', 'NORM.S.INV',
+  'LOGNORM.DIST', 'LOGNORM.INV', 'T.DIST', 'T.DIST.RT',
+  'T.DIST.2T', 'T.INV', 'T.INV.2T', 'CHISQ.DIST',
+  'CHISQ.DIST.RT', 'CHISQ.INV', 'CHISQ.INV.RT', 'F.DIST',
+  'F.DIST.RT', 'F.INV', 'F.INV.RT', 'BINOM.DIST',
+  'BINOM.DIST.RANGE', 'BINOM.INV', 'POISSON.DIST',
+  'EXPON.DIST', 'GAMMA.DIST', 'GAMMA.INV',
+  'GAMMALN.PRECISE', 'GAMMA', 'BETA.DIST', 'BETA.INV',
+  'WEIBULL.DIST', 'HYPGEOM.DIST', 'NEGBINOM.DIST',
+  'CONFIDENCE.NORM', 'CONFIDENCE.T', 'Z.TEST', 'T.TEST',
+  'CHISQ.TEST', 'F.TEST', 'NORMDIST', 'NORMSDIST',
+  'NORMINV', 'NORMSINV', 'LOGNORMDIST', 'LOGINV',
+  'TDIST', 'TINV', 'CHIDIST', 'CHIINV', 'FDIST', 'FINV',
+  'BINOMDIST', 'CRITBINOM', 'POISSON', 'EXPONDIST',
+  'GAMMADIST', 'GAMMAINV', 'GAMMALN', 'BETADIST',
+  'BETAINV', 'WEIBULL', 'HYPGEOMDIST', 'NEGBINOMDIST',
+  'CONFIDENCE', 'ZTEST', 'TTEST', 'CHITEST', 'FTEST',
+  'PROB', 'ERF', 'ERFC', 'ERF.PRECISE', 'ERFC.PRECISE',
+  'DOLLAR', 'FIXED',
+  // P42-OFFICE: the bond-coupon family recorded in
+  // P41 (see p42Call). All pre-2007 spellings, bare
+  // in XLSX and ODS (verified).
+  'ACCRINT', 'ACCRINTM', 'COUPDAYBS', 'COUPDAYS',
+  'COUPDAYSNC', 'COUPNCD', 'COUPNUM', 'COUPPCD',
+  'DURATION', 'MDURATION', 'ODDFPRICE', 'ODDFYIELD',
+  'ODDLPRICE', 'ODDLYIELD', 'PRICE', 'PRICEDISC',
+  'PRICEMAT', 'YIELD', 'YIELDDISC', 'YIELDMAT',
+  // P43-OFFICE: SUBTOTAL/AGGREGATE, the French
+  // depreciation pair recorded in P42, and
+  // ISERR/ERROR.TYPE (see p43Call).
+  'SUBTOTAL', 'AGGREGATE', 'AMORDEGRC', 'AMORLINC',
+  'ISERR', 'ERROR.TYPE',
+  // P44-OFFICE: the database and matrix families
+  // recorded in P43 (see p44Call).
+  'DAVERAGE', 'DCOUNT', 'DCOUNTA', 'DGET', 'DMAX',
+  'DMIN', 'DPRODUCT', 'DSTDEV', 'DSTDEVP', 'DSUM',
+  'DVAR', 'DVARP', 'MMULT', 'MINVERSE', 'MDETERM',
+  'MUNIT']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */

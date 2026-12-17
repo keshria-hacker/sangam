@@ -220,6 +220,22 @@ export async function renderEngineeringPage(bodyEl) {
   const stageDrafts = new Map();
   const pendingStages = new Set();
   const completedStages = new Set();
+  // P42-AUTO-AGENT: one idempotency key per create/advance
+  // intent, scoped to the exact submitted content, kept while
+  // the outcome is unknown and rotated after a definitive answer.
+  const intentKeys = new Map();
+  const intentKey = (scope) => {
+    if (!intentKeys.has(scope)) {
+      intentKeys.set(scope, globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    }
+    return intentKeys.get(scope);
+  };
+  const settleIntent = (scope, err) => {
+    if (!err || (err.status && err.status !== 409)) {
+      intentKeys.delete(scope);
+    }
+  };
   let creating = false;
   let listRevision = 0;
   const updatePending = () => bodyEl.toggleAttribute('data-workspace-pending-action', creating || pendingStages.size > 0);
@@ -328,15 +344,23 @@ export async function renderEngineeringPage(bodyEl) {
           // the subagent stage runs a team run server-side, so the
           // wait is real and the tab must say what it is doing.
           if (statusEl) statusEl.textContent = `Advancing to ${pipe.next_stage}…`;
+          const scope = `eng-advance:${pipeId}:${JSON.stringify(body)}`;
           try {
-            await apiPost(`/engineering/${encodeURIComponent(pipeId)}/advance`, body);
+            const result = await (await apiPost(
+              `/engineering/${encodeURIComponent(pipeId)}/advance`,
+              { ...body, idempotency_key: intentKey(scope) })).json();
+            settleIntent(scope);
             completedStages.add(key);
             stageDrafts.delete(key);
             setWorkspaceDraftStatus(listEl, stageDrafts.size > 0);
             if (!bodyEl.isConnected) return;
-            showToast({ type: 'success', title: `Advanced to ${pipe.next_stage}` });
+            showToast({ type: 'success',
+              title: result.deduplicated
+                ? `Already advanced to ${pipe.next_stage} — not run again`
+                : `Advanced to ${pipe.next_stage}` });
             await load();
           } catch (err) {
+            settleIntent(scope, err);
             if (bodyEl.isConnected) showToast({ type: 'error', title: 'Advance failed', message: err?.message || String(err) });
           } finally {
             pendingStages.delete(key);
@@ -384,17 +408,23 @@ export async function renderEngineeringPage(bodyEl) {
     creating = true;
     createButton.disabled = true;
     updatePending();
+    const scope = `eng-create:${titleDraft.trim()}:${goalDraft.trim()}`;
     try {
-      await apiPost('/engineering', {
+      const result = await (await apiPost('/engineering', {
         title: titleDraft.trim(),
         goal: goalDraft.trim(),
-      });
+        idempotency_key: intentKey(scope),
+      })).json();
+      settleIntent(scope);
       if (!bodyEl.isConnected) return;
       if (titleInput.value === titleDraft && goalInput.value === goalDraft) createForm.reset();
       updateCreationDraft();
-      showToast({ type: 'success', title: 'Pipeline created' });
+      showToast({ type: 'success',
+        title: result.deduplicated
+          ? 'That pipeline already exists' : 'Pipeline created' });
       await load();
     } catch (err) {
+      settleIntent(scope, err);
       if (bodyEl.isConnected) showToast({ type: 'error', title: 'Create failed', message: err?.message || String(err) });
     } finally {
       creating = false;
@@ -535,8 +565,13 @@ export async function renderEngineeringPage(bodyEl) {
     const reportEl = card?.querySelector('[data-converge-report]');
     button.disabled = true;
     if (reportEl) reportEl.textContent = 'Running convergence check…';
+    // P43-AUTO-AGENT: one intent key per spec action, kept while
+    // the outcome is unknown so a retry cannot re-run test
+    // commands or duplicate a row.
+    const scope = `spec-converge:${pid}`;
     try {
-      const result = await (await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/converge`, {})).json();
+      const result = await (await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/converge`, { idempotency_key: intentKey(scope) })).json();
+      settleIntent(scope);
       showToast({ type: 'success', title: `Convergence: ${result.status}` });
       await loadSpecs();
       // loadSpecs re-renders the list, so re-find the card and restore
@@ -549,6 +584,7 @@ export async function renderEngineeringPage(bodyEl) {
         freshReport.textContent = `Status: ${result.status}\n${last?.report || ''}`;
       }
     } catch (err) {
+      settleIntent(scope, err);
       if (reportEl) reportEl.textContent = '';
       showToast({ type: 'error', title: 'Convergence check failed', message: err?.message || String(err) });
     } finally {
@@ -586,12 +622,15 @@ export async function renderEngineeringPage(bodyEl) {
       },
       tasks,
     };
+    const scope = `spec-create:${projectId}:${JSON.stringify(body)}`;
     try {
-      await apiPost(`/projects/${encodeURIComponent(projectId)}/specs`, body);
-      showToast({ type: 'success', title: 'Spec created' });
+      const result = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/specs`, { ...body, idempotency_key: intentKey(scope) })).json();
+      settleIntent(scope);
+      showToast({ type: 'success', title: result.deduplicated ? 'That spec already exists' : 'Spec created' });
       specCreateForm.reset();
       await loadSpecs();
     } catch (err) {
+      settleIntent(scope, err);
       showToast({ type: 'error', title: 'Create spec failed', message: err?.message || String(err) });
     } finally { release(); }
   });
@@ -601,16 +640,20 @@ export async function renderEngineeringPage(bodyEl) {
     if (!pid) { showToast({ type: 'error', title: 'Create a spec first — bugs live on a pipeline' }); markInvalid(specBugPipe); return; }
     const release = guardSubmit(ev);
     if (!release) return;
+    const bugBody = {
+      title: bodyEl.querySelector('#specBugTitle').value.trim(),
+      symptoms: bodyEl.querySelector('#specBugSymptoms').value,
+      reproduction: bodyEl.querySelector('#specBugRepro').value,
+    };
+    const scope = `spec-bug:${pid}:${JSON.stringify(bugBody)}`;
     try {
-      await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/bugs`, {
-        title: bodyEl.querySelector('#specBugTitle').value.trim(),
-        symptoms: bodyEl.querySelector('#specBugSymptoms').value,
-        reproduction: bodyEl.querySelector('#specBugRepro').value,
-      });
+      await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/bugs`, { ...bugBody, idempotency_key: intentKey(scope) });
+      settleIntent(scope);
       showToast({ type: 'success', title: 'Bug recorded' });
       ev.target.reset();
       await loadBugs();
     } catch (err) {
+      settleIntent(scope, err);
       showToast({ type: 'error', title: 'Record bug failed', message: err?.message || String(err) });
     } finally { release(); }
   });
@@ -625,15 +668,19 @@ export async function renderEngineeringPage(bodyEl) {
     }
     const release = guardSubmit(ev);
     if (!release) return;
+    const fixBody = {
+      test_command: bodyEl.querySelector('#specBugFixCmd').value.trim(),
+      note: bodyEl.querySelector('#specBugFixNote').value,
+    };
+    const scope = `spec-bug-fix:${pid}:${bugId}:${JSON.stringify(fixBody)}`;
     try {
-      const res = await (await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/bugs/${encodeURIComponent(bugId)}/fix`, {
-        test_command: bodyEl.querySelector('#specBugFixCmd').value.trim(),
-        note: bodyEl.querySelector('#specBugFixNote').value,
-      })).json();
+      const res = await (await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/bugs/${encodeURIComponent(bugId)}/fix`, { ...fixBody, idempotency_key: intentKey(scope) })).json();
+      settleIntent(scope);
       showToast({ type: res.test_passed ? 'success' : 'error', title: `Fix attempt ${res.fix_round}: ${res.test_passed ? 'tests passed' : 'tests failed'}` });
       ev.target.reset();
       await loadBugs();
     } catch (err) {
+      settleIntent(scope, err);
       showToast({ type: 'error', title: 'Record fix failed', message: err?.message || String(err) });
     } finally { release(); }
   });
@@ -648,15 +695,19 @@ export async function renderEngineeringPage(bodyEl) {
     }
     const release = guardSubmit(ev);
     if (!release) return;
+    const verifyBody = {
+      verdict: bodyEl.querySelector('#specBugVerdict').value,
+      evidence: bodyEl.querySelector('#specBugEvidence').value,
+    };
+    const scope = `spec-bug-verify:${pid}:${bugId}:${JSON.stringify(verifyBody)}`;
     try {
-      await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/bugs/${encodeURIComponent(bugId)}/verify`, {
-        verdict: bodyEl.querySelector('#specBugVerdict').value,
-        evidence: bodyEl.querySelector('#specBugEvidence').value,
-      });
+      await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/bugs/${encodeURIComponent(bugId)}/verify`, { ...verifyBody, idempotency_key: intentKey(scope) });
+      settleIntent(scope);
       showToast({ type: 'success', title: 'Verdict recorded' });
       ev.target.reset();
       await loadBugs();
     } catch (err) {
+      settleIntent(scope, err);
       showToast({ type: 'error', title: 'Record verdict failed', message: err?.message || String(err) });
     } finally { release(); }
   });
@@ -666,15 +717,19 @@ export async function renderEngineeringPage(bodyEl) {
     if (!pid) { showToast({ type: 'error', title: 'Create a spec first — ideas live on a pipeline' }); markInvalid(specIdeaPipe); return; }
     const release = guardSubmit(ev);
     if (!release) return;
+    const ideaBody = {
+      title: bodyEl.querySelector('#specIdeaTitle').value.trim(),
+      problem: bodyEl.querySelector('#specIdeaProblem').value,
+    };
+    const scope = `spec-idea:${pid}:${JSON.stringify(ideaBody)}`;
     try {
-      await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/ideas`, {
-        title: bodyEl.querySelector('#specIdeaTitle').value.trim(),
-        problem: bodyEl.querySelector('#specIdeaProblem').value,
-      });
+      await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/ideas`, { ...ideaBody, idempotency_key: intentKey(scope) });
+      settleIntent(scope);
       showToast({ type: 'success', title: 'Idea recorded' });
       ev.target.reset();
       await loadIdeas();
     } catch (err) {
+      settleIntent(scope, err);
       showToast({ type: 'error', title: 'Record idea failed', message: err?.message || String(err) });
     } finally { release(); }
   });
@@ -689,17 +744,21 @@ export async function renderEngineeringPage(bodyEl) {
     }
     const release = guardSubmit(ev);
     if (!release) return;
+    const advanceBody = {
+      stage: bodyEl.querySelector('#specIdeaStage').value,
+      artifact: bodyEl.querySelector('#specIdeaArtifact').value,
+      decision: bodyEl.querySelector('#specIdeaDecision').value || null,
+      rationale: bodyEl.querySelector('#specIdeaRationale').value,
+    };
+    const scope = `spec-idea-advance:${pid}:${ideaId}:${JSON.stringify(advanceBody)}`;
     try {
-      await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/ideas/${encodeURIComponent(ideaId)}/advance`, {
-        stage: bodyEl.querySelector('#specIdeaStage').value,
-        artifact: bodyEl.querySelector('#specIdeaArtifact').value,
-        decision: bodyEl.querySelector('#specIdeaDecision').value || null,
-        rationale: bodyEl.querySelector('#specIdeaRationale').value,
-      });
+      await apiPost(`/engineering/${encodeURIComponent(pid)}/chain/ideas/${encodeURIComponent(ideaId)}/advance`, { ...advanceBody, idempotency_key: intentKey(scope) });
+      settleIntent(scope);
       showToast({ type: 'success', title: 'Idea advanced' });
       ev.target.reset();
       await loadIdeas();
     } catch (err) {
+      settleIntent(scope, err);
       showToast({ type: 'error', title: 'Advance idea failed', message: err?.message || String(err) });
     } finally { release(); }
   });

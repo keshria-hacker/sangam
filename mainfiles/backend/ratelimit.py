@@ -136,7 +136,15 @@ class RateLimitMiddleware:
 
         all_headers: dict[str, str] = {}
         for limit_config in limits:
-            if limit_config.scope == "user" and user_id:
+            if limit_config.scope == "user":
+                if not user_id:
+                    # P40-NIGHT: cookie-authenticated browser requests
+                    # carry no Authorization header, so user_id is None.
+                    # Falling back to the ip:path bucket here recorded
+                    # every such request TWICE against the IP ceiling
+                    # (effective 30/min/path instead of 60). The IP
+                    # limit alone governs anonymous/cookie traffic.
+                    continue
                 key = f"user:{user_id}:{path}"
             else:
                 key = f"ip:{client_ip}:{path}"

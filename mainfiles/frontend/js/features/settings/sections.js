@@ -1050,7 +1050,7 @@ export function renderPresetsSection(container) {
     <p role="status" data-preset-status></p>
     <div class="sp-section-body" data-presets-body><p class="settings-hint">Loading…</p></div>`;
   container.appendChild(wrap);
-  return import('../presets/presets.js').then((m) => {
+  const load = () => import('../presets/presets.js').then((m) => {
     const body = wrap.querySelector('[data-presets-body]');
     const status = wrap.querySelector('[data-preset-status]');
     const lastApplied = m.getLastAppliedPreset();
@@ -1076,7 +1076,9 @@ export function renderPresetsSection(container) {
         const { label } = m.PRESETS[id];
         applying = true;
         wrap.setAttribute('data-workspace-pending-action', '');
-        for (const button of buttons) button.setAttribute('aria-disabled', 'true');
+        // P43-UI36: really disable (aria-disabled alone left controls
+        // focusable that silently did nothing).
+        for (const button of buttons) button.disabled = true;
         status.textContent = `Applying ${label}…`;
         try {
           let error = '';
@@ -1094,14 +1096,25 @@ export function renderPresetsSection(container) {
         } finally {
           applying = false;
           wrap.removeAttribute('data-workspace-pending-action');
-          for (const button of buttons) button.removeAttribute('aria-disabled');
+          for (const button of buttons) button.disabled = false;
         }
       });
     });
   }).catch(() => {
-    wrap.querySelector('[data-presets-body]').innerHTML =
-      '<p class="settings-hint">Presets unavailable.</p>';
+    // P43-UI36: named failure with retry in place, not a dead end.
+    const body = wrap.querySelector('[data-presets-body]');
+    if (!body) return;
+    body.innerHTML = '<p class="settings-hint" role="alert">Workspace presets could not load. '
+      + '<button type="button" class="btn-secondary btn-sm" data-workspace-presets-retry>Try again</button></p>';
+    const retry = body.querySelector('[data-workspace-presets-retry]');
+    retry?.addEventListener('click', () => {
+      if (retry.disabled) return;
+      retry.disabled = true;
+      body.innerHTML = '<p class="settings-hint">Loading…</p>';
+      void load();
+    });
   });
+  return load();
 }
 
 /**

@@ -1018,7 +1018,7 @@ _TOKEN_RE = re.compile(r"""
     | (?P<number>\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)
     | (?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\w.\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]))
     | (?P<ident>(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*)
-    | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#!\[\]])
+    | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#!\[\]?])
     )""", re.VERBOSE)
 
 
@@ -1154,11 +1154,26 @@ class _Parser:
                 self._leave()
             self.expect(")")
             return node
-        if kind == "op" and value == "#":  # a literal #REF! left by a delete
-            while self.peek()[0] == "ident":
-                self.next()
-            if self.peek() == ("op", "!"):
-                self.next()
+        if kind == "op" and value == "#":
+            # An error literal (P43-OFFICE): Excel
+            # writes #VALUE!/#N/A/… into formulas, and
+            # ERROR.TYPE/ISERR read them. A literal
+            # #REF! left by a delete is the same node;
+            # anything unrecognised stays #REF!.
+            text = "#"
+            while self.peek()[0] in ("ident", "number",
+                                     "sheet") \
+                    or self.peek() in (("op", "/"),
+                                       ("op", "!"),
+                                       ("op", "?")):
+                text += self.next()[1]
+                if text.endswith(("!", "?")):
+                    break
+            code = text.upper()
+            if code in ("#NULL!", "#DIV/0!", "#VALUE!",
+                        "#REF!", "#NAME?", "#NUM!",
+                        "#N/A", "#GETTING_DATA"):
+                return ("error", code)
             raise _CellError("#REF!")
         if kind == "op" and value == "[":
             # An optional LAMBDA parameter, [y] (P33-OFFICE):
@@ -1320,6 +1335,10 @@ def _literal(raw: str):  # noqa: PLR0911 — one return per accepted shape
 
 
 def _to_number(value):  # noqa: PLR0911 — one return per accepted shape
+    if isinstance(value, _CellError):
+        # An error element from a tolerant array
+        # evaluation (P43-OFFICE) stays an error.
+        raise value
     if value is _MISSING:
         return 0
     if isinstance(value, bool):
@@ -1389,6 +1408,8 @@ def _a_number(value):  # noqa: PLR0911 — one return per accepted shape
 
 
 def _to_text(value) -> str:
+    if isinstance(value, _CellError):
+        raise value
     if isinstance(value, _Lambda):
         raise _CellError("#CALC!")
     if value is _OMITTED:
@@ -1405,6 +1426,8 @@ def _to_text(value) -> str:
 
 
 def _to_bool(value) -> bool:
+    if isinstance(value, _CellError):
+        raise value
     if value is _MISSING:
         return False
     if isinstance(value, bool):
@@ -2469,6 +2492,19 @@ class _Evaluator:
         self._spill_candidates: list[list | None] = [
             None for _ in wb["sheets"]]
         self._spills_ready = False
+        # P43-OFFICE: AGGREGATE's ignore-errors options
+        # evaluate their array argument tolerantly —
+        # an error element rides in the array as its
+        # _CellError instead of aborting the whole
+        # expression, so AGGREGATE(15,6,ROW(A1:A9)/
+        # (A1:A9="x"),1) can skip the #DIV/0! elements
+        # exactly as Excel does. Only AGGREGATE sets
+        # this, and only around its own argument.
+        self._tolerant = 0
+        # P43-OFFICE: (sheet, ref) -> does the cell's
+        # formula contain a SUBTOTAL/AGGREGATE call
+        # (the nested-subtotal test, parsed once).
+        self._nested_cache: dict[tuple, bool] = {}
 
     # ---- P32-OFFICE defined names + LET ----
     def _name_entry(self, sheet, name: str, sheet_idx: int):
@@ -2801,7 +2837,17 @@ class _Evaluator:
                         "WRAPROWS", "WRAPCOLS",
                         # P37-OFFICE array results spill too.
                         "MODE.MULT", "TEXTSPLIT",
-                        "REGEXEXTRACT"):
+                        "REGEXEXTRACT",
+                        # P40-OFFICE regression arrays
+                        # spill too.
+                        "TREND", "GROWTH", "LINEST",
+                        "LOGEST",
+                        # P43-OFFICE: ROW/COLUMN of a
+                        # range spills its numbers.
+                        "ROW", "COLUMN",
+                        # P44-OFFICE: matrix results
+                        # spill their array.
+                        "MMULT", "MINVERSE", "MUNIT"):
                 return True
             if name == "LET" and args:
                 return self._could_spill(args[-1])
@@ -3180,6 +3226,8 @@ class _Evaluator:
 
     def node(self, node, sheet_idx: int):  # noqa: PLR0911,PLR0912,PLR0915 — one return per node kind
         kind = node[0]
+        if kind == "error":
+            raise _CellError(node[1])
         if kind in ("num", "str", "bool"):
             return _guard(node[1])
         if kind == "ref":
@@ -3189,6 +3237,23 @@ class _Evaluator:
             return self._name_value(node[1], node[2], sheet_idx)
         if kind == "range":
             idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
+            if self._tolerant:
+                # P43-OFFICE tolerant array evaluation:
+                # error cells ride as their _CellError,
+                # never cached (the same range read
+                # strictly must still raise).
+                def tolerant_cell(r, c):
+                    try:
+                        return self.cell_value(
+                            idx, make_ref(r, c))
+                    except _CellError as exc:
+                        return exc
+
+                return _Array(
+                    [tolerant_cell(r, c)
+                     for r in range(r1, r2 + 1)
+                     for c in range(c1, c2 + 1)],
+                    r2 - r1 + 1, c2 - c1 + 1)
             key = (idx, r1, c1, r2, c2)
             cached = self._range_cache.get(key)
             if cached is not None:
@@ -3240,11 +3305,19 @@ class _Evaluator:
         if kind == "unary":
             raw = self.node(node[2], sheet_idx)
             if isinstance(raw, list):
-                values = [_guard(
-                    -_to_number(v) if node[1] == "-"
-                    else _to_number(v) / 100
-                    if node[1] == "%" else _to_number(v))
-                    for v in raw]
+                def unary_value(v):
+                    try:
+                        return _guard(
+                            -_to_number(v) if node[1] == "-"
+                            else _to_number(v) / 100
+                            if node[1] == "%"
+                            else _to_number(v))
+                    except _CellError as exc:
+                        if self._tolerant:
+                            return exc
+                        raise
+
+                values = [unary_value(v) for v in raw]
                 if isinstance(raw, _Array):
                     return _Array(values, raw.rows, raw.cols)
                 return values
@@ -3269,6 +3342,8 @@ class _Evaluator:
 
     def scalar(self, node, sheet_idx: int):
         value = self.node(node, sheet_idx)
+        if isinstance(value, _CellError):
+            raise value
         if isinstance(value, _Lambda):
             raise _CellError("#CALC!")
         if value is _OMITTED:
@@ -3307,16 +3382,34 @@ class _Evaluator:
                     or r_cols not in (1, cols)
                     or rows * cols > MAX_RANGE_CELLS):
                 raise _CellError("#VALUE!")
+
+            def element(r, c):
+                try:
+                    return self._binary_values(
+                        op,
+                        l_grid[min(r, l_rows - 1)]
+                        [min(c, l_cols - 1)],
+                        r_grid[min(r, r_rows - 1)]
+                        [min(c, r_cols - 1)])
+                except _CellError as exc:
+                    # P43-OFFICE: inside AGGREGATE's
+                    # ignore-errors evaluation an error
+                    # element stays an element.
+                    if self._tolerant:
+                        return exc
+                    raise
+
             return _Array(
-                [self._binary_values(
-                    op,
-                    l_grid[min(r, l_rows - 1)][min(c, l_cols - 1)],
-                    r_grid[min(r, r_rows - 1)][min(c, r_cols - 1)])
+                [element(r, c)
                  for r in range(rows) for c in range(cols)],
                 rows, cols)
         return self._binary_values(op, left, right)
 
     def _binary_values(self, op, left, right):  # noqa: PLR0912,PLR0911 — one branch per operator
+        if isinstance(left, _CellError):
+            raise left
+        if isinstance(right, _CellError):
+            raise right
         if op == "&":
             return _guard(_to_text(left) + _to_text(right))
         if op in ("=", "<>", "<", "<=", ">", ">="):
@@ -3505,7 +3598,13 @@ class _Evaluator:
             return self._call_defined_name(
                 sheet, name, args, sheet_idx)
         if name in ("AVERAGEA", "MAXA", "MINA", "MIRR",
-                    "EFFECT", "NOMINAL") and (
+                    "EFFECT", "NOMINAL",
+                    # P39-OFFICE financial tail, same rule.
+                    "DOLLARDE", "DOLLARFR", "FVSCHEDULE",
+                    "CUMIPMT", "CUMPRINC", "ISPMT",
+                    "PDURATION", "RRI", "DB", "VDB", "DISC",
+                    "INTRATE", "RECEIVED", "TBILLEQ",
+                    "TBILLPRICE", "TBILLYIELD") and (
                 any(name.lower() in frame
                     for frame in self._let_env)
                 or self._name_entry(
@@ -3623,8 +3722,21 @@ class _Evaluator:
                     raise _CellError("#VALUE!")
                 return self.current[0 if name == "ROW" else 1]
             if len(args) == 1:
-                _idx, r1, c1, _r2, _c2 = self._ref_bounds(
+                _idx, r1, c1, r2, c2 = self._ref_bounds(
                     args[0], sheet_idx)
+                # P43-OFFICE: ROW/COLUMN of a range is
+                # the array of its row/column numbers,
+                # as in Excel — the shape AGGREGATE's
+                # ignore-errors pattern divides by a
+                # condition. A single cell stays scalar.
+                if name == "ROW" and r2 > r1:
+                    return _Array(
+                        list(range(r1, r2 + 1)),
+                        r2 - r1 + 1, 1)
+                if name == "COLUMN" and c2 > c1:
+                    return _Array(
+                        list(range(c1, c2 + 1)),
+                        1, c2 - c1 + 1)
                 return r1 if name == "ROW" else c1
             raise _CellError("#VALUE!")
         if name in ("AVERAGEA", "MAXA", "MINA"):
@@ -3790,7 +3902,14 @@ class _Evaluator:
             return self._reference_call(name, args, sheet_idx)
         if name in ("PMT", "PV", "FV", "NPER", "RATE", "IPMT",
                     "PPMT", "NPV", "IRR", "XNPV", "XIRR", "SLN",
-                    "SYD", "DDB", "MIRR", "EFFECT", "NOMINAL"):
+                    "SYD", "DDB", "MIRR", "EFFECT", "NOMINAL",
+                    # P39-OFFICE: the classic financial tail
+                    # recorded in P38 (see _financial_call).
+                    "DOLLARDE", "DOLLARFR", "FVSCHEDULE",
+                    "CUMIPMT", "CUMPRINC", "ISPMT",
+                    "PDURATION", "RRI", "DB", "VDB", "DISC",
+                    "INTRATE", "RECEIVED", "TBILLEQ",
+                    "TBILLPRICE", "TBILLYIELD"):
             return self._financial_call(name, args, sheet_idx)
         if name in ("SORT", "SORTBY", "UNIQUE", "FILTER",
                     "SEQUENCE", "TRANSPOSE", "TAKE", "DROP",
@@ -4122,7 +4241,12 @@ class _Evaluator:
                 pmt = self._financial_call(
                     "PMT", [args[0], args[2], args[3]]
                     + args[4:], sheet_idx)
-                if rate == 0:
+                if rate == 0 or (kind == 1 and per == 1):
+                    # A type-1 first payment falls at the
+                    # start of the first period, so it
+                    # carries no interest (P39-OFFICE fix,
+                    # verified in LibreOffice; the identity
+                    # below charged pv*rate/(1+rate)).
                     interest = 0.0
                 else:
                     factor = (1 + rate) ** (per - 1)
@@ -4239,6 +4363,258 @@ class _Evaluator:
                     for i, v in enumerate(values) if v < 0)
                 return _guard(
                     (future / -present) ** (1 / last) - 1)
+            if name in ("DOLLARDE", "DOLLARFR"):
+                # Fractional-price conversion (P39-OFFICE),
+                # Excel's formula verified in LibreOffice:
+                # the digits are ceil(log10(fraction)), so
+                # 1.02 in sixteenths is 1 + 2/16. A zero
+                # fraction is #DIV/0!, negative #NUM!
+                # (LibreOffice spells both #VALUE!).
+                if len(args) != 2:
+                    raise _CellError("#VALUE!")
+                value, fraction = num(0), num(1)
+                if fraction < 0:
+                    raise _CellError("#NUM!")
+                fraction = int(fraction)
+                if fraction == 0:
+                    raise _CellError("#DIV/0!")
+                digits = math.ceil(math.log10(fraction)) \
+                    if fraction > 1 else 0
+                whole = math.floor(abs(value))
+                part = abs(value) - whole
+                if name == "DOLLARDE":
+                    result = whole + part * 10 ** digits \
+                        / fraction
+                else:
+                    result = whole + part * fraction \
+                        / 10 ** digits
+                return _guard(math.copysign(result, value))
+            if name == "FVSCHEDULE":
+                if len(args) != 2:
+                    raise _CellError("#VALUE!")
+                result = num(0)
+                for rate in [float(n) for v in
+                             self.flat(args[1:], sheet_idx)
+                             if (n := _agg_number(v))
+                             is not None]:
+                    result = _guard(result * (1 + rate))
+                return result
+            if name in ("CUMIPMT", "CUMPRINC"):
+                # Cumulative interest/principal between two
+                # periods (P39-OFFICE), closed form over the
+                # IPMT identity so a huge span never loops.
+                # Bad rate/periods/type is #NUM! (Excel;
+                # LibreOffice #VALUE!, verified).
+                if len(args) != 6:
+                    raise _CellError("#VALUE!")
+                rate = num(0)
+                nper, pv = int(num(1)), num(2)
+                start, end = int(num(3)), int(num(4))
+                kind = int(num(5))
+                if rate <= 0 or nper <= 0 or start < 1 \
+                        or end < start or end > nper \
+                        or kind not in (0, 1):
+                    raise _CellError("#NUM!")
+                q = 1 + rate
+                # The type-0 payment; a type-1 payment is
+                # this divided by (1 + rate), which the
+                # IPMT identity below already carries.
+                pmt = -(pv * q ** nper) * rate \
+                    / (q ** nper - 1) / (1 + rate * kind)
+                # IPMT(per) = -((pv + C) q^(per-1) - C)
+                #             * rate / (1 + rate*kind),
+                # C = pmt (1 + rate*kind) / rate.
+                c_term = pmt * (1 + rate * kind) / rate
+                span = end - start + 1
+                geometric = q ** (start - 1) \
+                    * (q ** span - 1) / rate
+                interest = -((pv + c_term) * geometric
+                             - c_term * span) * rate \
+                    / (1 + rate * kind)
+                if kind == 1 and start == 1:
+                    # The identity charges interest on the
+                    # first type-1 payment; it carries
+                    # none (see IPMT above).
+                    interest += pv * rate / (1 + rate)
+                return _guard(interest if name == "CUMIPMT"
+                              else span * pmt - interest)
+            if name == "ISPMT":
+                if len(args) != 4:
+                    raise _CellError("#VALUE!")
+                rate, per, nper, pv = (num(0), num(1),
+                                       num(2), num(3))
+                if nper == 0:
+                    raise _CellError("#DIV/0!")
+                return _guard(pv * rate * (per / nper - 1))
+            if name in ("PDURATION", "RRI"):
+                # PDURATION/RRI (P39-OFFICE) ride _xlfn. in
+                # XLSX and bare in ODS (verified); a bad
+                # rate/period/value is #NUM! (Excel;
+                # LibreOffice #VALUE! for some, verified).
+                if len(args) != 3:
+                    raise _CellError("#VALUE!")
+                if name == "PDURATION":
+                    rate, pv, fv = num(0), num(1), num(2)
+                    if rate <= 0 or pv <= 0 or fv <= 0:
+                        raise _CellError("#NUM!")
+                    return _guard(
+                        (math.log(fv) - math.log(pv))
+                        / math.log(1 + rate))
+                nper, pv, fv = num(0), num(1), num(2)
+                if nper <= 0 or pv <= 0 or fv < 0:
+                    raise _CellError("#NUM!")
+                return _guard((fv / pv) ** (1 / nper) - 1)
+            if name == "DB":
+                # Fixed-declining-balance (P39-OFFICE): the
+                # rate rounds to three decimals, the first
+                # period prorates by month, and a short
+                # first year leaves a life+1th period.
+                if len(args) not in (4, 5):
+                    raise _CellError("#VALUE!")
+                cost, salvage = num(0), num(1)
+                life, per = int(num(2)), int(num(3))
+                month = int(num(4)) if len(args) == 5 else 12
+                if cost < 0 or salvage < 0 or life <= 0 \
+                        or per < 1 or not 1 <= month <= 12 \
+                        or per > life + (month < 12):
+                    raise _CellError("#NUM!")
+                if cost == 0:
+                    return 0
+                rate = _round_half_away(
+                    1 - (salvage / cost) ** (1 / life), 3)
+                accumulated = 0.0
+                result = 0.0
+                for period in range(1, per + 1):
+                    if period == 1:
+                        result = cost * rate * month / 12
+                    elif period == life + 1:
+                        result = (cost - accumulated) * rate \
+                            * (12 - month) / 12
+                    else:
+                        result = (cost - accumulated) * rate
+                    accumulated += result
+                return _guard(result)
+            if name == "VDB":
+                # Variable declining balance (P39-OFFICE):
+                # declining at factor/life, switching to
+                # straight-line when that is larger (unless
+                # no_switch), never below salvage; start
+                # and end may fall inside a period and
+                # prorate it. Bad shapes are #NUM! (Excel;
+                # LibreOffice #VALUE!, verified).
+                if len(args) not in (5, 6, 7):
+                    raise _CellError("#VALUE!")
+                cost, salvage, life = num(0), num(1), num(2)
+                start, end = num(3), num(4)
+                factor = opt(5, 2.0)
+                no_switch = len(args) == 7 \
+                    and _to_bool(scalar(6))
+                if cost < 0 or salvage < 0 or life <= 0 \
+                        or start < 0 or end < start \
+                        or end > life or factor <= 0 \
+                        or end - start > 1_000_000:
+                    raise _CellError("#NUM!")
+                book = cost
+                total = 0.0
+                period = 0
+                while period < end:
+                    declining = book * factor / life
+                    straight = (book - salvage) \
+                        / (life - period)
+                    depreciation = declining if no_switch \
+                        or declining >= straight \
+                        else straight
+                    depreciation = min(
+                        depreciation, book - salvage)
+                    depreciation = max(depreciation, 0.0)
+                    overlap = min(end, period + 1) \
+                        - max(start, period)
+                    if overlap > 0:
+                        total += depreciation * overlap
+                    book -= depreciation
+                    period += 1
+                return _guard(total)
+            if name in ("DISC", "INTRATE", "RECEIVED",
+                        "TBILLEQ", "TBILLPRICE",
+                        "TBILLYIELD"):
+                # Discount securities (P39-OFFICE). DISC /
+                # INTRATE / RECEIVED divide by the basis
+                # year fraction; basis 1 counts actual
+                # days over the settlement year's length
+                # (verified against LibreOffice across
+                # year ends, where it differs from
+                # YEARFRAC basis 1). TBILL* count actual
+                # days to maturity, Excel's documented
+                # DSM — LibreOffice instead counts
+                # DAYS360+1 there (verified), so values
+                # differ where those counts differ; Excel
+                # wins, as with error codes (#NUM! here,
+                # LibreOffice #VALUE!). LibreOffice's
+                # INTRATE/RECEIVED also count some
+                # February spans a day differently from
+                # its own DISC (verified); Sangam keeps
+                # the one documented B/DSM count.
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                if name.startswith("TBILL"):
+                    if len(args) != 3:
+                        raise _CellError("#VALUE!")
+                    days = (maturity - settle).days
+                    if days <= 0 or maturity > _add_months(
+                            settle, 12):
+                        raise _CellError("#NUM!")
+                    if name == "TBILLYIELD":
+                        price = num(2)
+                        if price <= 0:
+                            raise _CellError("#NUM!")
+                        return _guard((100 - price) / price
+                                      * 360 / days)
+                    discount = num(2)
+                    if discount <= 0:
+                        raise _CellError("#NUM!")
+                    if name == "TBILLPRICE":
+                        return _guard(100 * (
+                            1 - discount * days / 360))
+                    denominator = 360 - discount * days
+                    if denominator <= 0:
+                        raise _CellError("#NUM!")
+                    return _guard(365 * discount
+                                  / denominator)
+                if len(args) not in (4, 5):
+                    raise _CellError("#VALUE!")
+                basis = int(num(4)) if len(args) == 5 else 0
+                if basis not in (0, 1, 2, 3, 4) \
+                        or maturity <= settle:
+                    raise _CellError("#NUM!")
+                if basis == 1:
+                    leap = settle.year % 4 == 0 and (
+                        settle.year % 100 != 0
+                        or settle.year % 400 == 0)
+                    fraction = (maturity - settle).days \
+                        / (366 if leap else 365)
+                else:
+                    fraction = _yearfrac(
+                        settle, maturity, basis)
+                if fraction <= 0:
+                    raise _CellError("#NUM!")
+                if name == "DISC":
+                    price, redemption = num(2), num(3)
+                    if price <= 0 or redemption <= 0:
+                        raise _CellError("#NUM!")
+                    return _guard((redemption - price)
+                                  / redemption / fraction)
+                if name == "INTRATE":
+                    invested, redemption = num(2), num(3)
+                    if invested <= 0 or redemption <= 0:
+                        raise _CellError("#NUM!")
+                    return _guard((redemption - invested)
+                                  / invested / fraction)
+                invested, discount = num(2), num(3)
+                if invested <= 0 or discount <= 0 \
+                        or discount * fraction >= 1:
+                    raise _CellError("#NUM!")
+                return _guard(invested
+                              / (1 - discount * fraction))
             if name in ("SLN", "SYD", "DDB"):
                 cost, salvage = num(0), num(1)
                 life = num(2)
@@ -4877,6 +5253,2703 @@ class _Evaluator:
     # (docs/planning/phase36/P36-OFFICE.md); where the two
     # differ (MODE with no repeat, TYPE(TRUE), DATEDIF "MD")
     # Excel wins and the record says so.
+    def _p40_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        """P40-OFFICE: regression (SLOPE…LOGEST, COVAR family,
+        STANDARDIZE, FISHER pair), hyperbolic/reciprocal trig,
+        the math tail (SQRTPI…PERMUTATIONA) and ROMAN/ARABIC,
+        BASE/DECIMAL, BIT*, UNICHAR/UNICODE. Values verified
+        against LibreOffice 24.2.7.2; where Excel and
+        LibreOffice differ, Excel wins (error codes, BIT shift
+        ceiling, BASE length cap, UNICHAR surrogates)."""
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def bool_arg(i, default):
+            if i >= len(args) or args[i][0] == "missing":
+                return default
+            value = scalar(i)
+            if isinstance(value, bool):
+                return value
+            return _to_number(value) != 0
+
+        def paired(y_arg, x_arg):
+            """(ys, xs) numeric pairs, row-major. A pair with
+            text/blank on either side is dropped (verified);
+            different shapes are #N/A (Excel)."""
+            yg = self._grid(y_arg, sheet_idx)
+            xg = self._grid(x_arg, sheet_idx)
+            if len(yg) != len(xg) or any(
+                    len(a) != len(b)
+                    for a, b in zip(yg, xg, strict=True)):
+                raise _CellError("#N/A")
+            ys, xs = [], []
+            for y_row, x_row in zip(yg, xg, strict=True):
+                for y_val, x_val in zip(
+                        y_row, x_row, strict=True):
+                    y_num = _agg_number(y_val)
+                    x_num = _agg_number(x_val)
+                    if y_num is not None and x_num is not None:
+                        ys.append(float(y_num))
+                        xs.append(float(x_num))
+            return ys, xs
+
+        def pair_stats(ys, xs):
+            count = len(ys)
+            mean_y = sum(ys) / count if count else 0.0
+            mean_x = sum(xs) / count if count else 0.0
+            sxx = sum((v - mean_x) ** 2 for v in xs)
+            syy = sum((v - mean_y) ** 2 for v in ys)
+            sxy = sum((a - mean_y) * (b - mean_x)
+                      for a, b in zip(ys, xs, strict=True))
+            return count, mean_y, mean_x, sxx, syy, sxy
+
+        def fit(ys, xcols, const):  # noqa: PLR0912,PLR0915 — one pass per QR stage
+            """Least squares by modified Gram-Schmidt. A
+            collinear column is dropped with coefficient and
+            standard error 0, as Excel's LINEST does."""
+            count = len(ys)
+            cols = [list(col) for col in xcols]
+            if const:
+                cols.append([1.0] * count)
+            basis, r_cols, kept = [], [], []
+            for index, col in enumerate(cols):
+                vec = list(col)
+                coeffs = []
+                for unit in basis:
+                    coeff = sum(a * b for a, b in
+                                zip(vec, unit, strict=True))
+                    coeffs.append(coeff)
+                    vec = [a - coeff * b for a, b in
+                           zip(vec, unit, strict=True)]
+                norm = math.sqrt(sum(v * v for v in vec))
+                orig = math.sqrt(sum(v * v for v in col))
+                if norm == 0 or norm <= 1e-10 * orig:
+                    continue
+                basis.append([v / norm for v in vec])
+                r_cols.append(coeffs + [norm])
+                kept.append(index)
+            size = len(kept)
+            # R is upper triangular: R[i][j] from r_cols[j][i].
+            qty = [sum(a * b for a, b in zip(unit, ys,
+                                             strict=True))
+                   for unit in basis]
+            beta_kept = [0.0] * size
+            for i in range(size - 1, -1, -1):
+                rest = qty[i] - sum(
+                    r_cols[j][i] * beta_kept[j]
+                    for j in range(i + 1, size))
+                beta_kept[i] = rest / r_cols[i][i]
+            beta = [0.0] * len(cols)
+            for pos, index in enumerate(kept):
+                beta[index] = beta_kept[pos]
+            fitted = [sum(beta[j] * cols[j][i]
+                          for j in range(len(cols)))
+                      for i in range(count)]
+            ss_resid = sum((a - b) ** 2 for a, b in
+                           zip(ys, fitted, strict=True))
+            df = count - size
+            se_y = math.sqrt(ss_resid / df) if df > 0 else 0.0
+            se = [0.0] * len(cols)
+            if df > 0 and size:
+                # Inverse of R, then diag of R^-1 (R^-1)'.
+                r_inv = [[0.0] * size for _ in range(size)]
+                for col_i in range(size):
+                    for i in range(col_i, -1, -1):
+                        rest = (1.0 if i == col_i else 0.0) - sum(
+                            r_cols[j][i] * r_inv[j][col_i]
+                            for j in range(i + 1, col_i + 1))
+                        r_inv[i][col_i] = rest / r_cols[i][i]
+                for pos, index in enumerate(kept):
+                    var = sum(r_inv[pos][j] ** 2
+                              for j in range(pos, size))
+                    se[index] = se_y * math.sqrt(var)
+            if const:
+                mean_y = sum(ys) / count if count else 0.0
+                ss_total = sum((v - mean_y) ** 2 for v in ys)
+                ss_reg = sum((v - mean_y) ** 2
+                             for v in fitted)
+                num_df = size - 1
+            else:
+                ss_total = sum(v * v for v in ys)
+                ss_reg = sum(v * v for v in fitted)
+                num_df = size
+            if ss_total == 0:
+                r_squared = 1.0 if ss_resid == 0 else 0.0
+            else:
+                r_squared = 1.0 - ss_resid / ss_total
+            if df <= 0 or num_df <= 0:
+                f_stat = "#N/A"
+            elif ss_resid == 0:
+                f_stat = "#DIV/0!"
+            else:
+                f_stat = (ss_reg / num_df) / (ss_resid / df)
+            return {"beta": beta, "se": se, "r2": r_squared,
+                    "se_y": se_y, "f": f_stat, "df": df,
+                    "ss_reg": ss_reg, "ss_resid": ss_resid}
+
+        def regression_data(y_arg, x_arg):
+            """(ys, xcols, y_is_row): numeric rows only. A
+            single-row known_y reads known_x rows as the
+            variables, as Excel does."""
+            yg = self._grid(y_arg, sheet_idx)
+            y_is_row = len(yg) == 1 and len(yg[0]) > 1
+            if y_is_row:
+                y_vals = list(yg[0])
+            elif all(len(row) == 1 for row in yg):
+                y_vals = [row[0] for row in yg]
+            else:
+                raise _CellError("#VALUE!")
+            count = len(y_vals)
+            if x_arg is None:
+                x_rows = [[float(i + 1)] for i in range(count)]
+            else:
+                xg = self._grid(x_arg, sheet_idx)
+                if y_is_row:
+                    if any(len(row) != count for row in xg):
+                        raise _CellError("#N/A")
+                    x_rows = [[row[i] for row in xg]
+                              for i in range(count)]
+                elif len(xg) == count:
+                    x_rows = [list(row) for row in xg]
+                elif count == 1 and len(xg) == 1:
+                    x_rows = [list(xg[0])]
+                else:
+                    raise _CellError("#N/A")
+            ys, kept_rows = [], []
+            for y_val, x_row in zip(y_vals, x_rows,
+                                    strict=True):
+                y_num = _agg_number(y_val)
+                x_nums = [_agg_number(v) for v in x_row]
+                if y_num is None or any(
+                        v is None for v in x_nums):
+                    continue
+                ys.append(float(y_num))
+                kept_rows.append([float(v) for v in x_nums])
+            width = len(x_rows[0]) if x_rows else 1
+            xcols = [[row[j] for row in kept_rows]
+                     for j in range(width)]
+            return ys, xcols, y_is_row
+
+        # ---- regression, simple pairs ----
+        if name in ("SLOPE", "INTERCEPT", "CORREL", "RSQ",
+                    "STEYX", "COVAR", "COVARIANCE.P",
+                    "COVARIANCE.S"):
+            arity(2)
+            ys, xs = paired(args[0], args[1])
+            count, mean_y, mean_x, sxx, syy, sxy = \
+                pair_stats(ys, xs)
+            if name in ("COVAR", "COVARIANCE.P"):
+                if count == 0:
+                    raise _CellError("#DIV/0!")
+                return _guard(sxy / count)
+            if name == "COVARIANCE.S":
+                if count < 2:
+                    raise _CellError("#DIV/0!")
+                return _guard(sxy / (count - 1))
+            if count == 0 or sxx == 0:
+                raise _CellError("#DIV/0!")
+            if name == "SLOPE":
+                return _guard(sxy / sxx)
+            if name == "INTERCEPT":
+                return _guard(mean_y - sxy / sxx * mean_x)
+            if name == "STEYX":
+                if count <= 2:
+                    raise _CellError("#DIV/0!")
+                resid = max(syy - sxy * sxy / sxx, 0.0)
+                return _guard(math.sqrt(resid / (count - 2)))
+            if syy == 0:
+                raise _CellError("#DIV/0!")
+            correl = sxy / math.sqrt(sxx * syy)
+            return _guard(correl if name == "CORREL"
+                          else correl * correl)
+        if name in ("FORECAST", "FORECAST.LINEAR"):
+            arity(3)
+            value = num(0)
+            ys, xs = paired(args[1], args[2])
+            count, mean_y, mean_x, sxx, _syy, sxy = \
+                pair_stats(ys, xs)
+            if count == 0 or sxx == 0:
+                raise _CellError("#DIV/0!")
+            return _guard(mean_y + sxy / sxx
+                          * (value - mean_x))
+        if name == "STANDARDIZE":
+            arity(3)
+            if num(2) <= 0:
+                raise _CellError("#NUM!")
+            return _guard((num(0) - num(1)) / num(2))
+        if name in ("FISHER", "FISHERINV"):
+            arity(1)
+            value = num(0)
+            if name == "FISHER":
+                if not -1 < value < 1:
+                    raise _CellError("#NUM!")
+                return _guard(math.atanh(value))
+            try:
+                return _guard(math.tanh(value))
+            except OverflowError:
+                raise _CellError("#VALUE!") from None
+
+        # ---- regression, array forms ----
+        if name in ("TREND", "GROWTH", "LINEST", "LOGEST"):
+            arity(1, 4)
+            # LINEST/LOGEST const is argument 3; TREND/
+            # GROWTH carry new_x there and const fourth.
+            const = bool_arg(
+                2 if name in ("LINEST", "LOGEST") else 3, True)
+            x_arg = args[1] if len(args) >= 2 and \
+                args[1][0] != "missing" else None
+            ys, xcols, y_is_row = regression_data(
+                args[0], x_arg)
+            if not ys:
+                raise _CellError("#VALUE!")
+            log_form = name in ("GROWTH", "LOGEST")
+            if log_form and any(v <= 0 for v in ys):
+                raise _CellError("#NUM!")
+            target = [math.log(v) for v in ys] \
+                if log_form else ys
+            result = fit(target, xcols, const)
+            beta, se = result["beta"], result["se"]
+            width = len(xcols)
+            intercept = beta[width] if const else 0.0
+            if name in ("LINEST", "LOGEST"):
+                coeffs = list(reversed(beta[:width]))
+                errors = list(reversed(se[:width]))
+                if log_form:
+                    coeffs = [math.exp(v) for v in coeffs]
+                    head = math.exp(intercept) if const else 1.0
+                else:
+                    head = intercept
+                grid = [[_guard(v) for v in coeffs]
+                        + [_guard(head)]]
+                if bool_arg(3, False):
+                    grid.append(
+                        [_guard(v) for v in errors]
+                        + [_guard(se[width]) if const
+                           else "#N/A"])
+                    pad = ["#N/A"] * (width - 1)
+                    grid.append([_guard(result["r2"]),
+                                 _guard(result["se_y"])] + pad)
+                    grid.append([
+                        result["f"] if isinstance(
+                            result["f"], str)
+                        else _guard(result["f"]),
+                        result["df"]] + pad)
+                    grid.append([_guard(result["ss_reg"]),
+                                 _guard(result["ss_resid"])]
+                                + pad)
+                return _array_from_grid(grid)
+
+            def predict(row):
+                total = intercept + sum(
+                    beta[j] * row[j] for j in range(width))
+                if log_form:
+                    try:
+                        return _guard(math.exp(total))
+                    except OverflowError:
+                        raise _CellError("#VALUE!") from None
+                return _guard(total)
+
+            return self._p40_trend(
+                args, sheet_idx, xcols, y_is_row, predict,
+                width)
+        return self._p40_scalar(name, args, sheet_idx)
+
+    def _p40_trend(self, args, sheet_idx, xcols, y_is_row,  # noqa: PLR0913,PLR0917 — the trend's full identity
+                   predict, width):
+        """TREND/GROWTH predictions (P40-OFFICE): new_x
+        defaults to known_x; a single variable keeps
+        new_x's shape, several variables read rows (or
+        columns, for a row known_y) as observations."""
+        if len(args) < 3 or args[2][0] == "missing":
+            rows = [[xcols[j][i] for j in range(width)]
+                    for i in range(len(xcols[0]))]
+            values = [predict(row) for row in rows]
+            return _array_from_grid(
+                [values] if y_is_row
+                else [[v] for v in values])
+        grid = self._grid(args[2], sheet_idx)
+        if width == 1:
+            return _array_from_grid([
+                [predict([float(_agg_number(v))])
+                 if _agg_number(v) is not None else "#VALUE!"
+                 for v in row] for row in grid])
+        if y_is_row:
+            if any(len(row) != len(grid[0]) for row in grid) \
+                    or len(grid) != width:
+                raise _CellError("#N/A")
+            rows = [[grid[j][i] for j in range(width)]
+                    for i in range(len(grid[0]))]
+            return _array_from_grid(
+                [[predict(row) if all(
+                    _agg_number(v) is not None for v in row)
+                  else "#VALUE!" for row in rows]])
+        if any(len(row) != width for row in grid):
+            raise _CellError("#N/A")
+        return _array_from_grid([
+            [predict([float(_agg_number(v)) for v in row])
+             if all(_agg_number(v) is not None for v in row)
+             else "#VALUE!"] for row in grid])
+
+    def _p40_scalar(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        """P40-OFFICE scalar tail: hyperbolic/reciprocal trig,
+        SQRTPI/FACTDOUBLE/MULTINOMIAL/SERIESSUM/COMBINA/
+        PERMUTATIONA, ROMAN/ARABIC, BASE/DECIMAL, BIT* and
+        UNICHAR/UNICODE. Excel error codes win where
+        LibreOffice spells Err:502/#VALUE!."""
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        if name in ("SINH", "COSH", "TANH", "ASINH", "ACOSH",
+                    "ATANH", "SEC", "CSC", "COT", "SECH",
+                    "CSCH", "COTH", "ACOT", "ACOTH", "SQRTPI"):
+            arity(1)
+            value = num(0)
+            try:
+                if name == "SQRTPI":
+                    if value < 0:
+                        raise _CellError("#NUM!")
+                    return _guard(math.sqrt(value * math.pi))
+                if name == "ACOSH" and value < 1:
+                    raise _CellError("#NUM!")
+                if name == "ATANH" and not -1 < value < 1:
+                    raise _CellError("#NUM!")
+                if name == "ACOTH" and -1 <= value <= 1:
+                    raise _CellError("#NUM!")
+                if name in ("CSC", "COT") \
+                        and math.sin(value) == 0:
+                    raise _CellError("#DIV/0!")
+                if name == "SEC" and math.cos(value) == 0:
+                    raise _CellError("#DIV/0!")
+                if name in ("CSCH", "COTH") and value == 0:
+                    raise _CellError("#DIV/0!")
+                plain = {
+                    "SINH": math.sinh, "COSH": math.cosh,
+                    "TANH": math.tanh, "ASINH": math.asinh,
+                    "ACOSH": math.acosh, "ATANH": math.atanh,
+                    "SEC": lambda v: 1 / math.cos(v),
+                    "CSC": lambda v: 1 / math.sin(v),
+                    "COT": lambda v: 1 / math.tan(v),
+                    "SECH": lambda v: 1 / math.cosh(v),
+                    "CSCH": lambda v: 1 / math.sinh(v),
+                    "COTH": lambda v: 1 / math.tanh(v),
+                    # ACOT's range is (0, pi), Excel's.
+                    "ACOT": lambda v: math.pi / 2
+                    - math.atan(v),
+                    "ACOTH": lambda v: math.atanh(1 / v),
+                }
+                return _guard(plain[name](value))
+            except OverflowError:
+                raise _CellError("#VALUE!") from None
+        if name == "FACTDOUBLE":
+            arity(1)
+            count = int(num(0))
+            if count < 0:
+                raise _CellError("#NUM!")
+            result = 1.0
+            for term in range(count, 0, -2):
+                result *= term
+                if not math.isfinite(result):
+                    raise _CellError("#VALUE!")
+            return _guard(result)
+        if name == "MULTINOMIAL":
+            if not args:
+                raise _CellError("#VALUE!")
+            counts = [int(v) for v in
+                      self.numbers(args, sheet_idx)]
+            if any(v < 0 for v in counts):
+                raise _CellError("#NUM!")
+            result, total = 1, 0
+            for count in counts:
+                total += count
+                result *= math.comb(total, count)
+            return _guard(result)
+        if name == "SERIESSUM":
+            arity(4)
+            value, start, step = num(0), num(1), num(2)
+            coeffs = self.numbers(args[3:], sheet_idx)
+            total = 0.0
+            for i, coeff in enumerate(coeffs):
+                power = start + i * step
+                if value == 0 and power < 0 and coeff:
+                    raise _CellError("#DIV/0!")
+                try:
+                    total += coeff * value ** power
+                except OverflowError:
+                    raise _CellError("#VALUE!") from None
+            return _guard(total)
+        if name in ("COMBINA", "PERMUTATIONA"):
+            arity(2)
+            total, pick = int(num(0)), int(num(1))
+            if total < 0 or pick < 0:
+                raise _CellError("#NUM!")
+            if name == "PERMUTATIONA":
+                if total == 0 and pick == 0:
+                    return 1
+                try:
+                    return _guard(float(total) ** pick)
+                except OverflowError:
+                    raise _CellError("#VALUE!") from None
+            if total == 0:
+                if pick == 0:
+                    return 0
+                raise _CellError("#NUM!")
+            return _guard(math.comb(total + pick - 1, pick))
+        if name == "ROMAN":
+            arity(1, 2)
+            number = int(num(0))
+            form = int(num(1)) if len(args) == 2 else 0
+            if not 0 <= form <= 4 or not 0 <= number <= 3999:
+                raise _CellError("#VALUE!")
+            if number == 0:
+                return ""
+            # Greedy denominations; each form adds the
+            # subtractive pairs verified in LibreOffice
+            # (form 1 VL/VC/LD/LM, 2 IL/IC/XD/XM, 3 VD/VM,
+            # 4 ID/IM).
+            table = [(1000, "M"), (900, "CM"), (500, "D"),
+                     (400, "CD"), (100, "C"), (90, "XC"),
+                     (50, "L"), (40, "XL"), (10, "X"),
+                     (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
+            extra = {1: [(950, "LM"), (450, "LD"),
+                         (95, "VC"), (45, "VL")],
+                     2: [(990, "XM"), (490, "XD"),
+                         (99, "IC"), (49, "IL")],
+                     3: [(995, "VM"), (495, "VD")],
+                     4: [(999, "IM"), (499, "ID")]}
+            for level in range(1, form + 1):
+                table.extend(extra[level])
+            table.sort(key=lambda item: -item[0])
+            out = []
+            for value, glyph in table:
+                while number >= value:
+                    out.append(glyph)
+                    number -= value
+            return "".join(out)
+        if name == "ARABIC":
+            arity(1)
+            text = _to_text(scalar(0)).strip().upper()
+            sign = 1
+            if text.startswith("-"):
+                sign, text = -1, text[1:]
+            if not text:
+                return 0
+            values = {"I": 1, "V": 5, "X": 10, "L": 50,
+                      "C": 100, "D": 500, "M": 1000}
+            if any(ch not in values for ch in text) \
+                    or len(text) > 255:
+                raise _CellError("#VALUE!")
+            total, previous = 0, 0
+            for ch in reversed(text):
+                value = values[ch]
+                if value < previous:
+                    # Only a power of ten subtracts (ID is
+                    # 499, VX is not a number).
+                    if value not in (1, 10, 100):
+                        raise _CellError("#VALUE!")
+                    total -= value
+                else:
+                    total += value
+                    previous = value
+            return sign * total
+        if name == "BASE":
+            arity(2, 3)
+            number, radix = int(num(0)), int(num(1))
+            length = int(num(2)) if len(args) == 3 else 0
+            if number < 0 or not 2 <= radix <= 36 \
+                    or length < 0:
+                raise _CellError("#NUM!")
+            if length > 255:
+                raise _CellError("#VALUE!")
+            digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            out = "0" if number == 0 else ""
+            while number:
+                out = digits[number % radix] + out
+                number //= radix
+            return out.rjust(length, "0")
+        if name == "DECIMAL":
+            arity(2)
+            text = _to_text(scalar(0)).strip().upper()
+            radix = int(num(1))
+            if not 2 <= radix <= 36 or len(text) > 255:
+                raise _CellError("#NUM!")
+            if not text:
+                return 0
+            digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            total = 0
+            for ch in text:
+                digit = digits.find(ch)
+                if digit < 0 or digit >= radix:
+                    raise _CellError("#NUM!")
+                total = total * radix + digit
+            return _guard(total)
+        if name in ("BITAND", "BITOR", "BITXOR",
+                    "BITLSHIFT", "BITRSHIFT"):
+            arity(2)
+            left, right = int(num(0)), int(num(1))
+            ceiling = 2 ** 48 - 1
+            if name in ("BITLSHIFT", "BITRSHIFT"):
+                if not 0 <= left <= ceiling:
+                    raise _CellError("#NUM!")
+                shift = right if name == "BITLSHIFT" \
+                    else -right
+                if shift >= 0:
+                    if left and shift > 47:
+                        raise _CellError("#NUM!")
+                    result = left << shift
+                    if result > ceiling:
+                        raise _CellError("#NUM!")
+                    return result
+                return left >> min(-shift, 63)
+            if not 0 <= left <= ceiling \
+                    or not 0 <= right <= ceiling:
+                raise _CellError("#NUM!")
+            return {"BITAND": left & right,
+                    "BITOR": left | right,
+                    "BITXOR": left ^ right}[name]
+        if name == "UNICHAR":
+            arity(1)
+            code = int(num(0))
+            if not 1 <= code <= 0x10FFFF \
+                    or 0xD800 <= code <= 0xDFFF:
+                raise _CellError("#VALUE!")
+            return chr(code)
+        if name == "UNICODE":
+            arity(1)
+            text = _to_text(scalar(0))
+            if not text:
+                raise _CellError("#VALUE!")
+            return ord(text[0])
+        raise _CellError("#NAME?")
+
+
+    def _p41_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        """P41-OFFICE: the distribution family recorded in
+        P40 (NORM/T/CHISQ/F/BINOM/POISSON/EXPON/GAMMA/
+        BETA/WEIBULL/HYPGEOM/NEGBINOM, modern and legacy
+        spellings), CONFIDENCE/Z.TEST/T.TEST/CHISQ.TEST/
+        F.TEST/PROB, ERF/ERFC and DOLLAR/FIXED. Values
+        verified against LibreOffice 24.2.7.2; where Excel
+        and LibreOffice differ, Excel wins (domain errors
+        are #NUM!, not #VALUE!; LOGNORM.DIST x<=0 and
+        EXPON.DIST x<0 are #NUM!, not 0). Both engines run
+        the same Lanczos / incomplete-gamma / incomplete-
+        beta arithmetic, so they agree to the last digits.
+        """
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: float(_to_number(scalar(i)))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def trunc(value):
+            return int(value)
+
+        def bool_arg(i):
+            return _to_bool(scalar(i))
+
+        def num_error():
+            raise _CellError("#NUM!")
+
+        # ---- shared numeric core (mirrored in JS) ----
+        def lgamma(x):
+            # Lanczos, g=7: same coefficients both engines.
+            coeff = (0.99999999999980993, 676.5203681218851,
+                     -1259.1392167224028, 771.32342877765313,
+                     -176.61502916214059, 12.507343278686905,
+                     -0.13857109526572012, 9.9843695780195716e-6,
+                     1.5056327351493116e-7)
+            if x < 0.5:
+                return (math.log(math.pi)
+                        - math.log(abs(math.sin(math.pi * x)))
+                        - lgamma(1 - x))
+            x -= 1
+            total = coeff[0]
+            for i in range(1, 9):
+                total += coeff[i] / (x + i)
+            t = x + 7.5
+            return (0.5 * math.log(2 * math.pi)
+                    + (x + 0.5) * math.log(t) - t
+                    + math.log(total))
+
+        def gamma_fn(x):
+            if x == trunc(x) and x <= 0:
+                num_error()
+            try:
+                if x < 0:
+                    return math.pi / (math.sin(math.pi * x)
+                                      * math.exp(lgamma(1 - x)))
+                return math.exp(lgamma(x))
+            except OverflowError:
+                num_error()
+
+        def gamma_p(a, x):
+            """Regularised lower incomplete gamma P(a, x)."""
+            if x <= 0:
+                return 0.0
+            if x < a + 1:
+                term = 1.0 / a
+                total = term
+                for n in range(1, 10000):
+                    term *= x / (a + n)
+                    total += term
+                    if abs(term) < abs(total) * 1e-16:
+                        break
+                return total * math.exp(
+                    -x + a * math.log(x) - lgamma(a))
+            return 1.0 - gamma_q(a, x)
+
+        def gamma_q(a, x):
+            """Regularised upper incomplete gamma Q(a, x)."""
+            if x <= 0:
+                return 1.0
+            if x < a + 1:
+                return 1.0 - gamma_p(a, x)
+            tiny = 1e-300
+            b = x + 1 - a
+            c = 1.0 / tiny
+            d = 1.0 / b if b else 1.0 / tiny
+            h = d
+            for i in range(1, 10000):
+                an = -i * (i - a)
+                b += 2
+                d = an * d + b
+                if abs(d) < tiny:
+                    d = tiny
+                c = b + an / c
+                if abs(c) < tiny:
+                    c = tiny
+                d = 1.0 / d
+                delta = d * c
+                h *= delta
+                if abs(delta - 1) < 1e-16:
+                    break
+            return math.exp(-x + a * math.log(x)
+                            - lgamma(a)) * h
+
+        def beta_i(x, a, b):
+            """Regularised incomplete beta I_x(a, b)."""
+            if x <= 0:
+                return 0.0
+            if x >= 1:
+                return 1.0
+            front = math.exp(
+                lgamma(a + b) - lgamma(a) - lgamma(b)
+                + a * math.log(x) + b * math.log(1 - x))
+
+            def fraction(aa, bb, xx):
+                tiny = 1e-300
+                qab, qap, qam = aa + bb, aa + 1, aa - 1
+                c = 1.0
+                d = 1 - qab * xx / qap
+                if abs(d) < tiny:
+                    d = tiny
+                d = 1.0 / d
+                h = d
+                for m in range(1, 10000):
+                    m2 = 2 * m
+                    aa_step = (m * (bb - m) * xx
+                               / ((qam + m2) * (aa + m2)))
+                    d = 1 + aa_step * d
+                    if abs(d) < tiny:
+                        d = tiny
+                    c = 1 + aa_step / c
+                    if abs(c) < tiny:
+                        c = tiny
+                    d = 1.0 / d
+                    h *= d * c
+                    aa_step = (-(aa + m) * (qab + m) * xx
+                               / ((aa + m2) * (qap + m2)))
+                    d = 1 + aa_step * d
+                    if abs(d) < tiny:
+                        d = tiny
+                    c = 1 + aa_step / c
+                    if abs(c) < tiny:
+                        c = tiny
+                    d = 1.0 / d
+                    delta = d * c
+                    h *= delta
+                    if abs(delta - 1) < 3e-16:
+                        break
+                return h
+
+            if x < (a + 1) / (a + b + 2):
+                return front * fraction(a, b, x) / a
+            return 1 - front * fraction(b, a, 1 - x) / b
+
+        def erf_fn(x):
+            if x == 0:
+                return 0.0
+            return math.copysign(gamma_p(0.5, x * x), x)
+
+        def erfc_fn(x):
+            if x >= 0:
+                return gamma_q(0.5, x * x)
+            return 2 - gamma_q(0.5, x * x)
+
+        def norm_cdf(z):
+            return 0.5 * erfc_fn(-z / math.sqrt(2))
+
+        def norm_pdf(z):
+            return math.exp(-z * z / 2) / math.sqrt(
+                2 * math.pi)
+
+        def norm_inv(p):
+            # Acklam's rational start, Halley-refined with
+            # the same cdf both engines run.
+            a = (-3.969683028665376e+01, 2.209460984245205e+02,
+                 -2.759285984469534e+02, 1.383577518672690e+02,
+                 -3.066479806614716e+01, 2.506628277459239e+00)
+            b = (-5.447609879822406e+01, 1.615858368580409e+02,
+                 -1.556989798598866e+02, 6.680131188771972e+01,
+                 -1.328068155288572e+01)
+            c = (-7.784894002430293e-03, -3.223964580411365e-01,
+                 -2.400758277161838e+00, -2.549732539343734e+00,
+                 4.374664141464968e+00, 2.938163982698783e+00)
+            d = (7.784695709041462e-03, 3.224671290700398e-01,
+                 2.445134137142996e+00, 3.754408661907416e+00)
+            if p < 0.02425:
+                q = math.sqrt(-2 * math.log(p))
+                x = (((((c[0] * q + c[1]) * q + c[2]) * q
+                       + c[3]) * q + c[4]) * q + c[5]) / \
+                    ((((d[0] * q + d[1]) * q + d[2]) * q
+                      + d[3]) * q + 1)
+            elif p <= 1 - 0.02425:
+                q = p - 0.5
+                r = q * q
+                x = (((((a[0] * r + a[1]) * r + a[2]) * r
+                       + a[3]) * r + a[4]) * r + a[5]) * q / \
+                    (((((b[0] * r + b[1]) * r + b[2]) * r
+                       + b[3]) * r + b[4]) * r + 1)
+            else:
+                q = math.sqrt(-2 * math.log(1 - p))
+                x = -(((((c[0] * q + c[1]) * q + c[2]) * q
+                        + c[3]) * q + c[4]) * q + c[5]) / \
+                    ((((d[0] * q + d[1]) * q + d[2]) * q
+                      + d[3]) * q + 1)
+            for _ in range(2):
+                err = norm_cdf(x) - p
+                u = err * math.sqrt(2 * math.pi) * math.exp(
+                    x * x / 2)
+                x -= u / (1 + x * u / 2)
+            return x
+
+        def invert(cdf, p, lo, hi):
+            """Bisection inverse; brackets expand by
+            doubling. Deterministic in both engines."""
+            while cdf(lo) > p:
+                hi, lo = lo, lo - max(1.0, abs(lo))
+                if lo < -1e18:
+                    break
+            while cdf(hi) < p:
+                lo, hi = hi, hi + max(1.0, abs(hi))
+                if hi > 1e18:
+                    break
+            for _ in range(200):
+                mid = (lo + hi) / 2
+                if cdf(mid) < p:
+                    lo = mid
+                else:
+                    hi = mid
+            return (lo + hi) / 2
+
+        def t_cdf(t, df):
+            x = df / (df + t * t)
+            tail = 0.5 * beta_i(x, df / 2, 0.5)
+            return 1 - tail if t >= 0 else tail
+
+        def t_pdf(t, df):
+            return math.exp(
+                lgamma((df + 1) / 2) - lgamma(df / 2)
+                - 0.5 * math.log(df * math.pi)
+                - (df + 1) / 2 * math.log(1 + t * t / df))
+
+        def chisq_cdf(x, df):
+            return gamma_p(df / 2, x / 2)
+
+        def f_cdf(x, d1, d2):
+            if x <= 0:
+                return 0.0
+            return beta_i(d1 * x / (d1 * x + d2),
+                          d1 / 2, d2 / 2)
+
+        def log_comb(n, k):
+            return (lgamma(n + 1) - lgamma(k + 1)
+                    - lgamma(n - k + 1))
+
+        def binom_pmf(k, n, p):
+            if k < 0 or k > n:
+                return 0.0
+            if p == 0:
+                return 1.0 if k == 0 else 0.0
+            if p == 1:
+                return 1.0 if k == n else 0.0
+            return math.exp(log_comb(n, k) + k * math.log(p)
+                            + (n - k) * math.log(1 - p))
+
+        def binom_cdf(k, n, p):
+            if k < 0:
+                return 0.0
+            if k >= n:
+                return 1.0
+            if p == 0:
+                return 1.0
+            if p == 1:
+                return 0.0
+            # Sum downward from pmf(k): exact for the
+            # everyday sizes, no underflow at pmf(0).
+            term = binom_pmf(k, n, p)
+            total = term
+            for i in range(k, 0, -1):
+                term *= (i / (n - i + 1)) * ((1 - p) / p)
+                total += term
+            return min(total, 1.0)
+
+        def poisson_pmf(k, mean):
+            if mean == 0:
+                return 1.0 if k == 0 else 0.0
+            return math.exp(-mean + k * math.log(mean)
+                            - lgamma(k + 1))
+
+        def poisson_cdf(k, mean):
+            if k < 0:
+                return 0.0
+            if mean == 0:
+                return 1.0
+            term = poisson_pmf(k, mean)
+            total = term
+            for i in range(k, 0, -1):
+                term *= i / mean
+                total += term
+            return min(total, 1.0)
+
+        def negbinom_pmf(x, r, p):
+            return math.exp(
+                log_comb(x + r - 1, x) + r * math.log(p)
+                + x * math.log(1 - p))
+
+        def negbinom_cdf(x, r, p):
+            term = negbinom_pmf(x, r, p)
+            total = term
+            for i in range(x, 0, -1):
+                term *= (i / (i + r - 1)) / (1 - p)
+                total += term
+            return min(total, 1.0)
+
+        def hypgeom_pmf(x, sample, successes, population):
+            return math.exp(
+                log_comb(successes, x)
+                + log_comb(population - successes,
+                           sample - x)
+                - log_comb(population, sample))
+
+        def hypgeom_cdf(x, sample, successes, population):
+            low = max(0, sample - (population - successes))
+            if x < low:
+                return 0.0
+            term = hypgeom_pmf(x, sample, successes,
+                               population)
+            total = term
+            for i in range(x, low, -1):
+                term *= ((i / (successes - i + 1))
+                         * ((population - successes
+                             - sample + i) / (sample - i + 1)))
+                total += term
+            return min(total, 1.0)
+
+        def df_arg(i):
+            df = trunc(num(i))
+            if df < 1:
+                num_error()
+            return df
+
+        def prob_open(p):
+            if not 0 < p < 1:
+                num_error()
+            return p
+
+        # Legacy spellings that are the modern function.
+        name = {"NORMDIST": "NORM.DIST",
+                "NORMINV": "NORM.INV",
+                "NORMSDIST": "NORM.S.DIST1",
+                "NORMSINV": "NORM.S.INV",
+                "LOGINV": "LOGNORM.INV",
+                "BINOMDIST": "BINOM.DIST",
+                "CRITBINOM": "BINOM.INV",
+                "POISSON": "POISSON.DIST",
+                "EXPONDIST": "EXPON.DIST",
+                "GAMMADIST": "GAMMA.DIST",
+                "GAMMAINV": "GAMMA.INV",
+                "WEIBULL": "WEIBULL.DIST",
+                "CONFIDENCE": "CONFIDENCE.NORM",
+                "ZTEST": "Z.TEST", "TTEST": "T.TEST",
+                "CHITEST": "CHISQ.TEST",
+                "FTEST": "F.TEST"}.get(name, name)
+
+        if name in ("NORM.DIST", "NORM.S.DIST",
+                    "NORM.S.DIST1"):
+            if name == "NORM.S.DIST1":
+                arity(1)
+                return _guard(norm_cdf(num(0)))
+            if name == "NORM.S.DIST":
+                arity(2)
+                z, cumulative = num(0), bool_arg(1)
+                return _guard(norm_cdf(z) if cumulative
+                              else norm_pdf(z))
+            arity(4)
+            x, mean, sd = num(0), num(1), num(2)
+            cumulative = bool_arg(3)
+            if sd <= 0:
+                num_error()
+            z = (x - mean) / sd
+            return _guard(norm_cdf(z) if cumulative
+                          else norm_pdf(z) / sd)
+        if name in ("NORM.INV", "NORM.S.INV",
+                    "LOGNORM.INV"):
+            if name == "NORM.S.INV":
+                arity(1)
+                return _guard(norm_inv(prob_open(num(0))))
+            arity(3)
+            p, mean, sd = prob_open(num(0)), num(1), num(2)
+            if sd <= 0:
+                num_error()
+            z = norm_inv(p)
+            if name == "LOGNORM.INV":
+                return _guard(math.exp(mean + sd * z))
+            return _guard(mean + sd * z)
+        if name in ("LOGNORM.DIST", "LOGNORMDIST"):
+            if name == "LOGNORMDIST":
+                arity(3)
+                cumulative = True
+            else:
+                arity(4)
+                cumulative = bool_arg(3)
+            x, mean, sd = num(0), num(1), num(2)
+            if x <= 0 or sd <= 0:
+                num_error()
+            z = (math.log(x) - mean) / sd
+            if cumulative:
+                return _guard(norm_cdf(z))
+            return _guard(norm_pdf(z) / (x * sd))
+        if name in ("T.DIST", "T.DIST.RT", "T.DIST.2T",
+                    "TDIST"):
+            if name == "TDIST":
+                arity(3)
+                x, df, tails = num(0), df_arg(1), trunc(num(2))
+                if x < 0 or tails not in (1, 2):
+                    num_error()
+                right = 0.5 * beta_i(
+                    df / (df + x * x), df / 2, 0.5)
+                return _guard(right if tails == 1
+                              else 2 * right)
+            if name == "T.DIST":
+                arity(3)
+                x, df = num(0), df_arg(1)
+                cumulative = bool_arg(2)
+                return _guard(t_cdf(x, df) if cumulative
+                              else t_pdf(x, df))
+            arity(2)
+            x, df = num(0), df_arg(1)
+            if name == "T.DIST.2T" and x < 0:
+                num_error()
+            # Right tail direct from the incomplete beta,
+            # never 1 - cdf (that cancels to 0 far out).
+            tail = 0.5 * beta_i(df / (df + x * x),
+                                df / 2, 0.5)
+            right = tail if x >= 0 else 1 - tail
+            return _guard(right if name == "T.DIST.RT"
+                          else 2 * tail)
+        if name in ("T.INV", "T.INV.2T", "TINV"):
+            arity(2)
+            p, df = num(0), df_arg(1)
+            if name == "T.INV":
+                prob_open(p)
+                return _guard(invert(
+                    lambda t: t_cdf(t, df), p, -1.0, 1.0))
+            if not 0 < p <= 1:
+                num_error()
+            if p == 1:
+                return 0
+            return _guard(invert(
+                lambda t: t_cdf(t, df), 1 - p / 2, 0.0, 1.0))
+        if name in ("CHISQ.DIST", "CHISQ.DIST.RT",
+                    "CHIDIST"):
+            if name == "CHISQ.DIST":
+                arity(3)
+                x, df = num(0), df_arg(1)
+                cumulative = bool_arg(2)
+                if x < 0:
+                    num_error()
+                if cumulative:
+                    return _guard(chisq_cdf(x, df))
+                if x == 0:
+                    if df < 2:
+                        num_error()
+                    return 0.5 if df == 2 else 0.0
+                return _guard(math.exp(
+                    (df / 2 - 1) * math.log(x) - x / 2
+                    - (df / 2) * math.log(2)
+                    - lgamma(df / 2)))
+            arity(2)
+            x, df = num(0), df_arg(1)
+            if x < 0:
+                num_error()
+            return _guard(gamma_q(df / 2, x / 2))
+        if name in ("CHISQ.INV", "CHISQ.INV.RT", "CHIINV"):
+            arity(2)
+            p, df = num(0), df_arg(1)
+            if name == "CHISQ.INV":
+                if not 0 <= p < 1:
+                    num_error()
+                if p == 0:
+                    return 0
+            else:
+                if not 0 < p <= 1:
+                    num_error()
+                if p == 1:
+                    return 0
+                p = 1 - p
+            return _guard(invert(
+                lambda x: chisq_cdf(x, df), p, 0.0,
+                max(1.0, float(df))))
+        if name in ("F.DIST", "F.DIST.RT", "FDIST"):
+            if name == "F.DIST" or (name == "FDIST"
+                                    and len(args) == 4):
+                arity(4)
+                x, d1, d2 = num(0), df_arg(1), df_arg(2)
+                cumulative = bool_arg(3)
+                if x < 0:
+                    num_error()
+                if cumulative:
+                    return _guard(f_cdf(x, d1, d2))
+                if x == 0:
+                    if d1 < 2:
+                        raise _CellError("#NUM!")
+                    return 1.0 if d1 == 2 else 0.0
+                return _guard(math.exp(
+                    lgamma((d1 + d2) / 2) - lgamma(d1 / 2)
+                    - lgamma(d2 / 2)
+                    + (d1 / 2) * math.log(d1 / d2)
+                    + (d1 / 2 - 1) * math.log(x)
+                    - (d1 + d2) / 2
+                    * math.log(1 + d1 * x / d2)))
+            arity(3)
+            x, d1, d2 = num(0), df_arg(1), df_arg(2)
+            if x < 0:
+                num_error()
+            if x == 0:
+                return 1.0
+            return _guard(beta_i(
+                d2 / (d2 + d1 * x), d2 / 2, d1 / 2))
+        if name in ("F.INV", "F.INV.RT", "FINV"):
+            arity(3)
+            p, d1, d2 = num(0), df_arg(1), df_arg(2)
+            if name == "F.INV":
+                if not 0 <= p < 1:
+                    num_error()
+                if p == 0:
+                    return 0
+            else:
+                if not 0 < p <= 1:
+                    num_error()
+                if p == 1:
+                    return 0
+                p = 1 - p
+            return _guard(invert(
+                lambda x: f_cdf(x, d1, d2), p, 0.0, 1.0))
+        if name == "BINOM.DIST":
+            arity(4)
+            k, n, p = trunc(num(0)), trunc(num(1)), num(2)
+            cumulative = bool_arg(3)
+            if k < 0 or n < 0 or k > n or not 0 <= p <= 1:
+                num_error()
+            return _guard(binom_cdf(k, n, p) if cumulative
+                          else binom_pmf(k, n, p))
+        if name == "BINOM.DIST.RANGE":
+            arity(3, 4)
+            n, p = trunc(num(0)), num(1)
+            low = trunc(num(2))
+            high = trunc(num(3)) if len(args) == 4 else n
+            if n < 0 or not 0 <= p <= 1 or low < 0 \
+                    or high > n or high < low:
+                num_error()
+            total = 0.0
+            term = binom_pmf(low, n, p)
+            for i in range(low, high + 1):
+                if i > low:
+                    term *= ((n - i + 1) / i) * (p / (1 - p)) \
+                        if 0 < p < 1 else 0.0
+                    if p == 1:
+                        term = 1.0 if i == n else 0.0
+                total += term
+            return _guard(min(total, 1.0))
+        if name == "BINOM.INV":
+            arity(3)
+            n, p, alpha = trunc(num(0)), num(1), num(2)
+            if n < 0 or not 0 <= p <= 1 \
+                    or not 0 <= alpha <= 1:
+                num_error()
+            if alpha == 0 or p == 0:
+                return 0
+            if p == 1:
+                return n
+            # Smallest k with cdf(k) >= alpha; cdf is
+            # monotone, so binary-search it.
+            lo, hi = 0, n
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if binom_cdf(mid, n, p) >= alpha:
+                    hi = mid
+                else:
+                    lo = mid + 1
+            return lo
+        if name == "POISSON.DIST":
+            arity(3)
+            k, mean = trunc(num(0)), num(1)
+            cumulative = bool_arg(2)
+            if k < 0 or mean < 0:
+                num_error()
+            return _guard(poisson_cdf(k, mean) if cumulative
+                          else poisson_pmf(k, mean))
+        if name == "EXPON.DIST":
+            arity(3)
+            x, rate = num(0), num(1)
+            cumulative = bool_arg(2)
+            if x < 0 or rate <= 0:
+                num_error()
+            if cumulative:
+                return _guard(1 - math.exp(-rate * x))
+            return _guard(rate * math.exp(-rate * x))
+        if name == "GAMMA.DIST":
+            arity(4)
+            x, alpha, beta = num(0), num(1), num(2)
+            cumulative = bool_arg(3)
+            if x < 0 or alpha <= 0 or beta <= 0:
+                num_error()
+            if cumulative:
+                return _guard(gamma_p(alpha, x / beta))
+            if x == 0:
+                if alpha < 1:
+                    num_error()
+                return 1.0 / beta if alpha == 1 else 0.0
+            return _guard(math.exp(
+                (alpha - 1) * math.log(x) - x / beta
+                - lgamma(alpha) - alpha * math.log(beta)))
+        if name == "GAMMA.INV":
+            arity(3)
+            p, alpha, beta = num(0), num(1), num(2)
+            if not 0 <= p < 1 or alpha <= 0 or beta <= 0:
+                num_error()
+            if p == 0:
+                return 0
+            return _guard(beta * invert(
+                lambda x: gamma_p(alpha, x), p, 0.0,
+                max(1.0, alpha)))
+        if name in ("GAMMALN", "GAMMALN.PRECISE"):
+            arity(1)
+            x = num(0)
+            if x <= 0:
+                num_error()
+            return _guard(lgamma(x))
+        if name == "GAMMA":
+            arity(1)
+            return _guard(gamma_fn(num(0)))
+        if name in ("BETA.DIST", "BETADIST"):
+            if name == "BETADIST":
+                arity(3, 5)
+                cumulative = True
+                x, a, b = num(0), num(1), num(2)
+                low = num(3) if len(args) >= 4 else 0.0
+                high = num(4) if len(args) == 5 else 1.0
+            else:
+                arity(4, 6)
+                x, a, b = num(0), num(1), num(2)
+                cumulative = bool_arg(3)
+                low = num(4) if len(args) >= 5 else 0.0
+                high = num(5) if len(args) == 6 else 1.0
+            if a <= 0 or b <= 0 or low >= high \
+                    or x < low or x > high:
+                num_error()
+            scaled = (x - low) / (high - low)
+            if cumulative:
+                return _guard(beta_i(scaled, a, b))
+            if scaled in (0.0, 1.0):
+                edge = a if scaled == 0 else b
+                if edge < 1:
+                    num_error()
+                if edge > 1:
+                    return 0.0
+                other = b if scaled == 0 else a
+                return _guard(other / (high - low))
+            return _guard(math.exp(
+                (a - 1) * math.log(scaled)
+                + (b - 1) * math.log(1 - scaled)
+                - (lgamma(a) + lgamma(b) - lgamma(a + b)))
+                / (high - low))
+        if name in ("BETA.INV", "BETAINV"):
+            arity(3, 5)
+            p, a, b = num(0), num(1), num(2)
+            low = num(3) if len(args) >= 4 else 0.0
+            high = num(4) if len(args) == 5 else 1.0
+            if not 0 <= p <= 1 or a <= 0 or b <= 0 \
+                    or low >= high:
+                num_error()
+            if p == 0:
+                return _guard(low)
+            if p == 1:
+                return _guard(high)
+            scaled = invert(
+                lambda x: beta_i(x, a, b), p, 0.0, 1.0)
+            return _guard(low + scaled * (high - low))
+        if name == "WEIBULL.DIST":
+            arity(4)
+            x, alpha, beta = num(0), num(1), num(2)
+            cumulative = bool_arg(3)
+            if x < 0 or alpha <= 0 or beta <= 0:
+                num_error()
+            if cumulative:
+                return _guard(
+                    1 - math.exp(-((x / beta) ** alpha)))
+            if x == 0:
+                if alpha < 1:
+                    num_error()
+                return 1.0 / beta if alpha == 1 else 0.0
+            return _guard(
+                (alpha / beta) * (x / beta) ** (alpha - 1)
+                * math.exp(-((x / beta) ** alpha)))
+        if name in ("HYPGEOM.DIST", "HYPGEOMDIST"):
+            if name == "HYPGEOMDIST":
+                arity(4)
+                cumulative = False
+            else:
+                arity(5)
+                cumulative = bool_arg(4)
+            x = trunc(num(0))
+            sample = trunc(num(1))
+            successes = trunc(num(2))
+            population = trunc(num(3))
+            if x < 0 or sample < 0 or successes < 0 \
+                    or population < 0 or sample > population \
+                    or successes > population \
+                    or x > sample or x > successes \
+                    or sample - x > population - successes:
+                num_error()
+            if cumulative:
+                return _guard(hypgeom_cdf(
+                    x, sample, successes, population))
+            return _guard(hypgeom_pmf(
+                x, sample, successes, population))
+        if name in ("NEGBINOM.DIST", "NEGBINOMDIST"):
+            if name == "NEGBINOMDIST":
+                arity(3)
+                cumulative = False
+            else:
+                arity(4)
+                cumulative = bool_arg(3)
+            x, r, p = trunc(num(0)), trunc(num(1)), num(2)
+            if x < 0 or r < 1 or not 0 < p < 1:
+                num_error()
+            return _guard(negbinom_cdf(x, r, p)
+                          if cumulative
+                          else negbinom_pmf(x, r, p))
+        if name in ("CONFIDENCE.NORM", "CONFIDENCE.T"):
+            arity(3)
+            alpha, sd = num(0), num(1)
+            size = trunc(num(2))
+            if not 0 < alpha < 1 or sd <= 0 or size < 1:
+                num_error()
+            if name == "CONFIDENCE.NORM":
+                return _guard(norm_inv(1 - alpha / 2)
+                              * sd / math.sqrt(size))
+            if size < 2:
+                num_error()
+            crit = invert(lambda t: t_cdf(t, size - 1),
+                          1 - alpha / 2, 0.0, 1.0)
+            return _guard(crit * sd / math.sqrt(size))
+        if name in ("ERF", "ERF.PRECISE"):
+            arity(1, 2) if name == "ERF" else arity(1)
+            if len(args) == 2:
+                return _guard(erf_fn(num(1))
+                              - erf_fn(num(0)))
+            return _guard(erf_fn(num(0)))
+        if name in ("ERFC", "ERFC.PRECISE"):
+            arity(1)
+            return _guard(erfc_fn(num(0)))
+        if name in ("DOLLAR", "FIXED"):
+            if name == "DOLLAR":
+                arity(1, 2)
+                decimals = trunc(num(1)) \
+                    if len(args) == 2 else 2
+                no_commas = False
+            else:
+                arity(1, 3)
+                decimals = trunc(num(1)) \
+                    if len(args) >= 2 else 2
+                no_commas = len(args) == 3 and bool_arg(2)
+            if not -100 <= decimals <= 100:
+                raise _CellError("#VALUE!")
+            rounded = _round_half_away(num(0), decimals)
+            negative = rounded < 0
+            text = f"{abs(rounded):.{max(decimals, 0)}f}"
+            whole, _, frac = text.partition(".")
+            if not no_commas:
+                whole = f"{int(whole):,}"
+            shown = whole + ("." + frac if frac else "")
+            if name == "DOLLAR":
+                shown = "$" + shown
+            return _guard(("-" if negative else "") + shown)
+        if name == "PROB":
+            arity(3, 4)
+            xs = self.flat(args[:1], sheet_idx)
+            probs = self.flat(args[1:2], sheet_idx)
+            if len(xs) != len(probs):
+                raise _CellError("#N/A")
+            lower = num(2)
+            upper = num(3) if len(args) == 4 else lower
+            if upper < lower:
+                lower, upper = upper, lower
+            total = 0.0
+            picked = 0.0
+            for x_val, p_val in zip(xs, probs, strict=True):
+                x_num = _agg_number(x_val)
+                p_num = _agg_number(p_val)
+                if x_num is None or p_num is None:
+                    continue
+                if not 0 < p_num <= 1:
+                    num_error()
+                total += p_num
+                if lower <= x_num <= upper:
+                    picked += p_num
+            if abs(total - 1) > 1e-9:
+                num_error()
+            return _guard(picked)
+        if name in ("Z.TEST", "T.TEST", "CHISQ.TEST",
+                    "F.TEST"):
+            return self._p41_test_call(
+                name, args, sheet_idx, erfc_fn, beta_i,
+                gamma_q, f_cdf)
+        raise _CellError("#NAME?")
+
+    def _p41_test_call(self, name, args, sheet_idx,  # noqa: PLR0912,PLR0913,PLR0915,PLR0917 — one branch per test shape
+                       erfc_fn, beta_i, gamma_q, f_cdf):
+        """Z.TEST / T.TEST / CHISQ.TEST / F.TEST
+        (P41-OFFICE): one-tailed p-values as Excel spells
+        them, verified against LibreOffice."""
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: float(_to_number(scalar(i)))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def nums(i):
+            return [float(n) for v in
+                    self.flat(args[i:i + 1], sheet_idx)
+                    if (n := _agg_number(v)) is not None]
+
+        def mean_var(values):
+            count = len(values)
+            mean = sum(values) / count
+            var = (sum((v - mean) ** 2 for v in values)
+                   / (count - 1)) if count > 1 else 0.0
+            return count, mean, var
+
+        if name == "Z.TEST":
+            arity(2, 3)
+            values = nums(0)
+            if not values:
+                raise _CellError("#N/A")
+            count, mean, var = mean_var(values)
+            sd = num(2) if len(args) == 3 else math.sqrt(var)
+            if sd <= 0:
+                raise _CellError(
+                    "#NUM!" if len(args) == 3 else "#DIV/0!")
+            z = (mean - num(1)) / (sd / math.sqrt(count))
+            return _guard(
+                0.5 * erfc_fn(z / math.sqrt(2)))
+        if name == "F.TEST":
+            arity(2)
+            first, second = nums(0), nums(1)
+            if len(first) < 2 or len(second) < 2:
+                raise _CellError("#DIV/0!")
+            _, _, var1 = mean_var(first)
+            _, _, var2 = mean_var(second)
+            if var1 == 0 or var2 == 0:
+                raise _CellError("#DIV/0!")
+            ratio = var1 / var2
+            d1, d2 = len(first) - 1, len(second) - 1
+            left = f_cdf(ratio, d1, d2)
+            right = beta_i(d2 / (d2 + d1 * ratio),
+                           d2 / 2, d1 / 2)
+            return _guard(2 * min(left, right))
+        if name == "CHISQ.TEST":
+            arity(2)
+            actual = self.flat(args[:1], sheet_idx)
+            expected = self.flat(args[1:2], sheet_idx)
+            if len(actual) != len(expected):
+                raise _CellError("#N/A")
+            pairs = []
+            for a_val, e_val in zip(actual, expected,
+                                    strict=True):
+                a_num = _agg_number(a_val)
+                e_num = _agg_number(e_val)
+                if a_num is not None and e_num is not None:
+                    pairs.append((float(a_num),
+                                  float(e_num)))
+            if len(pairs) < 2 or any(
+                    e == 0 for _, e in pairs):
+                raise _CellError("#DIV/0!")
+            stat = sum((a - e) ** 2 / e for a, e in pairs)
+            return _guard(gamma_q((len(pairs) - 1) / 2,
+                                  stat / 2))
+        # T.TEST: tails 1/2, type 1 paired, 2 equal
+        # variance, 3 unequal variance (Welch).
+        arity(4)
+        first, second = nums(0), nums(1)
+        tails, kind = int(num(2)), int(num(3))
+        if tails not in (1, 2) or kind not in (1, 2, 3):
+            raise _CellError("#NUM!")
+        if kind == 1:
+            raw1 = self.flat(args[:1], sheet_idx)
+            raw2 = self.flat(args[1:2], sheet_idx)
+            if len(raw1) != len(raw2):
+                raise _CellError("#N/A")
+            diffs = []
+            for a_val, b_val in zip(raw1, raw2, strict=True):
+                a_num = _agg_number(a_val)
+                b_num = _agg_number(b_val)
+                if a_num is not None and b_num is not None:
+                    diffs.append(float(a_num)
+                                 - float(b_num))
+            if len(diffs) < 2:
+                raise _CellError("#DIV/0!")
+            count, mean, var = mean_var(diffs)
+            if var == 0:
+                raise _CellError("#DIV/0!")
+            stat = mean / math.sqrt(var / count)
+            df = count - 1
+        else:
+            if len(first) < 2 or len(second) < 2:
+                raise _CellError("#DIV/0!")
+            n1, mean1, var1 = mean_var(first)
+            n2, mean2, var2 = mean_var(second)
+            if kind == 2:
+                pooled = ((n1 - 1) * var1 + (n2 - 1) * var2) \
+                    / (n1 + n2 - 2)
+                if pooled == 0:
+                    raise _CellError("#DIV/0!")
+                stat = (mean1 - mean2) / math.sqrt(
+                    pooled * (1 / n1 + 1 / n2))
+                df = n1 + n2 - 2
+            else:
+                if var1 == 0 and var2 == 0:
+                    raise _CellError("#DIV/0!")
+                se2 = var1 / n1 + var2 / n2
+                stat = (mean1 - mean2) / math.sqrt(se2)
+                df = se2 ** 2 / (
+                    (var1 / n1) ** 2 / (n1 - 1)
+                    + (var2 / n2) ** 2 / (n2 - 1))
+                # Welch df stays fractional (verified
+                # against LibreOffice; truncating it
+                # moves the p-value in the 3rd decimal).
+                if df < 1:
+                    raise _CellError("#DIV/0!")
+        right = 0.5 * beta_i(df / (df + stat * stat),
+                             df / 2, 0.5)
+        return _guard(right if tails == 1 else 2 * right)
+
+    def _p42_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P42-OFFICE: the bond-coupon family recorded in
+        # P41 (PRICE/YIELD/ACCRINT/COUP*/DURATION/
+        # MDURATION/ODD* plus PRICEDISC/YIELDDISC/
+        # PRICEMAT/YIELDMAT/ACCRINTM), mirroring the JS
+        # p42Call exactly. Coupon dates anchor at
+        # maturity (clamped to month end, verified
+        # against LibreOffice 24.2.7.2); basis day
+        # counts follow the P37/P39 rules (30/360 via
+        # _yearfrac, actual for bases 1-3, coupon-period
+        # length 360/freq, 365/freq on basis 3, actual
+        # on basis 1). Domain errors are #NUM! (Excel;
+        # LibreOffice spells them Err:502). ODDFPRICE/
+        # ODDFYIELD read #VALUE! in LibreOffice 24.2 for
+        # every valid shape probed, so those two follow
+        # the documented Excel cash-flow structure and
+        # reduce exactly to PRICE on a regular first
+        # period; the rest are verified against
+        # LibreOffice values both file directions.
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: float(_to_number(scalar(i)))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def num_error():
+            raise _CellError("#NUM!")
+
+        def freq_basis(freq_i, basis_i):
+            freq = int(num(freq_i))
+            basis = int(num(basis_i)) \
+                if basis_i is not None and len(args) > basis_i \
+                else 0
+            if freq not in (1, 2, 4) \
+                    or basis not in (0, 1, 2, 3, 4):
+                num_error()
+            return freq, basis
+
+        def basis_only(basis_i):
+            basis = int(num(basis_i)) \
+                if len(args) > basis_i else 0
+            if basis not in (0, 1, 2, 3, 4):
+                num_error()
+            return basis
+
+        def count_days(start, end, basis):
+            if end < start:
+                return -count_days(end, start, basis)
+            if basis in (1, 2, 3):
+                return float((end - start).days)
+            return float(round(
+                _yearfrac(start, end, basis) * 360))
+
+        def fraction(start, end, basis):
+            if end < start:
+                return -fraction(end, start, basis)
+            if basis == 2:
+                return (end - start).days / 360
+            if basis == 3:
+                return (end - start).days / 365
+            return _yearfrac(start, end, basis)
+
+        def period_days(pcd, ncd, freq, basis):
+            if basis == 1:
+                return float((ncd - pcd).days)
+            return (365 if basis == 3 else 360) / freq
+
+        def schedule(settle, maturity, freq):
+            # (ncd, pcd, coupons remaining) on the
+            # maturity-anchored schedule; settlement on a
+            # coupon date makes it the previous date.
+            if settle >= maturity:
+                num_error()
+            months = 12 // freq
+            span = (maturity.year - settle.year) * 12 \
+                + maturity.month - settle.month
+            k = max(0, span // months - 1)
+            while _add_months(maturity, -k * months) <= settle:
+                k -= 1
+                if k < 0:
+                    num_error()
+            while _add_months(
+                    maturity, -(k + 1) * months) > settle:
+                k += 1
+            return (_add_months(maturity, -k * months),
+                    _add_months(maturity, -(k + 1) * months),
+                    k + 1)
+
+        def regular(settle, maturity, freq, basis):
+            ncd, pcd, count = schedule(settle, maturity, freq)
+            return {
+                "ncd": ncd, "pcd": pcd, "count": count,
+                "a": count_days(pcd, settle, basis),
+                "dsc": count_days(settle, ncd, basis),
+                "e": period_days(pcd, ncd, freq, basis)}
+
+        def price_regular(rate, yld, redemption, reg, freq):
+            coupon = 100 * rate / freq
+            exponent = reg["dsc"] / reg["e"]
+            base = 1 + yld / freq
+            if yld == 0:
+                dirty = redemption + coupon * reg["count"]
+            else:
+                v = 1 / base
+                dirty = redemption * v ** (
+                    reg["count"] - 1 + exponent) \
+                    + coupon * v ** exponent \
+                    * (1 - v ** reg["count"]) / (1 - v)
+            return dirty - coupon * reg["a"] / reg["e"]
+
+        def solve_yield(price_of, target, freq):
+            # Price falls as yield rises; bracket from
+            # just above -freq (price unbounded) upward.
+            def value(yld):
+                try:
+                    return price_of(yld)
+                except OverflowError:
+                    return math.inf
+            delta = freq / 2
+            low = -freq + delta
+            while value(low) < target:
+                delta /= 4
+                if delta < 1e-15:
+                    num_error()
+                low = -freq + delta
+            high = 1.0
+            while value(high) > target:
+                high *= 2
+                if high > 1e15:
+                    num_error()
+            for _ in range(200):
+                middle = (low + high) / 2
+                if value(middle) > target:
+                    low = middle
+                else:
+                    high = middle
+            return (low + high) / 2
+
+        def quasi_units(start, end, anchor, freq, basis):
+            # Whole-and-part quasi-coupon periods from
+            # start to end on the anchor schedule: each
+            # overlap counted over its period length.
+            months = 12 // freq
+            span = (anchor.year - start.year) * 12 \
+                + anchor.month - start.month
+            k = span // months + 1
+            while _add_months(anchor, -k * months) > start:
+                k += 1
+            while _add_months(
+                    anchor, -(k - 1) * months) <= start:
+                k -= 1
+            total = 0.0
+            guard = 0
+            while True:
+                q_start = _add_months(anchor, -k * months)
+                q_end = _add_months(
+                    anchor, -(k - 1) * months)
+                overlap_start = max(start, q_start)
+                overlap_end = min(end, q_end)
+                if overlap_end > overlap_start:
+                    total += count_days(
+                        overlap_start, overlap_end, basis) \
+                        / period_days(
+                            q_start, q_end, freq, basis)
+                if q_end >= end:
+                    return total
+                k -= 1
+                guard += 1
+                if guard > 100_000:
+                    num_error()
+
+        try:
+            if name.startswith("COUP"):
+                arity(3, 4)
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                freq, basis = freq_basis(2, 3)
+                reg = regular(settle, maturity, freq, basis)
+                if name == "COUPNCD":
+                    return reg["ncd"]
+                if name == "COUPPCD":
+                    return reg["pcd"]
+                if name == "COUPNUM":
+                    return reg["count"]
+                if name == "COUPDAYS":
+                    return _guard(reg["e"])
+                if name == "COUPDAYBS":
+                    return _guard(reg["a"])
+                return _guard(reg["dsc"])
+            if name in ("PRICE", "YIELD", "DURATION",
+                        "MDURATION"):
+                if name in ("PRICE", "YIELD"):
+                    arity(6, 7)
+                    freq, basis = freq_basis(5, 6)
+                else:
+                    arity(5, 6)
+                    freq, basis = freq_basis(4, 5)
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                rate = num(2)
+                if rate < 0:
+                    num_error()
+                reg = regular(settle, maturity, freq, basis)
+                if name == "YIELD":
+                    price, redemption = num(3), num(4)
+                    if price <= 0 or redemption <= 0:
+                        num_error()
+                    return _guard(solve_yield(
+                        lambda y: price_regular(
+                            rate, y, redemption, reg, freq),
+                        price, freq))
+                yld = num(3)
+                if yld < 0:
+                    num_error()
+                if name == "PRICE":
+                    redemption = num(4)
+                    if redemption <= 0:
+                        num_error()
+                    return _guard(price_regular(
+                        rate, yld, redemption, reg, freq))
+                coupon = 100 * rate / freq
+                exponent = reg["dsc"] / reg["e"]
+                base = 1 + yld / freq
+                dirty = 0.0
+                weighted = 0.0
+                for i in range(reg["count"]):
+                    when = (i + exponent) / freq
+                    cash = coupon + (
+                        100 if i == reg["count"] - 1 else 0)
+                    present = cash / base ** (i + exponent)
+                    dirty += present
+                    weighted += when * present
+                if dirty <= 0:
+                    num_error()
+                duration = weighted / dirty
+                return _guard(duration if name == "DURATION"
+                              else duration / base)
+            if name in ("ACCRINT", "ACCRINTM"):
+                if name == "ACCRINT":
+                    arity(6, 8)
+                    issue = _as_date(scalar(0))
+                    first = _as_date(scalar(1))
+                    settle = _as_date(scalar(2))
+                    rate, par = num(3), num(4)
+                    freq, basis = freq_basis(5, 6)
+                    start = issue
+                    if len(args) == 8 and settle > first \
+                            and not _to_bool(scalar(7)):
+                        # Excel's calc_method FALSE (the
+                        # eighth argument LibreOffice 24.2
+                        # refuses, Err:504): accrue from
+                        # the first interest date instead
+                        # of issue once settlement is past
+                        # it. TRUE keeps issue, the default.
+                        start = first
+                    if issue >= settle or rate <= 0 or par <= 0:
+                        num_error()
+                    # Basis 1 accrues actual/365 here
+                    # (verified, leap spans included),
+                    # unlike ACCRINTM's issue-year rule.
+                    span = (settle - start).days / 365 \
+                        if basis == 1 else fraction(
+                            start, settle, basis)
+                    return _guard(par * rate * span)
+                arity(3, 5)
+                issue = _as_date(scalar(0))
+                settle = _as_date(scalar(1))
+                rate = num(2)
+                par = num(3) if len(args) > 3 else 1000.0
+                basis = basis_only(4)
+                if issue >= settle or rate <= 0 or par <= 0:
+                    num_error()
+                if basis == 1:
+                    leap = issue.year % 4 == 0 and (
+                        issue.year % 100 != 0
+                        or issue.year % 400 == 0)
+                    span = (settle - issue).days \
+                        / (366 if leap else 365)
+                else:
+                    span = fraction(issue, settle, basis)
+                return _guard(par * rate * span)
+            if name in ("PRICEDISC", "YIELDDISC"):
+                arity(4, 5)
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                basis = basis_only(4)
+                if settle >= maturity:
+                    num_error()
+                if basis == 1:
+                    leap = settle.year % 4 == 0 and (
+                        settle.year % 100 != 0
+                        or settle.year % 400 == 0)
+                    span = (maturity - settle).days \
+                        / (366 if leap else 365)
+                else:
+                    span = fraction(settle, maturity, basis)
+                if name == "PRICEDISC":
+                    discount, redemption = num(2), num(3)
+                    if discount <= 0 or redemption <= 0:
+                        num_error()
+                    return _guard(
+                        redemption * (1 - discount * span))
+                price, redemption = num(2), num(3)
+                if price <= 0 or redemption <= 0 or span <= 0:
+                    num_error()
+                return _guard(
+                    (redemption - price) / price / span)
+            if name in ("PRICEMAT", "YIELDMAT"):
+                arity(5, 6)
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                issue = _as_date(scalar(2))
+                rate = num(3)
+                basis = basis_only(5)
+                if settle >= maturity or issue >= settle \
+                        or rate < 0:
+                    num_error()
+                # Each span carries its own basis
+                # fraction (basis 1 is YEARFRAC's
+                # actual/actual per span, verified).
+                to_maturity = fraction(issue, maturity, basis)
+                settle_span = fraction(settle, maturity, basis)
+                accrued_span = fraction(issue, settle, basis)
+                if name == "PRICEMAT":
+                    yld = num(4)
+                    if yld < 0:
+                        num_error()
+                    return _guard(
+                        (100 + 100 * rate * to_maturity)
+                        / (1 + yld * settle_span)
+                        - 100 * rate * accrued_span)
+                price = num(4)
+                if price <= 0 or settle_span <= 0:
+                    num_error()
+                return _guard(
+                    ((100 + 100 * rate * to_maturity)
+                     / (price + 100 * rate * accrued_span)
+                     - 1) / settle_span)
+            if name in ("ODDFPRICE", "ODDFYIELD"):
+                arity(8, 9)
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                issue = _as_date(scalar(2))
+                first = _as_date(scalar(3))
+                rate = num(4)
+                redemption = num(6)
+                freq, basis = freq_basis(7, 8)
+                if not issue < settle < first <= maturity \
+                        or rate < 0 or redemption <= 0:
+                    num_error()
+                months = 12 // freq
+                coupon = 100 * rate / freq
+                # A long first period (issue before the
+                # quasi period that ends at the first
+                # coupon) pays the accrued quasi units;
+                # a short one pays the regular coupon.
+                long_first = issue < _add_months(
+                    first, -months)
+                first_cash = coupon * quasi_units(
+                    issue, first, first, freq, basis) \
+                    if long_first else coupon
+                accrued = coupon * quasi_units(
+                    issue, settle, first, freq, basis)
+                exponent = quasi_units(
+                    settle, first, first, freq, basis)
+                dates = []
+                when = first
+                while when < maturity:
+                    dates.append(when)
+                    when = _add_months(when, months)
+                    if len(dates) > 100_000:
+                        num_error()
+                dates.append(maturity)
+
+                def oddf_price(yld):
+                    base = 1 + yld / freq
+                    dirty = 0.0
+                    for i in range(len(dates)):
+                        cash = first_cash if i == 0 else coupon
+                        if i == len(dates) - 1:
+                            cash += redemption
+                        dirty += cash / base ** (exponent + i)
+                    return dirty - accrued
+
+                if name == "ODDFPRICE":
+                    yld = num(5)
+                    if yld < 0:
+                        num_error()
+                    return _guard(oddf_price(yld))
+                price = num(5)
+                if price <= 0:
+                    num_error()
+                return _guard(solve_yield(
+                    oddf_price, price, freq))
+            if name in ("ODDLPRICE", "ODDLYIELD"):
+                arity(7, 8)
+                settle = _as_date(scalar(0))
+                maturity = _as_date(scalar(1))
+                last = _as_date(scalar(2))
+                rate = num(3)
+                redemption = num(5)
+                freq, basis = freq_basis(6, 7)
+                if not last < settle < maturity \
+                        or rate < 0 or redemption <= 0:
+                    num_error()
+                # The final payment carries interest
+                # from the last coupon to maturity and
+                # discounts at simple yield over the
+                # settlement span (verified against
+                # LibreOffice, basis 1 included).
+                final_span = fraction(last, maturity, basis)
+                settle_span = fraction(settle, maturity, basis)
+                accrued_span = fraction(last, settle, basis)
+                if name == "ODDLPRICE":
+                    yld = num(4)
+                    if yld < 0:
+                        num_error()
+                    return _guard(
+                        (redemption + 100 * rate * final_span)
+                        / (1 + yld * settle_span)
+                        - 100 * rate * accrued_span)
+                price = num(4)
+                if price <= 0 or settle_span <= 0:
+                    num_error()
+                return _guard(
+                    ((redemption + 100 * rate * final_span)
+                     / (price + 100 * rate * accrued_span)
+                     - 1) / settle_span)
+        except OverflowError:
+            raise _CellError("#NUM!") from None
+        raise _CellError("#VALUE!")
+
+    def _p43_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P43-OFFICE: SUBTOTAL and AGGREGATE (the
+        # filtered-total pair an ordinary sheet uses
+        # daily — both read #NAME? before), the
+        # French depreciation pair AMORDEGRC/AMORLINC
+        # recorded as the last financial leftover in
+        # P42, and ISERR/ERROR.TYPE. Semantics
+        # verified against LibreOffice 24.2.7.2;
+        # where Excel and LibreOffice differ, Excel
+        # wins: bad function/options numbers are
+        # #VALUE! (LibreOffice Err:502), MODE with no
+        # repeat is #N/A and MEDIAN of nothing #NUM!
+        # (LibreOffice #VALUE!), AMOR domain errors
+        # are #NUM! (LibreOffice Err:502), and a
+        # LARGE/SMALL k outside the data is #NUM!
+        # (LibreOffice #VALUE!), as Sangam's own
+        # LARGE/SMALL already answer.
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: float(_to_number(scalar(i)))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        if name in ("ISERR", "ERROR.TYPE"):
+            arity(1)
+            try:
+                self.scalar(args[0], sheet_idx)
+            except _CellError as exc:
+                if name == "ISERR":
+                    return exc.code != "#N/A"
+                code = {"#NULL!": 1, "#DIV/0!": 2,
+                        "#VALUE!": 3, "#REF!": 4,
+                        "#NAME?": 5, "#NUM!": 6,
+                        "#N/A": 7}.get(exc.code)
+                if code is None:
+                    # Sangam's own #CIRC!/#SPILL!/#CALC!
+                    # have no Excel number.
+                    raise _CellError("#N/A") from None
+                return code
+            if name == "ISERR":
+                return False
+            raise _CellError("#N/A")
+
+        if name in ("AMORDEGRC", "AMORLINC"):
+            arity(6, 7)
+            cost, salvage = num(0), num(3)
+            purchase = _as_date(scalar(1))
+            first_end = _as_date(scalar(2))
+            period = int(num(4))
+            rate = num(5)
+            basis = int(num(6)) if len(args) == 7 else 0
+            if cost <= 0 or salvage < 0 or salvage > cost \
+                    or purchase > first_end or period < 0 \
+                    or rate <= 0 or basis not in (0, 1, 2, 3, 4):
+                raise _CellError("#NUM!")
+            # The first period is prorated by the
+            # YEARFRAC from purchase to the end of the
+            # first period (verified for all five
+            # bases, basis 2 included).
+            first_fraction = _yearfrac(
+                purchase, first_end, basis)
+            if name == "AMORLINC":
+                annual = cost * rate
+                first = annual * first_fraction
+                if period == 0:
+                    return _guard(first)
+                # Later periods are the full annual
+                # amount, the cumulative total capped
+                # at cost - salvage (verified: the
+                # last period takes only what is left,
+                # then 0).
+                before = first + (period - 1) * annual
+                return _guard(min(
+                    annual,
+                    max(0.0, cost - salvage - before)))
+            # AMORDEGRC: declining balance at rate
+            # times the French coefficient for the
+            # asset's life, each period rounded to a
+            # whole number (verified, halves up).
+            life = 1 / rate
+            coefficient = (1 if life < 3 else
+                           1.5 if life < 5 else
+                           2 if life <= 6 else 2.5)
+            book = cost
+            amount = 0.0
+            for index in range(period + 1):
+                if index > 1_000_000:
+                    # A period this far out with the
+                    # book still moving is not a real
+                    # schedule; an honest error beats a
+                    # hung sheet.
+                    raise _CellError("#NUM!")
+                declining = book * rate * coefficient
+                if index == 0:
+                    declining *= first_fraction
+                elif book - declining < salvage:
+                    # The final split (verified): once
+                    # a declining period would take
+                    # the book under salvage, half the
+                    # book is taken and every later
+                    # period is 0 — even though the
+                    # remaining half may sit under
+                    # salvage.
+                    amount = _round_half_away(book / 2, 0)
+                    if index < period:
+                        return 0
+                    break
+                amount = _round_half_away(declining, 0)
+                if amount == 0 and index < period:
+                    # The book no longer moves, so no
+                    # later period can either.
+                    return 0
+                book -= amount
+            return _guard(amount)
+
+        # ---- SUBTOTAL / AGGREGATE ----
+        def filter_hidden(idx, row):
+            sheet = self.wb["sheets"][idx]
+            for cond in sheet.get("filter") or []:
+                ref = make_ref(row, cond["col"])
+                try:
+                    value = self.cell_value(idx, ref)
+                except _CellError as exc:
+                    value = exc.code
+                shown = format_value(
+                    value,
+                    sheet["cells"].get(ref, {})
+                    .get("fmt", "general"))
+                if cond["text"].lower() not in shown.lower():
+                    return True
+            return False
+
+        def nested_aggregate(idx, ref):
+            key = (idx, ref)
+            cached = self._nested_cache.get(key)
+            if cached is not None:
+                return cached
+            cell = self.wb["sheets"][idx]["cells"].get(ref)
+            raw = cell.get("v", "") if cell else ""
+            found = False
+            if raw.startswith("="):
+                try:
+                    stack = [_parse_formula(raw)]
+                except _CellError:
+                    stack = []
+                while stack and not found:
+                    node = stack.pop()
+                    if isinstance(node, tuple):
+                        if node and node[0] == "call" \
+                                and node[1] in (
+                                    "SUBTOTAL", "AGGREGATE"):
+                            found = True
+                        else:
+                            stack.extend(node)
+                    elif isinstance(node, list):
+                        stack.extend(node)
+            self._nested_cache[key] = found
+            return found
+
+        def collect(arg_nodes, ignore_manual,  # noqa: PLR0912,PLR0913,PLR0915,PLR0917 — one branch per argument shape
+                    ignore_filter, ignore_nested,
+                    ignore_errors, fn):
+            """(value, direct) entries for the refs.
+
+            A range argument skips hidden/filtered
+            rows and (when asked) cells whose formula
+            contains a nested SUBTOTAL/AGGREGATE —
+            verified: any such call anywhere in the
+            formula excludes the cell, while a direct
+            single-cell reference to a subtotal still
+            counts. COUNT never propagates an error
+            cell and COUNTA counts it, as in Excel;
+            the other functions propagate unless
+            errors are being ignored.
+            """
+            entries = []
+            for node in arg_nodes:
+                bounds = None
+                is_range = False
+                if node[0] == "range":
+                    bounds = self._range_bounds(
+                        node, sheet_idx)
+                    is_range = True
+                elif node[0] == "ref":
+                    idx = self.sheet_index(
+                        node[1], sheet_idx)
+                    row, col = parse_ref(node[2])
+                    if not (1 <= row <= MAX_ROWS
+                            and 1 <= col <= MAX_COLS):
+                        raise _CellError("#REF!")
+                    bounds = (idx, row, col, row, col)
+                elif node[0] == "name" or (
+                        node[0] == "call" and node[1] in (
+                            "OFFSET", "INDIRECT", "INDEX")):
+                    try:
+                        bounds = self._ref_bounds(
+                            node, sheet_idx)
+                        is_range = True
+                    except _CellError as exc:
+                        if exc.code != "#VALUE!":
+                            raise
+                        bounds = None
+                if bounds is not None:
+                    idx, r1, c1, r2, c2 = bounds
+                    sheet = self.wb["sheets"][idx]
+                    hidden = set(
+                        sheet.get("hidden_rows") or [])
+                    for row in range(r1, r2 + 1):
+                        if ignore_manual and row in hidden:
+                            continue
+                        if ignore_filter \
+                                and sheet.get("filter") \
+                                and filter_hidden(idx, row):
+                            continue
+                        for col in range(c1, c2 + 1):
+                            ref = make_ref(row, col)
+                            if is_range and ignore_nested \
+                                    and nested_aggregate(
+                                        idx, ref):
+                                continue
+                            try:
+                                value = self.cell_value(
+                                    idx, ref)
+                            except _CellError as exc:
+                                if ignore_errors \
+                                        or fn == 2:
+                                    continue
+                                if fn == 3:
+                                    entries.append(
+                                        (exc, False))
+                                    continue
+                                raise
+                            entries.append((value, False))
+                    continue
+                # An expression argument: AGGREGATE's
+                # array form (SUBTOTAL refuses an
+                # array, verified #VALUE!), or one
+                # direct value.
+                try:
+                    if ignore_errors:
+                        self._tolerant += 1
+                        try:
+                            value = self.node(
+                                node, sheet_idx)
+                        finally:
+                            self._tolerant -= 1
+                    else:
+                        value = self.node(node, sheet_idx)
+                except _CellError:
+                    if ignore_errors:
+                        continue
+                    raise
+                if isinstance(value, _Lambda):
+                    raise _CellError("#CALC!")
+                if isinstance(value, list):
+                    if name == "SUBTOTAL":
+                        raise _CellError("#VALUE!")
+                    for item in value:
+                        if isinstance(item, _CellError):
+                            if ignore_errors or fn == 2:
+                                continue
+                            if fn == 3:
+                                entries.append(
+                                    (item, False))
+                                continue
+                            raise item
+                        entries.append((item, False))
+                else:
+                    entries.append((value, True))
+            return entries
+
+        def aggregate_value(fn, entries, k):  # noqa: PLR0911,PLR0912,PLR0915 — one branch per function number
+            def entry_number(entry):
+                value, direct = entry
+                if isinstance(value, _CellError):
+                    return None
+                if direct:
+                    # A direct value counts the way a
+                    # direct SUM argument does: TRUE
+                    # is 1, a date its serial (both
+                    # verified); text words are not
+                    # numbers here either.
+                    if isinstance(value, bool):
+                        return 1 if value else 0
+                    if isinstance(value, date):
+                        return _a_number(value)
+                return _agg_number(value)
+
+            if fn == 3:
+                return sum(
+                    1 for value, _direct in entries
+                    if value is not None and value != "")
+            nums = [n for entry in entries
+                    if (n := entry_number(entry))
+                    is not None]
+            if fn == 2:
+                return len(nums)
+            if fn == 9:
+                return _guard(sum(nums))
+            if fn == 1:
+                if not nums:
+                    raise _CellError("#DIV/0!")
+                return _guard(sum(nums) / len(nums))
+            if fn in (4, 5):
+                if not nums:
+                    return 0
+                return max(nums) if fn == 4 else min(nums)
+            if fn == 6:
+                result = 1
+                for value in nums:
+                    result = _guard(result * value)
+                return result if nums else 0
+            if fn in (7, 8, 10, 11):
+                sample = fn in (7, 10)
+                if len(nums) < (2 if sample else 1):
+                    raise _CellError("#DIV/0!")
+                mean = sum(nums) / len(nums)
+                variance = sum(
+                    (v - mean) ** 2 for v in nums) / (
+                    len(nums) - 1 if sample
+                    else len(nums))
+                return _guard(
+                    math.sqrt(variance)
+                    if fn in (7, 8) else variance)
+            if fn == 12:
+                if not nums:
+                    raise _CellError("#NUM!")
+                ordered = sorted(nums)
+                middle = len(ordered) // 2
+                if len(ordered) % 2:
+                    return ordered[middle]
+                return _guard(
+                    (ordered[middle - 1]
+                     + ordered[middle]) / 2)
+            if fn == 13:
+                counts: dict = {}
+                for value in nums:
+                    counts[value] = counts.get(value, 0) + 1
+                best = max(counts.values(), default=0)
+                if best < 2:
+                    raise _CellError("#N/A")
+                return next(v for v in nums
+                            if counts[v] == best)
+            ordered = sorted(nums)
+            if fn in (14, 15):
+                pick = int(k)
+                if pick < 1 or pick > len(ordered):
+                    raise _CellError("#NUM!")
+                return ordered[-pick] if fn == 14 \
+                    else ordered[pick - 1]
+            if fn in (16, 17):
+                if fn == 16:
+                    fraction = k
+                    if not 0 <= fraction <= 1:
+                        raise _CellError("#NUM!")
+                else:
+                    quart = int(k)
+                    if not 0 <= quart <= 4:
+                        raise _CellError("#NUM!")
+                    fraction = quart / 4
+                if not ordered:
+                    raise _CellError("#NUM!")
+                return _guard(_percentile(
+                    ordered, fraction * 100))
+            # 18/19: the exclusive percentile/quartile.
+            if fn == 18:
+                fraction = k
+            else:
+                quart = int(k)
+                if quart not in (1, 2, 3):
+                    raise _CellError("#NUM!")
+                fraction = quart / 4
+            rank = fraction * (len(ordered) + 1)
+            if not ordered or rank < 1 \
+                    or rank > len(ordered):
+                raise _CellError("#NUM!")
+            low = int(rank)
+            if low >= len(ordered):
+                return _guard(ordered[-1])
+            return _guard(
+                ordered[low - 1]
+                + (ordered[low] - ordered[low - 1])
+                * (rank - low))
+
+        if name == "SUBTOTAL":
+            if len(args) < 2:
+                raise _CellError("#VALUE!")
+            function = int(num(0))
+            if 101 <= function <= 111:
+                ignore_manual = True
+                function -= 100
+            elif 1 <= function <= 11:
+                ignore_manual = False
+            else:
+                raise _CellError("#VALUE!")
+            entries = collect(
+                args[1:], ignore_manual,
+                # Filter-hidden rows never count in a
+                # SUBTOTAL, whichever function number
+                # (Excel); manually hidden rows count
+                # for 1-11 and not for 101-111
+                # (verified).
+                ignore_filter=True,
+                ignore_nested=True,
+                ignore_errors=False, fn=function)
+            return aggregate_value(function, entries, None)
+        # AGGREGATE
+        if len(args) < 3:
+            raise _CellError("#VALUE!")
+        function = int(num(0))
+        options = int(num(1))
+        if not 1 <= function <= 19 \
+                or not 0 <= options <= 7:
+            raise _CellError("#VALUE!")
+        ignore_nested = options in (0, 1, 2, 3)
+        ignore_hidden = options in (1, 3, 5, 7)
+        ignore_errors = options in (2, 3, 6, 7)
+        if function >= 14:
+            if len(args) != 4:
+                raise _CellError("#VALUE!")
+            k = num(3)
+            ref_args = args[2:3]
+        else:
+            k = None
+            ref_args = args[2:]
+        entries = collect(
+            ref_args, ignore_hidden, ignore_hidden,
+            ignore_nested, ignore_errors, fn=function)
+        return aggregate_value(function, entries, k)
+
+    def _p44_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P44-OFFICE: the database family (DSUM and
+        # kin, recorded in P43) and the matrix family
+        # (MMULT/MINVERSE/MDETERM/MUNIT). Semantics
+        # verified against LibreOffice 24.2.7.2;
+        # where Excel and LibreOffice differ, Excel
+        # wins: a bad field/criteria label is #VALUE!
+        # (LibreOffice Err:504), DGET with several
+        # matches is #NUM! (Err:502) and with none
+        # #VALUE! (verified), sample/population
+        # spread of too few values is #DIV/0!
+        # (LibreOffice #NUM!), a non-square or
+        # mismatched matrix is #VALUE! (Err:502) and
+        # a singular inverse is #NUM! (Err:502).
+        # MUNIT is Excel 2013, so it rides _xlfn. in
+        # XLSX (bare reads #NAME? in LibreOffice,
+        # verified) and bare in ODS (verified); the
+        # rest are pre-2007 and ride bare in both.
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        if name in ("MMULT", "MINVERSE", "MDETERM", "MUNIT"):
+            if name == "MUNIT":
+                arity(1)
+                size = int(_to_number(
+                    self.scalar(args[0], sheet_idx)))
+                if size < 1 or size * size > MAX_RANGE_CELLS:
+                    raise _CellError("#VALUE!")
+                return _array_from_grid([
+                    [1 if r == c else 0 for c in range(size)]
+                    for r in range(size)])
+
+            def matrix(node):
+                grid = self._grid(node, sheet_idx)
+                out = []
+                for row in grid:
+                    line = []
+                    for value in row:
+                        if isinstance(
+                                value, (bool, int, float, date)):
+                            line.append(float(_a_number(value)))
+                        else:
+                            # Text (numeric text too) and
+                            # blanks are #VALUE! (verified);
+                            # an error cell already raised
+                            # its own code in _grid.
+                            raise _CellError("#VALUE!")
+                    out.append(line)
+                return out
+
+            if name == "MMULT":
+                arity(2)
+                left = matrix(args[0])
+                right = matrix(args[1])
+                if len(left[0]) != len(right):
+                    raise _CellError("#VALUE!")
+                return _array_from_grid([
+                    [_guard(sum(left[r][k] * right[k][c]
+                                 for k in range(len(right))))
+                     for c in range(len(right[0]))]
+                    for r in range(len(left))])
+            arity(1)
+            grid = matrix(args[0])
+            size = len(grid)
+            if any(len(row) != size for row in grid):
+                raise _CellError("#VALUE!")
+            # Gauss-Jordan with partial pivoting, the
+            # same steps in the JS mirror so both
+            # engines answer bit-for-bit alike. A
+            # pivot that vanishes against the matrix
+            # scale is a singular matrix: MDETERM
+            # answers 0 there, MINVERSE #NUM!.
+            scale = max((abs(v) for row in grid for v in row),
+                        default=0.0)
+            work = [row[:] + [1.0 if r == c else 0.0
+                               for c in range(size)]
+                    for r, row in enumerate(grid)]
+            determinant = 1.0
+            for col in range(size):
+                pivot = max(range(col, size),
+                            key=lambda r: abs(work[r][col]))
+                if abs(work[pivot][col]) <= 1e-12 * scale:
+                    if name == "MDETERM":
+                        return 0
+                    raise _CellError("#NUM!")
+                if pivot != col:
+                    work[col], work[pivot] = \
+                        work[pivot], work[col]
+                    determinant = -determinant
+                head = work[col][col]
+                determinant *= head
+                work[col] = [v / head for v in work[col]]
+                for r in range(size):
+                    if r != col and work[r][col] != 0:
+                        factor = work[r][col]
+                        work[r] = [
+                            v - factor * p
+                            for v, p in zip(work[r], work[col],
+                                            strict=True)]
+            if name == "MDETERM":
+                return _guard(determinant)
+            return _array_from_grid([
+                [_guard(v) for v in row[size:]]
+                for row in work])
+
+        # ---- database family ----
+        arity(3)
+
+        def read_grid(node):
+            """(grid, bounds): cell errors ride as their
+            _CellError so an error in a column nobody
+            reads never poisons the answer (verified:
+            DSUM ignores an error yield in a record
+            the criteria exclude); only a matching
+            record's field, or a tested criteria
+            column, propagates it."""
+            try:
+                bounds = self._ref_bounds(node, sheet_idx)
+            except _CellError as exc:
+                if exc.code != "#VALUE!":
+                    raise
+                return self._grid(node, sheet_idx), None
+            idx, r1, c1, r2, c2 = bounds
+            grid = []
+            for r in range(r1, r2 + 1):
+                row = []
+                for c in range(c1, c2 + 1):
+                    try:
+                        row.append(self.cell_value(
+                            idx, make_ref(r, c)))
+                    except _CellError as exc:
+                        row.append(exc)
+                grid.append(row)
+            return grid, bounds
+
+        def label_key(value):
+            if isinstance(value, str):
+                return ("text", value.strip().lower())
+            if isinstance(value, bool):
+                return ("bool", value)
+            if isinstance(value, (int, float)):
+                return ("number", float(value))
+            if isinstance(value, date):
+                return ("date", value)
+            return None
+
+        database, db_bounds = read_grid(args[0])
+        criteria, crit_bounds = read_grid(args[2])
+        if not database or not database[0] \
+                or not criteria or not criteria[0]:
+            raise _CellError("#VALUE!")
+        headers = database[0]
+        width = len(headers)
+
+        field_value = self.scalar(args[1], sheet_idx)
+        if field_value is _MISSING:
+            # An omitted field counts matching records
+            # (verified for DCOUNT/DCOUNTA); the other
+            # functions have nothing to aggregate.
+            if name not in ("DCOUNT", "DCOUNTA"):
+                raise _CellError("#VALUE!")
+            field = None
+        elif isinstance(field_value, (bool, int, float)):
+            # A column number, truncating (verified,
+            # TRUE reads as column 1); outside the
+            # database is #VALUE! (verified).
+            field = int(field_value) - 1
+            if not 0 <= field < width:
+                raise _CellError("#VALUE!")
+        elif isinstance(field_value, str):
+            wanted = label_key(field_value)
+            field = next(
+                (i for i, header in enumerate(headers)
+                 if label_key(header) == wanted), None)
+            if field is None:
+                raise _CellError("#VALUE!")
+        else:
+            raise _CellError("#VALUE!")
+
+        # Each criteria column either names a database
+        # column (case-insensitive label, verified) or
+        # is a computed column: a blank or unmatched
+        # header whose formula cells answer TRUE/FALSE
+        # per record, relative rows shifting from the
+        # first data row (Excel; LibreOffice answers
+        # Err:504 there, verified — Excel wins). A
+        # constant under an unmatched header is
+        # #VALUE! (LibreOffice Err:504).
+        crit_columns = []
+        for header in criteria[0]:
+            key = label_key(header)
+            match = next(
+                (i for i, db_header in enumerate(headers)
+                 if key is not None
+                 and label_key(db_header) == key), None)
+            crit_columns.append(match)
+
+        def shift_ref(ref, delta):
+            parsed = _REF_RE.match(ref)
+            if parsed is None or parsed.group(3) == "$":
+                return ref
+            row = int(parsed.group(4)) + delta
+            if not 1 <= row <= MAX_ROWS:
+                raise _CellError("#REF!")
+            return (f"{parsed.group(1)}{parsed.group(2)}"
+                    f"{row}")
+
+        def shifted(node, delta):
+            if isinstance(node, tuple):
+                if node and node[0] in ("ref", "spill"):
+                    return (node[0], node[1],
+                            shift_ref(node[2], delta))
+                if node and node[0] == "range":
+                    return ("range", node[1],
+                            shift_ref(node[2], delta),
+                            shift_ref(node[3], delta))
+                return tuple(shifted(item, delta)
+                             for item in node)
+            if isinstance(node, list):
+                return [shifted(item, delta) for item in node]
+            return node
+
+        def computed_test(row_index, col_index, record_row):
+            if crit_bounds is None or db_bounds is None:
+                raise _CellError("#VALUE!")
+            idx, r1, c1, _r2, _c2 = crit_bounds
+            cell = self.wb["sheets"][idx]["cells"].get(
+                make_ref(r1 + row_index, c1 + col_index))
+            raw = cell.get("v", "") if cell else ""
+            if not raw.startswith("="):
+                raise _CellError("#VALUE!")
+            delta = record_row - (db_bounds[1] + 1)
+            value = self.node(
+                shifted(_parse_formula(raw), delta), idx)
+            if isinstance(value, list):
+                if len(value) != 1:
+                    raise _CellError("#VALUE!")
+                value = value[0]
+            return _to_bool(value)
+
+        crit_rows = criteria[1:] or [[None] * len(criteria[0])]
+        matching = []
+        for record_index, record in enumerate(database[1:]):
+            record_row = (db_bounds[1] + 1 + record_index
+                          if db_bounds else record_index + 2)
+            for row_index, crit_row in enumerate(crit_rows, 1):
+                ok = True
+                for j, crit_value in enumerate(crit_row):
+                    if crit_value is None or crit_value == "":
+                        continue  # a blank criteria cell
+                        # restricts nothing (verified)
+                    column = crit_columns[j]
+                    if column is None:
+                        if not computed_test(
+                                row_index, j, record_row):
+                            ok = False
+                            break
+                        continue
+                    if isinstance(crit_value, _CellError):
+                        raise crit_value
+                    cell = record[column]
+                    if isinstance(cell, _CellError):
+                        raise cell
+                    if not _criteria_match(cell, crit_value):
+                        ok = False
+                        break
+                if ok:
+                    matching.append(record)
+                    break
+
+        if name == "DGET":
+            if not matching:
+                raise _CellError("#VALUE!")
+            if len(matching) > 1:
+                raise _CellError("#NUM!")
+            value = matching[0][field]
+            if isinstance(value, _CellError):
+                raise value
+            return 0 if value is None else value
+        if field is None:
+            return len(matching)
+        values = [record[field] for record in matching]
+        for value in values:
+            if isinstance(value, _CellError):
+                # Even DCOUNT/DCOUNTA propagate a
+                # matching record's error (verified).
+                raise value
+        if name == "DCOUNTA":
+            return sum(1 for v in values
+                       if v is not None and v != "")
+        nums = [n for v in values
+                if (n := _agg_number(v)) is not None]
+        if name == "DCOUNT":
+            return len(nums)
+        if name == "DSUM":
+            return _guard(sum(nums))
+        if name == "DAVERAGE":
+            if not nums:
+                raise _CellError("#DIV/0!")
+            return _guard(sum(nums) / len(nums))
+        if name in ("DMAX", "DMIN"):
+            if not nums:
+                return 0
+            return max(nums) if name == "DMAX" else min(nums)
+        if name == "DPRODUCT":
+            result = 1
+            for value in nums:
+                result = _guard(result * value)
+            return result if nums else 0
+        sample = name in ("DSTDEV", "DVAR")
+        if len(nums) < (2 if sample else 1):
+            raise _CellError("#DIV/0!")
+        mean = sum(nums) / len(nums)
+        variance = sum((v - mean) ** 2 for v in nums) / (
+            len(nums) - 1 if sample else len(nums))
+        return _guard(math.sqrt(variance)
+                      if name.startswith("DSTDEV")
+                      else variance)
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -4995,6 +8068,176 @@ class _Evaluator:
                         and value not in modes:
                     modes.append(value)
             return _array_from_grid([[v] for v in modes])
+        if name in ("SKEW", "SKEW.P", "KURT", "AVEDEV",
+                    "DEVSQ"):
+            # Shape/spread statistics (P39-OFFICE, the
+            # P38-recorded tail), values verified in
+            # LibreOffice. Too few values or no spread is
+            # #DIV/0! (Excel; LibreOffice #VALUE! for a
+            # constant SKEW), AVEDEV of nothing #NUM!.
+            if not args:
+                raise _CellError("#VALUE!")
+            nums = nums_of(args)
+            if name == "AVEDEV" and not nums:
+                raise _CellError("#NUM!")
+            if name == "DEVSQ" and not nums:
+                raise _CellError("#DIV/0!")
+            if name == "SKEW" and len(nums) < 3:
+                raise _CellError("#DIV/0!")
+            if name == "SKEW.P" and len(nums) < 2:
+                raise _CellError("#DIV/0!")
+            if name == "KURT" and len(nums) < 4:
+                raise _CellError("#DIV/0!")
+            count = len(nums)
+            mean = sum(nums) / count
+            if name == "AVEDEV":
+                return _guard(sum(abs(v - mean)
+                                  for v in nums) / count)
+            if name == "DEVSQ":
+                return _guard(sum((v - mean) ** 2
+                                  for v in nums))
+            variance = sum((v - mean) ** 2 for v in nums)
+            if variance == 0:
+                raise _CellError("#DIV/0!")
+            if name == "SKEW.P":
+                return _guard(
+                    (sum((v - mean) ** 3 for v in nums)
+                     / count)
+                    / (variance / count) ** 1.5)
+            sample = math.sqrt(variance / (count - 1))
+            if name == "SKEW":
+                return _guard(
+                    count / ((count - 1) * (count - 2))
+                    * sum(((v - mean) / sample) ** 3
+                          for v in nums))
+            return _guard(
+                count * (count + 1)
+                / ((count - 1) * (count - 2) * (count - 3))
+                * sum(((v - mean) / sample) ** 4
+                      for v in nums)
+                - 3 * (count - 1) ** 2
+                / ((count - 2) * (count - 3)))
+        if name == "TRIMMEAN":
+            # TRIMMEAN(array, percent) (P39-OFFICE): the
+            # excluded count is percent*n rounded down to
+            # an even number, half from each end. A
+            # percent outside [0, 1) is #NUM! (Excel;
+            # LibreOffice #VALUE!, verified).
+            arity(2)
+            nums = sorted(nums_of(args[:1]))
+            percent = num(1)
+            if not nums or not 0 <= percent < 1:
+                raise _CellError("#NUM!")
+            trim = int(percent * len(nums)) // 2
+            kept = nums[trim:len(nums) - trim] \
+                if trim else nums
+            return _guard(sum(kept) / len(kept))
+        if name in ("PERCENTRANK", "PERCENTRANK.INC",
+                    "PERCENTRANK.EXC"):
+            # PERCENTRANK family (P39-OFFICE): the rank of
+            # x in the array, interpolated between values
+            # and rounded to significance digits (3 by
+            # default, verified). .INC spans 0..1 over
+            # n-1, .EXC spans 1/(n+1)..n/(n+1); x outside
+            # the data is #N/A and significance under 1
+            # is #NUM! (Excel; LibreOffice #VALUE!).
+            arity(2, 3)
+            nums = sorted(nums_of(args[:1]))
+            value = num(1)
+            significance = int(num(2)) \
+                if len(args) == 3 else 3
+            if significance < 1:
+                raise _CellError("#NUM!")
+            if not nums or value < nums[0] \
+                    or value > nums[-1]:
+                raise _CellError("#N/A")
+            index = float(nums.index(value)) \
+                if value in nums else None
+            if index is None:
+                below = max(i for i, v in enumerate(nums)
+                            if v < value)
+                index = below + (value - nums[below]) \
+                    / (nums[below + 1] - nums[below])
+            if name == "PERCENTRANK.EXC":
+                rank = (index + 1) / (len(nums) + 1)
+            elif len(nums) == 1:
+                rank = 1.0
+            else:
+                rank = index / (len(nums) - 1)
+            return _guard(_round_half_away(
+                rank, significance))
+        if name in (
+                # P40-OFFICE: the regression family and the
+                # hyperbolic / math / text tail recorded in
+                # P39 — see the branch below.
+                "SLOPE", "INTERCEPT", "CORREL", "RSQ", "STEYX",
+                "FORECAST", "FORECAST.LINEAR", "TREND",
+                "GROWTH", "LINEST", "LOGEST", "COVAR",
+                "COVARIANCE.P", "COVARIANCE.S", "STANDARDIZE",
+                "FISHER", "FISHERINV", "SINH", "COSH", "TANH",
+                "ASINH", "ACOSH", "ATANH", "SEC", "CSC", "COT",
+                "SECH", "CSCH", "COTH", "ACOT", "ACOTH",
+                "SQRTPI", "FACTDOUBLE", "MULTINOMIAL",
+                "SERIESSUM", "COMBINA", "PERMUTATIONA",
+                "ROMAN", "ARABIC", "BASE", "DECIMAL", "BITAND",
+                "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT",
+                "UNICHAR", "UNICODE"):
+            return self._p40_call(name, args, sheet_idx)
+        if name in (
+                # P41-OFFICE: distributions, tests, ERF/ERFC
+                # and DOLLAR/FIXED — see _p41_call.
+                "NORM.DIST", "NORM.S.DIST", "NORM.INV",
+                "NORM.S.INV", "LOGNORM.DIST", "LOGNORM.INV",
+                "T.DIST", "T.DIST.RT", "T.DIST.2T", "T.INV",
+                "T.INV.2T", "CHISQ.DIST", "CHISQ.DIST.RT",
+                "CHISQ.INV", "CHISQ.INV.RT", "F.DIST",
+                "F.DIST.RT", "F.INV", "F.INV.RT", "BINOM.DIST",
+                "BINOM.DIST.RANGE", "BINOM.INV",
+                "POISSON.DIST", "EXPON.DIST", "GAMMA.DIST",
+                "GAMMA.INV", "GAMMALN.PRECISE", "GAMMA",
+                "BETA.DIST", "BETA.INV", "WEIBULL.DIST",
+                "HYPGEOM.DIST", "NEGBINOM.DIST",
+                "CONFIDENCE.NORM", "CONFIDENCE.T", "Z.TEST",
+                "T.TEST", "CHISQ.TEST", "F.TEST", "NORMDIST",
+                "NORMSDIST", "NORMINV", "NORMSINV",
+                "LOGNORMDIST", "LOGINV", "TDIST", "TINV",
+                "CHIDIST", "CHIINV", "FDIST", "FINV",
+                "BINOMDIST", "CRITBINOM", "POISSON",
+                "EXPONDIST", "GAMMADIST", "GAMMAINV",
+                "GAMMALN", "BETADIST", "BETAINV", "WEIBULL",
+                "HYPGEOMDIST", "NEGBINOMDIST", "CONFIDENCE",
+                "ZTEST", "TTEST", "CHITEST", "FTEST", "PROB",
+                "ERF", "ERFC", "ERF.PRECISE", "ERFC.PRECISE",
+                "DOLLAR", "FIXED"):
+            return self._p41_call(name, args, sheet_idx)
+        if name in (
+                # P42-OFFICE: the bond-coupon family
+                # recorded in P41 — see _p42_call.
+                "ACCRINT", "ACCRINTM", "COUPDAYBS",
+                "COUPDAYS", "COUPDAYSNC", "COUPNCD",
+                "COUPNUM", "COUPPCD", "DURATION",
+                "MDURATION", "ODDFPRICE", "ODDFYIELD",
+                "ODDLPRICE", "ODDLYIELD", "PRICE",
+                "PRICEDISC", "PRICEMAT", "YIELD",
+                "YIELDDISC", "YIELDMAT"):
+            return self._p42_call(name, args, sheet_idx)
+        if name in (
+                # P43-OFFICE: SUBTOTAL/AGGREGATE, the
+                # French depreciation pair recorded in
+                # P42, and ISERR/ERROR.TYPE — see
+                # _p43_call.
+                "SUBTOTAL", "AGGREGATE", "AMORDEGRC",
+                "AMORLINC", "ISERR", "ERROR.TYPE"):
+            return self._p43_call(name, args, sheet_idx)
+        if name in (
+                # P44-OFFICE: the database and matrix
+                # families recorded in P43 — see
+                # _p44_call.
+                "DAVERAGE", "DCOUNT", "DCOUNTA", "DGET",
+                "DMAX", "DMIN", "DPRODUCT", "DSTDEV",
+                "DSTDEVP", "DSUM", "DVAR", "DVARP",
+                "MMULT", "MINVERSE", "MDETERM", "MUNIT"):
+            return self._p44_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -7472,6 +10715,77 @@ KNOWN_FUNCTIONS = frozenset({
     "AVERAGEA", "MAXA", "MINA", "STDEVA", "STDEVPA",
     "VARA", "VARPA", "MIRR", "EFFECT", "NOMINAL",
     "DAYS360",
+    # P39-OFFICE: the classic financial/statistical tail
+    # recorded in P38 — shape statistics and the
+    # discount-security / depreciation family.
+    "SKEW", "SKEW.P", "KURT", "AVEDEV", "DEVSQ",
+    "TRIMMEAN", "PERCENTRANK", "PERCENTRANK.INC",
+    "PERCENTRANK.EXC", "DOLLARDE", "DOLLARFR",
+    "FVSCHEDULE", "CUMIPMT", "CUMPRINC", "ISPMT",
+    "PDURATION", "RRI", "DB", "VDB", "DISC", "INTRATE",
+    "RECEIVED", "TBILLEQ", "TBILLPRICE", "TBILLYIELD",
+    # P40-OFFICE: regression, hyperbolic/reciprocal trig
+    # and the math/text tail recorded in P39.
+    "SLOPE", "INTERCEPT", "CORREL", "RSQ", "STEYX",
+    "FORECAST", "FORECAST.LINEAR", "TREND", "GROWTH",
+    "LINEST", "LOGEST", "COVAR", "COVARIANCE.P",
+    "COVARIANCE.S", "STANDARDIZE", "FISHER", "FISHERINV",
+    "SINH", "COSH", "TANH", "ASINH", "ACOSH", "ATANH",
+    "SEC", "CSC", "COT", "SECH", "CSCH", "COTH", "ACOT",
+    "ACOTH", "SQRTPI", "FACTDOUBLE", "MULTINOMIAL",
+    "SERIESSUM", "COMBINA", "PERMUTATIONA", "ROMAN",
+    "ARABIC", "BASE", "DECIMAL", "BITAND", "BITOR",
+    "BITXOR", "BITLSHIFT", "BITRSHIFT", "UNICHAR",
+    "UNICODE",    # P41-OFFICE: the distribution family recorded in
+    # P40 (modern and legacy spellings), the test
+    # family, ERF/ERFC and DOLLAR/FIXED.
+    "NORM.DIST", "NORM.S.DIST", "NORM.INV", "NORM.S.INV",
+    "LOGNORM.DIST", "LOGNORM.INV", "T.DIST", "T.DIST.RT",
+    "T.DIST.2T", "T.INV", "T.INV.2T", "CHISQ.DIST",
+    "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "F.DIST",
+    "F.DIST.RT", "F.INV", "F.INV.RT", "BINOM.DIST",
+    "BINOM.DIST.RANGE", "BINOM.INV", "POISSON.DIST",
+    "EXPON.DIST", "GAMMA.DIST", "GAMMA.INV",
+    "GAMMALN.PRECISE", "GAMMA", "BETA.DIST", "BETA.INV",
+    "WEIBULL.DIST", "HYPGEOM.DIST", "NEGBINOM.DIST",
+    "CONFIDENCE.NORM", "CONFIDENCE.T", "Z.TEST", "T.TEST",
+    "CHISQ.TEST", "F.TEST", "NORMDIST", "NORMSDIST",
+    "NORMINV", "NORMSINV", "LOGNORMDIST", "LOGINV",
+    "TDIST", "TINV", "CHIDIST", "CHIINV", "FDIST", "FINV",
+    "BINOMDIST", "CRITBINOM", "POISSON", "EXPONDIST",
+    "GAMMADIST", "GAMMAINV", "GAMMALN", "BETADIST",
+    "BETAINV", "WEIBULL", "HYPGEOMDIST", "NEGBINOMDIST",
+    "CONFIDENCE", "ZTEST", "TTEST", "CHITEST", "FTEST",
+    "PROB", "ERF", "ERFC", "ERF.PRECISE", "ERFC.PRECISE",
+    "DOLLAR", "FIXED",
+    # P42-OFFICE: the bond-coupon family recorded in
+    # P41 — coupon schedule, price/yield/duration,
+    # accrued interest, odd first/last periods and the
+    # discount/maturity securities. All pre-2007
+    # spellings, bare in XLSX and ODS (verified).
+    "ACCRINT", "ACCRINTM", "COUPDAYBS", "COUPDAYS",
+    "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD",
+    "DURATION", "MDURATION", "ODDFPRICE", "ODDFYIELD",
+    "ODDLPRICE", "ODDLYIELD", "PRICE", "PRICEDISC",
+    "PRICEMAT", "YIELD", "YIELDDISC", "YIELDMAT",
+    # P43-OFFICE: SUBTOTAL/AGGREGATE, the French
+    # depreciation pair recorded in P42, and
+    # ISERR/ERROR.TYPE. AGGREGATE is Excel 2010, so
+    # it rides _xlfn. in XLSX and COM.MICROSOFT. in
+    # ODS (verified); the rest are pre-2007 and
+    # ride bare in both.
+    "SUBTOTAL", "AGGREGATE", "AMORDEGRC",
+    "AMORLINC", "ISERR", "ERROR.TYPE",
+    # P44-OFFICE: the database family and the matrix
+    # family recorded in P43. MUNIT is Excel 2013, so
+    # it rides _xlfn. in XLSX (bare reads #NAME? in
+    # LibreOffice, verified) and bare in ODS
+    # (verified); the rest are pre-2007 and ride
+    # bare in both.
+    "DAVERAGE", "DCOUNT", "DCOUNTA", "DGET", "DMAX",
+    "DMIN", "DPRODUCT", "DSTDEV", "DSTDEVP", "DSUM",
+    "DVAR", "DVARP", "MMULT", "MINVERSE", "MDETERM",
+    "MUNIT",
 })
 
 
@@ -7512,8 +10826,81 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "STDEVA", "STDEVPA", "VARA", "VARPA", "DAYS360",
     "AVERAGEA", "MAXA", "MINA", "MIRR", "EFFECT",
     "NOMINAL",
+    # P39-OFFICE: the statistics dispatch in
+    # _everyday_call; the financial tail dispatches in
+    # _financial_call and rides this set so an existing
+    # defined name with its spelling is kept and wins
+    # at call time, as with the P36-P38 families.
+    "SKEW", "SKEW.P", "KURT", "AVEDEV", "DEVSQ",
+    "TRIMMEAN", "PERCENTRANK", "PERCENTRANK.INC",
+    "PERCENTRANK.EXC", "DOLLARDE", "DOLLARFR",
+    "FVSCHEDULE", "CUMIPMT", "CUMPRINC", "ISPMT",
+    "PDURATION", "RRI", "DB", "VDB", "DISC", "INTRATE",
+    "RECEIVED", "TBILLEQ", "TBILLPRICE", "TBILLYIELD",
+    # P40-OFFICE: dispatch in _everyday_call via
+    # _p40_call; rides this set so an existing defined
+    # name with its spelling keeps winning, as before.
+    "SLOPE", "INTERCEPT", "CORREL", "RSQ", "STEYX",
+    "FORECAST", "FORECAST.LINEAR", "TREND", "GROWTH",
+    "LINEST", "LOGEST", "COVAR", "COVARIANCE.P",
+    "COVARIANCE.S", "STANDARDIZE", "FISHER", "FISHERINV",
+    "SINH", "COSH", "TANH", "ASINH", "ACOSH", "ATANH",
+    "SEC", "CSC", "COT", "SECH", "CSCH", "COTH", "ACOT",
+    "ACOTH", "SQRTPI", "FACTDOUBLE", "MULTINOMIAL",
+    "SERIESSUM", "COMBINA", "PERMUTATIONA", "ROMAN",
+    "ARABIC", "BASE", "DECIMAL", "BITAND", "BITOR",
+    "BITXOR", "BITLSHIFT", "BITRSHIFT", "UNICHAR",
+    "UNICODE",    # P41-OFFICE: dispatch in _everyday_call via
+    # _p41_call; rides this set so an existing defined
+    # name with its spelling keeps winning, as before.
+    "NORM.DIST", "NORM.S.DIST", "NORM.INV", "NORM.S.INV",
+    "LOGNORM.DIST", "LOGNORM.INV", "T.DIST", "T.DIST.RT",
+    "T.DIST.2T", "T.INV", "T.INV.2T", "CHISQ.DIST",
+    "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "F.DIST",
+    "F.DIST.RT", "F.INV", "F.INV.RT", "BINOM.DIST",
+    "BINOM.DIST.RANGE", "BINOM.INV", "POISSON.DIST",
+    "EXPON.DIST", "GAMMA.DIST", "GAMMA.INV",
+    "GAMMALN.PRECISE", "GAMMA", "BETA.DIST", "BETA.INV",
+    "WEIBULL.DIST", "HYPGEOM.DIST", "NEGBINOM.DIST",
+    "CONFIDENCE.NORM", "CONFIDENCE.T", "Z.TEST", "T.TEST",
+    "CHISQ.TEST", "F.TEST", "NORMDIST", "NORMSDIST",
+    "NORMINV", "NORMSINV", "LOGNORMDIST", "LOGINV",
+    "TDIST", "TINV", "CHIDIST", "CHIINV", "FDIST", "FINV",
+    "BINOMDIST", "CRITBINOM", "POISSON", "EXPONDIST",
+    "GAMMADIST", "GAMMAINV", "GAMMALN", "BETADIST",
+    "BETAINV", "WEIBULL", "HYPGEOMDIST", "NEGBINOMDIST",
+    "CONFIDENCE", "ZTEST", "TTEST", "CHITEST", "FTEST",
+    "PROB", "ERF", "ERFC", "ERF.PRECISE", "ERFC.PRECISE",
+    "DOLLAR", "FIXED",
+    # P42-OFFICE: the bond-coupon family recorded in
+    # P41 — coupon schedule, price/yield/duration,
+    # accrued interest, odd first/last periods and the
+    # discount/maturity securities. All pre-2007
+    # spellings, bare in XLSX and ODS (verified).
+    "ACCRINT", "ACCRINTM", "COUPDAYBS", "COUPDAYS",
+    "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD",
+    "DURATION", "MDURATION", "ODDFPRICE", "ODDFYIELD",
+    "ODDLPRICE", "ODDLYIELD", "PRICE", "PRICEDISC",
+    "PRICEMAT", "YIELD", "YIELDDISC", "YIELDMAT",
+    # P43-OFFICE: SUBTOTAL/AGGREGATE, the French
+    # depreciation pair recorded in P42, and
+    # ISERR/ERROR.TYPE. AGGREGATE is Excel 2010, so
+    # it rides _xlfn. in XLSX and COM.MICROSOFT. in
+    # ODS (verified); the rest are pre-2007 and
+    # ride bare in both.
+    "SUBTOTAL", "AGGREGATE", "AMORDEGRC",
+    "AMORLINC", "ISERR", "ERROR.TYPE",
+    # P44-OFFICE: the database family and the matrix
+    # family recorded in P43. MUNIT is Excel 2013, so
+    # it rides _xlfn. in XLSX (bare reads #NAME? in
+    # LibreOffice, verified) and bare in ODS
+    # (verified); the rest are pre-2007 and ride
+    # bare in both.
+    "DAVERAGE", "DCOUNT", "DCOUNTA", "DGET", "DMAX",
+    "DMIN", "DPRODUCT", "DSTDEV", "DSTDEVP", "DSUM",
+    "DVAR", "DVARP", "MMULT", "MINVERSE", "MDETERM",
+    "MUNIT",
 })
-
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
     """YEARFRAC (P37-OFFICE), Excel's five bases, verified
@@ -9504,6 +12891,47 @@ _XLFN_FUNCTIONS = frozenset({
     "FLOOR.PRECISE", "ISO.CEILING", "NETWORKDAYS.INTL",
     "WORKDAY.INTL", "TEXTSPLIT", "REGEXTEST",
     "REGEXEXTRACT", "REGEXREPLACE",
+    # P39-OFFICE: verified against LibreOffice 24.2.7.2
+    # — bare these read #NAME? there, with _xlfn. they
+    # calculate; the rest of the P39 tail is old enough
+    # to ride bare.
+    "SKEW.P", "PERCENTRANK.INC", "PERCENTRANK.EXC",
+    "PDURATION", "RRI",
+    # P40-OFFICE: verified against LibreOffice 24.2.7.2
+    # — bare these read #NAME? there, with _xlfn. they
+    # calculate; the rest of the P40 family is old
+    # enough to ride bare.
+    "FORECAST.LINEAR", "COVARIANCE.P", "COVARIANCE.S",
+    "SEC", "CSC", "COT", "SECH", "CSCH", "COTH", "ACOT",
+    "ACOTH", "COMBINA", "PERMUTATIONA", "ARABIC", "BASE",
+    "DECIMAL", "BITAND", "BITOR", "BITXOR", "BITLSHIFT",
+    "BITRSHIFT", "UNICHAR", "UNICODE",
+    # P41-OFFICE: verified against LibreOffice 24.2.7.2
+    # — bare these read #NAME? there, with _xlfn. they
+    # calculate (BINOM.DIST.RANGE is preserved only;
+    # LibreOffice cannot calculate it yet). The legacy
+    # spellings, ERF/ERFC, DOLLAR/FIXED and GAMMALN are
+    # old enough to ride bare.
+    "NORM.DIST", "NORM.S.DIST", "NORM.INV", "NORM.S.INV",
+    "LOGNORM.DIST", "LOGNORM.INV", "T.DIST", "T.DIST.RT",
+    "T.DIST.2T", "T.INV", "T.INV.2T", "CHISQ.DIST",
+    "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "F.DIST",
+    "F.DIST.RT", "F.INV", "F.INV.RT", "BINOM.DIST",
+    "BINOM.DIST.RANGE", "BINOM.INV", "POISSON.DIST",
+    "EXPON.DIST", "GAMMA.DIST", "GAMMA.INV",
+    "GAMMALN.PRECISE", "GAMMA", "BETA.DIST", "BETA.INV",
+    "WEIBULL.DIST", "HYPGEOM.DIST", "NEGBINOM.DIST",
+    "CONFIDENCE.NORM", "CONFIDENCE.T", "Z.TEST", "T.TEST",
+    "CHISQ.TEST", "F.TEST", "ERF.PRECISE", "ERFC.PRECISE",
+    # P43-OFFICE: AGGREGATE is Excel 2010 — bare it
+    # reads #NAME? in LibreOffice, with _xlfn. it
+    # calculates (verified).
+    "AGGREGATE",
+    # P44-OFFICE: MUNIT is Excel 2013 — bare it
+    # reads #NAME? in LibreOffice, with _xlfn. it
+    # calculates (verified); the database/matrix
+    # rest are pre-2007 and ride bare.
+    "MUNIT",
 })
 
 
@@ -12069,7 +15497,7 @@ _ODS_DATA_STYLE_NAMES = {"percent": "Npct", "currency": "Ncur",
                          "date": "Ndate", "number": "Nnum"}
 
 
-def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912 — one branch per token shape
+def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 — one branch per token shape
     """``=SUM(B2:B3)+Notes!A1`` -> ``of:=SUM([.B2:.B3])+[Notes.A1]``.
 
     The inverse of document.odf_formula_to_excel, token-based so string
@@ -12152,13 +15580,84 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912 — one b
                          # calculates COM.MICROSOFT.* here,
                          # #NAME? bare or _xlfn.).
                          "NETWORKDAYS.INTL",
-                         "WORKDAY.INTL", "ISO.CEILING"):
+                         "WORKDAY.INTL", "ISO.CEILING",
+                         # P39-OFFICE: PERCENTRANK.INC/.EXC
+                         # ride COM.MICROSOFT.* in ODS and
+                         # LibreOffice calculates them
+                         # (verified); SKEW.P rides its
+                         # native SKEWP spelling below and
+                         # PDURATION/RRI ride bare.
+                         "PERCENTRANK.INC",
+                         "PERCENTRANK.EXC",
+                         # P40-OFFICE: FORECAST.LINEAR and
+                         # COVARIANCE.P/.S ride
+                         # COM.MICROSOFT.* in ODS (verified
+                         # by LibreOffice conversion); the
+                         # rest of the P40 family is native
+                         # there and rides bare.
+                         "FORECAST.LINEAR",
+                         "COVARIANCE.P",
+                         "COVARIANCE.S",
+                         # P41-OFFICE: the modern
+                         # distribution/test family rides
+                         # COM.MICROSOFT.* in ODS and
+                         # LibreOffice calculates it
+                         # (verified; F.DIST/F.INV too,
+                         # whose native FDIST/FINV ODS
+                         # spellings mean the modern
+                         # left tail, not the legacy
+                         # right tail). BINOM.DIST.RANGE
+                         # and GAMMA are native there and
+                         # ride bare, as do the legacy
+                         # spellings except the LEGACY.*
+                         # set below.
+                         "NORM.DIST", "NORM.S.DIST",
+                         "NORM.INV", "NORM.S.INV",
+                         "LOGNORM.DIST", "LOGNORM.INV",
+                         "T.DIST", "T.DIST.RT", "T.DIST.2T",
+                         "T.INV", "T.INV.2T", "CHISQ.DIST",
+                         "CHISQ.DIST.RT", "CHISQ.INV",
+                         "CHISQ.INV.RT", "F.DIST",
+                         "F.DIST.RT", "F.INV", "F.INV.RT",
+                         "BINOM.DIST", "BINOM.INV",
+                         "POISSON.DIST", "EXPON.DIST",
+                         "GAMMA.DIST", "GAMMA.INV",
+                         "GAMMALN.PRECISE", "BETA.DIST",
+                         "BETA.INV", "WEIBULL.DIST",
+                         "HYPGEOM.DIST", "NEGBINOM.DIST",
+                         "CONFIDENCE.NORM", "CONFIDENCE.T",
+                         "Z.TEST", "T.TEST", "CHISQ.TEST",
+                         "F.TEST", "ERF.PRECISE",
+                         "ERFC.PRECISE",
+                         # P43-OFFICE: AGGREGATE rides
+                         # COM.MICROSOFT. in ODS and
+                         # LibreOffice calculates it
+                         # (verified by conversion; bare
+                         # reads #NAME? there).
+                         "AGGREGATE"):
                 # CEILING/FLOOR join the COM.MICROSOFT.
                 # spelling (P36-OFFICE, verified): the bare
                 # ODF functions have different negative
                 # semantics, the Microsoft ones are Excel's
                 # legacy pair Sangam evaluates.
                 out.append(f"COM.MICROSOFT.{upper}")
+            elif upper in ("NORMSDIST", "NORMSINV",
+                           "TDIST", "CHIDIST", "CHIINV",
+                           "FDIST", "FINV", "CHITEST"):
+                # P41-OFFICE: these legacy spellings
+                # ride LEGACY.* in ODS (verified:
+                # bare CHIDIST/CHIINV/NORMSDIST/
+                # NORMSINV/CHITEST read #NAME? in
+                # LibreOffice, and bare FDIST/FINV
+                # there mean the modern F.DIST/
+                # F.INV left tail); import maps
+                # LEGACY.* back.
+                out.append(f"LEGACY.{upper}")
+            elif upper == "SKEW.P":
+                # LibreOffice's native ODS spelling
+                # (P39-OFFICE, verified by conversion);
+                # import maps SKEWP back to SKEW.P.
+                out.append("SKEWP")
             elif upper in ("LET", "LAMBDA", "ISOMITTED", "MAP",
                            "REDUCE", "SCAN", "BYROW", "BYCOL",
                            "MAKEARRAY", "XMATCH",

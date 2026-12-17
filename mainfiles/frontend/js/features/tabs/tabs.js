@@ -382,10 +382,33 @@ function openTabPicker(fromEnd = false) {
   // clicks from "+": open, then the name), and each Pages row lists the
   // plain feature names inside it. Sidebar law and the grouped IA are
   // unchanged; "All features" still holds the full grouped map.
-  const groups = featuresByGroup();
-  const START_HERE = ['create.documents', 'work.automations', 'work.email',
-    'work.calendar', 'create.image', 'knowledge.files']
-    .map((id) => resolveFeature(id)).filter(Boolean);
+  // P39-UI32-CUSTOM: the "+" menu is the user's (the P38-CUSTOMIZE
+  // deferral). Start here is their chosen list in their order;
+  // hidden features leave this menu entirely — groups, Start here
+  // and the Pages name hints — while staying reachable from Pages
+  // and Ctrl+P, so hiding never removes a destination. A stored
+  // list that cannot be read falls back to the shipped Start here;
+  // an empty list is a choice and is respected.
+  const pickerList = (key) => {
+    try {
+      const parsed = JSON.parse(getSetting(key) || '[]');
+      return Array.isArray(parsed)
+        ? [...new Set(parsed.filter((id) => typeof id === 'string'))]
+        : null;
+    } catch { return null; }
+  };
+  const hiddenIds = new Set(pickerList('pickerHiddenFeatures') || []);
+  const groups = featuresByGroup()
+    .map(({ dest, feats }) => ({
+      dest, feats: feats.filter((f) => !hiddenIds.has(f.id)),
+    }))
+    .filter((g) => g.feats.length);
+  const startIds = pickerList('pickerStartHere')
+    || ['create.documents', 'work.automations', 'work.email',
+      'work.calendar', 'create.image', 'knowledge.files'];
+  const START_HERE = startIds.slice(0, 10)
+    .map((id) => resolveFeature(id))
+    .filter((f) => f && !hiddenIds.has(f.id));
   const active = openTabs.find((tab) => tab.id === activeTabId);
   const currentDest = active && Object.hasOwn(TOOL_DEFS, active.tool || '')
     ? active.tool
@@ -426,10 +449,10 @@ function openTabPicker(fromEnd = false) {
       <button type="button" data-new-chat-workspace data-picker-search="new chat tab conversation">
         <i class="fa-solid fa-message" aria-hidden="true"></i><span>New Chat tab</span>
       </button>
-      <div data-picker-start-group>
+      ${START_HERE.length ? `<div data-picker-start-group>
         <div class="tab-picker-group" role="presentation">Start here</div>
         ${START_HERE.map(startBtn).join('')}
-      </div>
+      </div>` : ''}
       <div class="tab-picker-group" role="presentation">Pages</div>
       ${Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
         <button type="button" data-tab-page="${tool}" title="${esc(def.desc)}"
@@ -444,6 +467,10 @@ function openTabPicker(fromEnd = false) {
         ${others.map((g) => groupHtml(g, GROUP_LABELS[g.dest] || g.dest)).join('')}
       </div>
       <p class="tab-picker-empty" data-picker-empty role="status" hidden>No feature matches. Try another word, or press Ctrl+P.</p>
+      <button type="button" class="tab-picker-all" data-picker-customise
+        title="Choose Start here and hide features you do not use">
+        <i class="fa-solid fa-gear" aria-hidden="true"></i><span>Customise this menu</span>
+      </button>
     </div>`;
 
   document.body.appendChild(picker);
@@ -472,6 +499,8 @@ function openTabPicker(fromEnd = false) {
     // name appears once, in its group.
     const startGroup = picker.querySelector('[data-picker-start-group]');
     if (startGroup) startGroup.hidden = Boolean(q);
+    const customiseBtn = picker.querySelector('[data-picker-customise]');
+    if (customiseBtn) customiseBtn.hidden = Boolean(q);
     if (q && othersEl.hidden) allBtn.click();
     let any = false;
     for (const btn of picker.querySelectorAll('[data-picker-search]')) {
@@ -541,6 +570,11 @@ function openTabPicker(fromEnd = false) {
       showTool(button.dataset.tabPage);
     });
   });
+  picker.querySelector('[data-picker-customise]')
+    ?.addEventListener('click', () => {
+      closeTabPicker();
+      showToolSection('settings', 'personalization');
+    });
   if (fromEnd) visibleButtons().at(-1)?.focus();
   else searchInput.focus();
 }

@@ -6,7 +6,15 @@
  *
  * The Settings page renders from this schema: searchable, resettable,
  * persisted server-side via /user/settings (localStorage as cache).
+ *
+ * P43-PERF: first load imports the generated settings_core.js
+ * (key/type/default/option values only); this full schema loads
+ * lazily with the Settings page. After editing a setting here run
+ * `node scripts/generate_settings_core.mjs` — tests pin the drift.
  */
+import { OUTPUT_STYLE_OPTIONS } from './settings_core.js';
+
+export { OUTPUT_STYLE_OPTIONS };
 export const SETTING_CATEGORIES = [
   { id: 'general',     label: 'General',            icon: 'fa-gear' },
   { id: 'appearance',  label: 'Appearance',         icon: 'fa-palette' },
@@ -29,18 +37,9 @@ export const SETTING_CATEGORIES = [
   // learn/insights are sub-pages not settings categories.
 ];
 
-export const OUTPUT_STYLE_OPTIONS = [
-  { v: 'normal', l: 'Standard' },
-  { v: 'concise', l: 'Concise' },
-  { v: 'verbose', l: 'Detailed' },
-  { v: 'formal', l: 'Formal' },
-  { v: 'teacher', l: 'Educational' },
-  // P3-58: the wire value stays 'adhd' (persisted user settings +
-  // per-request payloads) but the UI never shows that framing —
-  // the pack is just "Concise replies".
-  { v: 'adhd', l: 'Concise replies' },
-  { v: 'no-slop', l: 'No-slop' },
-];
+// OUTPUT_STYLE_OPTIONS lives in settings_core.js (the composer
+// popover needs its labels on first load; P3-58: the wire value
+// stays 'adhd' but the UI label is just "Concise replies").
 
 export const SETTINGS_SCHEMA = [
   // ---- General ----
@@ -123,6 +122,19 @@ export const SETTINGS_SCHEMA = [
     default: true, category: 'chat' },
   { key: 'showMessageAvatars', label: 'Show message pictures', description: 'Show the small picture beside each message in a chat.', type: 'boolean',
     default: true, category: 'chat' },
+  // P39-UI32-CUSTOM: the "+" menu is yours (deferred in P38-CUSTOMIZE),
+  // plus letter spacing and exact chat width. The picker lists are
+  // JSON-string settings edited in Personalization › Your + menu, never
+  // as raw JSON (FRIENDLY_EDITOR_ONLY_KEYS below).
+  { key: 'pickerStartHere', label: 'Start here in the + menu', description: 'The everyday jobs named first in the + menu, in your order. Change them in Personalization, under Your + menu.', type: 'string',
+    default: '["create.documents","work.automations","work.email","work.calendar","create.image","knowledge.files"]', category: 'appearance' },
+  { key: 'pickerHiddenFeatures', label: 'Hidden from the + menu', description: 'Features you hid from the + menu. They stay reachable from Pages and Ctrl+P. Change them in Personalization, under Your + menu.', type: 'string',
+    default: '[]', category: 'appearance' },
+  { key: 'letterSpacing', label: 'Letter spacing', description: 'Space between letters. Wider spacing is easier to read for many people.', type: 'select',
+    options: [{ v: 'normal', l: 'Normal' }, { v: 'wide', l: 'Wide' }, { v: 'wider', l: 'Wider' }],
+    default: 'normal', category: 'appearance' },
+  { key: 'chatColumnWidth', label: 'Chat width (exact pixels)', description: 'Exact width of the conversation column. 0 uses Widescreen mode; 560 to 1600 sets exact pixels (values outside are held to that range).', type: 'number',
+    default: 0, min: 0, max: 1600, step: 20, category: 'chat' },
   // P38-ARTIFACT-PANEL: the side panel beside chat.
   { key: 'artifactOpenMode', label: 'Open artifacts and files', description: 'Where a document, artifact or chat file opens when you open it from the conversation: in the side panel beside the chat (you keep chatting), or as a full tab that replaces the chat. On phones the side panel becomes a sheet over the chat.', type: 'select',
     options: [{ v: 'beside', l: 'Side panel beside the chat' }, { v: 'tab', l: 'Full tab' }],
@@ -132,6 +144,27 @@ export const SETTINGS_SCHEMA = [
     default: 'right', category: 'appearance' },
   { key: 'panelWidth', label: 'Side panel width (%)', description: 'How much of the window the side panel takes on wide screens. Dragging the divider between chat and panel changes this too.', type: 'number',
     default: 50, min: 30, max: 70, category: 'appearance' },
+  // P40-UI33: the inspector (details beside a tool) was the recorded
+  // fixed-300px leftover; it is the user's width now.
+  { key: 'inspectorWidth', label: 'Details panel width', description: 'Width in pixels of the details panel beside tools on wide screens. On phones it still stacks full-width.', type: 'number',
+    default: 300, min: 240, max: 560, step: 10, category: 'appearance' },
+  // P41-UI34: space between messages was fixed; it is the user's now.
+  // Comfortable (default) writes no CSS rule, so reset is exact.
+  { key: 'messageSpacing', label: 'Space between messages', description: 'How much room sits between messages in a chat.', type: 'select',
+    options: [{ v: 'compact', l: 'Compact' }, { v: 'comfortable', l: 'Comfortable' }, { v: 'roomy', l: 'Roomy' }],
+    default: 'comfortable', category: 'chat' },
+  // P42-UI35: long code lines scrolled sideways (hard on phones);
+  // wrapping is the user's choice. Off (default) writes no CSS rule.
+  { key: 'codeLinesWrap', label: 'Wrap long code lines', description: 'Long lines in code blocks wrap to the next line instead of scrolling sideways. Helpful on phones.', type: 'boolean',
+    default: false, category: 'chat' },
+  // P43-UI36: usage screen opening range was fixed at 14 days.
+  { key: 'analyticsDefaultRange', label: 'Usage screen opens on', description: 'Which period the Usage screen shows first. You can still change it there each time.', type: 'select',
+    options: [{ v: '7', l: 'Last 7 days' }, { v: '14', l: 'Last 14 days' }, { v: '30', l: 'Last 30 days' }],
+    default: '14', category: 'privacy' },
+  // P44-UI37: calendar opening view was fixed at Month.
+  { key: 'calendarDefaultView', label: 'Calendar opens on', description: 'Which view the Calendar shows first. You can still change it there each time.', type: 'select',
+    options: [{ v: 'month', l: 'Month' }, { v: 'week', l: 'Week' }, { v: 'agenda', l: 'Agenda (next 30 days)' }],
+    default: 'month', category: 'general' },
 
   // ---- Chat & Composer ----
   { key: 'composerSendKey', label: 'Send message with', type: 'select',
@@ -331,10 +364,11 @@ export const SETTINGS_SCHEMA = [
   { key: 'uiScale', label: "UI scale", description: "Scale the whole interface (spacing and icons too), 0.9\u20131.5\u00d7.", type: 'number', default: 1, min: 0.9, max: 1.5, step: 0.05, category: 'appearance' },
   { key: 'customFontFamily', label: "Custom font family", description: "Any installed font name, e.g. Georgia or JetBrains Mono. Empty uses the preset above.", type: 'string', default: '', category: 'appearance' },
   { key: 'monoFontFamily', label: "Code font family", description: "Any installed monospace font name for code. Empty uses the default.", type: 'string', default: '', category: 'appearance' },
-  { key: 'chatBackground', label: "Chat background", description: "Hand-drawn chalk artwork behind the conversation. Scenes are the main theme (lotus dawn by default); devotional images are there if you want them. Pick with pictures in Background artwork below.", type: 'select', options: [{ v: 'none', l: "None" }, { v: 'scene-lotus-dawn', l: "Lotus at dawn — chalk" }, { v: 'scene-diya', l: "Diya — chalk" }, { v: 'scene-peacock-feather', l: "Peacock feather — chalk" }, { v: 'scene-temple-himalaya', l: "Temple & Himalaya — chalk" }, { v: 'scene-ganga-ghat', l: "Ganga ghat — chalk" }, { v: 'scene-banyan', l: "Banyan tree — chalk" }, { v: 'scene-marigold-bells', l: "Marigold & bells — chalk" }, { v: 'scene-yamuna-flute', l: "Yamuna & flute — chalk" }, { v: 'scene-tulsi-sandhya', l: "Tulsi at sandhya — chalk" }, { v: 'god-hanuman', l: "Sri Hanuman — chalk" }, { v: 'god-kali', l: "Maa Kali — chalk" }, { v: 'god-saraswati', l: "Maa Saraswati — chalk" }, { v: 'god-shri-ram', l: "Sri Ram — chalk" }, { v: 'god-vishnu', l: "Vishnu Bhagawan — chalk" }, { v: 'god-shiv', l: "Shiv ji — chalk" }, { v: 'god-ganesh', l: "Ganesh ji — chalk" }, { v: 'god-durga', l: "Maa Durga — chalk" }, { v: 'god-lakshmi', l: "Maa Lakshmi — chalk" }, { v: 'gradient', l: "Gradient" }, { v: 'dots', l: "Dots" }, { v: 'grid', l: "Grid" }, { v: 'image', l: "Image" }], default: 'scene-lotus-dawn', category: 'appearance' },
-  { key: 'chatBackgroundImage', label: "Chat background image", description: "Image URL used when Chat background is Image.", type: 'string', default: '', category: 'appearance' },
-  { key: 'chatBackgroundOpacity', label: "Chat background opacity", description: "How strongly the chat background shows (0\u20131).", type: 'number', default: 0.35, min: 0, max: 1, step: 0.05, category: 'appearance' },
-  { key: 'chatBackgroundBlur', label: "Chat background blur", description: "Blur for the chat background image, in pixels.", type: 'number', default: 0, min: 0, max: 24, step: 1, category: 'appearance' },
+  { key: 'chatBackground', label: "Background artwork", description: "Hand-drawn chalk artwork behind all of Sangam (or only chat — see Background shows). Scenes are the main theme (lotus dawn by default); devotional images are there if you want them. Pick with pictures in Background artwork below.", type: 'select', options: [{ v: 'none', l: "None" }, { v: 'scene-lotus-dawn', l: "Lotus at dawn — chalk" }, { v: 'scene-diya', l: "Diya — chalk" }, { v: 'scene-peacock-feather', l: "Peacock feather — chalk" }, { v: 'scene-temple-himalaya', l: "Temple & Himalaya — chalk" }, { v: 'scene-ganga-ghat', l: "Ganga ghat — chalk" }, { v: 'scene-banyan', l: "Banyan tree — chalk" }, { v: 'scene-marigold-bells', l: "Marigold & bells — chalk" }, { v: 'scene-yamuna-flute', l: "Yamuna & flute — chalk" }, { v: 'scene-tulsi-sandhya', l: "Tulsi at sandhya — chalk" }, { v: 'god-hanuman', l: "Sri Hanuman — chalk" }, { v: 'god-kali', l: "Maa Kali — chalk" }, { v: 'god-saraswati', l: "Maa Saraswati — chalk" }, { v: 'god-shri-ram', l: "Sri Ram — chalk" }, { v: 'god-vishnu', l: "Vishnu Bhagawan — chalk" }, { v: 'god-shiv', l: "Shiv ji — chalk" }, { v: 'god-ganesh', l: "Ganesh ji — chalk" }, { v: 'god-durga', l: "Maa Durga — chalk" }, { v: 'god-lakshmi', l: "Maa Lakshmi — chalk" }, { v: 'gradient', l: "Gradient" }, { v: 'dots', l: "Dots" }, { v: 'grid', l: "Grid" }, { v: 'image', l: "Image" }], default: 'scene-lotus-dawn', category: 'appearance' },
+  { key: 'chatBackgroundImage', label: "Background image", description: "Image URL used when Background artwork is Image.", type: 'string', default: '', category: 'appearance' },
+  { key: 'chatBackgroundOpacity', label: "Background strength", description: "How strongly the background artwork shows (0\u20131). Text stays readable at every choice.", type: 'number', default: 0.35, min: 0, max: 1, step: 0.05, category: 'appearance' },
+  { key: 'chatBackgroundBlur', label: "Background blur", description: "Blur for the background artwork, in pixels.", type: 'number', default: 0, min: 0, max: 24, step: 1, category: 'appearance' },
+  { key: 'backgroundScope', label: "Background shows", description: "Where the background artwork shows: everywhere in Sangam (every tab, panel and the sidebar), or only behind the conversation.", type: 'select', options: [{ v: 'everywhere', l: "Everywhere" }, { v: 'chat', l: "Only in chat" }], default: 'everywhere', category: 'appearance' },
   { key: 'announcementBanner', label: "Announcement banner", description: "Markdown-free plain-text banner shown at the top of Sangam. Empty hides it.", type: 'string', default: '', category: 'appearance' },
   { key: 'announcementBannerType', label: "Announcement banner style", description: "Colour of the announcement banner.", type: 'select', options: [{ v: 'info', l: "Info" }, { v: 'success', l: "Success" }, { v: 'warning', l: "Warning" }], default: 'info', category: 'appearance' },
   { key: 'accessibilityMode', label: "Accessibility mode", description: "Stronger switch/checkbox contrast and larger hit areas.", type: 'boolean', default: false, category: 'appearance' },
@@ -433,6 +467,7 @@ export const SETTINGS_SCHEMA = [
 export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
   'customShortcuts', 'customThemeTokens', 'savedThemes', 'routingCostCapUsd',
   'surfaceTweaks', 'userVariables', 'labelOverrides', 'folderDefaults', 'customCss',
+  'pickerStartHere', 'pickerHiddenFeatures',
 ]);
 
 /** Get the default value for a key. */

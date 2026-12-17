@@ -25,7 +25,6 @@ from ..config import settings
 from ..context_manager import DEFAULT_CONTEXT_SAFETY_MARGIN, create_context_manager
 from ..database import AsyncSessionLocal, get_db
 from ..jsonutil import loads_or
-from ..kb_sync import watched_scope_file_ids
 from ..graph_provenance import AnswerProvenance
 from ..memory import (
     extract_from_turn_background,
@@ -897,6 +896,10 @@ async def chat_stream(  # noqa: PLR0912
         # and adding nothing, and log it (same degrade as the
         # notebook filter above).
         try:
+            # P41-PERF: call-time — kb_sync (54 KB + document) is not
+            # first-paint; only a watched-folder-scoped turn loads it.
+            from ..kb_sync import watched_scope_file_ids  # noqa: PLC0415
+
             scope_included, scope_excluded = await watched_scope_file_ids(
                 db, current_user.id, payload.watched_folder_ids)
         except Exception:  # noqa: BLE001 — a filter failure must not break chat
