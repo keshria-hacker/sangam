@@ -1663,8 +1663,19 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
         elif tag == "img":
             src = _image_url(child)
             if src:
-                parts.append(f"![{_image_alt(child)}]"
-                             f"({urljoin(base_url, src)})")
+                rendered = (f"![{_image_alt(child)}]"
+                            f"({urljoin(base_url, src)})")
+                # P45-EXTRACT-RAG: a longdesc is the
+                # image's published long description,
+                # stated as a link and never fetched; a
+                # script address is not a link to hand out.
+                longdesc = _http_url(
+                    base_url,
+                    child.attrs.get("longdesc") or "")
+                if longdesc:
+                    rendered += \
+                        f" [Long description]({longdesc})"
+                parts.append(rendered)
         elif tag == "picture":
             parts.append(_picture_markdown(child, base_url))
         elif tag == "br":
@@ -1695,13 +1706,21 @@ def _picture_markdown(node: _Node, base_url: str) -> str:
     if not src or src.startswith("data:"):
         return ""
     alt = _image_alt(img)
-    return f"![{alt}]({urljoin(base_url, src)})"
+    rendered = f"![{alt}]({urljoin(base_url, src)})"
+    longdesc = _http_url(
+        base_url,
+        (img.attrs.get("longdesc") or "") if img is not None
+        else "")
+    if longdesc:
+        rendered += f" [Long description]({longdesc})"
+    return rendered
 
 
 # --------------------------------------------------------------- tables
 
 def _make_table(caption: str, headers: list, rows: list,
-                footer_rows: list | None = None) -> dict:
+                footer_rows: list | None = None,
+                summary: str = "") -> dict:
     """Spreadsheet-ready table: rectangular grid, header-keyed
     records (duplicate/blank headers disambiguated), and CSV text
     with proper quoting. Rows are capped; the cap is stated."""
@@ -1737,6 +1756,9 @@ def _make_table(caption: str, headers: list, rows: list,
     writer.writerows(capped)
     return {
         "caption": caption,
+        # P45-EXTRACT-RAG: a table's summary attribute is
+        # its published description; it was dropped whole.
+        "summary": summary,
         "headers": headers if any(headers) else [],
         "rows": capped,
         "records": [dict(zip(keys, row, strict=True)) for row in capped],
@@ -1809,6 +1831,8 @@ def _table_data(  # noqa: PLR0912, PLR0915 — span grid + header/footer shapes
     nonlocal_caption: list = []
     collect(node, "")
     caption = nonlocal_caption[0] if nonlocal_caption else ""
+    summary = " ".join(
+        (node.attrs.get("summary") or "").split())
     grid: list = []  # (section, cells, all_th)
     pending: dict = {}  # column -> (value, rows remaining after this)
     for section, tr in raw_rows:
@@ -1860,7 +1884,7 @@ def _table_data(  # noqa: PLR0912, PLR0915 — span grid + header/footer shapes
         grid.append((section, row,
                      bool(cells) and all(c.tag == "th" for c in cells)))
     if not grid:
-        return _make_table(caption, [], [])
+        return _make_table(caption, [], [], summary=summary)
     head_rows = [r for sec, r, _t in grid if sec == "thead"]
     foot_rows = [r for sec, r, _t in grid if sec == "tfoot"]
     body_rows = [r for sec, r, _t in grid if sec not in ("thead", "tfoot")]
@@ -1876,10 +1900,13 @@ def _table_data(  # noqa: PLR0912, PLR0915 — span grid + header/footer shapes
                 if value and value not in parts:
                     parts.append(value)
             headers.append(": ".join(parts))
-        return _make_table(caption, headers, body_rows, foot_rows)
+        return _make_table(caption, headers, body_rows,
+                           foot_rows, summary=summary)
     if body_rows and grid[0][2]:  # first row all <th>, no thead
-        return _make_table(caption, body_rows[0], body_rows[1:], foot_rows)
-    return _make_table(caption, [], body_rows, foot_rows)
+        return _make_table(caption, body_rows[0], body_rows[1:],
+                           foot_rows, summary=summary)
+    return _make_table(caption, [], body_rows, foot_rows,
+                       summary=summary)
 
 
 def _table_markdown(data: dict) -> str:
@@ -1890,6 +1917,9 @@ def _table_markdown(data: dict) -> str:
     lines = []
     if data["caption"]:
         lines.append(f"**{data['caption']}**")
+    summary = data.get("summary") or ""
+    if summary and summary != data["caption"]:
+        lines.append(f"*{summary}*")
     lines.append("| " + " | ".join(
         h.replace("|", "\\|") for h in headers) + " |")
     lines.append("| " + " | ".join(["---"] * width) + " |")
@@ -2699,7 +2729,28 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
             elif label or text:
                 blocks.append(label or text)
         elif tag == "details":
-            blocks.extend(_blocks(child, base_url, root_is_body, depth + 1))
+            # P45-EXTRACT-RAG: a closed <details> read as
+            # plain visible text and an open one was
+            # indistinguishable; the published content
+            # stays, stated as collapsed or expanded.
+            inner_blocks = _blocks(
+                child, base_url, root_is_body, depth + 1)
+            state = "expanded" if "open" in child.attrs \
+                else "collapsed"
+            has_summary = any(
+                isinstance(c, _Node) and c.tag == "summary"
+                and _text_of(c) for c in child.children)
+            if has_summary:
+                for index, block in enumerate(inner_blocks):
+                    if block.startswith("**") \
+                            and block.endswith("**"):
+                        inner_blocks[index] = \
+                            f"{block[:-2]} ({state})**"
+                        break
+            else:
+                inner_blocks.insert(
+                    0, f"**Details ({state})**")
+            blocks.extend(inner_blocks)
         elif tag in ("iframe", "object", "embed"):
             label, url = _embed_link(child, base_url)
             if url:
@@ -2878,6 +2929,15 @@ def _offer_facts(offers) -> list[str]:  # noqa: PLR0912, PLR0915 — one branch 
             facts.append(f"Price: {price}{suffix}")
         elif low is not None and str(low).strip():
             facts.append(f"Price: from {low}{suffix}")
+        # P45-EXTRACT-RAG: who sells it and how many
+        # offers an AggregateOffer aggregates; a range
+        # from five sellers read as one seller's price.
+        seller = _ld_plain(offers.get("seller"))
+        if seller:
+            facts.append(f"Seller: {seller}")
+        offer_count = _ld_plain(offers.get("offerCount"))
+        if offer_count:
+            facts.append(f"Offers: {offer_count} offers")
         availability = _ld_plain(offers.get("availability"))
         if availability:
             facts.append(
@@ -3184,14 +3244,20 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     value = entity.get(key)
                     if isinstance(value, dict):
                         value = [value]
-                    if isinstance(value, list):
-                        answers.extend(
-                            text for text in
-                            (_ld_plain(entry) for entry in value)
-                            if text and text not in answers)
-                    elif _ld_plain(value) \
-                            and _ld_plain(value) not in answers:
-                        answers.append(_ld_plain(value))
+                    entries = value if isinstance(value, list) \
+                        else [value]
+                    for entry in entries:
+                        text = _ld_plain(entry)
+                        if not text:
+                            continue
+                        # P45-EXTRACT-RAG: a suggested
+                        # answer beside an accepted one
+                        # read as equally accepted; it
+                        # states as suggested.
+                        if key == "suggestedAnswer":
+                            text = f"Suggested answer: {text}"
+                        if text not in answers:
+                            answers.append(text)
                 if question and answers:
                     parts = [f"## {question}"]
                     detail = _ld_plain(entity.get("text"))
@@ -3233,13 +3299,23 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
             facts = []
             for label, key in (("Prep time", "prepTime"),
                                ("Cook time", "cookTime"),
+                               # P45-EXTRACT-RAG: a HowTo's
+                               # perform time beside prep/
+                               # total; it was dropped.
+                               ("Perform time", "performTime"),
                                ("Total time", "totalTime")):
                 duration = _ld_duration(item.get(key))
                 if duration:
                     facts.append(f"{label}: {duration}")
-            servings = _ld_plain(item.get("recipeYield"))
+            # P45-EXTRACT-RAG: a HowTo's plain yield
+            # beside a Recipe's recipeYield.
+            servings = _ld_plain(item.get("recipeYield")) \
+                or _ld_plain(item.get("yield"))
             if servings:
                 facts.append(f"Yield: {servings}")
+            cooking = _ld_plain(item.get("cookingMethod"))
+            if cooking:
+                facts.append(f"Cooking method: {cooking}")
             nutrition = item.get("nutrition")
             if isinstance(nutrition, dict):
                 calories = _ld_plain(nutrition.get("calories"))
@@ -3263,6 +3339,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     value = _ld_plain(nutrition.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                # P45-EXTRACT-RAG: the serving size the
+                # nutrition panel is per; without it the
+                # numbers read as per whole dish.
+                serving = _ld_plain(
+                    nutrition.get("servingSize"))
+                if serving:
+                    facts.append(f"Serving size: {serving}")
             for label, key in (("Category", "recipeCategory"),
                                ("Cuisine", "recipeCuisine")):
                 value = _ld_plain(item.get(key))
@@ -3440,6 +3523,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         facts.append(
                             f"Weight: {amount}"
                             + (f" {unit}" if unit else ""))
+                elif _ld_plain(weight):
+                    # P45-EXTRACT-RAG: a plain-string
+                    # weight ("500 g") beside the
+                    # QuantitativeValue shape.
+                    facts.append(
+                        f"Weight: {_ld_plain(weight)}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
                 # P30-EXTRACT-RAG: published reviews on the
@@ -3737,7 +3826,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
             elif kind == "Review":
                 # The reviewed thing is the heading; the review
                 # body is the content (name alone never counts).
-                name = name or _ld_plain(item.get("itemReviewed"))
+                reviewed = _ld_plain(item.get("itemReviewed"))
+                if reviewed and reviewed != name:
+                    # P45-EXTRACT-RAG: beside the review's
+                    # own name, what it reviews was dropped.
+                    facts.append(f"Reviewed: {reviewed}")
+                name = name or reviewed
                 description = _ld_plain(item.get("reviewBody")) \
                     or description
                 rating = item.get("reviewRating")
@@ -3767,6 +3861,11 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                             "itemListElement") or []
                     elif isinstance(notes, list):
                         entries = notes
+                    elif _ld_plain(notes):
+                        # P45-EXTRACT-RAG: plain-string
+                        # pros/cons beside the ItemList
+                        # shape; they were dropped whole.
+                        entries = [notes]
                     names = [text for text in
                              (_ld_plain(entry)
                               for entry in entries) if text]
@@ -4053,6 +4152,19 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 if duration:
                     facts.append(f"Duration: {duration}")
                 facts.extend(_rating_facts(item))
+                # P45-EXTRACT-RAG: the trailer address
+                # states as a link, never fetched.
+                trailer = item.get("trailer")
+                trailer_url = ""
+                if isinstance(trailer, dict):
+                    trailer_url = _ld_plain(
+                        trailer.get("contentUrl")) \
+                        or _ld_plain(trailer.get("embedUrl")) \
+                        or _ld_plain(trailer.get("url"))
+                else:
+                    trailer_url = _ld_plain(trailer)
+                if trailer_url:
+                    facts.append(f"Trailer: {trailer_url}")
             elif kind in ("MusicAlbum", "MusicRecording", "MusicGroup"):
                 for label, key in (("Artist", "byArtist"),
                                    ("Released", "datePublished"),
@@ -5082,7 +5194,12 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                             "width": _int_attr(alt_node, "width")
                                      if alt_node is not None else None,
                             "height": _int_attr(alt_node, "height")
-                                      if alt_node is not None else None})
+                                      if alt_node is not None else None,
+                            "longdesc_url": _http_url(
+                                base_url,
+                                (alt_node.attrs.get("longdesc")
+                                 or "") if alt_node is not None
+                                else "")})
         elif node.tag in ("video", "audio"):
             media = _media_url(node)
             if media:
@@ -5104,7 +5221,8 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                     if len(images) < MAX_IMAGES:
                         images.append({"alt": "", "url": absolute,
                                        "caption": "", "width": None,
-                                       "height": None})
+                                       "height": None,
+                                       "longdesc_url": ""})
             # P31: caption/subtitle tracks are published text
             # resources; surface them as links, never fetched.
             # P42-EXTRACT-RAG: chapters/descriptions likewise,
@@ -5787,7 +5905,8 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
             if len(images) < MAX_IMAGES:
                 images.append({"alt": alt, "url": absolute,
                                "caption": image_title,
-                               "width": None, "height": None})
+                               "width": None, "height": None,
+                               "longdesc_url": ""})
     for label, target, link_title in re.findall(
             r"(?<!!)\[([^\]]+)\]\(([^)\s]+)"
             r"(?:\s+[\"']([^\"']*)[\"'])?\)", body):
@@ -5860,7 +5979,7 @@ def extract_markdown_document(  # noqa: PLR0912, PLR0915 — one branch per elem
                     images.append({
                         "alt": alt, "url": absolute,
                         "caption": def_title, "width": None,
-                        "height": None})
+                        "height": None, "longdesc_url": ""})
     if frontmatter.get("title"):
         title = frontmatter["title"]
     if not title:

@@ -1593,6 +1593,138 @@ _ACRONYM_EXPANSIONS = (
      r"national\s+automated\s+clearing\s+house"),
     ("ecs", "electronic clearing service",
      r"electronic\s+clearing\s+service"),
+    # P45-EXTRACT-RAG: Indian everyday acronyms are how
+    # the user writes these (IRDAI/TRAI/NPCI/GSTN/CBDT/
+    # CBIC/CAG/NITI/BARC/CTET/KVS/NVS/NIOS/IGNOU/NSDL/
+    # CDSL/HUDCO/IRFC/NTPC/IOCL/HPCL/BPCL/NALCO/MTNL/
+    # BSNL/PGIMER/NIMHANS/ICMR/IISER/IISC/CIBIL/PMKISAN/
+    # PMJJBY/PMSBY/PMUY/PMFBY/NRLM/JJM/DMRC/MMRDA/CIDCO/
+    # MHADA/DDA/RERA/PFRDA/IBBI/NCLT/NHB/RVNL); the
+    # expansion is the same evidence spelled out.
+    # Longest-phrase-first (P43) keeps GSTN whole against
+    # GST and IISER whole against IISC, whose phrase is
+    # its prefix. pan/tan/din/sail/nit stay out — rival
+    # readings (a pan, a colour, a noise, a sail, a nit).
+    ("irdai",
+     "insurance regulatory development authority india",
+     r"insurance\s+regulatory\s+and\s+development"
+     r"\s+authority\s+of\s+india"),
+    ("trai", "telecom regulatory authority india",
+     r"telecom\s+regulatory\s+authority\s+of\s+india"),
+    ("npci", "national payments corporation india",
+     r"national\s+payments\s+corporation\s+of\s+india"),
+    ("gstn", "goods services tax network",
+     r"goods\s+and\s+services\s+tax\s+network"),
+    ("cbdt", "central board direct taxes",
+     r"central\s+board\s+of\s+direct\s+taxes"),
+    ("cbic", "central board indirect taxes customs",
+     r"central\s+board\s+of\s+indirect\s+taxes"
+     r"\s+and\s+customs"),
+    ("cag", "comptroller auditor general india",
+     r"comptroller\s+and\s+auditor\s+general"
+     r"\s+of\s+india"),
+    ("niti", "national institution transforming india",
+     r"national\s+institution\s+for\s+transforming"
+     r"\s+india"),
+    ("barc", "bhabha atomic research centre",
+     r"bhabha\s+atomic\s+research\s+cent(?:re|er)"),
+    ("ctet", "central teacher eligibility test",
+     r"central\s+teacher\s+eligibility\s+test"),
+    ("kvs", "kendriya vidyalaya sangathan",
+     r"kendriya\s+vidyalaya\s+sangathan"),
+    ("nvs", "navodaya vidyalaya samiti",
+     r"navodaya\s+vidyalaya\s+samiti"),
+    ("nios", "national institute open schooling",
+     r"national\s+institute\s+of\s+open\s+schooling"),
+    ("ignou", "indira gandhi national open university",
+     r"indira\s+gandhi\s+national\s+open\s+university"),
+    ("nsdl", "national securities depository limited",
+     r"national\s+securities\s+depository\s+limited"),
+    ("cdsl", "central depository services limited",
+     r"central\s+depository\s+services\s+limited"),
+    ("hudco", "housing urban development corporation",
+     r"housing\s+and\s+urban\s+development"
+     r"\s+corporation"),
+    ("irfc", "indian railway finance corporation",
+     r"indian\s+railway\s+finance\s+corporation"),
+    ("ntpc", "national thermal power corporation",
+     r"national\s+thermal\s+power\s+corporation"),
+    ("iocl", "indian oil corporation limited",
+     r"indian\s+oil\s+corporation\s+limited"),
+    ("hpcl", "hindustan petroleum corporation limited",
+     r"hindustan\s+petroleum\s+corporation\s+limited"),
+    ("bpcl", "bharat petroleum corporation limited",
+     r"bharat\s+petroleum\s+corporation\s+limited"),
+    ("nalco", "national aluminium company limited",
+     r"national\s+alumin(?:ium|um)\s+company\s+limited"),
+    ("mtnl", "mahanagar telephone nigam limited",
+     r"mahanagar\s+telephone\s+nigam\s+limited"),
+    ("bsnl", "bharat sanchar nigam limited",
+     r"bharat\s+sanchar\s+nigam\s+limited"),
+    ("pgimer",
+     "postgraduate institute medical education research",
+     r"postgraduate\s+institute\s+of\s+medical"
+     r"\s+education\s+and\s+research"),
+    ("nimhans",
+     "national institute mental health neuro sciences",
+     r"national\s+institute\s+of\s+mental\s+health"
+     r"\s+and\s+neuro\s+sciences"),
+    ("icmr", "indian council medical research",
+     r"indian\s+council\s+of\s+medical\s+research"),
+    ("iiser",
+     "indian institute science education research",
+     r"indian\s+institute\s+of\s+science\s+education"
+     r"\s+and\s+research"),
+    ("iisc", "indian institute science",
+     r"indian\s+institute\s+of\s+science"),
+    ("cibil", "credit information bureau india limited",
+     r"credit\s+information\s+bureau\s+india"
+     r"\s+limited"),
+    ("pmkisan", "pradhan mantri kisan samman nidhi",
+     r"pradhan\s+mantri\s+kisan\s+samman\s+nidhi"),
+    ("pmjjby", "pradhan mantri jeevan jyoti bima yojana",
+     r"pradhan\s+mantri\s+jeevan\s+jyoti\s+bima"
+     r"\s+yojana"),
+    ("pmsby", "pradhan mantri suraksha bima yojana",
+     r"pradhan\s+mantri\s+suraksha\s+bima\s+yojana"),
+    ("pmuy", "pradhan mantri ujjwala yojana",
+     r"pradhan\s+mantri\s+ujjwala\s+yojana"),
+    ("pmfby", "pradhan mantri fasal bima yojana",
+     r"pradhan\s+mantri\s+fasal\s+bima\s+yojana"),
+    ("nrlm", "national rural livelihoods mission",
+     r"national\s+rural\s+livelihoods\s+mission"),
+    ("jjm", "jal jeevan mission",
+     r"jal\s+jeevan\s+mission"),
+    ("dmrc", "delhi metro rail corporation",
+     r"delhi\s+metro\s+rail\s+corporation"),
+    ("mmrda",
+     "mumbai metropolitan region development authority",
+     r"mumbai\s+metropolitan\s+region\s+development"
+     r"\s+authority"),
+    ("cidco", "city industrial development corporation",
+     r"city\s+and\s+industrial\s+development"
+     r"\s+corporation"),
+    ("mhada",
+     "maharashtra housing area development authority",
+     r"maharashtra\s+housing\s+and\s+area"
+     r"\s+development\s+authority"),
+    ("dda", "delhi development authority",
+     r"delhi\s+development\s+authority"),
+    ("rera", "real estate regulatory authority",
+     r"real\s+estate\s+regulatory\s+authority"),
+    ("pfrda",
+     "pension fund regulatory development authority",
+     r"pension\s+fund\s+regulatory\s+and"
+     r"\s+development\s+authority"),
+    ("ibbi", "insolvency bankruptcy board india",
+     r"insolvency\s+and\s+bankruptcy\s+board"
+     r"\s+of\s+india"),
+    ("nclt", "national company law tribunal",
+     r"national\s+company\s+law\s+tribunal"),
+    ("nhb", "national housing bank",
+     r"national\s+housing\s+bank"),
+    ("rvnl", "rail vikas nigam limited",
+     r"rail\s+vikas\s+nigam\s+limited"),
 )
 
 
@@ -1732,6 +1864,11 @@ def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spe
                           "class ", prepared)
     if "pan" in lowered:
         prepared = re.sub(r"(?i)\bpan\s+card\b",
+                          "permanent account number card",
+                          prepared)
+        # P45-EXTRACT-RAG: the joined pancard spelling is
+        # the same card; only the spaced phrase folded.
+        prepared = re.sub(r"(?i)\bpancard\b",
                           "permanent account number card",
                           prepared)
     if "kmph" in lowered or "km/h" in lowered \
@@ -2412,6 +2549,62 @@ _ALIAS_PAIRS = [
     ("ilish", "hilsa"), ("pulav", "pulao"),
     ("kachauri", "kachori"), ("gujia", "gujiya"),
     ("tahri", "tehri"),
+    # P45-EXTRACT-RAG: the renamed-place list continued
+    # (old Indian spellings, Cabool/Candahar, European
+    # endonym/old names, Leopoldville/Tananarive/Habana/
+    # Chuquisaca) and food transliteration spellings of
+    # the same word. Salisbury (a rival English city),
+    # gent (a gentleman) and peta (the organisation)
+    # stay out — rival readings.
+    ("surrat", "surat"), ("dvaraka", "dwarka"),
+    ("beekaneer", "bikaner"), ("oodypore", "udaipur"),
+    ("jessulmer", "jaisalmer"), ("umritsar", "amritsar"),
+    ("loodianah", "ludhiana"), ("umballa", "ambala"),
+    ("paniput", "panipat"), ("mirut", "meerut"),
+    ("allygurh", "aligarh"), ("goruckpore", "gorakhpur"),
+    ("jhansee", "jhansi"), ("indoore", "indore"),
+    ("bhopaul", "bhopal"), ("rutlam", "ratlam"),
+    ("boorhanpoor", "burhanpur"), ("reewah", "rewa"),
+    ("gya", "gaya"), ("bhaugulpore", "bhagalpur"),
+    ("durbhunga", "darbhanga"), ("pooree", "puri"),
+    ("sumbulpore", "sambalpur"), ("dibrooghur", "dibrugarh"),
+    ("madura", "madurai"), ("velore", "vellore"),
+    ("sikandarabad", "secunderabad"), ("nelloor", "nellore"),
+    ("goontoor", "guntur"), ("kurnul", "kurnool"),
+    ("cottayam", "kottayam"), ("dhulia", "dhule"),
+    ("bhir", "beed"), ("cabool", "kabul"),
+    ("candahar", "kandahar"), ("athina", "athens"),
+    ("milano", "milan"), ("napoli", "naples"),
+    ("venezia", "venice"), ("firenze", "florence"),
+    ("torino", "turin"), ("genova", "genoa"),
+    ("lisboa", "lisbon"), ("sevilla", "seville"),
+    ("cordova", "cordoba"), ("wien", "vienna"),
+    ("geneve", "geneva"), ("bruxelles", "brussels"),
+    ("antwerpen", "antwerp"), ("brugge", "bruges"),
+    ("helsingfors", "helsinki"), ("christiania", "oslo"),
+    ("moskva", "moscow"), ("pressburg", "bratislava"),
+    ("bucuresti", "bucharest"), ("beograd", "belgrade"),
+    ("agram", "zagreb"), ("laibach", "ljubljana"),
+    ("titograd", "podgorica"), ("leopoldville", "kinshasa"),
+    ("tananarive", "antananarivo"), ("habana", "havana"),
+    ("chuquisaca", "sucre"),
+    ("biriani", "biryani"), ("qorma", "korma"),
+    ("nehari", "nihari"), ("shaami", "shami"),
+    ("galawati", "galouti"), ("qeema", "keema"),
+    ("murg", "murgh"), ("karahi", "kadai"),
+    ("bhoona", "bhuna"), ("tarka", "tadka"),
+    ("zeera", "jeera"), ("ajowan", "ajwain"),
+    ("kalaunji", "kalonji"), ("thoren", "thoran"),
+    ("erisheri", "erissery"), ("koottu", "kootu"),
+    ("idiappam", "idiyappam"), ("punukulu", "punugulu"),
+    ("shondesh", "sandesh"), ("misti", "mishti"),
+    ("pedha", "peda"), ("motichur", "motichoor"),
+    ("gajjak", "gajak"), ("fulka", "phulka"),
+    ("samoosa", "samosa"), ("vadai", "vada"),
+    ("imarati", "imarti"), ("chatni", "chutney"),
+    ("rayta", "raita"), ("papadum", "papad"),
+    ("pappadam", "papad"), ("achaar", "achar"),
+    ("murraba", "murabba"),
     ("ok", "okay"), ("viz", "namely"),
     ("hrs", "hour"), ("yrs", "year"), ("mos", "month"),
     ("mins", "minute"), ("secs", "second"), ("g", "gram"),
@@ -2639,6 +2832,26 @@ _SPACE_COMPOUNDS = {
         "tiffin|box", "story|book", "comic|book",
         "hair|fall", "weight|loss", "blood|test",
         "blood|sugar", "heart|rate",
+        # P45-EXTRACT-RAG: everyday joined/spaced pairs a
+        # searcher types either way (hairdryer/hair dryer,
+        # gascylinder/gas cylinder, masaladosa/masala dosa).
+        "hair|dryer", "hand|sanitizer", "face|mask",
+        "safety|pin", "hair|pin", "nail|cutter",
+        "nail|polish", "lip|balm", "face|cream",
+        "body|lotion", "hair|oil", "coconut|oil",
+        "mustard|oil", "baby|powder", "baking|powder",
+        "baking|soda", "rock|salt", "brown|sugar",
+        "gas|stove", "gas|cylinder", "mixer|grinder",
+        "air|fryer", "rice|cooker", "water|heater",
+        "air|cooler", "work|book", "hand|book",
+        "guide|book", "cook|book", "pass|book",
+        "cheque|book", "log|book", "year|book",
+        "scrap|book", "photo|album", "train|ticket",
+        "bus|ticket", "bus|pass", "gate|pass",
+        "metro|card", "smart|card", "pan|card",
+        "aadhaar|card", "birth|certificate",
+        "masala|dosa", "butter|chicken", "chicken|curry",
+        "fish|curry", "dal|fry", "palak|paneer",
     )
 }
 _SPACE_COMPOUND_JOINED = {
