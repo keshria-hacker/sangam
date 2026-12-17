@@ -735,8 +735,8 @@ def test_current_shape_pointers_match_measured_tree():
     assert "17–43" in design
     assert "UI rounds 19–43" in design
     assert "Create" in design and "UI31" in design
-    assert "## 15. Recent Additions (Phase 49 to Phase 6 onwards" in arch
-    assert "(#15-recent-additions-phase-49-to-phase-6-onwards" in arch
+    assert "## 15. Recent Additions (Phase 50 to Phase 6 onwards" in arch
+    assert "(#15-recent-additions-phase-50-to-phase-6-onwards" in arch
     assert "Phase 49 total above supersedes them" in arch
     assert "Phase 48 total above supersedes them" not in arch
     assert "omitted manifest.json 329 B" in arch
@@ -980,7 +980,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Phase 45 COMPLETE section at the end" not in resume
     req = _doc("docs/planning/requirements/README.md")
     assert "audit-date facts" in req
-    assert "86 tools / 1,352 routes at Phase 49" in req
+    assert "90 tools / 1,352 routes at Phase 50" in req
     # P50-DOCS: current pointers the Phase 49 consolidation
     # missed — README tab list/tools/routes/push range, ARCH
     # tool-schema coverage + §12.1 phase order, DESIGN icon
@@ -998,7 +998,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "the 30 feature tabs, destination sections" in runbook
     desktop = _doc("docs/planning/DESKTOP_APP_REQUIREMENT.md")
     assert "rewriting 30 feature tabs of" in desktop
-    assert "1,352 routes at Phase 49 close" in desktop
+    assert "1,352 routes at Phase 50 close" in desktop
     for rel in ("REQ-A-GIVEN-PROJECTS", "REQ-B-BIG-APPS",
                 "REQ-C-AGENTS-AUDIT", "REQ-D-DESKDIVE",
                 "REQ-E-IDEOGRAM", "REQ-F-CLI-ANYTHING",
@@ -1012,3 +1012,43 @@ def test_current_shape_pointers_match_measured_tree():
     assert "65 tools / 29 feature sections" in req_c
     req_l = _doc("docs/planning/requirements/REQ-L-OPEN-ULTRON.md")
     assert "Product wake word honestly NOT shipped" in req_l
+
+    # P51-DOCS: Phase 50 consolidation mixups must not return —
+    # TEST_EVIDENCE/UI_SIMPLIFICATION carried Phase 49 collected/
+    # raw/first-load/test-file numbers under a Phase 50 headline,
+    # README/runbook/repo-coverage push ranges sat at 45-49,
+    # docs/DESIGN had no Phase 50 Updated line, ARCH section 15
+    # heading sat at Phase 49, RESUME superseded pointer and the
+    # requirements index/REQ addenda sat at Phase 49 shape.
+    assert "of 9,287 collected" in evidence
+    assert "raw 9,135 passed / 40 failed" in evidence
+    assert "9,078 passed-equivalent of 9,215 collected" in evidence
+    assert "first-load 454,510 B gz; 686 test files (680 top-level)" in ui
+    assert "Phase 45–50\n  are local only" in readme
+    assert "Phase 45–49\n  are local only" not in readme
+    assert "(Phase 50 complete: 30 feature tabs" in runbook
+    assert "180 settings, 90 tools, first-load 454,510 B gz" in runbook
+    assert "Phase 45–50 local only" in runbook
+    assert "Phase 45–50 local)" in _doc("docs/REPO_COVERAGE.md")
+    assert "Phase 50 close) — Jarvis night/telling tools + UI43" in docs_design
+    assert docs_design.index("Phase 49 close") < \
+        docs_design.index("Phase 50 close")
+    assert "Recent Additions (Phase 50 to Phase 6 onwards" in arch
+    assert "Phase 50 close (2026-12-17): Jarvis depth" in arch
+    assert "See RESUME Phase 50" in arch
+    assert "Phase 50 COMPLETE section at the end (shape 1,352" in resume
+    assert "Phase 47 Jarvis core" in coverage
+    assert "Phase 50 Jarvis night-queue/telling-preferences tools" in coverage
+    assert "(Phase 50: 90 tools / 1,352 routes" in req
+    assert "LANDED IN CODE Phase 50 (owner retest pending): night-queue" in req
+    for rel in ("REQ-A-GIVEN-PROJECTS", "REQ-B-BIG-APPS",
+                "REQ-C-AGENTS-AUDIT", "REQ-D-DESKDIVE",
+                "REQ-E-IDEOGRAM", "REQ-F-CLI-ANYTHING",
+                "REQ-G-RUST-ANYTHING", "REQ-H-FFRAMES",
+                "REQ-I-SLEEPYTOKEN", "REQ-J-VISUALIZE",
+                "REQ-K-UNSLOP", "REQ-L-OPEN-ULTRON"):
+        text = _doc(f"docs/planning/requirements/{rel}.md")
+        assert "Phase 50 status addendum" in text, rel
+        assert "90 tools / 1,352 routes / 30 feature tabs" in text, rel
+        assert text.index("Phase 50 status addendum") < \
+            text.index("Phase 49 status addendum"), rel

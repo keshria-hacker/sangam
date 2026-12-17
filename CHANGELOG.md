@@ -130,6 +130,28 @@
   replays exactly once; locked phone stops polling), and the
   media job watcher sends the ETag its backend already offered.
   Record: `docs/planning/phase51/P51-PERF-MOBILE.md`.
+## Phase 51 (2026-12-17) — P51-DOCS
+- Docs accuracy vs the measured Phase 50 tree (1,352 routes /
+  111 modules / 188 tables / Alembic 71 / 162 JS / 686 test files
+  (680 top-level) / 30 tabs / 90 tools / 46 step types / 180
+  settings / 49 tokens / 68 artwork variants / 178 icons /
+  46 skills / 37 surfaces; first-load 454,510 B gz carried from
+  Phase 50 close, not re-measured): TEST_EVIDENCE/UI_SIMPLIFICATION
+  Phase 50 headlines no longer carry Phase 49 collected/raw/
+  first-load/test-file numbers (9,150 of 9,287, raw 9,135/40/112),
+  README/runbook/repo-coverage push ranges rolled to Phase 45–50
+  local only (Phase 44 pushed `805c5ee4`), ARCHITECTURE §15
+  heading/close chain rolled to Phase 50, docs/DESIGN Phase 50
+  Updated line added (UI43, 180 settings, OLED `style.css:5392`),
+  desktop-app/RESUME-pointer/coverage secondary pointers rolled,
+  requirements index + build order rolled to Phase 50 and a
+  Phase 50 status addendum added above the Phase 49 addendum in
+  every REQ-A…REQ-L audit (dated bodies kept; landed-in-code vs
+  gated/open stated per doc, wake word honestly not shipped).
+  Drift pin extended; counts 729/4/0; owner retest pending, no
+  push, packaging gate stands.
+  Record: `docs/planning/phase51/P51-DOCS.md`.
+
 ## Phase 50 (2026-12-17) — P50-DOCS
 - Docs accuracy vs the measured Phase 49 tree (1,352 routes /
   111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files

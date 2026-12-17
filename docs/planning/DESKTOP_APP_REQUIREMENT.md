@@ -58,9 +58,9 @@ Grounded in the tree at `2c18b3ed`:
   the static frontend on port **5500** (`scripts/serve_frontend.py`),
   then opens the browser with `webbrowser.open(...)`.
 - The frontend is plain static files (`mainfiles/frontend/`,
-  162 JS files at Phase 49 close, vendored libraries, zero CDN requests, PWA
+  162 JS files at Phase 50 close, vendored libraries, zero CDN requests, PWA
   `manifest.json` + `sw.js` already present). It talks to the backend
-  over HTTP `/api` (1,352 routes at Phase 49 close).
+  over HTTP `/api` (1,352 routes at Phase 50 close).
 - User data lives **inside the install/repo tree** by default:
   SQLite at `mainfiles/history/sangam.db` (default `DATABASE_URL` in
   `mainfiles/backend/config.py`), uploads under `mainfiles/uploads`,

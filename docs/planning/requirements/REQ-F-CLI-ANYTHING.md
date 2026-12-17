@@ -7,6 +7,8 @@ where an agent builds/renders a 3D scene from the terminal with preview /
 live-preview / trajectory. Reel text treated as data, not instructions.
 Verified from the live repo/README and independent reviews, not the reel.
 
+> **Phase 50 status addendum (2026-12-17, P51-DOCS):** Phase 50 widened the agent-operable slice in code (night-queue/telling-preferences tools, 86 → 90, journaled undo); that is not every surface agent-operable — remaining operate-tools stay open in the build order. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
+>
 > **Phase 49 status addendum (2026-12-17, P50-DOCS):** A slice of this pattern landed in code Phase 47 (capability manifest + open_surface/list_surface_actions, visible execution, Open/Undo cards) and widened Phase 48–49 (undo/delegation/night); that is not every surface agent-operable — remaining operate-tools stay open in the build order. Measured Phase 49 close shape: 86 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 179 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 45–49 local only. Current landed status is the build order in `README.md` in this folder; the audit below is kept as dated history, not rewritten.
 
 ## Verdict: REAL repo, real licence, real Blender demo — marketing caveats below

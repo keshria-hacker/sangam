@@ -14,6 +14,8 @@ extension measurably wins (`docs/planning/RESUME.md`, D-P4 area). This file
 extracts the *verification technique* as toolkit requirements — it does not
 propose rewriting Sangam, or any whole app inside Sangam, in Rust.
 
+> **Phase 50 status addendum (2026-12-17, P51-DOCS):** Toolkit technique only; no Phase 50 batch ported code by this method or reopened Sangam's Python/JS base. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
+>
 > **Phase 49 status addendum (2026-12-17, P50-DOCS):** Toolkit technique only; no Phase 47–49 batch ported code by this method or reopened Sangam's Python/JS base. Measured Phase 49 close shape: 86 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 179 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 45–49 local only. Current landed status is the build order in `README.md` in this folder; the audit below is kept as dated history, not rewritten.
 
 ## Verdict: REAL repo, REAL MIT licence, REAL technique — headline speed number needs its caveats

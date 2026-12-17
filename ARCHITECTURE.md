@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 49 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-49-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 50 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-50-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -3313,7 +3313,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 49 to Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 50 to Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -4301,3 +4301,27 @@ Shape 1,351 routes / 111 modules / 188 tables / Alembic 71 / 161 JS /
 pending. See RESUME Phase 48 COMPLETE section.
 
 Phase 49 close (2026-12-17): undo coverage depth (calendar/automation/life/task/goal/project journal, conflict guards, bell-panel undo list), night idea mining (suggestion-only, no model/spend/write) + Night work surface (+1 route, tabs 30, surfaces 37), wake detector lab-proven (product wake word honestly not shipped, SG-0676 Partial), UI round 42 chat parity (LAN copy, draft never replaced, copyMessageFormat 179 settings), office DBCS/width family both engines (488 functions) + 8 everyday tools, perf init_db 210→11 + conditional chat-list + exactly-once creates, docs/search/extraction depth; milestone 9,078 passed-equivalent / 0 genuine / 112 skipped of 9,215 (24 round-robin sections + integration 42/42: raw 9,016/87/112, 25 known virtual-adapter LAN failures, 62 shape/genuine fixed and delta-verified; no single green full run claimed), tabs 406 + smoke 155, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files (673 top-level) / 30 tabs / 86 tools / 46 step types / 179 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 452,642 B gz. Counts 729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested; Phase 45–49 local only, push offer pending his answer. Owner retest pending. See RESUME Phase 49 COMPLETE section.
+
+Phase 50 close (2026-12-17): Jarvis depth (re-audit Have 9 /
+Partial 14 / Missing 6 of 29 sections; list_night_queue/
+cancel_night_item/get+set_telling_preferences tools 86→90,
+journaled undo, approval/voice tiers), UI round 43 chat parity
+(collapsed Thinking defers render, message-action honesty,
+messageActionLabels 180 settings), office GROUPBY/PIVOTBY/
+PERCENTOF/TRIMRANGE both engines (492 functions; CELL/INFO stay
+#NAME?) + 8 everyday tools, perf conditional chat-detail reload,
+workflow playground/test-node spend gate + exactly-once/CAS
+depth, extract/search depth, docs accuracy; milestone 9,150
+passed-equivalent / 0 genuine / 112 skipped of 9,287 (24
+round-robin sections + integration 42/42: raw 9,135/40/112, 25
+known virtual-adapter LAN failures, 15 shape/genuine seam
+failures fixed and delta-verified; no single green full run
+claimed), tabs 406 + smoke 155, gates green. Shape 1,352 routes /
+111 modules / 188 tables / Alembic 71 / 162 JS / 686 test files
+(680 top-level) / 30 tabs / 90 tools / 46 step types / 180
+settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46
+skills / lazy 102/1,303 / first-load 454,510 B gz. Counts
+729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested; Phase
+45–50 local only, push offer pending his answer. Owner retest
+pending; wake word honestly not shipped. See RESUME Phase 50
+COMPLETE section.
