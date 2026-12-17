@@ -75,7 +75,7 @@ from ..single_call_once import (
     PreEffectRefusal,
     run_single_call_once,
 )
-from backend.single_call_once import run_create_once
+from backend.single_call_once import CrossLoopLock, run_create_once
 from ..token_hash import hash_token
 from .common import public_router, router
 
@@ -1187,6 +1187,10 @@ async def import_package(payload: PackageImportIn,
 # Annotation → dataset → eval loop
 # ---------------------------------------------------------------------------
 
+# P44-AUTO-AGENT: annotate upsert critical section (below).
+_ANNOTATE_LOCK = CrossLoopLock()
+
+
 class AnnotateIn(BaseModel):
     message_id: str = Field(min_length=1, max_length=64)
     rating: int = Field(ge=-1, le=1)
@@ -1232,24 +1236,36 @@ async def annotate_message(payload: AnnotateIn,
     """Thumbs + correction on one assistant reply (feeds the eval loop)."""
     if payload.rating == 0:
         raise HTTPException(status_code=422, detail="Rating must be 1 (good) or -1 (bad).")
-    message = await _owned_assistant_message(db, payload.message_id, user.id)
-    message.feedback = "up" if payload.rating > 0 else "down"
-    message.feedback_note = payload.correction.strip() or None
-    existing = (await db.execute(select(RunAnnotation).where(
-        RunAnnotation.user_id == user.id,
-        RunAnnotation.target_type == "chat_turn",
-        RunAnnotation.target_id == message.id,
-        RunAnnotation.model == (message.model or "")))).scalar_one_or_none()
-    if existing is None:
-        existing = RunAnnotation(
-            user_id=user.id, target_type="chat_turn", target_id=message.id,
-            model=message.model or "", rating=payload.rating,
-            note=payload.correction.strip())
-        db.add(existing)
-    else:
-        existing.rating = payload.rating
-        existing.note = payload.correction.strip()
-    await db.commit()
+    # P44-AUTO-AGENT: the named annotate race — concurrent
+    # double-annotate both read "no row" and both inserted — the
+    # unique index then 500s the loser and its rating is lost. The
+    # whole read-upsert-commit is one critical section (in-process,
+    # single-process desktop shape). first() on the newest row also
+    # survives any pre-index duplicates instead of
+    # scalar_one_or_none crashing; such rows are left in place
+    # (dataset build dedupes by message), never silently deleted.
+    async with _ANNOTATE_LOCK:
+        message = await _owned_assistant_message(
+            db, payload.message_id, user.id)
+        message.feedback = "up" if payload.rating > 0 else "down"
+        message.feedback_note = payload.correction.strip() or None
+        existing = (await db.execute(select(RunAnnotation).where(
+            RunAnnotation.user_id == user.id,
+            RunAnnotation.target_type == "chat_turn",
+            RunAnnotation.target_id == message.id,
+            RunAnnotation.model == (message.model or ""))
+            .order_by(desc(RunAnnotation.updated_at),
+                      desc(RunAnnotation.id)))).scalars().first()
+        if existing is None:
+            existing = RunAnnotation(
+                user_id=user.id, target_type="chat_turn",
+                target_id=message.id, model=message.model or "",
+                rating=payload.rating, note=payload.correction.strip())
+            db.add(existing)
+        else:
+            existing.rating = payload.rating
+            existing.note = payload.correction.strip()
+        await db.commit()
     return JSONResponse({"message_id": message.id, "rating": payload.rating,
                          "correction": payload.correction.strip()},
                         status_code=201, headers=_PRIVATE_HEADERS)

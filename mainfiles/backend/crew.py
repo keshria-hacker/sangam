@@ -50,11 +50,13 @@ will not have the table.
 """
 from __future__ import annotations
 
+import asyncio
 import difflib
 import json
 import logging
 import re
 import subprocess
+import threading
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -221,39 +223,89 @@ def _merge_workers(current: list[dict], incoming: list[dict]) -> list[dict]:
     return merged
 
 
+# P44-AUTO-AGENT: one save_workers critical section per crew
+# (refcounted so the table cannot grow without bound).
+_SAVE_WORKERS_LOCKS: dict[str, list] = {}
+
+
+class _CrossLoopLock:
+    """Threading lock acquired off-loop (see single_call_once
+    CrossLoopLock; duplicated here so crew stays free of the
+    FastAPI-importing helper module)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+
+    async def __aenter__(self):
+        await asyncio.to_thread(self._lock.acquire)
+        return self
+
+    async def __aexit__(self, *exc):
+        self._lock.release()
+        return False
+
+
+def _save_workers_lock(crew_id: str) -> _CrossLoopLock:
+    entry = _SAVE_WORKERS_LOCKS.get(crew_id)
+    if entry is None:
+        entry = [_CrossLoopLock(), 0]
+        _SAVE_WORKERS_LOCKS[crew_id] = entry
+    entry[1] += 1
+    return entry[0]
+
+
+def _release_save_workers_lock(crew_id: str) -> None:
+    entry = _SAVE_WORKERS_LOCKS.get(crew_id)
+    if entry is not None:
+        entry[1] -= 1
+        if entry[1] <= 0:
+            _SAVE_WORKERS_LOCKS.pop(crew_id, None)
+
+
 async def save_workers(crew_id: str, workers: list[dict]) -> None:
     """Persist a mutated worker list (review notes, rerun bookkeeping,
     executor progress) without losing a concurrent writer.
 
     P41-STRESS: read-merge-write with a conditional UPDATE on the
-    exact ``workers_json`` read; a loser re-reads and re-merges
-    (bounded retries, then a plain write of the last merge so
-    progress is never dropped entirely). Best-effort, like every
-    crew recording write.
+    exact ``workers_json`` read; a loser re-reads and re-merges.
+    P44-AUTO-AGENT: the named last-writer-wins leftover was the
+    fallback after the CAS retries — a plain write of a stale
+    merge that clobbered writers who landed meanwhile (reproduced
+    with 12 concurrent writers losing a note). In-process writers
+    now serialise per crew (single-process desktop shape), the CAS
+    still guards a second process, and if the CAS still keeps
+    losing there is NO plain overwrite: the merge is dropped with
+    a warning rather than clobbering newer state. Best-effort,
+    like every crew recording write.
     """
+    lock = _save_workers_lock(crew_id)
     try:
-        for _attempt in range(5):
-            async with AsyncSessionLocal() as db:
-                row = await db.get(CrewRun, crew_id)
-                if row is None:
-                    return
-                read_json = row.workers_json
-                merged = _merge_workers(row.workers(), workers)
-                result = await db.execute(
-                    update(CrewRun)
-                    .where(CrewRun.id == crew_id,
-                           CrewRun.workers_json == read_json)
-                    .values(workers_json=json.dumps(merged),
-                            updated_at=datetime.now(UTC))
-                    .execution_options(synchronize_session=False))
-                await db.commit()
-                if result.rowcount == 1:
-                    return
-        logger.warning("crew %s workers merge kept losing races; "
-                       "writing last merge", crew_id)
-        await _save_crew_fields(crew_id, workers_json=json.dumps(merged))
+        async with lock:
+            for _attempt in range(8):
+                async with AsyncSessionLocal() as db:
+                    row = await db.get(CrewRun, crew_id)
+                    if row is None:
+                        return
+                    read_json = row.workers_json
+                    merged = _merge_workers(row.workers(), workers)
+                    result = await db.execute(
+                        update(CrewRun)
+                        .where(CrewRun.id == crew_id,
+                               CrewRun.workers_json == read_json)
+                        .values(workers_json=json.dumps(merged),
+                                updated_at=datetime.now(UTC))
+                        .execution_options(synchronize_session=False))
+                    await db.commit()
+                    if result.rowcount == 1:
+                        return
+            logger.warning(
+                "crew %s workers merge kept losing races; dropping "
+                "this merge instead of overwriting newer state",
+                crew_id)
     except Exception:  # noqa: BLE001 — recording never breaks the run
         logger.warning("could not update crew %s", crew_id, exc_info=True)
+    finally:
+        _release_save_workers_lock(crew_id)
 
 
 async def _save_crew_fields(crew_id: str, **fields: Any) -> None:
