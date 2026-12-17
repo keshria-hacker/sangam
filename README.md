@@ -212,7 +212,7 @@ docker compose -f docker-compose.all.yml up -d
   on), so each chunk of the one push asks once. Plain detail:
   `docs/OPERATOR_RUNBOOK.md` §10. Latest push state: Phase 44
   is on GitHub (remote `805c5ee4`, pushed 2026-12-17), was
-  pulled to the owner's laptop and retested there; Phase 45–49
+  pulled to the owner's laptop and retested there; Phase 45–50
   are local only.
 - **Run the tests safely:** from the Sangam folder,
   `venv\Scripts\python.exe -m pytest tests -v`. Since the Phase 23
