@@ -1,5 +1,25 @@
 # Sangam changelog
 
+## Phase 44 (2026-12-17)
+- Docs accuracy (P44-DOCS) vs the Phase 43-close tree:
+  ARCHITECTURE shared modules 32→33 (`settings_core.js`
+  row + lazy-schema note) and extension paragraph 41→49
+  theme tokens with current group counts, §12.1 Phase 42
+  milestone restored in sequence, TEST_EVIDENCE head
+  Phase 34→39 close-record label, repo-coverage standing
+  limits (QR pairing works on a real phone; tiny local
+  model live-tested; online providers/engines/Docker
+  still unexercised), coverage snapshot push-clause
+  de-duplicated + link-device retest truth, extension
+  CONTRACT settings pipeline names the `settings_core.js`
+  regeneration step, docs/DESIGN re-read. Shape
+  unchanged: 1,329 `/api` routes, 111 route modules, 184
+  tables, 636 test files (630 top-level), 157 frontend
+  JS, 173 settings, first-load 440,908 B gz, counts
+  729/4/0. Phase 38 is on GitHub (`5152b7be`) and pulled;
+  Phase 39–43 local only. Detail:
+  `docs/planning/phase44/P44-DOCS.md`.
+
 ## Phase 43 (2026-12-17)
 - Spreadsheet: SUBTOTAL/AGGREGATE (filtered totals,
   hidden-row and nested-subtotal rules,

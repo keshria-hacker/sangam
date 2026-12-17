@@ -795,7 +795,7 @@ def test_current_shape_pointers_match_measured_tree():
     # verification/Phase 40, root DESIGN ranges named UI34 with no
     # UI34 clause, docs/DESIGN latest re-read, coverage snapshot
     # carried the Phase 38 push clause twice.
-    assert "# 32 modules (http, markdown" in arch
+    assert "# 33 modules (http, markdown" in arch  # P44-DOCS: settings_core.js
     assert "636 `test_*.py` files: 630 top-level" in arch
     assert "548 `test_*.py` files" not in arch
     assert "Studio/Polish/" in design and "UI34" in design
@@ -817,3 +817,18 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Analytics/Setup/Workspace" in design and "UI36" in design
     assert "analyticsDefaultRange" in design
     assert "Phase 43 close" in docs_design
+
+    # P44-DOCS: ARCH shared count/settings_core + 49-token extension
+    # paragraph, §12.1 Phase 42 milestone, TEST_EVIDENCE Phase 39
+    # label, repo-coverage QR/local-model limits, coverage snapshot
+    # push-clause dedupe, CONTRACT settings_core regeneration step.
+    assert "settings_core.js" in arch and "settings_core.js" in contract
+    assert "generate_settings_core.mjs" in contract
+    assert "49 overridable theme tokens" in arch
+    assert "41 overridable theme tokens" not in arch
+    assert "Phase 42 milestone was 8,563" in arch
+    assert "Phase 39 close record (of 8,481" in evidence
+    assert "Phase 34 close record below (of 8,481" not in evidence
+    assert "QR pairing works on the owner's real phone" in _doc(
+        "docs/REPO_COVERAGE.md")
+    assert "Phase 44 P44-DOCS" in docs_design
