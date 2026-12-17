@@ -7550,6 +7550,293 @@ class Evaluator {
     if (bounds() === null) throw new CellError('#VALUE!');
     return 1;
   }
+  p49Call(name, args, sheetIdx) {
+    // P49-OFFICE: the DBCS/width text family,
+    // mirroring Python _p49_call exactly. The byte
+    // nine and ASC/JIS ride bare in files; BAHTTEXT
+    // rides _xlfn. in XLSX and COM.MICROSOFT. in ODS
+    // (bare reads #NAME? in LibreOffice, verified);
+    // PHONETIC is preserved in ODS, where LibreOffice
+    // reads it #NAME? (verified) and the export note
+    // names it. CELL/INFO stay #NAME? (P48 record).
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    // LibreOffice's byte-width table, extracted
+    // whole-BMP by probe: width 2 exactly on these
+    // ranges, astral characters count 4, else 1.
+    const wide = [[0x1100, 0x11FF], [0x2E80, 0x2FDF],
+      [0x2FF0, 0x31EF], [0x3200, 0x4DBF],
+      [0x4E00, 0xA4CF], [0xAC00, 0xD7AF],
+      [0xE000, 0xFAFF], [0xFE30, 0xFE4F],
+      [0xFF00, 0xFFEF]];
+    const width = (char) => {
+      const code = char.codePointAt(0);
+      if (code > 0xFFFF) return 4;
+      return wide.some(([lo, hi]) => lo <= code
+        && code <= hi) ? 2 : 1;
+    };
+    const byteLen = (text) => [...text].reduce(
+      (sum, char) => sum + width(char), 0);
+    const byteSlice = (text, start, end) => {
+      // Bytes [start, end); a character only half
+      // inside reads as one space (verified).
+      let out = '';
+      let offset = 0;
+      for (const char of text) {
+        const size = width(char);
+        if (offset >= start && offset + size <= end) {
+          out += char;
+        } else if (offset < end
+          && offset + size > start) {
+          out += ' ';
+        }
+        offset += size;
+      }
+      return out;
+    };
+    if (name === 'LENB') {
+      arity(1);
+      return byteLen(valueToText(scalar(0)));
+    }
+    if (name === 'LEFTB' || name === 'RIGHTB') {
+      arity(1, 2);
+      const text = valueToText(scalar(0));
+      const count = args.length === 2
+        ? Math.trunc(num(1)) : 1;
+      if (count < 0) throw new CellError('#VALUE!');
+      if (name === 'LEFTB') {
+        return guard(byteSlice(text, 0, count));
+      }
+      return guard(byteSlice(
+        text, byteLen(text) - count, byteLen(text)));
+    }
+    if (name === 'MIDB') {
+      arity(3);
+      const text = valueToText(scalar(0));
+      const start = Math.trunc(num(1));
+      const count = Math.trunc(num(2));
+      if (start < 1 || count < 0) {
+        throw new CellError('#VALUE!');
+      }
+      return guard(byteSlice(
+        text, start - 1, start - 1 + count));
+    }
+    if (name === 'FINDB' || name === 'SEARCHB') {
+      arity(2, 3);
+      const needle = valueToText(scalar(0));
+      const haystack = valueToText(scalar(1));
+      const start = args.length === 3
+        ? Math.trunc(num(2)) : 1;
+      if (start < 1 || start > byteLen(haystack) + 1) {
+        throw new CellError('#VALUE!');
+      }
+      if (!needle) {
+        // Excel FIND/SEARCH of "" is the start
+        // position; LibreOffice FINDB("") is #VALUE!
+        // (verified) — Excel kept.
+        return start;
+      }
+      const chars = [...haystack];
+      let offset = 0;
+      for (let index = 0; index < chars.length;
+        index += 1) {
+        if (offset >= start - 1) {
+          const rest = chars.slice(index).join('');
+          const hit = name === 'FINDB'
+            ? rest.startsWith(needle)
+            : new RegExp(
+              `^(?:${wildcardRegex(needle)})`, 'is')
+              .test(rest);
+          if (hit) return offset + 1;
+        }
+        offset += width(chars[index]);
+      }
+      throw new CellError('#VALUE!');
+    }
+    if (name === 'REPLACEB') {
+      arity(4);
+      const text = valueToText(scalar(0));
+      const start = Math.trunc(num(1));
+      const count = Math.trunc(num(2));
+      if (start < 1 || count < 0) {
+        throw new CellError('#VALUE!');
+      }
+      const fresh = valueToText(scalar(3));
+      // A start past the end appends, as REPLACE
+      // does here; LibreOffice REPLACEB errors there
+      // (verified) — Excel kept.
+      return guard(byteSlice(text, 0, start - 1) + fresh
+        + byteSlice(text, start - 1 + count,
+          byteLen(text)));
+    }
+    // Half-width katakana FF61-FF9F and their
+    // full-width forms, in codepoint order.
+    const half = '｡｢｣､･ｦｧｨｩｪｫｬｭｮｯｰ'
+      + 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄ'
+      + 'ﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖ'
+      + 'ﾗﾘﾙﾚﾛﾜﾝﾞﾟ';
+    const full = '。「」、・ヲァィゥェォャュョッー'
+      + 'アイウエオカキクケコサシスセソタチツテト'
+      + 'ナニヌネノハヒフヘホマミムメモヤユヨ'
+      + 'ラリルレロワン゛゜';
+    const toFull = new Map([...half].map(
+      (char, i) => [char, [...full][i]]));
+    const toHalf = new Map([...toFull].map(
+      ([k, v]) => [v, k]));
+    // Voiced kana have no single half-width form:
+    // ASC writes the base plus ﾞ/ﾟ (verified).
+    const voiced = {
+      'ガ': 'ｶﾞ', 'ギ': 'ｷﾞ', 'グ': 'ｸﾞ', 'ゲ': 'ｹﾞ',
+      'ゴ': 'ｺﾞ', 'ザ': 'ｻﾞ', 'ジ': 'ｼﾞ', 'ズ': 'ｽﾞ',
+      'ゼ': 'ｾﾞ', 'ゾ': 'ｿﾞ', 'ダ': 'ﾀﾞ', 'ヂ': 'ﾁﾞ',
+      'ヅ': 'ﾂﾞ', 'デ': 'ﾃﾞ', 'ド': 'ﾄﾞ', 'バ': 'ﾊﾞ',
+      'ビ': 'ﾋﾞ', 'ブ': 'ﾌﾞ', 'ベ': 'ﾍﾞ', 'ボ': 'ﾎﾞ',
+      'パ': 'ﾊﾟ', 'ピ': 'ﾋﾟ', 'プ': 'ﾌﾟ', 'ペ': 'ﾍﾟ',
+      'ポ': 'ﾎﾟ', 'ヴ': 'ｳﾞ', 'ヷ': 'ﾜﾞ', 'ヸ': 'ヰﾞ',
+      'ヹ': 'ヱﾞ', 'ヺ': 'ｦﾞ' };
+    // JIS composes base + ﾞ/ﾟ back, except ウ + ﾞ
+    // which stays ウ゛ (verified); ヲ/ワ compose to
+    // ヺ/ヷ (verified).
+    const compose = new Map(Object.entries(voiced)
+      .filter(([k, v]) => [...v].length === 2
+        && toFull.has([...v][0]) && k !== 'ヴ')
+      .map(([k, v]) => [
+        toFull.get([...v][0]) + [...v][1], k]));
+    if (name === 'ASC') {
+      arity(1);
+      let out = '';
+      for (const char of valueToText(scalar(0))) {
+        const code = char.codePointAt(0);
+        if (code >= 0xFF01 && code <= 0xFF5E) {
+          out += String.fromCodePoint(code - 0xFEE0);
+        } else if (char === '￥') {
+          out += '\\';
+        } else if (voiced[char]) {
+          out += voiced[char];
+        } else {
+          out += toHalf.get(char) || char;
+        }
+      }
+      return guard(out);
+    }
+    if (name === 'JIS') {
+      arity(1);
+      const out = [];
+      for (const char of valueToText(scalar(0))) {
+        const code = char.codePointAt(0);
+        if ((char === 'ﾞ' || char === 'ﾟ') && out.length) {
+          const joined = compose.get(
+            out[out.length - 1] + char);
+          if (joined !== undefined) {
+            out[out.length - 1] = joined;
+          } else {
+            // ウ + ﾞ stays ウ゛, never ヴ (verified).
+            out.push(toFull.get(char));
+          }
+        } else if (toFull.has(char)) {
+          out.push(toFull.get(char));
+        } else if (char === '\\') {
+          out.push('￥');
+        } else if (code >= 0x21 && code <= 0x7E) {
+          out.push(String.fromCodePoint(code + 0xFEE0));
+        } else {
+          out.push(char);
+        }
+      }
+      return guard(out.join(''));
+    }
+    if (name === 'PHONETIC') {
+      arity(1);
+      let value = this.node(args[0], sheetIdx);
+      if (Array.isArray(value)) {
+        // A range reads its top-left cell.
+        value = value.length ? value[0] : null;
+      }
+      return guard(valueToText(value));
+    }
+    // BAHTTEXT
+    arity(1);
+    const value = num(0);
+    // Round to whole satang half-up on the entered
+    // decimal text, so 1.005 is 101 satang exactly
+    // as LibreOffice answers (verified), never a
+    // float artefact.
+    const parts = String(Math.abs(value)).match(
+      /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/);
+    const digitsText = parts[1] + (parts[2] || '');
+    const shift = Number(parts[3] || 0)
+      - (parts[2] || '').length + 2;
+    let satang;
+    if (shift >= 0) {
+      satang = BigInt(digitsText) * 10n ** BigInt(shift);
+    } else {
+      const divisor = 10n ** BigInt(-shift);
+      satang = BigInt(digitsText) / divisor;
+      if ((BigInt(digitsText) % divisor) * 2n >= divisor) {
+        satang += 1n;
+      }
+    }
+    const digits = ['ศูนย์', 'หนึ่ง', 'สอง', 'สาม',
+      'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'];
+    const places = ['', 'สิบ', 'ร้อย', 'พัน', 'หมื่น',
+      'แสน'];
+    const groupWords = (group) => {
+      // One six-digit group; เอ็ด only when the tens
+      // digit is present (101 is หนึ่งร้อยหนึ่ง, 11 is
+      // สิบเอ็ด — both verified).
+      let out = '';
+      for (let place = 5; place >= 0; place -= 1) {
+        const digit = Math.floor(group / 10 ** place) % 10;
+        if (!digit) continue;
+        if (place === 1 && digit === 1) {
+          out += 'สิบ';
+        } else if (place === 1 && digit === 2) {
+          out += 'ยี่สิบ';
+        } else if (place === 0 && digit === 1
+          && Math.floor(group / 10) % 10) {
+          out += 'เอ็ด';
+        } else {
+          out += digits[digit] + places[place];
+        }
+      }
+      return out;
+    };
+    const bahtWords = (amount) => {
+      if (!amount) return digits[0];
+      const out = [];
+      let rest = amount;
+      let level = 0;
+      while (rest > 0n) {
+        const group = Number(rest % 1000000n);
+        if (group) {
+          out.push(groupWords(group)
+            + 'ล้าน'.repeat(level));
+        }
+        rest /= 1000000n;
+        level += 1;
+      }
+      return out.reverse().join('');
+    };
+    const baht = satang / 100n;
+    const sat = Number(satang % 100n);
+    let shown;
+    if (sat && baht > 0n) {
+      shown = `${bahtWords(baht)}บาท`
+        + `${groupWords(sat)}สตางค์`;
+    } else if (sat) {
+      shown = `${groupWords(sat)}สตางค์`;
+    } else {
+      shown = `${bahtWords(baht)}บาทถ้วน`;
+    }
+    // The minus word rides even when the amount
+    // rounds to zero (verified: -0.004).
+    return guard((value < 0 ? 'ลบ' : '') + shown);
+  }
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -7852,6 +8139,12 @@ class Evaluator {
       'SHEET', 'SHEETS', 'AREAS'].includes(name)) {
       // P48-OFFICE: reference inspection.
       return this.p48Call(name, args, sheetIdx);
+    }
+    if (['LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
+      'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
+      'BAHTTEXT'].includes(name)) {
+      // P49-OFFICE: DBCS/width text.
+      return this.p49Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -10322,7 +10615,11 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   'EXPAND', 'ENCODEURL',
   // P48-OFFICE: reference inspection (see p48Call).
   'HYPERLINK', 'ISFORMULA', 'FORMULATEXT',
-  'SHEET', 'SHEETS', 'AREAS']);
+  'SHEET', 'SHEETS', 'AREAS',
+  // P49-OFFICE: DBCS/width text (see p49Call).
+  'LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
+  'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
+  'BAHTTEXT']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -10455,7 +10752,11 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'EXPAND', 'ENCODEURL',
   // P48-OFFICE: reference inspection (see p48Call).
   'HYPERLINK', 'ISFORMULA', 'FORMULATEXT',
-  'SHEET', 'SHEETS', 'AREAS']);
+  'SHEET', 'SHEETS', 'AREAS',
+  // P49-OFFICE: DBCS/width text (see p49Call).
+  'LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
+  'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
+  'BAHTTEXT']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */

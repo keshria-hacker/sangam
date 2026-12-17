@@ -9326,6 +9326,273 @@ class _Evaluator:
         # cannot count more until they do.
         return 1
 
+    def _p49_call(self, name, args, sheet_idx):  # noqa: PLR0911,PLR0912,PLR0915 — one branch per function shape
+        # P49-OFFICE: the DBCS/width text family recorded
+        # in P48. LEFTB/RIGHTB/MIDB/LENB/FINDB/SEARCHB/
+        # REPLACEB, ASC and JIS are pre-2007 and ride
+        # bare in XLSX and ODS (verified calculating in
+        # LibreOffice 24.2.7.2). BAHTTEXT bare reads
+        # #NAME? there; _xlfn. in XLSX and
+        # COM.MICROSOFT. in ODS calculate (verified).
+        # PHONETIC reads #NAME? there in every spelling
+        # (verified); Sangam stores no furigana reading,
+        # so it returns the cell text itself, Excel's
+        # answer when no reading is stored, and the ODS
+        # export note names it. CELL/INFO stay #NAME?
+        # (P48 record: no faked platform identity).
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def scalar(i):
+            return self.scalar(args[i], sheet_idx)
+
+        def num(i):
+            return _to_number(scalar(i))
+
+        # LibreOffice's byte-width table, extracted
+        # whole-BMP by probe (LENB of every codepoint):
+        # width 2 exactly on these ranges, astral
+        # characters count 4, everything else 1.
+        wide = ((0x1100, 0x11FF), (0x2E80, 0x2FDF),
+                (0x2FF0, 0x31EF), (0x3200, 0x4DBF),
+                (0x4E00, 0xA4CF), (0xAC00, 0xD7AF),
+                (0xE000, 0xFAFF), (0xFE30, 0xFE4F),
+                (0xFF00, 0xFFEF))
+
+        def width(char):
+            code = ord(char)
+            if code > 0xFFFF:
+                return 4
+            return 2 if any(lo <= code <= hi
+                            for lo, hi in wide) else 1
+
+        def byte_len(text):
+            return sum(width(char) for char in text)
+
+        def byte_slice(text, start, end):
+            # Bytes [start, end); a character only half
+            # inside reads as one space (verified).
+            out, offset = [], 0
+            for char in text:
+                size = width(char)
+                if offset >= start and offset + size <= end:
+                    out.append(char)
+                elif offset < end and offset + size > start:
+                    out.append(" ")
+                offset += size
+            return "".join(out)
+
+        # ---- LENB / LEFTB / RIGHTB / MIDB ----
+        if name == "LENB":
+            arity(1)
+            return byte_len(_to_text(scalar(0)))
+        if name in ("LEFTB", "RIGHTB"):
+            arity(1, 2)
+            text = _to_text(scalar(0))
+            count = int(num(1)) if len(args) == 2 else 1
+            if count < 0:
+                raise _CellError("#VALUE!")
+            if name == "LEFTB":
+                return _guard(byte_slice(text, 0, count))
+            return _guard(byte_slice(
+                text, byte_len(text) - count,
+                byte_len(text)))
+        if name == "MIDB":
+            arity(3)
+            text = _to_text(scalar(0))
+            start, count = int(num(1)), int(num(2))
+            if start < 1 or count < 0:
+                raise _CellError("#VALUE!")
+            return _guard(byte_slice(
+                text, start - 1, start - 1 + count))
+
+        # ---- FINDB / SEARCHB ----
+        if name in ("FINDB", "SEARCHB"):
+            arity(2, 3)
+            needle = _to_text(scalar(0))
+            haystack = _to_text(scalar(1))
+            start = int(num(2)) if len(args) == 3 else 1
+            if start < 1 or start > byte_len(haystack) + 1:
+                raise _CellError("#VALUE!")
+            if not needle:
+                # Excel FIND/SEARCH of "" is the start
+                # position; LibreOffice FINDB("") is
+                # #VALUE! (verified) — Excel kept.
+                return start
+            offset = 0
+            for index, char in enumerate(haystack):
+                if offset >= start - 1:
+                    if name == "FINDB":
+                        hit = haystack.startswith(
+                            needle, index)
+                    else:
+                        hit = re.match(
+                            _wildcard_regex(needle),
+                            haystack[index:],
+                            re.IGNORECASE | re.DOTALL)
+                    if hit:
+                        return offset + 1
+                offset += width(char)
+            raise _CellError("#VALUE!")
+
+        # ---- REPLACEB ----
+        if name == "REPLACEB":
+            arity(4)
+            text = _to_text(scalar(0))
+            start, count = int(num(1)), int(num(2))
+            if start < 1 or count < 0:
+                raise _CellError("#VALUE!")
+            new = _to_text(scalar(3))
+            # A start past the end appends, as REPLACE
+            # does here; LibreOffice REPLACEB errors
+            # there (verified) — Excel kept.
+            return _guard(
+                byte_slice(text, 0, start - 1) + new
+                + byte_slice(text, start - 1 + count,
+                             byte_len(text)))
+
+        # Half-width katakana FF61-FF9F and their
+        # full-width forms, in codepoint order.
+        half = ("｡｢｣､･ｦｧｨｩｪｫｬｭｮｯｰ"
+                "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄ"
+                "ﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖ"
+                "ﾗﾘﾙﾚﾛﾜﾝﾞﾟ")
+        full = ("。「」、・ヲァィゥェォャュョッー"
+                "アイウエオカキクケコサシスセソタチツテト"
+                "ナニヌネノハヒフヘホマミムメモヤユヨ"
+                "ラリルレロワン゛゜")
+        to_full = dict(zip(half, full, strict=True))
+        to_half = {v: k for k, v in to_full.items()}
+        # Voiced kana have no single half-width form:
+        # ASC writes the base plus ﾞ/ﾟ (verified).
+        voiced = {
+            "ガ": "ｶﾞ", "ギ": "ｷﾞ", "グ": "ｸﾞ", "ゲ": "ｹﾞ",
+            "ゴ": "ｺﾞ", "ザ": "ｻﾞ", "ジ": "ｼﾞ", "ズ": "ｽﾞ",
+            "ゼ": "ｾﾞ", "ゾ": "ｿﾞ", "ダ": "ﾀﾞ", "ヂ": "ﾁﾞ",
+            "ヅ": "ﾂﾞ", "デ": "ﾃﾞ", "ド": "ﾄﾞ", "バ": "ﾊﾞ",
+            "ビ": "ﾋﾞ", "ブ": "ﾌﾞ", "ベ": "ﾍﾞ", "ボ": "ﾎﾞ",
+            "パ": "ﾊﾟ", "ピ": "ﾋﾟ", "プ": "ﾌﾟ", "ペ": "ﾍﾟ",
+            "ポ": "ﾎﾟ", "ヴ": "ｳﾞ", "ヷ": "ﾜﾞ", "ヸ": "ヰﾞ",
+            "ヹ": "ヱﾞ", "ヺ": "ｦﾞ"}
+        # JIS composes base + ﾞ/ﾟ back, except ウ + ﾞ
+        # which stays ウ゛ (verified); ヲ/ワ compose to
+        # ヺ/ヷ (verified).
+        compose = {to_full[v[0]] + v[1]: k
+                   for k, v in voiced.items()
+                   if len(v) == 2 and v[0] in half
+                   and k != "ヴ"}
+
+        # ---- ASC ----
+        if name == "ASC":
+            arity(1)
+            out = []
+            for char in _to_text(scalar(0)):
+                code = ord(char)
+                if 0xFF01 <= code <= 0xFF5E:
+                    out.append(chr(code - 0xFEE0))
+                elif char == "￥":
+                    out.append("\\")
+                elif char in voiced:
+                    out.append(voiced[char])
+                else:
+                    out.append(to_half.get(char, char))
+            return _guard("".join(out))
+
+        # ---- JIS ----
+        if name == "JIS":
+            arity(1)
+            out = []
+            for char in _to_text(scalar(0)):
+                code = ord(char)
+                if char in ("ﾞ", "ﾟ") and out:
+                    joined = compose.get(out[-1] + char)
+                    if joined is not None:
+                        out[-1] = joined
+                        continue
+                    # ウ + ﾞ stays ウ゛, never ヴ (verified).
+                    out.append(to_full[char])
+                elif char in to_full:
+                    out.append(to_full[char])
+                elif char == "\\":
+                    out.append("￥")
+                elif 0x21 <= code <= 0x7E:
+                    out.append(chr(code + 0xFEE0))
+                else:
+                    out.append(char)
+            return _guard("".join(out))
+
+        # ---- PHONETIC ----
+        if name == "PHONETIC":
+            arity(1)
+            value = self.node(args[0], sheet_idx)
+            if isinstance(value, list):
+                # A range reads its top-left cell.
+                value = value[0] if value else None
+            return _guard(_to_text(value))
+
+        # ---- BAHTTEXT ----
+        arity(1)
+        value = num(0)
+        # Round to whole satang half-up on the entered
+        # decimal text, so 1.005 is 101 satang exactly
+        # as LibreOffice answers (verified), never a
+        # float artefact.
+        from decimal import ROUND_HALF_UP, Decimal  # noqa: PLC0415
+        satang = int((Decimal(repr(abs(value))) * 100)
+                     .quantize(Decimal("1"),
+                               rounding=ROUND_HALF_UP))
+        digits = ("ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่",
+                  "ห้า", "หก", "เจ็ด", "แปด", "เก้า")
+        places = ("", "สิบ", "ร้อย", "พัน", "หมื่น",
+                  "แสน")
+
+        def group_words(group):
+            # One six-digit group; เอ็ด only when the
+            # tens digit is present (101 is หนึ่งร้อยหนึ่ง,
+            # 11 is สิบเอ็ด — both verified).
+            out = []
+            for place in range(5, -1, -1):
+                digit = group // 10 ** place % 10
+                if not digit:
+                    continue
+                if place == 1 and digit == 1:
+                    out.append("สิบ")
+                elif place == 1 and digit == 2:
+                    out.append("ยี่สิบ")
+                elif place == 0 and digit == 1 \
+                        and group // 10 % 10:
+                    out.append("เอ็ด")
+                else:
+                    out.append(digits[digit]
+                               + places[place])
+            return "".join(out)
+
+        def baht_words(amount):
+            if not amount:
+                return digits[0]
+            out, level = [], 0
+            while amount:
+                group = amount % 1_000_000
+                if group:
+                    out.append(group_words(group)
+                               + "ล้าน" * level)
+                amount //= 1_000_000
+                level += 1
+            return "".join(reversed(out))
+
+        baht, sat = divmod(satang, 100)
+        if sat and baht:
+            shown = (baht_words(baht) + "บาท"
+                     + group_words(sat) + "สตางค์")
+        elif sat:
+            shown = group_words(sat) + "สตางค์"
+        else:
+            shown = baht_words(baht) + "บาทถ้วน"
+        # The minus word rides even when the amount
+        # rounds to zero (verified: -0.004).
+        return _guard(("ลบ" if value < 0 else "") + shown)
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -9654,6 +9921,13 @@ class _Evaluator:
                 "HYPERLINK", "ISFORMULA", "FORMULATEXT",
                 "SHEET", "SHEETS", "AREAS"):
             return self._p48_call(name, args, sheet_idx)
+        if name in (
+                # P49-OFFICE: DBCS/width text — see
+                # _p49_call.
+                "LEFTB", "RIGHTB", "MIDB", "LENB",
+                "FINDB", "SEARCHB", "REPLACEB", "ASC",
+                "JIS", "PHONETIC", "BAHTTEXT"):
+            return self._p49_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -12255,6 +12529,18 @@ KNOWN_FUNCTIONS = frozenset({
     # answers would need a faked Excel identity.
     "HYPERLINK", "ISFORMULA", "FORMULATEXT",
     "SHEET", "SHEETS", "AREAS",
+    # P49-OFFICE: the DBCS/width text family. The
+    # byte nine and ASC/JIS are pre-2007 and ride
+    # bare in XLSX and ODS (verified); BAHTTEXT
+    # rides _xlfn. in XLSX and COM.MICROSOFT. in
+    # ODS (bare reads #NAME? in LibreOffice,
+    # verified); PHONETIC rides bare and is
+    # preserved in ODS, where LibreOffice reads it
+    # #NAME? (verified) and the export note names
+    # it. CELL/INFO stay #NAME? (P48 record).
+    "LEFTB", "RIGHTB", "MIDB", "LENB", "FINDB",
+    "SEARCHB", "REPLACEB", "ASC", "JIS", "PHONETIC",
+    "BAHTTEXT",
 })
 
 
@@ -12406,6 +12692,13 @@ _EVERYDAY_FUNCTIONS = frozenset({
     # as before.
     "HYPERLINK", "ISFORMULA", "FORMULATEXT",
     "SHEET", "SHEETS", "AREAS",
+    # P49-OFFICE: dispatch in _everyday_call via
+    # _p49_call; rides this set so an existing
+    # defined name with its spelling keeps winning,
+    # as before.
+    "LEFTB", "RIGHTB", "MIDB", "LENB", "FINDB",
+    "SEARCHB", "REPLACEB", "ASC", "JIS", "PHONETIC",
+    "BAHTTEXT",
 })
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
@@ -13943,7 +14236,7 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
                 r"TEXTBEFORE|TEXTAFTER|CHOOSECOLS|CHOOSEROWS|"
                 r"WRAPROWS|WRAPCOLS|TEXTSPLIT|REGEXTEST|"
                 r"REGEXEXTRACT|REGEXREPLACE|RANDARRAY|"
-                r"ARRAYTOTEXT|VALUETOTEXT|EXPAND)\s*\(",
+                r"ARRAYTOTEXT|VALUETOTEXT|EXPAND|PHONETIC)\s*\(",
                 text)})
         if found:
             joined = " and ".join(found)
@@ -14456,6 +14749,11 @@ _XLFN_FUNCTIONS = frozenset({
     # reads #NAME?). HYPERLINK/AREAS are pre-2007
     # and ride bare.
     "ISFORMULA", "FORMULATEXT", "SHEET", "SHEETS",
+    # P49-OFFICE: BAHTTEXT bare reads #NAME? in
+    # LibreOffice, with _xlfn. it calculates
+    # (verified); the byte/width nine and PHONETIC
+    # ride bare.
+    "BAHTTEXT",
     # P44-OFFICE: MUNIT is Excel 2013 — bare it
     # reads #NAME? in LibreOffice, with _xlfn. it
     # calculates (verified); the database/matrix
@@ -17176,7 +17474,13 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                          # (verified; bare and _xlfn.
                          # read #NAME? there, while
                          # _xlfn. in XLSX calculates).
-                         "ENCODEURL"):
+                         "ENCODEURL",
+                         # P49-OFFICE: BAHTTEXT rides
+                         # COM.MICROSOFT. in ODS and
+                         # LibreOffice calculates it
+                         # (verified by conversion;
+                         # bare reads #NAME? there).
+                         "BAHTTEXT"):
                 # CEILING/FLOOR join the COM.MICROSOFT.
                 # spelling (P36-OFFICE, verified): the bare
                 # ODF functions have different negative
