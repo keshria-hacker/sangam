@@ -27,7 +27,6 @@
   statement chunk context; citation folding normalized,
   never exact. Detail:
   `docs/planning/phase43/P43-EXTRACT-RAG.md`.
-## Phase 43 (in progress, 2026-12-17)
 
 - Automation/agent: project spec create, chain converge, bug
   create/fix/verify and idea create/advance exactly-once (one
@@ -40,7 +39,6 @@
   numeric ids, cased/hyphenated step types and string configs
   (drafts still never saved or activated). Detail:
   `docs/planning/phase43/P43-AUTO-AGENT.md`.
-## Phase 43 (in progress)
 - UI round 36: Analytics/Setup presets/Workspace presets honesty
   (failed refresh keeps shown usage labelled, failed re-preview
   keeps the earlier preview, apply/undo refresh failure named,

@@ -45,6 +45,7 @@ export const SETTINGS_CORE = [
   ["inspectorWidth","number",300,[]],
   ["messageSpacing","select","comfortable",["compact","comfortable","roomy"]],
   ["codeLinesWrap","boolean",false,[]],
+  ["analyticsDefaultRange","select","14",["7","14","30"]],
   ["composerSendKey","select","auto",["auto","enter","modifier"]],
   ["composerSize","select","compact",["compact","comfortable","roomy"]],
   ["composerPlaceholder","string","",[]],
