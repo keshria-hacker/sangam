@@ -885,7 +885,14 @@ def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry fa
     Article/Section/Clause/Para/Week/Month N:) and a bank
     statement's DD/MM/YYYY lines are the same shape — the
     generic split orphaned the question/unit/chapter and
-    the transaction date that names the entry. None when
+    the transaction date that names the entry. P44-EXTRACT-
+    RAG: act/scene/part/module/lesson/topic/exercise/
+    example/figure/table/equation/theorem/appendix/
+    annexure/exhibit/schedule/paragraph/verse/answer/
+    solution/order/ticket/case/issue/task/quarter/year/
+    stop/visit/release/volume/book entries and a bank
+    statement's DD-Mon-YYYY / DD Mon YYYY lines likewise.
+    None when
     not a clean entry list of one family."""
     lines = [line for line in unit.splitlines() if line.strip()]
     prefix: list[str] = []
@@ -920,13 +927,29 @@ def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry fa
         re.compile(
             r"^\s*(?:Question|Unit|Chapter|Item|Subject|Set|"
             r"Class|Period|Lecture|Episode|Page|Slide|Rule|"
-            r"Article|Section|Clause|Para|Week|Month)"
+            r"Article|Section|Clause|Para|Week|Month|"
+            # P44-EXTRACT-RAG: the labelled-entry list
+            # continued (play/course/paper/report/court/
+            # exam/order/support/plan/route/clinic/book).
+            r"Act|Scene|Part|Module|Lesson|Topic|Exercise|"
+            r"Example|Figure|Table|Equation|Theorem|"
+            r"Appendix|Annexure|Exhibit|Schedule|Paragraph|"
+            r"Verse|Answer|Solution|Order|Ticket|Case|"
+            r"Issue|Task|Quarter|Year|Stop|Visit|Release|"
+            r"Volume|Book)"
             r"\s+\d+\s*[:.)-]\s+\S", re.IGNORECASE),
         re.compile(r"^\s*Q\d+\s*[.)]\s+\S"),
         re.compile(
             r"^\s*Version\s+\d+(?:\.\d+)*\s*[:.)-]\s+\S",
             re.IGNORECASE),
         re.compile(r"^\s*\d{2}/\d{2}/\d{4}\s+\S"),
+        # P44-EXTRACT-RAG: a bank statement's other date
+        # spellings (01-Jan-2026 / 01 Jan 2026); a two-digit
+        # year still does not fold (century is a guess).
+        re.compile(
+            r"^\s*\d{1,2}-[A-Za-z]{3,9}-\d{4}\s+\S"),
+        re.compile(
+            r"^\s*\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}\s+\S"),
     )
     entry_re = next(
         (family for family in families
@@ -2480,6 +2503,126 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0912, PLR0915 — one fold p
             ("beetroot", "beet root"),
             ("wheatgrass", "wheat grass"),
             ("xray", "x ray")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # P44-EXTRACT-RAG: renamed places continued, food
+    # transliterations, Indian everyday acronyms and
+    # joined compounds fold as presentation — still
+    # normalized, never exact; a different city still
+    # proves nothing.
+    for short, words in (
+            ("sholapur", "solapur"), ("nasik", "nashik"),
+            ("ahmednagar", "ahilyanagar"),
+            ("broach", "bharuch"), ("cambay", "khambhat"),
+            ("ajmere", "ajmer"), ("jeypore", "jaipur"),
+            ("ferozepore", "ferozepur"),
+            ("jullundur", "jalandhar"), ("hissar", "hisar"),
+            ("sonepat", "sonipat"), ("hardwar", "haridwar"),
+            ("mussorie", "mussoorie"), ("chapra", "chhapra"),
+            ("maldah", "malda"), ("srirampur", "serampore"),
+            ("sibsagar", "sivasagar"), ("coorg", "kodagu"),
+            ("kovai", "coimbatore"), ("kadalur", "cuddalore"),
+            ("ujjayini", "ujjain"), ("gwaliyar", "gwalior"),
+            ("nimach", "neemuch"),
+            ("chittagong", "chattogram"),
+            ("comilla", "cumilla"), ("barisal", "barishal"),
+            ("jessore", "jashore"), ("tiflis", "tbilisi"),
+            ("erivan", "yerevan"), ("frunze", "bishkek"),
+            ("stalinabad", "dushanbe"),
+            ("tsaritsyn", "volgograd"), ("kiev", "kyiv"),
+            ("kharkov", "kharkiv"), ("odessa", "odesa"),
+            ("lvov", "lviv"), ("nanking", "nanjing"),
+            ("chungking", "chongqing"), ("amoy", "xiamen"),
+            ("foochow", "fuzhou"), ("tientsin", "tianjin"),
+            ("mukden", "shenyang"), ("danzig", "gdansk"),
+            ("breslau", "wroclaw"),
+            ("konigsberg", "kaliningrad"),
+            ("reval", "tallinn"), ("wilno", "vilnius"),
+            ("cracow", "krakow"), ("praha", "prague"),
+            ("warszawa", "warsaw"),
+            ("khichri", "khichdi"), ("alu", "aloo"),
+            ("pyaz", "pyaaz"), ("dhania", "dhaniya"),
+            ("amchoor", "amchur"), ("shira", "sheera"),
+            ("khir", "kheer"), ("sondesh", "sandesh"),
+            ("loochi", "luchi"), ("aviyal", "avial"),
+            ("aappam", "appam"), ("pittu", "puttu"),
+            ("ilish", "hilsa"), ("pulav", "pulao"),
+            ("kachauri", "kachori"), ("gujia", "gujiya"),
+            ("tahri", "tehri"),
+            ("imps", "immediate payment service"),
+            ("rtgs", "real time gross settlement"),
+            ("micr", "magnetic ink character recognition"),
+            ("tcs", "tax collected at source"),
+            ("hsn", "harmonised system of nomenclature"),
+            ("cin", "corporate identification number"),
+            ("roc", "registrar of companies"),
+            ("mca", "ministry of corporate affairs"),
+            ("ugc", "university grants commission"),
+            ("aicte",
+             "all india council for technical education"),
+            ("naac",
+             "national assessment and accreditation council"),
+            ("nta", "national testing agency"),
+            ("cuet", "common university entrance test"),
+            ("clat", "common law admission test"),
+            ("icds", "integrated child development services"),
+            ("nhm", "national health mission"),
+            ("nhai",
+             "national highways authority of india"),
+            ("fci", "food corporation of india"),
+            ("nabard",
+             "national bank for agriculture and rural "
+             "development"),
+            ("sidbi",
+             "small industries development bank of india"),
+            ("drdo",
+             "defence research and development organisation"),
+            ("ongc", "oil and natural gas corporation"),
+            ("bhel", "bharat heavy electricals limited"),
+            ("epfo",
+             "employees provident fund organisation"),
+            ("pmay", "pradhan mantri awas yojana"),
+            ("apy", "atal pension yojana"),
+            ("idv", "insured declared value"),
+            ("ncb", "no claim bonus"),
+            ("rrb", "railway recruitment board"),
+            ("ibps",
+             "institute of banking personnel selection"),
+            ("vpa", "virtual payment address"),
+            ("nach", "national automated clearing house"),
+            ("ecs", "electronic clearing service")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    for joined, spaced in (
+            ("earphone", "ear phone"), ("earbud", "ear bud"),
+            ("powerbank", "power bank"),
+            ("mousepad", "mouse pad"), ("webcam", "web cam"),
+            ("pendrive", "pen drive"),
+            ("memorycard", "memory card"),
+            ("simcard", "sim card"),
+            ("debitcard", "debit card"),
+            ("creditcard", "credit card"),
+            ("giftcard", "gift card"),
+            ("boardingpass", "boarding pass"),
+            ("idcard", "id card"),
+            ("rationcard", "ration card"),
+            ("pressurecooker", "pressure cooker"),
+            ("washingmachine", "washing machine"),
+            ("ceilingfan", "ceiling fan"),
+            ("tablefan", "table fan"),
+            ("exhaustfan", "exhaust fan"),
+            ("waterpurifier", "water purifier"),
+            ("icecream", "ice cream"),
+            ("coldcoffee", "cold coffee"),
+            ("peanutbutter", "peanut butter"),
+            ("coconutwater", "coconut water"),
+            ("lunchbox", "lunch box"),
+            ("tiffinbox", "tiffin box"),
+            ("storybook", "story book"),
+            ("comicbook", "comic book"),
+            ("hairfall", "hair fall"),
+            ("weightloss", "weight loss"),
+            ("bloodtest", "blood test"),
+            ("bloodsugar", "blood sugar"),
+            ("heartrate", "heart rate")):
         folded = re.sub(rf"\b{joined}\b", spaced, folded)
     # "mrp 500 rupees" reorders to "maximum retail price
     # rupees 500" above; the currency word between the

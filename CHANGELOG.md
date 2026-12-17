@@ -9,6 +9,25 @@
   KNOWN_FUNCTIONS 397→413, both engines,
   LibreOffice-verified both directions. Detail:
   `docs/planning/phase44/P44-OFFICE.md`.
+- Search/extraction: renamed places continued (Maharashtra/
+  Gujarat/Rajasthan/Punjab/Haryana/Uttarakhand/Bihar/Bengal/
+  Assam/Kerala/Tamil old names, Bangladesh renames, Tiflis/
+  Erivan/Frunze/Stalinabad/Tsaritsyn, Kyiv/Kharkiv/Odesa/
+  Lviv, old China spellings, Danzig/Breslau/Konigsberg/
+  Reval/Wilno/Cracow/Praha/Warszawa), food transliterations,
+  Indian everyday acronyms (IMPS/RTGS/MICR/TCS/HSN/CIN/ROC/
+  MCA/UGC/AICTE/NAAC/NTA/CUET/CLAT/ICDS/NHM/NHAI/FCI/NABARD/
+  SIDBI/DRDO/ONGC/BHEL/EPFO/PMAY/APY/IDV/NCB/RRB/IBPS/VPA/
+  NACH/ECS) and joined/spaced compounds folding; DC/scholarly
+  metadata identity (contributor/format/identifier/type,
+  book/series/edition, abstract/fulltext links stated never
+  fetched, report institution/patent country), multi-image
+  figures, dl>div definition structure, disabled fieldset/
+  option/optgroup and option value/label honesty, structured
+  job/course/book/dataset/person/organisation fields,
+  labelled-entry/bank-statement chunk context; citation
+  folding normalized, never exact. Detail:
+  `docs/planning/phase44/P44-EXTRACT-RAG.md`.
 
 ## Phase 43 (2026-12-17)
 - Spreadsheet: SUBTOTAL/AGGREGATE (filtered totals,

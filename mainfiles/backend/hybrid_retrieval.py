@@ -1517,6 +1517,82 @@ _ACRONYM_EXPANSIONS = (
      r"thyroid\s+stimulating\s+hormone"),
     ("pmjay", "pradhan mantri jan arogya yojana",
      r"pradhan\s+mantri\s+jan\s+arogya\s+yojana"),
+    # P44-EXTRACT-RAG: Indian everyday acronyms are how
+    # the user writes these (IMPS/RTGS/MICR/TCS/HSN/CIN/
+    # ROC/MCA/UGC/AICTE/NAAC/NTA/CUET/CLAT/ICDS/NHM/NHAI/
+    # FCI/NABARD/SIDBI/DRDO/ONGC/BHEL/EPFO/PMAY/APY/IDV/
+    # NCB/RRB/IBPS/VPA/NACH/ECS); the expansion is the
+    # same evidence spelled out. gate/cat/mat stay out —
+    # rival readings (a gate, an animal, a mat) the short
+    # form cannot settle.
+    ("imps", "immediate payment service",
+     r"immediate\s+payment\s+service"),
+    ("rtgs", "real time gross settlement",
+     r"real[ -]time\s+gross\s+settlement"),
+    ("micr", "magnetic ink character recognition",
+     r"magnetic\s+ink\s+character\s+recognition"),
+    ("tcs", "tax collected source",
+     r"tax\s+collected\s+at\s+source"),
+    ("hsn", "harmonised system nomenclature",
+     r"harmoni[sz]ed\s+system(?:\s+of)?\s+nomenclature"),
+    ("cin", "corporate identification number",
+     r"corporate\s+identification\s+number"),
+    ("roc", "registrar companies",
+     r"registrar\s+of\s+companies"),
+    ("mca", "ministry corporate affairs",
+     r"ministry\s+of\s+corporate\s+affairs"),
+    ("ugc", "university grants commission",
+     r"university\s+grants\s+commission"),
+    ("aicte", "all india council technical education",
+     r"all\s+india\s+council\s+for\s+technical\s+education"),
+    ("naac", "national assessment accreditation council",
+     r"national\s+assessment\s+and\s+accreditation\s+council"),
+    ("nta", "national testing agency",
+     r"national\s+testing\s+agency"),
+    ("cuet", "common university entrance test",
+     r"common\s+university\s+entrance\s+test"),
+    ("clat", "common law admission test",
+     r"common\s+law\s+admission\s+test"),
+    ("icds", "integrated child development services",
+     r"integrated\s+child\s+development\s+services"),
+    ("nhm", "national health mission",
+     r"national\s+health\s+mission"),
+    ("nhai", "national highways authority india",
+     r"national\s+highways\s+authority\s+of\s+india"),
+    ("fci", "food corporation india",
+     r"food\s+corporation\s+of\s+india"),
+    ("nabard",
+     "national bank agriculture rural development",
+     r"national\s+bank\s+for\s+agriculture\s+and\s+rural"
+     r"\s+development"),
+    ("sidbi", "small industries development bank india",
+     r"small\s+industries\s+development\s+bank\s+of\s+india"),
+    ("drdo", "defence research development organisation",
+     r"defen[cs]e\s+research\s+and\s+development"
+     r"\s+organi[sz]ation"),
+    ("ongc", "oil natural gas corporation",
+     r"oil\s+and\s+natural\s+gas\s+corporation"),
+    ("bhel", "bharat heavy electricals limited",
+     r"bharat\s+heavy\s+electricals\s+limited"),
+    ("epfo", "employees provident fund organisation",
+     r"employees\s+provident\s+fund\s+organi[sz]ation"),
+    ("pmay", "pradhan mantri awas yojana",
+     r"pradhan\s+mantri\s+awas\s+yojana"),
+    ("apy", "atal pension yojana",
+     r"atal\s+pension\s+yojana"),
+    ("idv", "insured declared value",
+     r"insured\s+declared\s+value"),
+    ("ncb", "no claim bonus", r"no[ -]claim\s+bonus"),
+    ("rrb", "railway recruitment board",
+     r"railway\s+recruitment\s+board"),
+    ("ibps", "institute banking personnel selection",
+     r"institute\s+of\s+banking\s+personnel\s+selection"),
+    ("vpa", "virtual payment address",
+     r"virtual\s+payment\s+address"),
+    ("nach", "national automated clearing house",
+     r"national\s+automated\s+clearing\s+house"),
+    ("ecs", "electronic clearing service",
+     r"electronic\s+clearing\s+service"),
 )
 
 
@@ -2293,6 +2369,49 @@ _ALIAS_PAIRS = [
     ("pakoda", "pakora"), ("bhajia", "bhajiya"),
     ("rabdi", "rabri"), ("faluda", "falooda"),
     ("chhas", "chaas"), ("sharbat", "sherbet"),
+    # P44-EXTRACT-RAG: the renamed-place list continued
+    # (Maharashtra/Gujarat/Rajasthan/Punjab/Haryana/
+    # Uttarakhand/Bihar/Bengal/Assam/Kerala/Tamil old
+    # names, Bangladesh renames, Tiflis/Erivan/Frunze/
+    # Stalinabad/Tsaritsyn, Kyiv/Kharkiv/Odesa/Lviv
+    # spellings, old China spellings, Danzig/Breslau/
+    # Konigsberg/Reval/Wilno/Cracow/Praha/Warszawa) and
+    # food transliteration spellings of the same word.
+    # Islamabad/Anantnag stays out — a rival capital.
+    ("sholapur", "solapur"), ("nasik", "nashik"),
+    ("ahmednagar", "ahilyanagar"), ("broach", "bharuch"),
+    ("cambay", "khambhat"), ("ajmere", "ajmer"),
+    ("jeypore", "jaipur"), ("ferozepore", "ferozepur"),
+    ("jullundur", "jalandhar"), ("hissar", "hisar"),
+    ("sonepat", "sonipat"), ("hardwar", "haridwar"),
+    ("mussorie", "mussoorie"), ("chapra", "chhapra"),
+    ("maldah", "malda"), ("srirampur", "serampore"),
+    ("sibsagar", "sivasagar"), ("coorg", "kodagu"),
+    ("kovai", "coimbatore"), ("kadalur", "cuddalore"),
+    ("ujjayini", "ujjain"), ("gwaliyar", "gwalior"),
+    ("nimach", "neemuch"), ("chittagong", "chattogram"),
+    ("comilla", "cumilla"), ("barisal", "barishal"),
+    ("jessore", "jashore"), ("tiflis", "tbilisi"),
+    ("erivan", "yerevan"), ("frunze", "bishkek"),
+    ("stalinabad", "dushanbe"), ("tsaritsyn", "volgograd"),
+    ("kiev", "kyiv"), ("kharkov", "kharkiv"),
+    ("odessa", "odesa"), ("lvov", "lviv"),
+    ("nanking", "nanjing"), ("chungking", "chongqing"),
+    ("amoy", "xiamen"), ("foochow", "fuzhou"),
+    ("tientsin", "tianjin"), ("mukden", "shenyang"),
+    ("danzig", "gdansk"), ("breslau", "wroclaw"),
+    ("konigsberg", "kaliningrad"), ("reval", "tallinn"),
+    ("wilno", "vilnius"), ("cracow", "krakow"),
+    ("praha", "prague"), ("warszawa", "warsaw"),
+    ("khichri", "khichdi"), ("alu", "aloo"),
+    ("pyaz", "pyaaz"), ("dhania", "dhaniya"),
+    ("amchoor", "amchur"), ("shira", "sheera"),
+    ("khir", "kheer"), ("sondesh", "sandesh"),
+    ("loochi", "luchi"), ("aviyal", "avial"),
+    ("aappam", "appam"), ("pittu", "puttu"),
+    ("ilish", "hilsa"), ("pulav", "pulao"),
+    ("kachauri", "kachori"), ("gujia", "gujiya"),
+    ("tahri", "tehri"),
     ("ok", "okay"), ("viz", "namely"),
     ("hrs", "hour"), ("yrs", "year"), ("mos", "month"),
     ("mins", "minute"), ("secs", "second"), ("g", "gram"),
@@ -2506,6 +2625,20 @@ _SPACE_COMPOUNDS = {
         "sauce|pan", "butter|milk", "jal|jeera",
         "sugar|cane", "water|melon", "musk|melon",
         "pine|apple", "beet|root", "wheat|grass", "x|ray",
+        # P44-EXTRACT-RAG: everyday joined/spaced pairs a
+        # searcher types either way (earphone/ear phone,
+        # powerbank/power bank, icecream/ice cream).
+        "ear|phone", "ear|bud", "power|bank", "mouse|pad",
+        "web|cam", "pen|drive", "memory|card", "sim|card",
+        "debit|card", "credit|card", "gift|card",
+        "boarding|pass", "id|card", "ration|card",
+        "pressure|cooker", "washing|machine",
+        "ceiling|fan", "table|fan", "exhaust|fan",
+        "water|purifier", "ice|cream", "cold|coffee",
+        "peanut|butter", "coconut|water", "lunch|box",
+        "tiffin|box", "story|book", "comic|book",
+        "hair|fall", "weight|loss", "blood|test",
+        "blood|sugar", "heart|rate",
     )
 }
 _SPACE_COMPOUND_JOINED = {
