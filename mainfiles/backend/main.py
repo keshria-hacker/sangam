@@ -1046,6 +1046,81 @@ def create_app() -> FastAPI:
                                     correlation_id=correlation_id_for(request)),
         )
 
+    # FIX4-REL: storage failures and write conflicts are user-actionable
+    # states, not generic 500s. Measured before: disk-full save,
+    # read-only login and a locked write (after a 30 s hang) all
+    # answered 500 "Internal server error"; 7 of 8 concurrent
+    # same-username registrations 500'd on the unique race. Plain
+    # recovery wording, whether it saved, no raw SQL/paths. Routes
+    # that handle these errors themselves are unaffected — handlers
+    # only see what escapes a route.
+    from sqlalchemy.exc import IntegrityError as _IntegrityError
+    from sqlalchemy.exc import OperationalError as _OperationalError
+
+    @app.exception_handler(_OperationalError)
+    async def operational_error_handler(request: Request, exc: _OperationalError):
+        from .contracts import correlation_id_for, http_error_body
+        from .database import plain_db_error
+
+        logger.warning("Database operational error on {} {}: {}",
+                       request.method, request.url.path, exc)
+        plain = plain_db_error(exc)
+        status, message = plain if plain is not None else (
+            503, "Sangam's database could not complete this, so it "
+                 "was not saved. Try again; if it keeps happening, "
+                 "restart Sangam.")
+        return JSONResponse(
+            status_code=status,
+            content=http_error_body(
+                status, message,
+                correlation_id=correlation_id_for(request)),
+        )
+
+    @app.exception_handler(_IntegrityError)
+    async def integrity_error_handler(request: Request, exc: _IntegrityError):
+        from .contracts import correlation_id_for, http_error_body
+
+        logger.warning("Database integrity conflict on {} {}: {}",
+                       request.method, request.url.path, exc)
+        return JSONResponse(
+            status_code=409,
+            content=http_error_body(
+                409, "That already exists or conflicts with something "
+                     "already saved, so nothing new was saved. "
+                     "Refresh and try again.",
+                correlation_id=correlation_id_for(request)),
+        )
+
+    @app.exception_handler(OSError)
+    async def os_error_handler(request: Request, exc: OSError):
+        # Only the storage classes get plain wording; every other
+        # OSError keeps the generic 500 path (re-raised into the
+        # logging middleware) so real bugs stay loud.
+        import errno as _errno
+
+        from .contracts import correlation_id_for, http_error_body
+
+        if exc.errno in (_errno.ENOSPC, _errno.EDQUOT):
+            status, message = 507, (
+                "Your disk is full, so Sangam could not save this. "
+                "Nothing from this request was saved. Free some "
+                "space, then try again.")
+        elif exc.errno == _errno.EROFS:
+            status, message = 503, (
+                "The disk Sangam saves to is read-only right now, "
+                "so this could not be saved. Make it writable, "
+                "then try again.")
+        else:
+            raise exc
+        logger.warning("Storage OSError on {} {}: {}",
+                       request.method, request.url.path, exc)
+        return JSONResponse(
+            status_code=status,
+            content=http_error_body(
+                status, message,
+                correlation_id=correlation_id_for(request)),
+        )
+
     # Add CSRF validation middleware (after CORS, before protected routes).
     # P9-PERF: pure ASGI (was @app.middleware("http") = BaseHTTPMiddleware).
     # verify_csrf reads only method/path/headers/cookies, so a
@@ -1116,7 +1191,11 @@ def create_app() -> FastAPI:
                 await conn.execute(text("SELECT 1"))
             checks["database"] = "connected"
         except Exception as exc:
-            checks["database"] = f"error: {exc}"
+            # FIX4-REL: /health is unauthenticated; the raw exception
+            # can carry the database path/URL. Plain state here, the
+            # detail stays in server logs.
+            logger.warning("Health database check failed: {}", exc)
+            checks["database"] = "error"
             checks["status"] = "degraded"
 
         # Check Ollama (if configured) — OPT-3 (D-OPT3-3): serve the

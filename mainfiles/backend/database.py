@@ -1079,6 +1079,55 @@ def _safe_db_label() -> str:
     return url
 
 
+def plain_db_error(exc: BaseException) -> tuple[int, str] | None:
+    """Plain recovery wording for storage failures (FIX4-REL).
+
+    Disk-full, read-only, locked and damaged-database failures used
+    to reach the user as a generic 500 "Internal server error"
+    (measured: max_page_count disk-full note save, read-only DB
+    login, 30 s locked-write hang then 500) with no hint whether
+    their work was saved or what to do. Returns ``(status, message)``
+    for the recognised storage classes, else None. The raw exception
+    (paths, SQL) never reaches the message; it stays in server logs.
+    """
+    text = str(exc).lower()
+    if "database or disk is full" in text or "disk is full" in text \
+            or "no space left" in text:
+        return 507, (
+            "Your disk is full, so Sangam could not save this. "
+            "Nothing from this request was saved. Free some space, "
+            "then try again — your typed text is still in the box.")
+    if "readonly database" in text or "read-only database" in text \
+            or "attempt to write a readonly" in text:
+        return 503, (
+            "Sangam's database is read-only right now, so this could "
+            "not be saved. Check the database file and folder are "
+            "writable (not on a read-only drive), then try again.")
+    if "database is locked" in text or "database table is locked" in text \
+            or "database is busy" in text:
+        return 503, (
+            "Sangam's database was busy with another write, so this "
+            "was not saved. Wait a few seconds and try again.")
+    if "not a database" in text or "file is encrypted" in text \
+            or "database disk image is malformed" in text:
+        return 503, (
+            "Sangam's database file is damaged, so this could not be "
+            "saved. Restore it from a backup in Settings, or restart "
+            "Sangam — it will name the file and the safe recovery.")
+    if "unable to open database file" in text:
+        return 503, (
+            "Sangam could not open its database file, so this was "
+            "not saved. Check the folder still exists and is "
+            "writable and the disk is not full, then restart Sangam.")
+    if "no such table" in text or "no such column" in text:
+        return 503, (
+            "Sangam's database is missing part of its structure "
+            "(an upgrade may not have finished), so this was not "
+            "saved. Restart Sangam to finish the upgrade, then "
+            "try again.")
+    return None
+
+
 async def init_db() -> None:
     """Create / upgrade tables on startup — the live schema path.
 
@@ -1110,6 +1159,16 @@ async def init_db() -> None:
                 "file aside and start Sangam again to create a "
                 "fresh one (the moved file keeps your old data "
                 "for recovery).") from exc
+        # FIX4-REL: the other storage classes at startup (disk full,
+        # read-only, locked, missing folder) also get plain named
+        # recovery instead of a raw sqlite traceback. The file is
+        # never moved or overwritten automatically.
+        plain = plain_db_error(exc)
+        if plain is not None:
+            raise RuntimeError(
+                f"Sangam could not start its database "
+                f"({_safe_db_label()}). {plain[1]} Nothing was "
+                "changed automatically.") from exc
         raise
 
 
