@@ -1,5 +1,13 @@
 # Sangam changelog
 
+## Phase 43 (in progress)
+- UI round 36: Analytics/Setup presets/Workspace presets honesty
+  (failed refresh keeps shown usage labelled, failed re-preview
+  keeps the earlier preview, apply/undo refresh failure named,
+  preset load retry), usage-screen default-range setting
+  (settings 172→173), mobile 44px analytics controls.
+  Detail: `docs/planning/phase43/P43-UI36-CUSTOM.md`.
+
 ## Phase 42 (2026-12-17)
 - Spreadsheet: bond-coupon family (PRICE/YIELD,
   COUP*, DURATION/MDURATION, ACCRINT/ACCRINTM,

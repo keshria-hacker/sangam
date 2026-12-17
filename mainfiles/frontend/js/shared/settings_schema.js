@@ -158,6 +158,10 @@ export const SETTINGS_SCHEMA = [
   // wrapping is the user's choice. Off (default) writes no CSS rule.
   { key: 'codeLinesWrap', label: 'Wrap long code lines', description: 'Long lines in code blocks wrap to the next line instead of scrolling sideways. Helpful on phones.', type: 'boolean',
     default: false, category: 'chat' },
+  // P43-UI36: usage screen opening range was fixed at 14 days.
+  { key: 'analyticsDefaultRange', label: 'Usage screen opens on', description: 'Which period the Usage screen shows first. You can still change it there each time.', type: 'select',
+    options: [{ v: '7', l: 'Last 7 days' }, { v: '14', l: 'Last 14 days' }, { v: '30', l: 'Last 30 days' }],
+    default: '14', category: 'privacy' },
 
   // ---- Chat & Composer ----
   { key: 'composerSendKey', label: 'Send message with', type: 'select',
