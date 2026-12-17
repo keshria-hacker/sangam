@@ -572,6 +572,11 @@ def normalize_error(  # noqa: PLR0912
             msg += f" Wait at least {retry_after} seconds before retrying."
     elif status == 404 or "model not found" in lower or "does not exist" in lower or "not available" in lower:
         category = Errteamstegory.MODEL_NOT_FOUND
+        # FIX4-REL: plain recovery wording for every category below;
+        # the raw provider/OS text ("Name or service not known",
+        # "timed out") told a beginner nothing about what to do.
+        msg = ("That model is not available from the provider. "
+               "Pick another model, or check the model name in Settings.")
     elif status == 408:
         # HTTP 408 Request Timeout is transient by definition (SG-0425):
         # retryable for every provider, known or unknown.
@@ -581,20 +586,38 @@ def normalize_error(  # noqa: PLR0912
     elif isinstance(exc, (TimeoutError, httpx.TimeoutException)) or "timeout" in lower or "timed out" in lower:
         category = Errteamstegory.TIMEOUT
         retryable = True
+        msg = ("The provider took too long to answer and the request "
+               "timed out. Your message is kept — try again, or pick "
+               "a faster or local model.")
     elif isinstance(exc, httpx.NetworkError) or "connection" in lower or "network" in lower:
         category = Errteamstegory.NETWORK_ERROR
         retryable = True
+        msg = ("Sangam could not reach the provider — check your "
+               "internet connection, or use a local model. Your "
+               "message is kept.")
     elif status and _is_retryable_server_status(status, contract):
         category = Errteamstegory.PROVIDER_UNAVAILABLE
         retryable = True
+        msg = ("The provider is having trouble right now. Your "
+               "message is kept — wait a moment and try again, or "
+               "pick another model.")
     elif "context" in lower and ("length" in lower or "token" in lower):
         category = Errteamstegory.CONTEXT_LENGTH
+        msg = ("This conversation is too long for that model. "
+               "Start a new chat, shorten the message, or pick a "
+               "model with a larger context.")
     elif "content filter" in lower or "safety" in lower or "blocked" in lower:
         category = Errteamstegory.CONTENT_FILTER
+        msg = ("The provider blocked this request with its safety "
+               "filter. Reword the message, or pick another model.")
     elif "json" in lower or "stream" in lower or "chunk" in lower:
         category = Errteamstegory.STREAM_ERROR
+        msg = ("The provider's reply was interrupted or unreadable. "
+               "Your message is kept — try again.")
     elif status and 400 <= status <= 499:
         category = Errteamstegory.INVALID_REQUEST
+        msg = ("The provider refused this request as invalid. "
+               "Check the model and settings, then try again.")
     if transient_code and category not in {
         Errteamstegory.AUTHENTICATION_ERROR, Errteamstegory.QUOTA_EXCEEDED,
         Errteamstegory.MODEL_NOT_FOUND, Errteamstegory.CONTEXT_LENGTH,
