@@ -113,7 +113,6 @@ def test_quiet_hours_windows():
 
 def test_validate_prefs_refuses_bad_shapes():
     import pytest
-
     from backend.telling import validate_prefs
 
     for bad in ({"quiet_start": "25:00"}, {"quiet_start": "22:00", "quiet_end": None},

@@ -75,8 +75,13 @@ def test_settings_schema_is_lazy_and_first_load_shrank():
     # + P46-UI39 designPreviewWidth grew the eager graph
     # 441,473 -> 444,351 B gz; budget 455,000 unchanged
     # (10,649 B headroom), tripwire follows the measured tree.
+    # Re-based at the Phase 47 merge: surface pre-routing +
+    # workflow/surface result cards + UI40 chat parity in the
+    # eager chat core grew it 444,351 -> 448,436 B gz (telling
+    # strip, surface_actions and voice session stay lazy);
+    # budget 455,000 unchanged (6,564 B headroom).
     assert total_gz < 455_000, total_gz
-    assert total_gz <= 444_500, total_gz
+    assert total_gz <= 448_600, total_gz
     # Eager importers read the core, not the schema.
     for rel in ("js/shared/settings_store.js",
                 "js/features/settings/appearance.js",
