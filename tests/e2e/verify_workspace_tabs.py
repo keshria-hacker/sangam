@@ -112,11 +112,14 @@ def verify_model_picker_recovery(page, url):
         page.evaluate('refreshModels()')
         expect(beta_option).to_be_focused()
         expect(page.get_by_text('Refresh failed. Showing the last loaded catalog.')).to_be_visible()
-        expect(page.locator('#connPulse')).to_have_text('Provider status unavailable')
+        # P47-UI40 stale-keep: earlier providers remain, so status
+        # is 'may be out of date', not 'unavailable' (none loaded).
+        expect(page.locator('#connPulse')).to_have_text('Provider status may be out of date')
         expect(picker).to_contain_text('Alpha')
         failed_status = 'network'
         page.evaluate('refreshModels()')
-        expect(page.locator('#connPulse')).to_have_text('Not connected to Sangam')
+        # P47-UI40 stale-keep also covers unreachable with a loaded catalog.
+        expect(page.locator('#connPulse')).to_have_text('Provider status may be out of date')
         expect(beta_option).to_be_focused()
         failed = failed_status = False
         cloud_connected = False
