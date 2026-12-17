@@ -3586,7 +3586,7 @@ Milestone 9,002 passed-equivalent / 0 genuine / 112 skipped of
 pending, wake word honestly not shipped. Phase 47 complete (2026-12-17; Jarvis core workflow/surface/telling/voice
 slices in code, REQ-L, UI40, office 471 functions/everyday/perf, seams
 `b2a775fa`/`cc81cfee`/`2a16090f`): **663 test files** (657 top-level),
-**178 settings** (schema, `messageActionsVisibility`), **161 frontend JS**,
+**177 settings** (schema, `messageActionsVisibility`), **160 frontend JS**,
 first-load 448,426 B gz (6,574 B headroom under the 455,000 budget), OpenAPI
 paths 2,352 (telling +8 routes, voice +2; served 2,359,608 B), lazy 102
 modules / 1,291 routes, 178 icons, 78 tools, 185 tables, Alembic 69
