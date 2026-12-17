@@ -110,6 +110,13 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
     "test_workflow_node": ("none", None,
                            "The step test already ran for real; "
                            "nothing was saved."),
+    # P48-DELEGATE: undoing a delegation stops the run (real
+    # POST cancel route below); cancelling itself cannot be undone.
+    "delegate_to_agent": ("restore", "delegation.id",
+                          "Stop the delegated run."),
+    "cancel_delegation": ("none", None,
+                          "A stopped delegation cannot be restarted; "
+                          "delegate the task again if needed."),
 }
 
 # Delete routes per tool (owner-scoped HTTP API, same paths the
@@ -135,6 +142,8 @@ _DELETE_PATHS = {
 # plain-language note only.
 _RESTORE_PATHS = {
     "update_workflow": "/workflows/{id}/versions/{version_id}/restore",
+    # P48-DELEGATE: single-id restore — POST cancels the run.
+    "delegate_to_agent": "/runs/{id}/cancel",
 }
 
 
@@ -182,6 +191,16 @@ def undo_descriptor(tool_name: str,
                 "reason": "Undo is not available for this result."}
     if kind == "restore":
         template = _RESTORE_PATHS.get(tool_name)
+        if template and locator and "+" not in locator:
+            # P48-DELEGATE single-id restore (delegate -> cancel).
+            created_id = _dig(result, locator)
+            if isinstance(created_id, str) and created_id.strip():
+                return {"kind": "restore",
+                        "path": template.format(
+                            id=quote(created_id, safe="")),
+                        "method": "POST", "label": "Undo",
+                        "reason": reason or ""}
+            return {"kind": "restore", "reason": reason or ""}
         if template and locator and "+" in locator:
             id_path, version_path = locator.split("+", 1)
             created_id = _dig(result, id_path)

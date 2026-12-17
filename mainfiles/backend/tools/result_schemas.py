@@ -512,6 +512,25 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "ok": {"const": True}, "result": _TOOL_RESULT,
         "note": {"type": "string"},
     }, ["ok", "result", "note"]),
+    # P48-DELEGATE (feature_tools delegation return dicts).
+    "list_agents": _schema({
+        "ok": {"const": True},
+        "agents": {"type": "array", "items": _schema({
+            "id": {"type": "string"}, "name": {"type": "string"}},
+            ["id", "name"])},
+        "count": {"type": "integer"}, "note": {"type": "string"},
+    }, ["ok", "agents", "count", "note"]),
+    "delegate_to_agent": _schema({
+        "ok": {"const": True}, "delegation": _TOOL_RESULT,
+        "agent": _TOOL_RESULT, "note": {"type": "string"},
+    }, ["ok", "delegation", "agent", "note"]),
+    "get_delegation": _schema({
+        "ok": {"const": True}, "note": {"type": "string"},
+    }, ["ok", "note"]),
+    "cancel_delegation": _schema({
+        "ok": {"const": True}, "delegation": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "delegation", "note"]),
     # P47-SURFACE-SETTINGS (tools/surface_tools.py return dicts).
     "open_surface": _schema({
         "ok": {"const": True}, "surface_id": {"type": "string"},

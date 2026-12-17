@@ -472,6 +472,11 @@ const TOOL_ACTIVITY = {
   list_models_status: ['Checking your models', 'settings.models'],
   list_connectors_status: ['Checking your connectors', 'library.mcp'],
   list_agents_skills: ['Checking your agents and skills', 'work.agents'],
+  // P48-DELEGATE: delegation activity, plain words.
+  list_agents: ['Checking your agents', 'work.agents'],
+  delegate_to_agent: ['Handing this to your agent', 'work.agents'],
+  get_delegation: ['Checking on your agent', 'work.activity'],
+  cancel_delegation: ['Stopping your agent', 'work.activity'],
   speak_text: ['Reading it aloud', 'create.voice'],
   publish_artifact: ['Publishing your page', 'work.artifacts'],
   list_eval_tasks: ['Checking your eval tasks', 'work.devqa'],
@@ -628,6 +633,15 @@ export function toolResultCard(toolCall) {
       return card(`Step test — ${data.result?.status || 'done'}`);
     case 'get_workflow':
       return card(data.workflow?.name || 'Workflow');
+    // P48-DELEGATE result cards (Undo on delegate stops the run).
+    case 'delegate_to_agent':
+      return card(`${data.agent?.name || 'Agent'} — ${data.delegation?.status || 'started'}`);
+    case 'cancel_delegation':
+      return card(`${data.delegation?.agent_name || 'Agent'} — ${data.delegation?.status || 'stopped'}`);
+    case 'get_delegation':
+      return data.delegation
+        ? card(`${data.delegation.agent_name || 'Agent'} — ${data.delegation.status || 'checked'}`)
+        : card(`${data.count ?? 0} recent delegation${data.count === 1 ? '' : 's'}`);
     case 'create_project':
       return card(data.project?.name || 'Project');
     case 'create_goal':

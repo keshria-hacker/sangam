@@ -227,7 +227,10 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     # operate surfaces + settings/model too — no
                     # silent mode loss for the Jarvis core.
                     "open_surface", "list_surface_actions",
-                    "get_setting", "set_setting", "switch_model"]
+                    "get_setting", "set_setting", "switch_model",
+                    # P48-DELEGATE: delegation in agent mode too.
+                    "list_agents", "delegate_to_agent",
+                    "get_delegation", "cancel_delegation"]
 
 
 @dataclass

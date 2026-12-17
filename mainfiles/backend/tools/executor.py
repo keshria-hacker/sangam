@@ -45,6 +45,7 @@ _DEDUPE_CREATE_TOOLS = frozenset({
     # P47-WORKFLOW-AGENT: identical draft/edit/run twice in one
     # batch is a repeat, not two intentions (run = duplicate spend).
     "create_workflow", "update_workflow", "run_workflow",
+    "delegate_to_agent",  # P48: identical delegation = duplicate spend
     "calendar_create_event", "email_create_draft", "memory_save",
     "add_life_entry",
 })

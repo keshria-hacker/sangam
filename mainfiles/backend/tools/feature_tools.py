@@ -2408,6 +2408,481 @@ test_workflow_node_tool = ToolDefinition(
     requires_confirmation=True)
 
 
+# ---------------------------------------------------------------------------
+# Delegation (P48-DELEGATE) — agents delegable from chat/voice.
+#
+# The HTTP delegate path (api_routes/agents_routes.delegate_task)
+# already had the hard parts: background run, durable run record,
+# exactly-once claim, budget reserve, notification. What was
+# missing was the first-class chat/voice flow (REQ-C build order
+# #2): these four tools are thin owner-scoped wrappers over that
+# same path, in the one registry chat and voice share — so "ask my
+# Researcher agent to…" works spoken or typed, visibly, with the
+# result returned here or told on completion. No second engine.
+# ---------------------------------------------------------------------------
+
+_DELEGATION_TERMINAL = frozenset(
+    {"done", "error", "cancelled", "denied", "interrupted"})
+
+
+def _agent_out(agent: Any) -> dict[str, Any]:
+    try:
+        tools = json.loads(agent.tool_names) if agent.tool_names else []
+    except (ValueError, TypeError):
+        tools = []
+    if not isinstance(tools, list):
+        tools = []
+    return {
+        "id": agent.id, "name": agent.name,
+        "description": (agent.description or "")[:300],
+        "model_id": agent.model_id,
+        "tools": [t for t in tools if isinstance(t, str)][:40],
+        "max_steps": agent.max_steps,
+        "cost_budget_usd": agent.cost_budget or None,
+        "approval_policy": agent.approval_policy or "default",
+    }
+
+
+async def list_agents_handler(limit: int = 20,
+                              query: str | None = None) -> dict[str, Any]:
+    """The user's saved specialist agents, for delegation."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if query is not None and not isinstance(query, str):
+        return {"error": "query must be text"}
+    from ..models import CustomAgent
+
+    async with AsyncSessionLocal() as db:
+        agents = (await db.execute(
+            select(CustomAgent).where(CustomAgent.user_id == owner_id)
+            .order_by(desc(CustomAgent.created_at))
+            .limit(_cap(limit, 20, 50)))).scalars().all()
+    out = [_agent_out(a) for a in agents]
+    if query and query.strip():
+        needle = query.strip().lower()
+        out = [a for a in out
+               if needle in a["name"].lower()
+               or needle in a["description"].lower()]
+    return {"ok": True, "agents": out, "count": len(out),
+            "note": ("Delegate with delegate_to_agent using the "
+                     "agent's name or id." if out else
+                     "No saved agents yet. Create one in "
+                     "Work > Agents, then delegate to it by name.")}
+
+
+list_agents_tool = ToolDefinition(
+    name="list_agents",
+    description="List the user's saved specialist agents (name, what each is for, its model and cost cap) so a task can be delegated to one by name. Read-only.",
+    parameters={"type": "object", "properties": {
+        "limit": {"type": "integer", "default": 20,
+                  "minimum": 1, "maximum": 50},
+        "query": {"type": "string",
+                  "description": "Only agents whose name or description matches"}},
+        "required": [], "additionalProperties": False},
+    handler=list_agents_handler, capabilities=["agents_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+def _delegation_out(run: Any, agent_name: str | None = None,
+                    deduplicated: bool = False) -> dict[str, Any]:
+    """One delegated run as plain data: status + the agent's
+    answer (last answer step, secret-scrubbed) + a short step
+    trail. Never invents a result for a run still going."""
+    from ..run_history import scrub_replay_value
+
+    try:
+        steps = json.loads(run.steps_json or "[]")
+    except (ValueError, TypeError, RecursionError):
+        steps = []
+    if not isinstance(steps, list):
+        steps = []
+    answer = None
+    trail = []
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        content = str(step.get("content") or "")
+        if step.get("kind") in ("answer", "done") and content.strip():
+            answer = content
+        trail.append({
+            "kind": step.get("kind"),
+            "tool": step.get("tool"),
+            "content": scrub_replay_value(content[:300]),
+        })
+    return {
+        "id": run.id, "agent_id": run.agent_id,
+        "agent_name": agent_name, "title": run.title,
+        "status": run.status, "model": run.model,
+        "result": (scrub_replay_value(answer[:8000])
+                   if answer else None),
+        "error": scrub_replay_value(run.error or "") or None,
+        "tokens": run.tokens or 0, "cost_usd": run.cost_usd or 0.0,
+        "steps": trail[-20:],
+        "deduplicated": deduplicated,
+        "created_at": (run.created_at.isoformat()
+                       if run.created_at else None),
+    }
+
+
+async def _delegation_row(owner_id: str, run_id: str):
+    """(run, agent_name) owner-scoped, delegated runs only."""
+    from ..models import AgentRun, CustomAgent
+
+    async with AsyncSessionLocal() as db:
+        run = await db.get(AgentRun, run_id)
+        if run is None or run.user_id != owner_id \
+                or run.kind != "delegated":
+            return None, None
+        agent_name = None
+        if run.agent_id:
+            agent = await db.get(CustomAgent, run.agent_id)
+            if agent is not None and agent.user_id == owner_id:
+                agent_name = agent.name
+        # Detach plain values before the session closes.
+        db.expunge(run)
+        return run, agent_name
+
+
+async def _wait_delegation(owner_id: str, run_id: str,
+                           wait_seconds: float):
+    """Poll the run row until terminal or the bounded wait ends
+    (run_workflow precedent: fast runs report their real outcome,
+    slow ones honestly report "running")."""
+    import asyncio
+
+    run, agent_name = await _delegation_row(owner_id, run_id)
+    waited = 0.0
+    while (run is not None and run.status not in _DELEGATION_TERMINAL
+           and waited < wait_seconds):
+        await asyncio.sleep(0.1)
+        waited += 0.1
+        run, agent_name = await _delegation_row(owner_id, run_id)
+    return run, agent_name
+
+
+def _clean_wait(value: Any, default: float) -> tuple[float | None, str | None]:
+    if value is None:
+        return default, None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None, "wait_seconds must be a number of seconds"
+    return max(0.0, min(float(value), 120.0)), None
+
+
+async def _resolve_agent(owner_id: str, ref: Any):
+    """(agent, error): by id, exact name, then unique partial
+    name — the ways a person (or a weak model) names a specialist.
+    Ambiguity is a plain question back, never a guess."""
+    if isinstance(ref, dict):  # weak-model shape: {"id":..}/{"name":..}
+        ref = ref.get("id") or ref.get("name") or ""
+    if not isinstance(ref, str) or not ref.strip():
+        return None, ("agent must be the agent's name or id. "
+                      "Use list_agents to see your agents.")
+    ref = ref.strip()
+    from ..models import CustomAgent
+
+    async with AsyncSessionLocal() as db:
+        agents = (await db.execute(
+            select(CustomAgent).where(CustomAgent.user_id == owner_id)
+            .order_by(desc(CustomAgent.created_at)).limit(200))
+        ).scalars().all()
+        for agent in agents:
+            db.expunge(agent)
+    if not agents:
+        return None, ("You have no saved agents yet, so there is "
+                      "nobody to delegate to. Create one in "
+                      "Work > Agents first.")
+    for agent in agents:
+        if agent.id == ref:
+            return agent, None
+    exact = [a for a in agents if a.name.lower() == ref.lower()]
+    if len(exact) == 1:
+        return exact[0], None
+    partial = [a for a in agents if ref.lower() in a.name.lower()]
+    if len(partial) == 1:
+        return partial[0], None
+    names = ", ".join(a.name for a in agents[:10])
+    if len(partial) > 1 or len(exact) > 1:
+        return None, (f"More than one agent matches '{ref}'. "
+                      f"Which one? Your agents: {names}.")
+    return None, (f"No agent called '{ref}'. "
+                  f"Your agents: {names}.")
+
+
+async def delegate_to_agent_handler(  # noqa: PLR0911,PLR0913 — tool args named
+        agent: Any = "", task: str = "", goal: str | None = None,
+        checklist: Any = None, model: str | None = None,
+        max_cost_usd: float | None = None,
+        idempotency_key: str | None = None,
+        wait_seconds: float | None = None) -> dict[str, Any]:
+    """Hand a task to a named specialist agent (chat + voice).
+
+    Approval-gated (spend). Exactly-once with an idempotency key,
+    budget-reserved before start (local/free never refused), the
+    run recorded visibly, the result returned when it finishes
+    inside the bounded wait — otherwise Sangam tells the user on
+    completion and get_delegation fetches it."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..auth import delegation_depth
+
+    if delegation_depth.get() >= 1:
+        return {"error": ("A delegated agent cannot delegate "
+                          "further. Finish this task yourself "
+                          "and report back.")}
+    if not isinstance(task, str) or not task.strip():
+        return {"error": "task must be text saying what the agent should do"}
+    if len(task) > 20000:
+        return {"error": "task is too long (max 20000 characters)"}
+    if goal is not None and not isinstance(goal, str):
+        return {"error": "goal must be text"}
+    if model is not None and not isinstance(model, str):
+        return {"error": "model must be a model id (text)"}
+    if max_cost_usd is not None and (
+            isinstance(max_cost_usd, bool)
+            or not isinstance(max_cost_usd, (int, float))
+            or not (0 < float(max_cost_usd) <= 100)):
+        return {"error": ("max_cost_usd must be a number over 0 "
+                          "and at most 100 (US dollars)")}
+    if isinstance(checklist, str):  # weak-model shape slip
+        checklist = [checklist]
+    if checklist is not None and (
+            not isinstance(checklist, list)
+            or not all(isinstance(i, str) for i in checklist)):
+        return {"error": "checklist must be a list of text items"}
+    key, key_error = _wf_clean_key(idempotency_key)
+    if key_error:
+        return {"error": key_error}
+    wait, wait_error = _clean_wait(wait_seconds, 20.0)
+    if wait_error:
+        return {"error": wait_error}
+    resolved, resolve_error = await _resolve_agent(owner_id, agent)
+    if resolve_error:
+        return {"error": resolve_error}
+
+    from fastapi import HTTPException
+
+    from ..api_routes.agents_routes import DelegateIn, delegate_task
+
+    try:
+        async with AsyncSessionLocal() as db:
+            response = await delegate_task(
+                resolved.id,
+                DelegateIn(task=task.strip(), model=model or None,
+                           goal=goal, checklist=checklist,
+                           max_cost_usd=(float(max_cost_usd)
+                                         if max_cost_usd is not None
+                                         else None),
+                           idempotency_key=key),
+                db=db, current_user=SimpleNamespace(id=owner_id))
+    except HTTPException as exc:
+        # Budget refusal / no model / bad agent shape: plain words,
+        # nothing started, never a fake success.
+        return {"error": str(exc.detail)}
+    body = json.loads(bytes(response.body).decode("utf-8"))
+    run_id = body.get("run_id")
+    if not run_id:
+        return {"error": ("Sangam could not record this delegated "
+                          "run, so it was not started. Try again "
+                          "in a moment.")}
+    run, agent_name = await _wait_delegation(owner_id, run_id, wait)
+    if run is None:
+        return {"error": "Delegated run not found."}
+    delegation = _delegation_out(
+        run, agent_name or resolved.name,
+        deduplicated=bool(body.get("deduplicated")))
+    status = delegation["status"]
+    if body.get("deduplicated"):
+        note = ("That task was already handed over (same "
+                "idempotency key), so it was not started again.")
+    elif status == "done":
+        note = f"{resolved.name} finished. The result is above."
+    elif status in _DELEGATION_TERMINAL:
+        note = (f"{resolved.name} could not finish — see the "
+                f"error. The run is kept in Work > Activity.")
+    else:
+        note = (f"{resolved.name} is working on it in the "
+                f"background. Sangam will tell you when it is "
+                f"done; ask for the result any time "
+                f"(get_delegation, run {run_id}).")
+    return {"ok": True, "delegation": delegation,
+            "agent": _agent_out(resolved), "note": note}
+
+
+delegate_to_agent_tool = ToolDefinition(
+    name="delegate_to_agent",
+    description="Delegate a task to one of the user's saved specialist agents by name (or id) and get its result. Runs in the background with a visible run record; if it takes longer than wait_seconds, Sangam tells the user when it finishes and get_delegation fetches the result. May spend model budget (max_cost_usd caps this delegation; a local/free model is never refused). Requires user approval. Pass an idempotency_key so a retry does not delegate twice. Use list_agents first if unsure of the name.",
+    parameters={"type": "object", "properties": {
+        "agent": {"type": "string",
+                  "description": "Agent name or id, e.g. 'Researcher'"},
+        "task": {"type": "string",
+                 "description": "What the agent should do, in plain words"},
+        "goal": {"type": "string",
+                 "description": "Why this matters (optional)"},
+        "checklist": {"type": "array", "items": {"type": "string"},
+                      "description": "Items the agent works through and reports against"},
+        "model": {"type": "string",
+                  "description": "Model id override (optional; default is the agent's model)"},
+        "max_cost_usd": {"type": "number",
+                         "description": "Spend cap for this delegation in US dollars (optional; only tightens the agent's own cap)"},
+        "idempotency_key": {"type": "string"},
+        "wait_seconds": {"type": "number",
+                         "description": "How long to wait for the result before returning 'running' (default 20, max 120; 0 = return at once)"}},
+        "required": ["agent", "task"], "additionalProperties": False},
+    handler=delegate_to_agent_handler, capabilities=["agents_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True, cost_tier="llm")
+
+
+async def get_delegation_handler(
+        run_id: str | None = None, limit: int = 10,
+        wait_seconds: float | None = None) -> dict[str, Any]:
+    """One delegation's status/result, or the recent list."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    wait, wait_error = _clean_wait(wait_seconds, 0.0)
+    if wait_error:
+        return {"error": wait_error}
+    if run_id is not None and not isinstance(run_id, str):
+        return {"error": "run_id must be text"}
+    if run_id and run_id.strip():
+        run, agent_name = await _wait_delegation(
+            owner_id, run_id.strip(), wait)
+        if run is None:
+            return {"error": ("Delegated run not found. Use "
+                              "get_delegation with no run_id to "
+                              "see recent delegations.")}
+        delegation = _delegation_out(run, agent_name)
+        status = delegation["status"]
+        note = {
+            "done": "Finished. The result is above.",
+            "running": ("Still working. Sangam will tell you "
+                        "when it is done."),
+        }.get(status, f"Status: {status}. See the error above."
+              if delegation["error"] else f"Status: {status}.")
+        return {"ok": True, "delegation": delegation, "note": note}
+    from ..models import AgentRun, CustomAgent
+
+    async with AsyncSessionLocal() as db:
+        runs = (await db.execute(
+            select(AgentRun).where(
+                AgentRun.user_id == owner_id,
+                AgentRun.kind == "delegated")
+            .order_by(desc(AgentRun.created_at))
+            .limit(_cap(limit, 10, 50)))).scalars().all()
+        names = {}
+        agent_ids = {r.agent_id for r in runs if r.agent_id}
+        if agent_ids:
+            agents = (await db.execute(
+                select(CustomAgent).where(
+                    CustomAgent.user_id == owner_id,
+                    CustomAgent.id.in_(agent_ids)))).scalars().all()
+            names = {a.id: a.name for a in agents}
+        for run in runs:
+            db.expunge(run)
+    delegations = [_delegation_out(r, names.get(r.agent_id))
+                   for r in runs]
+    return {"ok": True, "delegations": delegations,
+            "count": len(delegations),
+            "note": ("Recent delegations, newest first."
+                     if delegations else
+                     "No delegations yet. Delegate with "
+                     "delegate_to_agent.")}
+
+
+get_delegation_tool = ToolDefinition(
+    name="get_delegation",
+    description="Check a delegated task: give run_id for its status and result (wait_seconds waits for it to finish), or no run_id for the recent delegations list. Read-only.",
+    parameters={"type": "object", "properties": {
+        "run_id": {"type": "string",
+                   "description": "Delegated run id from delegate_to_agent"},
+        "limit": {"type": "integer", "default": 10,
+                  "minimum": 1, "maximum": 50},
+        "wait_seconds": {"type": "number",
+                         "description": "Wait this long for it to finish (max 120)"}},
+        "required": [], "additionalProperties": False},
+    handler=get_delegation_handler, capabilities=["agents_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+async def cancel_delegation_handler(run_id: str = "") -> dict[str, Any]:
+    """Stop a delegated run for real (live task cancelled, not
+    just the row marked). Stopping spend is never chat-gated:
+    "stop it" must work at once, spoken or typed."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(run_id, str) or not run_id.strip():
+        return {"error": ("run_id must be text. Use get_delegation "
+                          "to see recent delegations.")}
+    run_id = run_id.strip()
+    run, agent_name = await _delegation_row(owner_id, run_id)
+    if run is None:
+        return {"error": ("Delegated run not found. Use "
+                          "get_delegation to see recent "
+                          "delegations.")}
+    if run.status in _DELEGATION_TERMINAL:
+        return {"error": (f"That delegation is already "
+                          f"{run.status}; there is nothing to stop.")}
+    from ..api_routes.agents_routes import cancel_delegated_run
+
+    stopped_live = await cancel_delegated_run(run_id)
+    run, agent_name = await _delegation_row(owner_id, run_id)
+    if run is not None and run.status not in _DELEGATION_TERMINAL:
+        # No live task in this process (restart) or it outlived
+        # the bounded wait: close the row honestly, conditional
+        # on it still being open (a finish that won keeps its
+        # status — the runs-cancel precedent).
+        from sqlalchemy import update
+
+        from ..models import AgentRun
+
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(
+                update(AgentRun)
+                .where(AgentRun.id == run_id,
+                       AgentRun.user_id == owner_id,
+                       AgentRun.kind == "delegated",
+                       AgentRun.status.in_(("running", "interrupted")))
+                .values(status="cancelled",
+                        error="Cancelled by user.")
+                .execution_options(synchronize_session=False))
+            await db.commit()
+            changed = result.rowcount == 1
+        run, agent_name = await _delegation_row(owner_id, run_id)
+        if not changed and run is not None \
+                and run.status in _DELEGATION_TERMINAL \
+                and run.status != "cancelled":
+            return {"error": (f"That delegation just finished "
+                              f"({run.status}) before it could "
+                              f"be stopped.")}
+    if run is None:
+        return {"error": "Delegated run not found."}
+    delegation = _delegation_out(run, agent_name)
+    return {"ok": True, "delegation": delegation,
+            "note": ("Stopped. Work already done stays in the "
+                     "run record (Work > Activity); nothing more "
+                     "will be spent on it."
+                     if delegation["status"] == "cancelled"
+                     else f"Status: {delegation['status']}.")}
+
+
+cancel_delegation_tool = ToolDefinition(
+    name="cancel_delegation",
+    description="Stop a delegated task that is still running. Work already done stays in the run record; nothing more is spent on it.",
+    parameters={"type": "object", "properties": {
+        "run_id": {"type": "string",
+                   "description": "Delegated run id from delegate_to_agent or get_delegation"}},
+        "required": ["run_id"], "additionalProperties": False},
+    handler=cancel_delegation_handler, capabilities=["agents_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
 async def delete_life_entry_handler(entry_id: str) -> dict[str, Any]:
     owner_id = _owner()
     if not owner_id:
@@ -3262,4 +3737,7 @@ FEATURE_TOOLS = [
     get_workflow_tool, create_workflow_tool, update_workflow_tool,
     set_workflow_enabled_tool, delete_workflow_tool,
     run_workflow_tool, test_workflow_node_tool,
+    # P48-DELEGATE: agents delegable from chat/voice.
+    list_agents_tool, delegate_to_agent_tool, get_delegation_tool,
+    cancel_delegation_tool,
 ]

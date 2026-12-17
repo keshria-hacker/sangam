@@ -57,6 +57,9 @@ _SENSITIVE_EXPLICIT = frozenset({
     # for a sensitive key, which likewise needs the on-screen tap.
     "update_workflow", "set_workflow_enabled", "run_workflow",
     "test_workflow_node", "set_setting",
+    # P48-DELEGATE: delegation spends — tap Allow, never voice-only.
+    # cancel_delegation stays voice-approvable: "stop it" spoken.
+    "delegate_to_agent",
 })
 _SENSITIVE_PREFIXES = ("delete_", "publish_", "send_")
 
