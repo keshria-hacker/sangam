@@ -849,12 +849,20 @@ export async function renderEngineeringPage(bodyEl) {
     if (!grillSession || ev.currentTarget.disabled) return;
     ev.currentTarget.disabled = true;
     const projectId = specProjectSelect.value;
+    // P46-AUTO-AGENT: one intent per finish; a retry replays
+    // instead of appending another glossary + ADR version pair.
+    const scope = `grill-finish:${projectId}:${grillSession.id}`;
     try {
       const result = await (await apiPost(
-        `/projects/${encodeURIComponent(projectId)}/grill/${encodeURIComponent(grillSession.id)}/finish`, {})).json();
-      grillStatus.textContent = `Grill finished (${result.status}) — GLOSSARY.md v${result.glossary_version} + ADR notes v${result.adr_version} saved as project artifacts. Open branches: ${result.open_branches.join(', ') || 'none'}.`;
+        `/projects/${encodeURIComponent(projectId)}/grill/${encodeURIComponent(grillSession.id)}/finish`,
+        { idempotency_key: intentKey(scope) })).json();
+      settleIntent(scope);
+      grillStatus.textContent = result.deduplicated
+        ? `Grill was already finished by the earlier request — GLOSSARY.md v${result.glossary_version} + ADR notes v${result.adr_version}.`
+        : `Grill finished (${result.status}) — GLOSSARY.md v${result.glossary_version} + ADR notes v${result.adr_version} saved as project artifacts. Open branches: ${result.open_branches.join(', ') || 'none'}.`;
       showToast({ type: 'success', title: 'Grill artifacts written' });
     } catch (err) {
+      settleIntent(scope, err);
       showToast({ type: 'error', title: 'Finish grill failed', message: err?.message || String(err) });
     } finally { ev.currentTarget.disabled = false; }
   });
@@ -934,18 +942,26 @@ export async function renderEngineeringPage(bodyEl) {
     if (!projectId) { showToast({ type: 'error', title: 'Choose a project first' }); markInvalid(specProjectSelect); return; }
     const release = guardSubmit(ev);
     if (!release) return;
+    const handoffBody = {
+      goal: bodyEl.querySelector('#handoffGoalInput').value.trim(),
+      done: splitLines(bodyEl.querySelector('#handoffDoneInput').value),
+      pending: splitLines(bodyEl.querySelector('#handoffPendingInput').value),
+      decisions: splitLines(bodyEl.querySelector('#handoffDecisionsInput').value),
+      next_step: bodyEl.querySelector('#handoffNextStepInput').value.trim(),
+    };
+    // P46-AUTO-AGENT: one intent per handoff write.
+    const scope = `handoff:${projectId}:${JSON.stringify(handoffBody)}`;
     try {
-      const result = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/handoff`, {
-        goal: bodyEl.querySelector('#handoffGoalInput').value.trim(),
-        done: splitLines(bodyEl.querySelector('#handoffDoneInput').value),
-        pending: splitLines(bodyEl.querySelector('#handoffPendingInput').value),
-        decisions: splitLines(bodyEl.querySelector('#handoffDecisionsInput').value),
-        next_step: bodyEl.querySelector('#handoffNextStepInput').value.trim(),
-      })).json();
-      bodyEl.querySelector('#handoffStatus').textContent = `Handoff written (v${result.version}). A fresh run can resume from it — pending: ${(result.parsed.pending || []).join('; ') || 'none'}.`;
+      const result = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/handoff`,
+        { ...handoffBody, idempotency_key: intentKey(scope) })).json();
+      settleIntent(scope);
+      bodyEl.querySelector('#handoffStatus').textContent = result.deduplicated
+        ? `Handoff was already written by the earlier request (v${result.version}).`
+        : `Handoff written (v${result.version}). A fresh run can resume from it — pending: ${(result.parsed.pending || []).join('; ') || 'none'}.`;
       bodyEl.querySelector('#handoffPreview').textContent = result.markdown;
       showToast({ type: 'success', title: 'Handoff written' });
     } catch (err) {
+      settleIntent(scope, err);
       showToast({ type: 'error', title: 'Write handoff failed', message: err?.message || String(err) });
     } finally { release(); }
   });

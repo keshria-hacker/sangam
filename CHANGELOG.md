@@ -62,6 +62,21 @@
   spellings normalized, never exact. Counts 729/4/0
   unchanged; detail:
   docs/planning/phase46/P46-EXTRACT-RAG.md.
+## Phase 46 (2026-12-17)
+- Automation/agent: project create, snapshot import (key in
+  the `X-Idempotency-Key` header), task, member grant,
+  plan-item create and pack-to-chat exactly-once (one claimed
+  intent, pre-effect refusals, exact text shown once, stored
+  replays secret-scrubbed); glossary save, handoff and grill
+  finish no longer append duplicate versions per retry, and
+  concurrent saves serialise into unique sequential versions
+  on one artifact; a produce that refuses while holding the
+  project write lock now rolls back instead of deadlocking
+  the claim release for 60 s and wedging the intent at
+  `running`; membership/task writes lock the project row
+  against deletion races. No model spend lives in this
+  family, so no budget reservation is taken. Detail:
+  `docs/planning/phase46/P46-AUTO-AGENT.md`.
 
 ## Phase 45 (2026-12-17)
 - Seam-2 fix: Files keyboard focus is preserved across a

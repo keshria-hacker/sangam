@@ -81,6 +81,12 @@ from backend.project_access import (  # noqa: F401 — P35-PERF re-exports (ligh
     read_project_excerpt,
     read_project_memory,
 )
+from backend.single_call_once import (
+    KeyedIn,
+    PreEffectRefusal,
+    rollback_on_error,
+    run_create_once,
+)
 from .common import (
     chat_text_matches,
     file_text_matches,
@@ -100,6 +106,11 @@ class ProjectIn(BaseModel):
     archive_retention_days: int | None = Field(default=None, strict=True, ge=1, le=3650)
 
 
+class ProjectCreateIn(ProjectIn, KeyedIn):
+    """P46-AUTO-AGENT: create carries the intent key; update and
+    snapshot import keep the plain ProjectIn shape."""
+
+
 class ProjectUpdateIn(ProjectIn):
     expected_settings_revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
@@ -108,14 +119,14 @@ class ProjectMembershipIn(BaseModel):
     include: bool
 
 
-class ProjectMemberIn(BaseModel):
+class ProjectMemberIn(KeyedIn):
     """Add a member to a project (SG-0732, D-WF2-12): by username."""
 
     username: str = Field(min_length=1, max_length=64)
     role: str = Field(default="viewer", max_length=16)
 
 
-class ProjectTaskIn(BaseModel):
+class ProjectTaskIn(KeyedIn):
     """SG-0093 (D-WS2-6): a task scoped to a project, on the existing
     Task model (goal_id stays null — the project endpoints never set it)."""
 
@@ -515,19 +526,42 @@ async def list_projects(archived: bool = False, shared: bool = False, q: str = Q
 
 
 @router.post("/projects", status_code=201)
-async def create_project(payload: ProjectIn, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    project = Project(user_id=user.id)
-    _apply_project_input(project, payload)
-    db.add(project)
-    await db.flush()
-    data = _project_settings(project)
-    await db.commit()
-    return data
+async def create_project(payload: ProjectCreateIn, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    """P46-AUTO-AGENT: one claimed intent per create — a
+    double-click or lost response used to duplicate the project
+    (and its memory/instructions). Exact fields ride shown_once;
+    the stored replay is secret-scrubbed. No model spend."""
+    shown_once: dict = {}
+
+    async def _produce():
+        if not payload.name.strip():
+            raise PreEffectRefusal(422, "Enter a project name.")
+        project = Project(user_id=user.id)
+        _apply_project_input(project, payload)
+        db.add(project)
+        await db.flush()
+        data = _project_settings(project)
+        await db.commit()
+        shown_once.update(data)
+        return data
+
+    return await run_create_once(
+        user.id, scope="project-create", label="project",
+        kind="project", key=payload.idempotency_key,
+        produce=rollback_on_error(db, _produce), shown_once=shown_once)
 
 
 @router.post("/projects/import", status_code=201)
 async def import_project(request: Request, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    """Restore a project snapshot with fresh identifiers."""
+    """Restore a project snapshot with fresh identifiers.
+
+    P46-AUTO-AGENT: the snapshot body is the file itself, so the
+    intent key rides the ``X-Idempotency-Key`` header — a retry
+    after a lost response used to restore the whole project
+    (chats, sources, plan) a second time. Size/schema refusals
+    are checked before the claim and burn no intent; exact
+    project fields ride shown_once, the stored replay is
+    secret-scrubbed. Unkeyed imports keep legacy behaviour."""
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > MAX_PROJECT_SNAPSHOT_BYTES:
@@ -544,7 +578,30 @@ async def import_project(request: Request, db: AsyncSession = Depends(get_db), u
         raise HTTPException(status_code=413, detail="Project snapshot exceeds the transcript size limit.")
     if isinstance(snapshot, PortableProject) and snapshot.source_bytes() > MAX_SOURCE_TEXT_BYTES:
         raise HTTPException(status_code=413, detail="Project snapshot exceeds the saved source text limit.")
+    if not snapshot.project.name.strip():
+        raise HTTPException(status_code=422, detail="Enter a project name.")
+    from backend.run_guardrails import clean_client_idempotency_key
 
+    raw_key = request.headers.get("x-idempotency-key")
+    if raw_key is not None and len(raw_key) > 128:
+        raise HTTPException(status_code=422, detail="Idempotency key is too long.")
+    try:
+        key = clean_client_idempotency_key(raw_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    shown_once: dict = {}
+
+    async def _produce():
+        return await _import_project_once(
+            db, user, snapshot, message_count, shown_once)
+
+    return await run_create_once(
+        user.id, scope="project-import", label="project import",
+        kind="project", key=key, produce=rollback_on_error(db, _produce),
+        shown_once=shown_once, headers={"Cache-Control": "no-store"})
+
+
+async def _import_project_once(db, user, snapshot, message_count, shown_once):
     project = Project(user_id=user.id)
     _apply_project_input(project, snapshot.project)
     db.add(project)
@@ -624,7 +681,8 @@ async def import_project(request: Request, db: AsyncSession = Depends(get_db), u
                      f"dropped legacy sources: {dropped}."),
         ))
     await db.commit()
-    return JSONResponse(result, status_code=201, headers={"Cache-Control": "no-store"})
+    shown_once.update(result)
+    return result
 
 
 @router.get("/projects/{project_id}")
@@ -698,16 +756,42 @@ async def create_project_task(project_id: str, payload: ProjectTaskIn,
     it (SG-0732 "all other writes owner-only"). No DELETE endpoint:
     ``cancelled`` is the lifecycle's end state.
     """
-    project = await _owned_project(db, project_id, user.id)
-    if payload.status not in TASK_STATUSES:
-        raise HTTPException(status_code=422, detail=f"Unknown task status: {payload.status}")
-    row = Task(id=_new_task_id_base("task"), user_id=user.id, project_id=project.id,
-               title=payload.title.strip(), description=payload.description or "",
-               status=payload.status, priority=payload.priority or "medium")
-    db.add(row)
-    await db.commit()
-    await db.refresh(row)
-    return task_out(row)
+    # P46-AUTO-AGENT: one claimed intent per task create; the
+    # project row lock also serialises against project deletion
+    # (which nulls task project links in its transaction), so a
+    # racing create cannot land a dangling project_id. Refusals
+    # are pre-effect and burn no intent; exact title/description
+    # ride shown_once, the stored replay is secret-scrubbed.
+    shown_once: dict = {}
+
+    async def _produce():
+        try:
+            await lock_owned_project(db, project_id, user.id)
+        except HTTPException as exc:
+            raise PreEffectRefusal(exc.status_code, exc.detail) from exc
+        if payload.status not in TASK_STATUSES:
+            raise PreEffectRefusal(
+                422, f"Unknown task status: {payload.status}")
+        if not payload.title.strip():
+            raise PreEffectRefusal(422, "Enter a task title.")
+        row = Task(id=_new_task_id_base("task"), user_id=user.id,
+                   project_id=project_id,
+                   title=payload.title.strip(),
+                   description=payload.description or "",
+                   status=payload.status,
+                   priority=payload.priority or "medium")
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+        out = task_out(row)
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope=f"project-task-create:{project_id}",
+        label="project task", kind="project",
+        key=payload.idempotency_key, produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
 
 
 @router.get("/projects/{project_id}/search")
@@ -843,31 +927,52 @@ async def add_project_member(project_id: str, payload: ProjectMemberIn,
     is a 404, adding the owner or oneself is a 409, and a duplicate
     grant is a 409. Membership grants access, never ownership.
     """
-    # P35-STRESS: lock before the duplicate-grant check below —
-    # check-then-insert raced, and two concurrent grants for the
-    # same account collided on the (project_id, user_id) primary
-    # key as a 500 instead of the documented duplicate 409.
-    await lock_owned_project(db, project_id, user.id)
-    project = await _owned_project(db, project_id, user.id)
-    role = (payload.role or "viewer").strip().lower()
-    if role not in PROJECT_MEMBER_ROLES:
-        raise HTTPException(status_code=422, detail="role must be viewer or editor")
-    target = await db.scalar(select(User).where(
-        User.username == payload.username.strip()))
-    if target is None:
-        raise HTTPException(status_code=404, detail="User not found")
-    if target.id == user.id:
-        raise HTTPException(status_code=409, detail="The project owner already has full access")
-    existing = await db.get(ProjectMember, (project.id, target.id))
-    if existing is not None:
-        raise HTTPException(status_code=409, detail="That account is already a member")
-    member = ProjectMember(project_id=project.id, user_id=target.id,
-                           role=role, granted_by=user.id)
-    db.add(member)
-    await db.commit()
-    return {"user_id": target.id, "username": target.username, "role": role,
-            "granted_by": user.id,
-            "created_at": member.created_at.isoformat() if member.created_at else None}
+    # P46-AUTO-AGENT: one claimed intent per grant — a retry
+    # after a lost response used to answer the duplicate-grant
+    # 409 for a grant that had actually landed. A different
+    # intent still gets that documented 409, and refusals are
+    # pre-effect (no intent burned).
+    shown_once: dict = {}
+
+    async def _produce():
+        # P35-STRESS: lock before the duplicate-grant check —
+        # check-then-insert raced, and two concurrent grants for
+        # the same account collided on the (project_id, user_id)
+        # primary key as a 500 instead of the documented 409.
+        try:
+            await lock_owned_project(db, project_id, user.id)
+        except HTTPException as exc:
+            raise PreEffectRefusal(exc.status_code, exc.detail) from exc
+        role = (payload.role or "viewer").strip().lower()
+        if role not in PROJECT_MEMBER_ROLES:
+            raise PreEffectRefusal(422, "role must be viewer or editor")
+        target = await db.scalar(select(User).where(
+            User.username == payload.username.strip()))
+        if target is None:
+            raise PreEffectRefusal(404, "User not found")
+        if target.id == user.id:
+            raise PreEffectRefusal(
+                409, "The project owner already has full access")
+        existing = await db.get(ProjectMember, (project_id, target.id))
+        if existing is not None:
+            raise PreEffectRefusal(
+                409, "That account is already a member")
+        member = ProjectMember(project_id=project_id, user_id=target.id,
+                               role=role, granted_by=user.id)
+        db.add(member)
+        await db.commit()
+        out = {"user_id": target.id, "username": target.username,
+               "role": role, "granted_by": user.id,
+               "created_at": member.created_at.isoformat()
+               if member.created_at else None}
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope=f"project-member-create:{project_id}",
+        label="project member grant", kind="project",
+        key=payload.idempotency_key, produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
 
 
 @router.delete("/projects/{project_id}/members/{member_user_id}")
@@ -1043,7 +1148,7 @@ async def export_project(project_id: str, include_source_text: bool = False,
     return response
 
 
-class PackToChatIn(BaseModel):
+class PackToChatIn(KeyedIn):
     """P3-50 "Copy to chat": pack the project and attach the pack as the
     context of a new chat in the project."""
 
@@ -1213,8 +1318,16 @@ async def pack_project_to_chat(  # noqa: PLR0913, PLR0917 — FastAPI route: pat
     context of a NEW chat in the project — one user message per part, so
     the model sees the whole packed project. Owner-only, like creating a
     chat (members may pack and download, but chats are owner-created).
-    Strict secret failure is a 422 and no chat is created."""
-    await lock_owned_project(db, project_id, user.id)
+    Strict secret failure is a 422 and no chat is created.
+
+    P46-AUTO-AGENT: one claimed intent per pack-to-chat — a retry
+    used to create a second chat with the whole pack again. The
+    archived/model/secret refusals are read-only checks done
+    before the claim (their exact error shapes are preserved and
+    no intent is burned); produce re-checks archived under the
+    project lock, then creates the chat. No model spend happens
+    here — the spend is the later chat turn, already gated — so
+    no budget reservation is taken."""
     project = await _owned_project(db, project_id, user.id)
     if project.archived_at is not None:
         raise HTTPException(status_code=409, detail="Restore this project before starting a conversation.")
@@ -1243,34 +1356,55 @@ async def pack_project_to_chat(  # noqa: PLR0913, PLR0917 — FastAPI route: pat
             values = None
         if isinstance(values, dict):
             use_saved_memory = values.get("newChatUsesSavedMemory") is not False
-    chat = Chat(title=f"Pack: {project.name}"[:60], model=model_id, project_id=project.id,
-                owner_id=user.id, use_saved_memory=use_saved_memory)
-    db.add(chat)
-    await db.flush()
-    message_ids: list[str] = []
-    for part in bundle["parts"]:
-        part_text = part["text_markdown"] if payload.format == "markdown" else part["text_xml"]
-        intro = f"Project pack — {project.name}"
-        if bundle["part_count"] > 1:
-            intro += f" (part {part['part']} of {bundle['part_count']})"
-        intro += (f": {part['file_count']} files, {part['total_tokens']} tokens. "
-                  "Use the packed project below as context for this conversation.\n\n")
-        message = Message(chat_id=chat.id, role="user", content=intro + part_text,
-                          created_at=datetime.now(UTC))
-        db.add(message)
+    shown_once: dict = {}
+
+    async def _produce():
+        try:
+            await lock_owned_project(db, project_id, user.id)
+        except HTTPException as exc:
+            raise PreEffectRefusal(exc.status_code, exc.detail) from exc
+        await db.refresh(project)
+        if project.archived_at is not None:
+            raise PreEffectRefusal(
+                409, "Restore this project before starting a conversation.")
+        chat = Chat(title=f"Pack: {project.name}"[:60], model=model_id,
+                    project_id=project.id, owner_id=user.id,
+                    use_saved_memory=use_saved_memory)
+        db.add(chat)
         await db.flush()
-        message_ids.append(message.id)
-    await db.commit()
-    return {
-        "chat_id": chat.id,
-        "title": chat.title,
-        "project_id": project.id,
-        "model": model_id,
-        "part_count": bundle["part_count"],
-        "file_count": bundle["file_count"],
-        "total_tokens": bundle["total_tokens"],
-        "message_ids": message_ids,
-    }
+        message_ids: list[str] = []
+        for part in bundle["parts"]:
+            part_text = part["text_markdown"] if payload.format == "markdown" else part["text_xml"]
+            intro = f"Project pack — {project.name}"
+            if bundle["part_count"] > 1:
+                intro += f" (part {part['part']} of {bundle['part_count']})"
+            intro += (f": {part['file_count']} files, {part['total_tokens']} tokens. "
+                      "Use the packed project below as context for this conversation.\n\n")
+            message = Message(chat_id=chat.id, role="user",
+                              content=intro + part_text,
+                              created_at=datetime.now(UTC))
+            db.add(message)
+            await db.flush()
+            message_ids.append(message.id)
+        await db.commit()
+        out = {
+            "chat_id": chat.id,
+            "title": chat.title,
+            "project_id": project.id,
+            "model": model_id,
+            "part_count": bundle["part_count"],
+            "file_count": bundle["file_count"],
+            "total_tokens": bundle["total_tokens"],
+            "message_ids": message_ids,
+        }
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope=f"project-pack-to-chat:{project_id}",
+        label="project pack chat", kind="project",
+        key=payload.idempotency_key, produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
 
 
 @router.put("/projects/{project_id}/source-settings/{kind}/{source_id}")
@@ -1361,7 +1495,10 @@ async def set_project_webpage(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    await _owned_project(db, project_id, user.id)
+    # P46-AUTO-AGENT: lock the project row so a link insert cannot
+    # race project deletion into an FK 500 (chat/source-settings
+    # already lock; these four did not).
+    await lock_owned_project(db, project_id, user.id)
     source = await db.scalar(_owned_webpages(user.id).where(NotebookSource.id == source_id))
     if not source:
         raise HTTPException(status_code=404, detail="Saved webpage not found")
@@ -1404,7 +1541,7 @@ async def set_project_note(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    await _owned_project(db, project_id, user.id)
+    await lock_owned_project(db, project_id, user.id)
     note = await db.scalar(_owned_note_summaries(user.id).where(NotebookNote.id == note_id))
     if not note:
         raise HTTPException(status_code=404, detail="Notebook note not found")
@@ -1428,7 +1565,7 @@ async def set_project_document(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    await _owned_project(db, project_id, user.id)
+    await lock_owned_project(db, project_id, user.id)
     artifact = await db.scalar(select(Artifact.id).where(
         Artifact.id == artifact_id, Artifact.user_id == user.id, Artifact.type == "doc"
     ))
@@ -1449,7 +1586,7 @@ async def set_project_document(
 @router.put("/projects/{project_id}/files/{file_id}")
 async def set_project_file(project_id: str, file_id: str, payload: ProjectMembershipIn,
                            db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    await _owned_project(db, project_id, user.id)
+    await lock_owned_project(db, project_id, user.id)
     if await db.scalar(select(UploadedFile.id).where(
         UploadedFile.id == file_id, UploadedFile.visible_to(user.id),
     )) is None:

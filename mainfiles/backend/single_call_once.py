@@ -326,6 +326,25 @@ async def run_single_call_once(  # noqa: PLR0912, PLR0913, PLR0915 — claim + r
     return {**out, "deduplicated": False, "record_id": minted_run_id}
 
 
+def rollback_on_error(db, produce):
+    """P46-AUTO-AGENT: wrap a produce that may hold a write lock
+    (e.g. lock_owned_project's UPDATE) when it refuses. Without
+    the rollback the request transaction keeps SQLite's write
+    lock while the helper records the refusal / releases the
+    claim on another session — that write blocks until the busy
+    timeout and the claim stays ``running``, so every same-key
+    retry answers 409 forever. Success paths commit inside
+    produce and are untouched."""
+    async def _wrapped():
+        try:
+            return await produce()
+        except BaseException:
+            await db.rollback()
+            raise
+
+    return _wrapped
+
+
 async def run_create_once(  # noqa: PLR0913 — all inputs named, helper precedent
         user_id: str, *, scope: str, label: str,
                           kind: str, key: str | None, produce,

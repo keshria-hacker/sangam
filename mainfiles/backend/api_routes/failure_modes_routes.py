@@ -42,6 +42,13 @@ from backend.failure_modes import (
     store_project_artifact,
 )
 from backend.models import AgentRun, Project
+from backend.project_access import lock_owned_project
+from backend.single_call_once import (
+    KeyedIn,
+    PreEffectRefusal,
+    rollback_on_error,
+    run_create_once,
+)
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -137,37 +144,60 @@ async def answer_grill(project_id: str, session_id: str, payload: GrillAnswerIn,
 
 @router.post("/projects/{project_id}/grill/{session_id}/finish")
 async def finish_grill(project_id: str, session_id: str,
+                       payload: KeyedIn | None = None,
                        db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
     """Finish the grill and write its outputs as versioned project
     artifacts: GLOSSARY.md (terms collected) + ADR notes (decisions
-    + any branches the round cap left open)."""
-    await _owned_project(db, user.id, project_id)
-    session = _get_session(_GRILL_SESSIONS, session_id, user.id, project_id)
-    glossary = Glossary(session.terms)
-    glossary_art, glossary_ver = await save_project_glossary(
-        db, user.id, project_id, glossary)
-    adr_art, adr_ver = await store_project_artifact(
-        db, user.id, project_id,
-        f"{ADR_TITLE_PREFIX}{session.topic[:120]}",
-        session.to_adr_markdown())
-    await db.commit()
-    return {
-        "id": session.id, "topic": session.topic, "status": session.status,
-        "rounds_used": session.rounds_used,
-        "open_branches": session.open_branches(),
-        "glossary_artifact_id": glossary_art.id,
-        "glossary_version": glossary_ver.version,
-        "adr_artifact_id": adr_art.id,
-        "adr_version": adr_ver.version,
-    }
+    + any branches the round cap left open).
+
+    P46-AUTO-AGENT: one claimed intent per finish — a retry used
+    to append another glossary + ADR version pair. The project
+    lock also serialises the version appends across intents
+    (concurrent first writes could mint two artifacts or the
+    same version number). A missing session refuses pre-effect."""
+    shown_once: dict = {}
+
+    async def _produce():
+        try:
+            await lock_owned_project(db, project_id, user.id)
+            session = _get_session(
+                _GRILL_SESSIONS, session_id, user.id, project_id)
+        except HTTPException as exc:
+            raise PreEffectRefusal(exc.status_code, exc.detail) from exc
+        glossary = Glossary(session.terms)
+        glossary_art, glossary_ver = await save_project_glossary(
+            db, user.id, project_id, glossary)
+        adr_art, adr_ver = await store_project_artifact(
+            db, user.id, project_id,
+            f"{ADR_TITLE_PREFIX}{session.topic[:120]}",
+            session.to_adr_markdown())
+        await db.commit()
+        out = {
+            "id": session.id, "topic": session.topic,
+            "status": session.status,
+            "rounds_used": session.rounds_used,
+            "open_branches": session.open_branches(),
+            "glossary_artifact_id": glossary_art.id,
+            "glossary_version": glossary_ver.version,
+            "adr_artifact_id": adr_art.id,
+            "adr_version": adr_ver.version,
+        }
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope=f"project-grill-finish:{project_id}:{session_id}",
+        label="grill finish", kind="project",
+        key=payload.idempotency_key if payload else None,
+        produce=rollback_on_error(db, _produce), shown_once=shown_once, status_code=200)
 
 
 # ---------------------------------------------------------------------------
 # Glossary
 # ---------------------------------------------------------------------------
 
-class GlossaryPutIn(BaseModel):
+class GlossaryPutIn(KeyedIn):
     terms: list[dict] | None = None
     markdown: str | None = None
 
@@ -192,6 +222,12 @@ async def put_glossary(project_id: str, payload: GlossaryPutIn,
                        user=Depends(get_current_user)):
     """Replace the project's glossary (terms list, or raw markdown).
     Every save appends a new GLOSSARY.md version."""
+    # P46-AUTO-AGENT: parse/validate before the claim (refusals
+    # burn no intent), then one claimed intent per save — a
+    # retry used to append a duplicate GLOSSARY.md version. The
+    # project lock serialises appends across intents, so
+    # concurrent saves land as unique sequential versions on
+    # one artifact instead of racing the version counter.
     await _owned_project(db, user.id, project_id)
     if payload.markdown is not None:
         glossary = Glossary.from_markdown(payload.markdown)
@@ -208,11 +244,27 @@ async def put_glossary(project_id: str, payload: GlossaryPutIn,
     else:
         raise HTTPException(status_code=422,
                             detail="Provide terms or markdown.")
-    art, version = await save_project_glossary(db, user.id, project_id, glossary)
-    await db.commit()
-    return {"terms": [t.to_dict() for t in glossary.terms],
-            "markdown": glossary.to_markdown(),
-            "version": version.version, "artifact_id": art.id}
+    shown_once: dict = {}
+
+    async def _produce():
+        try:
+            await lock_owned_project(db, project_id, user.id)
+        except HTTPException as exc:
+            raise PreEffectRefusal(exc.status_code, exc.detail) from exc
+        art, version = await save_project_glossary(
+            db, user.id, project_id, glossary)
+        await db.commit()
+        out = {"terms": [t.to_dict() for t in glossary.terms],
+               "markdown": glossary.to_markdown(),
+               "version": version.version, "artifact_id": art.id}
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope=f"project-glossary-save:{project_id}",
+        label="glossary save", kind="project",
+        key=payload.idempotency_key, produce=rollback_on_error(db, _produce),
+        shown_once=shown_once, status_code=200)
 
 
 # ---------------------------------------------------------------------------
@@ -272,7 +324,7 @@ async def advance_diagnose(project_id: str, session_id: str, payload: DiagnoseAd
 # Handoff
 # ---------------------------------------------------------------------------
 
-class HandoffIn(BaseModel):
+class HandoffIn(KeyedIn):
     goal: str | None = None
     done: list[str] = Field(default_factory=list)
     pending: list[str] = Field(default_factory=list)
@@ -291,13 +343,35 @@ async def create_handoff(project_id: str, payload: HandoffIn,
     When ``run_id`` is given and the caller omits goal/done, they
     are derived from the run's record (title + step kinds); the
     caller's lists always win when supplied."""
-    await _owned_project(db, user.id, project_id)
+    # P46-AUTO-AGENT: one claimed intent per handoff — a retry
+    # used to append a duplicate handoff version. A missing run
+    # refuses pre-effect; the project lock serialises version
+    # appends across intents (see glossary save). Exact markdown
+    # rides shown_once; the stored replay is secret-scrubbed.
+    shown_once: dict = {}
+
+    async def _produce():
+        try:
+            await lock_owned_project(db, project_id, user.id)
+        except HTTPException as exc:
+            raise PreEffectRefusal(exc.status_code, exc.detail) from exc
+        return await _create_handoff_once(
+            db, user, project_id, payload, shown_once)
+
+    return await run_create_once(
+        user.id, scope=f"project-handoff-create:{project_id}",
+        label="project handoff", kind="project",
+        key=payload.idempotency_key, produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
+
+
+async def _create_handoff_once(db, user, project_id, payload, shown_once):
     goal = (payload.goal or "").strip()
     done = list(payload.done)
     if payload.run_id:
         run = await db.get(AgentRun, payload.run_id)
         if run is None or run.user_id != user.id:
-            raise HTTPException(status_code=404, detail="Run not found")
+            raise PreEffectRefusal(404, "Run not found")
         if not goal:
             goal = run.title or ""
         if not done:
@@ -332,8 +406,10 @@ async def create_handoff(project_id: str, payload: HandoffIn,
     art, version = await store_project_artifact(
         db, user.id, project_id, HANDOFF_TITLE, markdown)
     await db.commit()
-    return {"artifact_id": art.id, "version": version.version,
-            "markdown": markdown, "parsed": parse_handoff(markdown)}
+    out = {"artifact_id": art.id, "version": version.version,
+           "markdown": markdown, "parsed": parse_handoff(markdown)}
+    shown_once.update(out)
+    return out
 
 
 @router.get("/projects/{project_id}/handoff/latest")
