@@ -16,10 +16,12 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Date, DateTime, Index, String, UniqueConstraint
+from sqlalchemy import Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .tolerant_types import TolerantDateTime as DateTime  # FIX3-REL
+from .tolerant_types import TolerantDate as Date  # FIX3-REL
 
 
 def _new_id() -> str:

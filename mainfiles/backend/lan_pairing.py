@@ -49,12 +49,14 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import DateTime, Integer, String
+from sqlalchemy import String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .config import BASE_DIR
 from .database import Base
 from .token_hash import hash_token
+from .tolerant_types import TolerantDateTime as DateTime  # FIX3-REL
+from .tolerant_types import TolerantInteger as Integer  # FIX3-REL
 
 PAIRING_CODE_TTL = timedelta(minutes=5)
 DEVICE_TOKEN_TTL = timedelta(days=90)

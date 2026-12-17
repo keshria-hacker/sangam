@@ -13,10 +13,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, LargeBinary, Text
+from sqlalchemy import LargeBinary, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .tolerant_types import TolerantBoolean as Boolean  # FIX3-REL
 
 
 class McpServerRow(Base):

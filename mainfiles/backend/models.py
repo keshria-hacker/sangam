@@ -5,12 +5,14 @@ in schemas.py; keep persistence and validation concerns separate.
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, and_, false, func, or_, select, text, true
+from sqlalchemy import ForeignKey, Index, LargeBinary, String, Text, and_, false, func, or_, select, text, true
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
 from .security import EncryptionError, decrypt_field, encrypt_field
+from .tolerant_types import TolerantDateTime as DateTime  # FIX3-REL
+from .tolerant_types import TolerantInteger as Integer  # FIX3-REL
 
 
 def new_id() -> str:
