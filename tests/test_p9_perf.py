@@ -99,7 +99,10 @@ def test_static_gzip_roundtrip_etag_and_revalidation():
     # WB-STARTUP: hand-bumped ?v= strings lag real changes, so
     # versioned assets revalidate instead of pinning stale code.
     assert resp.headers["cache-control"] == "no-cache"
-    assert gzip.decompress(resp.body) == raw
+    # FIX3-PERF: served CSS is comment-stripped (see frontend_static).
+    from backend.frontend_static import strip_css_comments
+
+    assert gzip.decompress(resp.body) == strip_css_comments(raw)
     assert len(resp.body) < len(raw) // 3
 
     etag = resp.headers["etag"]

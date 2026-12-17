@@ -153,15 +153,38 @@ def schedule_ollama_preload(model_name: str) -> bool:
     return True
 
 
+# FIX3-PERF: /api/show metadata (capabilities/thinking options) is
+# static for an installed model, yet every GET /models (boot + each
+# picker open) re-POSTed it once per installed model, and the chat
+# reasoning path re-POSTed it per message. Successful non-empty
+# documents are cached 120 s per (base_url, model); failures are
+# never cached, so a model pulled or Ollama restarted mid-session is
+# picked up on the next call after at most the TTL. Bounded: the
+# cache clears rather than growing past 64 models.
+_DETAILS_CACHE_TTL_SECONDS = 120.0
+_DETAILS_CACHE_MAX = 64
+_details_cache: dict[tuple[str, str], tuple[float, dict]] = {}
+
+
 async def read_model_details(client: httpx.AsyncClient, base_url: str, model: str) -> dict:
     """Read capability metadata for one installed model."""
+    key = (base_url, model)
+    cached = _details_cache.get(key)
+    if cached is not None and time.monotonic() - cached[0] < _DETAILS_CACHE_TTL_SECONDS:
+        return dict(cached[1])
     try:
         response = await client.post(f"{base_url}/api/show", json={"model": model})
         response.raise_for_status()
         document = response.json()
     except (httpx.HTTPError, ValueError):
         return {}
-    return document if isinstance(document, dict) else {}
+    if not isinstance(document, dict):
+        return {}
+    if document:
+        if len(_details_cache) >= _DETAILS_CACHE_MAX:
+            _details_cache.clear()
+        _details_cache[key] = (time.monotonic(), document)
+    return dict(document)
 
 
 def thinking_options(document: dict) -> dict[str, str | bool]:

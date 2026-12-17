@@ -58,6 +58,57 @@ _gzip_lock = threading.Lock()
 _gzip_inflight: dict[str, threading.Event] = {}
 
 
+def strip_css_comments(data: bytes) -> bytes:
+    """CSS with /* */ comments removed (/*! licence comments kept).
+
+    FIX3-PERF: style.css carries 443 rationale comments — 51 KB raw,
+    and gzip cannot fold them away (measured wire 83,786 B gz with
+    comments vs 59,555 B without, -29% on the single biggest
+    first-load file, plus 51 KB less to parse on the phone). The
+    source keeps its comments; only the served bytes drop them.
+    String-aware per CSS tokenisation: comment markers inside a
+    quoted string are content, a string ends at its quote or at a
+    newline (bad-string rule), and each comment becomes one space
+    so token separation is preserved (a/**/b stays two idents).
+    Non-UTF-8 input is returned untouched. The same scanner lives
+    in scripts/serve_frontend.py (stdlib-only process, cannot
+    import this module); keep the two in step.
+    """
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    out: list[str] = []
+    i, n = 0, len(text)
+    quote: str | None = None
+    while i < n:
+        ch = text[i]
+        if quote is not None:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == quote or ch == "\n":
+                quote = None
+            i += 1
+            continue
+        if ch in "\"'":
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            end = text.find("*/", i + 2)
+            stop = n if end == -1 else end + 2
+            out.append(text[i:stop] if text.startswith("/*!", i) else " ")
+            i = stop
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out).encode("utf-8")
+
+
 def accepts_gzip(accept_encoding: str | None) -> bool:
     for token in (accept_encoding or "").split(","):
         name, _, params = token.strip().partition(";")
@@ -87,8 +138,10 @@ def _compressed(candidate: Path, mtime_ns: int, size: int) -> bytes:
         # wire on every load (measured -2,685 B across the first-load
         # text set vs level 6). Outside the lock: other files still
         # compress in parallel on a cold first load.
-        compressed = _gzip.compress(candidate.read_bytes(),
-                                    compresslevel=9, mtime=0)
+        raw = candidate.read_bytes()
+        if candidate.suffix.lower() == ".css":
+            raw = strip_css_comments(raw)
+        compressed = _gzip.compress(raw, compresslevel=9, mtime=0)
     except BaseException:
         with _gzip_lock:
             _gzip_inflight.pop(key, None)

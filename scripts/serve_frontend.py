@@ -64,6 +64,54 @@ MIN_COMPRESS_BYTES = 1024
 _MAX_CACHE_ENTRIES = 128
 
 
+def _strip_css_comments(data: bytes) -> bytes:
+    """CSS with /* */ comments removed (/*! licence comments kept).
+
+    FIX3-PERF: style.css rationale comments are 51 KB raw; served
+    wire measured 83,786 B gz with them vs 59,555 B without (-29%
+    on the biggest first-load file). Source keeps its comments.
+    String-aware per CSS tokenisation (markers inside strings are
+    content; a string ends at its quote or a newline); each comment
+    becomes one space so token separation survives. Non-UTF-8
+    input passes through. Twin of backend.frontend_static's
+    strip_css_comments — this process is stdlib-only and cannot
+    import it; keep the two in step.
+    """
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    out: list[str] = []
+    i, n = 0, len(text)
+    quote: str | None = None
+    while i < n:
+        ch = text[i]
+        if quote is not None:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == quote or ch == "\n":
+                quote = None
+            i += 1
+            continue
+        if ch in "\"'":
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            end = text.find("*/", i + 2)
+            stop = n if end == -1 else end + 2
+            out.append(text[i:stop] if text.startswith("/*!", i) else " ")
+            i = stop
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out).encode("utf-8")
+
+
 def _is_compressible(path: Path) -> bool:
     if path.suffix.lower() in COMPRESSIBLE_SUFFIXES:
         return True
@@ -106,6 +154,8 @@ class CompressedHandler(SimpleHTTPRequestHandler):
             if entry is not None and encoding in entry[2]:
                 return entry[2][encoding]
         raw = path.read_bytes()
+        if path.suffix.lower() == ".css":
+            raw = _strip_css_comments(raw)
         if encoding == "br":
             blob = brotli.compress(raw, quality=6)
         else:
