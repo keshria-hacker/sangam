@@ -159,12 +159,12 @@ move, Enter to edit, Escape to close) with focus restored after
 re-renders (UI round 15); keep dialogs truly modal — Tab stays
 inside, focus returns on close (UI round 16); when a form needs
 something first, mark and focus the exact field instead of only
-showing a message (UI rounds 17–37); a submit that spends or
+showing a message (UI rounds 17–38); a submit that spends or
 changes something fires once and always re-enables, including
 email/calendar/routing/distribution double-send paths (UI rounds
-18–37); unseen states tell the truth — no silent returns, stuck
+18–38); unseen states tell the truth — no silent returns, stuck
 loaders, or uncapped lists without a showing-note, and a capped
-list says how many it is showing (UI rounds 19–37, incl. approvals/
+list says how many it is showing (UI rounds 19–38, incl. approvals/
 group/podcast/settings-security/life/devices/theme, setup/profile/
 personalization/eval-suites/quality-loop and watched folders/everyday/
 library/actions-filters; home/doctor/notifications/inspector/
@@ -211,7 +211,9 @@ UI36 — a failed refresh keeps and labels what is shown, never
 fake-empty, malformed rows never crash the screen, retry fires
 once, Apply really disables while applying; Calendar/Email/
 Automations UI37 — unseen states stay honest and the calendar
-opening view is the user's choice); one calm
+opening view is the user's choice; Library/Files/Code UI38 —
+unseen states stay honest, Files stale rows go inert with focus
+restored, and the Files opening sort is the user's choice); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
@@ -225,7 +227,8 @@ it); letter spacing, exact chat width and space between messages
 (`messageSpacing`, UI34) and wrapping long code lines
 (`codeLinesWrap`, UI35) and the usage screen opening range
 (`analyticsDefaultRange`, UI36) and the calendar opening view
-(`calendarDefaultView`, UI37) are plain Appearance/Chat
+(`calendarDefaultView`, UI37) and the Files opening sort
+(`filesDefaultSort`, UI38) are plain Appearance/Chat
 settings, and the details/inspector panel width is the user's
 (240–560px, UI33; phones still stack it full-width); verify in a
 real browser at desktop and mobile widths, empty and data-filled.

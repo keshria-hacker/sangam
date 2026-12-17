@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 44 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-44-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 45 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-45-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -174,7 +174,7 @@
 │   ├── history/                # SQLite database (sangam.db)
 │   ├── uploads/                # Uploaded file storage
 │   └── logs/                   # Rotating application logs (loguru)
-├── tests/                      # Unified test tree (642 `test_*.py` files: 636 top-level, 4 integration/, 1 manual/, 1 fixture project — count from `scripts/count_docs_numbers.py`)
+├── tests/                      # Unified test tree (648 `test_*.py` files: 642 top-level, 4 integration/, 1 manual/, 1 fixture project — count from `scripts/count_docs_numbers.py`)
 │   ├── conftest.py             # Shared fixtures
 │   ├── integration/            # HTTP-level API tests
 │   ├── e2e/                    # Playwright golden paths
@@ -569,7 +569,7 @@ below names the feature areas, not every file). (History: FIN-2 added the
 | `markdown.js` | Streaming-safe markdown → HTML (marked + highlight.js + KaTeX). `enhanceTables()` scopes single-row headers (`scope="col"`) and converts a first body column to `<th scope="row">` only when the table is conservatively label-like: single-row header, at least two columns and body rows, uniform grid, no spanning, non-empty non-numeric/date-like first column, non-numeric label header (all-or-nothing per table; single-row key-value, headerless and numeric-first-column tables stay unscoped). |
 | `toast.js` | Toast notifications |
 | `utils.js` | `escapeHtml`, `formatDate`, `debounce`, etc. |
-| `settings_schema.js` | Typed settings schema (12 categories, 174 settings); full labels/descriptions load lazily with the Settings page (Phase 43) |
+| `settings_schema.js` | Typed settings schema (12 categories, 175 settings); full labels/descriptions load lazily with the Settings page (Phase 43) |
 | `settings_core.js` | Generated eager slice of the schema (key/type/default/option values, `scripts/generate_settings_core.mjs`; do not edit by hand) so first load skips the full schema |
 | `settings_store.js` | Settings persistence (server-backed via `/api/user/settings`) |
 | `runlog.js` | Shared live execution log (agent steps, tool calls) |
@@ -1354,7 +1354,7 @@ Every export/download surface is non-overwriting by construction in exactly one 
 
 Project portability (D-EX-4/D-EX-5): project export v2 carries config + conversations + linked documents/notes/files/webpages + plan as text (exports exclude local file paths by design); import creates fresh ids, so round-trip equality is by content. Whole-DB bytes round-trip via the CLI — `cli.backup_zip` → `cli.restore_zip` into a clean data dir, verified by row/value + byte equality and `integrity_check`. HTTP `/api/system/backup` stays removed (404) — the deliberate Phase 5 decision: a whole-DB export to any authenticated user would bypass per-file ownership, and no admin role exists. Standalone user-owned artifacts not linked to a project round-trip via the CLI backup (whole DB), not via project export. The single-owner-legacy rules are untouched: legacy documents/notes/webpages still drop on import with counts, no migration, no nullable `user_id`.
 
-Versioned migration utilities (D-EX-7/D-EX-8) live in the pure module `mainfiles/backend/schema_migration.py`: `migrate_project_snapshot(data)` (v1→v2 carries project + conversations verbatim, defaults the five v2 sections `documents/notes/files/webpages/plan` to `[]`, stamps version 2; v2 passes through after a structural check; missing/unknown/non-integer version → `ValueError`, never guess forward) and `migrate_settings(raw)` (the version marker is the `settingsVersion` key inside the stored blob, absent = version 0; v0→v1 drops unknown keys and resets invalid values to schema defaults, stamping `settingsVersion: 1`; an unknown future version → `ValueError`). Both return a report `{from_version, to_version, dropped_keys, reset_keys, changed}`. Deep validation stays at the import boundary (`POST /projects/import` via `_IMPORT_SCHEMA`); migration is a shape upgrade. Frontend `settings_schema.js` is the source of truth for keys/defaults; the Python module carries a hand-written 174-entry `SETTINGS_TABLE` of the same schema, pinned by a drift test that parses the JS file (the backend must not depend on frontend file layout at import time). CLI: `python -m cli migrate-project <in.json> <out.json>`.
+Versioned migration utilities (D-EX-7/D-EX-8) live in the pure module `mainfiles/backend/schema_migration.py`: `migrate_project_snapshot(data)` (v1→v2 carries project + conversations verbatim, defaults the five v2 sections `documents/notes/files/webpages/plan` to `[]`, stamps version 2; v2 passes through after a structural check; missing/unknown/non-integer version → `ValueError`, never guess forward) and `migrate_settings(raw)` (the version marker is the `settingsVersion` key inside the stored blob, absent = version 0; v0→v1 drops unknown keys and resets invalid values to schema defaults, stamping `settingsVersion: 1`; an unknown future version → `ValueError`). Both return a report `{from_version, to_version, dropped_keys, reset_keys, changed}`. Deep validation stays at the import boundary (`POST /projects/import` via `_IMPORT_SCHEMA`); migration is a shape upgrade. Frontend `settings_schema.js` is the source of truth for keys/defaults; the Python module carries a hand-written 175-entry `SETTINGS_TABLE` of the same schema, pinned by a drift test that parses the JS file (the backend must not depend on frontend file layout at import time). CLI: `python -m cli migrate-project <in.json> <out.json>`.
 
 Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored legacy blob on read and persists the migrated form (a one-time upgrade write derived from the user's own values); the response gains additive `migrated: bool` + `migration: {from_version, to_version, dropped_keys, reset_keys}` (empty/None when nothing changed) and the frontend reads only `data.settings`. A corrupt (non-JSON) stored blob still returns `{}` as before; a blob whose version is newer than the build (or a non-integer marker) serves `{}` with a migration error and the stored blob is left untouched — never guess, never destroy. `PUT /user/settings` validates every known key against the schema — wrong-typed value, out-of-range number, unknown select option, or non-list/bad-entry multiselect → 422 listing the bad keys, and nothing is stored. Unknown keys on PUT are dropped (migration) and reported as `dropped_keys`, not a 422, so old clients sending retired keys are not bricked. Boundary (D-EX-12): SG-0171 closes only the config/settings upgrade path; SG-0172–SG-0175 are untouched. No DB/alembic migration — settings live in the `user_preferences` blob, so there is no schema change.
 
@@ -1364,13 +1364,15 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (642 `test_*.py` files after Phase 44 complete: 636 top-level; 636 (630) at Phase 43 complete; 630 (624) at Phase 42 complete; 624 (618) at Phase 41 complete; 618 (612) at Phase 40 complete; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
+The test suite is a single unified tree at `tests/` (648 `test_*.py` files after Phase 45 complete: 642 top-level; 642 (636) at Phase 44 complete; 636 (630) at Phase 43 complete; 630 (624) at Phase 42 complete; 624 (618) at Phase 41 complete; 618 (612) at Phase 40 complete; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`). P36-CREATIVE-EVERYDAY (2026-12-16) adds eight no-AI everyday text actions (newspaper bill, parking charge, cricket run rate, SMS segments, candle batch, bread hydration, slow motion, subnet) on the existing `POST /everyday/text` route and `everyday_tool` agent tool — no new route, tool or table; see `docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`.
-Latest milestone (Phase 44 close,
-2026-12-17): **8,634 passed-equivalent / 0 genuine / 112 skipped of 8,771 collected** (raw reconciled
-8,619 passed / 36 failed / 4 errors / 112 skipped — 25 known virtual-adapter LAN environment failures + 9 seam failures fixed and delta-verified + 2 failures and 4 errors proven split-run artifacts standalone; no single green full run
-claimed); smoke 155 PASS, tabs 406 PASS. The Phase 43 milestone was 8,576 passed-equivalent of 8,713; the Phase 42 milestone was 8,563 passed-equivalent of 8,700; the Phase 41 milestone was 8,501 passed-equivalent of 8,640; the Phase 40 milestone was 8,429 passed-equivalent of 8,568 (whole-night A-to-Z + live tiny-local-model testing followed it; reports `docs/planning/phase40/P40-NIGHT-TESTING.md` and `P40-LOCAL-MODEL-LIVE-TEST.md`); the Phase 39 milestone was 8,344 passed-equivalent of 8,481; the Phase 38 milestone was 8,267 passed-equivalent of 8,404. The white-box/black-box verification + Q1–Q3 refinement that
+Latest milestone (Phase 45 close,
+2026-12-17): **8,727 passed-equivalent / 0 genuine / 112 skipped of 8,864 collected** (reconciled in
+24 sections + integration 42/42: raw section runs hit /dev/shm disk-full under parallel workers, every
+failing file re-run standalone — 25 known virtual-adapter LAN environment failures, 7 OpenAPI-pin seam
+failures fixed and delta-verified, rest proven disk-full artifacts; no single green full run
+claimed); smoke 155 PASS, tabs 406 PASS. The Phase 44 milestone was 8,634 passed-equivalent of 8,771; the Phase 43 milestone was 8,576 passed-equivalent of 8,713; the Phase 42 milestone was 8,563 passed-equivalent of 8,700; the Phase 41 milestone was 8,501 passed-equivalent of 8,640; the Phase 40 milestone was 8,429 passed-equivalent of 8,568 (whole-night A-to-Z + live tiny-local-model testing followed it; reports `docs/planning/phase40/P40-NIGHT-TESTING.md` and `P40-LOCAL-MODEL-LIVE-TEST.md`); the Phase 39 milestone was 8,344 passed-equivalent of 8,481; the Phase 38 milestone was 8,267 passed-equivalent of 8,404. The white-box/black-box verification + Q1–Q3 refinement that
 followed Phase 30, before Phase 31 (2026-12-16, `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`)
 is not a new full-suite milestone claim: its final regression was tabs 406 PASS
 + smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
@@ -1380,7 +1382,7 @@ classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 37 mile
 (8,202 passed-equivalent of 8,314), Phase 36 milestone
 (8,112 passed-equivalent of 8,249) and Phase 35 milestone
 (8,041 passed-equivalent of 8,178) are the prior records; the
-Phase 44 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+Phase 45 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -3283,7 +3285,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 44 to Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 45 to Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3520,6 +3522,16 @@ at 2,334 (P44-AUTO `idempotency_key` fields re-based the hash
 pin).
 Milestone 8,634 passed-equivalent / 0 genuine / 112 skipped of
 8,771, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–44 local
+only (Phase 38 pushed `5152b7be` and pulled).
+Phase 45 complete (2026-12-17; office/extract/auto/UI38/creative/
+perf/docs, seams `eaa56c58`/`1735f1fc`): **648 test files**
+(642 top-level), **175 schema settings**
+(`filesDefaultSort`), **157 frontend JS**, first-load
+441,347 B gz (13,653 B headroom), OpenAPI paths unchanged
+at 2,334, lazy 102 modules / 1,281 routes, coverage 86.39%
+last measured.
+Milestone 8,727 passed-equivalent / 0 genuine / 112 skipped of
+8,864, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–45 local
 only (Phase 38 pushed `5152b7be` and pulled). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
@@ -4115,3 +4127,29 @@ works on a real phone; laptop chat + mobile-quality retests
 pending. See RESUME Phase 43 COMPLETE section.
 
 Phase 44 close (2026-12-17): Phase 44 COMPLETE (2026-12-17): database+matrix spreadsheet functions both engines (413 functions, LibreOffice round-trip), renamed-place/food/acronym/compound search + DC/scholarly extraction honesty, agent create/import/duplicate/diary/share exactly-once + annotate/crew races closed, UI round 37 Calendar/Email/Automations honesty + calendar-default-view setting (174 settings), roti/chai/paneer/dung-cake/handloom/ration/cooler/dry-fruit no-AI tools, crew conditional poll + one-serialisation conditional answers + static gzip exactly-once, docs accuracy; milestone 8,634 passed-equivalent / 0 genuine / 112 skipped of 8,771 (raw 8,619 passed / 36 failed / 4 errors / 112 skipped reconciled in 24 sections + integration 42/42: 25 known virtual-adapter LAN environment failures, 9 seam failures fixed and delta-verified, 2 failures + 4 errors proven split-run artifacts standalone; no single green full run claimed), browser release tabs+smoke PASS, gates green (slop 0 FAIL/1 deliberate WARN, modules 157/157, icons/skills 46/reference 95). Shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 157 JS / 642 test files (636 top-level) / 29 tabs / 65 tools / 46 step types / 174 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 / first-load 441,144 B gz. Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled; Phase 39-44 local only, no push without fresh explicit instruction. QR pairing works on real phone; laptop chat + mobile-quality retests pending, chat/mobile not claimed fixed/perfect for him. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched.
+
+Phase 45 close (2026-12-17): engineering conversion spreadsheet
+functions both engines (454 functions, LibreOffice round-trip),
+renamed-place/food/acronym/compound search + details/table/
+longdesc/FAQ extraction honesty, notebook create/source/note
+exactly-once + default-transform budget reserve, UI round 38
+Library/Files/Code honesty + files-default-sort setting (175
+settings) + Files stale-row inert/focus-restore seam fixes,
+clay-pot/notebook-bundle/cycle-repair/milk-packet/invitation/
+seed-packet/vegetable-crate/soap no-AI tools, ops-poll/skill-run
+off event loop + calendar SQL prefilter, docs accuracy;
+milestone 8,727 passed-equivalent / 0 genuine / 112 skipped of
+8,864 (24 sections + integration 42/42 reconciled: raw section
+runs hit /dev/shm disk-full under parallel workers, every
+failing file re-run standalone — 25 known virtual-adapter LAN
+environment failures, 7 OpenAPI-pin seam failures fixed and
+delta-verified, rest proven disk-full artifacts; no single
+green full run claimed), tabs 406 + smoke 155. Shape 1,329
+routes / 111 modules / 184 tables / Alembic 68 / 157 JS / 648
+test files (642 top-level) / 29 tabs / 65 tools / 46 step types
+/ 175 settings / 49 tokens / 20 artwork / 68 variants / 179
+icons / 46 skills / lazy 102/1,281 / first-load 441,347 B gz.
+Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled; Phase
+39–45 local only. QR pairing works on a real phone; laptop chat
++ mobile-quality retests pending, chat/mobile not claimed
+fixed/perfect for him. See RESUME Phase 45 COMPLETE section.

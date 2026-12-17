@@ -38,6 +38,7 @@
 **Updated:** 2026-12-17 (Phase 43 close) — UI36 Analytics/Setup/Workspace honesty + `analyticsDefaultRange` (173 schema settings), Theme Studio 49 tokens, OLED `--bg-base` still `style.css:5339`; first-load 440,908 B gz.
 **Updated:** 2026-12-17 (Phase 44 P44-DOCS) — re-read against the Phase 43-close tree: OLED `--bg-base` still `style.css:5339` (light/dark `--bg-base` 150/220, `--surface-page` 130, all re-measured), Theme Studio 49 tokens, 173 schema settings; UI round 36 Analytics/Setup/Workspace honesty is recorded in root `DESIGN.md` (rounds 17–36); first-load 440,908 B gz.
 **Updated:** 2026-12-17 (Phase 45 P45-DOCS) — re-read against the Phase 44-close tree: OLED `--bg-base` still `style.css:5339` (light/dark `--bg-base` 150/220, `--surface-page` 130, all re-measured), Theme Studio 49 tokens, 174 schema settings; UI round 37 Calendar/Email/Automations honesty is recorded in root `DESIGN.md` (rounds 17–37); first-load 441,144 B gz.
+**Updated:** 2026-12-17 (Phase 45 close) — UI38 Library/Files/Code honesty + `filesDefaultSort` (175 schema settings) recorded in root `DESIGN.md` (rounds 17–38 / 18–38 / 19–38), Theme Studio 49 tokens, OLED `--bg-base` now `style.css:5343` (light/dark `--bg-base` 150/220, `--surface-page` 130, all re-measured); first-load 441,347 B gz.
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens
