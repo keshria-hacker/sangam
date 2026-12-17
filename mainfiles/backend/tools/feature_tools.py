@@ -2023,7 +2023,22 @@ everyday_tool_tool = ToolDefinition(
         "sets (bangle_sets, like 'bangles 576 bangles, "
         "12 bangles a set'), mango crates by weight "
         "(mango_crate, like 'mango 10 crates, 10 kg a "
-        "crate, ₹80 per kg'); "
+        "crate, ₹80 per kg'), samosa batch from dough "
+        "(samosa_batch, like 'samosa 10 kg dough, 50 g "
+        "dough a samosa'), kite batch from sheets "
+        "(kite_batch, like 'kite 50 sheets, 4 kites a "
+        "sheet'), leaf plates from leaves (leaf_plates, "
+        "like 'leaf plates 1000 leaves, 5 leaves a "
+        "plate'), broom batch from grass (broom_batch, "
+        "like 'broom 20 kg grass, 250 g a broom'), cotton "
+        "wick packs (cotton_wicks, like 'wicks 500 g "
+        "cotton, 2 g a wick, 100 wicks a pack'), jute "
+        "bags from cloth (jute_bags, like 'jute bags 30 "
+        "metres cloth, 0.5 metres a bag'), metro card "
+        "trips at the entered fare (metro_card, like "
+        "'metro card ₹500, ₹30 a trip'), filter candle "
+        "cost over years (filter_candle, like 'filter "
+        "candle ₹450, lasts 6 months'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -2145,7 +2160,15 @@ everyday_tool_tool = ToolDefinition(
                                  "masala_packets",
                                  "rakhi_batch",
                                  "bangle_sets",
-                                 "mango_crate"]},
+                                 "mango_crate",
+                                 "samosa_batch",
+                                 "kite_batch",
+                                 "leaf_plates",
+                                 "broom_batch",
+                                 "cotton_wicks",
+                                 "jute_bags",
+                                 "metro_card",
+                                 "filter_candle"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
