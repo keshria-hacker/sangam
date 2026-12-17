@@ -611,10 +611,10 @@ def test_current_shape_pointers_match_measured_tree():
     arch = (_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
     # Measured shape after Phase 45 complete (2026-12-17:
     # count_docs_numbers.py 648 test files, SETTINGS_TABLE
-    # 175 entries, gzip walk first-load 441,347 B gz). The
+    # 175 entries, gzip walk first-load 441,473 B gz). The
     # Phase 44 (642/(636)/441,144 B) numbers remain as dated
     # history.
-    for needle in ("648 test files", "(642 top-level)", "441,347 B",
+    for needle in ("648 test files", "(642 top-level)", "441,473 B",
                    "102 modules / 1,281 routes", "86.39%"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
@@ -696,10 +696,10 @@ def test_current_shape_pointers_match_measured_tree():
     assert "of 8,481 collected" in evidence
     assert "raw 8,339 passed / 30 failed" in evidence
     assert "lazy 94/1,169 (147 eager shared), Phase 34" in coverage
-    assert "441,347 B gz" in coverage
+    assert "441,473 B gz" in coverage
     assert "5,105 B headroom" in arch
     assert "MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY in both engines" in arch
-    assert "1,740 at Phase 45" in runbook
+    assert "1,742 at Phase 45" in runbook
     resume = _doc("docs/planning/RESUME.md")
     # P37-CREATIVE-EVERYDAY: Phase 36 close moved the RESUME
     # pointer; the pin follows the measured current section.
@@ -864,3 +864,23 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Phase 45 close" in docs_design
     assert "style.css:5343" in docs_design
     assert "175 schema settings" in coverage
+    # P46-DOCS: first-load re-measured 441,473 B gz at the
+    # Phase 45-close tree (441,347 predated the seam CSS);
+    # push till Phase 44 instructed 2026-12-17 running
+    # separately, result not claimed; RESUME superseded
+    # pointer + CODEX tail + CHANGELOG Phase 45 COMPLETE
+    # bullet no longer lag at Phase 42/44/missing; docs/
+    # DESIGN body OLED line corrected to 5343.
+    for text in (readme, arch, coverage, runbook, resume, codex):
+        assert "push till Phase 44 instructed 2026-12-17" in text
+    assert "441,473 B" in readme and "441,473 B" in arch
+    assert "441,347" not in readme and "441,347" not in arch
+    assert "13,527 B headroom" in arch
+    assert "Phase 45 COMPLETE section at the end" in resume
+    assert "Phase 42 COMPLETE section at the end" not in resume
+    assert "## Phase 45 COMPLETE (2026-12-17)" in codex
+    changelog = _doc("CHANGELOG.md")
+    assert "Phase 45 COMPLETE (2026-12-17)" in changelog
+    assert "Docs accuracy (P45-DOCS)" in changelog
+    assert "Phase 46 P46-DOCS" in docs_design
+    assert "OLED `#000` (`style.css:5343`)" in docs_design
