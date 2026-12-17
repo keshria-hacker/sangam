@@ -244,13 +244,19 @@ def egress_table() -> dict[str, Any]:
             "leaves": "stays",
             "what": ("Nothing — there is no wake word yet and "
                      "Sangam is not always listening. The "
-                     "microphone is on only while you dictate, "
-                     "and briefly at low level while Sangam "
-                     "speaks in a voice session so you can "
-                     "interrupt; that level check never records "
-                     "or sends audio."),
+                     "detector was proven in the lab on sample "
+                     "audio (P49-WAKE) and runs on this computer "
+                     "only, but it is not connected to a "
+                     "microphone. The microphone is on only "
+                     "while you dictate, and briefly at low "
+                     "level while Sangam speaks in a voice "
+                     "session so you can interrupt; that level "
+                     "check never records or sends audio."),
             "to": "Nowhere.",
-            "current": "Not available; push-to-talk instead.",
+            "current": ("Not available; push-to-talk instead. "
+                        "If it ever ships, audio is checked on "
+                        "this computer only and never recorded "
+                        "or sent before the phrase."),
             "offline_alternative": "Push-to-talk is the path today.",
         },
     ]

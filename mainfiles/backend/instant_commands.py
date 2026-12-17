@@ -39,6 +39,8 @@ _HELP = (
     "- What needs me?\n"
     "- Note: buy milk  (saves a quick note)\n"
     "- Remind me to call home in 2 hours (or tomorrow, or at 5 pm)\n"
+    "- Set a timer for 5 minutes\n"
+    "- Are you listening? (honest microphone status)\n"
     "- Calculate 12 * 30\n"
     "- Speak replies aloud / Stop speaking replies\n"
     "- Stop (stops Sangam talking)\n"
@@ -49,14 +51,25 @@ _HELP = (
 
 _WAKE_ANSWER = (
     "Wake word is not available yet, so Sangam is not listening "
-    "for one — I will not pretend otherwise. No on-device "
-    "wake-word engine is bundled, and always-listening needs an "
-    "engine whose model licence, Windows behaviour and "
-    "false-wake rate have been measured on your laptop first. "
+    "for one — I will not pretend otherwise. The detector "
+    "itself is now proven in the lab on sample audio (a small "
+    "on-device keyword model, zero false 'hey Sangam' accepts "
+    "in that test), but it is not bundled, Sangam has no "
+    "always-on microphone capture outside a browser tab, and "
+    "it has not been measured with your voice on your laptop. "
     "Use push-to-talk instead: hold the microphone button to "
     "talk, release to send, or start Voice conversation from "
     "the composer's More menu. The microphone is only on while "
     "you speak."
+)
+
+_LISTENING_ANSWER = (
+    "No — Sangam is not always listening and cannot hear you "
+    "right now. The microphone is only on while you dictate "
+    "(hold the microphone button, or Ctrl+Shift+Space inside "
+    "Sangam), and briefly at low level while Sangam speaks in "
+    "a voice session so you can interrupt; that level check "
+    "never records or sends audio. There is no wake word yet."
 )
 
 _UNDO_ANSWER = (
@@ -110,11 +123,30 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "stop"}
     if low in ("undo", "undo that", "undo it"):
         return {"command": "undo"}
+    if low in ("are you listening", "can you hear me",
+               "are you always listening", "mic status",
+               "microphone status", "is the microphone on",
+               "is the mic on"):
+        return {"command": "listening_status"}
     if re.fullmatch(
             r"(turn on|enable|start|use|set up)?\s*(the\s+)?"
-            r"wake[ -]?word( please)?", low) or low in (
-            "hey sangam", "wake up sangam"):
+            r"wake[ -]?word( please| status)?", low) or low in (
+            "hey sangam", "wake up sangam", "wake word status"):
         return {"command": "wake_word"}
+    match = re.fullmatch(
+        r"(?:set (?:a )?timer|timer) for (\d{1,4})\s*"
+        r"(seconds?|secs?|minutes?|mins?|hours?|hrs?)", low)
+    if match:
+        amount = int(match.group(1))
+        unit = match.group(2)
+        seconds = amount * (1 if unit.startswith("sec") else
+                            60 if unit.startswith("min") else 3600)
+        if 1 <= seconds <= 60 * 60 * 24:
+            return {"command": "reminder", "title": "Timer",
+                    "due": {"kind": "in_seconds",
+                            "seconds": seconds},
+                    "timer_seconds": seconds}
+        return None
     if re.fullmatch(
             r"(speak|read) (replies|responses|answers) aloud"
             r"( by default)?", low) or low in (
@@ -256,7 +288,9 @@ def _due_at(due: dict[str, Any],
     for the person at this computer, so 'at 5 pm' means 5 pm here.
     """
     kind = due.get("kind")
-    if kind == "in_minutes":
+    if kind == "in_seconds":
+        local = now_local + timedelta(seconds=int(due["seconds"]))
+    elif kind == "in_minutes":
         local = now_local + timedelta(minutes=int(due["minutes"]))
     elif kind == "day_at":
         local = now_local.replace(hour=int(due["hour"]),
@@ -280,7 +314,7 @@ def _result(command: str, message: str, **extra: Any) -> dict:
             "message": message, "model_used": False, **extra}
 
 
-async def run_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command
+async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch per command
         db: Any, *, user_id: str, text: str,
         now_local: datetime | None = None) -> dict[str, Any]:
     """Execute one instant command, or ``{"handled": False}``.
@@ -305,6 +339,8 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912 — one branch per comm
         return _result(command, _UNDO_ANSWER)
     if command == "wake_word":
         return _result(command, _WAKE_ANSWER)
+    if command == "listening_status":
+        return _result(command, _LISTENING_ANSWER)
     if command == "os_unavailable":
         return _result(command, _OS_ANSWER)
     if command == "spoken_replies":
@@ -400,6 +436,18 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912 — one branch per comm
                 moment.tzinfo)
             when = (f"Due {local_due:%A %d %B at %I:%M %p} "
                     "on this computer.").replace(" 0", " ")
+        if plan.get("timer_seconds"):
+            secs = int(plan["timer_seconds"])
+            label = (f"{secs} seconds" if secs < 60 else
+                     f"{secs // 60} minutes" if secs % 60 == 0
+                     else f"{secs} seconds")
+            return _result(
+                command,
+                f"Timer set for {label}. {when} Say undo to "
+                "remove it.",
+                reminder=entry_out(entry),
+                undo_action={"kind": "instant_reminder",
+                             "id": entry.id, "label": title})
         return _result(
             command,
             f"Reminder saved: “{title}”. {when} Say undo to "
