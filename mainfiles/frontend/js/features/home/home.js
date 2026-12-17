@@ -196,7 +196,10 @@ export async function renderHome(bodyEl) {
     const recentEmpty = !recentEl.querySelector('[data-chat], [data-job]');
     const suggEmpty = !suggestionsEl.querySelector('[data-suggestion]');
     const suggSection = suggestionsEl.closest('.home-section');
-    if (suggSection) suggSection.hidden = suggEmpty;
+    if (suggSection) suggSection.hidden = false;
+    if (suggEmpty && !suggestionsEl.querySelector('.home-empty')) {
+      suggestionsEl.innerHTML = '<p class="home-empty">Nothing needs your attention right now.</p>';
+    }
     if (recentEmpty && suggEmpty) {
       recentEl.innerHTML = '<p class="home-empty">Nothing yet — your recent chats, runs and anything needing you will land here.</p>';
     } else if (recentEmpty) {

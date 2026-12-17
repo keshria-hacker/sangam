@@ -129,6 +129,7 @@ export async function renderKnowledgeTab(bodyEl) {
         </label>
       </div>
       <p class="settings-hint kn-mcp-link" id="knMcp"></p>
+      <div class="kn-tabs-reserve" aria-hidden="true"></div>
       <div class="kn-graph-row">
         <div class="kn-graph-wrap">
           <div class="kn-graph-controls">
@@ -333,6 +334,7 @@ export async function renderKnowledgeTab(bodyEl) {
         ${ordered.filter((s) => s.group === 'more').map(tabBtn).join('')}
       </div>
       <div id="knSubBody"></div>`;
+  bodyEl.querySelector('.kn-tabs-reserve')?.remove();
   bodyEl.querySelector('#knMcp').insertAdjacentHTML('afterend', tabListHTML);
   const subBody = bodyEl.querySelector('#knSubBody');
   const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'knsection', show);
