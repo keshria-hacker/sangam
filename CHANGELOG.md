@@ -1,5 +1,16 @@
 # Sangam changelog
 
+## Phase 44 (2026-12-17)
+- UI round 37: Calendar/Email/Automations unseen-state honesty
+  (failed calendar navigation keeps the shown period labelled,
+  malformed rows normalised everywhere, email connect retry
+  retests the saved account instead of duplicating it, toolbar
+  siblings disable together, automations refresh/history keep
+  shown cards labelled with retry), calendar default-view
+  setting (settings 173→174), mobile 44px calendar/email/
+  automation targets at 360/390/430.
+  Detail: `docs/planning/phase44/P44-UI37.md`.
+
 ## Phase 43 (2026-12-17)
 - Spreadsheet: SUBTOTAL/AGGREGATE (filtered totals,
   hidden-row and nested-subtotal rules,

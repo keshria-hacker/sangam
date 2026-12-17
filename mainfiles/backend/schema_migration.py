@@ -278,6 +278,9 @@ SETTINGS_TABLE: dict[str, dict] = {
     # P43-UI36: usage screen opening range (mirrors settings_schema.js).
     "analyticsDefaultRange": {"type": "select", "default": "14",
                               "options": ["7", "14", "30"]},
+    # P44-UI37: calendar opening view (mirrors settings_schema.js).
+    "calendarDefaultView": {"type": "select", "default": "month",
+                            "options": ["month", "week", "agenda"]},
 }
 
 

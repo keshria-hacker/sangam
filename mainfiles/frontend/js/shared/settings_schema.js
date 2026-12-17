@@ -161,6 +161,10 @@ export const SETTINGS_SCHEMA = [
   { key: 'analyticsDefaultRange', label: 'Usage screen opens on', description: 'Which period the Usage screen shows first. You can still change it there each time.', type: 'select',
     options: [{ v: '7', l: 'Last 7 days' }, { v: '14', l: 'Last 14 days' }, { v: '30', l: 'Last 30 days' }],
     default: '14', category: 'privacy' },
+  // P44-UI37: calendar opening view was fixed at Month.
+  { key: 'calendarDefaultView', label: 'Calendar opens on', description: 'Which view the Calendar shows first. You can still change it there each time.', type: 'select',
+    options: [{ v: 'month', l: 'Month' }, { v: 'week', l: 'Week' }, { v: 'agenda', l: 'Agenda (next 30 days)' }],
+    default: 'month', category: 'general' },
 
   // ---- Chat & Composer ----
   { key: 'composerSendKey', label: 'Send message with', type: 'select',

@@ -12,6 +12,7 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderLifeSection } from './life.js';
+import { getSetting } from '../../shared/settings_store.js';
 
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
@@ -56,8 +57,33 @@ function localInputValue(iso) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+// P44-UI37: one malformed row (missing title, bad dates, a non-list
+// payload) used to crash the screen or read "undefined"/"Invalid
+// Date". Rows are normalised; rows with no usable time are counted
+// and named, never silently dropped or guessed.
+function normalizeEvents(raw) {
+  const rows = Array.isArray(raw) ? raw : [];
+  const events = [];
+  let dropped = 0;
+  for (const ev of rows) {
+    const start = new Date(ev?.occurrence_start);
+    const end = new Date(ev?.occurrence_end);
+    if (!ev || typeof ev !== 'object' || Number.isNaN(start.getTime())
+        || Number.isNaN(end.getTime())) { dropped += 1; continue; }
+    events.push({ ...ev,
+      event_id: String(ev.event_id ?? ev.id ?? ''),
+      title: String(ev.title || '(untitled event)'),
+      location: String(ev.location || '') });
+  }
+  return { events, dropped };
+}
+
 export async function renderCalendarPage(bodyEl) {
-  const state = { view: 'month', anchor: startOfDay(new Date()), events: [], editing: null };
+  // P44-UI37: opening view is the user's (Settings, general).
+  const defaultView = ['month', 'week', 'agenda']
+    .includes(getSetting('calendarDefaultView'))
+    ? getSetting('calendarDefaultView') : 'month';
+  const state = { view: defaultView, anchor: startOfDay(new Date()), events: [], editing: null };
   bodyEl.innerHTML = `
     <div class="calendar-page">
       <div class="calendar-toolbar">
@@ -70,7 +96,7 @@ export async function renderCalendarPage(bodyEl) {
         <div class="calendar-nav" role="tablist" aria-label="Calendar view">
           ${['month', 'week', 'agenda'].map((v) => `
             <button type="button" role="tab" class="btn-secondary btn-sm"
-              data-cal-view="${v}" aria-selected="${v === 'month'}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}
+              data-cal-view="${v}" aria-selected="${v === defaultView}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}
           <button type="button" class="btn-primary btn-sm" data-cal="new">New event</button>
         </div>
       </div>
@@ -235,6 +261,8 @@ export async function renderCalendarPage(bodyEl) {
 
   let loadSeq = 0;
   let loadedOnce = false;
+  let loadedWindow = null; // {view, anchor} the shown events belong to
+  let failedWindow = null; // period the retry should ask for again
   async function load() {
     // P39-UI32: window loads were unsequenced — a slow earlier month
     // could land after a newer one and present its events under the
@@ -245,9 +273,14 @@ export async function renderCalendarPage(bodyEl) {
       const data = await (await apiFetch(
         `/calendar/events?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`)).json();
       if (seq !== loadSeq) return;
-      state.events = data.events || [];
+      const norm = normalizeEvents(data.events);
+      state.events = norm.events;
       loadedOnce = true;
-      bodyEl.querySelector('[data-cal-status]').textContent = '';
+      loadedWindow = { view: state.view, anchor: new Date(state.anchor) };
+      failedWindow = null;
+      bodyEl.querySelector('[data-cal-status]').textContent = norm.dropped
+        ? `${norm.dropped} event${norm.dropped === 1 ? '' : 's'} could not be shown (missing time). The rest are below.`
+        : '';
     } catch (err) {
       if (seq !== loadSeq) return;
       if (!loadedOnce) {
@@ -256,9 +289,17 @@ export async function renderCalendarPage(bodyEl) {
         titleEl.textContent = titleFor();
         return;
       }
+      // P44-UI37: navigating then failing rendered the old events
+      // under the new title/grid — a fake-empty new period. Go back
+      // to the period the shown events belong to and say so.
+      failedWindow = { view: state.view, anchor: new Date(state.anchor) };
+      if (loadedWindow) {
+        state.view = loadedWindow.view;
+        state.anchor = new Date(loadedWindow.anchor);
+      }
       const status = bodyEl.querySelector('[data-cal-status]');
       status.innerHTML = `Events could not be loaded (${escapeHtml(err?.message || String(err))}).
-        The calendar below may be out of date.
+        The calendar below may be out of date — showing the period below, not the one you asked for.
         <button type="button" class="btn-secondary btn-sm" data-cal-retry>Try again</button>`;
     }
     render();
@@ -440,6 +481,8 @@ export async function renderCalendarPage(bodyEl) {
     const skipBtn = editorEl.querySelector('[data-cal="skip"]');
     if (skipBtn) skipBtn.addEventListener('click', async () => {
       if (skipBtn.disabled) return;
+      // P44-UI37: skipping closed the editor over unsaved edits.
+      if (!(await confirmDiscardEditor())) return;
       setEditorBusy(true);
       try {
         await apiFetch(`/calendar/events/${encodeURIComponent(ev.id)}/exceptions`, {
@@ -489,6 +532,7 @@ export async function renderCalendarPage(bodyEl) {
     const deleteBtn = editorEl.querySelector('[data-cal="delete"]');
     if (deleteBtn) deleteBtn.addEventListener('click', async () => {
       if (deleteBtn.disabled) return;
+      if (!(await confirmDiscardEditor())) return;
       setEditorBusy(true);
       const ok = await showConfirmDialog({
         title: 'Delete event?', message: `“${ev.title}” will be deleted.`,
@@ -513,7 +557,10 @@ export async function renderCalendarPage(bodyEl) {
     const wrap = bodyEl.querySelector('[data-cal-subscriptions]');
     try {
       const data = await (await apiFetch('/calendar/subscriptions')).json();
-      const subs = data.subscriptions || [];
+      const subs = (Array.isArray(data.subscriptions) ? data.subscriptions : [])
+        .filter((x) => x && typeof x === 'object')
+        .map((x) => ({ ...x, name: String(x.name || '(unnamed subscription)'),
+          url_host: String(x.url_host || '') }));
       wrap.innerHTML = subs.length ? subs.map((s) => `
         <div class="calendar-agenda-row">
           <span><strong>${escapeHtml(s.name)}</strong>
@@ -545,7 +592,10 @@ export async function renderCalendarPage(bodyEl) {
 
   let chipSeq = 0;
   bodyEl.addEventListener('click', async (e) => {
-    if (e.target.closest('[data-cal-retry]')) { await load(); return; }
+    if (e.target.closest('[data-cal-retry]')) {
+      if (failedWindow) { state.view = failedWindow.view; state.anchor = new Date(failedWindow.anchor); }
+      await load(); return;
+    }
     if (e.target.closest('[data-cal-sub-retry]')) { await loadSubscriptions(); return; }
     const viewBtn = e.target.closest('[data-cal-view]');
     if (viewBtn) { state.view = viewBtn.dataset.calView; await load(); return; }
@@ -695,7 +745,7 @@ export async function renderCalendarPage(bodyEl) {
       const data = await (await apiFetch(`/calendar/events?${params}`)).json();
       if (seq !== searchSeq) return;
       bodyEl.querySelector('[data-cal-search-status]').textContent = '';
-      const hits = data.events || [];
+      const hits = normalizeEvents(data.events).events;
       searchClear.hidden = false;
       searchOffset += hits.length;
       if (append) {
@@ -703,7 +753,7 @@ export async function renderCalendarPage(bodyEl) {
           ?.insertAdjacentHTML('beforeend', hits.map(searchRow).join(''));
       } else {
         searchResults.innerHTML = hits.length
-          ? `<div class="calendar-agenda"><h4>${data.total} match${data.total === 1 ? '' : 'es'} for “${escapeHtml(q)}”</h4><div data-cal-search-list>${
+          ? `<div class="calendar-agenda"><h4>${Number(data.total) || hits.length} match${data.total === 1 ? '' : 'es'} for “${escapeHtml(q)}”</h4><div data-cal-search-list>${
             hits.map(searchRow).join('')}</div></div>`
           : `<p class="settings-hint">No events match “${escapeHtml(q)}”.</p>`;
       }
@@ -713,7 +763,7 @@ export async function renderCalendarPage(bodyEl) {
         more.type = 'button';
         more.className = 'btn-secondary btn-sm';
         more.setAttribute('data-cal-search-more', '');
-        more.textContent = `Load more matches (showing ${searchOffset} of ${data.total})`;
+        more.textContent = `Load more matches (showing ${searchOffset} of ${Number(data.total) || searchOffset})`;
         more.addEventListener('click', () => { void runSearch(true); });
         searchResults.append(more);
       }
@@ -766,7 +816,7 @@ export async function renderCalendarPage(bodyEl) {
       })).json();
       showToast({
         type: 'success', title: 'Import complete',
-        message: `${data.imported} new, ${data.updated} updated, ${data.skipped} skipped`,
+        message: `${Number(data.imported) || 0} new, ${Number(data.updated) || 0} updated, ${Number(data.skipped) || 0} skipped`,
       });
       await load();
     } catch (err) {

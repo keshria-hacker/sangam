@@ -241,9 +241,9 @@ export async function renderEmailPage(bodyEl) {
     }
     list.innerHTML = state.messages.map((m) => `
       <div class="email-row-wrap">
-        <input type="checkbox" data-email-check="${m.id}"
+        <label class="email-check"><input type="checkbox" data-email-check="${m.id}"
           ${state.checked.has(m.id) ? 'checked' : ''}
-          aria-label="Select message: ${escapeHtml(m.subject || '(no subject)')}">
+          aria-label="Select message: ${escapeHtml(m.subject || '(no subject)')}"></label>
         <button type="button" class="email-row${m.seen ? '' : ' email-unread'}"
           data-email-open="${m.id}">
           <span class="email-row-top">
@@ -253,7 +253,7 @@ export async function renderEmailPage(bodyEl) {
           <span class="email-row-subject">${escapeHtml(m.subject || '(no subject)')}</span>
           <span class="email-row-snippet">${escapeHtml(m.triage?.summary || m.snippet || '')}</span>
           ${m.triage?.category ? `<span class="email-badge email-badge-${escapeHtml(m.triage.priority || 'normal')}">${
-            escapeHtml(m.triage.category.replace('_', ' '))} · ${
+            escapeHtml(String(m.triage.category).replace('_', ' '))} · ${
             escapeHtml(m.triage.priority || '')} · ${
             escapeHtml(m.triage.source || '')}</span>` : ''}
         </button>
@@ -318,6 +318,7 @@ export async function renderEmailPage(bodyEl) {
     try {
       m = await json(`/email/messages/${encodeURIComponent(id)}`);
     } catch (err) {
+      if (seq !== openSeq) return;
       showToast({ type: 'error', title: 'Could not open that message',
         message: err?.message || String(err) });
       return;
@@ -331,19 +332,19 @@ export async function renderEmailPage(bodyEl) {
         &lt;${escapeHtml(m.sender)}&gt; · ${escapeHtml(fmtDate(m.date_at))}
         · ${escapeHtml(m.folder)}</p>
       ${m.triage?.category ? `<p><span class="email-badge email-badge-${escapeHtml(m.triage.priority || 'normal')}">${
-        escapeHtml(m.triage.category.replace('_', ' '))} · ${
+        escapeHtml(String(m.triage.category).replace('_', ' '))} · ${
         escapeHtml(m.triage.priority || '')} (${escapeHtml(m.triage.source || '')})</span>
         ${escapeHtml(m.triage.summary || '')}</p>` : ''}
       <pre class="email-body">${escapeHtml(m.body_text || '(no body text)')}</pre>
       ${m.body_truncated ? '<p class="settings-hint">Body truncated for local storage.</p>' : ''}
-      ${(m.attachments || []).length ? `<div class="email-attachments">
+      ${(Array.isArray(m.attachments) ? m.attachments : []).length ? `<div class="email-attachments">
         <strong>Attachments</strong>
-        ${m.attachments.map((a) => a.stored
+        ${(Array.isArray(m.attachments) ? m.attachments : []).map((a) => a?.stored
           ? `<button type="button" class="btn-secondary btn-sm"
-              data-email-att="${a.id}" data-email-att-name="${escapeHtml(a.filename)}">${escapeHtml(a.filename)}
-              (${Math.ceil(a.size / 1024)} KB)</button>`
-          : `<span class="settings-hint">${escapeHtml(a.filename)}
-              (${Math.ceil(a.size / 1024)} KB, too large to store)</span>`).join(' ')}
+              data-email-att="${a.id}" data-email-att-name="${escapeHtml(String(a?.filename || 'attachment'))}">${escapeHtml(String(a?.filename || 'attachment'))}
+              (${Math.ceil((Number(a?.size) || 0) / 1024)} KB)</button>`
+          : `<span class="settings-hint">${escapeHtml(String(a?.filename || 'attachment'))}
+              (${Math.ceil((Number(a?.size) || 0) / 1024)} KB, too large to store)</span>`).join(' ')}
       </div>` : ''}
       <div class="email-nav">
         <button type="button" class="btn-primary btn-sm" data-email="reply">Reply draft</button>
@@ -393,8 +394,10 @@ export async function renderEmailPage(bodyEl) {
             `/email/messages/${encodeURIComponent(m.id)}/triage`,
             { use_model: true });
           showToast({ type: 'success',
-            title: `Triaged: ${out.triage.category} (${out.triage.source})` });
-          if (out.triage.note) {
+            title: out.triage?.category
+              ? `Triaged: ${out.triage.category} (${out.triage.source || 'rules'})`
+              : 'Triaged' });
+          if (out.triage?.note) {
             reader.querySelector('[data-email-reader-status]').textContent =
               out.triage.note;
           }
@@ -440,8 +443,9 @@ export async function renderEmailPage(bodyEl) {
         `/email/messages/${encodeURIComponent(m.id)}/reply-draft`,
         { use_model: useModel });
       showToast({ type: 'success', title: 'Reply draft created' });
-      if (draft.note) {
-        $('[data-email-reader-status]').textContent = draft.note;
+      if (draft.note && state.selected?.id === m.id) {
+        const st = $('[data-email-reader-status]');
+        if (st) st.textContent = draft.note;
       }
       await loadDrafts();
       // The reply draft exists either way; if the editor holds
@@ -488,8 +492,8 @@ export async function renderEmailPage(bodyEl) {
     wrap.innerHTML = state.drafts.length ? state.drafts.map((d) => `
       <div class="email-draft-row">
         <span><strong>${escapeHtml(d.subject || '(no subject)')}</strong>
-          <span class="settings-hint">to ${escapeHtml((d.to || []).join(', ') || '—')}
-          · ${escapeHtml(d.status)} · ${escapeHtml(d.source)}</span></span>
+          <span class="settings-hint">to ${escapeHtml((Array.isArray(d.to) ? d.to : []).join(', ') || '—')}
+          · ${escapeHtml(String(d.status || 'draft'))} · ${escapeHtml(String(d.source || ''))}</span></span>
         <span class="email-nav">
           ${d.status !== 'sent' && d.status !== 'sending' ? `<button type="button" class="btn-secondary btn-sm" data-draft-action
             data-draft-edit="${d.id}" aria-label="Edit draft ${escapeHtml(d.subject || '(no subject)')}">Edit</button>
@@ -534,11 +538,15 @@ export async function renderEmailPage(bodyEl) {
       btn.addEventListener('click', () => sendDraft(
         state.drafts.find((d) => d.id === btn.dataset.draftSend), btn));
     });
+    const rowBusy = (btn, busy) => btn.closest('.email-draft-row')
+      ?.querySelectorAll('[data-draft-action]')
+      .forEach((b) => { b.disabled = busy; });
     wrap.querySelectorAll('[data-draft-duplicate]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         // P13-CAPABILITY: copy to reuse — the copy is a fresh draft,
         // never sent; open it so it can be edited right away.
-        btn.disabled = true;
+        if (btn.disabled) return;
+        rowBusy(btn, true);
         try {
           const copy = await post(
             `/email/drafts/${encodeURIComponent(btn.dataset.draftDuplicate)}/duplicate`, {});
@@ -548,7 +556,7 @@ export async function renderEmailPage(bodyEl) {
           await openEditor(copy);
         } catch (err) {
           showToast({ type: 'error', title: err?.message || String(err) });
-          btn.disabled = false;
+          if (btn.isConnected) rowBusy(btn, false);
         }
       });
     });
@@ -606,7 +614,7 @@ export async function renderEmailPage(bodyEl) {
     const ok = await showConfirmDialog({
       title: 'Send this email?',
       message: `“${draft.subject || '(no subject)'}” will be sent to `
-        + `${(draft.to || []).join(', ')} now. This cannot be undone.`,
+        + `${(Array.isArray(draft.to) ? draft.to : []).join(', ')} now. This cannot be undone.`,
       confirmLabel: 'Send now',
     });
     if (!ok) return;
@@ -794,8 +802,13 @@ export async function renderEmailPage(bodyEl) {
     return ok;
   }
 
+  // P44-UI37: the account can be saved and only its connection test
+  // fail; pressing Connect again then created a second account.
+  let createdAccountId = null;
+  let createdForSnapshot = null;
   async function openConnect() {
     if (!(await confirmDiscardConnect())) return;
+    createdAccountId = null; createdForSnapshot = null;
     const wrap = $('[data-email-connect]');
     wrap.innerHTML = `
       <form data-email-connect-form class="email-panel email-editor">
@@ -856,29 +869,39 @@ export async function renderEmailPage(bodyEl) {
         const release = guardSubmit(event);
         if (!release) return;
         const form = new FormData(event.target);
+        const submittedSnapshot = connectSnapshot();
         status.textContent = 'Connecting…';
         try {
-          const acct = await post('/email/accounts', {
-            email_address: form.get('email_address'),
-            password: form.get('password'),
-            imap_host: form.get('imap_host'),
-            imap_port: Number(form.get('imap_port')),
-            imap_security: form.get('imap_security'),
-            smtp_host: form.get('smtp_host') || '',
-            smtp_port: Number(form.get('smtp_port')),
-            smtp_security: form.get('smtp_security'),
-            label: form.get('label') || '',
-          });
+          const acct = (createdAccountId
+              && createdForSnapshot === submittedSnapshot)
+            ? { id: createdAccountId }
+            : await post('/email/accounts', {
+              email_address: form.get('email_address'),
+              password: form.get('password'),
+              imap_host: form.get('imap_host'),
+              imap_port: Number(form.get('imap_port')),
+              imap_security: form.get('imap_security'),
+              smtp_host: form.get('smtp_host') || '',
+              smtp_port: Number(form.get('smtp_port')),
+              smtp_security: form.get('smtp_security'),
+              label: form.get('label') || '',
+            });
+          createdAccountId = acct.id;
+          createdForSnapshot = submittedSnapshot;
           state.accountId = acct.id;
           const test = await post(
             `/email/accounts/${encodeURIComponent(acct.id)}/test`, {});
-          status.textContent = `Connected. Folders: ${(test.folders || []).join(', ')}`;
+          status.textContent = `Connected. Folders: ${(Array.isArray(test.folders) ? test.folders : []).join(', ')}`;
           showToast({ type: 'success', title: 'Email account connected' });
           wrap.innerHTML = '';
           connectOpenedSnapshot = null;
+          createdAccountId = null; createdForSnapshot = null;
           await refresh();
         } catch (err) {
-          status.textContent = err?.message || String(err);
+          status.textContent = createdAccountId
+            && createdForSnapshot === submittedSnapshot
+            ? `Your account was saved, but the connection test failed: ${err?.message || String(err)} Check the details and press Connect again — it will retest the saved account and will not create a second account.`
+            : (err?.message || String(err));
         } finally {
           release();
         }
@@ -950,6 +973,13 @@ export async function renderEmailPage(bodyEl) {
     .addEventListener('click', openConnect);
   bodyEl.querySelector('[data-email="compose"]')
     .addEventListener('click', () => openEditor(null));
+  // P44-UI37: sync, server search and triage each guarded only
+  // themselves, so they could race (and triage spend) together.
+  const toolbarBtns = ['sync', 'server-search', 'triage-all']
+    .map((a) => bodyEl.querySelector(`[data-email="${a}"]`)).filter(Boolean);
+  const setToolbarBusy = (busy) => toolbarBtns.forEach((b) => {
+    b.disabled = busy || !state.accounts.length;
+  });
   bodyEl.querySelector('[data-email="sync"]')
     .addEventListener('click', async (event) => {
       const btn = event.currentTarget;
@@ -958,19 +988,19 @@ export async function renderEmailPage(bodyEl) {
         return;
       }
       if (btn.disabled) return;
-      btn.disabled = true;
+      setToolbarBusy(true);
       try {
         const out = await post(
           `/email/accounts/${encodeURIComponent(state.accountId)}/sync`,
           { limit: 100 });
         showToast({ type: 'success',
-          title: `Synced ${out.fetched} messages (${out.created} new)` });
+          title: `Synced ${Number(out.fetched) || 0} messages (${Number(out.created) || 0} new)` });
         await loadFolders();
         await loadMessages();
       } catch (err) {
         showToast({ type: 'error', title: err?.message || String(err) });
       } finally {
-        btn.disabled = false;
+        setToolbarBusy(false);
       }
     });
   bodyEl.querySelector('[data-email="server-search"]')
@@ -989,13 +1019,13 @@ export async function renderEmailPage(bodyEl) {
         return;
       }
       if (btn.disabled) return;
-      btn.disabled = true;
+      setToolbarBusy(true);
       try {
         const out = await post(
           `/email/accounts/${encodeURIComponent(state.accountId)}/search`,
           { query, folder: state.folder, limit: 100 });
         showToast({ type: 'success',
-          title: `Server found ${out.matched} message(s), ${out.created} newly saved`,
+          title: `Server found ${Number(out.matched) || 0} message(s), ${Number(out.created) || 0} newly saved`,
           message: 'Your search words stay in the box; the list below is filtered by them.' });
         // P39-UI32: the typed query (and anything typed while the
         // server searched) used to be wiped here.
@@ -1005,24 +1035,24 @@ export async function renderEmailPage(bodyEl) {
       } catch (err) {
         showToast({ type: 'error', title: err?.message || String(err) });
       } finally {
-        btn.disabled = false;
+        setToolbarBusy(false);
       }
     });
   bodyEl.querySelector('[data-email="triage-all"]')
     .addEventListener('click', async (event) => {
       const btn = event.currentTarget;
       if (btn.disabled) return;
-      btn.disabled = true;
+      setToolbarBusy(true);
       try {
         const out = await post('/email/triage',
           { account_id: state.accountId || null, all: true });
-        showToast({ type: 'success', title: `Triaged ${out.triaged} messages` });
+        showToast({ type: 'success', title: `Triaged ${Number(out.triaged) || 0} messages` });
         await loadMessages();
       } catch (err) {
         showToast({ type: 'error', title: 'Triage failed',
           message: err?.message || String(err) });
       } finally {
-        btn.disabled = false;
+        setToolbarBusy(false);
       }
     });
 
