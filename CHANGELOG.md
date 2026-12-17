@@ -1,5 +1,14 @@
 # Sangam changelog
 
+## Phase 44 (2026-12-17)
+- 8 new no-AI everyday tools (roti batch, chai cups,
+  paneer batch, dung cakes, handloom sarees, ration kit,
+  cooler water, dry-fruit boxes) — exact Decimal/paise
+  arithmetic on user-entered rates, plain refusals
+  (including no live ration price or entitlement), agent
+  exposure for all eight (password maker still excluded).
+  Detail: `docs/planning/phase44/P44-CREATIVE-EVERYDAY.md`.
+
 ## Phase 43 (2026-12-17)
 - Spreadsheet: SUBTOTAL/AGGREGATE (filtered totals,
   hidden-row and nested-subtotal rules,

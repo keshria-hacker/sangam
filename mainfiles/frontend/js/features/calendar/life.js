@@ -671,6 +671,14 @@ export function renderEverydaySection(container) {
           <option value="jute_bags">Jute bags (jute bags 30 metres cloth, 0.5 metres a bag, sell ₹120 each)</option>
           <option value="metro_card">Metro card (metro card ₹500, ₹30 a trip, 2 trips a day)</option>
           <option value="filter_candle">Filter candle (filter candle ₹450, lasts 6 months, 3 years)</option>
+          <option value="roti_batch">Roti batch (roti 5 kg flour, 40 g flour a roti, sell ₹10 each)</option>
+          <option value="chai_cups">Chai cups (chai 10 litres milk, 100 ml milk a cup, sell ₹20 a cup)</option>
+          <option value="paneer_batch">Paneer batch (paneer 20 litres milk, yield 180 g per litre, sell ₹400 per kg)</option>
+          <option value="dung_cakes">Dung cakes (dung cakes 50 kg dung, 500 g a cake, 10 cakes a pack)</option>
+          <option value="handloom_sarees">Handloom sarees (handloom 60 metres cloth, 6 metres a saree, sell ₹2500 each)</option>
+          <option value="ration_kit">Ration kit (ration 5 people, rice 5 kg a person at ₹3 per kg)</option>
+          <option value="cooler_water">Cooler water (cooler tank 40 litres, uses 5 litres an hour, run 12 hours)</option>
+          <option value="dry_fruit_boxes">Dry-fruit boxes (dry fruit 10 kg, 250 g a box, sell ₹600 a box)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

@@ -2038,7 +2038,22 @@ everyday_tool_tool = ToolDefinition(
         "trips at the entered fare (metro_card, like "
         "'metro card ₹500, ₹30 a trip'), filter candle "
         "cost over years (filter_candle, like 'filter "
-        "candle ₹450, lasts 6 months'); "
+        "candle ₹450, lasts 6 months'), roti batch from flour "
+        "(roti_batch, like 'roti 5 kg flour, 40 g flour a "
+        "roti'), chai cups from milk (chai_cups, like 'chai "
+        "10 litres milk, 100 ml milk a cup'), paneer batch at "
+        "the entered yield (paneer_batch, like 'paneer 20 "
+        "litres milk, yield 180 g per litre'), dung cake "
+        "packs (dung_cakes, like 'dung cakes 50 kg dung, 500 "
+        "g a cake, 10 cakes a pack'), handloom sarees from "
+        "cloth (handloom_sarees, like 'handloom 60 metres "
+        "cloth, 6 metres a saree'), ration kit at entered "
+        "quantities and prices (ration_kit, like 'ration 5 "
+        "people, rice 5 kg a person at ₹3 per kg'), cooler "
+        "water and refills (cooler_water, like 'cooler tank "
+        "40 litres, uses 5 litres an hour, run 12 hours'), "
+        "dry fruit boxes (dry_fruit_boxes, like 'dry fruit "
+        "10 kg, 250 g a box'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -2168,7 +2183,12 @@ everyday_tool_tool = ToolDefinition(
                                  "cotton_wicks",
                                  "jute_bags",
                                  "metro_card",
-                                 "filter_candle"]},
+                                 "filter_candle",
+                                 "roti_batch", "chai_cups",
+                                 "paneer_batch", "dung_cakes",
+                                 "handloom_sarees",
+                                 "ration_kit", "cooler_water",
+                                 "dry_fruit_boxes"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
