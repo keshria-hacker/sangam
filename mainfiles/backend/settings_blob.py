@@ -57,3 +57,45 @@ async def settings_write_lock(user_id: str) -> AsyncIterator[None]:
     lock = _locks.setdefault(str(user_id), asyncio.Lock())
     async with lock:
         yield
+
+
+async def apply_settings_side_effects(blob: dict,
+                                      changed_keys: set[str]):
+    """Live side effects of a settings save (P47 shared helper).
+
+    Extracted from PUT /user/settings so the agent's set_setting /
+    switch_model tools apply exactly what saving in Settings applies:
+    the LAN gate/mDNS/marker follow LAN flags at once, and the
+    fast-search indexes follow their toggles. Best-effort by design —
+    the stored value stands even if a side effect cannot run (the
+    route's original contract).
+    """
+    try:
+        from .lan_pairing import (
+            bound_host,
+            lan_flags_from_blob,
+            lan_ipv4_addresses,
+            reset_lan_gate_cache,
+            sync_lan_marker,
+        )
+        from .mdns import start_mdns, stop_mdns
+
+        reset_lan_gate_cache()
+        lan_on, _require_tls = lan_flags_from_blob(json.dumps(blob))
+        # P23-LINK: next normal start binds Wi-Fi iff LAN mode is on.
+        sync_lan_marker(lan_on)
+        if lan_on and bound_host() == "0.0.0.0":
+            start_mdns(8001, enabled=True, ips=lan_ipv4_addresses())
+        elif not lan_on:
+            stop_mdns()
+    except Exception:  # noqa: BLE001 — stored value stands
+        pass
+    fast_search = None
+    if {"filesFastSearch", "emailFastSearch"} & set(changed_keys):
+        try:
+            from .database import apply_fts_settings
+
+            fast_search = await apply_fts_settings()
+        except Exception:  # noqa: BLE001 — stored value stands
+            fast_search = None
+    return fast_search

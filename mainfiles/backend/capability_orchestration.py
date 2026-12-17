@@ -314,6 +314,39 @@ EXPLICIT_TOOL_KEYWORDS = {
     "list_eval_tasks": [
         "list my eval", "my eval tasks", "show my evals",
     ],
+    # P47-SURFACE-SETTINGS: explicit surface/settings/model phrases.
+    # Pure "open X" is pre-routed deterministically in the frontend;
+    # these keywords cover compound asks ("open image and create...")
+    # and settings/model asks so the tools are offered, not filtered.
+    "open_surface": [
+        "open the image", "open image", "open the poster",
+        "open poster", "open the voice", "open voice",
+        "open the design", "open design", "open documents",
+        "open the documents", "open automations", "open workflows",
+        "open settings", "open the code", "open code",
+        "show me the image tab", "go to settings",
+    ],
+    "list_surface_actions": [
+        "what can you open", "which surfaces", "list surfaces",
+        "what surfaces",
+    ],
+    "get_setting": [
+        "what is my theme", "what theme", "current setting",
+        "what is the text size", "is lan on", "is phone pairing on",
+    ],
+    "set_setting": [
+        "dark mode", "light mode", "make the text bigger",
+        "make text bigger", "make the text smaller",
+        "change the theme", "change theme", "turn on lan",
+        "turn off lan", "enable phone pairing",
+        "disable phone pairing", "reduce motion",
+        "change the setting", "change setting",
+    ],
+    "switch_model": [
+        "switch to the local model", "switch to local model",
+        "use the local model", "switch model", "change model",
+        "change the model", "switch to auto", "use auto model",
+    ],
 }
 
 # Direct answer triggers - questions that typically have direct answers
@@ -381,7 +414,7 @@ ARTIFACT_NOUNS = [
 # carry the decision; the mode stays a confidence signal, not a gate.
 CONTEXT_MODES = ("instructional", "coding", "analysis", "factual", "conversational", "creative")
 
-# The 63 tools registered by tools/builtin.py — the whole vocabulary
+# The 70 tools registered by tools/builtin.py (P47: +5 surface/settings) — the whole vocabulary
 # this module's heuristics know. D-AB-1 second amendment: the no-tool
 # branches offer [] for these, but pass through any enabled NON-builtin
 # tool (a custom/skill tool registered into the shared registry). The
@@ -429,6 +462,9 @@ BUILTIN_TOOL_NAMES = frozenset({
     "get_workflow", "create_workflow", "update_workflow",
     "set_workflow_enabled", "delete_workflow", "run_workflow",
     "test_workflow_node",
+    # P47-SURFACE-SETTINGS — same leak if omitted.
+    "open_surface", "list_surface_actions", "get_setting",
+    "set_setting", "switch_model",
 })
 
 
@@ -877,7 +913,10 @@ def capability_decide(
                   "get_workflow", "create_workflow",
                   "update_workflow", "set_workflow_enabled",
                   "delete_workflow", "run_workflow",
-                  "test_workflow_node"):
+                  "test_workflow_node",
+                  # P47-SURFACE-SETTINGS explicit surface/settings/model.
+                  "open_surface", "list_surface_actions", "get_setting",
+                  "set_setting", "switch_model"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)
@@ -919,6 +958,10 @@ def capability_decide(
         "calendar_delete_event": "calendar_list_events",
         # P16-LEFTOVERS: find the photo's file id first.
         "edit_photo": "knowledge_search",
+        # P47: a setting change may need the current value; a model
+        # switch may need the model list.
+        "set_setting": "get_setting",
+        "switch_model": "list_models_status",
     }
     for _name in list(explicit_tool_names):
         _companion = _ID_COMPANIONS.get(_name)
@@ -926,6 +969,27 @@ def capability_decide(
                 and _companion not in explicit_tool_names:
             explicit_tools.append(tools_by_name[_companion])
             explicit_tool_names.append(_companion)
+
+    # P47: "open image tab and create a cat" must offer BOTH the
+    # open and that surface's operate tools (capability manifest) —
+    # offering open_surface alone would make the create impossible,
+    # the exact mode-dependent loss REQ-C §2.2 calls a defect.
+    if "open_surface" in explicit_tool_names:
+        try:
+            from .capability_manifest import (
+                parse_open_intent,
+                surface_actions,
+            )
+
+            _intent = parse_open_intent(user_message)
+            if _intent:
+                for _name in surface_actions(_intent["surface_id"]):
+                    if _name in tools_by_name \
+                            and _name not in explicit_tool_names:
+                        explicit_tools.append(tools_by_name[_name])
+                        explicit_tool_names.append(_name)
+        except Exception:  # noqa: BLE001 — open alone still offered
+            pass
 
     if explicit_tools:
         # Determine capability type based on which tool was explicitly requested

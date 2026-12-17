@@ -138,7 +138,7 @@ def test_tools_registered_everywhere_with_tiers():
 
     names = set(registry.list_all())
     assert names >= NEW_READ | NEW_WRITE
-    assert len(names) == 72  # 65 + P47 workflow x7
+    assert len(names) == 77  # 65 + P47 workflow x7 + surface/settings x5 (merged)
     assert frozenset(names) == BUILTIN_TOOL_NAMES
     assert set(PERMISSION_MATRIX) == names
     assert set(TOOL_RESULT_SCHEMAS) == names

@@ -18,9 +18,10 @@ P7-8 calendar / P7-9 email precedent in ``builtin.py``):
   never a silent write. Another account's rows are invisible.
 - Reads are allow-tier; every write is ask-tier
   (``permission_policy.PERMISSION_MATRIX`` + ``DEFAULT_APPROVAL_TOOLS``)
-  and ``requires_confirmation``. There is deliberately no email-send,
-  no settings-write, no provider-key or gateway-key tool: secrets and
-  sending stay user-only actions.
+  and ``requires_confirmation``. There is deliberately no email-send
+  and no provider-key or gateway-key tool: secrets and sending stay
+  user-only actions. (P47 added an allowlisted settings/model write
+  in surface_tools.py — secrets still have no tool.)
 - Safe defaults: an automation created by the agent is a disabled
   draft until the user turns it on; an eval task is created
   unapproved (creating is never approval to spend); publishing is

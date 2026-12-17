@@ -60,6 +60,12 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
                         "The previous version is kept in history."),
     "set_workflow_enabled": ("restore", None,
                              "Turn it back off/on the same way."),
+    # P47: previous value is carried in the result; the card Undo
+    # button restores it in one click (undo_action).
+    "set_setting": ("restore", None,
+                    "Undo puts the previous setting value back."),
+    "switch_model": ("restore", None,
+                     "Undo switches back to the previous model."),
     # Cannot be undone — labelled, never silent.
     "delete_note": ("none", None, "Deleting cannot be undone."),
     "delete_artifact": ("none", None, "Deleting cannot be undone."),

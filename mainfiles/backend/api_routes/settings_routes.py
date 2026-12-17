@@ -147,34 +147,12 @@ async def put_user_settings(payload: SettingsIn, db: AsyncSession = Depends(get_
             db.add(pref)
         pref.settings_json = json.dumps(migrated)
         await db.commit()
-        # P7-2b: LAN toggle takes effect immediately — drop the LanGate
-        # cache and start/stop mDNS (advertising only when bound to LAN).
-        try:
-            from ..lan_pairing import bound_host, lan_flags_from_blob, lan_ipv4_addresses, reset_lan_gate_cache, sync_lan_marker
-            from ..mdns import start_mdns, stop_mdns
+        # P47: LAN/fast-search live side effects are shared with the
+        # agent set_setting tool (settings_blob.apply_settings_side_effects)
+        # so both paths apply exactly the same thing.
+        from backend.settings_blob import apply_settings_side_effects
 
-            reset_lan_gate_cache()
-            lan_on, _require_tls = lan_flags_from_blob(pref.settings_json)
-            # P23-LINK: next normal start binds Wi-Fi iff LAN mode is on.
-            sync_lan_marker(lan_on)
-            if lan_on and bound_host() == "0.0.0.0":
-                start_mdns(8001, enabled=True, ips=lan_ipv4_addresses())
-            elif not lan_on:
-                stop_mdns()
-        except Exception:
-            pass
-        # P16-LEFTOVERS: faster file/email search toggles take effect
-        # on save — build/drop the derived index now and report the
-        # honest state (env override wins over the toggle). Only when
-        # the save actually carries a toggle, so unrelated settings
-        # saves never pay an index check.
-        fast_search = None
-        if {"filesFastSearch", "emailFastSearch"} & set(payload.settings):
-            try:
-                from ..database import apply_fts_settings
-
-                fast_search = await apply_fts_settings()
-            except Exception:
-                fast_search = None
+        fast_search = await apply_settings_side_effects(
+            migrated, set(payload.settings))
         return {"ok": True, "migrated": report["changed"],
                 "migration": report, "fast_search": fast_search}

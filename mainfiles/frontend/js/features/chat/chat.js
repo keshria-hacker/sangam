@@ -2744,6 +2744,37 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       elements.messageInput?.focus({ preventScroll: true });
       return;
     }
+    // P47-SURFACE-SETTINGS deterministic pre-routing (REQ-C §7):
+    // "open image tab" is done by Sangam itself, visibly, before any
+    // model call — it works with a weak model or no model at all.
+    // A compound ask ("open image tab and create a cat") opens
+    // first, then the model does the rest of the same message.
+    if (text && files.length === 0 && !source) {
+      try {
+        const surfaceActions = await import('./surface_actions.js');
+        if (elements.messageInput?.value === draft) {
+          const intent = surfaceActions.parseOpenIntent(text);
+          if (intent?.pure) {
+            elements.messageInput.value = '';
+            elements.messageInput.dispatchEvent(
+              new Event('input', { bubbles: true }));
+            autoResizeTextarea();
+            await surfaceActions.executeVisibleAction({
+              kind: 'open_surface', surface_id: intent.surfaceId,
+              title: surfaceActions.SURFACE_TITLES[intent.surfaceId],
+            });
+            return;
+          }
+          if (intent && !getIsGenerating()) {
+            await surfaceActions.executeVisibleAction({
+              kind: 'open_surface', surface_id: intent.surfaceId,
+              title: surfaceActions.SURFACE_TITLES[intent.surfaceId],
+            });
+            if (elements.messageInput?.value !== draft) return;
+          }
+        }
+      } catch { /* pre-routing must never block sending */ }
+    }
     if (getIsGenerating()) {
       // P7-1: queue the follow-up; it sends in order when the reply
       // finishes. Attachments cannot queue (their uploads belong to
@@ -3730,6 +3761,25 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (tc.error && event.metadata?.retryable === true) tc.retryable = true;
           if (!saved) toolCalls.push(tc);
           showToolCallInNode(typingNode, tc);
+          // P47-SURFACE-SETTINGS visible execution: a live result
+          // carrying a visible_action directive is executed in front
+          // of the user now (open the surface, apply the setting /
+          // model). History replay never reaches this handler, so
+          // reopening a chat never re-opens surfaces. A create that
+          // finishes while its surface is already open highlights
+          // the new work there ("open image tab and create...").
+          if (!tc.error && tc.data && typeof tc.data === 'object') {
+            const action = tc.data.visible_action;
+            if (action && typeof action === 'object') {
+              import('./surface_actions.js')
+                .then((m) => m.executeVisibleAction(action))
+                .catch(() => {});
+            } else if (getActiveTabId() !== 'main') {
+              import('./surface_actions.js')
+                .then((m) => m.highlightCreateResult(tc.name, tc.data))
+                .catch(() => {});
+            }
+          }
         },
         citation: (event) => {
           const citation = readStreamCitation(event);

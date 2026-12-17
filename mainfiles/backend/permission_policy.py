@@ -119,7 +119,10 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      "edit_photo",  # P16-LEFTOVERS: local photo edit writes a copy
      # P47-WORKFLOW-AGENT: workflow graph writes/run/test ask.
      "create_workflow", "update_workflow", "set_workflow_enabled",
-     "delete_workflow", "run_workflow", "test_workflow_node"}
+     "delete_workflow", "run_workflow", "test_workflow_node",
+     # P47-SURFACE-SETTINGS: settings/model writes ask in agent loop;
+     # in chat only sensitive keys gate (providers._chat_approval).
+     "set_setting", "switch_model"}
 )
 
 
@@ -217,6 +220,14 @@ PERMISSION_MATRIX: dict[str, str] = {
     "test_workflow_node": "ask",
     "extract_web_page": "allow",  # P17-EXTRACT: read-only page read
     "everyday_tool": "allow",  # P17: pure compute, stores nothing
+    # P47-SURFACE-SETTINGS: opening a surface changes no server
+    # state; reading a setting / the manifest is owner-scoped read.
+    "open_surface": "allow",
+    "list_surface_actions": "allow",
+    "get_setting": "allow",
+    # Writes: ask-tier (sensitive keys also gate in chat).
+    "set_setting": "ask",
+    "switch_model": "ask",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

@@ -186,6 +186,21 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
     "everyday_tool": ("other", "keep",
                       "P17-CAPABILITY bill split + data format, "
                       "read-only pure compute; passwords refused"),
+    "open_surface": ("other", "keep",
+                     "P47 Jarvis core: assistant opens a surface "
+                     "visibly; no server state change"),
+    "list_surface_actions": ("other", "keep",
+                             "P47 capability-manifest discovery "
+                             "for weak models, read-only"),
+    "get_setting": ("other", "keep",
+                    "P47 allowlisted setting read, owner-scoped; "
+                    "secrets/prompts excluded"),
+    "set_setting": ("other", "keep",
+                    "P47 allowlisted setting write, ask-tier, "
+                    "sensitive keys gate in chat, undo = previous"),
+    "switch_model": ("other", "keep",
+                     "P47 plain-words model switch, ask-tier, "
+                     "undo = previous default; no download/key"),
     # Flagged: candidates for removal/merge, kept working for now.
     "execute_code": ("bash", "flag",
                      "overlaps run_bash — both execute arbitrary code; "
