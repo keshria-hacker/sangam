@@ -159,12 +159,12 @@ move, Enter to edit, Escape to close) with focus restored after
 re-renders (UI round 15); keep dialogs truly modal — Tab stays
 inside, focus returns on close (UI round 16); when a form needs
 something first, mark and focus the exact field instead of only
-showing a message (UI rounds 17–34); a submit that spends or
+showing a message (UI rounds 17–35); a submit that spends or
 changes something fires once and always re-enables, including
 email/calendar/routing/distribution double-send paths (UI rounds
-18–34); unseen states tell the truth — no silent returns, stuck
+18–35); unseen states tell the truth — no silent returns, stuck
 loaders, or uncapped lists without a showing-note, and a capped
-list says how many it is showing (UI rounds 19–34, incl. approvals/
+list says how many it is showing (UI rounds 19–35, incl. approvals/
 group/podcast/settings-security/life/devices/theme, setup/profile/
 personalization/eval-suites/quality-loop and watched folders/everyday/
 library/actions-filters; home/doctor/notifications/inspector/
@@ -218,7 +218,8 @@ choice in Appearance (P38-TABBAR) and captured by saved themes
 features are the user's choice in Personalization › Your + menu —
 hiding never removes a destination (Pages and Ctrl+P still reach
 it); letter spacing, exact chat width and space between messages
-(`messageSpacing`, UI34) are plain Appearance/Chat
+(`messageSpacing`, UI34) and wrapping long code lines
+(`codeLinesWrap`, UI35) are plain Appearance/Chat
 settings, and the details/inspector panel width is the user's
 (240–560px, UI33; phones still stack it full-width); verify in a
 real browser at desktop and mobile widths, empty and data-filled.

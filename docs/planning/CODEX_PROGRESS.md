@@ -1,6 +1,6 @@
 # Sangam persistent implementation checkpoint
 
-Updated 2026-12-17 (Asia/Calcutta; Phase 41 COMPLETE — 8,501 passed-equivalent / 0 genuine / 112 skipped of 8,640 collected, reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68, 156 frontend JS, 624 test files (618 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 171 schema settings, 49 Theme Studio tokens, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public), first-load 452,594 B gz (<455,000). Counts 729/4/0, i18n held, flagged decisions untouched. Phase 38 pushed 2026-12-16 remote `5152b7be` and pulled by the owner; Phase 39–41 local only, no push without a fresh explicit instruction. QR pairing works on a real phone; laptop chat + mobile-quality retests pending. Desktop-app end-stage requirement recorded only, packaging gate stands. The dated sections below are the historical record; the latest state is the Phase 41 COMPLETE section at the end of this file and in RESUME.md.) Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
+Updated 2026-12-17 (Asia/Calcutta; Phase 42 COMPLETE — 8,563 passed-equivalent / 0 genuine / 112 skipped of 8,700 collected, reconciled in 24 sections + integration, no single green full run claimed; smoke 155 PASS, tabs 406 PASS; shape 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68, 156 frontend JS, 630 test files (624 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 172 schema settings, 49 Theme Studio tokens, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public), first-load 452,886 B gz (<455,000). Counts 729/4/0, i18n held, flagged decisions untouched. Phase 38 pushed 2026-12-16 remote `5152b7be` and pulled by the owner; Phase 39–42 local only, no push without a fresh explicit instruction. QR pairing works on a real phone; laptop chat + mobile-quality retests pending. Desktop-app end-stage requirement recorded only, packaging gate stands. The dated sections below are the historical record; the latest state is the Phase 42 COMPLETE section at the end of this file and in RESUME.md.) Read this file, the master prompt and current Git state when resuming. The 298-partials programme is complete (729 Implemented / 4 Partially / 0 Not implemented of 733, closed 2026-12-06); the only remaining Partial rows are the 4 blocked/by-decision ones (SG-0095, SG-0184, SG-0189, SG-0676) — see RESUME.md.
 
 ## Working history
 
@@ -8339,3 +8339,32 @@ pairing works on real phone; laptop chat + mobile-quality
 retests pending. Desktop-app requirement recorded only.
 Detail: RESUME.md Phase 41 COMPLETE section. Phase 42 next,
 non-stop.
+
+## Phase 42 COMPLETE (2026-12-17)
+
+Base `c7f72b8b` (1,672 commits). Batches: office `8730faaa`
+(20 bond-coupon functions, 371→391; ODDF* LibreOffice-
+unverified), extract `ffff175b`, auto `45250ccd`
+(group/podcast/typed/two-axis/media-graph/engineering
+exactly-once, local/free never cap-refused), UI35 `c60b7429`
+(settings 172), creative `a1eb2b46` (8 no-AI tools), perf
+`c5d45249` (bounded search, cached OpenAPI, conditional
+polls), docs `4f27c810`; merges `7d72de3b`/`e948e810`/
+`146dcf65`/`2b56c82b`/`a0b497b0`/`b1aece05`/`a54177cb`;
+seam `cd235825`; milestone fix `22abf64b` — 8,563
+passed-equivalent / 0 genuine / 112 skipped of 8,700
+collected (raw reconciled 8,558 passed / 30 failed / 112
+skipped: 25 known virtual-adapter LAN environment failures
++ 4 seam failures fixed and delta-verified + 1 split-run
+artifact proven standalone; no single green full run
+claimed); tabs 406 + smoke 155, gates green. Shape 1,329
+routes / 111 modules / 184 tables / Alembic 68 / 156 JS /
+630 test files (624 top-level) / 29 tabs / 65 tools / 46
+step types / 172 settings / 49 tokens / 20 artwork / 68
+variants / 179 icons / 46 skills / lazy 102/1,281 /
+first-load 452,886 B gz. Counts 729/4/0. Phase 38 pushed
+`5152b7be` and pulled; Phase 39–42 local only, no push. QR
+pairing works on real phone; laptop chat + mobile-quality
+retests pending. Desktop-app requirement recorded only.
+Spec-workflow siblings next. Detail: RESUME.md Phase 42
+COMPLETE section. Phase 43 next, non-stop.

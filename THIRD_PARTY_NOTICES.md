@@ -28,7 +28,7 @@ modified from its CDN bytes — every hash is pinned in
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
 (copied code paths: the vendored files below; adapted ideas: rows A1–A130
-through Phase 41 (no new row since A130), reimplemented natively, with source, licence and notice
+through Phase 42 (no new row since A130), reimplemented natively, with source, licence and notice
 location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
@@ -492,5 +492,6 @@ within third-party archives.
 | Phase 40 batches | Sangam-original work, no new upstream source: regression/hyperbolic/math-text formula parity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), extraction/search depth, automation/workflow exactly-once, UI round 33, everyday tools on stdlib maths, conditional-poll/perf hardening, docs accuracy and the whole-night + live tiny-local-model testing (Ollama + qwen2.5:0.5b run locally as external tools, no code/weights vendored) are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
 
 | Phase 41 batches | Sangam-original work, no new upstream source: distribution/DOLLAR/FIXED formula parity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), extraction/search depth, automation/agent exactly-once, UI round 34, everyday tools on stdlib maths, perf hardening and docs accuracy are native refinement of existing surfaces. No new credit row beyond A130. No code, asset, name or branding taken. | No new licence obligation. |
+| Phase 42 batches | Sangam-original work, no new upstream source: bond-coupon formula parity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), extraction/search depth, automation/agent exactly-once, UI round 35, everyday tools, bounded search/cached OpenAPI/conditional polls, docs accuracy. |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A130 through Phase 29 P29-REF; Phase 30, verification, Phase 31, Phase 32, Phase 33, Phase 34, Phase 35, Phase 36, Phase 37, Phase 38, Phase 39, Phase 40 and Phase 41 added no new row).
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A130 through Phase 29 P29-REF; Phase 30, verification, Phase 31, Phase 32, Phase 33, Phase 34, Phase 35, Phase 36, Phase 37, Phase 38, Phase 39, Phase 40, Phase 41 and Phase 42 added no new row).

@@ -1,7 +1,6 @@
 # Sangam changelog
 
-## Phase 42 (in progress, 2026-12-17)
-
+## Phase 42 (2026-12-17)
 - Spreadsheet: bond-coupon family (PRICE/YIELD,
   COUP*, DURATION/MDURATION, ACCRINT/ACCRINTM,
   ODDF*/ODDL*, PRICEDISC/YIELDDISC/PRICEMAT/
@@ -9,8 +8,6 @@
   371→391) — both engines, LibreOffice-verified
   both directions (ODDF* preserved there but not
   calculable; documented Excel structure used).
-## Phase 42 (2026-12-17, in progress)
-
 - Search/extraction: renamed places continued, river/food
   transliterations, network/app/medical acronyms and
   joined/spaced compounds folding; citation
@@ -28,28 +25,22 @@
   the single-call helper; secret-scrub siblings closed
   (group/podcast/typed/engineering error text). Detail:
   `docs/planning/phase42/P42-AUTO-AGENT.md`.
-## Phase 42 (in progress)
-
 - UI round 35: Learn/Image/Budgets honesty (progress/scope
   failures named, typed milestone/vary words kept, re-run
   fires once, 0 budget cap is a cap), code-lines-wrap
   setting (172 settings), mobile 44px at 360/390/430px.
   First-load 452,886 B gz; counts 729/4/0; local only.
-## Phase 42 (2026-12-17, in progress)
-
 - 8 new no-AI everyday tools (banana dozen, papad packs,
   idli plates, panipuri plates, masala packets, rakhi
   batch, bangle sets, mango crate) — exact Decimal/paise
   arithmetic on user-entered rates, plain refusals, agent
   exposure for all eight (password maker still excluded).
-## Phase 42 (2026-12-17)
-
 - Performance/stress: web search with no provider key is
   bounded by one 10 s deadline (was 23 s worst, p50 10.4 s to
   fail), slow failures fail fast plainly for 60 s, concurrent
   identical searches share one upstream request;
   `/openapi.json` generates exactly once and repeats serve
-  cached bytes/gzip with ETag/304 (schema byte-identical);
+  cached bytes/gzip with ETag/304 (schema byte-identical for this batch alone);
   data-analysis run poll and motion watcher revalidate by
   ETag.
 - Docs accuracy (P42-DOCS) vs the Phase 41-close tree:
@@ -62,6 +53,17 @@
   Phase 38 is on GitHub (`5152b7be`) and pulled; Phase
   39–41 local only. QR pairing works on a real phone;
   laptop chat and mobile-quality retests still pending.
+- Milestone: 8,563 passed-equivalent / 0 genuine / 112
+  skipped of 8,700 collected, reconciled in 24 sections +
+  integration (raw 8,558 passed / 30 failed / 112 skipped:
+  25 known virtual-adapter LAN environment failures + 4
+  seam failures fixed and delta-verified + 1 split-run
+  artifact proven standalone; no single green full run
+  claimed); browser tabs 406 PASS + smoke 155 PASS, gates
+  green. Shape: 630 test files (624 top-level), 172
+  settings, first-load 452,886 B gz; counts 729/4/0.
+  Phase 38 pushed `5152b7be` and pulled; Phase 39–42
+  local only, no push.
 
 ## Phase 41 (2026-12-17)
 

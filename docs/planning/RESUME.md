@@ -1,12 +1,12 @@
 # Sangam continuation handoff
 
-Updated 2026-12-17, Asia/Calcutta (Phase 41 COMPLETE: base Phase 40 close `7c43bccf` (1,651 commits); batches office `8731103c`, extract `4f20035e`, auto `d55c5d85`, UI34 `b8fdb688`, creative `2e166599`, perf `2c22c892`+`17a5a454`+`7fcdd785`, docs `3c067bdd`; merges `7d2123bf`/`f5f8bd99`/`1338cc27`/`3db53bdb`/`ac6397ab`/`3185ff93`/`6f9136a4`; seam `fdb80b59`, milestone fixes `b184e55a`, browser seams `21abdbbf`+`10594ee2` — **8,501 passed-equivalent / 0 genuine / 112 skipped of 8,640 collected** (raw reconciled 8,490 passed / 38 failed / 112 skipped: 25 known virtual-adapter LAN environment failures + 2 Ollama-environment + 11 seam failures fixed and delta-verified; no single green full run claimed), browser tabs 406 PASS + smoke 155 PASS, gates green (design-slop 0 FAIL/1 deliberate WARN, arch/modules 156/icons/skills 46/reference 95/ruff tests clean). Shape now: 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68, 156 frontend JS, 624 test files (618 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 171 schema settings, 49 Theme Studio tokens, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public), first-load 452,594 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched. Push state: Phase 38 pushed 2026-12-16 to integration/full-program-2026-12-14 remote `5152b7be` and he pulled it; **Phase 39–41 local only, no push** without a fresh explicit instruction. QR phone pairing WORKS on Abhishek's real phone (2026-12-16 23:09 IST); his laptop chat retest and phone mobile-quality/latency retest after the next push/pull are still pending — chat/mobile not claimed fixed/perfect for him. Desktop-app end-stage requirement recorded only (`docs/planning/DESKTOP_APP_REQUIREMENT.md`); packaging gate stands, nothing started. White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31; whole-night A-to-Z + live tiny-local-model testing completed in Phase 40. Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 41 COMPLETE section at the end of this file.)
+Updated 2026-12-17, Asia/Calcutta (Phase 42 COMPLETE: base Phase 41 close `c7f72b8b` (1,672 commits); batches office `8730faaa`, extract `ffff175b`, auto `45250ccd`, UI35 `c60b7429`, creative `a1eb2b46`, perf `c5d45249`, docs `4f27c810`; merges `7d72de3b`/`e948e810`/`146dcf65`/`2b56c82b`/`a0b497b0`/`b1aece05`/`a54177cb`; seam `cd235825`, milestone fix `22abf64b` — **8,563 passed-equivalent / 0 genuine / 112 skipped of 8,700 collected** (raw reconciled 8,558 passed / 30 failed / 112 skipped: 25 known virtual-adapter LAN environment failures + 4 seam failures fixed and delta-verified + 1 split-run artifact proven standalone; no single green full run claimed), browser tabs 406 PASS + smoke 155 PASS, gates green (design-slop 0 FAIL/1 deliberate WARN, arch/modules 156/icons/skills 46/reference 95/ruff tests clean). Shape now: 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68, 156 frontend JS, 630 test files (624 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 172 schema settings, 49 Theme Studio tokens, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public), first-load 452,886 B gz (<455,000). Counts 729/4/0, reference inventory 95 (credits A1–A130), i18n held, flagged untouched. Push state: Phase 38 pushed 2026-12-16 to integration/full-program-2026-12-14 remote `5152b7be` and he pulled it; **Phase 39–42 local only, no push** without a fresh explicit instruction. QR phone pairing WORKS on Abhishek's real phone (2026-12-16 23:09 IST); his laptop chat retest and phone mobile-quality/latency retest after the next push/pull are still pending — chat/mobile not claimed fixed/perfect for him, and literal 100% customizable is not claimed. Desktop-app end-stage requirement recorded only (`docs/planning/DESKTOP_APP_REQUIREMENT.md`); packaging gate stands, nothing started. White-box/black-box verification + Q1–Q3 refinement completed 2026-12-16 before Phase 31; whole-night A-to-Z + live tiny-local-model testing completed in Phase 40. Autonomous non-stop building per Abhishek 2026-12-13; gates stand. "No compromise with software"; all given projects/links = builder toolkit — verify, adapt, credit, no branding inside. Latest state is the Phase 42 COMPLETE section at the end of this file.)
 
 This is the starting document for the next AI agent. It states what is verified, what remains, and how to resume without repeating completed work. Read it before selecting a new implementation batch.
 
 ## Current repository state
 
-> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 41 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 156 JS / 624 test files (618 top-level) / 29 tabs / 65 tools / 46 step types / 171 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 (37 eager shared) / first-load 452,594 B gz; counts 729/4/0; Phase 41 complete, Phase 39–41 local only).
+> Superseded pointer (2026-12-14, P20 milestone): the table below is the dated Phase 6 checkpoint record, kept as history. Current state is the head of this file and the Phase 42 COMPLETE section at the end (shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 156 JS / 630 test files (624 top-level) / 29 tabs / 65 tools / 46 step types / 172 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 (37 eager shared) / first-load 452,886 B gz; counts 729/4/0; Phase 42 complete, Phase 39–42 local only).
 
 | Item | Verified state |
 | --- | --- |
@@ -10318,3 +10318,84 @@ local-engine probe. Live legs still unexercised: online
 providers, real mailbox, engines, OAuth, physical screen
 reader. Language held, flagged untouched. Phase 42 next,
 non-stop.
+
+## Phase 42 COMPLETE (2026-12-17)
+
+Base: Phase 41 close `c7f72b8b`, 1,672 commits, counts 729/4/0.
+Batches merged: P42-OFFICE `8730faaa` (bond-coupon family,
+20 functions, KNOWN_FUNCTIONS 371→391, both engines,
+LibreOffice both ways; ODDFPRICE/ODDFYIELD preserved there but
+not calculable, so ODDF* is LibreOffice-unverified and the
+documented Excel structure is used), P42-EXTRACT-RAG `ffff175b`
+(renamed places continued, river/food transliterations,
+network/app/medical acronyms, compounds; citation
+volume/issue/pages/ISSN/ISBN/publisher/section metadata, video
+chapter/description/default tracks, structured
+vehicle/book/person/event/software/medical/place fields;
+agenda/day/diary/chat/timeline chunk context; citation folding
+normalized never exact), P42-AUTO-AGENT `45250ccd`
+(group/podcast/typed/two-axis/media-graph/engineering
+exactly-once with worst-case budget reserve before the claim
+and CAS transitions; local/free models never cap-refused
+through the single-call helper; OpenAPI hash moves for new
+idempotency_key fields), P42-UI35 `c60b7429`
+(Learn/Image/Budgets honesty, codeLinesWrap setting 171→172,
+mobile 44px at 360/390/430), P42-CREATIVE `a1eb2b46` (8 no-AI
+tools: banana dozen/papad packs/idli plates/panipuri
+plates/masala packets/rakhi batch/bangle sets/mango crate),
+P42-PERF `c5d45249` (bounded web search: 10 s deadline,
+slow-fail cooldown, singleflight; exactly-once cached OpenAPI
+bytes/ETag, byte-identical alone; conditional data-analysis +
+motion polls), P42-DOCS `4f27c810` (docs accuracy vs Phase 41
+tree, 5 stale groups). Merge commits `7d72de3b` (office),
+`e948e810` (extract), `146dcf65` (auto), `2b56c82b` (UI35),
+`a0b497b0` (creative), `b1aece05` (perf), `a54177cb` (docs).
+Seam `cd235825` (OpenAPI pin re-based in p37–p42 perf tests,
+paths 2,334 / tables 184 unchanged, cached size 2,330,785 B;
+duplication audit 37→38 shared module-scope names, route and
+same-file duplicates still 0; delta 304 passed).
+
+Milestone: **8,563 passed-equivalent / 0 genuine / 112 skipped of 8,700 collected**, reconciled in 24 sequential
+round-robin sections over every top-level test file exactly
+once (624 files, 26 per section) + integration, isolated
+(`--cached-embeddings --scratch-dir /dev/shm/s42<N>`, scratch
+cleaned between sections); raw reconciled 8,558 passed / 30
+failed / 112 skipped: 25 known virtual-adapter LAN
+environment failures (batch6 17 + p7-qr 6 + p23-link 2) + 4
+seam failures fixed and delta-verified + 1 split-run artifact
+proven standalone; no Ollama-environment failures this run;
+no single green full run claimed.
+The 4 seam failures: P38 cap-refusal pins used `mock::a`,
+which P42-AUTO made local/free and therefore never
+cap-refused by design — pins moved to a paid model, intent
+preserved (`22abf64b`, delta with the workflow file 26
+passed). The split-run artifact: workflow pause/resume
+fetch-call count doubled inside its section, passes
+standalone. Browser release: tabs 406 PASS + smoke 155 PASS,
+fresh-DB, desktop+mobile, zero uncaught page errors (no
+harness payload pin needed rolling for the new idempotency
+keys). Gates: design-slop 0 FAIL / 1 deliberate WARN, arch
+check clean, frontend modules 156 parse+link, icons clean,
+skills 46, reference inventory 95, ruff tests/ clean,
+first-load 452,886 B gz re-measured merged (<455,000).
+
+**Shape after Phase 42:** 1,329 `/api` routes, 111 route modules, 184 tables, Alembic 68, 156 frontend JS, 630 test files (624 top-level), 29 feature tabs, 65 agent tools, 46 automation step types / 47-entry catalogue, 172 schema settings, 49 Theme Studio tokens, 20 artwork images / 68 variants, 179 icons, 46 skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public), first-load 452,886 B gz (<455,000).
+Counts 729/4/0 verified from FEATURE_TRACEABILITY.json;
+4 Partials stay Partial (SG-0095, SG-0184, SG-0189, SG-0676).
+
+**Honest leftovers:** Phase 38 pushed remote `5152b7be` and
+pulled; Phase 39–42 local only, no push without a fresh
+explicit instruction. QR pairing works on his real phone;
+laptop chat retest + phone mobile-quality/latency retest
+pending the next push/pull — neither claimed fixed/perfect
+for him, and literal 100% customizable is not claimed.
+Desktop-app end-stage requirement recorded only, packaging
+gate stands. The 25 virtual-adapter LAN failures are this
+sandbox's environment (pairing itself proven on his real
+phone, not claimed from these tests). ODDF* formulas are
+LibreOffice-unverified (preserved, not calculable there).
+Spec-workflow siblings (project spec chain spend/start
+surfaces) are the next exactly-once leftovers, not claimed
+here. Live legs still unexercised: online providers, real
+mailbox, engines, OAuth, physical screen reader. Language
+held, flagged untouched. Phase 43 next, non-stop.
