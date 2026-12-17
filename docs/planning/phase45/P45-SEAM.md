@@ -121,3 +121,73 @@ quiet; `markdown.js` untouched, budget and assertion unchanged.
   not proven here either way.
 - Real laptop/phone retest remains Abhishek's; mobile quality
   is not claimed perfect from these numbers.
+
+## Addendum — P45-SEAM2: Files focus lost across the inert freeze
+
+Branch `p45-seam2` from `d602a29f` (Phase 45 + seam merged).
+Counts unchanged **729/4/0**; no push/packaging.
+
+Full tabs on the merged HEAD died at `verify_files_recovery`
+(`verify_workspace_tabs.py:2855`): after paging Next to the last
+keyset page, `expect(...locator('summary')).to_be_focused()`
+stayed inactive for 5 s, 85 PASS before the abort. Reproduced
+standalone (`--only verify_files_recovery`, exit 1, same
+signature) before any fix.
+
+Root cause — genuine accessibility regression from §2, two
+halves in `knowledge/files.js` `showFiles`:
+
+- The pager hand-off already existed (Next disabled on the last
+  page → focus first row summary), but it ran inside the `try`
+  while the list was still `inert` (released only in the
+  `finally`); `focus()` inside an inert subtree is a no-op, so
+  focus fell to `<body>` when the browser finished disabling
+  the focused Next button.
+- Focus inside a row was dropped to `<body>` by `inert` itself
+  (and the row replaced on success) with no restore on either
+  the success or the labelled-stale failure path. The failure
+  path also disabled the pager under the user's focus with no
+  hand-off (pre-existing, same family).
+
+Fix (product only; tabs assertion untouched; UI38 stale-keep
+honesty and the §2 inert/dim behaviour unchanged):
+
+- Rows carry `data-file-id` identity. Before the list goes
+  inert, `showFiles` records stranded focus: the focused row's
+  file id, or (in `browse()`, before disabling) that the pager
+  held focus. The record survives a superseded load — focus is
+  already on `<body>` then, so the newer load cannot re-capture
+  it — and is cleared when focus is deliberately elsewhere.
+- On settle the restore target is chosen from the settle-time
+  active element (disabling a focused button does not move
+  focus to `<body>` synchronously in Chromium — verified by
+  probe; a `<body>`-only guard never fires): pager stranded →
+  first summary/search input on success, Retry on failure; row
+  stranded → the same file's summary in the fresh list (first
+  summary/input if that file is gone), or the same labelled
+  stale row on failure. If the user moved focus elsewhere
+  during the load, nothing is stolen.
+- The restore is applied in the `finally` after `list.inert =
+  false`, only for the current load and only while focus sits
+  on `<body>` or the just-disabled pager.
+
+Probe-verified beyond the tabs sequence: row focus → reload
+success returns to the same file's summary; row focus → 503
+returns to the same stale row with the UI38 label intact; user
+moves focus to the search input mid-load → focus stays there;
+Next → 503 lands focus on Retry.
+
+Regression pin: `test_files_load_restores_stranded_keyboard_focus`
+in `tests/test_p45_ui38_mobile.py` (capture before inert,
+restore after inert release, same-file identity, no-steal
+guard) — **13 passed** isolated (`--scratch-dir
+/dev/shm/p45seam3`).
+
+Evidence (quiet machine, sequential, proxy vars unset):
+`--only verify_files_recovery` PASS; full tabs **406 PASS,
+0 SKIP, exit 0** (first full run 368 PASS + fixture SKIPs —
+the pinned marked/purify/highlight/katex/mermaid files were
+missing from this worktree's ignored `test-results/`; copied
+from the main worktree as in §3, re-run 406/0); full smoke
+**155 PASS, 0 SKIP, exit 0** (§2 recorded 154 on its run; the
+executed count here is 155, reported as-is).

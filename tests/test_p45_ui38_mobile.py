@@ -108,3 +108,31 @@ def test_files_stale_rows_frozen_while_new_view_loads():
     # Stale rows are also dimmed while loading (aria-busy rule),
     # so the old view is never mistaken for the one just asked for.
     assert '.files-workspace ul[aria-busy="true"]{opacity:.55;}' in CSS
+
+
+def test_files_load_restores_stranded_keyboard_focus():
+    # P45-SEAM2 regression: the inert freeze above dropped
+    # keyboard focus to <body> with no restore, and the pager
+    # hand-off focused the first row while the list was still
+    # inert (focus() there is a no-op) — tabs verify_files_recovery
+    # died on the unfocused keyset-third.txt summary. Focus
+    # stranded by a load is recorded before inert/disabling and
+    # restored after inert is released in the finally, only when
+    # the user has not moved focus elsewhere during the load.
+    assert "item.dataset.fileId = String(file.id);" in FILES
+    assert "strandedRowFocusId" in FILES
+    assert "strandedPagerFocus" in FILES
+    # Capture happens before the list goes inert.
+    assert FILES.index("list.contains(activeAtStart)") < \
+        FILES.index("list.inert = true;")
+    # The restore is applied after inert is released, never
+    # inside the still-inert list.
+    assert FILES.index("list.inert = false;") < \
+        FILES.index("focusAfterLoad.focus();")
+    # Same-file row is re-found by identity in the fresh list;
+    # failure restores to the labelled stale row / Retry.
+    assert 'li[data-file-id="${CSS.escape(strandedRowFocusId)}"] summary' in FILES
+    assert "focusAfterLoad = fileRetry;" in FILES
+    # No focus steal when the user moved focus during the load:
+    # restores are judged from the settle-time active element.
+    assert "active === document.body" in FILES
