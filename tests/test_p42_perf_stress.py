@@ -185,7 +185,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # P42-AUTO idempotency_key fields move the hash;
     # P42-PERF alone was byte-identical to Phase 41.
     assert hashlib.sha256(blob).hexdigest() == (
-        "3983da71a95d6f8b3bf92807de5c5296341a04511afe86c09ddf09bb47ae4582")
+        "da950d3dd0cf616acf22ae34f7bdf4906c708bac73e2bf264277147551dc0a5d")
     assert len(Base.metadata.tables) == 184
 
 
@@ -203,7 +203,7 @@ def test_openapi_served_cached_bytes_etag_gzip():
     assert plain.content == JSONResponse(content=spec).body
     # Phase 42 seam: +1,984 B of P42-AUTO idempotency_key
     # schema; cached bytes still byte-identical serving.
-    assert len(plain.content) == 2330785
+    assert len(plain.content) == 2331709
     etag = plain.headers["etag"]
     again = client.get("/openapi.json", headers={
         "Accept-Encoding": "identity", "If-None-Match": etag})

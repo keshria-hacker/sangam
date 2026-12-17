@@ -92,7 +92,9 @@ def test_skip_thresholds_above_first_party_code():
     # Sangam's own code.
     # P40 office growth took spreadsheet.py to 630,520 B, past 60%;
     # the guard is still ~1.66x it, so the tripwire re-bases to 2/3.
-    assert biggest < MAX_INDEXED_FILE_BYTES * 2 // 3
+    # P43 office (SUBTOTAL/AGGREGATE/AMOR*) took it to 717,021 B,
+    # past 2/3; guard still ~1.46x it, tripwire re-bases to 3/4.
+    assert biggest < MAX_INDEXED_FILE_BYTES * 3 // 4
     assert longest < MAX_INDEXED_LINE_CHARS // 10
 
 
