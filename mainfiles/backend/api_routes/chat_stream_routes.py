@@ -2313,6 +2313,29 @@ async def chat_stream(  # noqa: PLR0912
                         )
                         if _notice:
                             collected = _notice
+                # FIX3-REL: a stream that ends WITHOUT a message-end
+                # event and without an error (provider connection
+                # dropped silently, empty 200 completion) used to
+                # persist a blank assistant message as if it were a
+                # finished reply — no error, no retry hint. Nothing
+                # visible at all is a failed turn (draft/failed-turn
+                # design, plain words); partial text is kept (never
+                # lose what arrived) but marked truncated in the
+                # saved text so history does not present it as whole.
+                if not provider_completed:
+                    if (not collected.strip() and not stream_tool_calls
+                            and not stream_artifacts
+                            and not (saved_media or media.observed)):
+                        raise ValueError(
+                            "The provider connection ended before any "
+                            "reply arrived. Your message is kept — "
+                            "send it again.")
+                    if collected.strip():
+                        refusal_kind = "stream_truncated"
+                        collected = (
+                            collected.rstrip()
+                            + "\n\n[The provider connection ended "
+                              "before this reply finished.]")
                 if payload.replace_response_id and payload.reply_media and not any(
                     attachment["kind"] == payload.reply_media for attachment in saved_media
                 ):

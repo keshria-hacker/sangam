@@ -179,6 +179,26 @@ class BodyLimitMiddleware:
             if started:
                 raise
             await self._reject(scope, send, 413, self._too_large(exc.limit))
+        except UnicodeEncodeError:
+            # FIX3-REL: a lone-surrogate JSON string ("\ud800")
+            # parses fine, then cannot be encoded for SQLite/UTF-8
+            # storage and 500'd the write. It is a client-input
+            # problem: plain 422, nothing half-stored by this layer.
+            if started:
+                raise
+            await self._reject(
+                scope, send, 422,
+                "That text contains characters that cannot be "
+                "stored. Remove them and send it again.")
+        except OverflowError:
+            # FIX3-REL: huge numeric input (offset/days/counts past
+            # SQLite INTEGER or timedelta range) is client input,
+            # not a server fault.
+            if started:
+                raise
+            await self._reject(
+                scope, send, 422,
+                "That number is too large. Send a smaller value.")
         except RecursionError:
             # Corrupt-input class: deeply nested JSON (or a deeply
             # nested structure built from it) exhausts the parser

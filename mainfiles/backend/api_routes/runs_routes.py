@@ -828,6 +828,21 @@ async def run_events_ws(websocket: WebSocket):
     lookup as get_current_user); unauthenticated sockets close 4401.
     Sends a snapshot first, then live events; client "ping" gets
     "pong". Polling endpoints remain as fallback."""
+    # FIX3-REL: cookie-authenticated socket with no Origin check is
+    # cross-site WebSocket hijacking for any same-site origin (the
+    # session cookie is SameSite=Lax, which same-site subdomains
+    # still send). Browsers always send Origin on a WS handshake;
+    # require it to name this host when present. Non-browser
+    # clients send no Origin and authenticate by token as before.
+    origin = websocket.headers.get("origin") or ""
+    if origin:
+        from urllib.parse import urlparse  # noqa: PLC0415
+
+        origin_host = urlparse(origin).netloc.lower()
+        host = (websocket.headers.get("host") or "").lower()
+        if not origin_host or origin_host != host:
+            await websocket.close(code=4403)
+            return
     token = websocket.cookies.get(AUTH_COOKIE_NAME)
     if not token:
         auth = websocket.headers.get("authorization") or ""
