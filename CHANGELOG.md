@@ -1,5 +1,18 @@
 # Sangam changelog
 
+## Fix-and-perfect round 3 — FIX3-WB white/black box (2026-12-18)
+- Unauthenticated sweep of all 2,701 API ops: 0 5xx; authenticated
+  GET 1,019 ops: only the deliberate Ollama-unreachable 503×2;
+  malformed fuzz 260 ops × 5 payloads: 0 5xx; sentinel key/password
+  absent from responses and logs. Black box fresh/filled ×
+  desktop/mobile, 120 feature opens: 0 page errors/overflow/empty/
+  5xx. One defect fixed (chat/ui area): composer controls wrapped
+  to three rows (152px desktop, 222px mobile, empty 14px Format
+  pill) — meta line now shares its row with Format, mobile model
+  shrinks, Format keeps its label: 88px / 146px measured. Counts
+  729/4/0, owner retest pending, no push. Record:
+  `docs/planning/phase51/FIX3-WB.md`.
+
 ## Fix-and-perfect round 2 (2026-12-18)
 - Chat/screens/perf/reliability defect hunts merged, no new
   features, counts 729/4/0: 15 chat defects, whole-app 44px
