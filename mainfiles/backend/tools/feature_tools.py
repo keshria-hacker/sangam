@@ -2643,11 +2643,14 @@ async def _wf_save_draft(owner_id: str, name: str, definition: dict,
     import secrets
 
     from ..models import Workflow
+    from ..token_hash import hash_token
 
     wf = Workflow(
         id=f"wf-{uuid.uuid4().hex[:12]}", user_id=owner_id,
         name=name[:200], definition_json=json.dumps(definition),
-        trigger=trigger, webhook_token=secrets.token_urlsafe(24),
+        trigger=trigger,
+        # FIX4-SEC: hash at rest, like the HTTP create path.
+        webhook_token=hash_token(secrets.token_urlsafe(24)),
         webhook_secret=secrets.token_urlsafe(24),
         enabled=False, next_run=None,
         created_at=datetime.now(UTC), updated_at=datetime.now(UTC))
