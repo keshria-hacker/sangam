@@ -18,7 +18,7 @@ validators assume the shape). A shape-valid result proceeds to
 semantic validation unchanged. A validator exception fails open (log
 + proceed as valid) so a validator bug can never crash a turn.
 
-Scope (D-VC-11): the 64 builtin tools (21 + P8-CODE-1 git x4 +
+Scope (D-VC-11): the 77 builtin tools (P47: +7 workflow, +5 surface/settings) (21 + P8-CODE-1 git x4 +
 P8-AGENT-2 ask_user/wait_timer/diary_write + P9-AGENT-LIVE feature x20
 + P10-AGENT feature x14 + P16-LEFTOVERS edit_photo
 + P17-EXTRACT extract_web_page) registered by
@@ -332,6 +332,40 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "ok": {"const": True}, "spend": _TOOL_RESULT,
         "policy": _TOOL_RESULT,
     }, ["ok", "spend", "policy"]),
+    "what_needs_me": _schema({
+        "ok": {"const": True}, "summary": {"type": "string"},
+        "counts": _TOOL_RESULT, "held_count": {"type": "integer"},
+        "quiet_now": {"type": "boolean"},
+        "items": {"type": "array", "items": _TOOL_RESULT},
+    }, ["ok", "summary", "counts", "held_count", "quiet_now", "items"]),
+    "queue_for_night": _schema({
+        "ok": {"const": True}, "created": {"type": "boolean"},
+        "item": _TOOL_RESULT, "note": {"type": "string"},
+    }, ["ok", "created", "item", "note"]),
+    "night_report": _schema({
+        "ok": {"const": True}, "report": _TOOL_RESULT,
+        "summary": {"type": "string"}, "counts": _TOOL_RESULT,
+    }, ["ok", "report", "summary", "counts"]),
+    # P50-JARVIS night queue management + telling preferences.
+    "list_night_queue": _schema({
+        "ok": {"const": True},
+        "items": {"type": "array", "items": _TOOL_RESULT},
+        "count": {"type": "integer"},
+        "queued_count": {"type": "integer"},
+        "summary": {"type": "string"},
+    }, ["ok", "items", "count", "queued_count", "summary"]),
+    "cancel_night_item": _schema({
+        "ok": {"const": True}, "item": _TOOL_RESULT,
+        "summary": {"type": "string"},
+    }, ["ok", "item", "summary"]),
+    "get_telling_preferences": _schema({
+        "ok": {"const": True}, "preferences": _TOOL_RESULT,
+        "summary": {"type": "string"},
+    }, ["ok", "preferences", "summary"]),
+    "set_telling_preferences": _schema({
+        "ok": {"const": True}, "preferences": _TOOL_RESULT,
+        "summary": {"type": "string"},
+    }, ["ok", "preferences", "summary"]),
     "list_models_status": _schema({
         "models": {"type": "array", "items": _schema({
             "id": {"type": "string"}, "name": {"type": "string"},
@@ -475,6 +509,93 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "ok": {"const": True}, "task": _TOOL_RESULT,
         "previous_status": {"type": "string"},
     }, ["ok", "task", "previous_status"]),
+    # P47-WORKFLOW-AGENT workflow graph tools.
+    "get_workflow": _schema({
+        "ok": {"const": True}, "workflow": _TOOL_RESULT,
+        "definition": {"type": "object"},
+    }, ["ok", "workflow", "definition"]),
+    "create_workflow": _schema({
+        "ok": {"const": True}, "workflow": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "workflow", "note"]),
+    "update_workflow": _schema({
+        "ok": {"const": True}, "workflow": _TOOL_RESULT,
+        "previous_version": {"type": "integer"},
+        "diff": {"type": "object"}, "note": {"type": "string"},
+    }, ["ok", "workflow", "previous_version", "diff", "note"]),
+    "set_workflow_enabled": _schema({
+        "ok": {"const": True}, "workflow": _TOOL_RESULT,
+        "previous_enabled": {"type": "boolean"},
+        "note": {"type": "string"},
+    }, ["ok", "workflow", "previous_enabled", "note"]),
+    "delete_workflow": _schema({
+        "ok": {"const": True}, "deleted": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "deleted", "note"]),
+    "run_workflow": _schema({
+        "ok": {"const": True}, "run": _TOOL_RESULT,
+        "workflow": _TOOL_RESULT, "note": {"type": "string"},
+    }, ["ok", "run", "workflow", "note"]),
+    "test_workflow_node": _schema({
+        "ok": {"const": True}, "result": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "result", "note"]),
+    # P48-DELEGATE (feature_tools delegation return dicts).
+    "list_agents": _schema({
+        "ok": {"const": True},
+        "agents": {"type": "array", "items": _schema({
+            "id": {"type": "string"}, "name": {"type": "string"}},
+            ["id", "name"])},
+        "count": {"type": "integer"}, "note": {"type": "string"},
+    }, ["ok", "agents", "count", "note"]),
+    "delegate_to_agent": _schema({
+        "ok": {"const": True}, "delegation": _TOOL_RESULT,
+        "agent": _TOOL_RESULT, "note": {"type": "string"},
+    }, ["ok", "delegation", "agent", "note"]),
+    "get_delegation": _schema({
+        "ok": {"const": True}, "note": {"type": "string"},
+    }, ["ok", "note"]),
+    "cancel_delegation": _schema({
+        "ok": {"const": True}, "delegation": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "delegation", "note"]),
+    # P47-SURFACE-SETTINGS (tools/surface_tools.py return dicts).
+    "open_surface": _schema({
+        "ok": {"const": True}, "surface_id": {"type": "string"},
+        "title": {"type": "string"}, "message": {"type": "string"},
+        "visible_action": _TOOL_RESULT,
+    }, ["ok", "surface_id", "title", "visible_action"]),
+    "list_surface_actions": _schema({
+        "ok": {"const": True},
+        "surfaces": {"type": "array"}, "actions": {"type": "array"},
+        "surface_id": {"type": "string"},
+    }, ["ok"]),
+    "get_setting": _schema({
+        "ok": {"const": True}, "key": {"type": "string"},
+        "message": {"type": "string"},
+    }, ["ok", "key", "value"]),
+    "set_setting": _schema({
+        "ok": {"const": True}, "key": {"type": "string"},
+        "message": {"type": "string"},
+        "visible_action": _TOOL_RESULT, "undo_action": _TOOL_RESULT,
+    }, ["ok", "key", "value", "previous_value", "visible_action"]),
+    "switch_model": _schema({
+        "ok": {"const": True}, "model_id": {"type": "string"},
+        "model_name": {"type": "string"},
+        "message": {"type": "string"},
+        "visible_action": _TOOL_RESULT, "undo_action": _TOOL_RESULT,
+    }, ["ok", "model_id", "model_name", "visible_action"]),
+    # P48-UNDO journal tools.
+    "list_undoable": _schema({
+        "ok": {"const": True},
+        "entries": {"type": "array", "items": _TOOL_RESULT},
+        "count": {"type": "integer"}, "message": {"type": "string"},
+    }, ["ok", "entries", "count", "message"]),
+    "undo_action": _schema({
+        "ok": {"const": True}, "id": {"type": "string"},
+        "label": {"type": "string"}, "message": {"type": "string"},
+        "visible_action": _TOOL_RESULT,
+    }, ["ok", "id", "message"]),
 }
 
 

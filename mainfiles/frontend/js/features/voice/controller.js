@@ -79,6 +79,20 @@ export async function speak(text, node = null) {
   }
 }
 
+/** Strip markdown/code so browser read-aloud sounds like speech,
+ * matching the server TTS cleaning. Captions keep the full text. */
+export function cleanForSpeech(text) {
+  return String(text || '')
+    .replace(/```[\s\S]*?```/g, ' [code omitted] ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/[*_~]{1,3}/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 async function browserSpeak(text, token, node) {
   try {
     if (!('speechSynthesis' in window)) {
@@ -87,7 +101,7 @@ async function browserSpeak(text, token, node) {
       return;
     }
     setSpeechState('speaking', node);
-    const utter = new SpeechSynthesisUtterance(text.slice(0, 4000));
+    const utter = new SpeechSynthesisUtterance(cleanForSpeech(text).slice(0, 4000));
     // Phase 8 C: voiceSpeed setting controls speech rate.
     try {
       const { getSetting } = await import('../../shared/settings_store.js');
@@ -127,14 +141,35 @@ let recordTimer = null;
 let recordStart = 0;
 let lastBlob = null; // kept on STT failure for retry
 let dictTarget = null; // P16-REF2: field dictation lands in
+let dictCallback = null; // P47-VOICE: one-shot transcript consumer
+let browserRec = null; // P47-VOICE: browser voice-typing session
+let dictCancelled = false; // Escape during transcription: insert nothing, send nothing
+
+export function getDictState() { return dictState; }
+
+/** P47-VOICE: dictate one utterance to a callback instead of a
+ * field (voice approval yes/no). Same mic/STT path as dictation. */
+export function dictateOnce(callback) {
+  if (dictState === 'recording') { stopRecording(false); return; }
+  if (dictState !== 'idle') return;
+  dictCallback = callback;
+  dictTarget = null;
+  void toggleRecording();
+}
 
 /** P16-REF2: dictate into the field you are in (inside Sangam only —
- * a web app has no system-wide hotkey, and the UI says so). */
+ * a web app has no system-wide hotkey, and the UI says so).
+ * P47-VOICE: password/secret fields and data-no-dictation opt-outs
+ * are never dictated into. */
 export function dictateIntoFocused() {
   const el = document.activeElement;
-  const ok = el && (el.tagName === 'TEXTAREA' || el.isContentEditable
-    || (el.tagName === 'INPUT' && ['text', 'search', ''].includes(el.type || '')));
+  const ok = el && !el.disabled && !el.readOnly
+    && !el.closest?.('[data-no-dictation]')
+    && (el.tagName === 'TEXTAREA' || el.isContentEditable
+      || (el.tagName === 'INPUT'
+        && ['text', 'search', 'email', 'url', 'tel', ''].includes(el.type || '')));
   dictTarget = ok ? el : document.getElementById('messageInput');
+  dictCallback = null;
   toggleRecording();
 }
 
@@ -149,13 +184,48 @@ function insertDictated(el, text) {
     return true;
   }
   if ('value' in el) {
-    const needsSpace = el.value && !el.value.endsWith(' ') && !el.value.endsWith('\n');
-    el.value = el.value + (needsSpace ? ' ' : '') + text;
+    // P47-VOICE: insert at the caret (replacing any selection),
+    // not always at the end — dictation anywhere means where you
+    // are typing, with a space only where one is needed.
+    const start = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
+    const end = typeof el.selectionEnd === 'number' ? el.selectionEnd : start;
+    const before = el.value.slice(0, start);
+    const after = el.value.slice(end);
+    const lead = before && !/[\s]$/.test(before) ? ' ' : '';
+    const trail = after && !/^[\s.,!?;:]/.test(after) ? ' ' : '';
+    el.value = before + lead + text + trail + after;
+    const caret = (before + lead + text).length;
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.focus();
+    try { el.setSelectionRange(caret, caret); } catch { /* some input types */ }
     return true;
   }
   return false;
+}
+
+/** Deliver one finished transcript: callback, else focused/composer
+ * field, then auto-send when the user opted in OR a voice session
+ * is on (P47-VOICE: spoken turn goes through the same chat send). */
+function deliverTranscript(text) {
+  if (dictCancelled) { dictCancelled = false; dictCallback = null; dictTarget = null; return; }
+  const clean = String(text || '').trim();
+  document.dispatchEvent(new CustomEvent('sangam:dictation-transcribed',
+    { detail: { text: clean } }));
+  if (dictCallback) {
+    const cb = dictCallback;
+    dictCallback = null;
+    dictTarget = null;
+    if (clean) cb(clean);
+    return;
+  }
+  const input = document.getElementById('messageInput');
+  const target = (dictTarget && dictTarget.isConnected) ? dictTarget : input;
+  dictTarget = null;
+  if (target && clean && insertDictated(target, clean)) {
+    if (getSetting('voiceAutoSend') === true || window.__sangamVoiceSession) {
+      document.querySelector('[data-chat-field="sendBtn"], #sendBtn')?.click();
+    }
+  }
 }
 
 
@@ -173,10 +243,61 @@ function setDictState(s) {
   if (timerEl) timerEl.classList.toggle('hidden', s !== 'recording');
 }
 
+/** Browser voice typing, only when there is no server STT engine
+ * AND the user turned Browser voice typing on. The browser may
+ * process audio with its vendor — the setting says so plainly;
+ * Sangam never enables this silently. Interim words ride the
+ * caption event so the user sees what is being heard. */
+function startBrowserDictation() {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Rec) return false;
+  const rec = new Rec();
+  browserRec = rec;
+  rec.lang = getSetting('language') || 'en';
+  rec.interimResults = true;
+  rec.continuous = false;
+  let finalText = '';
+  rec.onresult = (e) => {
+    let interim = '';
+    for (const result of e.results) {
+      if (result.isFinal) finalText += result[0].transcript;
+      else interim += result[0].transcript;
+    }
+    document.dispatchEvent(new CustomEvent('sangam:dictation-interim',
+      { detail: { text: (finalText + interim).trim() } }));
+  };
+  rec.onerror = (e) => {
+    if (browserRec === rec) browserRec = null;
+    setDictState('idle');
+    dictCallback = null;
+    if (e.error !== 'aborted' && e.error !== 'no-speech') {
+      showToast({ type: 'error', title: 'Voice typing stopped',
+        message: `${e.error}. Nothing was sent.` });
+    }
+  };
+  rec.onend = () => {
+    if (browserRec !== rec) return;
+    browserRec = null;
+    setDictState('idle');
+    recordDictationStats(finalText, (Date.now() - recordStart) / 1000);
+    deliverTranscript(finalText);
+  };
+  recordStart = Date.now();
+  setDictState('recording');
+  try { rec.start(); } catch { browserRec = null; setDictState('idle'); return false; }
+  return true;
+}
+
 export async function toggleRecording() {
   if (dictState === 'recording') { stopRecording(false); return; }
   if (dictState !== 'idle') return;
-  stopSpeaking(); // mic-start stops speech
+  dictCancelled = false;
+  stopSpeaking(); // mic-start stops speech (tap barge-in)
+  if (window.__sangamServerStt === false
+      && getSetting('browserVoiceInput') === true
+      && startBrowserDictation()) {
+    return;
+  }
   if (!navigator.mediaDevices || !window.MediaRecorder) {
     showToast({ type: 'error', title: 'Recording not supported in this browser' });
     return;
@@ -206,8 +327,15 @@ export async function toggleRecording() {
 
 /** Stop recording. discard=true throws the audio away. */
 export function stopRecording(discard = false) {
+  if (browserRec) {
+    const rec = browserRec;
+    if (discard) { browserRec = null; dictCallback = null; setDictState('idle'); }
+    try { discard ? rec.abort() : rec.stop(); } catch { /* already stopped */ }
+    return;
+  }
   if (dictState !== 'recording' || !recorder) return;
   clearInterval(recordTimer);
+  if (discard) dictCallback = null;
   if (discard) {
     const r = recorder;
     recorder = null;
@@ -247,14 +375,7 @@ async function sendForTranscription() {
     const { text } = await res.json();
     lastBlob = null; // success — drop the blob (delete-after-transcribe)
     recordDictationStats(text, (Date.now() - recordStart) / 1000);
-    const target = (dictTarget && dictTarget.isConnected) ? dictTarget : input;
-    dictTarget = null;
-    if (target && text && insertDictated(target, text)) {
-      // P7-11b: auto-send after transcription (opt-in).
-      if (getSetting('voiceAutoSend') === true) {
-        document.querySelector('[data-chat-field="sendBtn"], #sendBtn')?.click();
-      }
-    }
+    deliverTranscript(text);
   } catch (err) {
     showToast({
       type: 'error', title: 'Transcription failed',
@@ -271,6 +392,8 @@ async function sendForTranscription() {
 /** Stop everything voice-related. Call on: Escape, new send, chat switch. */
 export function stopAllVoice() {
   stopSpeaking();
+  dictCallback = null; // a cancelled utterance decides nothing
+  dictCancelled = true;
   if (dictState === 'recording') stopRecording(true);
 }
 

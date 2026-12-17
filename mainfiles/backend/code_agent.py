@@ -204,6 +204,12 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "list_artifacts", "create_artifact",
                     "list_automations", "create_automation",
                     "list_life_entries", "add_life_entry", "budget_status",
+                    "what_needs_me",  # P47-TELLING
+                    "queue_for_night", "night_report",  # P48-NIGHT
+                    # P50-JARVIS night queue + telling prefs.
+                    "list_night_queue", "cancel_night_item",
+                    "get_telling_preferences",
+                    "set_telling_preferences",
                     "list_models_status", "list_connectors_status",
                     "list_agents_skills", "speak_text", "publish_artifact",
                     "list_eval_tasks", "create_eval_task",
@@ -215,9 +221,23 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "delete_life_entry", "list_projects",
                     "create_project", "list_goals_tasks", "create_goal",
                     "create_task", "update_task_status",
+                    # P47-WORKFLOW-AGENT workflow graph tools
+                    "get_workflow", "create_workflow", "update_workflow",
+                    "set_workflow_enabled", "delete_workflow",
+                    "run_workflow", "test_workflow_node",
                     "edit_photo",  # P16-LEFTOVERS local photo edit
                     "extract_web_page",  # P17-EXTRACT read a web page
-                    "everyday_tool"]  # P17-CAPABILITY everyday tools
+                    "everyday_tool",  # P17-CAPABILITY everyday tools
+                    # P47-SURFACE-SETTINGS: agent mode can open and
+                    # operate surfaces + settings/model too — no
+                    # silent mode loss for the Jarvis core.
+                    "open_surface", "list_surface_actions",
+                    "get_setting", "set_setting", "switch_model",
+                    # P48-UNDO journal tools in agent mode too.
+                    "list_undoable", "undo_action",
+                    # P48-DELEGATE: delegation in agent mode too.
+                    "list_agents", "delegate_to_agent",
+                    "get_delegation", "cancel_delegation"]
 
 
 @dataclass

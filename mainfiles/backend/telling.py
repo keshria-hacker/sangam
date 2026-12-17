@@ -1,0 +1,762 @@
+"""telling.py — P47-TELLING: the proactive telling engine (REQ-C-V5, REQ-I-16).
+
+Sangam is two-way: *"Sangam also telling us. I am also telling Sangam.
+Sangam also telling me."* Until this batch the pieces existed —
+notifications inbox, approval strip, deterministic briefings, calendar
+reminders — but nothing decided what is worth telling him, when, how
+loudly, or whether he acknowledged it. This module is that decision,
+and it is fully deterministic: no model call anywhere, so telling
+works with no model, no money and a weak laptop.
+
+Rules (never nag):
+
+* Every telling is one ``telling_events`` row with an importance:
+  ``info`` (calm digest), ``needs-you`` (shown in the strip),
+  ``urgent`` (shown at once, spoken only if he enabled that).
+* Quiet hours (default 22:00–07:00 in his timezone) hold info and
+  needs-you until quiet ends; they wait in the next-open digest.
+  Urgent is shown immediately but is spoken in quiet hours only when
+  he explicitly enabled spoken urgent tellings.
+* Per-source toggles: job, approval, reminder, calendar, automation,
+  budget. A source he switched off produces no telling at all.
+* Dedupe: one row per dedupe key, forever. A repeat scan bumps the
+  repeat count; an acknowledged telling is never re-created.
+* Acknowledgement is tracked (when + how). An unacknowledged
+  needs-you/urgent telling is re-told **once** after a wait
+  (escalation), then left alone — REQ-I-16's "re-told once, never
+  nagging".
+* Spoken only when a voice session is active (``voiceAutoSpeak`` on:
+  he is already in a spoken conversation) for needs-you/urgent, or
+  for urgent when he enabled ``speak_urgent``. The server decides and
+  hands the frontend one calm sentence plus the event ids; the
+  frontend speaks it through the existing TTS controller and marks
+  the events spoken, so nothing is said twice.
+
+Producers: ``notifications.record_notification`` forwards every
+recorded notification here (job/automation/reminder/backup/background
+results), and :func:`collect_sources` deterministically scans the
+live sources that have no producer hook — pending approvals, due
+reminders, calendar events starting soon, budget caps — on next open,
+on ``what_needs_me()``, and before a briefing is composed, so the
+daily briefing is fed from the same queue.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+from datetime import UTC, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from .telling_models import TellingEvent
+
+logger = logging.getLogger(__name__)
+
+SOURCES = ("job", "approval", "reminder", "calendar", "automation", "budget",
+           "night")  # P48-NIGHT morning report
+SOURCE_LABELS = {
+    "job": "Jobs finishing or failing",
+    "approval": "Approvals waiting for you",
+    "reminder": "Reminders due",
+    "calendar": "Calendar starting soon",
+    "automation": "Automation results",
+    "budget": "Budget warnings",
+    "night": "Morning report from night work",  # P48-NIGHT
+}
+IMPORTANCE = ("info", "needs-you", "urgent")
+_RANK = {name: i for i, name in enumerate(IMPORTANCE)}
+SURFACES = ("", "chat", "work", "calendar", "life", "settings", "approvals")
+
+# An unacknowledged telling is re-told once after this wait (and only
+# outside quiet hours), then never again.
+ESCALATE_AFTER = {"needs-you": timedelta(hours=4), "urgent": timedelta(hours=1)}
+# Calendar events starting within this window are worth telling.
+CALENDAR_SOON = timedelta(minutes=60)
+# Notification backfill window for collect_sources.
+BACKFILL_WINDOW = timedelta(days=7)
+
+DEFAULT_PREFS: dict[str, Any] = {
+    "enabled": True,
+    "quiet_start": "22:00",
+    "quiet_end": "07:00",
+    "timezone": "UTC",
+    "speak_urgent": False,
+    "sources": {source: True for source in SOURCES},
+}
+
+_TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def _naive_utc(now: datetime | None) -> datetime:
+    if now is None:
+        return datetime.now(UTC).replace(tzinfo=None)
+    if now.tzinfo is not None:
+        return now.astimezone(UTC).replace(tzinfo=None)
+    return now
+
+
+def _zone(name: Any) -> ZoneInfo:
+    try:
+        return ZoneInfo(str(name or "UTC"))
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def validate_prefs(payload: Any) -> dict[str, Any]:
+    """Normalise a telling-preferences payload or raise ValueError
+    with a plain message. Unknown keys are refused, never stored."""
+    if not isinstance(payload, dict):
+        raise ValueError("Telling settings must be an object.")
+    unknown = set(payload) - set(DEFAULT_PREFS)
+    if unknown:
+        raise ValueError(f"Unknown telling setting(s): {', '.join(sorted(unknown))}.")
+    prefs: dict[str, Any] = {
+        "enabled": DEFAULT_PREFS["enabled"],
+        "quiet_start": DEFAULT_PREFS["quiet_start"],
+        "quiet_end": DEFAULT_PREFS["quiet_end"],
+        "timezone": DEFAULT_PREFS["timezone"],
+        "speak_urgent": DEFAULT_PREFS["speak_urgent"],
+        "sources": dict(DEFAULT_PREFS["sources"]),
+    }
+    for key in ("enabled", "speak_urgent"):
+        if key in payload:
+            if not isinstance(payload[key], bool):
+                raise ValueError(f"{key} must be true or false.")
+            prefs[key] = payload[key]
+    for key in ("quiet_start", "quiet_end"):
+        if key in payload:
+            value = payload[key]
+            if value is not None and not (isinstance(value, str) and _TIME_RE.match(value)):
+                raise ValueError(f"{key} must be a time like 22:00, or null for no quiet hours.")
+            prefs[key] = value
+    if (prefs["quiet_start"] is None) != (prefs["quiet_end"] is None):
+        raise ValueError("Set both quiet-hours times, or neither.")
+    if "timezone" in payload:
+        value = payload["timezone"]
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("timezone must be a timezone name like Asia/Kolkata.")
+        try:
+            ZoneInfo(value.strip())
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(f"Unknown timezone: {value}.") from None
+        prefs["timezone"] = value.strip()
+    if "sources" in payload:
+        sources = payload["sources"]
+        if not isinstance(sources, dict):
+            raise ValueError("sources must be an object of on/off switches.")
+        unknown_sources = set(sources) - set(SOURCES)
+        if unknown_sources:
+            raise ValueError(
+                f"Unknown telling source(s): {', '.join(sorted(unknown_sources))}.")
+        for source, value in sources.items():
+            if not isinstance(value, bool):
+                raise ValueError(f"sources.{source} must be true or false.")
+            prefs["sources"][source] = value
+    return prefs
+
+
+def _prefs_from_blob(blob: dict) -> dict[str, Any]:
+    stored = blob.get("telling") if isinstance(blob, dict) else None
+    if not isinstance(stored, dict):
+        return validate_prefs({})
+    try:
+        return validate_prefs(stored)
+    except ValueError:
+        # A damaged stored value must not silence or spam him: fall
+        # back to the calm defaults.
+        return validate_prefs({})
+
+
+async def load_prefs(db: Any, user_id: str) -> tuple[dict[str, Any], dict]:
+    """(telling prefs, full settings blob) for one account."""
+    from .models import UserPreference
+    from .settings_blob import parse_settings_blob
+
+    pref = await db.get(UserPreference, user_id)
+    blob = parse_settings_blob(pref.settings_json if pref else None)
+    return _prefs_from_blob(blob), blob
+
+
+async def save_prefs(db: Any, user_id: str, payload: Any) -> dict[str, Any]:
+    """Validate and store telling prefs in the settings blob's
+    backend-owned ``telling`` key (survives PUT /user/settings via
+    INTERNAL_SETTINGS_KEYS). Fails closed on a corrupt blob."""
+    from .models import UserPreference
+    from .settings_blob import (
+        SettingsBlobCorrupt,
+        parse_settings_blob,
+        settings_write_lock,
+    )
+
+    prefs = validate_prefs(payload)
+    async with settings_write_lock(user_id):
+        pref = await db.get(UserPreference, user_id)
+        if pref is None:
+            pref = UserPreference(user_id=user_id)
+            db.add(pref)
+        try:
+            blob = parse_settings_blob(pref.settings_json, for_write=True)
+        except SettingsBlobCorrupt as exc:
+            raise ValueError(str(exc)) from None
+        blob["telling"] = prefs
+        pref.settings_json = json.dumps(blob)
+        await db.commit()
+    return prefs
+
+
+def _parse_hhmm(value: str) -> time:
+    hour, minute = value.split(":")
+    return time(int(hour), int(minute))
+
+
+def quiet_window(prefs: dict, now: datetime | None = None) -> tuple[bool, datetime | None]:
+    """(in quiet hours now, naive-UTC instant quiet ends or None)."""
+    start, end = prefs.get("quiet_start"), prefs.get("quiet_end")
+    if not start or not end or start == end:
+        return False, None
+    zone = _zone(prefs.get("timezone"))
+    local = _naive_utc(now).replace(tzinfo=UTC).astimezone(zone)
+    start_t, end_t = _parse_hhmm(start), _parse_hhmm(end)
+    local_t = local.timetz().replace(tzinfo=None)
+    if start_t < end_t:  # same-day window, e.g. 13:00–15:00
+        inside = start_t <= local_t < end_t
+        end_local = local.replace(hour=end_t.hour, minute=end_t.minute,
+                                  second=0, microsecond=0)
+    else:  # overnight window, e.g. 22:00–07:00
+        inside = local_t >= start_t or local_t < end_t
+        end_local = local.replace(hour=end_t.hour, minute=end_t.minute,
+                                  second=0, microsecond=0)
+        if local_t >= start_t:
+            end_local += timedelta(days=1)
+    if not inside:
+        return False, None
+    return True, end_local.astimezone(UTC).replace(tzinfo=None)
+
+
+def in_quiet_hours(prefs: dict, now: datetime | None = None) -> bool:
+    return quiet_window(prefs, now)[0]
+
+
+def _deliver_after(prefs: dict, importance: str, now: datetime) -> datetime:
+    if importance == "urgent":
+        return now  # shown at once; speaking is gated separately
+    inside, ends = quiet_window(prefs, now)
+    return ends if inside and ends is not None else now
+
+
+async def tell(  # noqa: PLR0913 — one telling's full identity
+    db: Any, *, user_id: str, source: str, importance: str, title: str,
+    body: str = "", dedupe_key: str, surface: str = "",
+    now: datetime | None = None, prefs: dict | None = None,
+) -> tuple[TellingEvent | None, bool, str]:
+    """Queue one telling. Returns (event, created, suppressed_reason).
+
+    Never commits: the caller owns the transaction, so a telling
+    recorded beside a run's terminal state commits with it. A
+    suppressed telling (engine off / source off) creates no row.
+    """
+    if source not in SOURCES:
+        raise ValueError(f"Unknown telling source: {source}.")
+    if importance not in IMPORTANCE:
+        raise ValueError(f"Unknown telling importance: {importance}.")
+    if surface not in SURFACES:
+        surface = ""
+    if prefs is None:
+        prefs, _blob = await load_prefs(db, user_id)
+    if not prefs["enabled"]:
+        return None, False, "telling is switched off"
+    if not prefs["sources"].get(source, True):
+        return None, False, f"{source} tellings are switched off"
+    moment = _naive_utc(now)
+    key = f"{user_id}:{dedupe_key}"[:200]
+    existing = (await db.execute(
+        select(TellingEvent).where(TellingEvent.dedupe_key == key)
+    )).scalars().first()
+    if existing is not None:
+        if existing.status == "pending":
+            existing.repeat_count = (existing.repeat_count or 1) + 1
+            existing.updated_at = moment
+            if _RANK[importance] > _RANK.get(existing.importance, 0):
+                # The same thing got more important (e.g. a budget
+                # warning crossing the hard cap): raise it, and let
+                # urgent through quiet hours.
+                existing.importance = importance
+                existing.title = title[:200]
+                existing.body = body[:2000]
+                existing.deliver_after = min(
+                    existing.deliver_after, _deliver_after(prefs, importance, moment))
+            await db.flush()
+        return existing, False, ""
+    event = TellingEvent(
+        user_id=user_id, source=source, importance=importance,
+        title=title[:200], body=body[:2000], dedupe_key=key,
+        surface=surface, status="pending",
+        deliver_after=_deliver_after(prefs, importance, moment),
+        created_at=moment, updated_at=moment)
+    db.add(event)
+    try:
+        async with db.begin_nested():
+            await db.flush()
+    except IntegrityError:
+        existing = (await db.execute(
+            select(TellingEvent).where(TellingEvent.dedupe_key == key)
+        )).scalars().first()
+        return existing, False, ""
+    return event, True, ""
+
+
+# Notification kind -> (source, importance, surface). Kinds not listed
+# (external ingress, decision routing, automation_changed) are inbox
+# records, not things Sangam proactively tells him about.
+NOTIFICATION_TELLING: dict[str, tuple[str, str, str]] = {
+    "workflow_completed": ("job", "info", "work"),
+    "workflow_failed": ("job", "needs-you", "work"),
+    "workflow_attention": ("job", "needs-you", "work"),
+    "automation_completed": ("automation", "info", "work"),
+    "automation_failed": ("automation", "needs-you", "work"),
+    "automation_attention": ("automation", "needs-you", "work"),
+    "background_turn_done": ("job", "info", "chat"),
+    "background_turn_failed": ("job", "needs-you", "chat"),
+    # P48-DELEGATE: a delegated agent finishing is told, two-way —
+    # done/cancelled quietly, failed as needs-you.
+    "delegated_run_completed": ("job", "info", "work"),
+    "delegated_run_cancelled": ("job", "info", "work"),
+    "delegated_run_failed": ("job", "needs-you", "work"),
+    "background_turn_interrupted": ("job", "needs-you", "chat"),
+    "backup_completed": ("job", "info", "settings"),
+    "backup_failed": ("job", "needs-you", "settings"),
+    "life_reminder": ("reminder", "needs-you", "life"),
+    "system_alert": ("automation", "urgent", "work"),
+}
+
+
+async def tell_from_notification(
+    db: Any, *, user_id: str, dedup_key: str, kind: str, title: str,
+    body: str = "", now: datetime | None = None,
+) -> TellingEvent | None:
+    """Forward one recorded notification into the telling queue.
+    Best-effort by contract: the caller (record_notification) treats
+    a failure here as a logged warning, never a broken notification."""
+    mapping = NOTIFICATION_TELLING.get(kind)
+    if mapping is None:
+        return None
+    source, importance, surface = mapping
+    event, _created, _reason = await tell(
+        db, user_id=user_id, source=source, importance=importance,
+        title=title, body=body, dedupe_key=f"notif:{dedup_key}",
+        surface=surface, now=now)
+    return event
+
+
+async def acknowledge(
+    db: Any, *, user_id: str, event_id: str, via: str = "strip",
+    now: datetime | None = None,
+) -> TellingEvent | None:
+    """Mark one of the caller's tellings acknowledged. Owner-scoped:
+    another account's event reads as unknown. Idempotent."""
+    event = await db.get(TellingEvent, event_id)
+    if event is None or event.user_id != user_id:
+        return None
+    if event.status != "acknowledged":
+        event.status = "acknowledged"
+        event.acknowledged_at = _naive_utc(now)
+        event.ack_via = via[:32]
+        event.updated_at = _naive_utc(now)
+        await db.flush()
+    return event
+
+
+async def acknowledge_all(
+    db: Any, *, user_id: str, via: str = "digest",
+    now: datetime | None = None, importance: str | None = None,
+) -> int:
+    rows = (await db.execute(select(TellingEvent).where(
+        TellingEvent.user_id == user_id,
+        TellingEvent.status == "pending",
+    ))).scalars().all()
+    count = 0
+    for event in rows:
+        if importance is not None and event.importance != importance:
+            continue
+        event.status = "acknowledged"
+        event.acknowledged_at = _naive_utc(now)
+        event.ack_via = via[:32]
+        event.updated_at = _naive_utc(now)
+        count += 1
+    await db.flush()
+    return count
+
+
+async def mark_spoken(db: Any, *, user_id: str, event_ids: list[str]) -> int:
+    count = 0
+    for event_id in event_ids[:50]:
+        event = await db.get(TellingEvent, str(event_id))
+        if event is not None and event.user_id == user_id and not event.spoken:
+            event.spoken = True
+            count += 1
+    await db.flush()
+    return count
+
+
+async def escalate_due(
+    db: Any, *, user_id: str, prefs: dict, now: datetime | None = None,
+) -> list[TellingEvent]:
+    """Re-tell each unacknowledged needs-you/urgent event once after
+    its wait, outside quiet hours. Returns the re-told events; the
+    caller surfaces them again (strip + spoken rules apply as usual,
+    with ``spoken`` reset so the re-tell can actually be heard)."""
+    moment = _naive_utc(now)
+    if in_quiet_hours(prefs, moment):
+        return []
+    rows = (await db.execute(select(TellingEvent).where(
+        TellingEvent.user_id == user_id,
+        TellingEvent.status == "pending",
+        TellingEvent.escalated_at.is_(None),
+        TellingEvent.importance.in_(tuple(ESCALATE_AFTER)),
+        TellingEvent.deliver_after <= moment,
+    ))).scalars().all()
+    # The wait counts from when he could first see it: a telling held
+    # by quiet hours must not escalate the moment quiet ends.
+    due = [row for row in rows
+           if max(row.created_at, row.deliver_after)
+           + ESCALATE_AFTER[row.importance] <= moment]
+    for row in due:
+        row.escalated_at = moment
+        row.repeat_count = (row.repeat_count or 1) + 1
+        row.spoken = False
+        row.updated_at = moment
+    if due:
+        await db.flush()
+    return due
+
+
+async def _resolve_stale_approvals(db: Any, user_id: str, pending_ids: set[str],
+                                   now: datetime) -> int:
+    """An approval telling whose approval was decided (allowed or
+    denied) anywhere — strip, chat, paired phone — is done: close it
+    as resolved instead of nagging about a decision already made."""
+    rows = (await db.execute(select(TellingEvent).where(
+        TellingEvent.user_id == user_id,
+        TellingEvent.source == "approval",
+        TellingEvent.status == "pending",
+    ))).scalars().all()
+    closed = 0
+    for row in rows:
+        approval_id = row.dedupe_key.rsplit("approval:", 1)[-1]
+        if approval_id not in pending_ids:
+            row.status = "acknowledged"
+            row.acknowledged_at = now
+            row.ack_via = "resolved"
+            row.updated_at = now
+            closed += 1
+    if closed:
+        await db.flush()
+    return closed
+
+
+async def collect_sources(
+    db: Any, *, user_id: str, now: datetime | None = None,
+    prefs: dict | None = None,
+) -> dict[str, int]:
+    """Deterministic scan of the live sources into the queue.
+
+    Idempotent (dedupe keys), no model, owner-scoped. Returns counts
+    of newly created tellings per source plus ``resolved``. Never
+    commits — the caller owns the transaction.
+    """
+    moment = _naive_utc(now)
+    if prefs is None:
+        prefs, _blob = await load_prefs(db, user_id)
+    counts = {source: 0 for source in SOURCES}
+    counts["resolved"] = 0
+    if not prefs["enabled"]:
+        return counts
+
+    async def _tell(source: str, importance: str, title: str, body: str,
+                    dedupe_key: str, surface: str) -> None:
+        _event, created, _reason = await tell(
+            db, user_id=user_id, source=source, importance=importance,
+            title=title, body=body, dedupe_key=dedupe_key,
+            surface=surface, now=moment, prefs=prefs)
+        if created:
+            counts[source] += 1
+
+    # Approvals waiting (the in-memory tray; decided ones resolve).
+    from .agent_runtime.approval import CHANNEL
+
+    pending = CHANNEL.pending(owner_id=user_id, filter_owner=True)
+    counts["resolved"] += await _resolve_stale_approvals(
+        db, user_id, {item.id for item in pending}, moment)
+    for item in pending:
+        await _tell(
+            "approval", "needs-you",
+            f"Approval waiting: {item.tool}",
+            "Sangam is waiting for your Allow or Deny before it "
+            f"continues. {item.args_preview}".strip(),
+            f"approval:{item.id}", "approvals")
+
+    # Recorded notifications not yet told (pre-batch rows, or a hook
+    # that was suppressed then and enabled now). Read inbox rows are
+    # already seen; acknowledged tellings dedupe away.
+    from .models import Notification
+
+    notes = (await db.execute(select(Notification).where(
+        Notification.user_id == user_id,
+        Notification.read.is_(False),
+        Notification.created_at >= moment - BACKFILL_WINDOW,
+    ).order_by(Notification.created_at).limit(100))).scalars().all()
+    for note in notes:
+        mapping = NOTIFICATION_TELLING.get(note.kind)
+        if mapping is None:
+            continue
+        source, importance, surface = mapping
+        await _tell(source, importance, note.title, note.body or "",
+                    f"notif:{note.dedup_key}", surface)
+
+    # Reminders due (and other dated life entries as deadlines).
+    from .life_models import LifeEntry
+
+    entries = (await db.execute(select(LifeEntry).where(
+        LifeEntry.user_id == user_id,
+        LifeEntry.done.is_(False),
+        LifeEntry.due_at.is_not(None),
+        LifeEntry.due_at <= moment,
+    ).order_by(LifeEntry.due_at).limit(50))).scalars().all()
+    for entry in entries:
+        overdue = moment - entry.due_at
+        importance = "urgent" if overdue >= timedelta(days=1) else "needs-you"
+        await _tell(
+            "reminder", importance,
+            f"Reminder due: {entry.title or 'Reminder'}",
+            entry.note or "This reminder is due.",
+            f"reminder:{entry.id}:{entry.due_at.date().isoformat()}", "life")
+
+    # Calendar starting soon.
+    from .calendar_models import CalendarEvent
+
+    events = (await db.execute(select(CalendarEvent).where(
+        CalendarEvent.user_id == user_id,
+        CalendarEvent.starts_at > moment - timedelta(minutes=15),
+        CalendarEvent.starts_at <= moment + CALENDAR_SOON,
+    ).order_by(CalendarEvent.starts_at).limit(20))).scalars().all()
+    zone = _zone(prefs.get("timezone"))
+    for event in events:
+        starts_local = event.starts_at.replace(tzinfo=UTC).astimezone(zone)
+        minutes = max(0, int((event.starts_at - moment).total_seconds() // 60))
+        when = "now" if minutes == 0 else f"in {minutes} minutes"
+        await _tell(
+            "calendar", "needs-you",
+            f"Starting {when}: {event.title}",
+            f"{starts_local.strftime('%H:%M')}"
+            + (f" · {event.location}" if event.location else ""),
+            f"calendar:{event.id}:{event.starts_at.isoformat()}", "calendar")
+
+    # Budget warnings: soft cap crossed, 80% of hard, hard reached.
+    try:
+        from .budgets import load_policy, spend_status
+
+        policy = await load_policy(db, user_id)
+        spend = await spend_status(db, user_id, now=moment.replace(tzinfo=UTC))
+        for window in ("daily", "monthly"):
+            spent = float((spend.get(window) or {}).get("spent_usd") or 0)
+            soft, hard = policy.get(f"{window}_soft_usd"), policy.get(f"{window}_hard_usd")
+            level = None
+            if hard is not None and spent >= hard:
+                level = ("urgent", f"{window} budget cap reached",
+                         f"You have spent ${spent:.2f} of your ${hard:.2f} "
+                         f"{window} cap. Paid calls will be refused or ask first.")
+            elif hard is not None and spent >= 0.8 * hard:
+                level = ("needs-you", f"{window} budget nearly used",
+                         f"You have spent ${spent:.2f} of your ${hard:.2f} "
+                         f"{window} cap.")
+            elif soft is not None and spent >= soft:
+                level = ("needs-you", f"{window} budget warning",
+                         f"You have spent ${spent:.2f}, past your ${soft:.2f} "
+                         f"{window} soft cap.")
+            if level is not None:
+                importance, title, body = level
+                await _tell(
+                    "budget", importance, title.capitalize(), body,
+                    f"budget:{window}:{moment.date().isoformat()}:{importance}",
+                    "settings")
+    except Exception:  # noqa: BLE001 — a budget read must not break telling
+        logger.warning("telling budget scan failed", exc_info=True)
+
+    await escalate_due(db, user_id=user_id, prefs=prefs, now=moment)
+    return counts
+
+
+def event_out(event: TellingEvent) -> dict[str, Any]:
+    return {
+        "id": event.id,
+        "source": event.source,
+        "importance": event.importance,
+        "title": event.title,
+        "body": event.body,
+        "surface": event.surface,
+        "status": event.status,
+        "repeat_count": event.repeat_count,
+        "escalated": event.escalated_at is not None,
+        "spoken": bool(event.spoken),
+        "deliver_after": event.deliver_after.isoformat() if event.deliver_after else None,
+        "created_at": event.created_at.isoformat() if event.created_at else None,
+        "acknowledged_at": (event.acknowledged_at.isoformat()
+                            if event.acknowledged_at else None),
+        "ack_via": event.ack_via,
+    }
+
+
+async def pending_events(db: Any, user_id: str) -> list[TellingEvent]:
+    rows = (await db.execute(select(TellingEvent).where(
+        TellingEvent.user_id == user_id,
+        TellingEvent.status == "pending",
+    ).order_by(TellingEvent.created_at))).scalars().all()
+    return sorted(rows, key=lambda e: (-_RANK.get(e.importance, 0), e.created_at))
+
+
+def _plain_lines(events: list[TellingEvent]) -> list[str]:
+    return [f"- {event.title}" + (f" — {event.body}" if event.body else "")
+            for event in events]
+
+
+async def digest(
+    db: Any, *, user_id: str, now: datetime | None = None,
+    prefs: dict | None = None, blob: dict | None = None,
+) -> dict[str, Any]:
+    """The calm in-app payload: what to show now, what is held by
+    quiet hours, and the one sentence to speak (if any).
+
+    Showing is recorded (``shown_count``) so the next-open digest can
+    honestly say "while you were away" for never-shown items.
+    """
+    moment = _naive_utc(now)
+    if prefs is None or blob is None:
+        loaded_prefs, loaded_blob = await load_prefs(db, user_id)
+        prefs = prefs or loaded_prefs
+        blob = blob if blob is not None else loaded_blob
+    pending = await pending_events(db, user_id)
+    deliverable = [e for e in pending if e.deliver_after <= moment]
+    held = [e for e in pending if e.deliver_after > moment]
+    needs = [e for e in deliverable if e.importance in ("needs-you", "urgent")]
+    info = [e for e in deliverable if e.importance == "info"]
+    fresh = [e for e in deliverable if not e.shown_count]
+    # P48-PERF: only never-shown events are written. shown_count is
+    # read nowhere except as this fresh/seen boolean (event_out does
+    # not carry it), yet every 60 s strip poll rewrote every
+    # deliverable row and committed — a write transaction a minute,
+    # forever, on the weak laptop/phone path. Marking 0 -> 1 keeps
+    # fresh_count and every payload field identical; the stored
+    # count now caps at 1 instead of counting polls.
+    for event in fresh:
+        event.shown_count = 1
+    if fresh:
+        await db.flush()
+
+    # Spoken rules: voice session active (voiceAutoSpeak) hears
+    # needs-you/urgent outside quiet hours; urgent is also spoken
+    # when he enabled speak_urgent, even in quiet hours. Each event
+    # is spoken once (escalation resets the flag for the one re-tell).
+    quiet = in_quiet_hours(prefs, moment)
+    voice_session = bool(blob.get("voiceAutoSpeak"))
+    speakable = []
+    for event in needs:
+        if event.spoken:
+            continue
+        if event.importance == "urgent" and prefs["speak_urgent"]:
+            speakable.append(event)
+        elif voice_session and not quiet:
+            speakable.append(event)
+    speak_text = ""
+    if speakable:
+        titles = "; ".join(event.title for event in speakable[:3])
+        more = len(speakable) - 3
+        speak_text = titles + (f"; and {more} more waiting for you." if more > 0 else ".")
+
+    return {
+        "enabled": prefs["enabled"],
+        "quiet_now": quiet,
+        "needs_you": [event_out(e) for e in needs],
+        "info": [event_out(e) for e in info],
+        "held_count": len(held),
+        "fresh_count": len(fresh),
+        "counts": {
+            "urgent": sum(1 for e in needs if e.importance == "urgent"),
+            "needs_you": sum(1 for e in needs if e.importance == "needs-you"),
+            "info": len(info),
+            "held": len(held),
+        },
+        "speak": {"text": speak_text,
+                  "event_ids": [e.id for e in speakable]},
+        "settings": prefs,
+    }
+
+
+async def what_needs_me(
+    db: Any, *, user_id: str, now: datetime | None = None,
+) -> dict[str, Any]:
+    """The ``what_needs_me()`` digest: approvals + failures +
+    reminders + deadlines in plain words, from the same queue.
+    Deterministic, no model. Collects fresh sources first."""
+    moment = _naive_utc(now)
+    prefs, blob = await load_prefs(db, user_id)
+    await collect_sources(db, user_id=user_id, now=moment, prefs=prefs)
+    pending = await pending_events(db, user_id)
+    deliverable = [e for e in pending if e.deliver_after <= moment]
+    held = [e for e in pending if e.deliver_after > moment]
+    sections: dict[str, list[TellingEvent]] = {
+        "approvals": [e for e in deliverable if e.source == "approval"],
+        "failures": [e for e in deliverable
+                     if e.importance in ("needs-you", "urgent")
+                     and e.source in ("job", "automation", "budget")],
+        "reminders": [e for e in deliverable if e.source == "reminder"],
+        "deadlines": [e for e in deliverable if e.source == "calendar"],
+        "updates": [e for e in deliverable if e.importance == "info"],
+    }
+    labels = {
+        "approvals": "Waiting for your approval",
+        "failures": "Needs your attention",
+        "reminders": "Reminders due",
+        "deadlines": "Coming up soon",
+        "updates": "Finished while you were away",
+    }
+    lines: list[str] = []
+    for key in ("approvals", "failures", "reminders", "deadlines", "updates"):
+        if sections[key]:
+            lines.append(f"{labels[key]}:")
+            lines += _plain_lines(sections[key][:10])
+    if held:
+        lines.append(
+            f"{len(held)} more thing(s) are held until quiet hours end.")
+    if not lines:
+        lines = ["Nothing needs you right now. All clear."]
+    return {
+        "ok": True,
+        "summary": "\n".join(lines),
+        "counts": {key: len(value) for key, value in sections.items()},
+        "held_count": len(held),
+        "quiet_now": in_quiet_hours(prefs, moment),
+        "items": [event_out(e) for e in deliverable],
+    }
+
+
+async def briefing_lines(
+    db: Any, *, user_id: str, now: datetime | None = None,
+) -> tuple[list[str], int]:
+    """Telling section for the daily briefing, fed from the same
+    queue (REQ-C §8). Collects first; returns (lines, count)."""
+    moment = _naive_utc(now)
+    prefs, _blob = await load_prefs(db, user_id)
+    await collect_sources(db, user_id=user_id, now=moment, prefs=prefs)
+    pending = await pending_events(db, user_id)
+    deliverable = [e for e in pending if e.deliver_after <= moment]
+    if not deliverable:
+        return ["What needs you:", "- Nothing needs you right now.", ""], 0
+    lines = ["What needs you:"] + _plain_lines(deliverable[:10])
+    if len(deliverable) > 10:
+        lines.append(f"- …and {len(deliverable) - 10} more in notifications.")
+    lines.append("")
+    return lines, len(deliverable)

@@ -1,13 +1,13 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-17 (Phase 43 complete: 29 feature tabs, 1,329 `/api` routes, 111 route modules, 68 Alembic revisions, 184 tables, 636 test files (630 top-level), 173 settings, first-load 440,908 B gz; Phase 38 pushed 2026-12-16 remote `5152b7be` and pulled by the owner, Phase 39–43 local only; QR pairing works on a real phone, mobile-quality + laptop chat retests pending; §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS); §10 GitHub snapshot-push/approval-card explanation added 2026-12-16 (Phase 34 P34-DOCS). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-17 (Phase 49 complete: 30 feature tabs, 1,352 `/api` routes, 111 route modules, 71 Alembic revisions, 188 tables, 686 test files (680 top-level), 179 settings, first-load 452,642 B gz; Phase 44 pushed 2026-12-17 remote `805c5ee4`, pulled and retested on the owner's laptop; Phase 45–49 local only; QR pairing works on a real phone, mobile-quality + laptop chat retests pending; §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS); §10 GitHub snapshot-push/approval-card explanation added 2026-12-16 (Phase 34 P34-DOCS). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
 and the provider-keys rollback rehearsal. The full design record is
 `docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md`; the architecture context is
 `ARCHITECTURE.md` §6.6/§3.2. The user-facing map of the app — rail destinations,
-the 29 feature tabs, destination sections, and Settings categories/sections —
+the 30 feature tabs, destination sections, and Settings categories/sections —
 is `ARCHITECTURE.md` §4.2 (Information-architecture map, Phase 2C REF-14).
 
 Sangam is a single-user, self-hosted app (SQLite + ChromaDB, no admin role).
@@ -157,8 +157,8 @@ reverse SQL, preconditions) is `docs/planning/ROLLBACK_PLAN.md` §1.1.
 - The live schema path is startup migration: `init_db` runs
   `Base.metadata.create_all`, then `_add_missing_columns` (ALTERs) and
   `_rebuild_provider_keys_pk`. Startup never runs Alembic.
-- The Alembic chain (`mainfiles/backend/migrations/versions/`, 68 revisions,
-  single head `p32auto1a2b3`) is a verified mirror of the same schema (184 tables).
+- The Alembic chain (`mainfiles/backend/migrations/versions/`, 71 revisions,
+  single head `p48night1a2b3`) is a verified mirror of the same schema (188 tables).
   `alembic upgrade head` on an empty database must produce exactly the
   `create_all` schema; `alembic stamp head` is the documented way to adopt
   Alembic tracking for a database built by `create_all`.
@@ -308,13 +308,15 @@ laptop" section is the short version of this).
 
 Plain explanation of two things that look wrong but are not
 (recorded 2026-12-16, Phase 34 P34-DOCS, from the owner's real
-pushes; no push happens without the owner's fresh instruction):
+pushes; no push happens without the owner's fresh instruction;
+Phase 44 was pushed 2026-12-17 remote `805c5ee4` and pulled,
+Phase 45–50 are local only):
 
 - **Why GitHub shows far fewer commits than the build machine.**
-  Sangam is built in many small local commits (1,706 at Phase 43
-  close; Phase 38 is the latest pushed state, remote `5152b7be`
-  pushed 2026-12-16 and pulled by the owner,
-  Phase 39–43 are local only until a fresh push instruction). When the owner says push, the changed files travel to
+  Sangam is built in many small local commits (1,838 at Phase 49
+  close; Phase 44 is the latest pushed state, remote `805c5ee4`
+  pushed 2026-12-17, pulled and retested on the owner's laptop;
+  Phase 45–50 are local only). When the owner says push, the changed files travel to
   GitHub as a **snapshot**: many local commits are compressed into
   a few large snapshot commits on the GitHub branch. So the
   GitHub commit count is much smaller than the local count —
@@ -337,5 +339,5 @@ pushes; no push happens without the owner's fresh instruction):
   commits are already done first, and the one push simply
   travels in a few large chunks (kept as large as possible so
   the number of cards stays small). Approving each card lets
-  that chunk through; nothing is pushed at all until the
-  owner gives a fresh push instruction.
+  that chunk through; nothing beyond an instructed push travels at all, and no
+  further push happens without a fresh push instruction.

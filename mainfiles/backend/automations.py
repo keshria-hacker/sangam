@@ -46,11 +46,13 @@ from typing import Any
 from .line_diff import unified_diff  # P30-PERF: bounded diff
 
 # SG-0724 (D-WF2-7): the sections a briefing digest may include.
-BRIEFING_SECTIONS = ("tasks", "workflows", "files", "chats",
+BRIEFING_SECTIONS = ("telling", "tasks", "workflows", "files", "chats",
                      "calendar", "email")
 # Pre-P8-CHAT-2 default: existing briefings without an explicit include
 # keep their old shape; calendar/email join when chosen (daily brief).
-DEFAULT_BRIEFING_SECTIONS = ("tasks", "workflows", "files", "chats")
+# P47-TELLING: the briefing is fed from the telling queue by default
+# (REQ-C §8 / REQ-I-16 morning report: what needs him comes first).
+DEFAULT_BRIEFING_SECTIONS = ("telling", "tasks", "workflows", "files", "chats")
 # SG-0733 reuses the same "needs attention" workflow-run statuses.
 WORKFLOW_ATTENTION_STATUSES = ("failed", "succeeded_with_errors",
                                "paused", "awaiting_input", "interrupted")
@@ -2179,6 +2181,13 @@ async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
     lines = [f"Briefing: {auto.name}", f"Covering activity since {since_label}.", ""]
     counts: dict[str, int] = {}
 
+    if "telling" in include:
+        # P47-TELLING: same queue as the strip / what_needs_me().
+        from .telling import briefing_lines
+
+        telling_lines, telling_count = await briefing_lines(db, user_id=user_id)
+        counts["telling"] = telling_count
+        lines += telling_lines
     if "tasks" in include:
         rows = (await db.execute(select(Task).where(
             Task.user_id == user_id,
@@ -2374,7 +2383,14 @@ async def compose_daily_brief(db: Any, user_id: str,
         WorkflowRun.user_id == user_id,
         WorkflowRun.status.in_(WORKFLOW_ATTENTION_STATUSES),
     ).order_by(WorkflowRun.started_at.desc().nullslast()).limit(5))).all()
+    # P47-TELLING: the daily brief carries the telling queue too.
+    from .telling import what_needs_me
+
+    telling = await what_needs_me(db, user_id=user_id)
     return {
+        "telling": {"count": len(telling["items"]), "summary": telling["summary"],
+                    "counts": telling["counts"],
+                    "held_count": telling["held_count"]},
         "date": now_local.strftime("%Y-%m-%d"),
         "timezone": str(zone),
         "calendar": [{

@@ -20,8 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from .. import llm
-from ..contracts import PaginationParams
 from ..auth import get_current_user
+from ..conditional_json import conditional_body, conditional_json  # noqa: TID252
+from ..contracts import PaginationParams
 from ..database import get_db
 from ..jsonutil import loads_or
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
@@ -229,82 +230,102 @@ async def new_chat_uses_saved_memory(db: AsyncSession, user_id: str, request=Non
 
 
 @router.post("/chats", response_model=ChatDetailOut)
-async def create_chat(request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+async def create_chat(request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):  # noqa: PLR0915 — validation + defaults + exactly-once wrapper
     """Create a new chat."""
     body = await json_body(request)
-    title = body.get("title", "New chat")
-    if not isinstance(title, str):
-        raise HTTPException(status_code=422, detail="Title must be text.")
-    model_id = body.get("model")
-    project_id = body.get("project_id")
-    project = None
-    if project_id is not None:
-        if not isinstance(project_id, str) or len(project_id) != 12:
-            raise HTTPException(status_code=422, detail="Choose a valid project.")
-        await lock_owned_project(db, project_id, current_user.id)
-        project = await _owned_project(db, project_id, current_user.id)
-        if project.archived_at is not None:
-            raise HTTPException(status_code=409, detail="Restore this project before starting a conversation.")
-        model_id = model_id or project.default_model
-
-    # P8-PREF-1 defaults inheritance: chat choice > folder default >
-    # your default > instance default (DEFAULT_MODEL). Folder also
-    # supplies instructions when the chat has none of its own.
-    group_name = body.get("group_name")
-    group_name = group_name.strip()[:80] if isinstance(group_name, str) and group_name.strip() else None
-    folder_instructions = None
+    # P49-PERF: exactly-once sibling (project create landed P46;
+    # chat/artifact were the named leftovers). A double-tap on the
+    # phone or a lost response used to mint duplicate empty chats.
+    # Unkeyed callers keep the legacy behaviour exactly.
+    from ..run_guardrails import clean_client_idempotency_key  # noqa: PLC0415, TID252 — deferred: eager route module, cold-start
+    from ..single_call_once import PreEffectRefusal, rollback_on_error, run_create_once  # noqa: PLC0415, TID252
+    raw_key = body.get("idempotency_key")
+    if raw_key is not None and not isinstance(raw_key, str):
+        raise HTTPException(status_code=422,
+                            detail="Idempotency key must be text.")
     try:
-        import json as _json
-        import os as _os
+        key = clean_client_idempotency_key(raw_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        from ..models import UserPreference as _UP
-        from ..personalization import parse_folder_defaults, resolve_chat_defaults
-        _pref = await db.get(_UP, current_user.id)
-        _blob = _json.loads(_pref.settings_json) if _pref and _pref.settings_json else {}
-        _blob = _blob if isinstance(_blob, dict) else {}
-        _folder = parse_folder_defaults(_blob.get("folderDefaults")).get(group_name or "")
-        _resolved = resolve_chat_defaults(
-            requested_model=model_id if isinstance(model_id, str) else None,
-            folder=_folder,
-            user_default=str(_blob.get("defaultModel") or ""),
-            instance_default=_os.environ.get("SANGAM_DEFAULT_MODEL", ""))
-        model_id = _resolved["model"] or model_id
-        folder_instructions = _resolved["instructions"] or None
-    except Exception:  # noqa: BLE001 — defaults never break creation
-        pass
-    if not isinstance(model_id, str) or not model_id:
-        raise HTTPException(status_code=400, detail="Model is required")
+    async def _produce():
+        title = body.get("title", "New chat")
+        if not isinstance(title, str):
+            raise PreEffectRefusal(422,"Title must be text.")
+        model_id = body.get("model")
+        project_id = body.get("project_id")
+        project = None
+        if project_id is not None:
+            if not isinstance(project_id, str) or len(project_id) != 12:
+                raise PreEffectRefusal(422,"Choose a valid project.")
+            await lock_owned_project(db, project_id, current_user.id)
+            project = await _owned_project(db, project_id, current_user.id)
+            if project.archived_at is not None:
+                raise PreEffectRefusal(409,"Restore this project before starting a conversation.")
+            model_id = model_id or project.default_model
 
-    model_info = get_catalog_model(model_id) or llm._resolve_model(model_id)
-    if not model_info:
-        raise HTTPException(status_code=400, detail=f"Unknown model: {model_id}")
+        # P8-PREF-1 defaults inheritance: chat choice > folder default >
+        # your default > instance default (DEFAULT_MODEL). Folder also
+        # supplies instructions when the chat has none of its own.
+        group_name = body.get("group_name")
+        group_name = group_name.strip()[:80] if isinstance(group_name, str) and group_name.strip() else None
+        folder_instructions = None
+        try:
+            import json as _json
+            import os as _os
 
-    use_saved_memory = body.get("disable_saved_memory") is not True and await new_chat_uses_saved_memory(
-        db, current_user.id, request
-    )
-    chat = Chat(title=title[:60], model=model_id, project_id=project_id,
-                owner_id=current_user.id, use_saved_memory=use_saved_memory,
-                group_name=group_name, instructions=folder_instructions)
-    db.add(chat)
-    await db.flush()
-    await db.commit()
-    await db.refresh(chat)
+            from ..models import UserPreference as _UP
+            from ..personalization import parse_folder_defaults, resolve_chat_defaults
+            _pref = await db.get(_UP, current_user.id)
+            _blob = _json.loads(_pref.settings_json) if _pref and _pref.settings_json else {}
+            _blob = _blob if isinstance(_blob, dict) else {}
+            _folder = parse_folder_defaults(_blob.get("folderDefaults")).get(group_name or "")
+            _resolved = resolve_chat_defaults(
+                requested_model=model_id if isinstance(model_id, str) else None,
+                folder=_folder,
+                user_default=str(_blob.get("defaultModel") or ""),
+                instance_default=_os.environ.get("SANGAM_DEFAULT_MODEL", ""))
+            model_id = _resolved["model"] or model_id
+            folder_instructions = _resolved["instructions"] or None
+        except Exception:  # noqa: BLE001 — defaults never break creation
+            pass
+        if not isinstance(model_id, str) or not model_id:
+            raise PreEffectRefusal(400,"Model is required")
 
-    return ChatDetailOut(
-        id=chat.id,
-        title=chat.title,
-        model=chat.model,
-        chat_id=chat.id,
-        created_at=chat.created_at,
-        updated_at=chat.updated_at,
-        use_saved_memory=chat.use_saved_memory,
-        message_count=0,
-        project_id=chat.project_id,
-        project_allows_model_tools=project.allow_model_tools if project else True,
-        project_uses_memory=bool(project and (project.memory or project.use_conversation_memory)),
-        project_context_revision=project_context_revision(project),
-    )
+        model_info = get_catalog_model(model_id) or llm._resolve_model(model_id)
+        if not model_info:
+            raise PreEffectRefusal(400,f"Unknown model: {model_id}")
 
+        use_saved_memory = body.get("disable_saved_memory") is not True and await new_chat_uses_saved_memory(
+            db, current_user.id, request
+        )
+        chat = Chat(title=title[:60], model=model_id, project_id=project_id,
+                    owner_id=current_user.id, use_saved_memory=use_saved_memory,
+                    group_name=group_name, instructions=folder_instructions)
+        db.add(chat)
+        await db.flush()
+        await db.commit()
+        await db.refresh(chat)
+
+        return ChatDetailOut(
+            id=chat.id,
+            title=chat.title,
+            model=chat.model,
+            chat_id=chat.id,
+            created_at=chat.created_at,
+            updated_at=chat.updated_at,
+            use_saved_memory=chat.use_saved_memory,
+            message_count=0,
+            project_id=chat.project_id,
+            project_allows_model_tools=project.allow_model_tools if project else True,
+            project_uses_memory=bool(project and (project.memory or project.use_conversation_memory)),
+            project_context_revision=project_context_revision(project),
+        ).model_dump(mode="json")
+
+    return await run_create_once(
+        current_user.id, scope="chat-create", label="chat",
+        kind="chat", key=key, status_code=200,
+        produce=rollback_on_error(db, _produce))
 
 
 def _legacy_datetime(value) -> datetime:
@@ -332,7 +353,8 @@ def _legacy_datetime(value) -> datetime:
         return datetime(1970, 1, 1)
 
 @router.get("/chats", response_model=list[ChatOut])
-async def list_chats(
+async def list_chats(  # noqa: PLR0913, PLR0917 — FastAPI route: request + filters + deps
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
     q: str = Query(default="", max_length=200),
@@ -395,12 +417,20 @@ async def list_chats(
         query = query.where(or_(Chat.updated_at < stamp_value, and_(Chat.updated_at == stamp_value, Chat.id > chat_id)))
     limit = 100
     rows = (await db.execute(query.order_by(Chat.updated_at.desc(), Chat.id).limit(limit + 1))).all()
+    cursor = None
     if len(rows) > limit:
         boundary_id, stamp = rows[limit - 1][0], rows[limit - 1][-1]
         if stamp:
-            response.headers["X-Sangam-History-Cursor"] = f"{stamp}~{quote(boundary_id, safe='')}"
+            cursor = f"{stamp}~{quote(boundary_id, safe='')}"
+            response.headers["X-Sangam-History-Cursor"] = cursor
 
-    return [
+    # P49-PERF/MOBILE: the sidebar reloads this list on every open,
+    # rename, archive and delete — on the phone each unchanged
+    # reload shipped the whole 100-row body (summaries included).
+    # Same conditional pattern as the polls: unchanged -> 304/0 B,
+    # cursor header rides both answers. Direct callers (request
+    # None in tests) keep the plain list.
+    items = [
         ChatOut(
             id=row[0],
             title=row[1] or "Untitled chat",
@@ -415,6 +445,10 @@ async def list_chats(
         )
         for row in rows[:limit]
     ]
+    return conditional_json(
+        request, [item.model_dump(mode="json") for item in items],
+        extra_headers=({"X-Sangam-History-Cursor": cursor}
+                       if cursor else None))
 
 
 class _TranscriptConversation(BaseModel):
@@ -599,48 +633,88 @@ async def import_chat_transcript(
 ):
     """Restore a Sangam transcript, or import a foreign chat export (P7-1)."""
     kind, parsed = _parse_import_file(await _read_import_body(request))
-    if kind == "foreign":
-        return await _import_foreign(db, request, current_user, parsed)
-    transcript = parsed
+    # P50-AUTO: exactly-once sibling — the body is the file
+    # itself, so the intent key rides X-Idempotency-Key
+    # (project-import precedent). Parse refusals above burn no
+    # intent; a Sangam transcript's chronology is checked here
+    # too, before the claim. Foreign imports keep their
+    # fingerprint dedupe inside produce. Exact titles ride
+    # shown_once; the stored replay is secret-scrubbed.
+    from ..run_guardrails import clean_client_idempotency_key
+    from ..single_call_once import rollback_on_error, run_create_once
 
-    source = transcript.conversation
-    now = datetime.now(UTC).replace(tzinfo=None)
-    created_at = _transcript_date(source.created_at) if source.created_at else now
-    previous = next((_transcript_date(msg.created_at) for msg in transcript.messages if msg.created_at), created_at)
-    # Exports-owner-fields batch (SG-0094/SG-0147): a chat whose export
-    # provenance says legacy is imported OWNERLESS (owner_id None) so it
-    # stays visible/claimable via POST /api/chats/{id}/claim instead of
-    # being silently stolen by the importer. An owned-provenance chat is
-    # imported importer-owned (the opaque owner id is installation-local
-    # and is never treated as cross-install identity). An old export
-    # with no provenance imports importer-owned, exactly as before.
-    legacy = provenance_is_legacy(source.provenance)
-    chat = Chat(title=source.title.strip() or "Imported conversation",
-                owner_id=None if legacy else current_user.id,
-                model=source.model, created_at=created_at, updated_at=now,
-                use_saved_memory=await new_chat_uses_saved_memory(db, current_user.id, request))
-    db.add(chat)
-    await db.flush()
-    if source.provenance is not None:
-        from ..security_guardrails import audit_row
+    raw_key = request.headers.get("x-idempotency-key")
+    if raw_key is not None and len(raw_key) > 128:
+        raise HTTPException(status_code=422,
+                            detail="Idempotency key is too long.")
+    try:
+        key = clean_client_idempotency_key(raw_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if kind != "foreign":
+        stamps = [_transcript_date(m.created_at)
+                  for m in parsed.messages if m.created_at]
+        if stamps != sorted(stamps):
+            raise HTTPException(
+                status_code=422,
+                detail="Conversation messages must be in "
+                       "chronological order.")
+    shown_once: dict = {}
 
-        db.add(audit_row(
-            run_id=chat.id, user_id=current_user.id, action="chat.import",
-            summary=(f"Chat {chat.id} imported by {current_user.id}; source "
-                     f"legacy={legacy}, owner_kind={source.provenance.owner_kind}."),
-        ))
-    for offset in range(0, len(transcript.messages), 500):
-        batch = []
-        for message in transcript.messages[offset:offset + 500]:
-            stamp = _transcript_date(message.created_at) if message.created_at else previous
-            if stamp < previous:
-                raise HTTPException(status_code=422, detail="Conversation messages must be in chronological order.")
-            batch.append({"chat_id": chat.id, "role": message.role, "content": message.content,
-                          "model": message.model, "created_at": stamp})
-            previous = stamp
-        await db.execute(Message.__table__.insert(), batch)
-    await db.commit()
-    return {"id": chat.id, "title": chat.title, "model": chat.model, "message_count": len(transcript.messages)}
+    async def _produce():
+        out = await _import_once()
+        shown_once.update(out)
+        return out
+
+    async def _import_once():
+        if kind == "foreign":
+            return await _import_foreign(db, request, current_user, parsed)
+        transcript = parsed
+
+        source = transcript.conversation
+        now = datetime.now(UTC).replace(tzinfo=None)
+        created_at = _transcript_date(source.created_at) if source.created_at else now
+        previous = next((_transcript_date(msg.created_at) for msg in transcript.messages if msg.created_at), created_at)
+        # Exports-owner-fields batch (SG-0094/SG-0147): a chat whose export
+        # provenance says legacy is imported OWNERLESS (owner_id None) so it
+        # stays visible/claimable via POST /api/chats/{id}/claim instead of
+        # being silently stolen by the importer. An owned-provenance chat is
+        # imported importer-owned (the opaque owner id is installation-local
+        # and is never treated as cross-install identity). An old export
+        # with no provenance imports importer-owned, exactly as before.
+        legacy = provenance_is_legacy(source.provenance)
+        chat = Chat(title=source.title.strip() or "Imported conversation",
+                    owner_id=None if legacy else current_user.id,
+                    model=source.model, created_at=created_at, updated_at=now,
+                    use_saved_memory=await new_chat_uses_saved_memory(db, current_user.id, request))
+        db.add(chat)
+        await db.flush()
+        if source.provenance is not None:
+            from ..security_guardrails import audit_row
+
+            db.add(audit_row(
+                run_id=chat.id, user_id=current_user.id, action="chat.import",
+                summary=(f"Chat {chat.id} imported by {current_user.id}; source "
+                         f"legacy={legacy}, owner_kind={source.provenance.owner_kind}."),
+            ))
+        for offset in range(0, len(transcript.messages), 500):
+            batch = []
+            for message in transcript.messages[offset:offset + 500]:
+                stamp = _transcript_date(message.created_at) if message.created_at else previous
+                if stamp < previous:
+                    raise HTTPException(status_code=422, detail="Conversation messages must be in chronological order.")
+                batch.append({"chat_id": chat.id, "role": message.role, "content": message.content,
+                              "model": message.model, "created_at": stamp})
+                previous = stamp
+            await db.execute(Message.__table__.insert(), batch)
+        await db.commit()
+        return {"id": chat.id, "title": chat.title, "model": chat.model, "message_count": len(transcript.messages)}
+
+    return await run_create_once(
+        current_user.id, scope="chat-import", label="chat import",
+        kind="chat", key=key,
+        produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
 
 
 async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str],
@@ -776,9 +850,15 @@ async def export_chat(
 
 
 class ChatBranchIn(BaseModel):
+    # P50-AUTO: one intent key per branch; validated by the
+    # shared client-key rule in the handler (deferred import,
+    # eager route module).
+    idempotency_key: str | None = Field(default=None, max_length=128)
     message_id: str = Field(min_length=1, max_length=12)
     content: str | None = Field(default=None, min_length=1, max_length=100_000)
     model: str = Field(min_length=1)
+    # P50-PERF: one intent key per branch tap (exactly-once sibling).
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/chats/{chat_id}/branches", status_code=201)
@@ -806,73 +886,91 @@ async def branch_chat(
     if content is not None and source_message.role != "user":
         raise HTTPException(status_code=409, detail="Only a user prompt can be edited.")
 
-    now = datetime.now(UTC)
-    title = content if content is not None else source.title
-    branch = Chat(title=f"Branch · {title[:60]}", model=payload.model,
-                  instructions=source.instructions, group_name=source.group_name, project_id=source.project_id,
-                  owner_id=current_user.id,
-                  # P7-13: record the fork tree link + fork point.
-                  parent_chat_id=source.id,
-                  forked_from_message_id=source_message.id,
-                  use_saved_memory=source.use_saved_memory,
-                  archive_retention_days=source.archive_retention_days,
-                  created_at=now, updated_at=now)
-    db.add(branch)
-    await db.flush()
-    copied_count = cutoff if content is not None else cutoff + 1
-    copies = {}
-    for message in source.messages[:copied_count]:
-        copy = Message(
-            chat_id=branch.id, role=message.role, content=message.content,
-            model=message.model, file_ids=message.file_ids, response_time=message.response_time,
-            media_json=message.media_json, tool_calls_json=message.tool_calls_json,
-            citations_json=message.citations_json, artifacts_json=message.artifacts_json,
-            generation_json=message.generation_json, labels_json=message.labels_json,
-            created_at=message.created_at,
-        )
-        copies[message.id] = copy
-        db.add(copy)
-    linked = [link for link in await _chat_artifact_links(db, chat_id, current_user.id) if link.message_id in copies]
-    code_links = [
-        link for link in await db.scalars(select(SavedChatCode)
-            .join(Message, Message.id == SavedChatCode.message_id)
-            .where(Message.chat_id == chat_id, SavedChatCode.user_id == current_user.id))
-        if link.message_id in copies
-    ]
-    media_links = [
-        link for link in await db.scalars(select(ChatMediaReference)
-            .join(Message, Message.id == ChatMediaReference.message_id).where(Message.chat_id == chat_id))
-        if link.message_id in copies
-    ]
-    copied_replies = {message_id: copy for message_id, copy in copies.items() if copy.role == "assistant"}
-    if copied_replies:
-        origins = dict((await db.execute(select(ChatReplyOrigin.message_id, ChatReplyOrigin.origin_message_id)
-            .join(Message, Message.id == ChatReplyOrigin.message_id).where(Message.chat_id == chat_id))).all())
-    if linked or code_links or media_links or copied_replies:
+    # P50-PERF: exactly-once sibling — every refusal above is
+    # pre-effect (read-only checks), so a refused intent burns
+    # nothing; the copy below is the claimed effect. A double-tap
+    # or lost response used to fork two identical branches.
+    from ..run_guardrails import clean_client_idempotency_key  # noqa: PLC0415, TID252 — deferred: eager route module
+    from ..single_call_once import rollback_on_error, run_create_once  # noqa: PLC0415, TID252
+
+    try:
+        key = clean_client_idempotency_key(payload.idempotency_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    async def _produce():
+        now = datetime.now(UTC)
+        title = content if content is not None else source.title
+        branch = Chat(title=f"Branch · {title[:60]}", model=payload.model,
+                      instructions=source.instructions, group_name=source.group_name, project_id=source.project_id,
+                      owner_id=current_user.id,
+                      # P7-13: record the fork tree link + fork point.
+                      parent_chat_id=source.id,
+                      forked_from_message_id=source_message.id,
+                      use_saved_memory=source.use_saved_memory,
+                      archive_retention_days=source.archive_retention_days,
+                      created_at=now, updated_at=now)
+        db.add(branch)
         await db.flush()
-        db.add_all(SavedChatArtifact(
-            user_id=current_user.id, message_id=copies[link.message_id].id,
-            position=link.position, revision_id=link.revision_id,
-        ) for link in linked)
-        db.add_all(SavedChatCode(
-            user_id=current_user.id, message_id=copies[link.message_id].id,
-            source_digest=link.source_digest, revision_id=link.revision_id,
-        ) for link in code_links)
-        db.add_all(ChatMediaReference(message_id=copies[link.message_id].id, media_id=link.media_id)
-                   for link in media_links)
+        copied_count = cutoff if content is not None else cutoff + 1
+        copies = {}
+        for message in source.messages[:copied_count]:
+            copy = Message(
+                chat_id=branch.id, role=message.role, content=message.content,
+                model=message.model, file_ids=message.file_ids, response_time=message.response_time,
+                media_json=message.media_json, tool_calls_json=message.tool_calls_json,
+                citations_json=message.citations_json, artifacts_json=message.artifacts_json,
+                generation_json=message.generation_json, labels_json=message.labels_json,
+                created_at=message.created_at,
+            )
+            copies[message.id] = copy
+            db.add(copy)
+        linked = [link for link in await _chat_artifact_links(db, chat_id, current_user.id) if link.message_id in copies]
+        code_links = [
+            link for link in await db.scalars(select(SavedChatCode)
+                .join(Message, Message.id == SavedChatCode.message_id)
+                .where(Message.chat_id == chat_id, SavedChatCode.user_id == current_user.id))
+            if link.message_id in copies
+        ]
+        media_links = [
+            link for link in await db.scalars(select(ChatMediaReference)
+                .join(Message, Message.id == ChatMediaReference.message_id).where(Message.chat_id == chat_id))
+            if link.message_id in copies
+        ]
+        copied_replies = {message_id: copy for message_id, copy in copies.items() if copy.role == "assistant"}
         if copied_replies:
-            db.add_all(ChatReplyOrigin(message_id=copy.id, origin_message_id=origins.get(message_id, message_id))
-                       for message_id, copy in copied_replies.items())
-    if content is not None:
-        db.add(Message(chat_id=branch.id, role="user", content=content,
-                       file_ids=source_message.file_ids, media_json=source_message.media_json, created_at=now))
-    await db.commit()
-    return {
-        "id": branch.id,
-        "parent_chat_id": source.id,
-        "forked_from_message_id": source_message.id,
-        "file_ids": source_message.file_ids.split(",") if content is not None and source_message.file_ids else [],
-    }
+            origins = dict((await db.execute(select(ChatReplyOrigin.message_id, ChatReplyOrigin.origin_message_id)
+                .join(Message, Message.id == ChatReplyOrigin.message_id).where(Message.chat_id == chat_id))).all())
+        if linked or code_links or media_links or copied_replies:
+            await db.flush()
+            db.add_all(SavedChatArtifact(
+                user_id=current_user.id, message_id=copies[link.message_id].id,
+                position=link.position, revision_id=link.revision_id,
+            ) for link in linked)
+            db.add_all(SavedChatCode(
+                user_id=current_user.id, message_id=copies[link.message_id].id,
+                source_digest=link.source_digest, revision_id=link.revision_id,
+            ) for link in code_links)
+            db.add_all(ChatMediaReference(message_id=copies[link.message_id].id, media_id=link.media_id)
+                       for link in media_links)
+            if copied_replies:
+                db.add_all(ChatReplyOrigin(message_id=copy.id, origin_message_id=origins.get(message_id, message_id))
+                           for message_id, copy in copied_replies.items())
+        if content is not None:
+            db.add(Message(chat_id=branch.id, role="user", content=content,
+                           file_ids=source_message.file_ids, media_json=source_message.media_json, created_at=now))
+        await db.commit()
+        return {
+            "id": branch.id,
+            "parent_chat_id": source.id,
+            "forked_from_message_id": source_message.id,
+            "file_ids": source_message.file_ids.split(",") if content is not None and source_message.file_ids else [],
+        }
+
+    return await run_create_once(
+        current_user.id, scope=f"chat-branch-{chat_id}",
+        label="branch", kind="chat", key=key,
+        produce=rollback_on_error(db, _produce))
 
 
 @router.post("/chats/{chat_id}/messages/{message_id}/artifacts/{position}")
@@ -1023,8 +1121,8 @@ async def retry_failed_tool_call(
 
 
 @router.get("/chats/{chat_id}", response_model=ChatDetailOut)
-async def get_chat(
-    chat_id: str,
+async def get_chat(  # noqa: PLR0913, PLR0917 — route params
+    chat_id: str, request: Request,
     db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
     limit: int = Query(default=200),
     before: str | None = Query(default=None, max_length=12),
@@ -1109,27 +1207,30 @@ async def get_chat(
         has_more=has_more,
     )
 
-    async def stream_history():
-        # The page is bounded (at most 200 messages), but the response
-        # still streams in 64 KiB chunks like the old whole-history read.
-        chunk = bytearray(b'{"messages":[')
-        for index, message in enumerate(messages):
-            if index:
-                chunk.extend(b",")
-            entry = MessageOut.model_validate(message)
-            for position, artifact in enumerate(entry.artifacts):
-                artifact.pop("saved_artifact", None)
-                if reference := linked.get((message.id, position)):
-                    artifact["saved_artifact"] = reference
-            chunk.extend(entry.model_dump_json(by_alias=True).encode("utf-8"))
-            if len(chunk) >= 64 * 1024:
-                yield bytes(chunk)
-                chunk.clear()
-        chunk.extend(b"],")
-        chunk.extend(details.model_dump_json(by_alias=True, exclude={"messages"})[1:].encode("utf-8"))
-        yield bytes(chunk)
-
-    return StreamingResponse(stream_history(), media_type="application/json", headers={"Cache-Control": "no-store"})
+    # P50-PERF: conditional reload. Reopening a chat re-shipped the
+    # whole page (measured 468,036 B for 200 seeded messages) even
+    # when nothing changed — the biggest repeated body on the
+    # phone. The page is bounded (at most 200 messages, already
+    # loaded as rows), so the exact body is materialised once and
+    # answered through a strong ETag: unchanged reopens are
+    # 304/0 B, any change (new message, in-place feedback/label/
+    # tool-call edit, rename, artifact link) is a different ETag
+    # and the full body in the same response. history_revision
+    # alone could not be the validator — it hashes message ids
+    # only and misses in-place edits.
+    chunk = bytearray(b'{"messages":[')
+    for index, message in enumerate(messages):
+        if index:
+            chunk.extend(b",")
+        entry = MessageOut.model_validate(message)
+        for position, artifact in enumerate(entry.artifacts):
+            artifact.pop("saved_artifact", None)
+            if reference := linked.get((message.id, position)):
+                artifact["saved_artifact"] = reference
+        chunk.extend(entry.model_dump_json(by_alias=True).encode("utf-8"))
+    chunk.extend(b"],")
+    chunk.extend(details.model_dump_json(by_alias=True, exclude={"messages"})[1:].encode("utf-8"))
+    return conditional_body(request, bytes(chunk))
 
 
 @router.get("/chat/last-failed-turn")

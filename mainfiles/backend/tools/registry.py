@@ -38,7 +38,7 @@ class ToolRegistry:
                 "the same name", definition.name)
         self._tools[definition.name] = definition
         self._enabled.add(definition.name)
-        # DEBUG, not INFO: 65 of these flooded the startup window and
+        # DEBUG, not INFO: dozens of these flooded the startup window and
         # made a healthy start look broken (2026-12-15 laptop photo).
         # The startup summary counts carry the signal.
         logger.debug("Registered tool: %s", definition.name)
