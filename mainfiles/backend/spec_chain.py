@@ -54,6 +54,13 @@ from .spec_chain_models import (  # noqa: F401,E402
     SpecChainArtifact,
 )
 
+# P43-AUTO-AGENT: one chain mutation per pipeline at a time across
+# different intents, shared by the engineering and spec-workflow
+# routes (concurrent converge/bug-fix/chain-run minted duplicate
+# rows, rounds and artifact versions). Same-intent twins are
+# claimed durably before produce (single_call_once).
+CHAIN_BUSY: set[str] = set()
+
 CHAIN_STAGES = ["constitution", "spec", "clarify", "plan", "tasks",
                 "implement", "analyze", "converge"]
 MAX_CLARIFICATIONS = 5

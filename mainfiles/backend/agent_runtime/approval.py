@@ -25,6 +25,7 @@ invent its own audit trail.
 from __future__ import annotations
 
 import re
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -188,6 +189,12 @@ class AsyncApprovalChannel:
 
     def __init__(self) -> None:
         self._items: dict[str, DeferredApproval] = {}
+        # P43-AUTO-AGENT: decide is check-then-set and defer evicts;
+        # sync route handlers run in a threadpool, so two opposite
+        # decisions could both read "pending" and both apply (last
+        # writer wins on a delete/publish/spend gate). One lock
+        # makes the decision apply exactly once.
+        self._lock = threading.Lock()
 
     def defer(self, run_id: str, tool: str, args: dict | None = None,
               call_id: str | None = None,
@@ -198,6 +205,11 @@ class AsyncApprovalChannel:
         # paired device) — secret-looking values are redacted, the
         # rest stays readable so the user can judge the call.
         preview = "" if args is None else str(_redact_preview(args))[:500]
+        with self._lock:
+            return self._defer_locked(run_id, tool, preview, call_id,
+                                      owner_id)
+
+    def _defer_locked(self, run_id, tool, preview, call_id, owner_id):
         item = DeferredApproval(
             id=f"def-{uuid.uuid4().hex[:12]}", run_id=run_id or "",
             tool=tool, args_preview=preview, call_id=call_id or "",
@@ -229,6 +241,12 @@ class AsyncApprovalChannel:
                *, filter_owner: bool = False) -> dict:
         """Apply a decision exactly once. Returns {ok, ...} or {ok: False, error}.
         With ``filter_owner``, another account's item is unknown."""
+        with self._lock:
+            return self._decide_locked(approval_id, approved, source,
+                                       reason, owner_id, filter_owner)
+
+    def _decide_locked(self, approval_id, approved, source, reason,  # noqa: PLR0913, PLR0917 — mirrors decide
+                       owner_id, filter_owner):
         item = self._items.get(approval_id)
         if item is None or (filter_owner and item.owner_id != owner_id):
             return {"ok": False, "error": f"unknown deferred approval: {approval_id!r}"}

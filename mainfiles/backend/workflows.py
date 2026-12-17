@@ -3831,6 +3831,51 @@ async def ai_assist(mode: str, description: str,
 
             draft_definition = {**draft_definition,
                                 "edges": [_edge(e) for e in _edges]}
+        # P43-AUTO-AGENT weaker-model repair: numeric node ids and
+        # edge endpoints (steps numbered 1, 2, 3), cased/hyphenated
+        # step types ("Trigger", "http-fetch") and a config nested
+        # as a JSON string are shape slips, not new steps. Normalise
+        # only unambiguous forms — a type maps only when the
+        # normalised name is a real step type, a config only when it
+        # parses to an object — then full validation below decides.
+        # Still never saved, never activated.
+        _nodes = draft_definition.get("nodes")
+        if isinstance(_nodes, list):
+            def _node(node):
+                if not isinstance(node, dict):
+                    return node
+                node = dict(node)
+                if isinstance(node.get("id"), (int, float)) \
+                        and not isinstance(node.get("id"), bool):
+                    node["id"] = str(int(node["id"])) \
+                        if float(node["id"]).is_integer() \
+                        else str(node["id"])
+                if isinstance(node.get("type"), str):
+                    _type = node["type"].strip().lower() \
+                        .replace("-", "_").replace(" ", "_")
+                    if _type in NODE_TYPES:
+                        node["type"] = _type
+                if isinstance(node.get("config"), str):
+                    _config = _loads_tolerant(node["config"])
+                    if isinstance(_config, dict):
+                        node["config"] = _config
+                return node
+
+            draft_definition = {**draft_definition,
+                                "nodes": [_node(n) for n in _nodes]}
+        _edges = draft_definition.get("edges")
+        if isinstance(_edges, list):
+            def _endpoint(value):
+                if isinstance(value, (int, float)) \
+                        and not isinstance(value, bool):
+                    return str(int(value)) \
+                        if float(value).is_integer() else str(value)
+                return value
+
+            draft_definition = {**draft_definition, "edges": [
+                {**e, "from": _endpoint(e.get("from")),
+                 "to": _endpoint(e.get("to"))}
+                if isinstance(e, dict) else e for e in _edges]}
     # The draft must pass the same validation as a hand-built flow
     # before it ever reaches the canvas.
     validate_definition(draft_definition)
