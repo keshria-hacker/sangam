@@ -352,6 +352,74 @@ def _legacy_datetime(value) -> datetime:
     except (ValueError, OverflowError, OSError):
         return datetime(1970, 1, 1)
 
+
+async def _load_chat_tolerant(db, chat_id: str, user_id: str):
+    """FIX2-REL: one chat, legacy/corrupt timestamps never a 500.
+
+    list_chats was fixed in P39 (cast to text + _legacy_datetime),
+    but get_chat/export still loaded the ORM entity, so a chat that
+    listed fine died with 500 on open/export when its stored
+    created_at/updated_at/archived_at was NULL, epoch, or oddly
+    spelled (upgraded databases). Select explicit columns with the
+    timestamps cast to text and build a transient Chat; callers
+    only read fields, never flush it.
+    """
+    row = (await db.execute(select(
+        Chat.id, cast(Chat.title, String), cast(Chat.model, String),
+        Chat.instructions, Chat.use_saved_memory,
+        cast(Chat.archived_at, String), Chat.locked, Chat.group_name,
+        Chat.project_id, Chat.owner_id, Chat.summary,
+        Chat.parent_chat_id, Chat.forked_from_message_id,
+        Chat.compacted_through_message_id,
+        cast(Chat.created_at, String), cast(Chat.updated_at, String),
+    ).where(*_chat_scope(chat_id, user_id)))).one_or_none()
+    if row is None:
+        return None
+    chat = Chat(
+        id=row[0], title=row[1] or "Untitled chat", model=row[2] or "",
+        instructions=row[3],
+        use_saved_memory=True if row[4] is None else bool(row[4]),
+        archived_at=_legacy_datetime(row[5]) if row[5] else None,
+        locked=bool(row[6]), group_name=row[7], project_id=row[8],
+        owner_id=row[9], summary=row[10], parent_chat_id=row[11],
+        forked_from_message_id=row[12],
+        compacted_through_message_id=row[13],
+        created_at=_legacy_datetime(row[14]),
+        updated_at=_legacy_datetime(row[15]),
+    )
+    return chat
+
+
+def _message_from_row(row):
+    """Transient Message from an explicit-column row (see
+    _load_chat_tolerant): corrupt created_at -> epoch, never 500."""
+    return Message(
+        id=row[0], chat_id=row[1], role=row[2] or "user",
+        content=row[3] or "", model=row[4], file_ids=row[5],
+        response_time=row[6], feedback=row[7], feedback_note=row[8],
+        media_json=row[9], tool_calls_json=row[10],
+        citations_json=row[11], artifacts_json=row[12],
+        generation_json=row[13], labels_json=row[14],
+        created_at=_legacy_datetime(row[15]),
+    )
+
+
+_MESSAGE_COLUMNS = None  # built lazily below (module import order)
+
+
+def _message_columns():
+    global _MESSAGE_COLUMNS
+    if _MESSAGE_COLUMNS is None:
+        _MESSAGE_COLUMNS = (
+            Message.id, Message.chat_id, Message.role, Message.content,
+            Message.model, Message.file_ids, Message.response_time,
+            Message.feedback, Message.feedback_note, Message.media_json,
+            Message.tool_calls_json, Message.citations_json,
+            Message.artifacts_json, Message.generation_json,
+            Message.labels_json, cast(Message.created_at, String),
+        )
+    return _MESSAGE_COLUMNS
+
 @router.get("/chats", response_model=list[ChatOut])
 async def list_chats(  # noqa: PLR0913, PLR0917 — FastAPI route: request + filters + deps
     request: Request,
@@ -736,7 +804,8 @@ async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str
         },
     }
     rows = await db.stream(select(
-        Message.id, Message.role, Message.content, Message.model, Message.created_at,
+        Message.id, Message.role, Message.content, Message.model,
+        cast(Message.created_at, String).label("created_at"),
         Message.file_ids, Message.media_json,
     # Same-timestamp messages keep insertion order (rowid): the P13-PERF
     # covering index (chat_id, created_at, id) would otherwise return
@@ -778,13 +847,19 @@ async def export_chat(
 
     if format not in ("markdown", "md", "json", "txt", "text", "pdf"):
         raise HTTPException(status_code=400, detail="Unsupported format. Choose Markdown, text, PDF or JSON.")
-    query = select(Chat).where(*_chat_scope(chat_id, current_user.id))
-    if format != "json":
-        query = query.options(selectinload(Chat.messages))
-    result = await db.execute(query)
-    chat = result.scalar_one_or_none()
+    chat = await _load_chat_tolerant(db, chat_id, current_user.id)
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
+    if format != "json":
+        # Explicit columns + tolerant timestamps (FIX2-REL): the ORM
+        # entity load 500ed on legacy/corrupt message stamps.
+        chat.messages = [
+            _message_from_row(row) for row in (await db.execute(
+                select(*_message_columns())
+                .where(Message.chat_id == chat.id)
+                .order_by(Message.created_at, text("rowid"))
+            )).all()
+        ]
 
     # Exports-owner-fields batch (SG-0094/SG-0147): the export carries
     # the chat's effective-owner provenance, and an export by someone
@@ -1144,8 +1219,7 @@ async def get_chat(  # noqa: PLR0913, PLR0917 — route params
     pages with ``before`` cursors, or uses the streaming JSON export.
     """
     page = PaginationParams(limit=limit)
-    result = await db.execute(select(Chat).where(*_chat_scope(chat_id, current_user.id)))
-    chat = result.scalar_one_or_none()
+    chat = await _load_chat_tolerant(db, chat_id, current_user.id)
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
 
@@ -1158,7 +1232,7 @@ async def get_chat(  # noqa: PLR0913, PLR0917 — route params
     anchor = None
     if before is not None:
         anchor = (await db.execute(
-            select(Message.created_at, Message.id)
+            select(cast(Message.created_at, String), Message.id)
             .where(Message.id == before, Message.chat_id == chat.id)
         )).one_or_none()
         if anchor is None:
@@ -1168,20 +1242,23 @@ async def get_chat(  # noqa: PLR0913, PLR0917 — route params
     # full-history revision (D-STAB5-3); the page itself is bounded.
     message_count, history_revision = await read_chat_history_summary(db, chat.id)
 
-    query = select(Message).where(Message.chat_id == chat.id)
+    query = select(*_message_columns()).where(Message.chat_id == chat.id)
     if anchor is not None:
         stamp, anchor_id = anchor
+        # Text compare against the stored spelling (list_chats cursor
+        # precedent): a corrupt anchor stamp must not 500 the page.
         query = query.where(or_(
-            Message.created_at < stamp,
-            and_(Message.created_at == stamp, Message.id < anchor_id),
+            cast(Message.created_at, String) < literal(stamp or ""),
+            and_(cast(Message.created_at, String) == literal(stamp or ""),
+                 Message.id < anchor_id),
         ))
     # Newest-first with limit+1 (same shape as list_chats), then reversed
     # so the page reads chronologically; has_more needs no extra query.
-    rows = list(await db.scalars(
+    rows = list((await db.execute(
         query.order_by(Message.created_at.desc(), Message.id.desc()).limit(page.limit + 1)
-    ))
+    )).all())
     has_more = len(rows) > page.limit
-    messages = rows[:page.limit]
+    messages = [_message_from_row(row) for row in rows[:page.limit]]
     messages.reverse()
 
     details = ChatDetailOut(

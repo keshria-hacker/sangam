@@ -86,8 +86,16 @@ _SECRET_PATTERNS = [
     re.compile(r"xox[baprs]-[A-Za-z0-9\-]{10,}"),
     re.compile(r"hf_[A-Za-z0-9]{20,}"),
     re.compile(r"glpat-[A-Za-z0-9\-_]{20,}"),
+    # FIX2-REL: whole PEM block, not only the header line — the
+    # base64 body is the secret.
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-    re.compile(r"(?i)(secret|password|passwd|token|client_secret|api[_-]?key|access[_-]?key|secret[_-]?access[_-]?key|pass[_-]?code|passphrase|private[_-]?key|(?:verification|recovery|backup|security|pairing|access|mfa|two[_-]?factor)[_-]?code|(?:recovery|backup)[_-]?phrase|credential)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
+    # FIX2-REL: Authorization Basic + session/CSRF cookies + URL
+    # userinfo password rode through verbatim into logs/errors.
+    re.compile(r"(?i)(basic\s+)[A-Za-z0-9+/=]{8,}"),
+    re.compile(r"(?i)((?:sangam_session|sangam_csrf|session_id|sessionid|connect\.sid)\s*=)[^\s;,]+"),
+    re.compile(r"(://[^/\s:@]+:)[^/\s@]+(@)"),
+    re.compile(r"(?i)(secret[_-]?key|secret|password|passwd|token|client_secret|api[_-]?key|access[_-]?key|secret[_-]?access[_-]?key|pass[_-]?code|passphrase|private[_-]?key|(?:verification|recovery|backup|security|pairing|access|mfa|two[_-]?factor)[_-]?code|(?:recovery|backup)[_-]?phrase|credential)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
     # P14-STRESS: share-link tokens in URL paths (see response_events).
     re.compile(r"(/shared/)[A-Za-z0-9_\-]{16,}"),
@@ -98,7 +106,10 @@ def redact_error_message(message: str) -> str:
     """Strip secret-looking material from an error message."""
     text = message or ""
     for pattern in _SECRET_PATTERNS:
-        text = pattern.sub(lambda m: (m.group(1) if m.lastindex else "") + "[REDACTED]", text)
+        text = pattern.sub(
+            lambda m: (m.group(1) if m.lastindex else "") + "[REDACTED]"
+            + (m.group(2) if (m.lastindex or 0) >= 2 and m.group(2) else ""),
+            text)
     return text
 
 
@@ -217,6 +228,19 @@ class PaginationParams(BaseModel):
             return max(1, min(int(value), 200))
         except (TypeError, ValueError):
             return 50
+
+    @field_validator("offset", mode="before")
+    @classmethod
+    def _clamp_offset(cls, value: Any) -> int:
+        # FIX2-REL: offset clamps like limit (never 422/500). Routes
+        # construct PaginationParams inside the handler from raw query
+        # ints, so a negative offset raised an uncaught pydantic
+        # ValidationError -> 500 (GET /api/artifacts?offset=-99,
+        # GET /api/runs?offset=-1, found in the fix2 sweep).
+        try:
+            return max(0, int(value))
+        except (TypeError, ValueError):
+            return 0
 
 
 def paginate(items: list[Any], total: int, params: PaginationParams) -> dict[str, Any]:

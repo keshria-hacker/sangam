@@ -287,12 +287,19 @@ _SECRET_PATTERNS = [
     re.compile(r"xox[baprs]-[a-zA-Z0-9-]{10,}"),
     re.compile(r"hf_[a-zA-Z0-9]{20,}"),
     re.compile(r"glpat-[a-zA-Z0-9\-_]{20,}"),
+    # FIX2-REL: whole PEM block (body is the secret), Authorization
+    # Basic, session/CSRF cookies, URL userinfo password — all rode
+    # through verbatim before (see contracts mirror).
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"(?i)(basic\s+)[A-Za-z0-9+/=]{8,}"),
+    re.compile(r"(?i)((?:sangam_session|sangam_csrf|session_id|sessionid|connect\.sid)\s*=)[^\s;,]+"),
+    re.compile(r"(://[^/\s:@]+:)[^/\s@]+(@)"),
     # Generic credential assignments: keep the key name, drop the value.
     # P33-AUTO-AGENT: labelled siblings (access_key/passcode/
     # verification_code/…) rode through this canonical set while
     # the workflow scrubber already knew them.
-    re.compile(r"(?i)(api[_-]?key|secret|password|passwd|token|client_secret|access[_-]?key|secret[_-]?access[_-]?key|pass[_-]?code|passphrase|private[_-]?key|(?:verification|recovery|backup|security|pairing|access|mfa|two[_-]?factor)[_-]?code|(?:recovery|backup)[_-]?phrase|credential)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
+    re.compile(r"(?i)(api[_-]?key|secret[_-]?key|secret|password|passwd|token|client_secret|access[_-]?key|secret[_-]?access[_-]?key|pass[_-]?code|passphrase|private[_-]?key|(?:verification|recovery|backup|security|pairing|access|mfa|two[_-]?factor)[_-]?code|(?:recovery|backup)[_-]?phrase|credential)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
     # JWT-shaped tokens (three base64url segments, long middle segment).
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
     # P14-STRESS: share-link tokens ride in the URL path
@@ -306,7 +313,8 @@ def redact_secrets(text: str) -> str:
     out = text or ""
     for pattern in _SECRET_PATTERNS:
         out = pattern.sub(
-            lambda m: (m.group(1) + "***REDACTED***") if m.lastindex else "***REDACTED***",
+            lambda m: ((m.group(1) + "***REDACTED***") if m.lastindex else "***REDACTED***")
+            + (m.group(2) if (m.lastindex or 0) >= 2 and m.group(2) else ""),
             out,
         )
     return out

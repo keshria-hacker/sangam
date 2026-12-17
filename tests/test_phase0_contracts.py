@@ -65,9 +65,12 @@ def test_pagination_clamps_and_has_more():
     assert page2["pagination"]["has_more"] is False
 
 
-def test_pagination_rejects_negative_offset():
-    with pytest.raises(ValidationError):
-        PaginationParams(limit=10, offset=-1)
+def test_pagination_clamps_negative_offset():
+    # FIX2-REL: was "rejects" — but routes construct PaginationParams
+    # in-handler from raw query ints, so rejection became an uncaught
+    # ValidationError -> 500 (GET /api/artifacts?offset=-99). Offset
+    # now clamps to 0, exactly like limit clamps to 1..200.
+    assert PaginationParams(limit=10, offset=-1).offset == 0
 
 
 # -------------------------------------------------------- correlation
