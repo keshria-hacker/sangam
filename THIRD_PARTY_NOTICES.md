@@ -28,7 +28,7 @@ modified from its CDN bytes — every hash is pinned in
 Ideas and interaction patterns adapted from public work were reimplemented
 natively; the complete per-path map is `docs/planning/ADAPTED_CODE_REGISTER.md`
 (copied code paths: the vendored files below; adapted ideas: rows A1–A130
-through Phase 45 (no new row since A130), reimplemented natively, with source, licence and notice
+through Phase 46 (no new row since A130), reimplemented natively, with source, licence and notice
 location — see §5 and the register).
 
 | Library | Version | Vendored as | License |
@@ -496,5 +496,6 @@ within third-party archives.
 | Phase 43 batches | Sangam-original work, no new upstream source: SUBTOTAL/AGGREGATE/AMOR formula parity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), extraction/search depth, spec-workflow exactly-once, UI round 36, everyday tools, settings-lazy/mobile-poll perf, docs accuracy. |
 | Phase 44 batches | Sangam-original work, no new upstream source: database+matrix formula parity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), extraction/search depth, agent exactly-once, UI round 37, everyday tools, conditional-poll/gzip perf, docs accuracy. |
 | Phase 45 batches | Sangam-original work, no new upstream source: engineering-conversion formula parity on already-credited dependencies (openpyxl §2, LibreOffice as external converter), extraction/search depth, notebook exactly-once, UI round 38, everyday tools, off-loop/SQL-prefilter perf, docs accuracy. |
+| Phase 46 batches | Sangam-original work, no new upstream source: chat streaming/Thinking/composer, spreadsheet formula parity on already-credited dependencies, extraction/search depth, project exactly-once, UI round 39, everyday tools, perf, docs accuracy, and the Jarvis requirements programme (REQ-A..REQ-K reference verification — mechanisms recorded for later adaptation, no code taken). |
 
-Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A130 through Phase 29 P29-REF; Phase 30, verification, Phase 31, Phase 32, Phase 33, Phase 34, Phase 35, Phase 36, Phase 37, Phase 38, Phase 39, Phase 40, Phase 41, Phase 42, Phase 43, Phase 44 and Phase 45 added no new row).
+Full per-path map: `docs/planning/ADAPTED_CODE_REGISTER.md` (rows A1–A130 through Phase 29 P29-REF; Phase 30, verification, Phase 31, Phase 32, Phase 33, Phase 34, Phase 35, Phase 36, Phase 37, Phase 38, Phase 39, Phase 40, Phase 41, Phase 42, Phase 43, Phase 44, Phase 45 and Phase 46 added no new row).

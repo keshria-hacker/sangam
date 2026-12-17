@@ -14868,7 +14868,8 @@ def verify_project_members(page, url):
             overlay.get_by_role('button', name='Remove').click()
         expect(root.locator('[data-sharing-status]')).to_contain_text('Not shared with anyone yet.')
         # P46-AUTO: the add carries a per-intent idempotency_key.
-        add_call = dict(calls[0][1]); assert add_call.pop('idempotency_key'), calls
+        add_call = dict(calls[0][1])
+        assert add_call.pop('idempotency_key'), calls
         assert calls[0][0] == 'add' and add_call == {'username': 'teammate', 'role': 'viewer'}, calls
         assert calls[1] == ('remove', {'user_id': 'user-2'}), calls
         print('PASS: the project Sharing section revokes a member')
