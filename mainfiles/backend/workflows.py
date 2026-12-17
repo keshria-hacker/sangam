@@ -3907,24 +3907,30 @@ async def event_trigger_fingerprint(  # noqa: PLR0912 — one branch per trigger
         # moved when the lexicographic-max row was deleted (phantom).
         # Key on the newest row's creation time instead; the poller
         # fires only when it advances, so deletions stay silent.
-        row = (await db.execute(
-            select(func.count()).where(
-                EmailMessageRow.user_id == user_id,
-                EmailMessageRow.seen.is_(False))
+        # P46-PERF: this runs every 30 s scheduler tick per email
+        # trigger. It was four queries, and the newest-row query
+        # loaded the full row (body_text included) to read three
+        # fields. One aggregate (unread/total/newest stamp) plus a
+        # three-column newest row: same fingerprint, same payload.
+        from sqlalchemy import case as _case  # noqa: PLC0415 — local, mirrors func/select above
+
+        agg = (await db.execute(
+            select(
+                func.coalesce(func.sum(_case(
+                    (EmailMessageRow.seen.is_(False), 1), else_=0)), 0),
+                func.count(),
+                func.max(EmailMessageRow.created_at),
+            ).where(EmailMessageRow.user_id == user_id)
         )).one()
-        total = (await db.execute(
-            select(func.count()).where(
-                EmailMessageRow.user_id == user_id))).scalar()
-        newest_created = (await db.execute(
-            select(func.max(EmailMessageRow.created_at)).where(
-                EmailMessageRow.user_id == user_id))).scalar()
+        unread, total, newest_created = agg[0], agg[1], agg[2]
         newest = (await db.execute(
-            select(EmailMessageRow).where(
+            select(EmailMessageRow.id, EmailMessageRow.subject,
+                   EmailMessageRow.sender).where(
                 EmailMessageRow.user_id == user_id)
             .order_by(EmailMessageRow.created_at.desc(),
                       EmailMessageRow.id.desc())
-            .limit(1))).scalars().first()
-        payload = {"unread": row[0],
+            .limit(1))).first()
+        payload = {"unread": unread,
                    "subject": newest.subject if newest else "",
                    "sender": newest.sender if newest else ""}
         stamp = (newest_created.isoformat()
@@ -3946,11 +3952,15 @@ async def event_trigger_fingerprint(  # noqa: PLR0912 — one branch per trigger
         from .calendar_events import CalendarEvent
 
         today = datetime.now(UTC).date()
+        # P46-PERF: columns the fingerprint/payload actually read —
+        # full rows dragged every description along each 30 s tick.
         rows = (await db.execute(
-            select(CalendarEvent).where(
+            select(CalendarEvent.id, CalendarEvent.title,
+                   CalendarEvent.starts_at, CalendarEvent.ends_at,
+                   CalendarEvent.location).where(
                 CalendarEvent.user_id == user_id,
                 func.date(CalendarEvent.starts_at) == today.isoformat())
-            .order_by(CalendarEvent.starts_at))).scalars().all()
+            .order_by(CalendarEvent.starts_at))).all()
         payload = {"events": [{"title": r.title,
                                "starts_at": r.starts_at.isoformat()}
                               for r in rows]}
@@ -3995,36 +4005,47 @@ async def event_trigger_fingerprint(  # noqa: PLR0912 — one branch per trigger
                 {"messages": row[0]})
     if kind == "file":
         path = _workspace_path(str(config.get("path") or ""))
-        if path.is_dir():
-            # P27-AUTO-AGENT: top-level names only missed a change
-            # in a subfolder. Walk recursively (bounded; symlinked
-            # folders are not followed) with relative paths.
-            entries = []
-            for entry in sorted(path.rglob("*")):
-                if len(entries) >= 10_000:
-                    break
-                if entry.is_symlink() or not entry.is_file():
-                    continue
-                stat = entry.stat()
-                entries.append((entry.relative_to(path).as_posix(),
-                                stat.st_mtime_ns, stat.st_size))
-            digest = hashlib.sha256(
-                json.dumps(entries).encode()).hexdigest()[:16]
-            return (f"file:v2:{digest}",
-                    {"files": [e[0] for e in entries]})
-        if path.is_file():
-            stat = path.stat()
-            if stat.st_size <= 2 * 1024 * 1024:
-                # P27-AUTO-AGENT: mtime+size missed a same-size
-                # edit with a restored mtime (copy/touch -r). Hash
-                # small files; large ones keep the stat fingerprint.
-                digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-                return (f"file:v2:{digest}",
-                        {"path": str(config.get("path"))})
-            return (f"file:v2:{stat.st_mtime_ns}:{stat.st_size}",
-                    {"path": str(config.get("path"))})
-        return "file:missing", {"path": str(config.get("path") or "")}
+        # P46-PERF: the walk/stat/hash below is synchronous disk work
+        # and ran on the event loop every 30 s tick per file trigger
+        # — measured 320-403 ms with 0 event-loop ticks for a
+        # 5,000-file tree, freezing chat and phone polls with it.
+        # Same walk, same fingerprint, in a thread.
+        return await asyncio.to_thread(
+            _file_trigger_fingerprint, path, str(config.get("path") or ""))
     raise WorkflowError(f"unknown event trigger kind: {kind}")
+
+
+def _file_trigger_fingerprint(path, raw_path: str) -> tuple[str, dict]:
+    """Synchronous file-trigger fingerprint (run via to_thread)."""
+    if path.is_dir():
+        # P27-AUTO-AGENT: top-level names only missed a change
+        # in a subfolder. Walk recursively (bounded; symlinked
+        # folders are not followed) with relative paths.
+        entries = []
+        for entry in sorted(path.rglob("*")):
+            if len(entries) >= 10_000:
+                break
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            stat = entry.stat()
+            entries.append((entry.relative_to(path).as_posix(),
+                            stat.st_mtime_ns, stat.st_size))
+        digest = hashlib.sha256(
+            json.dumps(entries).encode()).hexdigest()[:16]
+        return (f"file:v2:{digest}",
+                {"files": [e[0] for e in entries]})
+    if path.is_file():
+        stat = path.stat()
+        if stat.st_size <= 2 * 1024 * 1024:
+            # P27-AUTO-AGENT: mtime+size missed a same-size
+            # edit with a restored mtime (copy/touch -r). Hash
+            # small files; large ones keep the stat fingerprint.
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+            return (f"file:v2:{digest}",
+                    {"path": raw_path})
+        return (f"file:v2:{stat.st_mtime_ns}:{stat.st_size}",
+                {"path": raw_path})
+    return "file:missing", {"path": raw_path}
 
 
 def _trigger_should_fire(  # noqa: PLR0911 — one return per event shape

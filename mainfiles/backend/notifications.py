@@ -100,14 +100,17 @@ def workflow_kind_for_status(status: str) -> str:
     return "workflow_attention"
 
 
-async def record_notification(  # noqa: PLR0913 — db + identity + content + source + run is the call's full identity; a params object would hide it (pre-existing: 9 args before P3-66 added deliver)
+async def record_notification_with_created(  # noqa: PLR0913 — db + identity + content + source + run is the call's full identity; a params object would hide it (pre-existing: 9 args before P3-66 added deliver)
     db: Any, *, user_id: str, dedup_key: str, kind: str, title: str,
     body: str = "", source_type: str, source_id: str, run_id: str | None = None,
     deliver: bool = True, event_type: str | None = None,
-) -> Notification | None:
+) -> tuple[Notification | None, bool]:
     """Record one notification + its audit row, idempotently.
 
-    Returns the existing row when ``dedup_key`` is already recorded
+    Returns ``(row, created)``: the existing row with ``created``
+    False when ``dedup_key`` is already recorded (P46-PERF: batch
+    callers count genuinely new rows exactly, even when a concurrent
+    recording wins the savepoint race), else the new row and True.
     (no second row, no second audit row). The insert runs under a
     savepoint so a concurrent duplicate fails only the savepoint, never
     the caller's transaction; the audit row is written only for a
@@ -135,7 +138,7 @@ async def record_notification(  # noqa: PLR0913 — db + identity + content + so
         select(Notification).where(Notification.dedup_key == dedup_key)
     )).scalars().first()
     if existing is not None:
-        return existing
+        return existing, False
     note = Notification(
         user_id=user_id, dedup_key=dedup_key, kind=kind, title=title[:200],
         body=body[:2000], source_type=source_type, source_id=source_id,
@@ -150,7 +153,7 @@ async def record_notification(  # noqa: PLR0913 — db + identity + content + so
         existing = (await db.execute(
             select(Notification).where(Notification.dedup_key == dedup_key)
         )).scalars().first()
-        return existing
+        return existing, False
     db.add(audit_row(
         run_id=run_id or dedup_key, user_id=user_id,
         action="notification.recorded",
@@ -180,6 +183,19 @@ async def record_notification(  # noqa: PLR0913 — db + identity + content + so
         except Exception:  # noqa: BLE001 — delivery never breaks recording
             logger.warning("notification dispatch hook failed for %s",
                            dedup_key, exc_info=True)
+    return note, True
+
+
+async def record_notification(  # noqa: PLR0913 — same identity as the core above
+    db: Any, *, user_id: str, dedup_key: str, kind: str, title: str,
+    body: str = "", source_type: str, source_id: str, run_id: str | None = None,
+    deliver: bool = True, event_type: str | None = None,
+) -> Notification | None:
+    """``record_notification_with_created`` without the created flag."""
+    note, _created = await record_notification_with_created(
+        db, user_id=user_id, dedup_key=dedup_key, kind=kind, title=title,
+        body=body, source_type=source_type, source_id=source_id,
+        run_id=run_id, deliver=deliver, event_type=event_type)
     return note
 
 
