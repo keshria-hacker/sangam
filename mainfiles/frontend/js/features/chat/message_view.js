@@ -5,7 +5,7 @@ Pure rendering: builds assistant/user message nodes and the in-stream
 status widgets (thinking phase, reasoning, tool calls, citations,
 artifacts). No streaming or event logic lives here — that is chat.js.
 */
-import { escapeHtml, formatTime, webLink } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, formatTime, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
@@ -1050,11 +1050,7 @@ function openCitationParagraphs(citation, trigger) {
     copy.className = 'btn-secondary btn-sm';
     copy.textContent = `Copy paragraph ${i + 1}`;
     copy.addEventListener('click', () => {
-      if (!navigator.clipboard) {
-        showToast({ type: 'error', title: `Paragraph ${i + 1} could not be copied`, message: 'Select it and copy it manually.' });
-        return;
-      }
-      navigator.clipboard.writeText(paragraph).then(() =>
+      copyTextToClipboard(paragraph).then(() =>
         showToast({ type: 'success', title: `Paragraph ${i + 1} copied` }))
         .catch(() => showToast({ type: 'error', title: `Paragraph ${i + 1} could not be copied`, message: 'Select it and copy it manually.' }));
     });
@@ -1554,10 +1550,19 @@ function labelMarkup(labels) {
     `<span>${escapeHtml(String(tag))}</span>`).join('')}</div>` : '';
 }
 
-function wireCopyMessage(button, message) {
+function wireCopyMessage(button, message, node) {
   button?.addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(message.content || '');
+      // P49-UI42: Copy format setting — Markdown keeps the raw
+      // reply; Plain text copies what is on screen (no ** or #),
+      // for pasting into email/notes. User messages are already
+      // plain unless markdown rendering is on for them.
+      let text = typeof message.content === 'string' ? message.content : '';
+      if (getSetting('copyMessageFormat') === 'plain') {
+        const rendered = node?.querySelector('article.assistant-response, .msg-content');
+        if (rendered?.innerText?.trim()) text = rendered.innerText.trim();
+      }
+      await copyTextToClipboard(text);
       showToast({ type: 'success', title: 'Message copied' });
     } catch {
       showToast({ type: 'error', title: 'Could not copy the message' });
@@ -1595,7 +1600,7 @@ function wireCopySelection(node) {
     const selected = getMessageSelection();
     if (selected?.content.closest('.msg') !== node) return;
     try {
-      await navigator.clipboard.writeText(selected.text);
+      await copyTextToClipboard(selected.text);
       showToast({ type: 'success', title: 'Selection copied' });
     } catch {
       showToast({ type: 'error', title: 'Could not copy the selected text' });
@@ -1635,7 +1640,15 @@ function wireCustomActions(node, msg) {
       btn.addEventListener('click', () => {
         const input = document.getElementById('messageInput');
         if (!input) return;
-        input.value = String(action.prompt).replaceAll('{{CONTENT}}', msg.content);
+        // P49-UI42: never silently replace a typed draft.
+        const next = String(action.prompt).replaceAll('{{CONTENT}}', msg.content);
+        if (input.value.trim() && input.value !== next) {
+          showToast({ type: 'info', title: 'Your draft was kept',
+            message: 'Send or clear your draft first, then use this action.' });
+          input.focus();
+          return;
+        }
+        input.value = next;
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.focus();
         if (action.send) document.getElementById('sendBtn')?.click();
@@ -1696,6 +1709,9 @@ function buildMessageNode(msg, {
   editMessage, branchMessage, branchWithModel,
   quoteMessage, openMessageLabels, copyMessageLink, exportMessage, resolveMessageModel, getProjectId, saveProjectReply,
 }) {
+  // P49-UI42: a malformed history row (null/non-string content)
+  // crashed the whole render on msg.content.length below.
+  if (typeof msg.content !== 'string') msg = { ...msg, content: '' };
   const isUser = msg.role === 'user';
   const shareAction = getProjectId?.()
     ? `<button type="button" class="msg-action-btn share-msg-btn${msg.id ? '' : ' hidden'}">Share message</button>`
@@ -1748,7 +1764,7 @@ function buildMessageNode(msg, {
       </div>`;
     const moreBtn = wireMessageActions(node);
     wireBranchButton(node, msg, branchMessage);
-    wireCopyMessage(node.querySelector('.copy-msg-btn'), msg);
+    wireCopyMessage(node.querySelector('.copy-msg-btn'), msg, node);
     wireCopySelection(node);
     node.querySelector('.quote-msg-btn')?.addEventListener('click', () => quoteMessage(msg));
     node.querySelector('.labels-msg-btn')?.addEventListener('click', () => openMessageLabels(msg, moreBtn));
@@ -1988,7 +2004,7 @@ function buildMessageNode(msg, {
   wireChatAttachments(node, msg, chatId);
   const moreBtn = wireMessageActions(node);
   wireBranchButton(node, msg, branchMessage);
-  wireCopyMessage(node.querySelector('.copy-msg-btn'), msg);
+  wireCopyMessage(node.querySelector('.copy-msg-btn'), msg, node);
   wireCopySelection(node);
 
   // Regenerate button
@@ -2048,7 +2064,7 @@ function buildMessageNode(msg, {
       next.disabled = viewing === versions.length;
       restore.hidden = viewing === versions.length;
       if (viewing === versions.length) article.innerHTML = currentHtml;
-      else article.innerHTML = renderMarkdown(versions[viewing].content);
+      else article.innerHTML = renderMarkdown(typeof versions[viewing]?.content === 'string' ? versions[viewing].content : '');
       finalizeMarkdownRender(article);
     };
     prev.addEventListener('click', () => { viewing = Math.max(0, viewing - 1); show(); });
@@ -2302,7 +2318,7 @@ function buildMessageNode(msg, {
       const rewriteArticle = panel.querySelector('.assistant-response');
       if (rewriteArticle) finalizeMarkdownRender(rewriteArticle);
       panel.querySelector('.quality-copy-btn')?.addEventListener('click', () => {
-        navigator.clipboard.writeText(data.rewritten || '').then(() => {
+        copyTextToClipboard(data.rewritten || '').then(() => {
           showToast({ type: 'success', title: 'Rewrite copied' });
         }).catch(() => showToast({ type: 'error', title: 'Rewrite could not be copied' }));
       });

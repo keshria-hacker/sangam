@@ -159,7 +159,7 @@ move, Enter to edit, Escape to close) with focus restored after
 re-renders (UI round 15); keep dialogs truly modal — Tab stays
 inside, focus returns on close (UI round 16); when a form needs
 something first, mark and focus the exact field instead of only
-showing a message (UI rounds 17–41); a submit that spends or
+showing a message (UI rounds 17–42); a submit that spends or
 changes something fires once and always re-enables, including
 email/calendar/routing/distribution double-send paths (UI rounds
 18–39); unseen states tell the truth — no silent returns, stuck
@@ -225,7 +225,13 @@ or the Show thinking setting, an empty message edit keeps the
 editor and says why, malformed chat/notification rows never
 blank the surface, inline rename fires once and Escape really
 cancels, and the telling strip's minute poll revalidates
-instead of re-shipping its body); one calm
+instead of re-shipping its body; Chat UI42 — Copy works on a
+phone over plain-HTTP LAN (no secure-context clipboard), a typed
+draft is never silently replaced by a suggestion, follow-up,
+quick or custom action, dead Regenerate/Continue clicks say why,
+malformed message rows never crash the render, empty/over-cap
+audio attachments are named, and the jump-to-latest button says
+when new reply text arrived below); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
@@ -245,7 +251,9 @@ width (`designPreviewWidth`, UI39) and message action rows
 (`messageActionsVisibility`, UI40 — latest message only by
 default, earlier rows on hover/focus, always on touch, Always
 one setting away) and how many recent chats Home lists
-(`homeRecentChats`, UI41) are plain Appearance/Chat
+(`homeRecentChats`, UI41) and what Copy puts on the clipboard
+(`copyMessageFormat`, UI42 — Markdown as written, or plain text
+as shown) are plain Appearance/Chat
 settings, and the details/inspector panel width is the user's
 (240–560px, UI33; phones still stack it full-width); verify in a
 real browser at desktop and mobile widths, empty and data-filled.

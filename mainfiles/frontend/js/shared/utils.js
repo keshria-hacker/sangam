@@ -37,6 +37,50 @@ export function escapeHtml(str) {
 }
 
 /**
+ * Copy text, including on a phone paired over plain-HTTP LAN where
+ * navigator.clipboard does not exist (insecure context) — every
+ * Copy button in chat used to fail there. Falls back to a hidden
+ * textarea + execCommand, restoring focus and any selection.
+ * Throws only when both routes fail, so callers keep their honest
+ * "could not copy" message.
+ */
+export async function copyTextToClipboard(text) {
+  const value = String(text ?? '');
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      return;
+    } catch { /* permission denied: try the fallback below */ }
+  }
+  const area = document.createElement('textarea');
+  area.value = value;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  const selection = document.getSelection();
+  const ranges = selection
+    ? Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i))
+    : [];
+  const focused = document.activeElement;
+  document.body.appendChild(area);
+  try {
+    area.focus({ preventScroll: true });
+    area.select();
+    area.setSelectionRange(0, value.length);
+    if (!document.execCommand('copy')) throw new Error('Clipboard unavailable');
+  } finally {
+    area.remove();
+    if (selection && ranges.length) {
+      selection.removeAllRanges();
+      for (const range of ranges) selection.addRange(range);
+    }
+    if (focused?.isConnected && focused !== document.body) {
+      focused.focus({ preventScroll: true });
+    }
+  }
+}
+
+/**
  * Plain words for a tool name (owner law: plain language first,
  * developer depth one click deeper). Approval prompts and the agent
  * run log showed raw names like "create_automation" to beginners;

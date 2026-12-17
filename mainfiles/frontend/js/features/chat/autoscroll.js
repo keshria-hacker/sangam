@@ -7,6 +7,7 @@ import { getSetting } from '../../shared/settings_store.js';
 
 export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen }) {
   let following = true;
+  let newBelow = false;
   let settling = false;
   let settleTimer = null;
   const listeners = new AbortController();
@@ -17,7 +18,17 @@ export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen })
   }
 
   function updateJumpButton() {
+    if (following || distanceFromBottom() < REENGAGE_THRESHOLD_PX) newBelow = false;
     scrollBottomBtn?.classList.toggle('hidden', following || distanceFromBottom() < FOLLOW_THRESHOLD_PX);
+    // P49-UI42: scrolled up reading while a reply streams in, the
+    // plain arrow said nothing about the new text below.
+    if (scrollBottomBtn) {
+      if (newBelow) scrollBottomBtn.dataset.newBelow = '';
+      else delete scrollBottomBtn.dataset.newBelow;
+      scrollBottomBtn.setAttribute('aria-label',
+        newBelow ? 'New reply below — scroll to latest' : 'Scroll to latest');
+      scrollBottomBtn.title = newBelow ? 'New reply below' : 'Scroll to latest';
+    }
   }
 
   function finishScroll() {
@@ -84,11 +95,18 @@ export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen })
       else chatScroll.scrollTop = position.top;
       finishScroll();
     },
+    noteNewContent() {
+      if (!following && distanceFromBottom() >= FOLLOW_THRESHOLD_PX) {
+        newBelow = true;
+        updateJumpButton();
+      }
+    },
     scrollToBottomIfNearBottom() {
       if (getSetting('autoScrollResponses') === false) return; // P7-11b toggle
       if (following && distanceFromBottom() < FOLLOW_THRESHOLD_PX) scrollToBottom(false);
     },
     resetFollow() {
+      newBelow = false;
       clearTimeout(settleTimer);
       settling = false;
       following = true;
