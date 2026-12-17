@@ -198,6 +198,11 @@ export const SETTINGS_SCHEMA = [
     description: 'What the Copy button on a message puts on the clipboard. Plain text is what you see on screen, without Markdown marks.',
     options: [{ v: 'markdown', l: 'Markdown (as written)' }, { v: 'plain', l: 'Plain text (as shown)' }],
     default: 'markdown', category: 'chat' },
+  // P50-UI43: words by default; icons-only tightens the row.
+  { key: 'messageActionLabels', label: 'Message action labels', type: 'select',
+    description: 'Icon with a word under each message, or icon only for a tighter row. Screen-reader names stay either way.',
+    options: [{ v: 'words', l: 'Icon and word' }, { v: 'icons', l: 'Icon only' }],
+    default: 'words', category: 'chat' },
   { key: 'composerSendKey', label: 'Send message with', type: 'select',
     description: 'Automatic sends with Enter on wide screens; on narrow screens Enter makes a new line and Shift+Enter sends. Ctrl+Enter or Command+Enter always sends.',
     options: [{ v: 'auto', l: 'Automatic' }, { v: 'enter', l: 'Enter' },

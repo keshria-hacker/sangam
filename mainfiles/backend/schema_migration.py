@@ -297,6 +297,9 @@ SETTINGS_TABLE: dict[str, dict] = {
     # P49-UI42: copy message format (mirrors settings_schema.js).
     "copyMessageFormat": {"type": "select", "default": "markdown",
                           "options": ["markdown", "plain"]},
+    # P50-UI43: message action labels (mirrors settings_schema.js).
+    "messageActionLabels": {"type": "select", "default": "words",
+                            "options": ["words", "icons"]},
 }
 
 

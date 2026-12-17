@@ -358,6 +358,8 @@ export function ensureThinkingPanel(node, opts = {}) {
     try {
       localStorage.setItem(THINKING_OPEN_KEY, details.open ? '1' : '0');
     } catch { /* private mode: choice lasts this reply only */ }
+    // P50-UI43: paint reasoning deferred while collapsed.
+    if (details.open) renderPendingReasoning(section);
   });
   const body = node.querySelector('.msg-body');
   const ref = body?.querySelector('.msg-content')
@@ -396,7 +398,8 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
   };
   let text = labels[phase] || labels.connecting;
   if (phase === 'done' && elapsedSec !== null) {
-    text = section.querySelector('.msg-reasoning-content:not([hidden])')
+    text = section.pendingReasoning
+      || section.querySelector('.msg-reasoning-content:not([hidden])')
       ? `Thought for ${elapsedSec}s` : `Done — ${elapsedSec}s`;
   }
   if (label) label.textContent = text;
@@ -421,6 +424,21 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
  * showThinking preference hides the reasoning text only; the honest
  * activity steps stay available either way.
  */
+// P50-UI43: collapsed Thinking defers the reasoning render.
+function renderPendingReasoning(section) {
+  const contentEl = section.querySelector('.msg-reasoning-content');
+  const text = section.pendingReasoning || '';
+  if (!contentEl || section.renderedReasoning === text) return;
+  section.renderedReasoning = text;
+  contentEl.hidden = !text;
+  contentEl.innerHTML = renderMarkdown(text);
+  if (text.includes('```')) {
+    import('../../shared/markdown.js').then((mod) => {
+      if (section.renderedReasoning === text) mod.enhanceCodeBlocks(contentEl);
+    }).catch(() => {});
+  }
+}
+
 export function showReasoningInNode(node, text, opts = {}) {
   const { getThinkingDisplay } = opts.thinkingState || {};
   const displayPref = getThinkingDisplay ? getThinkingDisplay() : 'collapse';
@@ -430,13 +448,9 @@ export function showReasoningInNode(node, text, opts = {}) {
     const secs = Math.floor((Date.now() - Number(section.dataset.thinkStart)) / 1000);
     elapsedEl.textContent = secs > 0 ? `· ${secs}s` : '';
   }
-  const contentEl = section.querySelector('.msg-reasoning-content');
-  if (!contentEl || displayPref === 'hide') return;
-  contentEl.hidden = !text;
-  contentEl.innerHTML = renderMarkdown(text || '');
-  import('../../shared/markdown.js').then(mod => {
-    mod.enhanceCodeBlocks(contentEl);
-  }).catch(() => {});
+  section.pendingReasoning = text || '';
+  if (displayPref === 'hide') return;
+  if (section.querySelector('details')?.open) renderPendingReasoning(section);
 }
 
 
@@ -1573,6 +1587,11 @@ function wireCopyMessage(button, message, node) {
         const rendered = node?.querySelector('article.assistant-response, .msg-content');
         if (rendered?.innerText?.trim()) text = rendered.innerText.trim();
       }
+      // P50-UI43: an empty reply copied '' and claimed success.
+      if (!text.trim()) {
+        showToast({ type: 'info', title: 'Nothing to copy' });
+        return;
+      }
       await copyTextToClipboard(text);
       showToast({ type: 'success', title: 'Message copied' });
     } catch {
@@ -1624,17 +1643,30 @@ function wireCopySelection(node) {
 // in the More menu so the reply row stays calm. An action fills the
 // composer (review first) or sends straight away, per its valve.
 let customActionsCache = { at: 0, actions: [] };
+let customActionsFlight = null;
+let customActionsToastAt = 0;
 async function loadCustomActions() {
   if (Date.now() - customActionsCache.at < 30_000) return customActionsCache.actions;
-  try {
-    const data = await (await apiFetch('/ext/actions-filters')).json();
-    const actions = (Array.isArray(data?.actions) ? data.actions : [])
-      .filter((a) => a && a.enabled !== false && a.label && a.prompt);
-    customActionsCache = { at: Date.now(), actions };
-  } catch {
-    customActionsCache = { at: Date.now(), actions: [] };
-  }
-  return customActionsCache.actions;
+  // P50-UI43: one shared fetch; failure announced, retried soon.
+  customActionsFlight ??= (async () => {
+    try {
+      const data = await (await apiFetch('/ext/actions-filters')).json();
+      const actions = (Array.isArray(data?.actions) ? data.actions : [])
+        .filter((a) => a && a.enabled !== false && a.label && a.prompt);
+      customActionsCache = { at: Date.now(), actions };
+    } catch {
+      customActionsCache = { at: Date.now() - 25_000, actions: [] };
+      if (Date.now() - customActionsToastAt > 30_000) {
+        customActionsToastAt = Date.now();
+        showToast({ type: 'error', title: 'Your custom actions could not be loaded',
+          message: 'They are missing from the More menu for now. Try again in a moment.' });
+      }
+    } finally {
+      customActionsFlight = null;
+    }
+    return customActionsCache.actions;
+  })();
+  return customActionsFlight;
 }
 
 function wireCustomActions(node, msg) {
@@ -1669,13 +1701,27 @@ function wireCustomActions(node, msg) {
   });
 }
 
+// P50-UI43: one More menu open; outside press closes it.
+let openMessageMenu = null;
+function closeOtherMessageMenus(except) {
+  if (openMessageMenu && openMessageMenu.node !== except) openMessageMenu.close();
+}
+document.addEventListener('pointerdown', (event) => {
+  if (openMessageMenu && !openMessageMenu.node.contains(event.target)) {
+    openMessageMenu.close();
+  }
+});
+
 function wireMessageActions(node) {
   const trigger = node.querySelector('.msg-more-btn');
   const menu = node.querySelector('.msg-more-menu');
   if (!trigger || !menu) return null;
   const setOpen = (open) => {
+    if (open) closeOtherMessageMenus(node);
     menu.classList.toggle('hidden', !open);
     trigger.setAttribute('aria-expanded', String(open));
+    if (open) openMessageMenu = { node, close: () => setOpen(false) };
+    else if (openMessageMenu?.node === node) openMessageMenu = null;
   };
   const dismiss = () => {
     const restoreFocus = menu.contains(document.activeElement);
@@ -1684,6 +1730,17 @@ function wireMessageActions(node) {
   };
   trigger.addEventListener('click', () => setOpen(menu.classList.contains('hidden')));
   menu.addEventListener('click', dismiss);
+  menu.addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = [...menu.querySelectorAll('button:not([disabled]):not(.hidden)')];
+    if (!items.length) return;
+    event.preventDefault();
+    const at = items.indexOf(document.activeElement);
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+        : (at + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[next].focus();
+  });
   node.querySelector('.msg-actions').addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || menu.classList.contains('hidden')) return;
     event.preventDefault();
@@ -1733,7 +1790,8 @@ function buildMessageNode(msg, {
       // P26-PERF: share dialog module loads on first Share click.
       import('../sidebar/chat_sharing.js')
         .then((m) => m.openShareDialog(chatId, moreButton, { messageId: msg.id }))
-        .catch(() => {});
+        .catch(() => showToast({ type: 'error', title: 'Could not open that panel',
+          message: 'Share could not load. Try again in a moment.' }));
     }
   };
   const chatId = getActiveChatId?.();
@@ -1757,11 +1815,11 @@ function buildMessageNode(msg, {
         <div class="msg-content">${getSetting('renderUserMarkdown') === true ? renderMarkdown(msg.content) : escapeHtml(msg.content)}</div>
         ${mediaHtml(msg, { chatId, messageId: msg.id })}
         <div class="msg-actions always-visible" role="group" aria-label="Message actions">
-          <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> Edit</button>
-          <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+          <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> <span class="msg-action-label">Edit</span></button>
+          <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
           <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
           ${hasMoreActions ? `
-          <button type="button" class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
+          <button type="button" class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> <span class="msg-action-label">More</span></button>
           <div class="msg-more-menu hidden" data-test-id="msg-more-menu" role="group" aria-label="More message actions">
             ${branchMessage ? `<button type="button" class="msg-action-btn branch-msg-btn${msg.id ? '' : ' hidden'}"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branch from here</button>` : ''}
             ${quoteMessage ? '<button type="button" class="msg-action-btn quote-msg-btn">Quote in draft</button>' : ''}
@@ -1825,6 +1883,7 @@ function buildMessageNode(msg, {
         adiv.innerHTML = '<button class="msg-edit-save">Save</button><button class="msg-edit-cancel">Cancel</button>';
         ta.after(adiv);
         ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
         let saving = false;
 
         async function doSave() {
@@ -1868,7 +1927,8 @@ function buildMessageNode(msg, {
           if (saving) return;
           var rst = document.createElement("div");
           rst.className = "msg-content";
-          rst.innerHTML = escapeHtml(origText);
+          rst.innerHTML = getSetting('renderUserMarkdown') === true
+            ? renderMarkdown(origText) : escapeHtml(origText);
           ta.replaceWith(rst);
           editBtn.classList.remove("hidden");
           adiv.remove();
@@ -1877,6 +1937,8 @@ function buildMessageNode(msg, {
         adiv.querySelector(".msg-edit-save").addEventListener("click", doSave);
         adiv.querySelector(".msg-edit-cancel").addEventListener("click", doCancel);
         ta.addEventListener("keydown", function(e) {
+          // P50-UI43: IME composition keys are not Save/Cancel.
+          if (e.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSave(); }
           if (e.key === "Escape") { e.preventDefault(); doCancel(); }
         });
@@ -1961,12 +2023,12 @@ function buildMessageNode(msg, {
       ${mediaHtml(msg, { chatId, messageId: msg.id })}
       ${labelMarkup(msg.labels)}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
-        <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+        <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
         <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
         ${msg.interrupted ? `<span class="msg-stopped" data-test-id="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
         ${!msg.interrupted && msg.generation?.truncated === true ? '<span class="msg-stopped" data-test-id="msg-truncated">Stopped at the length limit — this reply may be incomplete</span>' : ''}
         ${(msg.interrupted || msg.generation?.truncated === true) && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
-        <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> Regenerate</button>
+        <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> <span class="msg-action-label">Regenerate</span></button>
         ${Array.isArray(msg.generation?.versions) && msg.generation.versions.length ? `<span class="msg-version-pager" data-test-id="msg-version-pager" role="group" aria-label="Earlier versions of this reply">
           <button type="button" class="msg-action-btn version-prev-btn" aria-label="View earlier version">‹</button>
           <span class="msg-version-label">Version ${msg.generation.versions.length + 1} of ${msg.generation.versions.length + 1}</span>
@@ -1974,8 +2036,8 @@ function buildMessageNode(msg, {
           <button type="button" class="msg-action-btn version-restore-btn" hidden>Use this version</button>
         </span>` : ''}
         ${msg.generation?.edited_at ? '<span class="msg-edited" data-test-id="msg-edited">Edited</span>' : ''}
-        <button class="msg-action-btn save-msg-btn" aria-label="Save as Markdown file"><i class="fa-regular fa-bookmark" aria-hidden="true"></i> Save</button>
-        <button class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
+        <button class="msg-action-btn save-msg-btn" aria-label="Save as Markdown file"><i class="fa-regular fa-bookmark" aria-hidden="true"></i> <span class="msg-action-label">Save</span></button>
+        <button class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> <span class="msg-action-label">More</span></button>
         <div class="msg-more-menu hidden" data-test-id="msg-more-menu" role="group" aria-label="More message actions">
         <button type="button" class="msg-action-btn save-artifact-btn">Save as document</button>
         ${getProjectId?.() && msg.content?.trim() ? `<button type="button" class="msg-action-btn save-project-reply-btn${msg.id ? '' : ' hidden'}">Save reply to project</button>` : ''}
@@ -1997,8 +2059,8 @@ function buildMessageNode(msg, {
         <button class="msg-action-btn quality-msg-btn" aria-label="Check this message's writing quality"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Check writing</button>
         <button class="msg-action-btn humanize-msg-btn" aria-label="Rewrite this message in plainer, more natural phrasing"><i class="fa-solid fa-pen" aria-hidden="true"></i> Natural rewrite</button>
         ${window.__sangamVoice ? '<button class="msg-action-btn speak-msg-btn" aria-label="Read aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Speak</button>' : ''}
-        ${msg.id ? `<button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs up" data-value="up"${msg.feedback === 'up' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
-        <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs down" data-value="down"${msg.feedback === 'down' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>` : ''}
+        ${msg.id ? `<button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs up" data-value="up" aria-pressed="${msg.feedback === 'up'}"><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
+        <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs down" data-value="down" aria-pressed="${msg.feedback === 'down'}"><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>` : ''}
         </div>
       </div>
     </div>`; // Copy button
@@ -2028,38 +2090,33 @@ function buildMessageNode(msg, {
     // through the same path a reopen uses.
     document.dispatchEvent(new CustomEvent('sangam:reload-active-chat'));
   };
-  node.querySelector('.edit-reply-btn')?.addEventListener('click', async () => {
-    const { openEditAssistant } = await import('./chat_panels.js');
-    openEditAssistant({ chatId, message: msg, onSaved: refreshAfterPanel });
-  });
-  node.querySelector('.side-chat-btn')?.addEventListener('click', async () => {
-    const { openSideChat } = await import('./chat_panels.js');
-    openSideChat({ chatId, messageId: msg.id,
-                   modelId: getSelectedModel?.()?.id || msg.model,
-                   onKept: refreshAfterPanel });
-  });
-  node.querySelector('.rewrite-btn')?.addEventListener('click', async () => {
-    const { openRewrite } = await import('./chat_panels.js');
-    openRewrite({ chatId, message: msg,
-                  modelId: getSelectedModel?.()?.id || msg.model,
-                  onSaved: refreshAfterPanel });
-  });
-  node.querySelector('.overview-btn')?.addEventListener('click', async () => {
-    const { openOverview } = await import('./chat_panels.js');
-    openOverview({ chatId, onChanged: refreshAfterPanel });
-  });
-  node.querySelector('.bg-command-btn')?.addEventListener('click', async () => {
-    const { openBackgroundCommand } = await import('./chat_panels.js');
-    openBackgroundCommand({ chatId,
-      modelId: getSelectedModel?.()?.id || msg.model,
-      onDone: refreshAfterPanel });
-  });
-  node.querySelector('.multi-ask-btn')?.addEventListener('click', async () => {
-    const { openMultiAsk } = await import('./chat_panels.js');
-    const prompt = (getMessages?.() || []).filter((m) => m.role === 'user').at(-1);
-    openMultiAsk({ chatId, initialPrompt: prompt?.content || '',
-                   onKept: refreshAfterPanel });
-  });
+  // P50-UI43: lazy panel failures say so, never silent.
+  const openPanel = async (load, open) => {
+    try { open(await load()); } catch {
+      showToast({ type: 'error', title: 'Could not open that panel',
+        message: 'Try again in a moment.' });
+    }
+  };
+  const panels = () => import('./chat_panels.js');
+  node.querySelector('.edit-reply-btn')?.addEventListener('click', () => openPanel(panels,
+    (m) => m.openEditAssistant({ chatId, message: msg, onSaved: refreshAfterPanel })));
+  node.querySelector('.side-chat-btn')?.addEventListener('click', () => openPanel(panels,
+    (m) => m.openSideChat({ chatId, messageId: msg.id,
+      modelId: getSelectedModel?.()?.id || msg.model, onKept: refreshAfterPanel })));
+  node.querySelector('.rewrite-btn')?.addEventListener('click', () => openPanel(panels,
+    (m) => m.openRewrite({ chatId, message: msg,
+      modelId: getSelectedModel?.()?.id || msg.model, onSaved: refreshAfterPanel })));
+  node.querySelector('.overview-btn')?.addEventListener('click', () => openPanel(panels,
+    (m) => m.openOverview({ chatId, onChanged: refreshAfterPanel })));
+  node.querySelector('.bg-command-btn')?.addEventListener('click', () => openPanel(panels,
+    (m) => m.openBackgroundCommand({ chatId,
+      modelId: getSelectedModel?.()?.id || msg.model, onDone: refreshAfterPanel })));
+  node.querySelector('.multi-ask-btn')?.addEventListener('click', () => openPanel(panels,
+    (m) => {
+      const prompt = (getMessages?.() || []).filter((x) => x.role === 'user').at(-1);
+      m.openMultiAsk({ chatId, initialPrompt: prompt?.content || '',
+        onKept: refreshAfterPanel });
+    }));
   const versions = Array.isArray(msg.generation?.versions) ? msg.generation.versions : [];
   if (versions.length) {
     let viewing = versions.length; // index of current; < length = a version
@@ -2121,7 +2178,11 @@ function buildMessageNode(msg, {
   const saveArtifact = node.querySelector('.save-artifact-btn');
   let savedArtifactId;
   saveArtifact.addEventListener('click', async () => {
-    if (saveArtifact.disabled || !msg.content?.trim()) return;
+    if (saveArtifact.disabled) return;
+    if (!msg.content?.trim()) {
+      showToast({ type: 'info', title: 'Nothing to save' });
+      return;
+    }
     saveArtifact.disabled = true;
     let finish;
     try {
@@ -2155,6 +2216,10 @@ function buildMessageNode(msg, {
   });
   saveBtn?.addEventListener('click', async () => {
     if (saveBtn.disabled) return;
+    if (!msg.content?.trim()) {
+      showToast({ type: 'info', title: 'Nothing to save' });
+      return;
+    }
     saveBtn.disabled = true;
     const finish = startChatAction(saveBtn);
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 16);
@@ -2225,19 +2290,28 @@ function buildMessageNode(msg, {
   // Inspector, where its tool calls, sources, and artifacts are shown
   // next to chat — no tab hop to review evidence.
   const inspectBtn = node.querySelector('.inspect-msg-btn');
-  inspectBtn?.addEventListener('click', async () => {
-    const { inspectMessage } = await import('../inspector/inspector.js');
-    inspectMessage(msg, { origin: moreBtn, subscribeMessages, chatId });
-  });
+  inspectBtn?.addEventListener('click', () => openPanel(
+    () => import('../inspector/inspector.js'),
+    (m) => m.inspectMessage(msg, { origin: moreBtn, subscribeMessages, chatId })));
 
   // Speak button (voice feature) — toggles to Stop while speaking
   const speakBtn = node.querySelector('.speak-msg-btn');
   if (speakBtn) {
     const baseHtml = speakBtn.innerHTML;
     speakBtn.addEventListener('click', async () => {
-      const m = await import('../voice/voice.js');
       const article = node.querySelector('article.assistant-response');
-      m.speakText(article ? article.innerText : (msg.content || ''), node);
+      const text = article ? article.innerText : (msg.content || '');
+      if (!text.trim()) {
+        showToast({ type: 'info', title: 'Nothing to read aloud' });
+        return;
+      }
+      try {
+        const m = await import('../voice/voice.js');
+        m.speakText(text, node);
+      } catch {
+        showToast({ type: 'error', title: 'Could not read this aloud',
+          message: 'Voice could not load. Try again in a moment.' });
+      }
     });
     // Reflect controller state on this button
     import('../voice/voice.js').then((m) => {
@@ -2273,6 +2347,10 @@ function buildMessageNode(msg, {
   const checkBtn = node.querySelector('.quality-msg-btn');
   checkBtn?.addEventListener('click', async () => {
     if (checkBtn.disabled) return;
+    if (!msg.content?.trim()) {
+      showToast({ type: 'info', title: 'Nothing to check' });
+      return;
+    }
     checkBtn.disabled = true;
     const panel = qualityPanel();
     panel.innerHTML = '<p>Checking writing…</p>';
@@ -2302,6 +2380,10 @@ function buildMessageNode(msg, {
   const rewriteBtn = node.querySelector('.humanize-msg-btn');
   rewriteBtn?.addEventListener('click', async () => {
     if (rewriteBtn.disabled) return;
+    if (!msg.content?.trim()) {
+      showToast({ type: 'info', title: 'Nothing to rewrite' });
+      return;
+    }
     rewriteBtn.disabled = true;
     const panel = qualityPanel();
     panel.innerHTML = '<p>Rewriting for readability…</p>';
@@ -2342,8 +2424,13 @@ function buildMessageNode(msg, {
 
   // Feedback buttons (thumbs up/down) — persisted via the messages API.
   // Clicking the active thumb again clears the feedback (toggle-off undo).
+  let feedbackSaving = false;
   node.querySelectorAll('.feedback-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      // P50-UI43: guard the toggle against double-click races.
+      if (feedbackSaving) return;
+      feedbackSaving = true;
+      node.querySelectorAll('.feedback-btn').forEach((b) => { b.disabled = true; });
       const value = btn.dataset.value;                 // "up" | "down"
       const wasActive = btn.classList.contains('feedback-active');
       // Server clears feedback when the same value is re-sent (toggle-off undo),
@@ -2351,7 +2438,7 @@ function buildMessageNode(msg, {
       // Optimistic UI: flip active state immediately, revert on failure.
       node.querySelectorAll('.feedback-btn').forEach((b) => {
         b.classList.remove('feedback-active');
-        b.removeAttribute('aria-pressed');
+        b.setAttribute('aria-pressed', 'false');
       });
       if (!wasActive) {
         btn.classList.add('feedback-active');
@@ -2371,7 +2458,7 @@ function buildMessageNode(msg, {
         // Revert optimistic update on failure.
         node.querySelectorAll('.feedback-btn').forEach((b) => {
           b.classList.remove('feedback-active');
-          b.removeAttribute('aria-pressed');
+          b.setAttribute('aria-pressed', 'false');
         });
         const saved = msg.feedback;
         if (saved) {
@@ -2380,6 +2467,9 @@ function buildMessageNode(msg, {
           activeBtn?.setAttribute('aria-pressed', 'true');
         }
         showToast({ type: 'error', title: 'Could not save feedback', message: err.message || 'Please try again.' });
+      } finally {
+        feedbackSaving = false;
+        node.querySelectorAll('.feedback-btn').forEach((b) => { b.disabled = false; });
       }
     });
   });

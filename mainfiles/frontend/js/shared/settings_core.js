@@ -52,6 +52,7 @@ export const SETTINGS_CORE = [
   ["homeRecentChats","select","3",["3","5","8"]],
   ["messageActionsVisibility","select","latest",["latest","always","hover"]],
   ["copyMessageFormat","select","markdown",["markdown","plain"]],
+  ["messageActionLabels","select","words",["words","icons"]],
   ["composerSendKey","select","auto",["auto","enter","modifier"]],
   ["composerSize","select","compact",["compact","comfortable","roomy"]],
   ["composerPlaceholder","string","",[]],
