@@ -1,5 +1,25 @@
 # Sangam changelog
 
+## Phase 49 (2026-12-17) — P49-PERF-MOBILE
+- Startup: existing-database `init_db` 210 → 11 statements
+  (one sqlite_master scan replaces create_all checkfirst's 184
+  PRAGMAs, the CREATE IF NOT EXISTS set and the FTS opt-out
+  DROP churn; anything missing still runs the exact old DDL —
+  interleaved medians ~115–195 ms → ~15–60 ms on the throttled
+  VM, statement count is the exact claim).
+- Mobile: sidebar chat-list reload revalidates by ETag
+  (unchanged → 304/0 B instead of the whole 100-row body,
+  pagination cursor rides both answers).
+- Exactly-once siblings closed: chat create and artifact
+  create (diagram saves ride it) accept an idempotency key —
+  double-tap/lost response replays instead of duplicating;
+  refusals burn no intent; unkeyed callers unchanged. Frontend
+  intent keys use the secure-context fallback for the LAN phone.
+- Stress: 10 simultaneous same-key creates mint one row;
+  150-chat history stays a bounded 100-row page. First-load
+  450,075 → 450,292 B gz (budget 455,000 not raised). Counts
+  729/4/0. Detail: `docs/planning/phase49/P49-PERF.md`.
+
 ## Phase 48 COMPLETE (2026-12-17)
 - Phase 48 COMPLETE (2026-12-17): undo journal (persistent journal with real restore, soft-delete and file snapshots; list_undoable/undo_action tools 78→80, +3 routes), delegation x4 (list_agents/delegate_to_agent/get_delegation/cancel_delegation, →84), night queue + morning report (queue_for_night/night_report, →86 tools, +7 routes, night_items/night_reports, Alembic p48night1a2b3, explicit per-item/per-night caps, exactly-once runner, quiet-hours hold; nothing auto-activates/publishes/sends, no vendor-quota claim), wake-word feasibility verdict honestly not shipped (disabled setting + push-to-talk, SG-0676 stays Partial) + instant no-model commands + per-mode egress table (+2 voice routes), UI round 41 chat parity (Thinking Expand choice no longer overwritten by auto-collapse — the P1 fix, homeRecentChats setting 178, telling conditional poll), office reference-inspection HYPERLINK/AREAS/ISFORMULA/FORMULATEXT/SHEET/SHEETS in both engines (477 functions; CELL/INFO stay #NAME?, no faked platform identity) + 8 everyday tools, perf startup one-scan column upgrade (201→2 statements) + telling read-only conditional poll; milestone 9,002 passed-equivalent / 0 genuine / 112 skipped of 9,139 (24 round-robin sections over 665 top-level files + integration 42/42 reconciled: raw 8,892 passed / 93 failed / 112 skipped — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 1 split-run artifact standalone-green, 62 shape pins + 5 genuine fixed and delta-verified 260 passed / 0 failed / 1 skipped over the 24 previously-failing non-LAN files; no single green full run claimed), browser tabs 406 PASS + smoke 155 PASS, gates green. Shape 1,351 routes / 111 modules / 188 tables / Alembic 71 / 161 JS / 671 test files (665 top-level) / 29 tabs / 86 tools / 46 step types / 178 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 450,075 B gz (budget 455,000). Counts 729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested on his laptop; Phase 45–48 local only, push offer pending his answer, no further push without fresh explicit instruction. Owner retest pending (chat not claimed fixed for him, undo/delegation/night/instant-commands/UI41 landed in code only); QR pairing works on real phone, mobile-quality retest pending. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched.
 - Batches undo `e9c5f1f0`, delegate `73031a8b`, night `03f6a25a`, wake `cee17a8c`, ui41 `9f361680`, office/everyday `9918fdeb`/`62234953`/`42cec423`, perf `f8534626`; merges `fccad5f2`/`548da8de`/`2f34a659`/`5e500c80`/`890aa835`/`189688c4`; seams `f0ca8d17`/`eb991000`/`c3cd5132`.

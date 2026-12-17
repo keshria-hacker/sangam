@@ -140,12 +140,25 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
             payload.content = canonical_poster_content(payload.content)
         except PosterDesignError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    art, ver = stage_artifact(db, user.id, payload)
-    await db.commit()
-    # P3-48: persist the reproduce manifest only after the row commits.
-    if payload.reproduce is not None:
-        save_manifest(art.id, payload.reproduce)
-    return {"id": art.id, "version": ver.version}
+    # P49-PERF: exactly-once sibling — validation above is pure and
+    # runs before the claim (a refusal burns no intent); staging +
+    # commit + manifest are the claimed effect. A double-tap or a
+    # lost response on the phone used to duplicate the artifact
+    # (diagram saves ride this route too).
+    from ..single_call_once import rollback_on_error, run_create_once  # noqa: PLC0415, TID252 — deferred: lazy route module
+
+    async def _produce():
+        art, ver = stage_artifact(db, user.id, payload)
+        await db.commit()
+        # P3-48: persist the reproduce manifest only after commit.
+        if payload.reproduce is not None:
+            save_manifest(art.id, payload.reproduce)
+        return {"id": art.id, "version": ver.version}
+
+    return await run_create_once(
+        user.id, scope="artifact-create", label="artifact",
+        kind="artifact", key=payload.idempotency_key,
+        produce=rollback_on_error(db, _produce))
 
 
 class ArtifactDuplicateIn(BaseModel):

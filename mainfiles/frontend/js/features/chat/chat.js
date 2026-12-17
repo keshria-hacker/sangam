@@ -3031,6 +3031,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       let chatId = originChatId;
       if (!chatId) {
         const created = await (await apiPost('/chats', {
+          // P49-PERF: one intent key — a lost response retried by
+          // the send path replays this chat, never duplicates it.
+          idempotency_key: globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`,
           title: userMsg.content.slice(0, 60) || 'New chat', model: originModelId,
           ...(getSetting('newChatUsesSavedMemory') === false ? { disable_saved_memory: true } : {}),
         })).json();

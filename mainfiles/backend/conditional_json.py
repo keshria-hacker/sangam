@@ -41,21 +41,25 @@ from fastapi import Request
 from fastapi.responses import Response
 
 
-def _canonical_body(payload: dict) -> bytes:
+def _canonical_body(payload: dict | list) -> bytes:
     return json.dumps(
         payload, sort_keys=True, ensure_ascii=False, allow_nan=False,
         separators=(",", ":")).encode()
 
 
-def conditional_json(request: Request | None, payload: dict) -> Any:
+def conditional_json(request: Request | None, payload: dict | list,
+                     extra_headers: dict | None = None) -> Any:
     """``payload`` as a JSON response with ETag, or 304 when the
-    client's conditional matches. Plain dict when ``request`` is
-    None (direct callers/tests)."""
+    client's conditional matches. Plain payload when ``request`` is
+    None (direct callers/tests). P49-PERF: list payloads (chat
+    history) and extra headers (its pagination cursor, which must
+    ride both the 200 and the 304) are supported."""
     if request is None:
         return payload
     body = _canonical_body(payload)
     etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
-    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache",
+               **(extra_headers or {})}
     presented = (
         request.headers.get("x-sangam-if-none-match")
         or request.headers.get("if-none-match") or "")
