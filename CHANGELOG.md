@@ -1,5 +1,23 @@
 # Sangam changelog
 
+## Phase 43 (2026-12-17)
+- Search/extraction: renamed places continued (MP/
+  Gujarat/Rajasthan/UP/Goa old names, Stalingrad/Batavia/
+  Kampuchea/Byzantium/Edo/Canton), food transliterations,
+  Indian everyday acronyms (HSRP/RAC/UAN/ESIC/CGHS/BPL/
+  EWS/OBC/GSTIN/NOC/CKYC/NPA/KCC/MGNREGA/PDS/PHC/CHC/IPD/
+  NICU/EEG/USG/CBC/LFT/KFT/TSH/PMJAY; longest acronym
+  phrase matches first so GST cannot break GSTIN) and
+  joined/spaced compounds folding; scholarly/DC metadata
+  identity (arXiv/patent/report/dissertation/coverage/
+  relation/source/author institution), image-map area
+  links in markdown, `<menu>` list structure, checkbox/
+  radio value + unlabelled state, structured course/
+  product/restaurant fields, labelled-entry/bank-
+  statement chunk context; citation folding normalized,
+  never exact. Detail:
+  `docs/planning/phase43/P43-EXTRACT-RAG.md`.
+
 ## Phase 42 (2026-12-17)
 - Spreadsheet: bond-coupon family (PRICE/YIELD,
   COUP*, DURATION/MDURATION, ACCRINT/ACCRINTM,

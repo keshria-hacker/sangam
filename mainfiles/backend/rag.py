@@ -879,8 +879,14 @@ def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry fa
     date entries, a [time] chat export and a year timeline
     are the same shape — continuations opened mid-entry
     ("today", "entry 23 today") with the time/day/date/year
-    that names it lost. None when not a clean entry list
-    of one family."""
+    that names it lost. P43-EXTRACT-RAG: labelled numbered
+    entries (Question/Unit/Chapter/Item/Subject/Set/
+    Version/Class/Period/Lecture/Episode/Page/Slide/Rule/
+    Article/Section/Clause/Para/Week/Month N:) and a bank
+    statement's DD/MM/YYYY lines are the same shape — the
+    generic split orphaned the question/unit/chapter and
+    the transaction date that names the entry. None when
+    not a clean entry list of one family."""
     lines = [line for line in unit.splitlines() if line.strip()]
     prefix: list[str] = []
     while lines and len(prefix) < 2 and re.match(
@@ -907,6 +913,20 @@ def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry fa
         re.compile(r"^\s*\d{1,2}:\d{2}(?::\d{2})?"
                    r"\s*(?:am|pm)?\s+\S", re.IGNORECASE),
         re.compile(r"^\s*\d{4}\s*:\s+\S"),
+        # P43-EXTRACT-RAG: labelled numbered entries and
+        # bank-statement date lines. A clean list only,
+        # like the families above — every line must carry
+        # the same entry shape.
+        re.compile(
+            r"^\s*(?:Question|Unit|Chapter|Item|Subject|Set|"
+            r"Class|Period|Lecture|Episode|Page|Slide|Rule|"
+            r"Article|Section|Clause|Para|Week|Month)"
+            r"\s+\d+\s*[:.)-]\s+\S", re.IGNORECASE),
+        re.compile(r"^\s*Q\d+\s*[.)]\s+\S"),
+        re.compile(
+            r"^\s*Version\s+\d+(?:\.\d+)*\s*[:.)-]\s+\S",
+            re.IGNORECASE),
+        re.compile(r"^\s*\d{2}/\d{2}/\d{4}\s+\S"),
     )
     entry_re = next(
         (family for family in families
@@ -2352,6 +2372,114 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0912, PLR0915 — one fold p
             ("chessboard", "chess board"),
             ("wallpaper", "wall paper"),
             ("wristwatch", "wrist watch")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # P43-EXTRACT-RAG: renamed places continued, food
+    # transliterations, Indian everyday acronyms and
+    # joined compounds fold as presentation — still
+    # normalized, never exact; a different city still
+    # proves nothing.
+    for short, words in (
+            ("saugor", "sagar"),
+            ("hoshangabad", "narmadapuram"),
+            ("bhilsa", "vidisha"), ("amdavad", "ahmedabad"),
+            ("bhaunagar", "bhavnagar"),
+            ("junagarh", "junagadh"), ("kotah", "kota"),
+            ("ulwar", "alwar"), ("bhurtpore", "bharatpur"),
+            ("lakhnao", "lucknow"), ("akbarabad", "agra"),
+            ("bareli", "bareilly"), ("muttra", "mathura"),
+            ("dharmshala", "dharamshala"),
+            ("aijal", "aizawl"), ("pataliputra", "patna"),
+            ("tatanagar", "jamshedpur"),
+            ("kataka", "cuttack"),
+            ("bhuvaneswar", "bhubaneswar"),
+            ("orugallu", "warangal"),
+            ("indur", "nizamabad"),
+            ("tirupathi", "tirupati"),
+            ("rajamahendravaram", "rajahmundry"),
+            ("madhurai", "madurai"),
+            ("davanagere", "davangere"),
+            ("udipi", "udupi"), ("dharwar", "dharwad"),
+            ("bagalkote", "bagalkot"), ("panjim", "panaji"),
+            ("madgaon", "margao"), ("mapuca", "mapusa"),
+            ("karikal", "karaikal"),
+            ("stalingrad", "volgograd"),
+            ("batavia", "jakarta"),
+            ("kampuchea", "cambodia"),
+            ("byzantium", "istanbul"), ("edo", "tokyo"),
+            ("canton", "guangzhou"),
+            ("katmandu", "kathmandu"),
+            ("thimpu", "thimphu"),
+            ("chhole", "chole"), ("dal", "daal"),
+            ("gobhi", "gobi"), ("mooli", "muli"),
+            ("pao", "pav"), ("missal", "misal"),
+            ("pohe", "poha"), ("uppuma", "upma"),
+            ("kheema", "keema"), ("kabab", "kebab"),
+            ("pakoda", "pakora"), ("bhajia", "bhajiya"),
+            ("rabdi", "rabri"), ("faluda", "falooda"),
+            ("chhas", "chaas"), ("sharbat", "sherbet"),
+            ("hsrp", "high security registration plate"),
+            ("rac", "reservation against cancellation"),
+            ("gnwl", "general waiting list"),
+            ("uan", "universal account number"),
+            ("esic", "employees state insurance corporation"),
+            ("esi", "employees state insurance"),
+            ("cghs", "central government health scheme"),
+            ("bpl", "below poverty line"),
+            ("apl", "above poverty line"),
+            ("ews", "economically weaker section"),
+            ("obc", "other backward classes"),
+            ("gstin",
+             "goods and services tax identification number"),
+            ("llpin",
+             "limited liability partnership identification "
+             "number"),
+            ("noc", "no objection certificate"),
+            ("ckyc", "central know your customer"),
+            ("npa", "non performing asset"),
+            ("kcc", "kisan credit card"),
+            ("mgnrega",
+             "mahatma gandhi national rural employment "
+             "guarantee act"),
+            ("nrega",
+             "national rural employment guarantee act"),
+            ("pds", "public distribution system"),
+            ("anm", "auxiliary nurse midwife"),
+            ("phc", "primary health centre"),
+            ("chc", "community health centre"),
+            ("ipd", "inpatient department"),
+            ("nicu", "neonatal intensive care unit"),
+            ("picu", "paediatric intensive care unit"),
+            ("hdu", "high dependency unit"),
+            ("eeg", "electroencephalogram"),
+            ("usg", "ultrasonography"),
+            ("cbc", "complete blood count"),
+            ("lft", "liver function test"),
+            ("kft", "kidney function test"),
+            ("rft", "renal function test"),
+            ("tsh", "thyroid stimulating hormone"),
+            ("pmjay", "pradhan mantri jan arogya yojana")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    for joined, spaced in (
+            ("handwash", "hand wash"),
+            ("facewash", "face wash"),
+            ("bodywash", "body wash"),
+            ("dishwash", "dish wash"),
+            ("headphone", "head phone"),
+            ("dustbin", "dust bin"),
+            ("dumbbell", "dumb bell"),
+            ("shuttlecock", "shuttle cock"),
+            ("suitcase", "suit case"),
+            ("bandaid", "band aid"),
+            ("saucepan", "sauce pan"),
+            ("buttermilk", "butter milk"),
+            ("jaljeera", "jal jeera"),
+            ("sugarcane", "sugar cane"),
+            ("watermelon", "water melon"),
+            ("muskmelon", "musk melon"),
+            ("pineapple", "pine apple"),
+            ("beetroot", "beet root"),
+            ("wheatgrass", "wheat grass"),
+            ("xray", "x ray")):
         folded = re.sub(rf"\b{joined}\b", spaced, folded)
     # "mrp 500 rupees" reorders to "maximum retail price
     # rupees 500" above; the currency word between the

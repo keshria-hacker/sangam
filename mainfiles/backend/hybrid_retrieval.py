@@ -1441,6 +1441,82 @@ _ACRONYM_EXPANSIONS = (
      r"for\s+your\s+information"),
     ("ui", "user interface", r"user\s+interface"),
     ("ux", "user experience", r"user\s+experience"),
+    # P43-EXTRACT-RAG: Indian everyday acronyms are how
+    # the user writes these (HSRP/RAC/UAN/ESIC/CGHS/BPL/
+    # EWS/OBC/GSTIN/NOC/CKYC/NPA/KCC/MGNREGA/PDS/PHC/CHC/
+    # IPD/NICU/EEG/USG/CBC/LFT/KFT/TSH/PMJAY); the
+    # expansion is the same evidence spelled out. sc/st/
+    # tan/din/fps/asha stay out — rival readings (saint/
+    # street, a colour, a noise, frames per second, a
+    # name) the short form cannot settle.
+    ("hsrp", "high security registration plate",
+     r"high[ -]security\s+registration\s+plate"),
+    ("rac", "reservation against cancellation",
+     r"reservation\s+against\s+cancellation"),
+    ("gnwl", "general waiting list",
+     r"general\s+waiting\s+list"),
+    ("uan", "universal account number",
+     r"universal\s+account\s+number"),
+    ("esic", "employees state insurance corporation",
+     r"employees\s+state\s+insurance\s+corporation"),
+    ("esi", "employees state insurance",
+     r"employees\s+state\s+insurance"),
+    ("cghs", "central government health scheme",
+     r"central\s+government\s+health\s+scheme"),
+    ("bpl", "below poverty line", r"below\s+poverty\s+line"),
+    ("apl", "above poverty line", r"above\s+poverty\s+line"),
+    ("ews", "economically weaker section",
+     r"economically\s+weaker\s+section"),
+    ("obc", "other backward classes",
+     r"other\s+backward\s+classes"),
+    ("gstin", "goods services tax identification number",
+     r"goods\s+and\s+services\s+tax\s+identification"
+     r"\s+number"),
+    ("llpin", "limited liability partnership identification number",
+     r"limited\s+liability\s+partnership\s+identification"
+     r"\s+number"),
+    ("noc", "no objection certificate",
+     r"no\s+objection\s+certificate"),
+    ("ckyc", "central know your customer",
+     r"central\s+know\s+your\s+customer"),
+    ("npa", "non performing asset",
+     r"non[ -]performing\s+asset"),
+    ("kcc", "kisan credit card", r"kisan\s+credit\s+card"),
+    ("mgnrega", "mahatma gandhi national rural employment guarantee act",
+     r"mahatma\s+gandhi\s+national\s+rural\s+employment"
+     r"\s+guarantee\s+act"),
+    ("nrega", "national rural employment guarantee act",
+     r"national\s+rural\s+employment\s+guarantee\s+act"),
+    ("pds", "public distribution system",
+     r"public\s+distribution\s+system"),
+    ("anm", "auxiliary nurse midwife",
+     r"auxiliary\s+nurse\s+midwife"),
+    ("phc", "primary health centre",
+     r"primary\s+health\s+cent(?:re|er)"),
+    ("chc", "community health centre",
+     r"community\s+health\s+cent(?:re|er)"),
+    ("ipd", "inpatient department",
+     r"in[ -]?patient\s+department"),
+    ("nicu", "neonatal intensive care unit",
+     r"neonatal\s+intensive\s+care\s+unit"),
+    ("picu", "paediatric intensive care unit",
+     r"p(?:ae|e)diatric\s+intensive\s+care\s+unit"),
+    ("hdu", "high dependency unit",
+     r"high\s+dependency\s+unit"),
+    ("eeg", "electroencephalogram", r"electroencephalogram"),
+    ("usg", "ultrasonography", r"ultrasonography"),
+    ("cbc", "complete blood count",
+     r"complete\s+blood\s+count"),
+    ("lft", "liver function test",
+     r"liver\s+function\s+test"),
+    ("kft", "kidney function test",
+     r"kidney\s+function\s+test"),
+    ("rft", "renal function test",
+     r"renal\s+function\s+test"),
+    ("tsh", "thyroid stimulating hormone",
+     r"thyroid\s+stimulating\s+hormone"),
+    ("pmjay", "pradhan mantri jan arogya yojana",
+     r"pradhan\s+mantri\s+jan\s+arogya\s+yojana"),
 )
 
 
@@ -1474,7 +1550,13 @@ def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spe
             r"(?i)\b(b|m)\.(tech|sc|com)\b",
             lambda m: m.group(1) + m.group(2), prepared)
     lowered = prepared.casefold()
-    for abbr, words, phrase in _ACRONYM_EXPANSIONS:
+    # P43-EXTRACT-RAG: longest phrase first — "goods and
+    # services tax" (GST) inside the GSTIN phrase appended
+    # "gst" mid-phrase and broke the longer match, so a
+    # GSTIN document never stated gstin.
+    for abbr, words, phrase in sorted(
+            _ACRONYM_EXPANSIONS,
+            key=lambda entry: len(entry[2]), reverse=True):
         if abbr in lowered:
             prepared = re.sub(
                 rf"(?i)\b{abbr}\b", f"{abbr} {words}", prepared)
@@ -2174,6 +2256,43 @@ _ALIAS_PAIRS = [
     ("jilapi", "jalebi"), ("halva", "halwa"),
     ("chapatti", "chapati"), ("wada", "vada"),
     ("oothappam", "uttapam"),
+    # P43-EXTRACT-RAG: the renamed-place list continued
+    # (MP/Gujarat/Rajasthan/UP/Goa old names, Leningrad's
+    # successors aside — Stalingrad/Batavia/Kampuchea/
+    # Byzantium/Edo/Canton) and food transliteration
+    # spellings of the same word. Karnavati (proposed,
+    # not official), Marwar/Mewar (regions) and
+    # saigon/ceylon/persia/holland (multi-word/historical,
+    # P41 record) stay out.
+    ("saugor", "sagar"), ("hoshangabad", "narmadapuram"),
+    ("bhilsa", "vidisha"), ("amdavad", "ahmedabad"),
+    ("bhaunagar", "bhavnagar"), ("junagarh", "junagadh"),
+    ("kotah", "kota"), ("ulwar", "alwar"),
+    ("bhurtpore", "bharatpur"), ("lakhnao", "lucknow"),
+    ("akbarabad", "agra"), ("bareli", "bareilly"),
+    ("muttra", "mathura"), ("dharmshala", "dharamshala"),
+    ("aijal", "aizawl"), ("pataliputra", "patna"),
+    ("tatanagar", "jamshedpur"), ("kataka", "cuttack"),
+    ("bhuvaneswar", "bhubaneswar"), ("orugallu", "warangal"),
+    ("indur", "nizamabad"), ("tirupathi", "tirupati"),
+    ("rajamahendravaram", "rajahmundry"),
+    ("madhurai", "madurai"), ("davanagere", "davangere"),
+    ("udipi", "udupi"), ("dharwar", "dharwad"),
+    ("bagalkote", "bagalkot"), ("panjim", "panaji"),
+    ("madgaon", "margao"), ("mapuca", "mapusa"),
+    ("karikal", "karaikal"), ("stalingrad", "volgograd"),
+    ("batavia", "jakarta"), ("kampuchea", "cambodia"),
+    ("byzantium", "istanbul"), ("edo", "tokyo"),
+    ("canton", "guangzhou"), ("katmandu", "kathmandu"),
+    ("thimpu", "thimphu"),
+    ("chhole", "chole"), ("daal", "dal"),
+    ("gobhi", "gobi"), ("mooli", "muli"),
+    ("pao", "pav"), ("missal", "misal"),
+    ("pohe", "poha"), ("uppuma", "upma"),
+    ("kheema", "keema"), ("kabab", "kebab"),
+    ("pakoda", "pakora"), ("bhajia", "bhajiya"),
+    ("rabdi", "rabri"), ("faluda", "falooda"),
+    ("chhas", "chaas"), ("sharbat", "sherbet"),
     ("ok", "okay"), ("viz", "namely"),
     ("hrs", "hour"), ("yrs", "year"), ("mos", "month"),
     ("mins", "minute"), ("secs", "second"), ("g", "gram"),
@@ -2378,6 +2497,15 @@ _SPACE_COMPOUNDS = {
         "book|shelf", "bed|sheet", "rain|coat",
         "volley|ball", "chess|board", "wall|paper",
         "wrist|watch",
+        # P43-EXTRACT-RAG: everyday joined/spaced pairs a
+        # searcher types either way (handwash/hand wash,
+        # buttermilk/butter milk, xray/x ray).
+        "hand|wash", "face|wash", "body|wash", "dish|wash",
+        "head|phone", "dust|bin", "dumb|bell",
+        "shuttle|cock", "suit|case", "band|aid",
+        "sauce|pan", "butter|milk", "jal|jeera",
+        "sugar|cane", "water|melon", "musk|melon",
+        "pine|apple", "beet|root", "wheat|grass", "x|ray",
     )
 }
 _SPACE_COMPOUND_JOINED = {
