@@ -3069,7 +3069,25 @@ everyday_tool_tool = ToolDefinition(
         "(rice_milling, like 'rice milling 100 quintal "
         "paddy, 67 kg rice per quintal'), gym members "
         "(gym_members, like 'gym 120 members, fee ₹800 "
-        "a month'); "
+        "a month'), jaggery from cane (jaggery_making, "
+        "like 'jaggery 10 tonne cane, 100 kg jaggery "
+        "per tonne'), cashew kernels from raw nuts "
+        "(cashew_kernels, like 'cashew 500 kg raw "
+        "nuts, 24 kg kernel per 100 kg'), rubber "
+        "tapping (rubber_tapping, like 'rubber 400 "
+        "trees, 0.4 kg latex a tree a month, 10 "
+        "months'), tea plucking (tea_plucking, like "
+        "'tea plucking 20 workers, 25 kg green leaf "
+        "a worker a day, 26 days'), a fish pond "
+        "(fish_pond, like 'fish pond 5000 "
+        "fingerlings, survived 4000 fish, 0.8 kg a "
+        "fish'), coir rope from fibre (coir_rope, "
+        "like 'coir rope 100 kg fibre, 12 metres "
+        "rope a kg'), turmeric drying "
+        "(turmeric_drying, like 'turmeric 20 quintal "
+        "fresh, 18 kg dry per quintal'), goat milk "
+        "(goat_milk, like 'goat milk 15 goats, 1.2 "
+        "litre a goat a day, 30 days'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -3227,7 +3245,14 @@ everyday_tool_tool = ToolDefinition(
                                  "cold_storage",
                                  "paan_leaves",
                                  "rice_milling",
-                                 "gym_members"]},
+                                 "gym_members",
+                                 "jaggery_making",
+                                 "cashew_kernels",
+                                 "rubber_tapping",
+                                 "tea_plucking", "fish_pond",
+                                 "coir_rope",
+                                 "turmeric_drying",
+                                 "goat_milk"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
