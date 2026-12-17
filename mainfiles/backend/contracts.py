@@ -89,13 +89,37 @@ _SECRET_PATTERNS = [
     # FIX2-REL: whole PEM block, not only the header line — the
     # base64 body is the secret.
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s*[A-Za-z0-9+/=]{8,})+"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     # FIX2-REL: Authorization Basic + session/CSRF cookies + URL
     # userinfo password rode through verbatim into logs/errors.
     re.compile(r"(?i)(basic\s+)[A-Za-z0-9+/=]{8,}"),
     re.compile(r"(?i)((?:sangam_session|sangam_csrf|session_id|sessionid|connect\.sid)\s*=)[^\s;,]+"),
     re.compile(r"(://[^/\s:@]+:)[^/\s@]+(@)"),
-    re.compile(r"(?i)(secret[_-]?key|secret|password|passwd|token|client_secret|api[_-]?key|access[_-]?key|secret[_-]?access[_-]?key|pass[_-]?code|passphrase|private[_-]?key|(?:verification|recovery|backup|security|pairing|access|mfa|two[_-]?factor)[_-]?code|(?:recovery|backup)[_-]?phrase|credential)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesssignature|secret|password|passwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code|(?:recovery|backup)[_\-]?phrase)\s*[:=]\s*['\"]?)[^\s,'\";]{4,}['\"]?"),
+    # FIX3-REL: shapes the memory-defense list already knew but the
+    # canonical scrub missed, plus quoted-JSON assignments (provider
+    # error bodies are JSON: {"password": "..."} rode through whole),
+    # short labelled values, generic Cookie/Authorization-Token
+    # headers, signed-URL params, DSN userinfo, truncated PEM body.
+    re.compile(r"[sr]k_(?:live|test)_[A-Za-z0-9]{16,}"),
+    re.compile(r"whsec_[A-Za-z0-9]{16,}"),
+    re.compile(r"SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"ya29\.[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"GOCSPX-[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"npm_[A-Za-z0-9]{20,}"),
+    re.compile(r"pypi-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"dckr_pat_[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"shpat_[A-Fa-f0-9]{16,}"),
+    re.compile(r"ASIA[0-9A-Z]{16}"),
+    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_\-]{30,}"),
+    re.compile(r"hooks\.slack\.com/services/[A-Za-z0-9/\-]{10,}"),
+    re.compile(r"discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"(?i)((?:set-)?cookie\s*:\s*)[^\r\n]+"),
+    re.compile(r"(?i)(authorization\s*:\s*(?:token|apikey|api-key)\s+)[^\s]+"),
+    re.compile(r"(://)[A-Za-z0-9_\-]{20,}(@)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])(((?:seed|recovery|backup)[_\- ]?phrase|mnemonic)\s*[:=]\s*)[a-z]+(?: [a-z]+){2,23}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesssignature|secret|password|passwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth)[\"']?\s*[:=]\s*[\"'])[^\"']+([\"'])"),
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
     # P14-STRESS: share-link tokens in URL paths (see response_events).
     re.compile(r"(/shared/)[A-Za-z0-9_\-]{16,}"),
@@ -226,7 +250,7 @@ class PaginationParams(BaseModel):
     def _clamp_limit(cls, value: Any) -> int:
         try:
             return max(1, min(int(value), 200))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 50
 
     @field_validator("offset", mode="before")
@@ -238,8 +262,10 @@ class PaginationParams(BaseModel):
         # ValidationError -> 500 (GET /api/artifacts?offset=-99,
         # GET /api/runs?offset=-1, found in the fix2 sweep).
         try:
-            return max(0, int(value))
-        except (TypeError, ValueError):
+            # FIX3-REL: clamp above too — offset=10**23 overflowed
+            # SQLite INTEGER in LIMIT/OFFSET and 500'd the list.
+            return max(0, min(int(value), 100_000_000))
+        except (TypeError, ValueError, OverflowError):
             return 0
 
 

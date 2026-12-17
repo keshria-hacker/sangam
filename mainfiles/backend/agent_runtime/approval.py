@@ -142,14 +142,19 @@ def _scrub_preview_text(text: str) -> str:
     text = redact_secrets(text)
     text = _URL_USERINFO_RE.sub(r"\1[redacted]\3", text)
     for pattern in _SECRET_IN_TEXT_RES:
-        if pattern.groups == 3:
-            text = pattern.sub(
-                lambda m: m.group(1) + m.group(2) + "[redacted]", text)
-        else:
-            text = pattern.sub(
-                lambda m: m.group(1)
-                + ("" if m.group(1)[-1:] in " \t" else " ")
-                + "[redacted]", text)
+        # FIX3-REL: the canonical scrub now keeps the label
+        # (api_key=***REDACTED***); do not re-redact its marker
+        # into a different spelling downstream.
+        def _sub(m, _groups=pattern.groups):  # noqa: ANN001, ANN202
+            if "REDACTED" in m.group(_groups):
+                return m.group(0)
+            if _groups == 3:
+                return m.group(1) + m.group(2) + "[redacted]"
+            return (m.group(1)
+                    + ("" if m.group(1)[-1:] in " \t" else " ")
+                    + "[redacted]")
+
+        text = pattern.sub(_sub, text)
     return text
 
 
