@@ -279,12 +279,28 @@ export function saveRecoverableDrafts(drafts, workspace = null) {
   const entries = validDrafts([...drafts].filter(([, text]) => text.length > 0));
   const saved = readSnapshot();
   if (!entries || !saved) return false;
-  if (!workspace) saved.drafts = entries;
-  else {
+  if (workspace) {
     const { tabId, chatId } = workspace;
     if (!WORKSPACE_ID.test(tabId) || (chatId !== null && !CHAT_ID.test(chatId))) return false;
-    if (entries.length) saved.workspaces.set(tabId, { chatId, drafts: entries });
-    else saved.workspaces.delete(tabId);
+  }
+  const apply = (list) => {
+    if (!workspace) saved.drafts = list;
+    else if (list.length) saved.workspaces.set(workspace.tabId, { chatId: workspace.chatId, drafts: list });
+    else saved.workspaces.delete(workspace.tabId);
+  };
+  // FIX4-CHAT-VOICE: one huge draft used to push the snapshot over
+  // the storage cap and silently disable recovery for EVERY draft.
+  // Drop the longest older entries until it fits; the last entry
+  // (the current composer) is never dropped for an older one.
+  let list = entries;
+  apply(list);
+  while (!writeSnapshot(saved) && list.length > 1) {
+    let longest = 0;
+    for (let i = 1; i < list.length - 1; i += 1) {
+      if (list[i][1].length > list[longest][1].length) longest = i;
+    }
+    list = list.filter((_, i) => i !== longest);
+    apply(list);
   }
   return writeSnapshot(saved);
 }
