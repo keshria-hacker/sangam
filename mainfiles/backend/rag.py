@@ -900,6 +900,25 @@ def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry fa
     group/team/grade/division entries and a bank
     statement's DD.MM.YYYY / YYYY/MM/DD / Mon DD YYYY
     lines likewise.
+    P46-EXTRACT-RAG: problem/point/test/bug/story/
+    epic/tutorial/assignment/quiz/exam/paper/annex/
+    form/field/column/row/cell/sheet/line/stanza/
+    season/disc/edition/revision/build/patch/hotfix/
+    commit/branch/tag/node/server/cluster/shard/
+    replica/worker/job/run/pipeline/gate/check/
+    control/policy/standard/criterion/objective/
+    deliverable/program/project/account/customer/
+    invoice/payment/transaction/receipt/shipment/
+    delivery/return/refund/claim/premium/loan/
+    deposit/withdrawal/transfer/balance/statement/
+    ledger/voucher/batch/lot/serial/asset/device/
+    sensor/meter/reading/sample/specimen/patient/
+    appointment/prescription/diagnosis/treatment/
+    procedure/surgery/therapy/workout/rep/kilometre/
+    mile/heat/race/game/foul/penalty/corner/throw/
+    serve/rally entries and a bank statement's
+    YYYY.MM.DD / DD-MM-YYYY / weekday / ordinal
+    lines likewise.
     None when
     not a clean entry list of one family."""
     lines = [line for line in unit.splitlines() if line.strip()]
@@ -954,7 +973,24 @@ def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry fa
             r"Room|Platform|Track|Lane|Dose|Ingredient|"
             r"Instruction|Note|Warning|Comment|Post|"
             r"Message|Goal|Priority|Group|Team|Grade|"
-            r"Division)"
+            # P46-EXTRACT-RAG: the labelled-entry list
+            # continued (school/work/software/ops/plan/
+            # finance/asset/medical/sport entries).
+            r"Division|Problem|Point|Test|Bug|Story|Epic|Tutorial|"
+            r"Assignment|Quiz|Exam|Paper|Annex|Form|Field|Column|"
+            r"Row|Cell|Sheet|Line|Stanza|Season|Disc|Edition|"
+            r"Revision|Build|Patch|Hotfix|Commit|Branch|Tag|Node|"
+            r"Server|Cluster|Shard|Replica|Worker|Job|Run|Pipeline|"
+            r"Gate|Check|Control|Policy|Standard|Criterion|"
+            r"Objective|Deliverable|Program|Project|Account|"
+            r"Customer|Invoice|Payment|Transaction|Receipt|"
+            r"Shipment|Delivery|Return|Refund|Claim|Premium|Loan|"
+            r"Deposit|Withdrawal|Transfer|Balance|Statement|Ledger|"
+            r"Voucher|Batch|Lot|Serial|Asset|Device|Sensor|Meter|"
+            r"Reading|Sample|Specimen|Patient|Appointment|"
+            r"Prescription|Diagnosis|Treatment|Procedure|Surgery|"
+            r"Therapy|Workout|Rep|Kilometre|Mile|Heat|Race|Game|"
+            r"Foul|Penalty|Corner|Throw|Serve|Rally)"
             r"\s+\d+\s*[:.)-]\s+\S", re.IGNORECASE),
         re.compile(r"^\s*Q\d+\s*[.)]\s+\S"),
         re.compile(
@@ -978,6 +1014,23 @@ def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry fa
             r"^\s*\d{4}/\d{1,2}/\d{1,2}\s+\S"),
         re.compile(
             r"^\s*[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}\s+\S"),
+        # P46-EXTRACT-RAG: a bank statement's remaining
+        # date spellings (2026.01.01 / 01-01-2026 /
+        # Thu 01 Jan 2026 / 1st January 2026); a
+        # two-digit year still does not fold (century
+        # is a guess). The entry boundary is the shape
+        # only — no day/month order is interpreted.
+        re.compile(
+            r"^\s*\d{4}\.\d{1,2}\.\d{1,2}\s+\S"),
+        re.compile(
+            r"^\s*\d{1,2}-\d{1,2}-\d{4}\s+\S"),
+        re.compile(
+            r"^\s*(?:Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun)"
+            r"\s+\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}\s+\S",
+            re.IGNORECASE),
+        re.compile(
+            r"^\s*\d{1,2}(?:st|nd|rd|th)\s+[A-Za-z]{3,9}"
+            r"\s+\d{4}\s+\S", re.IGNORECASE),
     )
     entry_re = next(
         (family for family in families
@@ -2839,8 +2892,254 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0912, PLR0915 — one fold p
             ("butterchicken", "butter chicken"),
             ("chickencurry", "chicken curry"),
             ("fishcurry", "fish curry"),
-            ("dalfry", "dal fry"),
+            ("dalfry", "daal fry"),
             ("palakpaneer", "palak paneer")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # P46-EXTRACT-RAG: renamed places continued, food
+    # transliterations, Indian everyday acronyms and
+    # joined compounds fold as presentation — still
+    # normalized, never exact; a different city, and a
+    # state-board phrase for a central-board quote,
+    # still prove nothing. (dal/veg compounds fold to
+    # the P43 daal/vegetarian forms the spaced side
+    # already took; dalfry likewise.)
+    for short, words in (
+            ("roma", "rome"), ("oporto", "porto"),
+            ("saragossa", "zaragoza"), ("majorca", "mallorca"),
+            ("minorca", "menorca"), ("eivissa", "ibiza"),
+            ("nizza", "nice"), ("berne", "bern"), ("lucerne", "luzern"),
+            ("munchen", "munich"), ("koln", "cologne"),
+            ("nurnberg", "nuremberg"), ("hannover", "hanover"),
+            ("braunschweig", "brunswick"), ("kobenhavn", "copenhagen"),
+            ("goteborg", "gothenburg"), ("trondhjem", "trondheim"),
+            ("tammerfors", "tampere"), ("kovno", "kaunas"),
+            ("memel", "klaipeda"), ("posen", "poznan"),
+            ("stettin", "szczecin"), ("brunn", "brno"),
+            ("klausenburg", "cluj"), ("temesvar", "timisoara"),
+            ("jassy", "iasi"), ("uskub", "skopje"),
+            ("philippopolis", "plovdiv"), ("salonika", "thessaloniki"),
+            ("trebizond", "trabzon"), ("adalia", "antalya"),
+            ("brussa", "bursa"), ("iconium", "konya"),
+            ("dnipropetrovsk", "dnipro"), ("elisabethville", "lubumbashi"),
+            ("stanleyville", "kisangani"), ("gaberones", "gaborone"),
+            ("singapura", "singapore"), ("soerabaja", "surabaya"),
+            ("bandoeng", "bandung"), ("samarang", "semarang"),
+            ("djokjakarta", "yogyakarta"), ("hankow", "wuhan"),
+            ("dairen", "dalian"), ("tsingtao", "qingdao"),
+            ("swatow", "shantou"), ("chefoo", "yantai"),
+            ("hanseong", "seoul"), ("pusan", "busan"),
+            ("inchon", "incheon"), ("taegu", "daegu"),
+            ("kwangju", "gwangju"), ("taejon", "daejeon"),
+            ("jodhpore", "jodhpur"), ("puttiala", "patiala"),
+            ("bhatinda", "bathinda"), ("hushiarpur", "hoshiarpur"),
+            ("rohtuck", "rohtak"), ("kurnal", "karnal"),
+            ("mooradabad", "moradabad"), ("seharunpore", "saharanpur"),
+            ("furruckabad", "farrukhabad"), ("seetapore", "sitapur"),
+            ("oonao", "unnao"), ("joanpore", "jaunpur"),
+            ("mozuffarpore", "muzaffarpur"), ("haora", "howrah"),
+            ("moorshedabad", "murshidabad"), ("julpigoree", "jalpaiguri"),
+            ("dorjiling", "darjeeling"), ("kurrugpore", "kharagpur"),
+            ("brahmapur", "berhampur"), ("bolangir", "balangir"),
+            ("jajapore", "jajpur"), ("nagpore", "nagpur"),
+            ("umravati", "amravati"), ("kolhapore", "kolhapur"),
+            ("sattara", "satara"), ("julgaon", "jalgaon"),
+            ("rutnagherry", "ratnagiri"), ("chittledroog", "chitradurga"),
+            ("raichore", "raichur"), ("carwar", "karwar"),
+            ("anantapoor", "anantapur"), ("nawanagar", "jamnagar"),
+            ("mogadiscio", "mogadishu"), ("suji", "sooji"),
+            ("mung", "moong"), ("channa", "chana"), ("rajmah", "rajma"),
+            ("tanduri", "tandoori"), ("jhunka", "zhunka"),
+            ("chenna", "chhena"), ("hummous", "hummus"),
+            ("tahina", "tahini"), ("szechwan", "schezwan"),
+            ("khakhra", "khakra"), ("muthiya", "muthia"),
+            ("undhiyo", "undhiyu"), ("qahwa", "kahwa"),
+            ("shirmal", "sheermal"), ("vindalu", "vindaloo"),
+            ("shakuti", "xacuti"), ("bibik", "bebinca"),
+            ("khichuri", "khichdi"), ("sheekh", "seekh"),
+            ("shammi", "shami"), ("phirni", "firni"), ("bundi", "boondi"),
+            ("chiwda", "chivda"), ("gathia", "gathiya"),
+            ("bhujiya", "bhujia"), ("namkin", "namkeen"),
+            ("thalipith", "thalipeeth"), ("sarso", "sarson"),
+            ("bajri", "bajra"), ("jowari", "jowar"), ("satoo", "sattu"),
+            ("makana", "makhana"), ("thekuwa", "thekua"),
+            ("balushai", "balushahi"),
+            ("cpcb", "central pollution control board"),
+            ("ngt", "national green tribunal"),
+            ("imd", "india meteorological department"),
+            ("hal", "hindustan aeronautics limited"),
+            ("npcil", "nuclear power corporation of india limited"),
+            ("csir", "council of scientific and industrial research"),
+            ("icar", "indian council of agricultural research"),
+            ("iari", "indian agricultural research institute"),
+            ("ndri", "national dairy research institute"),
+            ("gsi", "geological survey of india"),
+            ("nrsc", "national remote sensing centre"),
+            ("vssc", "vikram sarabhai space centre"),
+            ("jipmer",
+             "jawaharlal institute of postgraduate medical "
+             "education and research"),
+            ("ccras", "central council for research in ayurvedic sciences"),
+            ("iiit", "indian institute of information technology"),
+            ("nift", "national institute of fashion technology"),
+            ("exim", "export import bank of india"),
+            ("ireda", "indian renewable energy development agency"),
+            ("nhpc", "national hydroelectric power corporation"),
+            ("dfccil", "dedicated freight corridor corporation of india"),
+            ("dgca", "directorate general of civil aviation"),
+            ("iwai", "inland waterways authority of india"),
+            ("cdac", "centre for development of advanced computing"),
+            ("stpi", "software technology parks of india"),
+            ("meity", "ministry of electronics and information technology"),
+            ("apeda",
+             "agricultural and processed food products export "
+             "development authority"),
+            ("mpeda", "marine products export development authority"),
+            ("dgft", "directorate general of foreign trade"),
+            ("ficci",
+             "federation of indian chambers of commerce "
+             "and industry"),
+            ("cii", "confederation of indian industry"),
+            ("nclat", "national company law appellate tribunal"),
+            ("sfio", "serious fraud investigation office"),
+            ("icai", "institute of chartered accountants of india"),
+            ("icsi", "institute of company secretaries of india"),
+            ("nhrc", "national human rights commission"),
+            ("ncw", "national commission for women"),
+            ("cic", "central information commission"),
+            ("cvc", "central vigilance commission"),
+            ("cbi", "central bureau of investigation"),
+            ("nia", "national investigation agency"),
+            ("nsg", "national security guard"),
+            ("crpf", "central reserve police force"),
+            ("bsf", "border security force"),
+            ("cisf", "central industrial security force"),
+            ("itbp", "indo tibetan border police"),
+            ("ndrf", "national disaster response force"),
+            ("ndma", "national disaster management authority"),
+            ("pmgsy", "pradhan mantri gram sadak yojana"),
+            ("pmjdy", "pradhan mantri jan dhan yojana"),
+            ("nptel", "national programme on technology enhanced learning"),
+            ("inflibnet", "information and library network"),
+            ("ippb", "india post payments bank"),
+            ("ircon", "indian railway construction"),
+            ("krcl", "konkan railway corporation limited"),
+            ("bmrc", "bangalore metro rail corporation"),
+            ("cmrl", "chennai metro rail limited"),
+            ("kmrl", "kochi metro rail limited"),
+            ("mrpl", "mangalore refinery and petrochemicals limited"),
+            ("nmdc", "national mineral development corporation"),
+            ("itdc", "india tourism development corporation"),
+            ("cbfc", "central board of film certification"),
+            ("ftii", "film and television institute of india"),
+            ("bcci", "board of control for cricket in india"),
+            ("aiff", "all india football federation"),
+            ("nalsa", "national legal services authority"),
+            ("icfre", "indian council of forestry research and education"),
+            ("dae", "department of atomic energy"),
+            ("anrf", "anusandhan national research foundation"),
+            ("tifr", "tata institute of fundamental research"),
+            ("prl", "physical research laboratory"),
+            ("cdri", "central drug research institute"),
+            ("cftri", "central food technological research institute"),
+            ("ngri", "national geophysical research institute"),
+            ("niot", "national institute of ocean technology"),
+            ("incois",
+             "indian national centre for ocean information "
+             "services"),
+            ("spcb", "state pollution control board"),
+            ("cgwb", "central ground water board"),
+            ("grse", "garden reach shipbuilders and engineers"),
+            ("irel", "indian rare earths limited"),
+            ("ucil", "uranium corporation of india"),
+            ("ecil", "electronics corporation of india limited"),
+            ("icssr", "indian council of social science research"),
+            ("ivri", "indian veterinary research institute"),
+            ("cmfri", "central marine fisheries research institute"),
+            ("lpsc", "liquid propulsion systems centre"),
+            ("aiia", "all india institute of ayurveda")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    for joined, spaced in (
+            ("schoolbus", "school bus"), ("pencilbox", "pencil box"),
+            ("geometrybox", "geometry box"), ("sketchbook", "sketch book"),
+            ("drawingbook", "drawing book"),
+            ("questionpaper", "question paper"),
+            ("answerkey", "answer key"), ("answersheet", "answer sheet"),
+            ("reportcard", "report card"), ("timetable", "time table"),
+            ("keychain", "key chain"), ("shoulderbag", "shoulder bag"),
+            ("slingbag", "sling bag"), ("totebag", "tote bag"),
+            ("travelbag", "travel bag"), ("shoppingbag", "shopping bag"),
+            ("paperbag", "paper bag"), ("plasticbag", "plastic bag"),
+            ("storeroom", "store room"), ("guestroom", "guest room"),
+            ("studyroom", "study room"), ("poojaroom", "pooja room"),
+            ("doorbell", "door bell"), ("doormat", "door mat"),
+            ("pillowcover", "pillow cover"),
+            ("cushioncover", "cushion cover"),
+            ("tablecloth", "table cloth"), ("handtowel", "hand towel"),
+            ("bathtowel", "bath towel"), ("broomstick", "broom stick"),
+            ("garbagebag", "garbage bag"), ("laundrybag", "laundry bag"),
+            ("sewingmachine", "sewing machine"), ("matchbox", "match box"),
+            ("matchstick", "match stick"), ("flashlight", "flash light"),
+            ("nightlamp", "night lamp"), ("tablelamp", "table lamp"),
+            ("tubelight", "tube light"), ("powercut", "power cut"),
+            ("extensionboard", "extension board"),
+            ("switchboard", "switch board"),
+            ("chargingcable", "charging cable"),
+            ("phonecover", "phone cover"), ("screenguard", "screen guard"),
+            ("temperedglass", "tempered glass"),
+            ("mobilecharger", "mobile charger"),
+            ("solarpanel", "solar panel"), ("watertank", "water tank"),
+            ("borewell", "bore well"), ("handpump", "hand pump"),
+            ("foodprocessor", "food processor"),
+            ("coffeemaker", "coffee maker"),
+            ("electrickettle", "electric kettle"),
+            ("waterfilter", "water filter"),
+            ("deepfreezer", "deep freezer"),
+            ("sandwichmaker", "sandwich maker"),
+            ("rollingpin", "rolling pin"),
+            ("choppingboard", "chopping board"), ("spicebox", "spice box"),
+            ("masalabox", "masala box"), ("pavbhaji", "pav bhaji"),
+            ("vadapav", "vada pav"), ("puranpoli", "puran poli"),
+            ("solkadhi", "sol kadhi"), ("rasmalai", "ras malai"),
+            ("gulabjamun", "gulab jamun"), ("kalajamun", "kala jamun"),
+            ("besanladdu", "besan laddu"), ("milkcake", "milk cake"),
+            ("mysorepak", "mysore pak"), ("gajarhalwa", "gajar halwa"),
+            ("masalatea", "masala tea"), ("greentea", "green tea"),
+            ("blacktea", "black tea"), ("blackcoffee", "black coffee"),
+            ("filtercoffee", "filter coffee"),
+            ("sweetlassi", "sweet lassi"), ("mangolassi", "mango lassi"),
+            ("alooparatha", "aloo paratha"),
+            ("paneerparatha", "paneer paratha"),
+            ("dalmakhani", "daal makhani"), ("daltadka", "daal tadka"),
+            ("chanamasala", "chana masala"), ("eggcurry", "egg curry"),
+            ("muttoncurry", "mutton curry"), ("prawncurry", "prawn curry"),
+            ("chickenfry", "chicken fry"), ("fishfry", "fish fry"),
+            ("roganjosh", "rogan josh"), ("dumaloo", "dum aloo"),
+            ("kadhaipaneer", "kadhai paneer"),
+            ("matarpaneer", "matar paneer"),
+            ("shahipaneer", "shahi paneer"),
+            ("paneertikka", "paneer tikka"),
+            ("paneerbhurji", "paneer bhurji"), ("aloogobi", "aloo gobi"),
+            ("bainganbharta", "baingan bharta"), ("mixveg", "mix vegetarian"),
+            ("mushroommasala", "mushroom masala"),
+            ("chowmein", "chow mein"), ("springroll", "spring roll"),
+            ("friedrice", "fried rice"), ("hakkanoodles", "hakka noodles"),
+            ("chillichicken", "chilli chicken"),
+            ("lemonrice", "lemon rice"), ("curdrice", "curd rice"),
+            ("coconutrice", "coconut rice"), ("tomatorice", "tomato rice"),
+            ("jeerarice", "jeera rice"),
+            ("coconutchutney", "coconut chutney"),
+            ("tomatochutney", "tomato chutney"),
+            ("mintchutney", "mint chutney"),
+            ("peanutchutney", "peanut chutney"),
+            ("mangopickle", "mango pickle"),
+            ("lemonpickle", "lemon pickle"),
+            ("mixedpickle", "mixed pickle"),
+            ("sambarpowder", "sambar powder"),
+            ("rasampowder", "rasam powder"),
+            ("garammasala", "garam masala"),
+            ("chaatmasala", "chaat masala"),
+            ("bananachips", "banana chips"),
+            ("jackfruitchips", "jackfruit chips")):
         folded = re.sub(rf"\b{joined}\b", spaced, folded)
     # "mrp 500 rupees" reorders to "maximum retail price
     # rupees 500" above; the currency word between the

@@ -36,6 +36,32 @@
   directions, the other three preserved through
   LibreOffice conversion (it reads them #NAME?).
   Detail: `docs/planning/phase46/P46-OFFICE.md`.
+## Phase 46 (2026-12-17)
+- P46-EXTRACT-RAG: search folds eighty-six renamed places
+  (Roma/Munchen/Kobenhavn/Salonika/Elisabethville/
+  Singapura/Hankow/Pusan/Jodhpore/Haora/Dorjiling/
+  Mogadiscio…), thirty-five food transliterations
+  (suji/moong/tanduri/khakhra/hummous…), eighty-six Indian
+  acronyms (CPCB/NGT/CSIR/GSI/IIIT/DGCA/NCLAT/CBI/PMGSY/
+  BCCI…) and 123 joined compounds (schoolbus/timetable/
+  storeroom/doorbell/pavbhaji/dalmakhani/garammasala…),
+  prefilter-spelled both ways (real-Chroma probe 46/46).
+  Extraction states recipe fat/video, movie/TV/book/course/
+  event/product/software/dataset/video/audio/music/game/
+  service/organisation/person/review/claim fields as
+  published (links stated, never fetched; family/body/
+  gender/tax facts stay unstated), FAQ/QA author/date/
+  upvotes provenance, ItemList published positions/order,
+  HowTo section/tip/direction/supply cost, open-dialog and
+  download filename/language/type honesty, and DC/
+  scholarly metadata identity (PMID/PMCID, DC audience/
+  provenance/coverage, PRISM/EPrints spellings, official
+  address, expiration). Labelled-entry (100 labels) and
+  bank-statement (2026.01.01/01-01-2026/weekday/ordinal)
+  chunks repeat their heading; citations fold the new
+  spellings normalized, never exact. Counts 729/4/0
+  unchanged; detail:
+  docs/planning/phase46/P46-EXTRACT-RAG.md.
 
 ## Phase 45 (2026-12-17)
 - Seam-2 fix: Files keyboard focus is preserved across a

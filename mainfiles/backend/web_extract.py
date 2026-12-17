@@ -283,7 +283,23 @@ def _empty_metadata() -> dict:
             "book_title": "", "series_title": "", "edition": "",
             "abstract_url": "", "fulltext_url": "",
             "technical_report_institution": "",
-            "patent_country": ""}
+            "patent_country": "",
+            # P46-EXTRACT-RAG: the rest of the scholarly/
+            # DC identity (PMID/PMCID/journal abbreviation,
+            # audience/provenance/spatial/temporal coverage,
+            # bibliographic citation/alternative title/
+            # abstract/is-part-of, eISSN/subtitle/issue
+            # name, thesis type/official address, article
+            # expiration).
+            "pmid": "", "pmcid": "",
+            "journal_abbreviation": "", "audience": "",
+            "provenance": "", "spatial_coverage": "",
+            "temporal_coverage": "",
+            "bibliographic_citation": "",
+            "alternative_title": "", "abstract": "",
+            "is_part_of": "", "eissn": "", "subtitle": "",
+            "issue_name": "", "thesis_type": "",
+            "official_url": "", "expiration": ""}
 
 
 def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
@@ -1225,10 +1241,23 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
     pages = (f"{first_page}-{last_page}"
              if first_page and last_page and first_page != last_page
              else first_page or last_page)
+    if not pages:
+        # P46-EXTRACT-RAG: an EPrints page range / PRISM
+        # starting-ending pages beside citation first/last.
+        pages = meta.get("eprints.pagerange") or ""
+        prism_first = meta.get("prism.startingpage") or ""
+        prism_last = meta.get("prism.endingpage") or ""
+        if not pages and prism_first:
+            pages = (f"{prism_first}-{prism_last}"
+                     if prism_last and prism_last != prism_first
+                     else prism_first)
     metadata = _empty_metadata()
     metadata.update({
         "description": (meta.get("description") or meta.get("og:description")
                         or meta.get("twitter:description")
+                        # P46-EXTRACT-RAG: a DC description
+                        # beside the meta/OG spellings.
+                        or meta.get("dc.description")
                         or _ld_text(structured, "description")),
         "author": author,
         "published": published,
@@ -1250,7 +1279,8 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         "canonical_url": canonical,
         # P44-EXTRACT-RAG: dc.type is the resource type
         # when og:type is absent; it was dropped whole.
-        "type": meta.get("og:type") or meta.get("dc.type") or (
+        "type": meta.get("og:type") or meta.get("dc.type")
+        or meta.get("eprints.type") or (
             _ld_text(structured, "@type").rsplit("/", 1)[-1]
             .rsplit(":", 1)[-1]),
         "image": (open_graph.get("image") or twitter.get("image")
@@ -1267,24 +1297,34 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                 or meta.get("prism.doi") or ""),
         "journal": (meta.get("citation_journal_title")
                     or meta.get("citation_conference_title")
-                    or meta.get("prism.publicationname") or ""),
+                    or meta.get("prism.publicationname")
+                    # P46-EXTRACT-RAG: an EPrints
+                    # publication beside the citation/PRISM
+                    # spellings.
+                    or meta.get("eprints.publication") or ""),
         "rights": meta.get("dc.rights") or "",
         # P42-EXTRACT-RAG: volume/issue/pages/ISSN/ISBN/
         # publisher complete the citation a reader needs
         # to find the paper; the section is where an
         # article sits in its publication.
         "volume": (meta.get("citation_volume")
-                   or meta.get("prism.volume") or ""),
+                   or meta.get("prism.volume")
+                   or meta.get("eprints.volume") or ""),
         "issue": (meta.get("citation_issue")
                   or meta.get("prism.number") or ""),
         "pages": pages,
         "issn": (meta.get("citation_issn")
-                 or meta.get("prism.issn") or ""),
-        "isbn": meta.get("citation_isbn") or "",
+                 or meta.get("prism.issn")
+                 or meta.get("eprints.issn") or ""),
+        "isbn": (meta.get("citation_isbn")
+                 or meta.get("eprints.isbn")
+                 or meta.get("prism.isbn") or ""),
         "publisher": (meta.get("citation_publisher")
-                      or meta.get("dc.publisher") or ""),
+                      or meta.get("dc.publisher")
+                      or meta.get("eprints.publisher") or ""),
         "section": (meta.get("article:section")
-                    or meta.get("prism.section") or ""),
+                    or meta.get("prism.section")
+                    or meta.get("citation_section") or ""),
         # P43-EXTRACT-RAG: a preprint/patent/report/
         # dissertation is found by its own number/name;
         # DC coverage/relation/source state what the work
@@ -1297,7 +1337,8 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         "dissertation": (meta.get("citation_dissertation_name")
                          or ""),
         "dissertation_institution": (
-            meta.get("citation_dissertation_institution") or ""),
+            meta.get("citation_dissertation_institution")
+            or meta.get("eprints.institution") or ""),
         "author_institution": ", ".join(author_institutions),
         "coverage": meta.get("dc.coverage") or "",
         "relation": meta.get("dc.relation") or "",
@@ -1314,7 +1355,8 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                        or meta.get("citation_inbook_title")
                        or ""),
         "series_title": meta.get("citation_series_title") or "",
-        "edition": meta.get("citation_edition") or "",
+        "edition": (meta.get("citation_edition")
+                    or meta.get("prism.edition") or ""),
         "abstract_url": _http_url(
             base_url,
             meta.get("citation_abstract_html_url") or ""),
@@ -1326,6 +1368,36 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
             or ""),
         "patent_country": (
             meta.get("citation_patent_country") or ""),
+        # P46-EXTRACT-RAG: PMID/PMCID/journal abbreviation,
+        # DC audience/provenance/coverage/bibliographic/
+        # alternative/abstract/is-part-of, PRISM eISSN/
+        # subtitle/issue name, EPrints thesis/official
+        # address and article expiration — the scholarly
+        # identity a reader needs to find and judge the
+        # work, stated as published (official address
+        # resolved like pdf_url, never fetched).
+        "pmid": meta.get("citation_pmid") or "",
+        "pmcid": meta.get("citation_pmcid") or "",
+        "journal_abbreviation": (
+            meta.get("citation_journal_abbrev") or ""),
+        "audience": meta.get("dc.audience") or "",
+        "provenance": meta.get("dc.provenance") or "",
+        "spatial_coverage": meta.get("dc.spatial") or "",
+        "temporal_coverage": meta.get("dc.temporal") or "",
+        "bibliographic_citation": (
+            meta.get("dc.bibliographiccitation") or ""),
+        "alternative_title": meta.get("dc.alternative") or "",
+        "abstract": (meta.get("dc.abstract")
+                     or meta.get("abstract") or ""),
+        "is_part_of": meta.get("dc.ispartof") or "",
+        "eissn": meta.get("prism.eissn") or "",
+        "subtitle": meta.get("prism.subtitle") or "",
+        "issue_name": meta.get("prism.issuename") or "",
+        "thesis_type": meta.get("eprints.thesis_type") or "",
+        "official_url": _http_url(
+            base_url, meta.get("eprints.official_url") or ""),
+        "expiration": _first_valid_date(
+            meta.get("article:expiration_time")),
         "prev_url": prev_url,
         "next_url": next_url,
         "license_url": license_url,
@@ -1656,8 +1728,34 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
             elif href and not href.lower().startswith(
                     ("#", "javascript:", "data:", "vbscript:")) \
                     and label and len(label) <= 200:
-                parts.append(
-                    f"[{label}]({urljoin(base_url, href).replace(' ', '%20')})")
+                rendered = (
+                    f"[{label}]"
+                    f"({urljoin(base_url, href).replace(' ', '%20')})")
+                # P46-EXTRACT-RAG: a download filename and
+                # hreflang/type stated in the links list
+                # only; the markdown reader saw a plain
+                # link and never learned it downloads, in
+                # which language, or as what type.
+                link_facts = []
+                if "download" in child.attrs:
+                    filename = " ".join(
+                        (child.attrs.get("download")
+                         or "").split())
+                    link_facts.append(
+                        f"download: {filename}" if filename
+                        else "download")
+                hreflang = " ".join(
+                    (child.attrs.get("hreflang") or "").split())
+                if hreflang:
+                    link_facts.append(f"language: {hreflang}")
+                link_type = " ".join(
+                    (child.attrs.get("type") or "").split())
+                if link_type:
+                    link_facts.append(f"type: {link_type}")
+                if link_facts:
+                    rendered += (
+                        " (" + "; ".join(link_facts) + ")")
+                parts.append(rendered)
             else:
                 parts.append(inner)
         elif tag == "img":
@@ -2751,6 +2849,16 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
                 inner_blocks.insert(
                     0, f"**Details ({state})**")
             blocks.extend(inner_blocks)
+        elif tag == "dialog":
+            # P46-EXTRACT-RAG: an open dialog read as plain
+            # page text; it is visible content stated as a
+            # dialog (a closed one is boilerplate above and
+            # stays out, like hidden content).
+            inner_blocks = _blocks(
+                child, base_url, root_is_body, depth + 1)
+            if inner_blocks:
+                blocks.append("**Dialog (open)**")
+                blocks.extend(inner_blocks)
         elif tag in ("iframe", "object", "embed"):
             label, url = _embed_link(child, base_url)
             if url:
@@ -3256,6 +3364,36 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         # states as suggested.
                         if key == "suggestedAnswer":
                             text = f"Suggested answer: {text}"
+                        # P46-EXTRACT-RAG: an answer's
+                        # author/date/upvotes/address are
+                        # its provenance; without them a
+                        # suggested answer by anyone read
+                        # like the accepted one. Stated as
+                        # published, address never fetched.
+                        if isinstance(entry, dict):
+                            provenance = []
+                            answer_author = _ld_plain(
+                                entry.get("author"))
+                            if answer_author:
+                                provenance.append(answer_author)
+                            answer_date = _ld_plain(
+                                entry.get("dateCreated")
+                                or entry.get("datePublished"))
+                            if answer_date:
+                                provenance.append(answer_date)
+                            upvotes = _ld_plain(
+                                entry.get("upvoteCount"))
+                            if upvotes:
+                                provenance.append(
+                                    f"{upvotes} upvotes")
+                            answer_url = _ld_plain(
+                                entry.get("url"))
+                            if answer_url:
+                                provenance.append(answer_url)
+                            if provenance:
+                                text += (
+                                    " (" + ", ".join(provenance)
+                                    + ")")
                         if text not in answers:
                             answers.append(text)
                 if question and answers:
@@ -3263,6 +3401,31 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     detail = _ld_plain(entity.get("text"))
                     if detail and detail != question:
                         parts.append(detail)
+                    # P46-EXTRACT-RAG: who asked, when, and
+                    # how many answers/upvotes the question
+                    # carries, beside the answers.
+                    asked = []
+                    question_author = _ld_plain(
+                        entity.get("author"))
+                    if question_author:
+                        asked.append(
+                            f"Asked by {question_author}")
+                    question_date = _ld_plain(
+                        entity.get("dateCreated")
+                        or entity.get("datePublished"))
+                    if question_date:
+                        asked.append(question_date)
+                    answer_count = _ld_plain(
+                        entity.get("answerCount"))
+                    if answer_count:
+                        asked.append(f"{answer_count} answers")
+                    question_upvotes = _ld_plain(
+                        entity.get("upvoteCount"))
+                    if question_upvotes:
+                        asked.append(
+                            f"{question_upvotes} upvotes")
+                    if asked:
+                        parts.append(", ".join(asked))
                     parts.extend(answers)
                     sections.append("\n\n".join(parts))
         elif kind in ("Recipe", "HowTo", "HowToSection"):
@@ -3278,9 +3441,44 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
             for step in steps_raw:
                 if isinstance(step, dict) and isinstance(
                         step.get("itemListElement"), list):
-                    steps.extend(_ld_plain(s)
-                                 for s in step["itemListElement"])
+                    # P46-EXTRACT-RAG: a HowToSection's
+                    # name is its heading; flattening its
+                    # steps dropped the section whole.
+                    section_name = _ld_plain(step.get("name"))
+                    if section_name:
+                        steps.append(f"**{section_name}**")
+                    for sub in step["itemListElement"]:
+                        if isinstance(sub, dict):
+                            sub_name = _ld_plain(
+                                sub.get("name"))
+                            sub_text = _ld_plain(
+                                sub.get("text"))
+                            if sub_name and sub_text \
+                                    and sub_name != sub_text:
+                                steps.append(
+                                    f"{sub_name}: {sub_text}")
+                            else:
+                                steps.append(
+                                    sub_text or sub_name)
+                        else:
+                            steps.append(_ld_plain(sub))
                 elif isinstance(step, dict):
+                    # P46-EXTRACT-RAG: a tip/direction is
+                    # not a numbered step; numbering it
+                    # invented an order the page did not
+                    # publish.
+                    step_kind = str(step.get("@type") or "")
+                    if step_kind in ("HowToTip",
+                                     "HowToDirection"):
+                        tip_text = _ld_plain(
+                            step.get("text")
+                            or step.get("name"))
+                        if tip_text:
+                            label = ("Tip"
+                                     if step_kind == "HowToTip"
+                                     else "Direction")
+                            steps.append(f"{label}: {tip_text}")
+                        continue
                     # P35-EXTRACT-RAG: a HowToStep's name is
                     # its heading; _ld_plain took text first
                     # and dropped the name entirely.
@@ -3335,7 +3533,17 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         ("Carbohydrates", "carbohydrateContent"),
                         ("Fiber", "fiberContent"),
                         ("Sugar", "sugarContent"),
-                        ("Sodium", "sodiumContent")):
+                        ("Sodium", "sodiumContent"),
+                        # P46-EXTRACT-RAG: the rest of the
+                        # published nutrition panel
+                        # (cholesterol and the fat kinds)
+                        # beside calories/protein.
+                        ("Cholesterol", "cholesterolContent"),
+                        ("Saturated fat",
+                         "saturatedFatContent"),
+                        ("Trans fat", "transFatContent"),
+                        ("Unsaturated fat",
+                         "unsaturatedFatContent")):
                     value = _ld_plain(nutrition.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3364,6 +3572,20 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 if value:
                     facts.append(f"{label}: {value}")
             facts.extend(_rating_facts(item))
+            # P46-EXTRACT-RAG: a recipe/how-to video
+            # address states as a link, never fetched,
+            # like a movie trailer (P45).
+            video = item.get("video")
+            video_url = ""
+            if isinstance(video, dict):
+                video_url = _ld_plain(
+                    video.get("contentUrl")) \
+                    or _ld_plain(video.get("embedUrl")) \
+                    or _ld_plain(video.get("url"))
+            else:
+                video_url = _ld_plain(video)
+            if video_url:
+                facts.append(f"Video: {video_url}")
             cost = item.get("estimatedCost")
             if isinstance(cost, dict):
                 amount = _ld_plain(cost.get("value"))
@@ -3379,9 +3601,28 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 entries = item.get(key) or []
                 if isinstance(entries, (str, dict)):
                     entries = [entries]
-                names = [text for text in
-                         (_ld_plain(entry) for entry in entries)
-                         if text]
+                names = []
+                for entry in entries:
+                    text = _ld_plain(entry)
+                    if not text:
+                        continue
+                    # P46-EXTRACT-RAG: a supply's
+                    # estimated cost is a buying fact
+                    # beside its name.
+                    if isinstance(entry, dict):
+                        entry_cost = entry.get("estimatedCost")
+                        if isinstance(entry_cost, dict):
+                            amount = _ld_plain(
+                                entry_cost.get("value"))
+                            currency = _ld_plain(
+                                entry_cost.get("currency"))
+                            if amount:
+                                text += (
+                                    f" ({amount}"
+                                    + (f" {currency}"
+                                       if currency else "")
+                                    + ")")
+                    names.append(text)
                 if names:
                     facts.append(
                         f"{label}: " + ", ".join(names))
@@ -3397,8 +3638,18 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     f"- {_ld_plain(i)}" for i in ingredients
                     if _ld_plain(i)))
             if steps:
+                rendered_steps = []
+                step_number = 0
+                for step in steps:
+                    if step.startswith("**") or step.startswith(
+                            ("Tip: ", "Direction: ")):
+                        rendered_steps.append(step)
+                    else:
+                        step_number += 1
+                        rendered_steps.append(
+                            f"{step_number}. {step}")
                 parts.append("## Instructions\n\n" + "\n".join(
-                    f"{i}. {step}" for i, step in enumerate(steps, 1)))
+                    rendered_steps))
             if len(parts) > 1 and (description or ingredients or steps):
                 sections.append("\n\n".join(parts))
         elif kind == "ItemList":
@@ -3410,16 +3661,23 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 entries = [entries]
             lines = []
             for entry in entries[:50]:
+                position = ""
                 if isinstance(entry, dict):
                     label = _ld_plain(entry.get("name")) or _ld_plain(
                         entry.get("item"))
                     url = _ld_plain(entry.get("url")) or _ld_plain(
                         entry.get("item", {}).get("url")
                         if isinstance(entry.get("item"), dict) else "")
+                    # P46-EXTRACT-RAG: a published position
+                    # is the ranking; renumbering by
+                    # document order inverted a list the
+                    # page ordered the other way.
+                    position = _ld_plain(entry.get("position"))
                 else:
                     label, url = _ld_plain(entry), ""
                 if label:
-                    lines.append(f"{len(lines) + 1}. {label}"
+                    number = position or str(len(lines) + 1)
+                    lines.append(f"{number}. {label}"
                                  + (f" ({url})" if url else ""))
             if len(lines) >= 2:
                 # P28-EXTRACT-RAG: the 50-item cap states its
@@ -3432,6 +3690,16 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 if total_items > len(lines):
                     lines.append(
                         f"Showing {len(lines)} of {total_items} items.")
+                # P46-EXTRACT-RAG: a published list order
+                # (ascending/descending) states as a word,
+                # not a schema.org address.
+                order = _ld_plain(item.get("itemListOrder"))
+                if order:
+                    order_word = order.rsplit("/", 1)[-1] \
+                        .removeprefix("ItemListOrder")
+                    if order_word:
+                        lines.insert(
+                            0, f"- Order: {order_word}")
                 heading = f"# {name}\n\n" if name else ""
                 sections.append(heading + "\n".join(lines))
         elif kind in _KNOWN_KINDS or (
@@ -3498,7 +3766,15 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    ("Produced",
                                     "productionDate"),
                                    ("Accessory for",
-                                    "isAccessoryOrSparePartFor")):
+                                    "isAccessoryOrSparePartFor"),
+                                   # P46-EXTRACT-RAG: who it
+                                   # is for and what it is
+                                   # consumed by, beside
+                                   # what it is an accessory
+                                   # for.
+                                   ("Audience", "audience"),
+                                   ("Consumable for",
+                                    "isConsumableFor")):
                     value = _ld_plain(item.get(key))
                     if value and not any(
                             f.startswith(f"{label}:")
@@ -3529,6 +3805,24 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     # QuantitativeValue shape.
                     facts.append(
                         f"Weight: {_ld_plain(weight)}")
+                # P46-EXTRACT-RAG: a published energy
+                # efficiency scale beside the price; a
+                # bare letter with no scale is a grade
+                # with no stated range.
+                energy = item.get("hasEnergyConsumptionDetails")
+                if isinstance(energy, dict):
+                    scale_min = _ld_plain(
+                        energy.get("energyEfficiencyScaleMin"))
+                    scale_max = _ld_plain(
+                        energy.get("energyEfficiencyScaleMax"))
+                    if scale_min and scale_max:
+                        facts.append(
+                            "Energy efficiency: "
+                            f"{scale_min}-{scale_max}")
+                    elif scale_min or scale_max:
+                        facts.append(
+                            "Energy efficiency: "
+                            f"{scale_min or scale_max}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
                 # P30-EXTRACT-RAG: published reviews on the
@@ -3631,6 +3925,28 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     facts.append("Free: yes")
                 elif free is False:
                     facts.append("Free: no")
+                # P46-EXTRACT-RAG: how long it runs, what
+                # is performed and its sub-events beside
+                # when/where it starts.
+                duration = _ld_duration(item.get("duration"))
+                if duration:
+                    facts.append(f"Duration: {duration}")
+                performed = _ld_plain(item.get("workPerformed"))
+                if performed:
+                    facts.append(f"Work performed: {performed}")
+                sub_events = item.get("subEvent")
+                if isinstance(sub_events, dict):
+                    sub_events = [sub_events]
+                for sub in sub_events or []:
+                    if not isinstance(sub, dict):
+                        continue
+                    sub_name = _ld_plain(sub.get("name"))
+                    sub_start = _ld_plain(sub.get("startDate"))
+                    if sub_name:
+                        facts.append(
+                            f"Sub-event: {sub_name}"
+                            + (f" ({sub_start})"
+                               if sub_start else ""))
                 facts.extend(_offer_facts(item.get("offers")))
             elif kind == "JobPosting":
                 org = _ld_plain(item.get("hiringOrganization"))
@@ -3738,12 +4054,19 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         # awarded is why a student takes it.
                         ("Credential",
                          "occupationalCredentialAwarded"),
+                        # P46-EXTRACT-RAG: the educational
+                        # credential spelling beside the
+                        # occupational one.
+                        ("Credential",
+                         "educationalCredentialAwarded"),
                         # P44-EXTRACT-RAG: prerequisites
                         # decide who can enrol.
                         ("Prerequisites",
                          "coursePrerequisites")):
                     value = _ld_plain(item.get(key))
-                    if value:
+                    if value and not any(
+                            f.startswith(f"{label}:")
+                            for f in facts):
                         facts.append(f"{label}: {value}")
                 # P43-EXTRACT-RAG: how long the course takes.
                 time_required = _ld_duration(
@@ -3759,6 +4082,9 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 elif aid is False:
                     facts.append("Financial aid: not eligible")
                 facts.extend(_offer_facts(item.get("offers")))
+                # P46-EXTRACT-RAG: a course rating beside
+                # its price, like a product's.
+                facts.extend(_rating_facts(item))
             elif kind == "Book":
                 for label, key in (("Author", "author"),
                                    ("Publisher", "publisher"),
@@ -3795,6 +4121,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     facts.append("Abridged: yes")
                 elif abridged is False:
                     facts.append("Abridged: no")
+                # P46-EXTRACT-RAG: a book award, rating
+                # and price beside its edition/format.
+                award = _ld_plain(item.get("award"))
+                if award:
+                    facts.append(f"Award: {award}")
+                facts.extend(_offer_facts(item.get("offers")))
+                facts.extend(_rating_facts(item))
             elif kind == "VideoObject":
                 duration = _ld_duration(item.get("duration"))
                 if duration:
@@ -3802,7 +4135,28 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 for label, key in (("Uploaded", "uploadDate"),
                                    ("Author", "author"),
                                    ("Watch", "contentUrl"),
-                                   ("Watch", "embedUrl")):
+                                   ("Watch", "embedUrl"),
+                                   # P46-EXTRACT-RAG: a
+                                   # video's language/
+                                   # publisher/credits/genre/
+                                   # certificate/expiry/
+                                   # regions beside its
+                                   # duration; caption and
+                                   # thumbnail addresses
+                                   # state as links, never
+                                   # fetched.
+                                   ("Language", "inLanguage"),
+                                   ("Publisher", "publisher"),
+                                   ("Director", "director"),
+                                   ("Actor", "actor"),
+                                   ("Genre", "genre"),
+                                   ("Certificate",
+                                    "contentRating"),
+                                   ("Expires", "expires"),
+                                   ("Regions", "regionsAllowed"),
+                                   ("Captions", "caption"),
+                                   ("Thumbnail",
+                                    "thumbnailUrl")):
                     value = _ld_plain(item.get(key))
                     if value and not any(
                             f.startswith(f"{label}:") for f in facts):
@@ -3838,10 +4192,16 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 if isinstance(rating, dict):
                     value = _ld_plain(rating.get("ratingValue"))
                     best = _ld_plain(rating.get("bestRating"))
+                    # P46-EXTRACT-RAG: the worst end of
+                    # the scale beside the best; "4 / 5"
+                    # alone does not state the floor.
+                    worst = _ld_plain(rating.get("worstRating"))
                     if value:
                         facts.append(
                             f"Rating: {value}"
-                            + (f" / {best}" if best else ""))
+                            + (f" / {best}" if best else "")
+                            + (f" (worst {worst})"
+                               if worst else ""))
                 author = _ld_plain(item.get("author"))
                 if author:
                     facts.append(f"Reviewer: {author}")
@@ -3851,6 +4211,15 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 published = _ld_plain(item.get("datePublished"))
                 if published:
                     facts.append(f"Published: {published}")
+                # P46-EXTRACT-RAG: who published the
+                # review and in which language, beside
+                # who wrote it.
+                for label, key in (
+                        ("Publisher", "publisher"),
+                        ("Language", "inLanguage")):
+                    value = _ld_plain(item.get(key))
+                    if value:
+                        facts.append(f"{label}: {value}")
                 for label, key in (
                         ("Good", "positiveNotes"),
                         ("Bad", "negativeNotes")):
@@ -4061,7 +4430,24 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    ("Died in", "deathPlace"),
                                    ("Member of", "memberOf"),
                                    ("Occupation",
-                                    "hasOccupation")):
+                                    "hasOccupation"),
+                                   # P46-EXTRACT-RAG: also
+                                   # known as, honorifics and
+                                   # home/work place beside
+                                   # the job title. Family
+                                   # and body facts (spouse/
+                                   # children/height/weight)
+                                   # stay unstated, like
+                                   # gender before them.
+                                   ("Also known as",
+                                    "alternateName"),
+                                   ("Honorific",
+                                    "honorificPrefix"),
+                                   ("Honorific suffix",
+                                    "honorificSuffix"),
+                                   ("Home", "homeLocation"),
+                                   ("Workplace",
+                                    "workLocation")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -4101,7 +4487,19 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    ("Area served", "areaServed"),
                                    ("Award", "award"),
                                    ("Knows about",
-                                    "knowsAbout")):
+                                    "knowsAbout"),
+                                   # P46-EXTRACT-RAG:
+                                   # department/member/
+                                   # funder/sponsor/brand/
+                                   # also-known-as beside
+                                   # the legal name.
+                                   ("Department", "department"),
+                                   ("Member", "member"),
+                                   ("Funder", "funder"),
+                                   ("Sponsor", "sponsor"),
+                                   ("Brand", "brand"),
+                                   ("Also known as",
+                                    "alternateName")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -4144,13 +4542,37 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    ("Seasons",
                                     "numberOfSeasons"),
                                    ("Episodes",
-                                    "numberOfEpisodes")):
+                                    "numberOfEpisodes"),
+                                   # P46-EXTRACT-RAG: music/
+                                   # producer/editor/
+                                   # cinematographer/
+                                   # screenwriter/subtitles/
+                                   # award and a series'
+                                   # start/end beside
+                                   # director/actor/genre.
+                                   ("Music", "musicBy"),
+                                   ("Producer", "producer"),
+                                   ("Editor", "editor"),
+                                   ("Cinematographer",
+                                    "cinematographer"),
+                                   ("Screenwriter",
+                                    "screenwriter"),
+                                   ("Subtitles",
+                                    "subtitleLanguage"),
+                                   ("Award", "award"),
+                                   ("Starts", "startDate"),
+                                   ("Ends", "endDate")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
                 duration = _ld_duration(item.get("duration"))
                 if duration:
                     facts.append(f"Duration: {duration}")
+                family = item.get("isFamilyFriendly")
+                if family is True:
+                    facts.append("Family friendly: yes")
+                elif family is False:
+                    facts.append("Family friendly: no")
                 facts.extend(_rating_facts(item))
                 # P45-EXTRACT-RAG: the trailer address
                 # states as a link, never fetched.
@@ -4172,13 +4594,23 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    # and track count beside
                                    # the artist.
                                    ("Genre", "genre"),
-                                   ("Tracks", "numTracks")):
+                                   ("Tracks", "numTracks"),
+                                   # P46-EXTRACT-RAG: album/
+                                   # language/ISRC beside
+                                   # the artist.
+                                   ("Album", "inAlbum"),
+                                   ("Language", "inLanguage"),
+                                   ("ISRC", "isrcCode")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
                 duration = _ld_duration(item.get("duration"))
                 if duration:
                     facts.append(f"Duration: {duration}")
+                lyrics = _ld_plain(item.get("lyrics"))
+                if lyrics:
+                    extra_parts.append(
+                        "## Lyrics\n\n" + lyrics)
             elif kind in ("PodcastEpisode", "PodcastSeries"):
                 for label, key in (("Published", "datePublished"),
                                    ("Series", "partOfSeries"),
@@ -4225,6 +4657,25 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         audience.get("audienceType"))
                     if who:
                         facts.append(f"For: {who}")
+                # P46-EXTRACT-RAG: when a service is
+                # available beside where it is served,
+                # like a local business's hours.
+                hours = item.get("hoursAvailable")
+                if isinstance(hours, dict):
+                    hours = [hours]
+                for spec in hours or []:
+                    if not isinstance(spec, dict):
+                        continue
+                    days = _ld_plain(spec.get("dayOfWeek"))
+                    days = days.rsplit("/", 1)[-1] \
+                        if days else ""
+                    opens = _ld_plain(spec.get("opens"))
+                    closes = _ld_plain(spec.get("closes"))
+                    if opens and closes:
+                        facts.append(
+                            "Hours: "
+                            + (f"{days} " if days else "")
+                            + f"{opens}-{closes}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
             elif kind == "Dataset":
@@ -4254,8 +4705,22 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 # where its files are is the content of the page.
                 variables = item.get("variableMeasured")
                 if isinstance(variables, list):
-                    variables = ", ".join(
-                        _ld_plain(v) for v in variables if _ld_plain(v))
+                    # P46-EXTRACT-RAG: a measured
+                    # variable without its unit is a bare
+                    # name ("Rainfall" for mm of rain).
+                    variable_names = []
+                    for variable in variables:
+                        text = _ld_plain(variable)
+                        if not text:
+                            continue
+                        if isinstance(variable, dict):
+                            unit = _ld_plain(
+                                variable.get("unitText")
+                                or variable.get("unitCode"))
+                            if unit and unit not in text:
+                                text += f" ({unit})"
+                        variable_names.append(text)
+                    variables = ", ".join(variable_names)
                 else:
                     variables = _ld_plain(variables)
                 if variables:
@@ -4435,6 +4900,23 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         reviewed.get("datePublished"))
                     if claimed:
                         facts.append(f"Claim date: {claimed}")
+                    # P46-EXTRACT-RAG: where the claim
+                    # appeared states as a link, never
+                    # fetched, beside who made it.
+                    appearance = reviewed.get("appearance")
+                    if isinstance(appearance, list):
+                        appearance = (appearance[0]
+                                      if appearance else {})
+                    appearance_url = ""
+                    if isinstance(appearance, dict):
+                        appearance_url = _ld_plain(
+                            appearance.get("url"))
+                    else:
+                        appearance_url = _ld_plain(appearance)
+                    if appearance_url:
+                        facts.append(
+                            f"Claim appearance: "
+                            f"{appearance_url}")
                 for label, key in (("Author", "author"),
                                    ("Published", "datePublished")):
                     value = _ld_plain(item.get(key))
@@ -4455,9 +4937,29 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    ("Play mode", "playMode"),
                                    ("Term code", "termCode"),
                                    ("Glossary",
-                                    "inDefinedTermSet")):
+                                    "inDefinedTermSet"),
+                                   # P46-EXTRACT-RAG: an
+                                   # audio object's format/
+                                   # language/upload and a
+                                   # game's OS/category
+                                   # beside platform/players.
+                                   ("Format",
+                                    "encodingFormat"),
+                                   ("Language", "inLanguage"),
+                                   ("Uploaded", "uploadDate"),
+                                   ("Operating system",
+                                    "operatingSystem"),
+                                   ("Category",
+                                    "applicationCategory")):
                     value = _ld_plain(item.get(key))
                     if value:
+                        # P46-EXTRACT-RAG: a play mode
+                        # is a word, not a schema.org
+                        # address.
+                        if label == "Play mode" and \
+                                value.startswith(
+                                    ("http://", "https://")):
+                            value = value.rsplit("/", 1)[-1]
                         facts.append(f"{label}: {value}")
                 duration = _ld_duration(item.get("duration"))
                 if duration:
@@ -4467,6 +4969,7 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     if value:
                         facts.append(f"Media: {value}")
                         break
+                facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
             elif kind in _SOFTWARE_KINDS:
                 for label, key in (
@@ -4485,10 +4988,29 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         # it can be installed at all.
                         ("Permissions", "permissions"),
                         ("Storage", "storageRequirements"),
-                        ("Memory", "memoryRequirements")):
+                        ("Memory", "memoryRequirements"),
+                        # P46-EXTRACT-RAG: author/
+                        # publisher/install address/
+                        # screenshot/processor/countries/
+                        # language beside version/size;
+                        # addresses state as links, never
+                        # fetched.
+                        ("Author", "author"),
+                        ("Publisher", "publisher"),
+                        ("Install", "installUrl"),
+                        ("Screenshot", "screenshot"),
+                        ("Processor",
+                         "processorRequirements"),
+                        ("Countries", "countriesSupported"),
+                        ("Language", "inLanguage")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
+                free = item.get("isAccessibleForFree")
+                if free is True:
+                    facts.append("Free: yes")
+                elif free is False:
+                    facts.append("Free: no")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
             elif kind in ("Flight", "TrainTrip", "BusTrip"):
