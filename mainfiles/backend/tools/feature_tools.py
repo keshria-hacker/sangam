@@ -3961,7 +3961,23 @@ everyday_tool_tool = ToolDefinition(
         "(vanilla_curing, like 'vanilla 200 kg green "
         "pods, 18 kg cured per 100 kg'), saffron "
         "harvest (saffron_harvest, like 'saffron 50000 "
-        "flowers, 6 gram per 1000 flowers'); "
+        "flowers, 6 gram per 1000 flowers'), black "
+        "pepper a vine (black_pepper, like 'black pepper "
+        "500 vines, 2.5 kg dry pepper a vine'), sesame "
+        "oil from seed (sesame_oil, like 'sesame oil 10 "
+        "quintal seed, 42 litre oil per quintal'), raisin "
+        "drying (raisin_drying, like 'raisins 1000 kg "
+        "fresh grapes, 25 kg raisin per 100 kg'), "
+        "tamarind pulp (tamarind_pulp, like 'tamarind 800 "
+        "kg pods, 55 kg pulp per 100 kg pods'), wool "
+        "shearing (wool_shearing, like 'wool 200 sheep, "
+        "1.8 kg wool a sheep'), a prawn pond (prawn_pond, "
+        "like 'prawn pond 3 ponds, 800 kg prawns a "
+        "pond'), drumstick harvest (drumstick, "
+        "like 'drumstick 300 trees, 18 kg pods a tree'), "
+        "tendu leaves (tendu_leaves, like 'tendu leaves "
+        "40 collectors, 25 bundles a collector a day, 20 "
+        "days'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -4134,7 +4150,12 @@ everyday_tool_tool = ToolDefinition(
                                  "cotton_ginning",
                                  "buffalo_milk",
                                  "vanilla_curing",
-                                 "saffron_harvest"]},
+                                 "saffron_harvest", "black_pepper",
+                                 "sesame_oil", "raisin_drying",
+                                 "tamarind_pulp", "wool_shearing",
+                                 "prawn_pond",
+                                 "drumstick",
+                                 "tendu_leaves"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

@@ -719,6 +719,14 @@ export function renderEverydaySection(container) {
           <option value="buffalo_milk">Buffalo milk (buffalo milk 10 buffaloes, 6 litre a buffalo a day, 30 days, sell ₹70 per litre)</option>
           <option value="vanilla_curing">Vanilla (vanilla 200 kg green pods, 18 kg cured per 100 kg, sell ₹25000 per kg)</option>
           <option value="saffron_harvest">Saffron (saffron 50000 flowers, 6 gram per 1000 flowers, sell ₹250 per gram)</option>
+          <option value="black_pepper">Black pepper (black pepper 500 vines, 2.5 kg dry pepper a vine, sell ₹600 per kg)</option>
+          <option value="sesame_oil">Sesame oil (sesame oil 10 quintal seed, 42 litre oil per quintal, sell ₹280 per litre)</option>
+          <option value="raisin_drying">Raisin drying (raisins 1000 kg fresh grapes, 25 kg raisin per 100 kg, sell ₹220 per kg)</option>
+          <option value="tamarind_pulp">Tamarind pulp (tamarind 800 kg pods, 55 kg pulp per 100 kg pods, sell ₹180 per kg)</option>
+          <option value="wool_shearing">Wool shearing (wool 200 sheep, 1.8 kg wool a sheep, sell ₹90 per kg)</option>
+          <option value="prawn_pond">Prawn pond (prawn pond 3 ponds, 800 kg prawns a pond, sell ₹450 per kg)</option>
+          <option value="drumstick">Drumstick (drumstick 300 trees, 18 kg pods a tree, sell ₹60 per kg)</option>
+          <option value="tendu_leaves">Tendu leaves (tendu leaves 40 collectors, 25 bundles a collector a day, 20 days, sell ₹8 per bundle)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
