@@ -124,18 +124,19 @@ async function withNotebookWrite(bodyEl, key, perform, getControl) {
   }
 }
 
-async function saveNotebookDraft(bodyEl, id, kind, draft, path, payload, success, refresh) {
+async function saveNotebookDraft(bodyEl, id, kind, draft, path, payload, success, refresh, intentScope = null) {
   const { fields, button } = notebookForms[kind];
   const { drafts } = noteDraftStates.get(bodyEl);
   const currentControl = () => visibleNotebook(bodyEl, id)?.querySelector(`#${button}`);
   await withNotebookWrite(bodyEl, `${kind}:${id}`, async () => {
     try {
-      await apiFetch(path, {
+      const data = await (await apiFetch(path, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-      });
-      showToast({ type: 'success', message: success });
+      })).json().catch(() => ({}));
+      if (intentScope) clearIntentKey(intentScope);
+      showToast({ type: 'success', message: data?.deduplicated ? 'Already saved — not duplicated' : success });
       const visible = visibleNotebook(bodyEl, id);
       const saved = drafts.get(id);
       if (saved?.[kind] === draft) {
@@ -230,12 +231,16 @@ async function createNotebook(bodyEl) {
   if (!name) { showToast({ type: 'error', message: 'Give the notebook a name first.' }); markInvalid(nameInput); return; }
   await withNotebookWrite(bodyEl, 'create', async () => {
     try {
+      // P45-AUTO-AGENT: one intent key per create, kept while
+      // the outcome is unknown, rotated after a definitive answer.
+      const scope = `nb-create:${name}:${description}`;
       const nb = await (await apiFetch('/notebooks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, description }),
+        body: JSON.stringify({ name, description, idempotency_key: intentKey(scope) }),
       })).json();
-      showToast({ type: 'success', message: `Notebook "${nb.name}" created` });
+      clearIntentKey(scope);
+      showToast({ type: 'success', message: nb.deduplicated ? `Notebook "${nb.name}" already exists — not duplicated` : `Notebook "${nb.name}" created` });
       if (!detail.isConnected) return;
       if (nameInput.value === draftName && descriptionInput.value === draftDescription) {
         nameInput.value = '';
@@ -392,8 +397,10 @@ function addSource(bodyEl, panel, id, path) {
   const draft = rememberDraft(bodyEl, id, 'source', panel);
   const [kind, ref, contextMode] = draft.map((value) => value.trim());
   if (!ref) { showToast({ type: 'error', message: 'Enter a source reference first.' }); markInvalid(el(panel, 'nbSourceRef')); return; }
+  const scope = `nb-source:${id}:${kind}:${ref}:${contextMode}`;
   return saveNotebookDraft(bodyEl, id, 'source', draft, `${path}/sources`,
-    { kind, ref, context_mode: contextMode }, 'Source added', (visible) => loadSources(bodyEl, visible, id, path));
+    { kind, ref, context_mode: contextMode, idempotency_key: intentKey(scope) },
+    'Source added', (visible) => loadSources(bodyEl, visible, id, path), scope);
 }
 
 async function retrieveNotebook(panel, path) {
@@ -455,16 +462,20 @@ function addNote(bodyEl, panel, id, path) {
   const draft = rememberDraft(bodyEl, id, 'note', panel);
   const [title, content] = draft.map((value) => value.trim());
   if (!title) { showToast({ type: 'error', message: 'Give the note a title first.' }); markInvalid(el(panel, 'nbNoteTitle')); return; }
+  const scope = `nb-note:${id}:${title}:${content}`;
   return saveNotebookDraft(bodyEl, id, 'note', draft, `${path}/notes`,
-    { title, content }, 'Note added', (visible) => loadNotes(visible, path));
+    { title, content, idempotency_key: intentKey(scope) },
+    'Note added', (visible) => loadNotes(visible, path), scope);
 }
 
 function noteFromChat(bodyEl, panel, id, path) {
   const draft = rememberDraft(bodyEl, id, 'chat', panel);
   const [chatId, messageId] = draft.map((value) => value.trim());
   if (!chatId) { showToast({ type: 'error', message: 'Enter a chat id first.' }); markInvalid(el(panel, 'nbFromChatId')); return; }
+  const scope = `nb-from-chat:${id}:${chatId}:${messageId}`;
   return saveNotebookDraft(bodyEl, id, 'chat', draft, `${path}/notes/from-chat`,
-    { chat_id: chatId, message_id: messageId || null }, 'Chat message saved as note', (visible) => loadNotes(visible, path));
+    { chat_id: chatId, message_id: messageId || null, idempotency_key: intentKey(scope) },
+    'Chat message saved as note', (visible) => loadNotes(visible, path), scope);
 }
 
 async function viewNote(panel, path, noteId) {
@@ -648,10 +659,9 @@ function runTransform(bodyEl, panel, id, path) {
   return saveNotebookDraft(bodyEl, id, 'transform', draft, `${path}/transforms`,
     { name, prompt, idempotency_key: intentKey(scope) },
     'Transform saved as a note', (visible) => {
-      clearIntentKey(scope);
       loadTransforms(visible, path);
       loadNotes(visible, path);
-    });
+    }, scope);
 }
 
 // P3-28 (#31 open-notebook, ADAPT): built-in transform library —
@@ -707,9 +717,15 @@ async function loadTransformLibrary(panel, path) {
 
 async function seedTransformLibrary(panel, path) {
   try {
-    const data = await (await apiFetch(`${path}/transform-library/seed`, { method: 'POST' })).json();
+    const scope = `nb-seed:${path}`;
+    const data = await (await apiFetch(`${path}/transform-library/seed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idempotency_key: intentKey(scope) }),
+    })).json();
+    clearIntentKey(scope);
     const created = (data.created || []).length;
-    showToast({ type: 'success', message: created ? `Seeded ${created} built-in transform(s)` : 'Built-in transforms already seeded' });
+    showToast({ type: 'success', message: data.deduplicated || !created ? 'Built-in transforms already seeded' : `Seeded ${created} built-in transform(s)` });
     await loadTransformLibrary(panel, path);
   } catch (err) {
     showToast({ type: 'error', message: `Seed failed: ${errMessage(err)}` });

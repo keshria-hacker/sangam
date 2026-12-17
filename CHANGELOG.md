@@ -36,6 +36,19 @@
   statement chunk context; citation folding normalized,
   never exact. Detail:
   `docs/planning/phase45/P45-EXTRACT-RAG.md`.
+- Automation/agent: notebook create, source add, saved-
+  transform, note, from-chat, save-as-note, extract-section
+  and transform-library seed exactly-once (one claimed intent,
+  pre-effect refusals, exact text shown once, stored replays
+  secret-scrubbed); the best-effort default-transform model
+  spend inside source add is worst-case budget-reserved — a
+  corrupt/hard-stopped cap skips the spend while the source
+  still lands, and a local model is never cap-refused;
+  URL-source dedupe, library seed and extract-section
+  serialise instead of racing (extract of an already-extracted
+  section refuses plainly), and note-index rebuilds no longer
+  interleave. Detail:
+  `docs/planning/phase45/P45-AUTO-AGENT.md`.
 
 ## Phase 44 (2026-12-17)
 - Spreadsheet: the database family (DAVERAGE/DCOUNT/
