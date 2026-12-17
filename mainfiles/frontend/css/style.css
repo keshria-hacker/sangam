@@ -6059,6 +6059,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .tab .tab-close{width:32px;height:32px;}
   .tab .tab-close::after{inset:-6px;}
   .sp-cat,.btn-sm,.pill-control{min-height:44px;}
+  .analytics-controls select,.analytics-controls button{min-height:44px;}
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea{font-size:var(--text-input-mobile);}
   .sidebar-search input{min-height:44px;}
 }

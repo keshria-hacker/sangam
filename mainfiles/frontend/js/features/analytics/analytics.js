@@ -8,6 +8,7 @@
 import { apiFetch } from '../../shared/http.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { refreshAnalyticsAvailability } from './stream_metrics.js';
+import { getSetting } from '../../shared/settings_store.js';
 
 export const initAnalytics = refreshAnalyticsAvailability;
 
@@ -104,14 +105,17 @@ function renderStreamHealth(health) {  if (!health?.numbered_streams && !health?
  */
 export function renderAnalyticsTab(bodyEl) {
   void refreshAnalyticsAvailability();
+  // P43-UI36: the opening range is the user's choice (default 14).
+  const defaultDays = ['7', '14', '30'].includes(String(getSetting('analyticsDefaultRange')))
+    ? String(getSetting('analyticsDefaultRange')) : '14';
   bodyEl.innerHTML = `
     <div class="analytics-tab">
       <div class="analytics-controls">
         <label for="analyticsDays">Usage date range</label>
         <select id="analyticsDays" class="provider-key-input">
-          <option value="7">Last 7 days</option>
-          <option value="14" selected>Last 14 days</option>
-          <option value="30">Last 30 days</option>
+          <option value="7"${defaultDays === '7' ? ' selected' : ''}>Last 7 days</option>
+          <option value="14"${defaultDays === '14' ? ' selected' : ''}>Last 14 days</option>
+          <option value="30"${defaultDays === '30' ? ' selected' : ''}>Last 30 days</option>
         </select>
         <button class="btn-secondary" type="button" data-analytics-refresh>Refresh usage</button>
       </div>
@@ -123,26 +127,32 @@ export function renderAnalyticsTab(bodyEl) {
   const status = bodyEl.querySelector('[data-analytics-status]');
   const content = bodyEl.querySelector('#analyticsContent');
   let current;
+  const state = { shownDays: null };
   const refresh = () => {
     current?.abort();
     current = new AbortController();
-    return loadStats(content, status, range.value, current.signal, refresh, bodyEl.querySelector('[data-analytics-refresh]'));
+    return loadStats(content, status, range.value, current.signal, refresh, bodyEl.querySelector('[data-analytics-refresh]'), state);
   };
   range.addEventListener('change', refresh);
   bodyEl.querySelector('[data-analytics-refresh]').addEventListener('click', refresh);
   return refresh();
 }
 
-async function loadStats(content, status, days, signal, onRetry, focusTarget) {
-  status.textContent = 'Loading usage…';
+async function loadStats(content, status, days, signal, onRetry, focusTarget, state = { shownDays: null }) {
+  // P43-UI36: never blank shown usage while loading or on failure —
+  // that read as "no usage". Shown numbers stay, labelled by period.
+  const hasShown = state.shownDays !== null && content.childElementCount > 0;
+  status.textContent = hasShown
+    ? `Loading usage… Showing the last ${state.shownDays} days, which may be out of date.`
+    : 'Loading usage…';
   content.setAttribute('aria-busy', 'true');
   const hadContentFocus = content.contains(document.activeElement);
-  content.replaceChildren();
-  if (hadContentFocus) focusTarget?.focus();
   try {
     const stats = await (await apiFetch(`/analytics/stats?days=${encodeURIComponent(days)}`, { signal })).json();
     if (signal.aborted || !content.isConnected) return;
     if (!stats.enabled) {
+      state.shownDays = null;
+      content.replaceChildren();
       // P31-UI24: disabled was a dead end. Name where to turn it on
       // and take the person there in one click.
       status.textContent = 'Usage analytics is off, so nothing is being recorded. ';
@@ -159,35 +169,36 @@ async function loadStats(content, status, days, signal, onRetry, focusTarget) {
       return;
     }
     if (!Array.isArray(stats.per_day)) throw new Error('Usage data came back in an unexpected shape.');
-    const maxDay = Math.max(1, ...stats.per_day.map((d) => d.count));
+    const dayRows = stats.per_day.map((d) => ({ day: String(d?.day ?? ''), count: Number.isFinite(d?.count) ? d.count : 0 }));
+    const maxDay = Math.max(1, ...dayRows.map((d) => d.count));
     // D-OPT9-11: the bars are visual divs — no role, no label, 0
     // tabbables. 14 tab stops (one per bar) would be keyboard noise
     // for data already available in one place, so the chart itself
     // carries one labelled image role summarising the data (total +
     // peak day) and the <details> table below stays the full text
     // alternative. Bars stay non-tabbable by design.
-    const totalDay = stats.per_day.reduce((sum, d) => sum + d.count, 0);
-    const peakDay = stats.per_day.length
-      ? stats.per_day.reduce((best, d) => (d.count > best.count ? d : best), stats.per_day[0])
+    const totalDay = dayRows.reduce((sum, d) => sum + d.count, 0);
+    const peakDay = dayRows.length
+      ? dayRows.reduce((best, d) => (d.count > best.count ? d : best), dayRows[0])
       : null;
     const chartAttrs = peakDay ? ` role="img" aria-label="${escapeHtml(
-      `Requests chart, ${stats.per_day.length} days, ${countLabel(totalDay)} requests in total, most on ${peakDay.day} with ${countLabel(peakDay.count)}`,
+      `Requests chart, ${dayRows.length} days, ${countLabel(totalDay)} requests in total, most on ${peakDay.day} with ${countLabel(peakDay.count)}`,
     )}"` : '';
-    const bars = stats.per_day.map((d) => `
+    const bars = dayRows.map((d) => `
       <div class="abar-row">
-        <span class="abar-label">${escapeHtml(d.day.slice(5))}</span>
+        <span class="abar-label">${escapeHtml(d.day.slice(5) || d.day)}</span>
         <div class="abar-track"><div class="abar-fill" style="width:${Math.round((d.count / maxDay) * 100)}%"></div></div>
         <span class="abar-count">${countLabel(d.count)}</span>
       </div>`).join('');
     const types = (stats.by_type || []).slice(0, 20).map((t) => `
-      <div class="astat-row"><span style="overflow-wrap:anywhere;min-width:0">${escapeHtml(t.type.replace(/_/g, ' '))}</span><strong>${countLabel(t.count)}</strong></div>`).join('');
+      <div class="astat-row"><span style="overflow-wrap:anywhere;min-width:0">${escapeHtml(String(t?.type ?? 'Unknown').replace(/_/g, ' '))}</span><strong>${countLabel(t.count)}</strong></div>`).join('');
     const models = (stats.top_models || []).slice(0, 20).map((m) => `
-      <div class="astat-row"><span style="overflow-wrap:anywhere;min-width:0">${escapeHtml(m.model)}</span><strong>${countLabel(m.count)}</strong></div>`).join('');
-    const activityText = stats.per_day.length ? `<details class="create-diagram-text"><summary>Read requests</summary>
+      <div class="astat-row"><span style="overflow-wrap:anywhere;min-width:0">${escapeHtml(m?.model ?? 'Unknown')}</span><strong>${countLabel(m.count)}</strong></div>`).join('');
+    const activityText = dayRows.length ? `<details class="create-diagram-text"><summary>Read requests</summary>
       <table class="cmp-lb">
         <caption>Requests by day</caption>
         <thead><tr><th scope="col">Day</th><th scope="col">Requests</th></tr></thead>
-        <tbody>${stats.per_day.map((d) => `<tr><th scope="row">${escapeHtml(d.day)}</th><td>${countLabel(d.count)}</td></tr>`).join('')}</tbody>
+        <tbody>${dayRows.map((d) => `<tr><th scope="row">${escapeHtml(d.day)}</th><td>${countLabel(d.count)}</td></tr>`).join('')}</tbody>
       </table></details>` : '';
     content.innerHTML = `
       <h4>Chat usage</h4>
@@ -204,11 +215,14 @@ async function loadStats(content, status, days, signal, onRetry, focusTarget) {
         <div><h4>Top models</h4>${models || '<p class="analytics-empty">No models used yet.</p>'}${(stats.top_models || []).length > 20 ? `<p class="settings-hint">Showing the first 20 of ${stats.top_models.length} models.</p>` : ''}</div>
       </div>
       <div id="arenaSection"><h4>Arena leaderboard</h4><div class="loading">Loading…</div></div>`;
+    state.shownDays = days;
     status.textContent = '';
+    if (hadContentFocus) focusTarget?.focus();
     void loadArena(content.querySelector('#arenaSection'), signal);
   } catch (err) {
     if (!signal.aborted && content.isConnected) {
-      status.textContent = `Could not load usage: ${err?.message || String(err)} `;
+      status.textContent = `Could not load usage: ${err?.message || String(err)} `
+        + (hasShown ? `Showing the last ${state.shownDays} days, which may be out of date. ` : '');
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'btn-secondary btn-sm';
@@ -248,7 +262,12 @@ async function loadArena(section, signal) {
     if (!signal.aborted && section.isConnected) {
       section.innerHTML = '<h4>Arena leaderboard</h4><p class="analytics-empty" role="alert">Could not load the leaderboard. '
         + '<button type="button" class="btn-secondary btn-sm" data-arena-retry>Try again</button></p>';
-      section.querySelector('[data-arena-retry]')?.addEventListener('click', () => void loadArena(section, signal));
+      const arenaRetry = section.querySelector('[data-arena-retry]');
+      arenaRetry?.addEventListener('click', () => {
+        if (arenaRetry.disabled) return;
+        arenaRetry.disabled = true;
+        void loadArena(section, signal);
+      });
     }
   }
 }
