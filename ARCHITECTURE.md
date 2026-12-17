@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 50 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-50-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 50 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-51-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -164,7 +164,7 @@
 │   │   ├── js/
 │   │   │   ├── app.js          # Main bootstrap
 │   │   │   ├── core/           # state.js, nav.js, jobs.js
-│   │   │   ├── shared/         # 33 modules (http, markdown, settings_store, i18n, terminal, …)
+│   │   │   ├── shared/         # 57 modules (http, markdown, settings_store, i18n, terminal, …)
 │   │   │   └── ├── features/       # 113 files in 37 feature areas (agents, knowledge, create, …)
 │   │   ├── assets/logo.png     # Sangam brand logo
 │   │   └── package.json        # {"type": "module"} for node --check
@@ -547,7 +547,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 162 modules total (verified by
+feature owns its own DOM, state, and logic. 186 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -1364,10 +1364,10 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (686 `test_*.py` files after Phase 50 complete: 680 top-level; 679 (673) at Phase 49 complete; 671 (665) at Phase 48 complete; 663 (657) at Phase 47 complete; 655 (649) at Phase 46 complete; 648 (642) at Phase 45 complete; 642 (636) at Phase 44 complete; 636 (630) at Phase 43 complete; 630 (624) at Phase 42 complete; 624 (618) at Phase 41 complete; 618 (612) at Phase 40 complete; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
+The test suite is a single unified tree at `tests/` (693 `test_*.py` files after Phase 51 complete: 687 top-level; 686 (680) at Phase 50 complete; 679 (673) at Phase 49 complete; 671 (665) at Phase 48 complete; 663 (657) at Phase 47 complete; 655 (649) at Phase 46 complete; 648 (642) at Phase 45 complete; 642 (636) at Phase 44 complete; 636 (630) at Phase 43 complete; 630 (624) at Phase 42 complete; 624 (618) at Phase 41 complete; 618 (612) at Phase 40 complete; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`). P36-CREATIVE-EVERYDAY (2026-12-16) adds eight no-AI everyday text actions (newspaper bill, parking charge, cricket run rate, SMS segments, candle batch, bread hydration, slow motion, subnet) on the existing `POST /everyday/text` route and `everyday_tool` agent tool — no new route, tool or table; see `docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`.
-Latest milestone (Phase 50 close,
+Latest milestone (Phase 51 close, 2026-12-17): **9,219 passed-equivalent / 0 genuine / 112 skipped of 9,356 collected (24 round-robin sections over 687 top-level files + integration 42/42 reconciled: raw 9,202 passed / 38 failed / 112 skipped — 25 known virtual-adapter LAN environment failures, 2 vision disk-full environment failures, 11 shape/genuine seam failures fixed and delta-verified; +4 fix tests after the milestone, affected files re-run; no single green full run claimed)**; smoke 155 PASS, tabs 406 PASS, fresh-DB desktop+mobile zero page errors. The Phase 50 milestone was 9,150 passed-equivalent of 9,287. (Phase 50 close,
 2026-12-17): **9,150 passed-equivalent / 0 genuine / 112 skipped of 9,287 collected** (reconciled in
 24 round-robin sections over 680 top-level files + integration 42/42: raw 9,135 passed / 40 failed /
 112 skipped — 25 known virtual-adapter LAN environment failures, 15 shape/genuine seam failures fixed and
@@ -1424,7 +1424,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 162 frontend JS files (1 `app.js` + 3 `core/` + 118 `features/` + 33 `shared/` + 7
+all 186 frontend JS files (1 `app.js` + 3 `core/` + 118 `features/` + 57 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -3313,7 +3313,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 50 to Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 51 to Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3610,6 +3610,7 @@ Milestone 9,078 passed-equivalent / 0 genuine / 112 skipped of
 9,215, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
 `805c5ee4` and pulled/retested, Phase 45–49 local only; owner retest
 pending, wake word honestly not shipped.
+Phase 51 complete (2026-12-17; Jarvis automation/extensions tools 90→94/UI44 chat parity+quoteStyle 181 settings/office 502 functions/perf-mobile first-load 426,415 B gz, JS 162→186/extract-RAG/auto-agent exactly-once/docs; then stop-phases fix-and-perfect: owner Phase 50 laptop photo fixes first (local-model 47 s "hi": warm on select + keep-alive 30m + stable tiny context + plain-chat tool-loop skip + tool-description embedding cache + trivial-turn extraction skip/cap — measured qwen2.5:0.5b raw cold TTFT 4.68 s, warm 0.09 s; Sangam warm "hi" TTFT 0.11–0.48 s, select-warm 1.17 s, cold 15.7 s incl. first-chat warm-up overlap, not claimed fixed for the owner until his retest; composer More compact grouped menu with counters in a quiet meta line, on-screen clamp, closes on send/outside/Escape; stale "Why did the last reply fail?" hidden during a live reply; plain elapsed progress with fallback offer; calm single-opacity Thinking pulse)): **693 test files** (687 top-level), **181 settings**, **186 frontend JS**, first-load 426,415 B gz (28,585 B headroom under the 455,000 budget), OpenAPI paths 2,374 (served 2,384,876 B), lazy 102 modules / 1,303 routes, 178 icons, 94 tools, 188 tables, Alembic 71 (single head `p48night1a2b3`), coverage 86.39% last measured. Milestone 9,219 passed-equivalent / 0 genuine / 112 skipped of 9,356 collected (24 round-robin sections over 687 top-level files + integration 42/42 reconciled: raw 9,202 passed / 38 failed / 112 skipped — 25 known virtual-adapter LAN environment failures, 2 vision disk-full environment failures, 11 shape/genuine seam failures fixed and delta-verified; +4 fix tests after the milestone, affected files re-run; no single green full run claimed), tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed `805c5ee4` and pulled/retested, Phase 45–51 local only; owner retest pending, wake word honestly not shipped.
 Phase 50 complete (2026-12-17; Jarvis night/telling tools 86→90/UI43 chat parity+messageActionLabels 180 settings/office GROUPBY-PIVOTBY 492 functions/perf conditional chat detail+exactly-once siblings/extract-search depth/workflow playground budget+exactly-once/docs): **686 test files** (680 top-level),
 **180 settings**, **162 frontend JS**,
 first-load 454,510 B gz (490 B headroom under the 455,000 budget), OpenAPI
@@ -4302,6 +4303,7 @@ pending. See RESUME Phase 48 COMPLETE section.
 
 Phase 49 close (2026-12-17): undo coverage depth (calendar/automation/life/task/goal/project journal, conflict guards, bell-panel undo list), night idea mining (suggestion-only, no model/spend/write) + Night work surface (+1 route, tabs 30, surfaces 37), wake detector lab-proven (product wake word honestly not shipped, SG-0676 Partial), UI round 42 chat parity (LAN copy, draft never replaced, copyMessageFormat 179 settings), office DBCS/width family both engines (488 functions) + 8 everyday tools, perf init_db 210→11 + conditional chat-list + exactly-once creates, docs/search/extraction depth; milestone 9,078 passed-equivalent / 0 genuine / 112 skipped of 9,215 (24 round-robin sections + integration 42/42: raw 9,016/87/112, 25 known virtual-adapter LAN failures, 62 shape/genuine fixed and delta-verified; no single green full run claimed), tabs 406 + smoke 155, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files (673 top-level) / 30 tabs / 86 tools / 46 step types / 179 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 452,642 B gz. Counts 729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested; Phase 45–49 local only, push offer pending his answer. Owner retest pending. See RESUME Phase 49 COMPLETE section.
 
+Phase 51 close (2026-12-17): Phase 51 COMPLETE (2026-12-17; Jarvis automation/extensions tools 90→94, UI44 chat parity + quoteStyle 181 settings, office 502 functions + 8 everyday tools, extract/RAG depth, auto-agent exactly-once/CAS depth, perf/mobile first-load 454,510→426,415 B gz with 24 lazy i18n packs (JS 162→186), docs accuracy; then STOP PHASES order 2026-12-17 23:24 IST — fix-and-perfect only, no new features/count growth, no next phase dispatched: owner Phase 50 laptop photo fixes first (local-model 47 s "hi": warm on select + keep-alive 30m + stable tiny context + plain-chat tool-loop skip + tool-description embedding cache + trivial-turn extraction skip/cap — measured qwen2.5:0.5b raw cold TTFT 4.68 s, warm 0.09 s; Sangam warm "hi" TTFT 0.11–0.48 s, select-warm 1.17 s, cold 15.7 s incl. first-chat warm-up overlap, not claimed fixed for the owner until his retest; composer More compact grouped menu with counters in a quiet meta line, on-screen clamp, closes on send/outside/Escape; stale "Why did the last reply fail?" hidden during a live reply; plain elapsed progress with fallback offer; calm single-opacity Thinking pulse)); milestone 9,219 passed-equivalent / 0 genuine / 112 skipped of 9,356 collected (24 round-robin sections over 687 top-level files + integration 42/42 reconciled: raw 9,202 passed / 38 failed / 112 skipped — 25 known virtual-adapter LAN environment failures, 2 vision disk-full environment failures, 11 shape/genuine seam failures fixed and delta-verified; +4 fix tests after the milestone, affected files re-run; no single green full run claimed), browser tabs 406 PASS + smoke 155 PASS, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 71 / 186 JS / 693 test files (687 top-level) / 30 tabs / 94 tools / 46 step types / 181 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 426,415 B gz (budget 455,000, 28,585 B headroom). Counts 729/4/0 (Partials SG-0095, SG-0184, SG-0189, SG-0676). Phase 44 pushed `805c5ee4` and pulled/retested on his laptop; Phase 45–51 local only, push offer pending his answer, no further push without fresh explicit instruction. Owner retest pending; QR pairing works on real phone, mobile-quality retest pending. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched, wake word honestly not shipped (SG-0676 Partial). See RESUME Phase 51 COMPLETE section.
 Phase 50 close (2026-12-17): Jarvis depth (re-audit Have 9 /
 Partial 14 / Missing 6 of 29 sections; list_night_queue/
 cancel_night_item/get+set_telling_preferences tools 86→90,

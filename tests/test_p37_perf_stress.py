@@ -200,8 +200,14 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # header on project import); paths 2,334 / tables 184
     # unchanged (backend diff vs Phase 45 close shows only
     # those schema fields moving the spec).
+    # Re-based at the Phase 51 seam: P51-AUTO-AGENT added
+    # idempotency_key/expected_* CAS fields (artifact, glossary,
+    # project membership/source-settings, grill/diagnose,
+    # instant-command schemas); paths 2,374 / tables 188
+    # unchanged, structural diff vs Phase 50-close spec shows
+    # only those fields (+1,271 B served).
     assert hashlib.sha256(blob).hexdigest() == (
-        "296e6cee227be5e4e1399a5c32c66082fba65f9d7fdf4df6239931ef358e6e51")
+        "aee57c29406781080d5d5ac5a41be3a16270eb3d45ea960c9c81c4cc39960cf4")
     assert len(Base.metadata.tables) == 188
 
 

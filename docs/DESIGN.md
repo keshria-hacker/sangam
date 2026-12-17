@@ -46,6 +46,7 @@
 **Updated:** 2026-12-17 (Phase 49 P49-DOCS-EXTRACT) — re-read against the Phase 48-close tree: OLED `--bg-base` still `style.css:5388` (light/dark `--bg-base` 150/220, `--surface-page` 130, all re-measured; body line below corrected 5384 → 5388 and the Phase 47/48 Updated lines re-ordered), Theme Studio 49 tokens, 178 schema settings; UI round 41 chat parity is recorded in root `DESIGN.md` (rounds 17–41 / 19–41); first-load 450,075 B gz.
 **Updated:** 2026-12-17 (Phase 49 close) — undo coverage/night mining+Night work/wake-detector-lab + UI42 chat parity + `copyMessageFormat` (179 schema settings) recorded in root `DESIGN.md` (rounds 17–42 / 19–42), Theme Studio 49 tokens, OLED `--bg-base` now `style.css:5392` (re-measured); first-load 452,642 B gz.
 **Updated:** 2026-12-17 (Phase 50 close) — Jarvis night/telling tools + UI43 chat parity + `messageActionLabels` (180 schema settings) recorded in root `DESIGN.md` (rounds 17–43 / 19–43), Theme Studio 49 tokens, OLED `--bg-base` still `style.css:5392` (re-measured); first-load 454,510 B gz. Wake word honestly not shipped.
+**Updated:** 2026-12-17 (Phase 51 close) — Jarvis automation/extensions tools + UI44 chat parity + `quoteStyle` (181 schema settings) + compact grouped composer More menu recorded in root `DESIGN.md` (rounds 17–44 / 19–44), Theme Studio 49 tokens, first-load 426,415 B gz; owner retest pending.
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens

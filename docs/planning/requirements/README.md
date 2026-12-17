@@ -53,7 +53,7 @@ recorded in each doc. Dated Phase 46 records elsewhere still
 say 114 — that was true at Phase 46 close; 116 is the current
 count from Phase 47 (REQ-L) onward.
 
-Status counts in REQ-A…REQ-L are audit-date facts (Phase 45/46/47, as dated in each doc — e.g. REQ-C audited 65 tools / 1,329 routes at Phase 45); current landed status is the build order below (Phase 50: 90 tools / 1,352 routes / 37 surfaces / 180 settings, owner retest pending; Phase 44 pushed `805c5ee4`, Phase 45–50 local only). Do not read an audit-date Have/Partial/Missing count as today's state.
+Status counts in REQ-A…REQ-L are audit-date facts (Phase 45/46/47, as dated in each doc — e.g. REQ-C audited 65 tools / 1,329 routes at Phase 45); current landed status is the build order below (Phase 51: 94 tools / 1,352 routes / 30 feature tabs; dated (Phase 50: 90 tools / 1,352 routes / 1,352 routes / 37 surfaces / 180 settings, owner retest pending; Phase 44 pushed `805c5ee4`, Phase 45–51 local only). Do not read an audit-date Have/Partial/Missing count as today's state.
 
 | Doc | What it covers | Counts |
 | --- | --- | --- |
@@ -127,7 +127,7 @@ Status counts in REQ-A…REQ-L are audit-date facts (Phase 45/46/47, as dated in
    depth — calendar/automation/life/task/goal/project journal
    with conflict guards, user-click delete journaling, bell-panel
    undo list (37 surfaces in the capability manifest).
-   LANDED IN CODE Phase 50 (owner retest pending): night-queue
+   LANDED IN CODE Phase 51 (owner retest pending): automation/extensions tools, UI44, office 502, stop-phases fix-and-perfect (local-model warm/TTFT, compact More menu, stale failure link). LANDED IN CODE Phase 50 (owner retest pending): night-queue
    management + telling-preferences tools
    (list_night_queue/cancel_night_item/get+set_telling_preferences,
    86 → 90 tools, journaled undo, approval/voice tiers). Media/

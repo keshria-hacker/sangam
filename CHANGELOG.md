@@ -1,5 +1,8 @@
 # Sangam changelog
 
+## Phase 51 COMPLETE (2026-12-17)
+- Seven batches merged (Jarvis tools 90→94, UI44 + quoteStyle 181 settings, office 502 functions + 8 everyday tools, extract/RAG, auto-agent, perf/mobile first-load 426,415 B gz with JS 162→186, docs), then owner stop-phases order (2026-12-17 23:24 IST): fix-and-perfect only, no new features/count growth, no next phase dispatched. Photo defects fixed: local-model warm on select + keep-alive + tiny context + plain-chat tool-loop skip + embedding cache + trivial-turn extraction skip (Sangam warm "hi" TTFT 0.11–0.48 s measured here; owner retest pending), compact grouped composer More menu (counters out), stale failure link hidden during live reply, plain elapsed progress. Milestone 9,219 passed-equivalent / 0 genuine / 112 skipped of 9,356 (raw 9,202/38/112; 25 LAN + 2 vision disk-full environment, 11 seam fixed and delta-verified; no single green full run claimed); tabs 406 PASS + smoke 155 PASS. Shape 1,352 routes / 111 modules / 188 tables / Alembic 71 / 186 JS / 693 test files (687 top-level) / 30 tabs / 94 tools / 181 settings / 502 functions. Counts 729/4/0 (SG-0095, SG-0184, SG-0189, SG-0676). Phase 44 pushed `805c5ee4`; Phase 45–51 local only, push offer pending. No push/packaging/flagged/language/keys.
+
 ## Phase 51 (2026-12-17) — P51-JARVIS
 - Automation depth + extensions status by prompt (90 → 94
   tools, no new routes/tables): `update_automation` (partial
@@ -18,6 +21,7 @@
   passed, neighbours 149, fixed pins + routing 21 with cached
   embeddings. Counts 729/4/0; owner retest pending, no push.
   Record: `docs/planning/phase51/P51-JARVIS.md`.
+
 ## Phase 51 (2026-12-17) — P51-UI44-CHAT
 - UI round 44 chat parity: Thinking Hide never paints
   reasoning and Expand never auto-collapses at done;
@@ -36,6 +40,7 @@
   counts 729/4/0; owner retest pending, no push,
   packaging gate stands.
   Record: `docs/planning/phase51/P51-UI44.md`.
+
 
 ## Phase 51 (2026-12-17) — P51-OFFICE-EVERYDAY
 - Spreadsheet: the recorded pure-local tail closes —
@@ -65,6 +70,7 @@
   Decimal/paise, plain refusals, a missing price
   never fakes a margin, no live rate claimed.
   Record: `docs/planning/phase51/P51-OFFICE.md`.
+
 ## Phase 51 (2026-12-17) — P51-EXTRACT-RAG
 - Search folding continued: 116 renamed-place pairs, 62
   food/ingredient transliterations, 51 Indian acronyms plus
@@ -100,6 +106,7 @@
   no push, packaging gate stands, Phase 51 not claimed
   complete. Record:
   `docs/planning/phase51/P51-EXTRACT-RAG.md`.
+
 ## Phase 51 (2026-12-17) — P51-AUTO-AGENT
 - Next unprotected family from the P50 record: artifact PUT
   save exactly-once + conditional expected-version CAS
@@ -116,6 +123,7 @@
   729/4/0; no push/packaging. Record:
   `docs/planning/phase51/P51-AUTO-AGENT.md`.
 
+
 ## Phase 51 (2026-12-17) — P51-PERF-MOBILE
 - First-load rescue: language packs load on demand. English
   stays eager; the other 24 packs are lazy per chosen language
@@ -130,6 +138,7 @@
   replays exactly once; locked phone stops polling), and the
   media job watcher sends the ETag its backend already offered.
   Record: `docs/planning/phase51/P51-PERF-MOBILE.md`.
+
 ## Phase 51 (2026-12-17) — P51-DOCS
 - Docs accuracy vs the measured Phase 50 tree (1,352 routes /
   111 modules / 188 tables / Alembic 71 / 162 JS / 686 test files

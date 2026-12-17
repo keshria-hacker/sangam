@@ -329,10 +329,9 @@ def test_strip_poll_is_conditional_and_resets_on_ack():
 
 
 def test_runbook_pointer_matches_phase49_shape():
-    # P49 seam: the pin sat at Phase 47 through Phase 48 (noted by
-    # P49-PERF); it now follows the measured Phase 49 shape.
+    # P51 seam: follows the measured Phase 51 shape.
     runbook = (_ROOT / "docs/OPERATOR_RUNBOOK.md").read_text(
         encoding="utf-8")
-    assert "Phase 49 complete: 30 feature tabs" in runbook
-    assert "Phase 45–49 local only" in runbook
+    assert "Phase 51 complete: 30 feature tabs" in runbook
+    assert "Phase 45–51 local only" in runbook
     assert "Phase 47 complete:" not in runbook

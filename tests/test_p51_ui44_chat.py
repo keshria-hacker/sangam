@@ -119,7 +119,7 @@ def test_more_menu_compact_grouped_counters_out():
 def test_stale_failure_link_hidden_when_new_attempt_runs():
     """P51-FIX: "Why did the last reply fail?" floated over a live
     generation. A new attempt hides it; its own failure re-shows."""
-    start = CHAT.index("elements.errorState?.classList.add('hidden');")
+    start = CHAT.index("const genStartedAt")
     assert "showFailedTurn(null);" in CHAT[start:start + 400]
     # Plain elapsed progress + honest fallback offer while waiting.
     assert "Still working after 25 seconds" in CHAT

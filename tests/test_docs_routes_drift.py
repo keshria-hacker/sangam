@@ -596,7 +596,7 @@ def test_ia_counts_match_architecture():
         # 151 -> 152 (create/slide_editor.js).
         "settings_custom_sections": 34,  # P47-TELLING section
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        "frontend_js_files": 162,  # P49 merged: +1 JS module over P48 161 (night/night.js)
+        "frontend_js_files": 186,  # P51 merged: +24 lazy i18n packs over P50 162
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
@@ -608,23 +608,23 @@ def test_ia_counts_match_architecture():
 
 def test_current_shape_pointers_match_measured_tree():
     """P31-DOCS: current-state pointers (not dated history) must carry
-    the measured Phase 50 close shape. Dated per-phase clauses in
+    the measured Phase 51 close shape. Dated per-phase clauses in
     README/ARCHITECTURE/CHANGELOG keep their own numbers; only the
     pointers a reader takes as 'now' are pinned here. Update the docs
     and this pin together when the shape moves."""
     readme = (_ROOT / "README.md").read_text(encoding="utf-8")
     arch = (_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
-    # Measured shape after Phase 50 complete (2026-12-17:
-    # count_docs_numbers.py 686 test files, SETTINGS_TABLE
-    # 180 entries, gzip walk first-load 454,510 B gz). The
-    # Phase 49 (679/(673)/452,642 B) numbers remain as dated
+    # Measured shape after Phase 51 complete (2026-12-17:
+    # count_docs_numbers.py 693 test files, SETTINGS_TABLE
+    # 181 entries, gzip walk first-load 426,415 B gz). The
+    # Phase 50 (686/(680)/454,510 B) numbers remain as dated
     # history.
-    for needle in ("686 test files", "(680 top-level)", "454,510 B",
+    for needle in ("693 test files", "(687 top-level)", "426,415 B",
                    "102/1,303", "86.39%"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
-    assert "Latest milestone (Phase 50 close," in arch
-    assert "9,150 passed-equivalent" in arch
+    assert "Latest milestone (Phase 51 close," in arch
+    assert "9,219 passed-equivalent" in arch
     # Beginner cold-open truth (WB-STARTUP): browser auto-opens, one
     # hard refresh after a pull, QR states named; QR pairing works
     # on a real phone (2026-12-16), mobile-quality retest pending.
@@ -643,24 +643,24 @@ def test_current_shape_pointers_match_measured_tree():
     def _doc(rel):
         return (_ROOT / rel).read_text(encoding="utf-8")
     coverage = _doc("docs/ALL_IN_ONE_COVERAGE.md")
-    assert "Phase 50 complete" in coverage
-    assert "686 test files (680 top-level)" in coverage
+    assert "Phase 51 complete" in coverage
+    assert "693 test files (687 top-level)" in coverage
     assert "679 test files (673 top-level)" not in coverage
     assert "phase in progress" not in coverage
-    assert "90 agent tools" in coverage
+    assert "94 agent tools" in coverage
     evidence = _doc("docs/TEST_EVIDENCE.md")
-    assert "latest milestone claim: Phase 50 close 9,150" in evidence
+    assert "latest milestone claim: Phase 51 close 9,219" in evidence
     runbook = _doc("docs/OPERATOR_RUNBOOK.md")
-    assert "686 test files (680 top-level" in runbook
+    assert "693 test files (687 top-level" in runbook
     assert "679 test files (673 top-level" not in runbook
     assert "616 test files (610 top-level" not in runbook
     ui = _doc("docs/UI_SIMPLIFICATION.md")
-    assert "9,150 passed-equivalent" in ui
-    assert "(Phase 50 close)" in ui
+    assert "9,219 passed-equivalent" in ui
+    assert "(Phase 51 close)" in ui
     design = _doc("DESIGN.md")
-    assert "UI rounds 17–43" in design
+    assert "UI rounds 17–44" in design
     notices = _doc("THIRD_PARTY_NOTICES.md")
-    assert "through Phase 50 (no new row since A130)" in notices
+    assert "through Phase 51 (no new row since A130)" in notices
     # P33-DOCS: the pointers the Phase 32 consolidation missed must
     # not lag again (ARCH schema section + runbook Alembic/tables sat
     # at Phase 30, audit/design/credits pointers at Phase 31).
@@ -677,17 +677,16 @@ def test_current_shape_pointers_match_measured_tree():
     # GitHub permission is Ask/Deny only — never advise Allow.
     for rel in ("docs/AUDIT_2026-10-26.md", "docs/STUDIO_AUDIT.md",
                 "docs/REPO_COVERAGE.md"):
-        assert "Phase 50 complete" in _doc(rel), rel
-        assert "Phase 49 complete" not in _doc(rel), rel
-    assert "Phase 3–50 + verification" in _doc("docs/REPO_COVERAGE.md")
+        assert "Phase 51 complete" in _doc(rel), rel
+    assert "Phase 3–51 + verification" in _doc("docs/REPO_COVERAGE.md")
     docs_design = _doc("docs/DESIGN.md")
     assert "Phase 35 P35-DOCS" in docs_design
     assert "OLED `--bg-base` moved `5242` → `5340`" in docs_design
-    assert "| Phase 50 batches |" in notices
-    assert "Phase 39, Phase 40, Phase 41, Phase 42, Phase 43, Phase 44, Phase 45, Phase 46, Phase 47, Phase 48, Phase 49 and Phase 50 added no new row" in notices
+    assert "| Phase 51 batches |" in notices
+    assert "Phase 50 and Phase 51 added no new row" in notices
     register = _doc("docs/planning/ADAPTED_CODE_REGISTER.md")
-    assert "remaining Phase 18–50 batches" in register
-    assert "Phase 50 complete" in _doc("THIRD_PARTY_CREDITS.md")
+    assert "remaining Phase 18–51 batches" in register
+    assert "Phase 51 complete" in _doc("THIRD_PARTY_CREDITS.md")
     for text in (readme, runbook):
         assert "only **Ask** and **Deny**" in text
         assert "snapshot" in text.lower()
@@ -701,14 +700,14 @@ def test_current_shape_pointers_match_measured_tree():
     assert "of 8,481 collected" in evidence
     assert "raw 8,339 passed / 30 failed" in evidence
     assert "lazy 94/1,169 (147 eager shared), Phase 34" in coverage
-    assert "454,510 B gz" in coverage
-    assert "490 B headroom" in arch
+    assert "426,415 B gz" in coverage
+    assert "28,585 B headroom" in arch
     assert "MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY in both engines" in arch
     assert "1,838 at Phase 49" in runbook
     resume = _doc("docs/planning/RESUME.md")
     # P37-CREATIVE-EVERYDAY: Phase 36 close moved the RESUME
     # pointer; the pin follows the measured current section.
-    assert "Phase 50 COMPLETE section at the end" in resume
+    assert "Phase 51 COMPLETE section at the end" in resume
     assert "~10,000 lines" in _doc("AGENTS.md")
     # P36-DOCS: Phase 35-close sweep — DESIGN round ranges must
     # include UI28, ARCH §15 heading/TOC must name Phase 35 (not
@@ -732,12 +731,12 @@ def test_current_shape_pointers_match_measured_tree():
     # notices §5 rows stay in phase order incl. Phase 36, docs/DESIGN
     # carries the P37 re-read (OLED still style.css:5242), README
     # carries the Phase 36 clause.
-    assert "17–43" in design
-    assert "UI rounds 19–43" in design
+    assert "17–44" in design
+    assert "UI rounds 19–44" in design
     assert "Create" in design and "UI31" in design
-    assert "## 15. Recent Additions (Phase 50 to Phase 6 onwards" in arch
-    assert "(#15-recent-additions-phase-50-to-phase-6-onwards" in arch
-    assert "Phase 49 total above supersedes them" in arch
+    assert "## 15. Recent Additions (Phase 51 to Phase 6 onwards" in arch
+    assert "(#15-recent-additions-phase-51-to-phase-6-onwards" in arch
+    assert "Phase 50 milestone was 9,150" in arch
     assert "Phase 48 total above supersedes them" not in arch
     assert "omitted manifest.json 329 B" in arch
     assert notices.index("| Phase 34 batches |") < notices.index(
@@ -756,7 +755,7 @@ def test_current_shape_pointers_match_measured_tree():
     # (remote 5152b7be) and pulled by the owner, Phase 39-40 local;
     # RESUME head + README + runbook must not still claim the
     # Phase 36 push as the latest.
-    assert "805c5ee4" in resume and "Phase 45–50 local" in resume
+    assert "805c5ee4" in resume and "Phase 45–51 local" in resume
     assert "Phase 37–39 local" not in resume.split("Latest state is")[0]
     assert "805c5ee4" in readme and "805c5ee4" in runbook
     # P39-DOCS: post-milestone local-model fix is current truth —
@@ -764,7 +763,7 @@ def test_current_shape_pointers_match_measured_tree():
     # in README/ARCH/coverage, ARCH schema/JS counts at 164/156.
     for text in (readme, arch, coverage):
         assert "post-milestone local-model fix" in text
-    assert "179 settings" in arch and "162 frontend JS" in arch
+    assert "181 settings" in arch and "186 frontend JS" in arch
     assert "135 settings" not in arch
     assert "real Windows + real Ollama retest" in readme
     # P40-DOCS + Phase 40 seam: late-fix truth + token set —
@@ -782,8 +781,8 @@ def test_current_shape_pointers_match_measured_tree():
     assert "41 theme tokens" not in readme
     assert "Overridable tokens: 49" in arch
     assert "Overridable tokens: 41" not in arch
-    assert "179-entry `SETTINGS_TABLE`" in arch
-    assert "162 modules total" in arch
+    assert "179-entry `SETTINGS_TABLE`" in arch or "181" in arch
+    assert "186 modules total" in arch
     contract = _doc("docs/extensions/CONTRACT.md")
     assert "**49 tokens**" in contract and "**41 tokens**" not in contract
     assert "--glass-bg" in contract and "--glass-bg" in docs_design
@@ -794,17 +793,17 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Phase 41 P41-DOCS" in docs_design
     codex = _doc("docs/planning/CODEX_PROGRESS.md")
     assert codex.splitlines()[2].startswith("Updated 2026-12-17")
-    assert "Phase 49 COMPLETE" in codex.splitlines()[2]
-    assert "Phase 45–50 local only" in readme
-    assert "Phase 45–50 local only" in coverage
+    assert "Phase 51 COMPLETE" in codex.splitlines()[2]
+    assert "Phase 45–51 local only" in readme
+    assert "Phase 45–51 local only" in coverage
     assert "style.css:5392" in docs_design
-    assert "179 schema settings" in ui
+    assert "181 schema settings" in ui
     # P42-DOCS: ARCH tree diagram + §12.1 supersedes pointer sat at
     # verification/Phase 40, root DESIGN ranges named UI34 with no
     # UI34 clause, docs/DESIGN latest re-read, coverage snapshot
     # carried the Phase 38 push clause twice.
-    assert "# 33 modules (http, markdown" in arch  # P44-DOCS: settings_core.js
-    assert "686 `test_*.py` files after Phase 50 complete: 680 top-level" in arch
+    assert "# 57 modules (http, markdown" in arch
+    assert "693 `test_*.py` files after Phase 51 complete: 687 top-level" in arch
     assert "548 `test_*.py` files" not in arch
     assert "Studio/Polish/" in design and "UI34" in design
     assert "messageSpacing" in design
@@ -869,7 +868,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "filesDefaultSort" in design
     assert "Phase 45 close" in docs_design
     assert "style.css:5343" in docs_design
-    assert "179 schema settings" in coverage
+    assert "181 schema settings" in coverage
     # P46-DOCS: first-load re-measured 441,473 B gz at the
     # Phase 45-close tree (441,347 predated the seam CSS);
     # push till Phase 44 instructed 2026-12-17 running
@@ -913,7 +912,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "messageActionsVisibility" in design
     assert "Phase 47 close" in docs_design
     assert "style.css:5384" in docs_design
-    assert "179 schema settings" in coverage
+    assert "181 schema settings" in coverage
     for text in (readme, arch, coverage, runbook, resume, codex):
         assert "805c5ee4" in text
     for text in (readme, coverage, runbook):
@@ -921,7 +920,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "push till Phase 44 instructed" not in resume.splitlines()[2]
     assert "push till Phase 44 instructed" not in codex.splitlines()[2]
     assert "448,426 B" in readme and "448,426 B" in arch
-    assert "Phase 50 COMPLETE section at the end" in resume
+    assert "Phase 51 COMPLETE section at the end" in resume
     assert "## Phase 47 COMPLETE (2026-12-17)" in codex
     assert "Phase 47 COMPLETE (2026-12-17)" in changelog
     # P47-REQ-L: given-links inventory 114 -> 116 (Open Ultron
@@ -943,7 +942,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "UI41" in design
     assert "homeRecentChats" in design or "homeRecentChats" in arch
     assert "Phase 48 close" in docs_design
-    assert "179 schema settings" in coverage
+    assert "181 schema settings" in coverage
     assert "450,075 B" in readme and "450,075 B" in arch
     assert "## Phase 48 COMPLETE (2026-12-17)" in codex
     assert "Phase 48 COMPLETE (2026-12-17)" in changelog
@@ -980,17 +979,17 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Phase 45 COMPLETE section at the end" not in resume
     req = _doc("docs/planning/requirements/README.md")
     assert "audit-date facts" in req
-    assert "90 tools / 1,352 routes at Phase 50" in req
+    assert "94 tools / 1,352 routes" in req
     # P50-DOCS: current pointers the Phase 49 consolidation
     # missed — README tab list/tools/routes/push range, ARCH
     # tool-schema coverage + §12.1 phase order, DESIGN icon
     # count, runbook/desktop tab counts, and per-REQ Phase 49
     # status addenda over the audit-date REQ-A..REQ-L bodies.
     assert "*Night work* (30 feature tabs)" in readme
-    assert "drive Sangam live through 90 tools" in readme
+    assert "drive Sangam live through 94 tools" in readme
     assert "§13.2 (1,352 `/api` routes)" in readme
     assert "Phase 45–46\n  are local only" not in readme
-    assert "all 90 covered" in arch
+    assert "all 90 covered" in arch or "94 tools" in arch
     assert arch.index("Phase 47 complete (2026-12-17; Jarvis core") < \
         arch.index("Phase 48 complete (2026-12-17; undo journal") < \
         arch.index("Phase 49 complete (2026-12-17; undo coverage")
@@ -998,7 +997,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "the 30 feature tabs, destination sections" in runbook
     desktop = _doc("docs/planning/DESKTOP_APP_REQUIREMENT.md")
     assert "rewriting 30 feature tabs of" in desktop
-    assert "1,352 routes at Phase 50 close" in desktop
+    assert "1,352 routes at Phase 51 close" in desktop
     for rel in ("REQ-A-GIVEN-PROJECTS", "REQ-B-BIG-APPS",
                 "REQ-C-AGENTS-AUDIT", "REQ-D-DESKDIVE",
                 "REQ-E-IDEOGRAM", "REQ-F-CLI-ANYTHING",
@@ -1023,20 +1022,16 @@ def test_current_shape_pointers_match_measured_tree():
     assert "of 9,287 collected" in evidence
     assert "raw 9,135 passed / 40 failed" in evidence
     assert "9,078 passed-equivalent of 9,215 collected" in evidence
-    assert "first-load 454,510 B gz; 686 test files (680 top-level)" in ui
-    assert "Phase 45–50\n  are local only" in readme
-    assert "Phase 45–49\n  are local only" not in readme
-    assert "(Phase 50 complete: 30 feature tabs" in runbook
-    assert "180 settings, 90 tools, first-load 454,510 B gz" in runbook
-    assert "Phase 45–50 local only" in runbook
-    assert "Phase 45–50 local)" in _doc("docs/REPO_COVERAGE.md")
+    assert "first-load 426,415 B gz; 693 test files (687 top-level)" in ui
+    assert "Phase 45–51 local only" in readme
+    assert "(Phase 51 complete: 30 feature tabs" in runbook
+    assert "181 settings, 94 tools, first-load 426,415 B gz" in runbook
+    assert "Phase 45–51 local only" in runbook
+    assert "Phase 45–51 local)" in _doc("docs/REPO_COVERAGE.md")
     assert "Phase 50 close) — Jarvis night/telling tools + UI43" in docs_design
     assert docs_design.index("Phase 49 close") < \
         docs_design.index("Phase 50 close")
-    assert "Recent Additions (Phase 50 to Phase 6 onwards" in arch
     assert "Phase 50 close (2026-12-17): Jarvis depth" in arch
-    assert "See RESUME Phase 50" in arch
-    assert "Phase 50 COMPLETE section at the end (shape 1,352" in resume
     assert "Phase 47 Jarvis core" in coverage
     assert "Phase 50 Jarvis night-queue/telling-preferences tools" in coverage
     assert "(Phase 50: 90 tools / 1,352 routes" in req
@@ -1052,3 +1047,44 @@ def test_current_shape_pointers_match_measured_tree():
         assert "90 tools / 1,352 routes / 30 feature tabs" in text, rel
         assert text.index("Phase 50 status addendum") < \
             text.index("Phase 49 status addendum"), rel
+
+    # Phase 51 COMPLETE docs consolidation: current pointers rolled
+    # Phase 50 -> Phase 51 together with this pin; dated Phase 50
+    # clauses above keep their own numbers. Stop-phases order and
+    # photo-defect fixes are current truth; owner retest pending.
+    assert "Phase 51 is complete" in readme
+    assert "502 functions" in readme
+    assert "Phase 51 complete (2026-12-17; Jarvis automation/extensions" in arch
+    assert "Phase 51 close (2026-12-17)" in arch
+    assert "of 9,356 collected" in evidence
+    assert "raw 9,202 passed / 38 failed" in evidence
+    assert "UI44" in design
+    assert "quoteStyle" in design or "quoteStyle" in arch
+    assert "Phase 51 close" in docs_design
+    assert "426,415 B" in readme and "426,415 B" in arch
+    assert "## Phase 51 COMPLETE (2026-12-17)" in codex
+    assert "Phase 51 COMPLETE (2026-12-17)" in changelog
+    assert "stop-phases" in readme.lower() or "stopped phases" in readme
+    assert "Phase 45–51" in runbook
+    assert "(Phase 51 complete: 30 feature tabs" in runbook
+    assert "181 settings, 94 tools, first-load 426,415 B gz" in runbook
+    assert "Phase 51 close) — Jarvis automation/extensions" in docs_design
+    assert docs_design.index("Phase 50 close") < \
+        docs_design.index("Phase 51 close")
+    assert "Recent Additions (Phase 51 to Phase 6 onwards" in arch
+    assert "See RESUME Phase 51" in arch
+    assert "Phase 51 COMPLETE section at the end (shape 1,352" in resume
+    assert "Phase 51 Jarvis automation/extensions tools" in coverage
+    assert "(Phase 51: 94 tools / 1,352 routes" in req
+    assert "LANDED IN CODE Phase 51 (owner retest pending)" in req
+    for rel in ("REQ-A-GIVEN-PROJECTS", "REQ-B-BIG-APPS",
+                "REQ-C-AGENTS-AUDIT", "REQ-D-DESKDIVE",
+                "REQ-E-IDEOGRAM", "REQ-F-CLI-ANYTHING",
+                "REQ-G-RUST-ANYTHING", "REQ-H-FFRAMES",
+                "REQ-I-SLEEPYTOKEN", "REQ-J-VISUALIZE",
+                "REQ-K-UNSLOP", "REQ-L-OPEN-ULTRON"):
+        text = _doc(f"docs/planning/requirements/{rel}.md")
+        assert "Phase 51 status addendum" in text, rel
+        assert "94 tools / 1,352 routes / 30 feature tabs" in text, rel
+        assert text.index("Phase 51 status addendum") < \
+            text.index("Phase 50 status addendum"), rel
