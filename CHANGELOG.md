@@ -1,6 +1,14 @@
 # Sangam changelog
 
 ## Phase 45 (2026-12-17)
+- Seam-2 fix: Files keyboard focus is preserved across a
+  reload — the inert freeze no longer drops focus to the page
+  body; the same file's row (or the labelled stale row on
+  failure, Retry when the pager is disabled under focus)
+  regains focus once the new view lands, without stealing
+  focus moved elsewhere during the load (tabs 406 PASS,
+  smoke 155 PASS). Detail: `docs/planning/phase45/P45-SEAM.md`
+  addendum.
 - Seam fixes: OpenAPI pins re-based to the Phase 45 spec
   (notebook idempotency_key schema, +5,560 B served; paths
   2,334 / tables 184 unchanged, structural diff vs Phase 44
