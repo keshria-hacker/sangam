@@ -3028,6 +3028,16 @@ class _Evaluator:
         # exactly as Excel does. Only AGGREGATE sets
         # this, and only around its own argument.
         self._tolerant = 0
+        # P47-PERF: this evaluation's own parse cache.
+        # The spill scan parses every formula once and
+        # evaluation reuses the same tree; the global
+        # LRU (4,096) thrashes to 0 hits when a sheet
+        # holds more distinct formulas than that
+        # (measured: 5,999 formulas, 11,998 misses),
+        # so every formula was parsed twice. This
+        # cache is bounded by the workbook and freed
+        # with the evaluator — no global growth.
+        self._parse_cache: dict[str, object] = {}
         # P43-OFFICE: (sheet, ref) -> does the cell's
         # formula contain a SUBTOTAL/AGGREGATE call
         # (the nested-subtotal test, parsed once).
@@ -3082,7 +3092,7 @@ class _Evaluator:
         outer_env, self._let_env = self._let_env, []
         try:
             return self.node(
-                _parse_formula("=" + entry["ref"]), context)
+                self._parse("=" + entry["ref"]), context)
         finally:
             self._let_env = outer_env
             self._visiting_names.discard(key)
@@ -3336,6 +3346,16 @@ class _Evaluator:
             raise _CellError("#NAME?")
         return self._apply_lambda(value, args, sheet_idx)
 
+    def _parse(self, raw: str):
+        """Parse through this evaluation's cache
+        (P47-PERF); errors are not cached, as with
+        the global cache."""
+        node = self._parse_cache.get(raw)
+        if node is None:
+            node = _parse_formula(raw)
+            self._parse_cache[raw] = node
+        return node
+
     # ---- P32-OFFICE visual spill ----
     def _could_spill(self, node) -> bool:  # noqa: PLR0911 — one return per node kind
         """Could this formula's value be a multi-cell array?
@@ -3410,7 +3430,7 @@ class _Evaluator:
                 if not raw.startswith("="):
                     continue
                 try:
-                    node = _parse_formula(raw)
+                    node = self._parse(raw)
                 except _CellError:
                     continue
                 if self._could_spill(node):
@@ -3442,7 +3462,7 @@ class _Evaluator:
         outer = self.current
         self.current = (row, col)
         try:
-            value = _guard(self.node(_parse_formula(raw), idx))
+            value = _guard(self.node(self._parse(raw), idx))
         except (_CellError, RecursionError):
             return None
         finally:
@@ -3575,7 +3595,7 @@ class _Evaluator:
         outer = self.current
         self.current = (row, col)
         try:
-            value = _guard(self.node(_parse_formula(raw), sheet_idx))
+            value = _guard(self.node(self._parse(raw), sheet_idx))
             if isinstance(value, _Lambda) or value is _OMITTED:
                 # A lambda nobody called (P33-OFFICE): Excel
                 # shows #CALC!, never a made-up value.
@@ -3830,7 +3850,7 @@ class _Evaluator:
             outer = self.current
             self.current = (row, col)
             try:
-                value = self.node(_parse_formula(raw), idx)
+                value = self.node(self._parse(raw), idx)
             finally:
                 self.visiting.discard(key)
                 self.current = outer
@@ -4511,7 +4531,7 @@ class _Evaluator:
             self._visiting_names.add(key)
             try:
                 return self._ref_bounds(
-                    _parse_formula("=" + entry["ref"]), context)
+                    self._parse("=" + entry["ref"]), context)
             finally:
                 self._visiting_names.discard(key)
         if node[0] == "call" and node[1] == "OFFSET":
@@ -7885,7 +7905,7 @@ class _Evaluator:
             found = False
             if raw.startswith("="):
                 try:
-                    stack = [_parse_formula(raw)]
+                    stack = [self._parse(raw)]
                 except _CellError:
                     stack = []
                 while stack and not found:
@@ -8407,7 +8427,7 @@ class _Evaluator:
                 raise _CellError("#VALUE!")
             delta = record_row - (db_bounds[1] + 1)
             value = self.node(
-                shifted(_parse_formula(raw), delta), idx)
+                shifted(self._parse(raw), delta), idx)
             if isinstance(value, list):
                 if len(value) != 1:
                     raise _CellError("#VALUE!")
