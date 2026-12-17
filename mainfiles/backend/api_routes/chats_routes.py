@@ -435,13 +435,23 @@ async def list_chats(  # noqa: PLR0913, PLR0917 — FastAPI route: request + fil
     source: str | None = Query(default=None, max_length=500),
     project_id: str | None = Query(default=None, pattern=r"^[a-f0-9]{12}$"),
     before: str | None = Query(default=None, max_length=192),
+    limit: int = Query(default=100, ge=1, le=100),
 ):
-    """List or search saved conversations in pages of 100."""
+    """List or search saved conversations in pages of up to 100."""
     # Explicit cast columns, not the entity: legacy NULL/epoch values
     # must not raise in the ORM type processors (see _legacy_datetime).
+    # FIX3-PERF: the list summary is capped at 81 chars in SQL. The
+    # only list consumer that reads it (the sidebar subtitle) shows
+    # slice(0, 80) plus an ellipsis when longer, so 81 chars render
+    # byte-identically; the full rolling summary stays on
+    # GET /chats/{id}/summary. Seeded 100 x 500-char summaries: 83,928 B
+    # on every sidebar reload, ~42 KB of it summary nobody displays.
+    # ``limit`` is honoured now too: Home already asked ?limit=3 and
+    # silently got all 100 rows (same 83,928 B for 3 titles).
     query = select(
         Chat.id, cast(Chat.title, String), cast(Chat.model, String),
-        Chat.summary, cast(Chat.archived_at, String), Chat.group_name,
+        func.substr(Chat.summary, 1, 81),
+        cast(Chat.archived_at, String), Chat.group_name,
         Chat.project_id, Chat.locked,
         cast(Chat.created_at, String), cast(Chat.updated_at, String),
         cast(Chat.updated_at, String).label("history_sort_stamp"),
@@ -483,7 +493,6 @@ async def list_chats(  # noqa: PLR0913, PLR0917 — FastAPI route: request + fil
         stamped, chat_id = _history_cursor(before)
         stamp_value = literal(stamped)
         query = query.where(or_(Chat.updated_at < stamp_value, and_(Chat.updated_at == stamp_value, Chat.id > chat_id)))
-    limit = 100
     rows = (await db.execute(query.order_by(Chat.updated_at.desc(), Chat.id).limit(limit + 1))).all()
     cursor = None
     if len(rows) > limit:

@@ -599,7 +599,7 @@ a{color:var(--accent);}
 /* Voice */
 .speak-msg-btn.speaking{color:var(--danger);}
 .dict-timer{font-size:var(--text-meta); font-weight:600; color:var(--danger); min-width:28px; text-align:center;}
-".dict-cancel{color:var(--danger);}
+.dict-cancel{color:var(--danger);}
 /* P47-VOICE caption bar: calm paper strip, plain words, one row. */
 .voice-caption{display:flex; gap:var(--space-4); align-items:center; justify-content:space-between; flex-wrap:wrap; padding:var(--space-3) var(--space-4); margin:var(--space-2) 0; background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
 .voice-caption[hidden]{display:none;}
