@@ -568,6 +568,11 @@ CHAT_APPROVAL_TOOLS = frozenset({
     # updates run live with undo; email still has no send tool.
     "delete_note", "delete_artifact", "delete_automation",
     "delete_life_entry", "set_automation_enabled",
+    # P47-WORKFLOW-AGENT: editing a possibly-live flow, activating,
+    # deleting, running and step-testing (spend/send) wait for
+    # Allow. Creating a draft (off) and reading run live.
+    "update_workflow", "set_workflow_enabled", "delete_workflow",
+    "run_workflow", "test_workflow_node",
 })
 
 

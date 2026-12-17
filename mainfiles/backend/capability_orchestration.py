@@ -224,6 +224,38 @@ EXPLICIT_TOOL_KEYWORDS = {
         "list my automations", "show my automations", "my automations",
         "list my workflows", "show my workflows",
     ],
+    # P47-WORKFLOW-AGENT: deterministic pre-routing for obvious
+    # workflow prompts, so a weak/local model is offered exactly
+    # the workflow tools (plus the list companion for ids).
+    "create_workflow": [
+        "create a workflow", "make a workflow", "build a workflow",
+        "set up a workflow", "new workflow", "create workflow",
+        "make workflow", "workflow that", "automation workflow",
+        "step-by-step automation", "multi-step automation",
+    ],
+    "get_workflow": [
+        "show my workflow", "open my workflow", "read my workflow",
+    ],
+    "update_workflow": [
+        "edit my workflow", "update my workflow", "change my workflow",
+    ],
+    "set_workflow_enabled": [
+        "turn on my workflow", "turn off my workflow",
+        "enable my workflow", "disable my workflow",
+        "activate my workflow", "switch on my workflow",
+        "switch off my workflow",
+    ],
+    "delete_workflow": [
+        "delete my workflow", "remove my workflow",
+    ],
+    "run_workflow": [
+        "run my workflow", "run the workflow", "run workflow",
+        "execute my workflow", "start my workflow",
+    ],
+    "test_workflow_node": [
+        "test this step", "test the step", "test this node",
+        "test workflow step", "test one step",
+    ],
     "add_life_entry": [
         "add a reminder", "remind me to", "add an expense",
         "log an expense", "add to my shopping list",
@@ -393,6 +425,10 @@ BUILTIN_TOOL_NAMES = frozenset({
     "edit_photo",
     # P17-EXTRACT structured page read — same leak if omitted.
     "extract_web_page", "everyday_tool",
+    # P47-WORKFLOW-AGENT workflow graph tools.
+    "get_workflow", "create_workflow", "update_workflow",
+    "set_workflow_enabled", "delete_workflow", "run_workflow",
+    "test_workflow_node",
 })
 
 
@@ -499,6 +535,17 @@ def detect_capability_signals(
         (r"\b(?:update|edit|change)\b[^.]{0,40}"
          r"\b(?:document|spreadsheet|slides|artifact)\b",
          "explicit_update_artifact"),
+        # P47-WORKFLOW-AGENT verb + adjective + workflow.
+        (r"\b(?:create|make|build|set up)\b[^.]{0,40}\bworkflow\b",
+         "explicit_create_workflow"),
+        (r"\b(?:delete|remove)\b[^.]{0,40}\bworkflow\b",
+         "explicit_delete_workflow"),
+        (r"\b(?:turn|switch)\s+(?:on|off)\b[^.]{0,40}\bworkflow\b",
+         "explicit_set_workflow_enabled"),
+        (r"\b(?:update|edit|change)\b[^.]{0,40}\bworkflow\b",
+         "explicit_update_workflow"),
+        (r"\b(?:run|execute|start)\b[^.]{0,40}\bworkflow\b",
+         "explicit_run_workflow"),
     )
     for _pattern, _signal in _verb_noun:
         if re.search(_pattern, msg_lower):
@@ -825,7 +872,12 @@ def capability_decide(
                   "delete_life_entry", "list_projects",
                   "create_project", "list_goals_tasks", "create_goal",
                   "create_task", "update_task_status", "edit_photo",
-                  "extract_web_page"):
+                  "extract_web_page",
+                  # P47-WORKFLOW-AGENT workflow graph tools.
+                  "get_workflow", "create_workflow",
+                  "update_workflow", "set_workflow_enabled",
+                  "delete_workflow", "run_workflow",
+                  "test_workflow_node"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)
@@ -853,6 +905,13 @@ def capability_decide(
         "delete_note": "list_notes",
         "set_automation_enabled": "list_automations",
         "delete_automation": "list_automations",
+        # P47-WORKFLOW-AGENT: find the workflow id first.
+        "get_workflow": "list_automations",
+        "update_workflow": "list_automations",
+        "set_workflow_enabled": "list_automations",
+        "delete_workflow": "list_automations",
+        "run_workflow": "list_automations",
+        "test_workflow_node": "list_automations",
         "delete_life_entry": "list_life_entries",
         "update_task_status": "list_goals_tasks",
         "create_task": "list_goals_tasks",

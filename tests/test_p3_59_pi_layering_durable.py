@@ -823,10 +823,10 @@ def test_audit_tool_surface_verdicts():
     # P9-AGENT-LIVE: +20 feature tools, all keep with reasons.
     # P10-AGENT: +14 feature tools, all keep with reasons.
     # P17-CAPABILITY: +1 everyday_tool (keep) — 64 registered.
-    assert audit["counts"] == {"registered": 65, "keep": 62, "flag": 3,
+    assert audit["counts"] == {"registered": 72, "keep": 69, "flag": 3,
                                "unreviewed": 0}
     by_name = {t["name"]: t for t in audit["tools"]}
-    assert len(by_name) == 65  # +P17 extract_web_page + everyday_tool
+    assert len(by_name) == 72  # +P17 extract_web_page + everyday_tool + P47 workflow x7
     # pi's four are all keep.
     for name in ("read_file", "list_files", "write_file", "edit_file",
                  "run_bash"):
@@ -859,7 +859,7 @@ def test_audit_tool_surface_unknown_tool_is_unreviewed():
     by_name = {t["name"]: t for t in audit["tools"]}
     assert by_name["mcp_dynamic_tool"]["verdict"] == "unreviewed"
     assert audit["counts"]["unreviewed"] == 1
-    assert audit["counts"]["registered"] == 66  # 65 + dynamic (P17)
+    assert audit["counts"]["registered"] == 73  # 72 + dynamic (P47)
 
 
 def test_audit_tool_surface_reflects_registry():
@@ -867,4 +867,4 @@ def test_audit_tool_surface_reflects_registry():
         _restricted_registry_without("read_file"))
     by_name = {t["name"]: t for t in audit["tools"]}
     assert "read_file" not in by_name
-    assert audit["counts"]["registered"] == 64  # 65 - read_file (P17 merged)
+    assert audit["counts"]["registered"] == 71  # 72 - read_file (P47)

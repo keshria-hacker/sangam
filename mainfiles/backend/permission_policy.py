@@ -116,7 +116,10 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      # were missing here, so the code-agent path (which narrows
      # approval to this list) never asked for them.
      "generate_image", "render_motion_scene", "diary_write",
-     "edit_photo"}  # P16-LEFTOVERS: local photo edit writes a copy
+     "edit_photo",  # P16-LEFTOVERS: local photo edit writes a copy
+     # P47-WORKFLOW-AGENT: workflow graph writes/run/test ask.
+     "create_workflow", "update_workflow", "set_workflow_enabled",
+     "delete_workflow", "run_workflow", "test_workflow_node"}
 )
 
 
@@ -164,6 +167,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "list_eval_tasks": "allow",
     # P10-AGENT feature reads — owner-scoped, no side effects.
     "get_artifact": "allow",
+    "get_workflow": "allow",  # P47-WORKFLOW-AGENT read
     "list_projects": "allow",
     "list_goals_tasks": "allow",
     # Sensitive / irreversible — ask.
@@ -203,6 +207,14 @@ PERMISSION_MATRIX: dict[str, str] = {
     "create_task": "ask",
     "update_task_status": "ask",
     "edit_photo": "ask",  # P16-LEFTOVERS: saves an edited copy
+    # P47-WORKFLOW-AGENT: draft create, edit, activate, delete,
+    # run and step-test (spend/send possible) — ask.
+    "create_workflow": "ask",
+    "update_workflow": "ask",
+    "set_workflow_enabled": "ask",
+    "delete_workflow": "ask",
+    "run_workflow": "ask",
+    "test_workflow_node": "ask",
     "extract_web_page": "allow",  # P17-EXTRACT: read-only page read
     "everyday_tool": "allow",  # P17: pure compute, stores nothing
 }

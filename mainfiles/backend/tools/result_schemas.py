@@ -18,7 +18,7 @@ validators assume the shape). A shape-valid result proceeds to
 semantic validation unchanged. A validator exception fails open (log
 + proceed as valid) so a validator bug can never crash a turn.
 
-Scope (D-VC-11): the 64 builtin tools (21 + P8-CODE-1 git x4 +
+Scope (D-VC-11): the builtin tools (21 + P8-CODE-1 git x4 +
 P8-AGENT-2 ask_user/wait_timer/diary_write + P9-AGENT-LIVE feature x20
 + P10-AGENT feature x14 + P16-LEFTOVERS edit_photo
 + P17-EXTRACT extract_web_page) registered by
@@ -475,6 +475,37 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "ok": {"const": True}, "task": _TOOL_RESULT,
         "previous_status": {"type": "string"},
     }, ["ok", "task", "previous_status"]),
+    # P47-WORKFLOW-AGENT workflow graph tools.
+    "get_workflow": _schema({
+        "ok": {"const": True}, "workflow": _TOOL_RESULT,
+        "definition": {"type": "object"},
+    }, ["ok", "workflow", "definition"]),
+    "create_workflow": _schema({
+        "ok": {"const": True}, "workflow": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "workflow", "note"]),
+    "update_workflow": _schema({
+        "ok": {"const": True}, "workflow": _TOOL_RESULT,
+        "previous_version": {"type": "integer"},
+        "diff": {"type": "object"}, "note": {"type": "string"},
+    }, ["ok", "workflow", "previous_version", "diff", "note"]),
+    "set_workflow_enabled": _schema({
+        "ok": {"const": True}, "workflow": _TOOL_RESULT,
+        "previous_enabled": {"type": "boolean"},
+        "note": {"type": "string"},
+    }, ["ok", "workflow", "previous_enabled", "note"]),
+    "delete_workflow": _schema({
+        "ok": {"const": True}, "deleted": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "deleted", "note"]),
+    "run_workflow": _schema({
+        "ok": {"const": True}, "run": _TOOL_RESULT,
+        "workflow": _TOOL_RESULT, "note": {"type": "string"},
+    }, ["ok", "run", "workflow", "note"]),
+    "test_workflow_node": _schema({
+        "ok": {"const": True}, "result": _TOOL_RESULT,
+        "note": {"type": "string"},
+    }, ["ok", "result", "note"]),
 }
 
 

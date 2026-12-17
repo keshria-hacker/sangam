@@ -164,6 +164,25 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
     "extract_web_page": ("other", "keep",
                          "P17-EXTRACT structured web page read, "
                          "read-only, SSRF-pinned + robots-respecting"),
+    # P47-WORKFLOW-AGENT workflow graph tools.
+    "get_workflow": ("other", "keep",
+                     "P47 workflow read, owner-scoped"),
+    "create_workflow": ("other", "keep",
+                        "P47 workflow draft (off), ask-tier"),
+    "update_workflow": ("other", "keep",
+                        "P47 workflow edit, ask-tier + chat gate, "
+                        "previous version restorable"),
+    "set_workflow_enabled": ("other", "keep",
+                             "P47 workflow activate/deactivate, "
+                             "ask-tier + chat gate"),
+    "delete_workflow": ("other", "keep",
+                        "P47 workflow delete, ask-tier + chat gate"),
+    "run_workflow": ("other", "keep",
+                     "P47 workflow run, ask-tier + chat gate, "
+                     "idempotent + budget-reserved"),
+    "test_workflow_node": ("other", "keep",
+                           "P47 workflow step test, ask-tier + "
+                           "chat gate, saves nothing"),
     "everyday_tool": ("other", "keep",
                       "P17-CAPABILITY bill split + data format, "
                       "read-only pure compute; passwords refused"),

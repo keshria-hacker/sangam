@@ -456,8 +456,16 @@ const TOOL_ACTIVITY = {
   create_note: ['Saving your note', 'create.documents'],
   list_artifacts: ['Looking at your saved work', 'work.artifacts'],
   create_artifact: ['Creating it for you', 'create.documents'],
-  list_automations: ['Checking your automations', 'work.agents'],
-  create_automation: ['Setting up your automation draft', 'work.agents'],
+  list_automations: ['Checking your automations', 'work.automations'],
+  create_automation: ['Setting up your automation draft', 'work.automations'],
+  // P47-WORKFLOW-AGENT: workflow graph activity, plain words.
+  get_workflow: ['Opening your workflow', 'work.workflows'],
+  create_workflow: ['Setting up your workflow draft', 'work.workflows'],
+  update_workflow: ['Updating your workflow', 'work.workflows'],
+  set_workflow_enabled: ['Changing your workflow', 'work.workflows'],
+  delete_workflow: ['Deleting your workflow', 'work.workflows'],
+  run_workflow: ['Running your workflow', 'work.workflows'],
+  test_workflow_node: ['Testing that step', 'work.workflows'],
   list_life_entries: ['Checking your life entries', 'home'],
   add_life_entry: ['Adding that for you', 'home'],
   budget_status: ['Checking your budget', 'settings'],
@@ -480,8 +488,8 @@ const TOOL_ACTIVITY = {
   delete_artifact: ['Deleting your saved work', 'work.artifacts'],
   update_note: ['Updating your note', 'create.documents'],
   delete_note: ['Deleting your note', 'create.documents'],
-  set_automation_enabled: ['Changing your automation', 'work.agents'],
-  delete_automation: ['Deleting your automation', 'work.agents'],
+  set_automation_enabled: ['Changing your automation', 'work.automations'],
+  delete_automation: ['Deleting your automation', 'work.automations'],
   delete_life_entry: ['Deleting that entry', 'home'],
   list_projects: ['Looking at your projects', 'knowledge.projects'],
   create_project: ['Creating your project', 'knowledge.projects'],
@@ -518,18 +526,24 @@ export function toolResultCard(toolCall) {
     // why there is no Undo button instead of silently omitting it.
     const undo = data.undo && typeof data.undo === 'object' ? data.undo : null;
     let undoNote = null;
+    let undoMethod = 'DELETE';
     if (undo?.kind === 'delete' && typeof undo.path === 'string') {
       undoPath = undo.path;
     } else if (undo?.kind === 'none') {
       undoPath = null;
       undoNote = `Can't undo — ${undo.reason || 'this cannot be undone.'}`;
+    } else if (undo?.kind === 'restore' && typeof undo.path === 'string') {
+      // P47-WORKFLOW-AGENT: a restore with a route is a real Undo
+      // button (POST puts the previous state back), not just a note.
+      undoPath = undo.path;
+      undoMethod = undo.method === 'POST' ? 'POST' : 'DELETE';
     } else if (undo?.kind === 'restore') {
       undoPath = null;
       undoNote = undo.reason || 'The previous state is kept.';
     }
     return {
       title: String(title || 'Done').slice(0, 160),
-      undoPath, openFeature, undoNote,
+      undoPath, undoMethod, openFeature, undoNote,
     };
   };
   switch (toolCall.name) {
@@ -581,6 +595,22 @@ export function toolResultCard(toolCall) {
       return card(data.note?.title || 'Note updated');
     case 'set_automation_enabled':
       return card(`${data.automation?.name || 'Automation'} is ${data.automation?.enabled ? 'on' : 'off'}`);
+    // P47-WORKFLOW-AGENT result cards.
+    case 'create_workflow':
+      return card(`${data.workflow?.name || 'Workflow'} (draft, off)`,
+        data.workflow?.id ? `/workflows/${encodeURIComponent(data.workflow.id)}` : null);
+    case 'update_workflow':
+      return card(`${data.workflow?.name || 'Workflow'} updated (${data.workflow?.enabled ? 'on' : 'draft, off'})`);
+    case 'set_workflow_enabled':
+      return card(`${data.workflow?.name || 'Workflow'} is ${data.workflow?.enabled ? 'on' : 'off'}`);
+    case 'delete_workflow':
+      return card(`Deleted ${data.deleted?.name || 'workflow'}`);
+    case 'run_workflow':
+      return card(`${data.workflow?.name || 'Workflow'} run — ${data.run?.status || 'started'}`);
+    case 'test_workflow_node':
+      return card(`Step test — ${data.result?.status || 'done'}`);
+    case 'get_workflow':
+      return card(data.workflow?.name || 'Workflow');
     case 'create_project':
       return card(data.project?.name || 'Project');
     case 'create_goal':
@@ -631,7 +661,8 @@ function renderToolResultCard(toolEl, toolCall) {
       if (undoBtn.disabled) return;
       undoBtn.disabled = true;
       try {
-        await apiDelete(model.undoPath);
+        if (model.undoMethod === 'POST') await apiPost(model.undoPath, {});
+        else await apiDelete(model.undoPath);
         toolCall.undone = true;
         undoBtn.textContent = 'Undone';
         title.textContent = `${model.title} — undone`;
