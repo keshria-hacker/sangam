@@ -711,6 +711,14 @@ export function renderEverydaySection(container) {
           <option value="coir_rope">Coir rope (coir rope 100 kg fibre, 12 metres rope a kg, sell ₹8 per metre)</option>
           <option value="turmeric_drying">Turmeric drying (turmeric 20 quintal fresh, 18 kg dry per quintal, sell ₹150 per kg)</option>
           <option value="goat_milk">Goat milk (goat milk 15 goats, 1.2 litre a goat a day, 30 days, sell ₹60 per litre)</option>
+          <option value="onion_storage">Onion storage (onion storage 50 quintal stored, loss 12 kg per quintal, sell ₹25 per kg)</option>
+          <option value="groundnut_oil">Groundnut oil (groundnut oil 20 quintal pods, 28 litre oil per quintal, sell ₹160 per litre)</option>
+          <option value="arecanut_harvest">Arecanut (arecanut 200 trees, 8 kg dry nut a tree, sell ₹450 per kg)</option>
+          <option value="cardamom_drying">Cardamom (cardamom 500 kg fresh capsules, 20 kg dry per 100 kg, sell ₹1800 per kg)</option>
+          <option value="cotton_ginning">Cotton ginning (cotton ginning 100 quintal seed cotton, 34 kg lint per quintal, sell ₹160 per kg)</option>
+          <option value="buffalo_milk">Buffalo milk (buffalo milk 10 buffaloes, 6 litre a buffalo a day, 30 days, sell ₹70 per litre)</option>
+          <option value="vanilla_curing">Vanilla (vanilla 200 kg green pods, 18 kg cured per 100 kg, sell ₹25000 per kg)</option>
+          <option value="saffron_harvest">Saffron (saffron 50000 flowers, 6 gram per 1000 flowers, sell ₹250 per gram)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

@@ -3848,7 +3848,25 @@ everyday_tool_tool = ToolDefinition(
         "(turmeric_drying, like 'turmeric 20 quintal "
         "fresh, 18 kg dry per quintal'), goat milk "
         "(goat_milk, like 'goat milk 15 goats, 1.2 "
-        "litre a goat a day, 30 days'); "
+        "litre a goat a day, 30 days'), onion storage "
+        "(onion_storage, like 'onion storage 50 "
+        "quintal stored, loss 12 kg per quintal'), "
+        "groundnut oil (groundnut_oil, like "
+        "'groundnut oil 20 quintal pods, 28 litre oil "
+        "per quintal'), arecanut harvest "
+        "(arecanut_harvest, like 'arecanut 200 trees, "
+        "8 kg dry nut a tree'), cardamom drying "
+        "(cardamom_drying, like 'cardamom 500 kg fresh "
+        "capsules, 20 kg dry per 100 kg'), cotton "
+        "ginning (cotton_ginning, like 'cotton ginning "
+        "100 quintal seed cotton, 34 kg lint per "
+        "quintal'), buffalo milk (buffalo_milk, like "
+        "'buffalo milk 10 buffaloes, 6 litre a buffalo "
+        "a day, 30 days'), vanilla curing "
+        "(vanilla_curing, like 'vanilla 200 kg green "
+        "pods, 18 kg cured per 100 kg'), saffron "
+        "harvest (saffron_harvest, like 'saffron 50000 "
+        "flowers, 6 gram per 1000 flowers'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -4013,7 +4031,15 @@ everyday_tool_tool = ToolDefinition(
                                  "tea_plucking", "fish_pond",
                                  "coir_rope",
                                  "turmeric_drying",
-                                 "goat_milk"]},
+                                 "goat_milk",
+                                 "onion_storage",
+                                 "groundnut_oil",
+                                 "arecanut_harvest",
+                                 "cardamom_drying",
+                                 "cotton_ginning",
+                                 "buffalo_milk",
+                                 "vanilla_curing",
+                                 "saffron_harvest"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
