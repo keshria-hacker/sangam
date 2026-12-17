@@ -703,7 +703,7 @@ def test_current_shape_pointers_match_measured_tree():
     resume = _doc("docs/planning/RESUME.md")
     # P37-CREATIVE-EVERYDAY: Phase 36 close moved the RESUME
     # pointer; the pin follows the measured current section.
-    assert "Phase 43 COMPLETE section at the end" in resume
+    assert "Phase 44 COMPLETE section at the end" in resume
     assert "~10,000 lines" in _doc("AGENTS.md")
     # P36-DOCS: Phase 35-close sweep — DESIGN round ranges must
     # include UI28, ARCH §15 heading/TOC must name Phase 35 (not
@@ -774,7 +774,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "41 theme tokens" not in readme
     assert "Overridable tokens: 49" in arch
     assert "Overridable tokens: 41" not in arch
-    assert "173-entry `SETTINGS_TABLE`" in arch
+    assert "174-entry `SETTINGS_TABLE`" in arch
     assert "157 modules total" in arch
     contract = _doc("docs/extensions/CONTRACT.md")
     assert "**49 tokens**" in contract and "**41 tokens**" not in contract
@@ -786,8 +786,8 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Phase 41 P41-DOCS" in docs_design
     codex = _doc("docs/planning/CODEX_PROGRESS.md")
     assert codex.splitlines()[2].startswith("Updated 2026-12-17")
-    assert "Phase 43 COMPLETE" in codex.splitlines()[2]
-    assert "Phase 39–43 are local only" in readme
+    assert "Phase 44 COMPLETE" in codex.splitlines()[2]
+    assert "Phase 39–44 are local only" in readme
     assert "Phase 39–43 local" in coverage and "Phase 39–43 are local only" in runbook
     assert "style.css:5339" in docs_design
     assert "173 schema settings" in ui
@@ -796,7 +796,7 @@ def test_current_shape_pointers_match_measured_tree():
     # UI34 clause, docs/DESIGN latest re-read, coverage snapshot
     # carried the Phase 38 push clause twice.
     assert "# 33 modules (http, markdown" in arch  # P44-DOCS: settings_core.js
-    assert "636 `test_*.py` files: 630 top-level" in arch
+    assert "642 `test_*.py` files: 636 top-level" in arch
     assert "548 `test_*.py` files" not in arch
     assert "Studio/Polish/" in design and "UI34" in design
     assert "messageSpacing" in design
