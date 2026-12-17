@@ -591,7 +591,7 @@ def test_ia_counts_match_architecture():
         # 151 -> 152 (create/slide_editor.js).
         "settings_custom_sections": 33,
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        "frontend_js_files": 156,  # P38 seam: shared/artifact_ids.js
+        "frontend_js_files": 157,  # P43 seam: shared/settings_core.js
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
@@ -774,7 +774,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Overridable tokens: 49" in arch
     assert "Overridable tokens: 41" not in arch
     assert "172-entry `SETTINGS_TABLE`" in arch
-    assert "156 modules total" in arch
+    assert "157 modules total" in arch
     contract = _doc("docs/extensions/CONTRACT.md")
     assert "**49 tokens**" in contract and "**41 tokens**" not in contract
     assert "--glass-bg" in contract and "--glass-bg" in docs_design
