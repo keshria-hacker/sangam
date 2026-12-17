@@ -12,7 +12,7 @@ from . import fit_routes as _fit_routes  # noqa: F401
 
 import httpx
 from ..http_client import async_client
-from fastapi import Depends, Response
+from fastapi import Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm
@@ -37,6 +37,7 @@ from ..providers.ollama import (
     read_model_details,
     schedule_ollama_preload,
 )
+from backend.conditional_json import conditional_json
 from ..response_events import ModelCapabilities
 from ..schemas import ModelInfo, ProviderModelEntry
 from .common import router
@@ -69,11 +70,28 @@ def _to_model_info(model) -> ModelInfo:
     )
 
 
+def _models_response(models, incomplete, request, response):
+    """FIX2-PERF: the catalogue is fetched on every boot / picker open
+    and shipped in full even when unchanged. It still probes live
+    (freshness unchanged); an unchanged answer revalidates 304/0 B.
+    The incomplete-providers header rides both answers."""
+    extra = ({"X-Sangam-Incomplete-Providers": ",".join(sorted(incomplete))}
+             if incomplete else None)
+    if request is None:
+        if extra:
+            response.headers.update(extra)
+        return models
+    return conditional_json(
+        request, [m.model_dump(mode="json") for m in models],
+        extra_headers=extra)
+
+
 @router.get("/models", response_model=list[ModelInfo])
 async def get_models(
     response: Response,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
+    request: Request = None,
 ):
     """Get all selectable models from every linked provider.
 
@@ -86,8 +104,6 @@ async def get_models(
     """
     incomplete: set[str] = set()
     models = [_to_model_info(m) for m in await llm.list_models(db, incomplete=incomplete, user_id=user.id, include_virtual=True)]
-    if incomplete:
-        response.headers["X-Sangam-Incomplete-Providers"] = ",".join(sorted(incomplete))
     ollama_models = []
     for model in models:
         if model.provider == "anthropic":
@@ -141,7 +157,7 @@ async def get_models(
             except TimeoutError:
                 # The model list remains usable with the metadata already returned.
                 pass
-    return models
+    return _models_response(models, incomplete, request, response)
 
 
 @router.get("/models/{provider}", response_model=list[ProviderModelEntry])

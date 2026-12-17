@@ -822,7 +822,8 @@ if (location.protocol === 'file:') {
      highlight.js is lazy-loaded by shared/markdown.js on first code
      block (P11-PERF ensureHighlight), not fetched on first load. -->
 <script defer src="js/vendor/marked.min.js"></script>
-<script src="js/vendor/purify.min.js"></script>
+<!-- FIX2-PERF: defer like marked; only module code reads DOMPurify. -->
+<script defer src="js/vendor/purify.min.js"></script>
 
 <!-- Global DOM helpers (needed by all ES modules) -->
 <script>
