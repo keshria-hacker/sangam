@@ -156,7 +156,7 @@ def test_openapi_and_tables_unchanged():
                  "/api/chats/{chat_id}/overview",
                  "/api/media/{media_id}/rerun"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 185  # P32: +run_idempotency_claims
+    assert len(Base.metadata.tables) == 186  # P32: +run_idempotency_claims
 
 
 def test_new_lazy_first_hit_reaches_handler_not_404():
@@ -190,7 +190,7 @@ from backend import api
 from backend.api import router
 from backend.database import Base
 assert len(router.routes) == 45  # P36-PERF  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF, len(router.routes)
-assert len(Base.metadata.tables) == 185  # P32: +run_idempotency_claims
+assert len(Base.metadata.tables) == 186  # P32: +run_idempotency_claims
 for mod in ("image_routes", "memory_routes", "gateway_routes",
             "compare_routes", "chat_perfection_routes"):
     assert f"backend.api_routes.{mod}" not in sys.modules, mod
@@ -228,7 +228,7 @@ from backend import api
 from backend.api import router
 from backend.database import Base
 assert len(router.routes) == 1270, len(router.routes)
-assert len(Base.metadata.tables) == 185  # P32: +run_idempotency_claims
+assert len(Base.metadata.tables) == 186  # P32: +run_idempotency_claims
 assert "create_memory" in vars(api)
 assert "generate_image_endpoint" in vars(api)
 assert "compare_models" in vars(api)

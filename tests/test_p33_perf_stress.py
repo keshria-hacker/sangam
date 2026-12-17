@@ -207,7 +207,7 @@ def test_openapi_and_tables_unchanged():
                  "/api/gateway/info", "/v1/models",
                  "/v1beta/models", "/api/tags", "/mcp/analytics"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 185
+    assert len(Base.metadata.tables) == 186
 
 
 def test_fresh_import_first_hit_and_identity():
@@ -233,7 +233,7 @@ assert len(gateway_router.routes) == 0
 assert len(ollama_router.routes) == 0
 assert len(gemini_router.routes) == 0
 assert len(mcp_router.routes) == 0
-assert len(Base.metadata.tables) == 185, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 186, len(Base.metadata.tables)
 NEW = ("preferences_routes", "files_routes",
        "gateway_v1_routes", "agent_mcp_routes")
 for mod in NEW:
@@ -332,7 +332,7 @@ assert len(gateway_router.routes) == 7
 assert len(ollama_router.routes) == 3
 assert len(gemini_router.routes) == 2
 assert len(mcp_router.routes) == 2
-assert len(Base.metadata.tables) == 185
+assert len(Base.metadata.tables) == 186
 assert "upload_file" in vars(api)
 print("eager-ok")
 """

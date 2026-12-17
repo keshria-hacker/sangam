@@ -19,6 +19,15 @@ result as ``data["undo"]``; the frontend prefers it over its own
 hard-coded card paths. A coverage test pins UNDO_SPECS to the
 registry's mutating set, so a new mutating tool cannot ship without
 an undo decision.
+
+P48-UNDO: wired handlers also record the inverse in the persistent
+undo journal and carry ``undo_journal_id`` in the result. The
+descriptor then points at ``POST /undo/{id}`` — one real,
+exactly-once undo for creates, edits, deletes (soft-delete
+snapshots), settings/model switches and file writes alike. A
+journaled tool whose snapshot could not be kept (too large,
+secret-shaped file) carries no id and degrades to the honest
+per-tool spec below.
 """
 from __future__ import annotations
 
@@ -49,8 +58,6 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
                     "The previous note text is kept with the result."),
     "calendar_update_event": ("restore", None,
                               "Edit the event back in Calendar."),
-    "set_automation_enabled": ("restore", None,
-                               "Turn it back off/on the same way."),
     "update_task_status": ("restore", None,
                            "Move the task back to its previous status."),
     # P47-WORKFLOW-AGENT: real restore — the previous definition
@@ -60,24 +67,34 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
                         "The previous version is kept in history."),
     "set_workflow_enabled": ("restore", None,
                              "Turn it back off/on the same way."),
+    "set_automation_enabled": ("restore", None,
+                               "Turn it back off/on the same way."),
     # P47: previous value is carried in the result; the card Undo
     # button restores it in one click (undo_action).
     "set_setting": ("restore", None,
                     "Undo puts the previous setting value back."),
     "switch_model": ("restore", None,
                      "Undo switches back to the previous model."),
+    # P48-UNDO: deletes of journaled surfaces restore from the
+    # soft-delete snapshot; file writes restore the pre-write
+    # snapshot. Without a journal id (snapshot too large or a
+    # secret-shaped file) these degrade to honest "none" below.
+    "delete_note": ("restore", None,
+                    "The deleted note is kept in the undo journal."),
+    "delete_artifact": ("restore", None,
+                        "The deleted document is kept in the undo "
+                        "journal."),
+    "write_file": ("restore", None,
+                   "The previous file text is kept in the undo "
+                   "journal."),
+    "edit_file": ("restore", None,
+                  "The previous file text is kept in the undo "
+                  "journal."),
     # Cannot be undone — labelled, never silent.
-    "delete_note": ("none", None, "Deleting cannot be undone."),
-    "delete_artifact": ("none", None, "Deleting cannot be undone."),
     "delete_automation": ("none", None, "Deleting cannot be undone."),
     "delete_life_entry": ("none", None, "Deleting cannot be undone."),
     "calendar_delete_event": ("none", None,
                               "Deleting cannot be undone."),
-    "write_file": ("none", None,
-                   "File writes are not automatically undoable; "
-                   "check the file before relying on it."),
-    "edit_file": ("none", None,
-                  "File edits are not automatically undoable."),
     "run_bash": ("none", None,
                  "Shell commands cannot be undone automatically."),
     "execute_code": ("none", None,
@@ -101,8 +118,14 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
                          "unapproved and has not run."),
     "diary_write": ("none", None,
                     "Diary entries stay in the agent diary."),
-    # P47-WORKFLOW-AGENT honest cannot-undo labels.
-    "delete_workflow": ("none", None, "Deleting cannot be undone."),
+    # P48-UNDO: workflow delete restores from the journal snapshot
+    # (recreated off; run history is not kept).
+    "delete_workflow": ("restore", None,
+                        "The deleted workflow is kept in the undo "
+                        "journal."),
+    # P48-UNDO: undoing is itself final — no redo journal.
+    "undo_action": ("none", None,
+                    "An undo cannot itself be undone."),
     "run_workflow": ("none", None,
                      "The run already happened and may have spent "
                      "budget or saved/sent things; see its record "
@@ -137,6 +160,13 @@ _RESTORE_PATHS = {
     "update_workflow": "/workflows/{id}/versions/{version_id}/restore",
 }
 
+# Tools whose restore exists only through the journal (P48-UNDO):
+# no journal id in the result means no undo was kept.
+_JOURNAL_ONLY_RESTORE = frozenset({
+    "delete_note", "delete_artifact", "delete_workflow",
+    "write_file", "edit_file",
+})
+
 
 def _dig(result: dict[str, Any], dotted: str) -> Any:
     value: Any = result
@@ -163,7 +193,21 @@ def undo_descriptor(tool_name: str,
     # "restoring" a change that never happened) is untruthful.
     if result.get("error") or result.get("ok") is False:
         return None
+    # P48-UNDO: a journaled action undoes through the journal —
+    # exactly once, owner-scoped — whatever its per-tool kind.
+    journal_id = result.get("undo_journal_id")
+    if isinstance(journal_id, str) and journal_id.strip():
+        return {"kind": "restore",
+                "path": f"/undo/{quote(journal_id.strip(), safe='')}",
+                "method": "POST", "label": "Undo",
+                "reason": "Kept in the undo journal."}
     kind, locator, reason = spec
+    if kind == "restore" and tool_name in _JOURNAL_ONLY_RESTORE:
+        # The snapshot could not be kept (too large, secret-shaped
+        # file, no owner): say so instead of a note-only restore.
+        return {"kind": "none",
+                "reason": "No undo copy could be kept for this "
+                          "one, so it cannot be undone."}
     if kind == "delete":
         created_id = _dig(result, locator or "")
         template = _DELETE_PATHS.get(tool_name)

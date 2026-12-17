@@ -138,7 +138,7 @@ def test_tools_registered_everywhere_with_tiers():
 
     names = set(registry.list_all())
     assert names >= NEW_READ | NEW_WRITE
-    assert len(names) == 78  # 65 + P47 workflow x7 + surface/settings x5 + what_needs_me (merged)
+    assert len(names) == 80  # 65 + P47 workflow x7 + surface/settings x5 + what_needs_me + P48 undo x2 (merged)
     assert frozenset(names) == BUILTIN_TOOL_NAMES
     assert set(PERMISSION_MATRIX) == names
     assert set(TOOL_RESULT_SCHEMAS) == names
@@ -347,8 +347,12 @@ def test_create_undo_deletes_draft(tmp_path, monkeypatch):
     created = _run_as(owner, create_workflow_handler(
         name="Draft", definition=DEFN))
     descriptor = undo_descriptor("create_workflow", created)
-    assert descriptor["kind"] == "delete"
-    resp = client.delete(f"/api{descriptor['path']}", headers=headers)
+    # P48-UNDO: the card Undo now POSTs the journal entry
+    # (exactly-once), which deletes the draft.
+    assert descriptor["kind"] == "restore"
+    assert descriptor["method"] == "POST"
+    assert descriptor["path"].startswith("/undo/")
+    resp = client.post(f"/api{descriptor['path']}", headers=headers)
     assert resp.status_code == 200, resp.text
     rows = client.get("/api/workflows", headers=headers).json()
     assert rows["workflows"] == []
@@ -597,5 +601,6 @@ def test_executor_mini_model_call_with_undo_and_card_data(
     result = asyncio.run(_call())
     assert result.is_error is False, result.content
     assert result.data["workflow"]["enabled"] is False
-    assert result.data["undo"]["kind"] == "delete"
-    assert result.data["undo"]["path"].startswith("/workflows/wf-")
+    # P48-UNDO: journal-backed one-click undo.
+    assert result.data["undo"]["kind"] == "restore"
+    assert result.data["undo"]["path"].startswith("/undo/")

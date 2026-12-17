@@ -200,7 +200,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # those schema fields moving the spec).
     assert hashlib.sha256(blob).hexdigest() == (
         "f84e9baa37e2b45cb9708ca1380ebe3e304319ba977f078e05d4cbdfc69b193f")
-    assert len(Base.metadata.tables) == 185
+    assert len(Base.metadata.tables) == 186
 
 
 def test_openapi_served_cached_bytes_etag_gzip():

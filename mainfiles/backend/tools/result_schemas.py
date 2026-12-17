@@ -538,6 +538,17 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "message": {"type": "string"},
         "visible_action": _TOOL_RESULT, "undo_action": _TOOL_RESULT,
     }, ["ok", "model_id", "model_name", "visible_action"]),
+    # P48-UNDO journal tools.
+    "list_undoable": _schema({
+        "ok": {"const": True},
+        "entries": {"type": "array", "items": _TOOL_RESULT},
+        "count": {"type": "integer"}, "message": {"type": "string"},
+    }, ["ok", "entries", "count", "message"]),
+    "undo_action": _schema({
+        "ok": {"const": True}, "id": {"type": "string"},
+        "label": {"type": "string"}, "message": {"type": "string"},
+        "visible_action": _TOOL_RESULT,
+    }, ["ok", "id", "message"]),
 }
 
 

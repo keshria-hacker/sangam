@@ -355,6 +355,16 @@ EXPLICIT_TOOL_KEYWORDS = {
         "use the local model", "switch model", "change model",
         "change the model", "switch to auto", "use auto model",
     ],
+    # P48-UNDO: "undo that" must reach the journal even with a
+    # weak local model.
+    "undo_action": [
+        "undo that", "undo it", "undo the last", "undo last",
+        "take that back", "revert that", "undo",
+    ],
+    "list_undoable": [
+        "what can i undo", "what can be undone", "list undo",
+        "show undo history", "undo history",
+    ],
 }
 
 # Direct answer triggers - questions that typically have direct answers
@@ -474,6 +484,7 @@ BUILTIN_TOOL_NAMES = frozenset({
     "open_surface", "list_surface_actions", "get_setting",
     "set_setting", "switch_model",
     "what_needs_me",  # P47-TELLING
+    "list_undoable", "undo_action",  # P48-UNDO
 })
 
 
@@ -925,7 +936,9 @@ def capability_decide(
                   "test_workflow_node",
                   # P47-SURFACE-SETTINGS explicit surface/settings/model.
                   "open_surface", "list_surface_actions", "get_setting",
-                  "set_setting", "switch_model"):
+                  "set_setting", "switch_model",
+                  # P48-UNDO explicit undo.
+                  "list_undoable", "undo_action"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)
@@ -971,6 +984,8 @@ def capability_decide(
         # switch may need the model list.
         "set_setting": "get_setting",
         "switch_model": "list_models_status",
+        # P48-UNDO: undoing may need the list to pick an entry.
+        "undo_action": "list_undoable",
     }
     for _name in list(explicit_tool_names):
         _companion = _ID_COMPANIONS.get(_name)

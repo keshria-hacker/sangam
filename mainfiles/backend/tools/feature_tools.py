@@ -243,9 +243,21 @@ async def create_note_handler(title: str = "", body: str = "",
         note = QuickNote(user_id=owner_id, title=clean_title,
                          body=clean_body, pinned=bool(pinned))
         db.add(note)
+        await db.flush()
+        # P48-UNDO: same transaction — undo deletes this note.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="create_note",
+            surface="create.documents",
+            label=f"Created note '{clean_title or 'Untitled'}'",
+            inverse_kind="note_delete", payload={"note_id": note.id})
         await db.commit()
         await db.refresh(note)
-        return {"ok": True, "note": note_out(note)}
+        result = {"ok": True, "note": note_out(note)}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 create_note_tool = ToolDefinition(
@@ -387,11 +399,25 @@ async def create_artifact_handler(title: str, content: str,
         content=content or "", created_at=now))
     async with AsyncSessionLocal() as db:
         db.add(artifact)
+        await db.flush()
+        # P48-UNDO: same transaction — undo removes the document.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="create_artifact",
+            surface="create.documents",
+            label=f"Created document '{artifact.title}'",
+            inverse_kind="artifact_delete",
+            payload={"artifact_id": artifact.id})
         await db.commit()
-    return {"ok": True,
-            "artifact": {"id": artifact.id, "title": artifact.title,
-                         "type": artifact.type, "version": 1},
-            "warnings": warnings}
+    result = {"ok": True,
+              "artifact": {"id": artifact.id,
+                           "title": artifact.title,
+                           "type": artifact.type, "version": 1},
+              "warnings": warnings}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
 
 
 create_artifact_tool = ToolDefinition(
@@ -1263,6 +1289,8 @@ async def update_artifact_handler(artifact_id: str,
             .order_by(desc(ArtifactVersion.version)).limit(1))
         ).scalar_one_or_none()
         previous_version = latest.version if latest else 0
+        previous_title = artifact.title
+        previous_content = latest.content if latest else ""
         now = datetime.now(UTC)
         if (title or "").strip():
             artifact.title = title.strip()[:200]
@@ -1275,14 +1303,34 @@ async def update_artifact_handler(artifact_id: str,
             content=content if content is not None
             else (latest.content if latest else ""),
             created_at=now))
+        # P48-UNDO: journal the previous state; undo restores it
+        # as a new version (history never rewritten). A document
+        # too large to snapshot is honestly not journaled.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="update_artifact",
+            surface="create.documents",
+            label=f"Edited document '{artifact.title}'",
+            inverse_kind="artifact_restore",
+            payload={"mode": "version",
+                     "artifact": {"id": artifact.id,
+                                  "title": previous_title,
+                                  "type": artifact.type,
+                                  "language": artifact.language},
+                     "previous_content": previous_content})
         await db.commit()
-        return {"ok": True,
-                "artifact": {"id": artifact.id, "title": artifact.title,
-                             "type": artifact.type,
-                             "version": previous_version + 1},
-                "previous_version": previous_version,
-                "note": "Saved as a new version; the previous version "
-                        "is kept in history."}
+        result = {"ok": True,
+                  "artifact": {"id": artifact.id,
+                               "title": artifact.title,
+                               "type": artifact.type,
+                               "version": previous_version + 1},
+                  "previous_version": previous_version,
+                  "note": "Saved as a new version; the previous "
+                          "version is kept in history."}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 update_artifact_tool = ToolDefinition(
@@ -1305,21 +1353,52 @@ async def delete_artifact_handler(artifact_id: str) -> dict[str, Any]:
         return {"error": _OWNER_ERROR}
     from ..models import Artifact
 
+    from ..models import ArtifactVersion
+
     async with AsyncSessionLocal() as db:
         artifact = await db.get(Artifact, artifact_id)
         if artifact is None or artifact.user_id != owner_id:
             return {"error": "Artifact not found"}
         deleted = {"id": artifact.id, "title": artifact.title,
                    "type": artifact.type}
+        versions = (await db.execute(
+            select(ArtifactVersion)
+            .where(ArtifactVersion.artifact_id == artifact.id)
+            .order_by(ArtifactVersion.version))).scalars().all()
+        # P48-UNDO soft-delete: the full snapshot (every version)
+        # rides in the journal, same transaction, so undo brings
+        # the document back with its history and id. Over the
+        # payload cap it is honestly not journaled.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="delete_artifact",
+            surface="work.artifacts",
+            label=f"Deleted document '{artifact.title}'",
+            inverse_kind="artifact_restore",
+            payload={"mode": "recreate",
+                     "artifact": {"id": artifact.id,
+                                  "title": artifact.title,
+                                  "type": artifact.type,
+                                  "language": artifact.language},
+                     "versions": [
+                         {"id": v.id, "version": v.version,
+                          "content": v.content} for v in versions]})
         await db.delete(artifact)
         await db.commit()
-    return {"ok": True, "deleted": deleted,
-            "note": "Deleted. This cannot be undone."}
+    result = {"ok": True, "deleted": deleted,
+              "note": ("Deleted. Undo can bring it back."
+                       if entry is not None else
+                       "Deleted. It was too large to keep an undo "
+                       "copy, so this cannot be undone.")}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
 
 
 delete_artifact_tool = ToolDefinition(
     name="delete_artifact",
-    description="Delete one of the user's saved documents/spreadsheets/slides/diagrams/designs permanently. This cannot be undone. Requires user approval.",
+    description="Delete one of the user's saved documents/spreadsheets/slides/diagrams/designs. A snapshot is kept in the undo journal, so undo can bring it back with its history. Requires user approval.",
     parameters={"type": "object", "properties": {
         "artifact_id": {"type": "string"}},
         "required": ["artifact_id"], "additionalProperties": False},
@@ -1352,9 +1431,22 @@ async def update_note_handler(note_id: str, title: str | None = None,
         if pinned is not None:
             note.pinned = bool(pinned)
         note.updated_at = datetime.now(UTC)
+        # P48-UNDO: journal the previous text, same transaction.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="update_note",
+            surface="create.documents",
+            label=f"Edited note '{clean_title or 'Untitled'}'",
+            inverse_kind="note_restore",
+            payload={"note": {"id": note.id, **previous}})
         await db.commit()
         await db.refresh(note)
-        return {"ok": True, "note": note_out(note), "previous": previous}
+        result = {"ok": True, "note": note_out(note),
+                  "previous": previous}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 update_note_tool = ToolDefinition(
@@ -1380,15 +1472,33 @@ async def delete_note_handler(note_id: str) -> dict[str, Any]:
         if note is None or note.user_id != owner_id:
             return {"error": "Note not found"}
         deleted = {"id": note.id, "title": note.title}
+        # P48-UNDO soft-delete: snapshot in the journal (share
+        # secret excluded), same transaction; undo restores the
+        # note with its id, unshared.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="delete_note",
+            surface="create.documents",
+            label=f"Deleted note '{note.title or 'Untitled'}'",
+            inverse_kind="note_restore",
+            payload={"note": {"id": note.id, "title": note.title,
+                              "body": note.body,
+                              "pinned": bool(note.pinned)}})
         await db.delete(note)
         await db.commit()
-    return {"ok": True, "deleted": deleted,
-            "note": "Deleted. This cannot be undone."}
+    result = {"ok": True, "deleted": deleted,
+              "note": ("Deleted. Undo can bring it back."
+                       if entry is not None else
+                       "Deleted. This cannot be undone.")}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
 
 
 delete_note_tool = ToolDefinition(
     name="delete_note",
-    description="Delete one of the user's quick notes permanently. This cannot be undone. Requires user approval.",
+    description="Delete one of the user's quick notes. A snapshot is kept in the undo journal, so undo can bring it back. Requires user approval.",
     parameters={"type": "object", "properties": {
         "note_id": {"type": "string"}},
         "required": ["note_id"], "additionalProperties": False},
@@ -1409,6 +1519,7 @@ async def set_automation_enabled_handler(
         auto = await db.get(Automation, automation_id)
         if auto is None or auto.user_id != owner_id:
             return {"error": "Automation not found"}
+        previous_enabled = bool(auto.enabled)
         auto.enabled = bool(enabled)
         if auto.enabled:
             try:
@@ -1418,12 +1529,27 @@ async def set_automation_enabled_handler(
             auto.next_run = compute_next_run(
                 auto.trigger, auto.expires_at,
                 tz_name=config_timezone(config))
+        # P48-UNDO: previous on/off state, same transaction.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="set_automation_enabled",
+            surface="work.automations",
+            label=(f"Turned automation '{auto.name}' "
+                   f"{'on' if auto.enabled else 'off'}"),
+            inverse_kind="automation_restore",
+            payload={"automation_id": auto.id,
+                     "previous_enabled": previous_enabled})
         await db.commit()
         await db.refresh(auto)
-        return {"ok": True, "automation": _automation_out(auto),
-                "note": ("Automation is on; it will run on its schedule "
-                         "and may spend model budget."
-                         if auto.enabled else "Automation is off.")}
+        result = {"ok": True, "automation": _automation_out(auto),
+                  "previous_enabled": previous_enabled,
+                  "note": ("Automation is on; it will run on its "
+                           "schedule and may spend model budget."
+                           if auto.enabled else "Automation is off.")}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 set_automation_enabled_tool = ToolDefinition(
@@ -1641,13 +1767,28 @@ async def _wf_save_draft(owner_id: str, name: str, definition: dict,
         created_at=datetime.now(UTC), updated_at=datetime.now(UTC))
     async with AsyncSessionLocal() as db:
         db.add(wf)
+        await db.flush()
+        # P48-UNDO: undo removes the draft (refused if since
+        # turned on — a live workflow is never deleted by undo).
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="create_workflow",
+            surface="work.workflows",
+            label=f"Created workflow draft '{wf.name}'",
+            inverse_kind="workflow_delete",
+            payload={"workflow_id": wf.id})
         await db.commit()
         await db.refresh(wf)
-        return {"ok": True, "workflow": _wf_out(wf),
-                "note": ("Saved as a draft (off) — workflows created "
-                         "by the agent never turn themselves on. "
-                         "Review it in Work > Workflows, test a "
-                         "step, then turn it on when ready.")}
+        result = {"ok": True, "workflow": _wf_out(wf),
+                  "note": ("Saved as a draft (off) — workflows "
+                           "created by the agent never turn "
+                           "themselves on. Review it in Work > "
+                           "Workflows, test a step, then turn it "
+                           "on when ready.")}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 async def get_workflow_handler(workflow_id: str) -> dict[str, Any]:
@@ -1824,6 +1965,12 @@ async def _wf_apply_update(owner_id: str, workflow_id: str,
                              "list_automations to see your workflows."}
         seen = (wf.name, wf.definition_json, wf.version or 1,
                 wf.trigger, bool(wf.enabled), wf.updated_at)
+        # P48-UNDO snapshot (webhook secrets never journaled).
+        previous_snapshot = {"id": wf.id, "name": wf.name,
+                             "definition_json": wf.definition_json,
+                             "version": wf.version or 1,
+                             "trigger": wf.trigger,
+                             "enabled": bool(wf.enabled)}
         old_definition = _wf_definition_of(wf)
         new_definition = definition if definition is not None \
             else old_definition
@@ -1858,6 +2005,15 @@ async def _wf_apply_update(owner_id: str, workflow_id: str,
             return {"error": "This workflow changed while you were "
                              "editing it — read it again with "
                              "get_workflow and retry."}
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="update_workflow",
+            surface="work.workflows",
+            label=f"Edited workflow '{new_name[:200]}'",
+            inverse_kind="workflow_restore",
+            payload={"mode": "update",
+                     "workflow": previous_snapshot})
         await db.commit()
         await db.refresh(wf)
         out = {"ok": True, "workflow": _wf_out(wf),
@@ -1870,6 +2026,8 @@ async def _wf_apply_update(owner_id: str, workflow_id: str,
                            "workflow on."))}
         if snapshot_id:
             out["previous_version_id"] = snapshot_id
+        if entry is not None:
+            out["undo_journal_id"] = entry.id
         return out
 
 
@@ -2012,13 +2170,27 @@ async def set_workflow_enabled_handler(
                        and not wf.trigger.startswith("event:")
                        else None)
         wf.updated_at = datetime.now(UTC)
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="set_workflow_enabled",
+            surface="work.workflows",
+            label=(f"Turned workflow '{wf.name}' "
+                   f"{'on' if wf.enabled else 'off'}"),
+            inverse_kind="workflow_restore",
+            payload={"mode": "enabled",
+                     "workflow": {"id": wf.id,
+                                  "enabled": previous}})
         await db.commit()
         await db.refresh(wf)
-        return {"ok": True, "workflow": _wf_out(wf),
-                "previous_enabled": previous,
-                "note": ("Workflow is on; it will run on its "
-                         "trigger and may spend model budget."
-                         if wf.enabled else "Workflow is off.")}
+        result = {"ok": True, "workflow": _wf_out(wf),
+                  "previous_enabled": previous,
+                  "note": ("Workflow is on; it will run on its "
+                           "trigger and may spend model budget."
+                           if wf.enabled else "Workflow is off.")}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 set_workflow_enabled_tool = ToolDefinition(
@@ -2049,15 +2221,38 @@ async def delete_workflow_handler(workflow_id: str) -> dict[str, Any]:
             return {"error": "Workflow not found. Use "
                              "list_automations to see your workflows."}
         deleted = {"id": wf.id, "name": wf.name}
+        # P48-UNDO soft-delete: definition snapshot in the
+        # journal (webhook secrets excluded; run history is not
+        # kept). Undo recreates it turned OFF.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="delete_workflow",
+            surface="work.workflows",
+            label=f"Deleted workflow '{wf.name}'",
+            inverse_kind="workflow_restore",
+            payload={"mode": "recreate",
+                     "workflow": {"id": wf.id, "name": wf.name,
+                                  "definition_json":
+                                      wf.definition_json,
+                                  "version": wf.version or 1,
+                                  "trigger": wf.trigger,
+                                  "enabled": bool(wf.enabled)}})
         await db.delete(wf)
         await db.commit()
-    return {"ok": True, "deleted": deleted,
-            "note": "Deleted. This cannot be undone."}
+    result = {"ok": True, "deleted": deleted,
+              "note": ("Deleted. Undo can bring the workflow back "
+                       "(turned off; its run history is gone)."
+                       if entry is not None else
+                       "Deleted. This cannot be undone.")}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
 
 
 delete_workflow_tool = ToolDefinition(
     name="delete_workflow",
-    description="Delete one of the user's workflows permanently, with its run history. This cannot be undone. Requires user approval.",
+    description="Delete one of the user's workflows, with its run history. A definition snapshot is kept in the undo journal, so undo can bring the workflow back turned off (run history is not kept). Requires user approval.",
     parameters={"type": "object", "properties": {
         "workflow_id": {"type": "string"}},
         "required": ["workflow_id"], "additionalProperties": False},

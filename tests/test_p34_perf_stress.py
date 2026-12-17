@@ -178,7 +178,7 @@ def test_openapi_and_tables_unchanged():
                  "/api/runs", "/api/runs/approaches",
                  "/api/runs/live", "/api/projects"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 185
+    assert len(Base.metadata.tables) == 186
 
 
 def test_fresh_import_first_hit_and_pair_order():
@@ -196,7 +196,7 @@ from backend.database import Base
 from backend.main import app
 assert len(router.routes) == 45  # P36-PERF  # P35-PERF, len(router.routes)
 assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
-assert len(Base.metadata.tables) == 185, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 186, len(Base.metadata.tables)
 NEW = ("fit_routes", "models_routes",
        "run_memory_routes", "runs_routes")
 for mod in NEW:
@@ -245,7 +245,7 @@ from backend.database import Base
 from backend.main import app  # noqa: F401
 assert len(router.routes) == 1270, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
-assert len(Base.metadata.tables) == 185
+assert len(Base.metadata.tables) == 186
 assert "get_models" in vars(api)
 assert "record_run" in vars(api)
 paths = [r.path for r in router.routes if getattr(r, "path", None)]

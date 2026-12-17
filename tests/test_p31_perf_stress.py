@@ -196,7 +196,7 @@ def test_openapi_and_tables_unchanged():
                  "/api/run-budgets", "/api/notes/shared/{token}",
                  "/api/workflows/{workflow_id}/webhook"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 185  # P32: +run_idempotency_claims
+    assert len(Base.metadata.tables) == 186  # P32: +run_idempotency_claims
 
 
 def test_new_lazy_first_hit_reaches_handler():
@@ -233,7 +233,7 @@ from backend.api import public_router, router
 from backend.database import Base
 assert len(router.routes) == 45  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)  # P33-PERF
 assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
-assert len(Base.metadata.tables) == 185
+assert len(Base.metadata.tables) == 186
 for mod in ("distribution_routes", "polish_routes",
             "deferred_routes", "run_guardrails_routes",
             "workflows_routes"):
@@ -267,7 +267,7 @@ from backend.api import public_router, router
 from backend.database import Base
 assert len(router.routes) == 1270, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
-assert len(Base.metadata.tables) == 185  # P32: +run_idempotency_claims
+assert len(Base.metadata.tables) == 186  # P32: +run_idempotency_claims
 assert "get_workflow" in vars(api)
 print("eager-ok")
 """

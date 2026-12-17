@@ -203,6 +203,11 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
     "switch_model": ("other", "keep",
                      "P47 plain-words model switch, ask-tier, "
                      "undo = previous default; no download/key"),
+    "list_undoable": ("other", "keep",
+                      "P48 undo-journal read, owner-scoped"),
+    "undo_action": ("other", "keep",
+                    "P48 exactly-once journal undo, ask-tier + "
+                    "chat gate"),
     # Flagged: candidates for removal/merge, kept working for now.
     "execute_code": ("bash", "flag",
                      "overlaps run_bash — both execute arbitrary code; "

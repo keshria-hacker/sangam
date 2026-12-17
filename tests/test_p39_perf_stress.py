@@ -84,7 +84,7 @@ from backend.database import Base
 from backend.main import app
 assert len(router.routes) == 45, len(router.routes)
 assert len(public_router.routes) == 0, len(public_router.routes)
-assert len(Base.metadata.tables) == 185, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 186, len(Base.metadata.tables)
 for table in ("model_benchmarks", "run_approaches", "account_budgets",
               "usage_ledger", "team_messages", "group_conversations",
               "podcast_episodes", "trained_models", "eval_suites",
@@ -237,7 +237,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # those schema fields moving the spec).
     assert hashlib.sha256(blob).hexdigest() == (
         "f84e9baa37e2b45cb9708ca1380ebe3e304319ba977f078e05d4cbdfc69b193f")
-    assert len(Base.metadata.tables) == 185
+    assert len(Base.metadata.tables) == 186
 
 
 def test_eager_kill_switch_registers_everything():
@@ -251,7 +251,7 @@ from backend.database import Base
 from backend.main import app  # noqa: F401
 assert len(router.routes) == 1270, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
-assert len(Base.metadata.tables) == 185
+assert len(Base.metadata.tables) == 186
 print("kill-switch-ok")
 """
     result = subprocess.run(

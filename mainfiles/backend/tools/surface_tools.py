@@ -329,7 +329,20 @@ async def set_setting_handler(key: str, value: Any = None) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 — stored value stands
         pass
     sensitive = resolved in SENSITIVE_SETTINGS
-    return {
+    # P48-UNDO: journal the previous value (allowlisted keys only;
+    # a no-op change journals nothing).
+    undo_journal_id = None
+    if previous != coerced:
+        from ..undo_journal import journal_record
+
+        undo_journal_id = await journal_record(
+            owner_id, action="set_setting", surface="settings",
+            label=f"Changed setting {resolved} to "
+                  f"{_setting_plain(resolved, coerced)}",
+            inverse_kind="setting_restore",
+            payload={"key": resolved, "previous": previous,
+                     "after": coerced})
+    result = {
         "ok": True, "key": resolved, "value": coerced,
         "previous_value": previous, "sensitive": sensitive,
         "message": (f"{resolved} is now "
@@ -342,6 +355,9 @@ async def set_setting_handler(key: str, value: Any = None) -> dict[str, Any]:
         "undo_action": {"kind": "setting", "key": resolved,
                         "value": previous},
     }
+    if undo_journal_id:
+        result["undo_journal_id"] = undo_journal_id
+    return result
 
 
 set_setting_tool = ToolDefinition(
@@ -463,7 +479,20 @@ async def switch_model_handler(model: str) -> dict[str, Any]:
     except (SettingsBlobCorrupt, ValueError) as exc:
         return {"error": str(exc)}
     provider = _model_provider(chosen)
-    return {
+    # P48-UNDO: journal the previous default model.
+    undo_journal_id = None
+    if (previous or "") != chosen.id:
+        from ..undo_journal import journal_record
+
+        undo_journal_id = await journal_record(
+            owner_id, action="switch_model",
+            surface="settings.models",
+            label=f"Switched model to {chosen.name}",
+            inverse_kind="setting_restore",
+            payload={"key": "defaultModel",
+                     "previous": previous or "",
+                     "after": chosen.id})
+    result = {
         "ok": True,
         "model_id": chosen.id,
         "model_name": str(chosen.name),
@@ -480,6 +509,9 @@ async def switch_model_handler(model: str) -> dict[str, Any]:
         "undo_action": {"kind": "model",
                         "value": previous or ""},
     }
+    if undo_journal_id:
+        result["undo_journal_id"] = undo_journal_id
+    return result
 
 
 switch_model_tool = ToolDefinition(

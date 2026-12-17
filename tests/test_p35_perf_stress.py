@@ -164,7 +164,7 @@ def test_openapi_and_tables_unchanged():
                  "/api/settings/providers", "/api/health",
                  "/api/version", "/api/about"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 185
+    assert len(Base.metadata.tables) == 186
 
 
 def test_project_helpers_are_light_and_identical():
@@ -202,7 +202,7 @@ from backend.database import Base
 from backend.main import app
 assert len(router.routes) == 45, len(router.routes)  # P36-PERF
 assert len(public_router.routes) == 0, len(public_router.routes)
-assert len(Base.metadata.tables) == 185, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 186, len(Base.metadata.tables)
 NEW = ("projects_routes", "providers_routes")
 for mod in NEW:
     assert f"backend.api_routes.{mod}" not in sys.modules, mod
@@ -245,7 +245,7 @@ from backend.database import Base
 from backend.main import app  # noqa: F401
 assert len(router.routes) == 1270, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
-assert len(Base.metadata.tables) == 185
+assert len(Base.metadata.tables) == 186
 assert "health" in vars(api)
 assert "get_providers" in vars(api)
 print("kill-switch-ok")

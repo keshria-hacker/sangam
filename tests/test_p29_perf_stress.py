@@ -154,7 +154,7 @@ def test_new_lazy_tables_registered_at_import():
                  "/api/memory/entities", "/api/teams",
                  "/api/backups", "/api/learn/progress"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 185  # P32: +run_idempotency_claims
+    assert len(Base.metadata.tables) == 186  # P32: +run_idempotency_claims
     for table in ("backup_runs", "crew_runs", "diagram_brands",
                   "learner_progress", "memory_transcripts",
                   "pbl_sessions", "pipeline_chain_reviews",
@@ -205,7 +205,7 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import router
 from backend.database import Base
-assert len(Base.metadata.tables) == 185  # P32: +run_idempotency_claims
+assert len(Base.metadata.tables) == 186  # P32: +run_idempotency_claims
 assert len(router.routes) == 45  # P36-PERF  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF, len(router.routes)  # P30-PERF
 for mod in ("automations_routes", "security_routes",
             "data_analysis_routes", "code_agent_routes"):
@@ -246,7 +246,7 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import router
 from backend.database import Base
-assert len(Base.metadata.tables) == 185  # P32: +run_idempotency_claims
+assert len(Base.metadata.tables) == 186  # P32: +run_idempotency_claims
 assert len(router.routes) == 1270, len(router.routes)
 assert "create_automation" in vars(api)
 assert "security_create_run" in vars(api)

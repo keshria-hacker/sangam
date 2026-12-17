@@ -29,6 +29,7 @@ from ..feature_flags import is_enabled
 from .calculator import arithmetic_tool
 from .feature_tools import FEATURE_TOOLS
 from .surface_tools import SURFACE_TOOLS
+from .undo_tools import UNDO_TOOLS
 from .charts import bar_chart_tool, line_chart_tool
 from .registry import registry
 from .schemas import ToolDefinition
@@ -509,6 +510,8 @@ def register_builtin_tools() -> None:
         *FEATURE_TOOLS,
         # P47-SURFACE-SETTINGS: open/operate surfaces, settings, model.
         *SURFACE_TOOLS,
+        # P48-UNDO: list/undo from the persistent journal.
+        *UNDO_TOOLS,
     )
     present = set(registry.list_all())
     for tool in builtin_tools:
@@ -529,23 +532,46 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
         return {"error": f"Access denied: path outside workspace root: {path}"}
     # SG-0088 (D-WS2-3): diff against the previous content (a new file
     # diffs as all additions) so the Code workspace can show the change.
+    existed = target.is_file()
+    previous_exact: str | None = None
     try:
         # P27-PERF: never read a huge previous file whole just to
         # diff it; the diff is capped at 2,000 chars regardless.
-        if target.is_file() and target.stat().st_size <= 2 * 1024 * 1024:
+        if existed and target.stat().st_size <= 2 * 1024 * 1024:
             previous = target.read_text(encoding="utf-8")
+            previous_exact = previous
         else:
             previous = ""
     except (OSError, UnicodeDecodeError):
         previous = ""
+        previous_exact = None
     try:
         # P22-PERF: atomic overwrite — truncate-first write_text
         # destroys the user's file if the disk fills mid-write.
         atomic_write_text(target, content, encoding="utf-8")
-        return {"ok": True, "path": str(target), "size": len(content),
-                "diff": _unified_diff(previous, content, path)}
     except OSError as exc:
         return {"error": f"Write failed: {exc}"}
+    result = {"ok": True, "path": str(target), "size": len(content),
+              "diff": _unified_diff(previous, content, path)}
+    # P48-UNDO file snapshot: pre-write text in the journal
+    # (owner-scoped; secret-shaped files and oversize/binary
+    # previous content are never snapshotted — undo honestly
+    # unavailable then). Conflict-guarded on restore.
+    owner_id = tool_owner_id.get()
+    if owner_id and (not existed or previous_exact is not None):
+        from ..undo_journal import file_snapshot_payload, journal_record
+
+        payload = file_snapshot_payload(
+            target, workspace_root, existed=existed,
+            previous_content=previous_exact, after_content=content)
+        if payload is not None:
+            entry_id = await journal_record(
+                owner_id, action="write_file", surface="work.code",
+                label=f"Wrote file {target.name}",
+                inverse_kind="file_restore", payload=payload)
+            if entry_id:
+                result["undo_journal_id"] = entry_id
+    return result
 
 
 write_file_tool = ToolDefinition(
@@ -594,8 +620,25 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
         return {"error": f"Write failed: {exc}"}
     # SG-0088 (D-WS2-3): the replaced hunk as a unified diff, so the
     # Code workspace can show what the edit changed.
-    return {"ok": True, "path": str(target), "replacements": 1, "other_matches": count - 1,
-            "diff": _unified_diff(content, new_content, path)}
+    result = {"ok": True, "path": str(target), "replacements": 1,
+              "other_matches": count - 1,
+              "diff": _unified_diff(content, new_content, path)}
+    # P48-UNDO file snapshot (see write_file).
+    owner_id = tool_owner_id.get()
+    if owner_id:
+        from ..undo_journal import file_snapshot_payload, journal_record
+
+        payload = file_snapshot_payload(
+            target, workspace_root, existed=True,
+            previous_content=content, after_content=new_content)
+        if payload is not None:
+            entry_id = await journal_record(
+                owner_id, action="edit_file", surface="work.code",
+                label=f"Edited file {target.name}",
+                inverse_kind="file_restore", payload=payload)
+            if entry_id:
+                result["undo_journal_id"] = entry_id
+    return result
 
 
 edit_file_tool = ToolDefinition(

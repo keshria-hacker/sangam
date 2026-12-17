@@ -172,7 +172,7 @@ def test_openapi_and_tables_unchanged():
                  "/api/knowledge/graph", "/api/chats/shared",
                  "/api/notifications/gotify", "/api/skills/install"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 185  # P32-AUTO: +run_idempotency_claims
+    assert len(Base.metadata.tables) == 186  # P32-AUTO: +run_idempotency_claims
 
 
 def test_new_lazy_first_hit_reaches_handler():
@@ -217,7 +217,7 @@ from backend.skills.api_skills import router as skills_router
 assert len(router.routes) == 45  # P36-PERF  # P35-PERF  # P34-PERF, len(router.routes)  # P33-PERF
 assert len(public_router.routes) == 0, len(public_router.routes)  # P35-PERF
 assert len(skills_router.routes) == 18, len(skills_router.routes)
-assert len(Base.metadata.tables) == 185  # P32-AUTO: +run_idempotency_claims
+assert len(Base.metadata.tables) == 186  # P32-AUTO: +run_idempotency_claims
 for mod in ("chat_share_routes", "gotify_routes",
             "knowledge_routes", "devices_routes",
             "artifacts_routes", "skills_v2_routes"):
@@ -258,7 +258,7 @@ from backend.skills.api_skills import router as skills_router
 assert len(router.routes) == 1270, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
 assert len(skills_router.routes) == 45, len(skills_router.routes)
-assert len(Base.metadata.tables) == 185  # P32-AUTO: +run_idempotency_claims
+assert len(Base.metadata.tables) == 186  # P32-AUTO: +run_idempotency_claims
 assert "create_artifact" in vars(api)
 print("eager-ok")
 """

@@ -195,8 +195,21 @@ async def create_note(payload: NoteIn, db: AsyncSession = Depends(get_db),
     note = QuickNote(user_id=user.id, title=title, body=body,
                      pinned=payload.pinned)
     db.add(note)
+    await db.flush()
+    # P48-UNDO: the user's own actions journal too (actor=user).
+    from ..undo_journal import journal_add
+
+    entry = await journal_add(
+        db, user.id, action="create_note",
+        surface="create.documents",
+        label=f"Created note '{title or 'Untitled'}'",
+        inverse_kind="note_delete", payload={"note_id": note.id},
+        actor="user")
     await db.commit()
-    return note_out(note)
+    out = note_out(note)
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.patch("/quick-notes/{note_id}")
@@ -204,6 +217,8 @@ async def patch_note(note_id: str, payload: NotePatch,
                      db: AsyncSession = Depends(get_db),
                      user=Depends(get_current_user)):
     note = await _own_note(db, user, note_id)
+    previous = {"id": note.id, "title": note.title,
+                "body": note.body, "pinned": bool(note.pinned)}
     title = note.title if payload.title is None else payload.title
     body = note.body if payload.body is None else payload.body
     try:
@@ -212,17 +227,43 @@ async def patch_note(note_id: str, payload: NotePatch,
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if payload.pinned is not None:
         note.pinned = payload.pinned
+    from ..undo_journal import journal_add
+
+    entry = await journal_add(
+        db, user.id, action="update_note",
+        surface="create.documents",
+        label=f"Edited note '{note.title or 'Untitled'}'",
+        inverse_kind="note_restore", payload={"note": previous},
+        actor="user")
     await db.commit()
-    return note_out(note)
+    out = note_out(note)
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.delete("/quick-notes/{note_id}")
 async def delete_note(note_id: str, db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
     note = await _own_note(db, user, note_id)
+    # P48-UNDO soft-delete (share secret never journaled).
+    from ..undo_journal import journal_add
+
+    entry = await journal_add(
+        db, user.id, action="delete_note",
+        surface="create.documents",
+        label=f"Deleted note '{note.title or 'Untitled'}'",
+        inverse_kind="note_restore",
+        payload={"note": {"id": note.id, "title": note.title,
+                          "body": note.body,
+                          "pinned": bool(note.pinned)}},
+        actor="user")
     await db.delete(note)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 class ShareIn(BaseModel):

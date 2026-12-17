@@ -573,6 +573,8 @@ CHAT_APPROVAL_TOOLS = frozenset({
     # Allow. Creating a draft (off) and reading run live.
     "update_workflow", "set_workflow_enabled", "delete_workflow",
     "run_workflow", "test_workflow_node",
+    # P48-UNDO: undo deletes/restores saved work — Allow first.
+    "undo_action",
 })
 
 

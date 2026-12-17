@@ -908,6 +908,7 @@ def _register_models() -> None:
         telling_models,  # P47-TELLING: proactive telling queue table
         telemetry_models,  # P40-PERF: tables (was via telemetry_export)
         typed_decision_models,  # P41-PERF: table (was via typed_decisions)
+        undo_journal_models,  # P48-UNDO: undo journal table
         workflow_models,  # P41-PERF: table (was via workflows, 266 KB)
     )
     from .learn import pbl_models as _learn_pbl  # noqa: F401, PLC0415

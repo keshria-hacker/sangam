@@ -16,6 +16,7 @@ from ..database import get_db
 from ..models import Notification
 from ..notifications import reconcile_scheduled_notifications
 from ..telling_models import TellingEvent  # noqa: F401 — P47-TELLING table registration at startup
+from ..undo_journal_models import UndoJournalEntry  # noqa: F401 — P48-UNDO table registration at startup
 from .common import router
 
 
@@ -196,3 +197,60 @@ async def telling_settings_put(payload: _TellingSettingsIn,
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     return {"ok": True, "settings": prefs}
+
+
+# ---------------------------------------------------------------------------
+# P48-UNDO: the persistent undo journal (REQ-C §7/§10). Same eager
+# router as the inbox/telling: the chat card's Undo button POSTs
+# /undo/{id}; list + undo-last serve a history view and "undo that".
+# Owner-scoped; exactly once; plain-words errors.
+# ---------------------------------------------------------------------------
+
+@router.get("/undo")
+async def undo_list(limit: int = 50, pending_only: bool = True,
+                    db: AsyncSession = Depends(get_db),
+                    user=Depends(get_current_user)):
+    """Recent journal entries, newest first (no payloads)."""
+    from ..undo_journal import list_entries
+
+    entries = await list_entries(db, user.id, limit=limit,
+                                 pending_only=pending_only)
+    return {"entries": entries, "count": len(entries)}
+
+
+@router.post("/undo/last")
+async def undo_last(db: AsyncSession = Depends(get_db),
+                    user=Depends(get_current_user)):
+    """Undo the most recent pending action."""
+    from ..undo_journal import UndoError, \
+        apply_restored_setting_effects, undo_entry
+
+    try:
+        result = await undo_entry(db, user.id, None, via="api")
+    except UndoError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    if result.get("setting_key"):
+        await apply_restored_setting_effects(user.id,
+                                             result["setting_key"])
+    return result
+
+
+@router.post("/undo/{entry_id}")
+async def undo_one(entry_id: str, db: AsyncSession = Depends(get_db),
+                   user=Depends(get_current_user)):
+    """Undo one journal entry by id (the card Undo button)."""
+    from ..undo_journal import UndoError, \
+        apply_restored_setting_effects, undo_entry
+
+    try:
+        result = await undo_entry(db, user.id, entry_id, via="api")
+    except UndoError as exc:
+        # Not found / another account's entry reads as 404-shaped
+        # plain words; already-undone and conflicts as 409.
+        status = 404 if "not found" in str(exc) else 409
+        raise HTTPException(status_code=status,
+                            detail=str(exc)) from None
+    if result.get("setting_key"):
+        await apply_restored_setting_effects(user.id,
+                                             result["setting_key"])
+    return result

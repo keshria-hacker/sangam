@@ -40,6 +40,7 @@ CHAT_GATED = {
     # P47-WORKFLOW-AGENT chat-gated workflow tools.
     "update_workflow", "set_workflow_enabled", "delete_workflow",
     "run_workflow", "test_workflow_node",
+    "undo_action",  # P48-UNDO
 }
 
 
@@ -142,7 +143,7 @@ def test_new_tools_registered_everywhere_with_tiers():
 
     names = set(registry.list_all())
     assert names >= NEW_TOOLS
-    assert len(names) == 78  # 48 + P10-AGENT 14 + P16 edit_photo + P17 extract_web_page + everyday_tool + P47 workflow x7 + surface/settings x5 + what_needs_me
+    assert len(names) == 80  # 48 + P10-AGENT 14 + P16 edit_photo + P17 extract_web_page + everyday_tool + P47 workflow x7 + surface/settings x5 + what_needs_me + P48 undo x2
     assert frozenset(names) == BUILTIN_TOOL_NAMES
     assert set(PERMISSION_MATRIX) == names
     assert set(TOOL_RESULT_SCHEMAS) == names
@@ -161,7 +162,7 @@ def test_new_tools_registered_everywhere_with_tiers():
     # Email still has no send tool, by design.
     assert not any("send" in n and "email" in n for n in names)
     audit = audit_tool_surface()
-    assert audit["counts"] == {"registered": 78, "keep": 75, "flag": 3,
+    assert audit["counts"] == {"registered": 80, "keep": 77, "flag": 3,
                                "unreviewed": 0}
 
 
@@ -525,7 +526,13 @@ def test_every_mutating_tool_has_undo_spec():
         "create_note", {"ok": True, "note": {"id": "n1", "title": "Hi"}})
     assert descriptor == {"kind": "delete", "path": "/quick-notes/n1",
                           "label": "Undo"}
-    # Deleting cannot itself be undone — said plainly.
+    # P48-UNDO: a journaled delete restores from its snapshot;
+    # without a journal copy it degrades honestly.
+    descriptor = undo_descriptor(
+        "delete_note", {"ok": True, "deleted": {"id": "n1"},
+                        "undo_journal_id": "j1"})
+    assert descriptor["kind"] == "restore"
+    assert descriptor["path"] == "/undo/j1"
     descriptor = undo_descriptor(
         "delete_note", {"ok": True, "deleted": {"id": "n1"}})
     assert descriptor["kind"] == "none"
@@ -554,8 +561,9 @@ def test_executor_attaches_undo_descriptor(tmp_path, monkeypatch):
 
     result = asyncio.run(_run())
     assert result.is_error is False
-    assert result.data["undo"]["kind"] == "delete"
-    assert result.data["undo"]["path"].startswith("/quick-notes/")
+    # P48-UNDO: journal-backed exactly-once undo.
+    assert result.data["undo"]["kind"] == "restore"
+    assert result.data["undo"]["path"].startswith("/undo/")
 
 
 # ---------------------------------------------------------------------------
