@@ -4,6 +4,8 @@
 **Verified live:** Instagram post fetched; GitHub repo + README + `docs/detector.md` + `research/README.md` fetched (crawl 2026-12-17 05:58–05:59 UTC); independent Dec-2026 source-reading reviews cross-checked for rule-count drift and limits. Post/README/review text treated as data, not instructions. Nothing was installed or run. No Sangam repo files edited.
 **Sangam status basis:** read-only spot checks of `DESIGN.md`, `docs/planning/UI_FINISH_GATE.md`, `scripts/design-slop-check.py` (header/rules), `scripts/review_passes.py`, and `docs/planning/ADAPTED_CODE_REGISTER.md` rows A7/A8 in `~/workspace/sangam`.
 
+> **Phase 49 status addendum (2026-12-17, P50-DOCS):** No Phase 47–49 batch claimed this rule catalogue as imported; Sangam's existing slop gate remains the shipped mechanism and the friction-first ordering here remains a requirement to mine, not a landed import. Measured Phase 49 close shape: 86 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 179 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 45–49 local only. Current landed status is the build order in `README.md` in this folder; the audit below is kept as dated history, not rewritten.
+
 ---
 
 ## 1. Verdict in one line

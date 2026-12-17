@@ -36,7 +36,7 @@ the tooling around them. Everything lives behind one browser-style tab system:
   *Quality & checks*, *Documents*, *Diagrams*, *Image*, *Voice*,
   *Design*, *Poster*, *Video & audio*, *Multi-step media*, *Data*, *Files*, *Research*, *Projects*,
   *Models*, *Skills*, *Tool servers*, *Extensions*, *Prompts*, *Reference*,
-  *Automations* (29 feature tabs) — each one
+  *Automations*, *Night work* (30 feature tabs) — each one
   directly, mounted once, state surviving switches. Plus destination pages (Overview, Work,
   Create, Knowledge, Library, Settings) when you want to browse the whole area.
 - **"+" new-tab picker** opens with a plain-words "Start here" group (Documents, Automations, Email, Calendar, Image, Files), then groups all features by destination, plus destination pages.
@@ -64,7 +64,7 @@ research, implementation checkpoints, test results, and current handoff.
 | Area | What you get |
 |------|--------------|
 | **Chat** | Token streaming, attachments, RAG, web search, prompt quality controls, per-message writing checks, natural rewrite, Council mode, model compare & Arena, routes/combos |
-| **Agents** | Custom agents with tools, approval policies, cost budgets; multi-agent teams with live per-expert streaming, steering, async approvals; debate mode. In chat, any capable model can drive Sangam live through 65 tools (create/read/update/delete your work, automations on/off, projects/goals/tasks) with visible activity, undo, and an approval gate on deletes/publish/spend — email has no send tool |
+| **Agents** | Custom agents with tools, approval policies, cost budgets; multi-agent teams with live per-expert streaming, steering, async approvals; debate mode. In chat, any capable model can drive Sangam live through 86 tools (create/read/update/delete your work, automations on/off, projects/goals/tasks) with visible activity, undo, and an approval gate on deletes/publish/spend — email has no send tool |
 | **Code** | Agentic coding (write/edit/run with approvals), TDD mode, deferred approvals, per-run workspace sandbox with verify-style exit gate, code map + BM25 symbol search |
 | **Research** | Deep-research jobs with cited reports (uncited claims are refused, 422), source graph, workspace packs, incremental code-memory refresh |
 | **Knowledge** | Typed memory plus entities/time windows, observation ledger with verbatim evidence, Markdown note store, hybrid retrieval (vector + BM25, corrective loop), unified graph with provenance |
@@ -109,7 +109,7 @@ surfaces; several have no dedicated frontend yet — the table says so in one pl
 Real-time two-way voice conversation (`SG-0676`) stays Partially implemented: no
 live real-time voice engine is installed or reachable here. The 4 Partial rows are
 SG-0095 (stays by re-decision), SG-0184 and SG-0189 (live-provider runs only) and
-SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,351 `/api` routes).
+SG-0676. The full endpoint list is `ARCHITECTURE.md` §13.2 (1,352 `/api` routes).
 
 **Welcome, languages, no-AI use:** first screen is a welcome page (chalk Sri Krishna
 artwork, Namaste + daily shloka; empty-scene backgrounds by default, devotional
@@ -212,7 +212,7 @@ docker compose -f docker-compose.all.yml up -d
   on), so each chunk of the one push asks once. Plain detail:
   `docs/OPERATOR_RUNBOOK.md` §10. Latest push state: Phase 44
   is on GitHub (remote `805c5ee4`, pushed 2026-12-17), was
-  pulled to the owner's laptop and retested there; Phase 45–46
+  pulled to the owner's laptop and retested there; Phase 45–49
   are local only.
 - **Run the tests safely:** from the Sangam folder,
   `venv\Scripts\python.exe -m pytest tests -v`. Since the Phase 23

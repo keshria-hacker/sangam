@@ -2,6 +2,8 @@
 
 Date: 2026-12-17. Sources read: `~/workspace/your_files/sangam-all-project-links.txt` (105 links), `docs/planning/RESUME.md` head (Phase 45 complete, 729 Implemented / 4 Partial / 0 Not implemented of 733 in FEATURE_TRACEABILITY.json), `docs/planning/REFERENCE_INVENTORY.json` (95 entries, largely 2026-12-05/09 — stale for later phases), `docs/planning/ADAPTED_CODE_REGISTER.md` (A1–A130), `REFERENCE_ASSESSMENT.md`, phase15/16/29 reference docs.
 
+> **Phase 49 status addendum (2026-12-17, P50-DOCS):** The have/partial/missing counts below are the Phase 45/46 audit-date facts. Since then the Jarvis slices in the build order landed in code (surface/workflow/telling/voice Phase 47, undo/delegation/night queue Phase 48, undo coverage/night mining+Night work Phase 49); they do not by themselves close every partial row here, and flagged rows stay flagged. Measured Phase 49 close shape: 86 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 179 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 45–49 local only. Current landed status is the build order in `README.md` in this folder; the audit below is kept as dated history, not rewritten.
+
 ## Method and honesty rules
 - Every one of the 105 links has a row, same priority (P1), none skipped silently. Duplicates/containers are marked not-required with the reason, not dropped.
 - "Features" = customer requirements extracted from the audited purpose/extracted-ideas in REFERENCE_INVENTORY.json where present, otherwise from the adapted-register source description. Where neither exists, the row is marked **UNVERIFIED** — feature extraction from upstream is still owed; no features were invented.
