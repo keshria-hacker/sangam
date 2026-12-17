@@ -1,6 +1,6 @@
 # STUDIO AUDIT — Phase 0
 
-> **Frozen audit — superseded (noted 2026-12-11, Phase 6 P6-E docs audit).** This is the 2026-10-09 Phase 0 snapshot; its counts and findings are Oct-09 facts, not current state. Current state: 729 Implemented / 4 Partially / 0 Not implemented of 733, 29 feature tabs, 1,339 API routes (refreshed 2026-12-17, Phase 47 complete; Phase 44 pushed remote `805c5ee4`, pulled and retested on the owner's laptop; Phase 45–47 local) — see `docs/planning/RESUME.md`. Kept as the historical audit record.
+> **Frozen audit — superseded (noted 2026-12-11, Phase 6 P6-E docs audit).** This is the 2026-10-09 Phase 0 snapshot; its counts and findings are Oct-09 facts, not current state. Current state: 729 Implemented / 4 Partially / 0 Not implemented of 733, 29 feature tabs, 1,351 API routes (refreshed 2026-12-17, Phase 48 complete; Phase 44 pushed remote `805c5ee4`, pulled and retested on the owner's laptop; Phase 45–48 local) — see `docs/planning/RESUME.md`. Kept as the historical audit record.
 
 Date: 2026-10-09. Scope: full read-only audit of frontend + backend.
 Method: two parallel code auditors + doc review + live verification.

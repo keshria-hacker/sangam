@@ -114,28 +114,35 @@ count from Phase 47 (REQ-L) onward.
    LANDED IN CODE Phase 47 (owner retest pending): `open_surface`
    + visible execution, workflow create/edit/run/test-node tools
    for the 46-node graph (worst gap #1 closed in code), settings
-   + model switching operable, one capability manifest (78 tools,
-   mode exclusions pinned; voice = full chat registry). Still
-   open: undo journal (real restore + soft-delete + file
-   snapshots) beyond per-tool undo, agents delegable from
-   chat/voice as a first-class flow.
+   + model switching operable, one capability manifest (86 tools
+   after Phase 48, mode exclusions pinned; voice = full chat
+   registry). LANDED IN CODE Phase 48 (owner retest pending):
+   undo journal (real restore + soft-delete + file snapshots,
+   list_undoable/undo_action) and agents delegable from
+   chat/voice as a first-class flow (list_agents/
+   delegate_to_agent/get_delegation/cancel_delegation).
 3. **Voice = Jarvis** (REQ-C-V1/V4, SG-0676, REQ-L-01…03/05/08):
    LANDED IN CODE Phase 47 (owner retest pending): voice tools
    equal text tools (voice conversation = same chat pipeline/
    registry/approval; `/voice/ask` is a labelled 2-tool utility),
    dictation anywhere, captions, barge-in, spoken approval with
-   sensitive actions tap-only. Still open: offline wake word
-   (not shipped, not faked), speaker-check convenience gate,
-   instant no-model commands, spoken-by-default replies,
-   verified fully-offline voice mode, live speech-to-speech
-   (SG-0676 stays Partial) when an engine exists; per-mode
-   egress table (REQ-L-07) designed with it.
+   sensitive actions tap-only. LANDED IN CODE Phase 48 (owner
+   retest pending): instant no-model commands and the per-mode
+   egress table (REQ-L-07) from live config. Wake word:
+   feasibility verdict Phase 48 — honestly NOT shipped (disabled
+   setting + push-to-talk, never faked). Still open: offline
+   wake word, speaker-check convenience gate, verified
+   fully-offline voice mode, live speech-to-speech (SG-0676
+   stays Partial) when an engine exists.
 4. **Proactive telling engine** (REQ-C-V5): LANDED IN CODE
    Phase 47 (owner retest pending) — one queue deciding what is
    worth telling him now (importance, quiet hours, per-source
    toggles, dedupe, ack, one re-tell), spoken + shown, digest on
    next open, `what_needs_me` tool — the two-way half of the
-   vision. Still open: richer collectors/continuity.
+   vision. LANDED IN CODE Phase 48 (owner retest pending):
+   night queue + morning report (explicit caps, exactly-once,
+   quiet-hours hold; nothing auto-activates/publishes/sends).
+   Still open: richer collectors/continuity.
 5. Then P1 (media job tools, research/ingest/notebook tools,
    browser task tool, skills/MCP operate tools, activity/export/
    prompts/reference tools, persistent specialists, continuity)
