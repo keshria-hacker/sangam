@@ -144,7 +144,7 @@ export async function renderWorkflowsTab(bodyEl) {
       </section>
       <section>
         <h3>Your workflows</h3>
-        <div id="wfList" class="kn-mem-list"></div>
+        <div id="wfList" class="kn-mem-list"><p class="settings-hint" role="status">Loading workflows…</p></div>
       </section>
       <section>
         <!-- P4-A4 (F-P2-32, D-P4-A4-3): this section is an explainer until a

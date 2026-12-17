@@ -51,6 +51,10 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
     <div class="toast-bar"></div>
   `);
 
+  // FIX3-SCREENS-SMOOTH: dismissing a focused toast dropped keyboard
+  // focus to <body>. Remember where focus was when the toast arrived
+  // and hand it back if dismissal removes the focused element.
+  const returnFocus = document.activeElement;
   container.appendChild(toast);
   VISIBLE_TOASTS.set(dedupKey, toast);
 
@@ -68,8 +72,13 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
     const bar = toast.querySelector('.toast-bar');
     if (bar) bar.style.animationPlayState = 'paused';
     setTimeout(() => {
+      const hadFocus = toast.contains(document.activeElement);
       toast.remove();
       VISIBLE_TOASTS.delete(dedupKey);
+      if (hadFocus && returnFocus?.isConnected
+          && returnFocus !== document.body) {
+        returnFocus.focus({ preventScroll: true });
+      }
     }, 180);
   };
 

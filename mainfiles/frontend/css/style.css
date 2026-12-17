@@ -6444,3 +6444,89 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .tool-tab-body select{min-width:min(7rem,100%);}
   .tool-tab-body input[type="color"]{min-width:44px;flex:none;}
 }
+
+/* FIX3-SCREENS-SMOOTH (fix-and-perfect round 3): measured in Chromium
+   fresh/filled/error/slow, desktop 1280 + mobile 390. */
+/* The shared tool scroller (and chat/settings scrollers) changed width
+   by the scrollbar's 8px when async content made it scrollable,
+   rewrapping text under the reader. Reserve the gutter always. */
+.tool-view-body,.chat-scroll,.settings-body,.chat-history{scrollbar-gutter:stable;}
+/* Library/Reference/Extensions card walls (48k-60k chars of text,
+   8k-26k px tall) laid out in full on every tab switch: Skills switch
+   measured 499ms with a 469ms long task, Extensions 304ms. Off-screen
+   cards skip layout/paint until scrolled near; intrinsic size keeps
+   the scrollbar honest. */
+.lib-card,.sg-card{content-visibility:auto;contain-intrinsic-size:auto 11rem;}
+/* CLS reserves, loading-state only (:has the lone loading line), so a
+   settled or search-filtered list never keeps a blank tail. Reserve
+   past one viewport where the settled list is taller than the screen:
+   sections below then sit off-screen and cannot shift in view.
+   Measured first-open CLS before: Library 0.53, MCP mobile 0.65,
+   Reference 0.37, Workflows mobile 0.39, DevQA mobile 0.27,
+   Files mobile 0.33, Activity 0.14-0.16, Home 0.16/0.32. */
+#libSkillList:has(>p:only-child){min-height:min(78rem,115dvh);}
+[data-ref-list]:has(>p:only-child){min-height:115dvh;}
+[data-mcp-catalogue]:has(>p:only-child){min-height:min(40rem,110dvh);}
+[data-mcp-mine]:has(>p:only-child){min-height:4rem;}
+#wfTemplates:has(>p:only-child){min-height:min(52rem,115dvh);}
+#wfList{min-height:3.5rem;}
+#dqTemplates{min-height:min(28rem,110dvh);}
+#needsYou{min-height:3.5rem;}
+#liveRuns{min-height:9rem;}
+#opsStrip{min-height:2.5rem;}
+[data-email-drafts]:has(>p:only-child){min-height:6rem;}
+#homeRecent,#homeSuggestions{min-height:3.5rem;}
+/* Home setup banner inserted 133px (desktop) / 303px (mobile) above
+   settled content. Reserve only until the check settles and only
+   when no cached answer exists (home.js sets data-setup-known). */
+#homeSetup:not([data-setup-settled]):not([data-setup-known="linked"]){min-height:8.5rem;}
+@media (max-width:760px){
+  #homeSetup:not([data-setup-settled]):not([data-setup-known="linked"]){min-height:19rem;}
+}
+/* Coarse-pointer targets outside the tool body (round 2 floored the
+   body only): tab close measured 40px tall with its hit halo clipped
+   by the strip, composer Format pill squeezed to 14px wide, token
+   counter 24px tall, composer textarea 32px tall on phones. */
+@media (pointer:coarse){
+  .tab .tab-close{width:44px;height:44px;min-width:44px;min-height:44px;}
+  .composer-controls .pill-control{min-width:44px;flex:none;}
+  /* 44px hit area without growing the composer: negative block
+     margins absorb the extra height into the meta row's padding. */
+  .composer-meta .token-counter{min-height:44px;margin-top:calc(var(--space-5) * -1);margin-bottom:calc(var(--space-5) * -1);}
+  .composer-textarea{min-height:44px;}
+}
+/* Send button keyboard focus was invisible while empty (outline:none
+   base + no shadow in the disabled-looking state). */
+.send-btn:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px;}
+/* FIX3: opening the first tool tab grew the strip by 3px on phones
+   (44px close + tab padding vs the pinned Chat tab), shifting the
+   whole app down (measured CLS 0.13-0.17 from that alone). Coarse
+   tabs are exactly 44px tall with no vertical padding, close or not. */
+@media (pointer:coarse){
+  .tab{height:44px;min-height:44px;padding-top:0;padding-bottom:0;}
+  .library-tab{min-height:44px;}
+}
+@media (max-width:760px){
+  [data-night-caps]{min-height:29rem;}
+}
+/* FIX3: every history message ran fadeUp on chat open (and again as
+   content-visibility rendered it during scroll-up) — the whole
+   conversation shimmered instead of the one new message arriving.
+   Only the newest message animates. */
+.msg{animation:none;}
+.messages .msg:last-child{animation:fadeUp var(--dur-med) var(--ease);}
+/* FIX3: Knowledge header async text (stats chips, tool-servers line)
+   inserted above the open panel and pushed it 79px on phones
+   (Files CLS 0.30-0.37). Reserve their settled height. */
+#knStats{min-height:2rem;}
+#knMcp{min-height:1.5em;}
+@media (max-width:760px){
+  #knMcp{min-height:4.5em;}
+}
+/* FIX3: Knowledge lazy mounts (Files/Research/Projects) grew from a
+   one-line loading note and pushed the sections below them through
+   the viewport (Files CLS 0.30-0.37 mobile). Reserve while loading. */
+[data-kn-mount]:has(>p:only-child){min-height:min(42rem,110dvh);}
+@media (min-width:761px){
+  [data-kn-mount]:has(>p:only-child){min-height:24rem;}
+}

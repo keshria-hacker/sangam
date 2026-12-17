@@ -78,7 +78,15 @@ function whenSectionReady(tabId, select) {
   const attempt = () => {
     const mount = document.getElementById(`tabbody-${tabId}`);
     if (!mount || activeTabId !== tabId || !openTabs.includes(tab)) return;
-    if (!select(mount) && ++attempts <= 25) tab.sectionTimer = setTimeout(attempt, 120);
+    if (select(mount)) return;
+    // FIX3-SCREENS-SMOOTH: poll per frame first. The old 120ms
+    // timer let the destination paint its default section (Graph)
+    // for several frames before the requested section (Files)
+    // activated — a visible wrong-screen flash and CLS 0.30 on
+    // phones. Frame polling activates before the next paint in
+    // the common case; the timer remains for slow async renders.
+    if (++attempts <= 60) tab.sectionTimer = requestAnimationFrame(attempt);
+    else if (attempts <= 85) tab.sectionTimer = setTimeout(attempt, 120);
   };
   attempt();
 }
@@ -1072,11 +1080,24 @@ export function openToolTab(tool) {
     const section = feat.id.slice(feat.dest.length + 1);
     const destTab = openTabs.find((t) => t.tool === feat.dest);
     if (destTab) {
+      // FIX3-SCREENS-SMOOTH: a different section starts at its top.
+      // The shared scroller kept the previous section's scrollTop
+      // (clamped), so opening Calendar from deep in Agents landed
+      // mid-page. Same section re-open keeps the person's place.
+      const sectionChanged = destTab.section && destTab.section !== section;
+      destTab.section = section;
       switchTab(destTab.id);
+      if (sectionChanged) {
+        destTab.scrollTop = 0;
+        const body = $('#toolViewBody');
+        if (body && !besideTabId) body.scrollTop = 0;
+      }
       activateSection(destTab.id, feat.dest, section);
       return destTab.id;
     }
     const tabId = openToolTab(feat.dest);
+    const created = openTabs.find((t) => t.id === tabId);
+    if (created) created.section = section;
     if (tabId) activateSection(tabId, feat.dest, section);
     return tabId;
   }
@@ -1097,6 +1118,27 @@ export function openToolTab(tool) {
 
 /** Sidebar, palette and legacy deep links share the same tab ownership. */
 export function showTool(requested) {
+  // FIX3-SCREENS-SMOOTH: never steal focus from words being typed.
+  // The assistant opening a surface (or a background job finishing)
+  // while the person is mid-sentence in the composer moved focus to
+  // the tool title; the draft survived but their place did not.
+  // Navigation the person chose still lands on the title: buttons,
+  // links, the tab strip and the command palette are not editable
+  // text fields outside a dialog.
+  const active = document.activeElement;
+  const typing = active && (active.isContentEditable
+    || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName))
+    && !active.closest('[role="dialog"]');
+  if (typing) {
+    // The chat view hides, so focus cannot stay in the composer;
+    // remember the exact caret and hand it back on return to Chat
+    // (switchTab), instead of dropping focus to <body>.
+    savedTypingFocus = {
+      el: active,
+      start: active.selectionStart ?? null,
+      end: active.selectionEnd ?? null,
+    };
+  }
   const tabId = openToolTab(requested);
   if (!tabId) return;
   const titleEl = $('#toolViewTitle');
@@ -1423,11 +1465,22 @@ function closeSplit() {
   if (restoreFocus) document.getElementById(activeTabId === 'main' ? 'mainTab' : `tab-${activeTabId}`)?.focus();
 }
 
+let savedChatTitle = null;
+let savedTypingFocus = null;
 export function switchTab(tabId) {
   if (tabId !== 'main' && !openTabs.some((t) => t.id === tabId)) return;
   if (activeTabId !== tabId) {
     clearTimeout(openTabs.find((tab) => tab.id === activeTabId)?.sectionTimer);
+    cancelAnimationFrame(openTabs.find((tab) => tab.id === activeTabId)?.sectionTimer);
     besideTabId = tabId === besideTabId ? activeTabId : null;
+    // FIX3-SCREENS-SMOOTH: every tool tab shares one scroller, so
+    // scroll position leaked between tabs (deep in Extensions,
+    // switch away and back, land wherever the shorter page clamped
+    // it). Save the outgoing tab's place; restore the incoming one.
+    const body = $('#toolViewBody');
+    const outgoing = openTabs.find((tab) => tab.id === activeTabId);
+    if (body && outgoing && !besideTabId) outgoing.scrollTop = body.scrollTop;
+    if (activeTabId === 'main') savedChatTitle = document.title;
   }
   activeTabId = tabId;
   if (restoring) return;
@@ -1445,6 +1498,29 @@ export function switchTab(tabId) {
   }
   renderToolPanes();
   renderTabStrip();
+  if (!besideTabId) {
+    const body = $('#toolViewBody');
+    const incoming = openTabs.find((tab) => tab.id === tabId);
+    if (body && incoming) body.scrollTop = incoming.scrollTop || 0;
+  }
+  // FIX3-SCREENS-SMOOTH: the browser tab title named the chat (or
+  // nothing) while a tool tab was open — a stale label in the tab
+  // strip, history and task switcher. Tool tabs name themselves;
+  // returning to Chat restores the chat's own title.
+  if (isMain) {
+    if (savedChatTitle) document.title = savedChatTitle;
+    if (savedTypingFocus?.el?.isConnected) {
+      const { el, start, end } = savedTypingFocus;
+      savedTypingFocus = null;
+      el.focus({ preventScroll: true });
+      if (start != null && el.setSelectionRange) {
+        try { el.setSelectionRange(start, end); } catch { /* input type has no caret */ }
+      }
+    }
+  } else {
+    const tab = openTabs.find((t) => t.id === tabId);
+    if (tab) document.title = `${tab.title} — Sangam`;
+  }
   document.dispatchEvent(new CustomEvent('sangam:tab-changed', {
     detail: { tabId, destination: getActiveViewTool() || 'chat' },
   }));

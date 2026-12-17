@@ -337,6 +337,21 @@ export async function renderHome(bodyEl) {
     syncHomeEmpty();
   };
 
+  // FIX3-SCREENS-SMOOTH: the setup banner used to insert 133px
+  // (desktop) / 303px (mobile) above settled content when the
+  // providers check landed. Remember the last answer: a known
+  // "no model" renders the banner immediately, a known "linked"
+  // reserves nothing, and only a first-ever visit reserves space
+  // (CSS) until the check settles.
+  const SETUP_KNOWN_KEY = 'sangam-home-setup-known';
+  let setupKnown = null;
+  try { setupKnown = localStorage.getItem(SETUP_KNOWN_KEY); } catch { /* private mode */ }
+  if (setupKnown) setupEl.dataset.setupKnown = setupKnown;
+  const rememberSetup = (value) => {
+    setupEl.dataset.setupKnown = value;
+    setupEl.dataset.setupSettled = 'true';
+    try { localStorage.setItem(SETUP_KNOWN_KEY, value); } catch { /* private mode */ }
+  };
   const loadSetup = async () => {
     let linked = null;
     try {
@@ -346,6 +361,7 @@ export async function renderHome(bodyEl) {
         : null;
     } catch { linked = null; }
     if (!setupEl.isConnected) return;
+    rememberSetup(linked && linked.length ? 'linked' : 'none');
     if (linked === null) {
       setupEl.innerHTML = `
         <div class="home-setup-banner">
@@ -383,6 +399,24 @@ export async function renderHome(bodyEl) {
     }
   };
 
+  if (setupKnown === 'none') {
+    // Paint the known banner now; loadSetup refreshes it in place.
+    setupEl.innerHTML = `
+        <div class="home-setup-banner">
+          <i class="fa-solid fa-plug-circle-exclamation" aria-hidden="true"></i>
+          <div>
+            <strong>No AI model connected yet.</strong>
+            <span>Chat and generation need a key or a local model — everything else in Sangam still works: write, code, design, documents, calendar, email drafts and your files. On a small laptop, pick a small local model or skip AI entirely.</span>
+          </div>
+          <button type="button" class="btn-primary btn-sm" id="homeConnectBtn">Add a key or local model</button>
+          <button type="button" class="btn-secondary btn-sm" id="homeWriteBtn">Start writing — no AI needed</button>
+        </div>`;
+    setupEl.querySelector('#homeWriteBtn')?.addEventListener('click', () => showTool('create.documents'));
+    setupEl.querySelector('#homeConnectBtn')?.addEventListener('click', () => {
+      import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'models'))
+        .catch(() => showToast({ type: 'error', title: 'Could not open model settings', message: 'Reload Sangam and try again.' }));
+    });
+  }
   await Promise.allSettled([loadStarts(), loadRecent(), loadSuggestions(), loadSetup()]);
 }
 

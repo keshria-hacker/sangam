@@ -27,6 +27,7 @@
   shrinks, Format keeps its label: 88px / 146px measured. Counts
   729/4/0, owner retest pending, no push. Record:
   `docs/planning/phase51/FIX3-WB.md`.
+
 ## Fix-and-perfect round 3 — FIX3-RELIABILITY (2026-12-18)
 - Reliability hunt, no new features, counts 729/4/0: one corrupt
   row no longer 500s its surface (112→0 list endpoints; tolerant
@@ -38,6 +39,21 @@
   checks Origin, garbage DB file fails with a plain named error.
   41 new tests. Owner retest pending, no push. Record:
   `docs/planning/phase51/FIX3-RELIABILITY.md`.
+## Fix-and-perfect round 3 — FIX3-SCREENS-SMOOTH (2026-12-18)
+- Screen smoothness hunt (fresh/filled/500/slow, desktop +
+  mobile Chromium), no new features, counts 729/4/0: first-open
+  CLS Library 0.53->0.004 desktop / 0.011 mobile, Tool servers
+  0.65->0.007 mobile (loading-only reserves, scrollbar gutter,
+  constant 44px coarse tab strip, Home setup banner from cached
+  state); card walls content-visibility (Skills switch
+  499->13ms); per-tab scroll restore + section-change top;
+  document title names the open tab; composer caret restored
+  after a surface opens; Settings re-open keeps typed search;
+  5xx detail never reaches the screen; phone chrome 44px
+  (Format pill was 14px wide); newest-message-only fadeUp.
+  Probe 42/42, 12 new pins, UI suites 367 passed. Owner retest
+  pending, no push. Record:
+  `docs/planning/phase51/FIX3-SCREENS-SMOOTH.md`.
 
 ## Fix-and-perfect round 2 (2026-12-18)
 - Chat/screens/perf/reliability defect hunts merged, no new

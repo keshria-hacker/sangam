@@ -114,7 +114,13 @@ async function handleResponse(response, authorization, signal) {
       503: 'Sangam is not ready for that yet. Try again in a moment.',
     };
     const raw = typeof detail?.message === 'string' ? detail.message : detail;
-    const generic = typeof raw !== 'string' || !raw.trim()
+    // FIX3-SCREENS-SMOOTH: a 5xx detail is server-internal wording
+    // ("simulated raw detail" in probes; stack-flavoured text in
+    // life) and reached beginners verbatim on every Work screen.
+    // 5xx always speaks plainly; the detail stays on error.detail
+    // for developer depth. Authored 4xx messages still win.
+    const generic = response.status >= 500
+      || typeof raw !== 'string' || !raw.trim()
       || ['Request validation failed', 'Internal Server Error',
         'Internal server error', 'Not found', 'Not Found',
         'Method Not Allowed', response.statusText].includes(raw.trim());
