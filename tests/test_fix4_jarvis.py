@@ -504,7 +504,8 @@ def test_night_dedupe_mismatch_refused_and_report_date_validated(
             assert not created and again.id == item.id
             with pytest.raises(ValueError, match="different task"):
                 await queue_item(
-                    db, user_id=owner, kind="briefing", title="Other",
+                    db, user_id=owner, kind="chat", title="Brief",
+                    task="different message",
                     dedupe_key="k1", now=moment)
             await db.rollback()
             with pytest.raises(ValueError, match="night_date"):
@@ -647,8 +648,8 @@ def test_delegate_corrupt_tool_names_fail_closed():
 
 def test_settings_coerce_and_switch_auto_and_surface_underscore(
         tmp_path, monkeypatch):
-    from unittest.mock import AsyncMock, patch
     from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
 
     from backend.capability_manifest import resolve_surface
     from backend.tools.surface_tools import (

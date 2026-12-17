@@ -1630,28 +1630,7 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
             except Exception:  # noqa: BLE001 — next step still runs
                 pass
 
-        # P32 seam: egress first — once close_run shows the run
-        # done in Runs, its egress record must already exist.
-        await _step(record_agent_run_egress(
-            user_id=user_id, run_id=run_id or "", model_id=model_id,
-            task_chars=len(task), tool_names=tool_names))
-        await _step(close_run(
-            run_id, user_id,
-            RunOutcome(status=status, error=error, steps=steps),
-            latest_usage))
-        await _step(_record_run_diary(agent_id, user_id, task, status))
-        _tokens = int(latest_usage.get("total_tokens") or 0)
-        _cost = float(latest_usage.get("cost_usd") or 0.0)
-        await _step(settle_budget_reservations(
-            budget_reservation_ids, _tokens, _cost))
-        # P32-AUTO-AGENT: close the intent claim with the run's
-        # real outcome so a later replay answers truthfully and
-        # the claim can prune after retention.
-        await _step(complete_run_idempotency(
-            claim_id, "done" if status == "done" else "failed",
-            resource_id=run_id, outcome=status,
-            detail=error or ""))
-        try:
+        async def _notify() -> None:
             from ..database import AsyncSessionLocal as _ASL
             from ..notifications import record_notification
             # P48-DELEGATE: outcome-specific kinds so the telling
@@ -1671,12 +1650,38 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
                     source_type="agent_run", source_id=run_id or "",
                     run_id=run_id)
                 await db.commit()
-        except Exception:  # noqa: BLE001 — notification never breaks the run record
-            pass
+
+        try:
+            # P32 seam: egress first — once close_run shows the run
+            # done in Runs, its egress record must already exist.
+            # FIX4-JARVIS: the notification/telling lands before
+            # close_run too. It used to run after, so a waiter that
+            # saw the terminal status (delegate handler, tab close,
+            # loop shutdown) could cancel the background task before
+            # Sangam ever told him — measured failing at base.
+            await _step(record_agent_run_egress(
+                user_id=user_id, run_id=run_id or "", model_id=model_id,
+                task_chars=len(task), tool_names=tool_names))
+            await _step(_notify())
+            await _step(close_run(
+                run_id, user_id,
+                RunOutcome(status=status, error=error, steps=steps),
+                latest_usage))
+            await _step(_record_run_diary(agent_id, user_id, task, status))
+            _tokens = int(latest_usage.get("total_tokens") or 0)
+            _cost = float(latest_usage.get("cost_usd") or 0.0)
+            await _step(settle_budget_reservations(
+                budget_reservation_ids, _tokens, _cost))
+            # P32-AUTO-AGENT: close the intent claim with the run's
+            # real outcome so a later replay answers truthfully and
+            # the claim can prune after retention.
+            await _step(complete_run_idempotency(
+                claim_id, "done" if status == "done" else "failed",
+                resource_id=run_id, outcome=status,
+                detail=error or ""))
         finally:
             delegation_depth.reset(_depth_token)
             tool_owner_id.reset(_owner_token)
-
 
 @router.post("/agents/{agent_id}/delegate", status_code=202)
 async def delegate_task(agent_id: str, payload: DelegateIn,  # noqa: PLR0912, PLR0915 — claim/validate/reserve/start in one route
@@ -1719,121 +1724,136 @@ async def delegate_task(agent_id: str, payload: DelegateIn,  # noqa: PLR0912, PL
                             "it was not started again. Follow it "
                             "in Runs.")})
     claim_id = claim["id"] if claim else None
-    try:
-        agent = await _get_owned(agent_id, current_user.id, db)
-    except Exception:
-        await release_run_idempotency(claim_id)
-        raise
-    task = (payload.task or "").strip()
-    if not task:
-        await release_run_idempotency(claim_id)
-        raise HTTPException(status_code=422, detail="Task is required")
-    try:
-        max_steps, _cost_budget = _agent_run_shape(agent)
-    except ValueError as exc:
-        await release_run_idempotency(claim_id)
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    model_id = payload.model or agent.model_id or await llm.default_model_id(
-        db, user_id=current_user.id)
-    if not model_id:
-        await release_run_idempotency(claim_id)
-        # P48-DELEGATE: plain refusal, never a fake start — and
-        # the next step in words a beginner can act on.
-        raise HTTPException(
-            status_code=400,
-            detail=("No model available, so the task was not "
-                    "started. Connect a model or start a local "
-                    "one in Settings > Models, then try again."))
-    estimate = worst_case_estimate(
-        "\n".join(p for p in (agent.system_prompt or "", task) if p),
-        steps=max_steps, model_id=model_id)
-    from ..single_call_once import model_is_local_or_free
-
-    _local_free = model_is_local_or_free(model_id)
-    # P48-DELEGATE: the effective per-run cap (agent budget and
-    # per-delegation cap, tightest wins) refuses before anything
-    # starts when the worst case already exceeds it. A local/free
-    # model bills nobody and is never cap-refused (P38/P42 rule).
-    _caps = [c for c in (_cost_budget, payload.max_cost_usd) if c]
-    _effective_cap = min(_caps) if _caps else 0.0
-    if (_effective_cap and not _local_free
-            and estimate["estimated_cost_usd"] is not None
-            and estimate["estimated_cost_usd"] > _effective_cap):
-        await release_run_idempotency(claim_id)
-        raise HTTPException(
-            status_code=429,
-            detail=(f"This task could cost up to about "
-                    f"${estimate['estimated_cost_usd']:.2f}, over "
-                    f"the ${_effective_cap:.2f} cap for this "
-                    f"delegation, so it was not started. Raise "
-                    f"the cap or shorten the task."))
-    # P30-AUTO-AGENT: reserve both scopes before the background
-    # task starts; the runner settles with actual usage.
-    # P48-DELEGATE: a local/free model is never cap-refused, so
-    # it reserves nothing (the token axis otherwise refused the
-    # no-money fallback under a crossed cap).
     budget_reservation_ids: list[str] = []
-    for scope, scope_id in (() if _local_free else
-                            (("agent", agent.id), ("global", None))):
-        verdict = await reserve_budget(
-            current_user.id, scope, scope_id,
-            estimated_tokens=estimate["estimated_tokens"],
-            estimated_cost_usd=estimate["estimated_cost_usd"])
-        if not verdict.allowed:
-            await settle_budget_reservations(
-                budget_reservation_ids, 0, 0.0)
-            await release_run_idempotency(claim_id)
-            raise HTTPException(status_code=429, detail=verdict.reason)
-        budget_reservation_ids.extend(verdict.reservation_ids)
-    full_task = task
-    if payload.goal and payload.goal.strip():
-        full_task = f"Why this matters: {payload.goal.strip()}\n\n{full_task}"
-    items = clean_str_list(payload.checklist, cap=20, max_len=300)
-    if items:
-        full_task += "\n\nWork through this checklist and report each item:\n" + "\n".join(
-            f"- [ ] {i}" for i in items)
     run_id = None
     try:
-        run_id = await begin_run(user_id=current_user.id, kind="delegated",
-                                 title=f"Delegated · {agent.name} — {task}",
-                                 model=model_id, agent_id=agent.id)
-        if run_id is None:
-            # P32-AUTO-AGENT: recording failed, so the run could
-            # not be followed, notified or deduplicated. Fail
-            # closed instead of starting an untrackable run and
-            # reporting success with a null run id.
-            await settle_budget_reservations(
-                budget_reservation_ids, 0, 0.0)
+        try:
+            agent = await _get_owned(agent_id, current_user.id, db)
+        except Exception:
+            await release_run_idempotency(claim_id)
+            raise
+        task = (payload.task or "").strip()
+        if not task:
+            await release_run_idempotency(claim_id)
+            raise HTTPException(status_code=422, detail="Task is required")
+        try:
+            max_steps, _cost_budget = _agent_run_shape(agent)
+        except ValueError as exc:
+            await release_run_idempotency(claim_id)
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        model_id = payload.model or agent.model_id or await llm.default_model_id(
+            db, user_id=current_user.id)
+        if not model_id:
+            await release_run_idempotency(claim_id)
+            # P48-DELEGATE: plain refusal, never a fake start — and
+            # the next step in words a beginner can act on.
+            raise HTTPException(
+                status_code=400,
+                detail=("No model available, so the task was not "
+                        "started. Connect a model or start a local "
+                        "one in Settings > Models, then try again."))
+        estimate = worst_case_estimate(
+            "\n".join(p for p in (agent.system_prompt or "", task) if p),
+            steps=max_steps, model_id=model_id)
+        from ..single_call_once import model_is_local_or_free
+
+        _local_free = model_is_local_or_free(model_id)
+        # P48-DELEGATE: the effective per-run cap (agent budget and
+        # per-delegation cap, tightest wins) refuses before anything
+        # starts when the worst case already exceeds it. A local/free
+        # model bills nobody and is never cap-refused (P38/P42 rule).
+        _caps = [c for c in (_cost_budget, payload.max_cost_usd) if c]
+        _effective_cap = min(_caps) if _caps else 0.0
+        if (_effective_cap and not _local_free
+                and estimate["estimated_cost_usd"] is not None
+                and estimate["estimated_cost_usd"] > _effective_cap):
             await release_run_idempotency(claim_id)
             raise HTTPException(
-                status_code=503,
-                detail=("Sangam could not record this delegated "
-                        "run, so it was not started. Try again "
-                        "in a moment."))
-        await set_run_idempotency_resource(claim_id, run_id)
-        bg = asyncio.create_task(_run_delegated(
-            agent_id=agent.id, user_id=current_user.id, task=full_task,
-            model_id=model_id, run_id=run_id,
-            budget_reservation_ids=tuple(budget_reservation_ids),
-            claim_id=claim_id, max_cost_usd=payload.max_cost_usd))
-    except HTTPException:
-        raise
-    except Exception as exc:
-        # P31-AUTO-AGENT: no runner will settle — release the hold.
-        await settle_budget_reservations(budget_reservation_ids, 0, 0.0)
+                status_code=429,
+                detail=(f"This task could cost up to about "
+                        f"${estimate['estimated_cost_usd']:.2f}, over "
+                        f"the ${_effective_cap:.2f} cap for this "
+                        f"delegation, so it was not started. Raise "
+                        f"the cap or shorten the task."))
+        # P30-AUTO-AGENT: reserve both scopes before the background
+        # task starts; the runner settles with actual usage.
+        # P48-DELEGATE: a local/free model is never cap-refused, so
+        # it reserves nothing (the token axis otherwise refused the
+        # no-money fallback under a crossed cap).
+        budget_reservation_ids: list[str] = []
+        for scope, scope_id in (() if _local_free else
+                                (("agent", agent.id), ("global", None))):
+            verdict = await reserve_budget(
+                current_user.id, scope, scope_id,
+                estimated_tokens=estimate["estimated_tokens"],
+                estimated_cost_usd=estimate["estimated_cost_usd"])
+            if not verdict.allowed:
+                await settle_budget_reservations(
+                    budget_reservation_ids, 0, 0.0)
+                await release_run_idempotency(claim_id)
+                raise HTTPException(status_code=429, detail=verdict.reason)
+            budget_reservation_ids.extend(verdict.reservation_ids)
+        full_task = task
+        if payload.goal and payload.goal.strip():
+            full_task = f"Why this matters: {payload.goal.strip()}\n\n{full_task}"
+        items = clean_str_list(payload.checklist, cap=20, max_len=300)
+        if items:
+            full_task += "\n\nWork through this checklist and report each item:\n" + "\n".join(
+                f"- [ ] {i}" for i in items)
+        run_id = None
+        try:
+            run_id = await begin_run(user_id=current_user.id, kind="delegated",
+                                     title=f"Delegated · {agent.name} — {task}",
+                                     model=model_id, agent_id=agent.id)
+            if run_id is None:
+                # P32-AUTO-AGENT: recording failed, so the run could
+                # not be followed, notified or deduplicated. Fail
+                # closed instead of starting an untrackable run and
+                # reporting success with a null run id.
+                await settle_budget_reservations(
+                    budget_reservation_ids, 0, 0.0)
+                await release_run_idempotency(claim_id)
+                raise HTTPException(
+                    status_code=503,
+                    detail=("Sangam could not record this delegated "
+                            "run, so it was not started. Try again "
+                            "in a moment."))
+            await set_run_idempotency_resource(claim_id, run_id)
+            bg = asyncio.create_task(_run_delegated(
+                agent_id=agent.id, user_id=current_user.id, task=full_task,
+                model_id=model_id, run_id=run_id,
+                budget_reservation_ids=tuple(budget_reservation_ids),
+                claim_id=claim_id, max_cost_usd=payload.max_cost_usd))
+        except HTTPException:
+            raise
+        except Exception as exc:
+            # P31-AUTO-AGENT: no runner will settle — release the hold.
+            await settle_budget_reservations(budget_reservation_ids, 0, 0.0)
+            if run_id is None:
+                await release_run_idempotency(claim_id)
+            else:
+                # The run row exists but no runner started: close it
+                # honestly instead of leaving it "running" forever,
+                # and complete the claim so a replay says so.
+                await close_run(run_id, current_user.id, RunOutcome(
+                    status="error",
+                    error=f"Delegated run could not start: {exc}",
+                    steps=[]))
+                await complete_run_idempotency(
+                    claim_id, "failed", resource_id=run_id,
+                    outcome="error", detail=str(exc))
+            raise
+    except Exception:
+        # FIX4-JARVIS: an unexpected failure after the claim (reserve,
+        # estimate, record) leaked the idempotency claim (replay stuck
+        # "running" forever) and any budget reservation. Pre-effect
+        # refusals above already released; releasing again is a no-op
+        # for a completed claim.
+        from ..run_guardrails import settle_budget_reservations as _settle
+
+        await _settle(budget_reservation_ids, 0, 0.0)
         if run_id is None:
             await release_run_idempotency(claim_id)
-        else:
-            # The run row exists but no runner started: close it
-            # honestly instead of leaving it "running" forever,
-            # and complete the claim so a replay says so.
-            await close_run(run_id, current_user.id, RunOutcome(
-                status="error",
-                error=f"Delegated run could not start: {exc}",
-                steps=[]))
-            await complete_run_idempotency(
-                claim_id, "failed", resource_id=run_id,
-                outcome="error", detail=str(exc))
         raise
     _delegated_tasks.add(bg)
     bg.add_done_callback(_delegated_tasks.discard)

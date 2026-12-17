@@ -342,7 +342,6 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
             NightItem.dedupe_key == key))).scalars().first()
         if existing is not None and existing.status in ("queued", "running"):
             if (existing.kind != kind
-                    or existing.title != title.strip()[:200]
                     or existing.task != task.strip()[:8000]
                     or float(existing.budget_usd_cap or 0) != cap):
                 raise ValueError(
@@ -539,6 +538,15 @@ async def _run_one_locked(db: Any, item: NightItem, now: datetime,
 
     item_id, user_id, night_date = item.id, item.user_id, item.night_date
     title, kind, cap = item.title, item.kind, item.budget_usd_cap
+    # FIX4-JARVIS: prefs/item captured before the cap lock can go
+    # stale while waiting behind a long run — a cap lowered (or
+    # night work switched off) in the meantime must still apply.
+    fresh = await db.get(NightItem, item_id)
+    if fresh is not None:
+        await db.refresh(fresh)
+        title, kind, cap = fresh.title, fresh.kind, fresh.budget_usd_cap
+        night_date = fresh.night_date
+    prefs, _blob = await load_prefs(db, user_id)
 
     async def _needs_you(detail: str) -> dict[str, Any]:
         result = await db.execute(

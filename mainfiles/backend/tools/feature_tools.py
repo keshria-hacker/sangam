@@ -4014,6 +4014,8 @@ async def cancel_delegation_handler(run_id: str = "") -> dict[str, Any]:
             # the bounded wait — closing the row "cancelled" while
             # it still spends would lie. Report it honestly.
             run, agent_name = await _delegation_row(owner_id, run_id)
+            if run is None:
+                return {"error": "Delegated run not found."}
             return {"ok": True,
                     "delegation": _delegation_out(run, agent_name),
                     "note": ("Stop requested; the agent is still "
