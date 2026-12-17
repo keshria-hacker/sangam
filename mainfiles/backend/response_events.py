@@ -290,17 +290,18 @@ _SECRET_PATTERNS = [
     # FIX2-REL: whole PEM block (body is the secret), Authorization
     # Basic, session/CSRF cookies, URL userinfo password — all rode
     # through verbatim before (see contracts mirror).
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s*[A-Za-z0-9+/=]{8,})+"),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----", re.DOTALL),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:\s*[A-Za-z0-9+/=]{8,})+"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"),
     re.compile(r"(?i)(basic\s+)[A-Za-z0-9+/=]{8,}"),
     re.compile(r"(?i)((?:sangam_session|sangam_csrf|session_id|sessionid|connect\.sid)\s*=)[^\s;,]+"),
     re.compile(r"(://[^/\s:@]+:)[^/\s@]+(@)"),
+    re.compile(r"(://:)[^/\s@]+(@)"),  # FIX4-SEC: empty-user DSN (redis://:pass@host)
     # Generic credential assignments: keep the key name, drop the value.
     # P33-AUTO-AGENT: labelled siblings (access_key/passcode/
     # verification_code/…) rode through this canonical set while
     # the workflow scrubber already knew them.
-    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesssignature|secret|password|passwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code|(?:recovery|backup)[_\-]?phrase)\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}(['\"]?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code|(?:recovery|backup)[_\-]?phrase)\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}(['\"]?)"),
     # JWT-shaped tokens (three base64url segments, long middle segment).
     # FIX3-REL: shapes the memory-defense list already knew but the
     # canonical scrub missed, plus quoted-JSON assignments (provider
@@ -324,12 +325,20 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(authorization\s*:\s*(?:token|apikey|api-key)\s+)[^\s]+"),
     re.compile(r"(://)[A-Za-z0-9_\-]{20,}(@)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])(((?:seed|recovery|backup)[_\- ]?phrase|mnemonic)\s*[:=]\s*)[a-z]+(?: [a-z]+){2,23}"),
-    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesssignature|secret|password|passwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth)[\"']?\s*[:=]\s*[\"'])[^\"']+([\"'])"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth)[\"']?\s*[:=]\s*[\"'])[^\"']+([\"'])"),
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
     # P14-STRESS: share-link tokens ride in the URL path
     # (/notes/shared/<token>, /agents/shared/<token>), so request
     # logs carried a live credential. Keep the route, drop the token.
     re.compile(r"(/shared/)[A-Za-z0-9_\-]{16,}"),
+    # FIX4-SEC: Sangam's own bearer shapes rode through bare (only
+    # Bearer/labelled forms were caught) — a PAT/page/embed key in a
+    # log line, error body or export stayed live. Same for three
+    # vendor prefixes the catalogue missed.
+    re.compile(r"sg_(?:pat|page|embed)_[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"r8_[A-Za-z0-9]{20,}"),
+    re.compile(r"xai-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"pplx-[A-Za-z0-9_\-]{20,}"),
 ]
 
 
