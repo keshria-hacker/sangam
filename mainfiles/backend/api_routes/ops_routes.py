@@ -227,4 +227,8 @@ async def ops_resources(db: AsyncSession = Depends(get_db), user=Depends(get_cur
         await db.execute(text("SELECT 1"))
     except Exception:  # noqa: BLE001 — health is reported, not raised
         health = "database-unreachable"
-    return {**host_resources(), "health": {"status": health, "database": health}}
+    # P45-PERF: off the event loop — the first CPU sample measures
+    # over 100 ms and disk/memory stats can stall on a busy Windows
+    # disk; neither may freeze every other request (phone polls too).
+    resources = await asyncio.to_thread(host_resources)
+    return {**resources, "health": {"status": health, "database": health}}
