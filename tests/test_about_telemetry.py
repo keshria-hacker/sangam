@@ -170,8 +170,14 @@ def test_about_shape_and_changelog(tmp_path, monkeypatch):
         assert set(entry) == {"title", "body"}
         assert entry["title"]
     # The changelog is parsed from the real repo file, not hard-coded:
-    # its first entry is the file's first ## section.
-    assert data["changelog"][0]["title"] == "Unreleased"
+    # its first entry is the file's first ## section (the current
+    # phase heading after each milestone consolidation).
+    first_section = next(
+        line[3:].strip()
+        for line in (_ROOT / "CHANGELOG.md").read_text(
+            encoding="utf-8").splitlines()
+        if line.startswith("## "))
+    assert data["changelog"][0]["title"] == first_section
     assert {d["id"] for d in data["documents"]} == {
         "changelog", "credits", "notice", "architecture"}
     for doc in data["documents"]:

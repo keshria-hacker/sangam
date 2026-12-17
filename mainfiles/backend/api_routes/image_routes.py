@@ -5,12 +5,18 @@ Gated end-to-end by FEATURE_IMAGE_GEN (the frontend hides image UI when off).
 Generated images persist through the media pipeline and return as
 MediaAttachments, so they render in chat like any image.
 
-P38-AUTO-AGENT: image-prompt (local op, duplicate attachment per
-retry), describe and caption (one vision call each) were
-single-call paths with no idempotency key and no global budget
-reservation. Describe/caption reserve worst case before claiming;
-image-prompt reserves on the token axis (engine price unknown). The
-prompt stored in the op recipe is secret-scrubbed.
+P38-AUTO-AGENT: image-prompt/describe/caption claimed + reserved.
+P39-AUTO-AGENT: the remaining siblings — vary/upscale/inpaint/
+outpaint/remove-background (ImageOpIn already carried a key these
+routes ignored), edit, generate and media rerun/vary — now claim
+the intent too. Engine spend reserves on the token axis (price
+unknown, never invented) before claiming; local fallbacks (Pillow
+upscale/remove-background, instruction edit) claim without a
+reservation so a corrupt cap never blocks free local work.
+Pre-effect refusals (no/unsupported engine, missing mask/prompt,
+unmapped edit, hosted recipe without its key) burn no intent.
+Prompts/instructions are scrubbed in durable recipes/records.
+Compare/analyze are deterministic: bounded, never claimed.
 """
 from __future__ import annotations
 
@@ -60,7 +66,7 @@ class LoRAIn(BaseModel):
     weight: float = Field(default=1.0, ge=-2.0, le=2.0)  # local diffusion LoRA clamp
 
 
-class ImageGenIn(BaseModel):
+class ImageGenIn(KeyedIn):
     prompt: str = Field(min_length=1, max_length=2000)
     style: str | None = None
     size: str | None = Field(default=None, pattern=r"^\d+x\d+$")
@@ -105,7 +111,7 @@ async def get_image_status(
                 hosted_images.validate_key(openrouter_key)
             )
         except hosted_images.OpenRouterImageError as exc:
-            raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+            raise HTTPException(status_code=exc.status, detail=scrub_replay_value(str(exc))) from None
         response.headers["Cache-Control"] = "no-store"
     return status
 
@@ -117,7 +123,7 @@ async def _generate_hosted_image(payload: ImageGenIn, key: str | None, owner_id:
         raise HTTPException(status_code=422, detail="Choose an OpenRouter image model.")
     if not payload.prompt.strip():
         raise HTTPException(status_code=422, detail="Describe the image first.")
-    extra = payload.model_dump(exclude_defaults=True, exclude={"prompt", "openrouter_model"})
+    extra = payload.model_dump(exclude_defaults=True, exclude={"prompt", "openrouter_model", "idempotency_key"})
     if extra:
         raise HTTPException(status_code=422, detail="OpenRouter Image Studio requests accept a prompt and one image.")
     try:
@@ -125,7 +131,7 @@ async def _generate_hosted_image(payload: ImageGenIn, key: str | None, owner_id:
             hosted_images.validate_key(key), payload.openrouter_model, payload.prompt.strip()
         )
     except hosted_images.OpenRouterImageError as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from None
+        raise HTTPException(status_code=exc.status, detail=scrub_replay_value(str(exc))) from None
     attachment = await run_in_threadpool(
         save_media_file, image.data, f"openrouter.{extension}", image.mime_type, owner_id=owner_id,
         recipe=build_image_recipe(
@@ -187,30 +193,77 @@ async def generate_image_endpoint(
             "message": _verdict["refusal"]["message"],
             "budget_refusal": _verdict["refusal"],
         })
-    _started = _time.monotonic()
+    # P39 pre-effect: hosted shape/key and configured-engine
+    # presence refuse before the claim, so fixing the cause and
+    # retrying the same intent runs for real.
     if _hosted:
-        attachments, sidecar = await _generate_hosted_image(payload, openrouter_key, current_user.id)
-    else:
-        attachments, sidecar = _generate_configured_images(payload, current_user.id)
-    from ..analytics import events as _ae, optional_user_id, record_event as _record
+        if not payload.openrouter_model:
+            raise HTTPException(status_code=422,
+                                detail="Choose an OpenRouter image model.")
+        if not payload.prompt.strip():
+            raise HTTPException(status_code=422,
+                                detail="Describe the image first.")
+        _extra = payload.model_dump(
+            exclude_defaults=True,
+            exclude={"prompt", "openrouter_model", "idempotency_key"})
+        if _extra:
+            raise HTTPException(status_code=422, detail=(
+                "OpenRouter Image Studio requests accept a prompt "
+                "and one image."))
+        try:
+            hosted_images.validate_key(openrouter_key)
+        except hosted_images.OpenRouterImageError as exc:
+            raise HTTPException(status_code=exc.status,
+                                detail=scrub_replay_value(str(exc))) from None
+    elif _image_ops.get_engine() is None:
+        raise HTTPException(status_code=503, detail=(
+            "No image engine available. Set IMAGE_OPENAI_API_KEY, "
+            "run a local OpenAI-compatible image server, or start "
+            "local diffusion locally."))
 
-    await _record(db, await optional_user_id(request, db), _ae.IMAGE_GENERATED,
-                  {"n": payload.n})
-    # P7-3 ledger: provider-reported cost when present, known zero
-    # for local engines, otherwise honestly unknown.
-    _cost = sidecar.get("cost_usd") if isinstance(sidecar, dict) else None
-    await _record_usage(
-        db, current_user.id, modality="image", provider=_provider,
-        model=_model or (sidecar.get("engine") if isinstance(sidecar, dict) else None),
-        status="ok",
-        estimated_cost_usd=(_cost if isinstance(_cost, (int, float))
-                            else (None if _hosted else 0.0)),
-        worst_case_cost_usd=_estimate["estimated_cost_usd"],
-        latency_ms=round((_time.monotonic() - _started) * 1000, 3))
-    out: dict = {"images": [a.model_dump(mode="json") for a in attachments]}
-    if sidecar is not None:
-        out["sidecar"] = sidecar
-    return out
+    async def _produce():
+        _started = _time.monotonic()
+        if _hosted:
+            attachments, sidecar = await _generate_hosted_image(
+                payload, openrouter_key, current_user.id)
+        else:
+            attachments, sidecar = _generate_configured_images(
+                payload, current_user.id)
+        from ..analytics import (  # noqa: PLC0415
+            events as _ae,
+            optional_user_id,
+            record_event as _record,
+        )
+
+        await _record(db, await optional_user_id(request, db),
+                      _ae.IMAGE_GENERATED, {"n": payload.n})
+        # P7-3 ledger: provider-reported cost when present, known
+        # zero for local engines, otherwise honestly unknown. Inside
+        # produce so a replay never double-records.
+        _cost = sidecar.get("cost_usd") if isinstance(sidecar, dict) else None
+        await _record_usage(
+            db, current_user.id, modality="image", provider=_provider,
+            model=_model or (sidecar.get("engine")
+                             if isinstance(sidecar, dict) else None),
+            status="ok",
+            estimated_cost_usd=(_cost if isinstance(_cost, (int, float))
+                                else (None if _hosted else 0.0)),
+            worst_case_cost_usd=_estimate["estimated_cost_usd"],
+            latency_ms=round((_time.monotonic() - _started) * 1000, 3))
+        out: dict = {"images": [a.model_dump(mode="json")
+                                for a in attachments]}
+        if sidecar is not None:
+            out["sidecar"] = sidecar
+        return out
+
+    # Engine generation is spend (hosted or configured): reserve
+    # every requested image on the token axis before claiming.
+    return await run_single_call_once(
+        current_user.id, scope="image-generate",
+        label="image generation", kind="image",
+        key=payload.idempotency_key, text=payload.prompt,
+        model_id=_model or "image-engine", calls=payload.n,
+        output_tokens=1500, produce=_produce)
 
 
 def _generate_configured_images(payload: ImageGenIn, owner_id: str,
@@ -252,12 +305,12 @@ def _generate_configured_images(payload: ImageGenIn, owner_id: str,
             )
             sidecar = None
     except UnsupportedImageControl as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
     except ValueError as exc:
         # PromptControls.validate() failures (bad sampler/scheduler/range)
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
     except ImageGenError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail=scrub_replay_value(str(exc))) from exc
     return attachments, sidecar
 
 
@@ -272,7 +325,7 @@ def _generate_configured_images(payload: ImageGenIn, owner_id: str,
 # pre-batch media, provider-native chat blobs) cannot be re-run:
 # 409, never an invented recipe.
 
-class VaryIn(BaseModel):
+class VaryIn(KeyedIn):
     """Edits merged over the stored recipe; every field is optional.
 
     A field present in the request replaces the recipe's value;
@@ -391,9 +444,63 @@ async def _execute_recipe(recipe, payload: ImageGenIn, owner_id: str,
     )
 
 
+class RerunIn(KeyedIn):
+    """Re-run intent key (P39); body optional for old callers."""
+
+
+async def _run_recipe_once(  # noqa: PLR0913 — recipe + intent inputs named
+        media_id, recipe, payload, owner_id,
+                           openrouter_key, *, scope, label, key):
+    """P39: recipe execution exactly once. Hosted-model/key and
+    configured-engine presence refuse pre-claim (burn no intent)."""
+    if recipe.engine == "openrouter":
+        if not payload.openrouter_model:
+            raise HTTPException(status_code=422, detail=(
+                "The recipe's hosted model is unknown; "
+                "it cannot be re-run."))
+        try:
+            hosted_images.validate_key(openrouter_key)
+        except hosted_images.OpenRouterImageError as exc:
+            raise HTTPException(
+                status_code=exc.status,
+                detail=scrub_replay_value(str(exc))) from None
+    elif _image_ops.get_engine() is None:
+        raise HTTPException(status_code=503, detail=(
+            "No image engine available. Set IMAGE_OPENAI_API_KEY, "
+            "run a local OpenAI-compatible image server, or start "
+            "local diffusion locally."))
+
+    async def _produce():
+        try:
+            attachments, _sidecar = await _execute_recipe(
+                recipe, payload, owner_id, media_id, openrouter_key)
+        except hosted_images.OpenRouterImageError as exc:
+            raise HTTPException(
+                status_code=exc.status,
+                detail=scrub_replay_value(str(exc))) from exc
+        except UnsupportedImageControl as exc:
+            raise HTTPException(
+                status_code=422,
+                detail=scrub_replay_value(str(exc))) from exc
+        except ImageGenError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=scrub_replay_value(str(exc))) from exc
+        return {"images": [a.model_dump(mode="json")
+                           for a in attachments],
+                "source_media_id": media_id}
+
+    return await run_single_call_once(
+        owner_id, scope=f"{scope}-{media_id[:80]}", label=label,
+        kind="image", key=key, text=payload.prompt,
+        model_id=payload.openrouter_model or "image-engine",
+        calls=1, output_tokens=1500, produce=_produce)
+
+
 @router.post("/media/{media_id}/rerun")
 async def rerun_media(
     media_id: str,
+    payload: RerunIn | None = None,
     current_user=Depends(get_current_user),
     openrouter_key: str | None = Header(default=None, alias="X-OpenRouter-API-Key"),
 ):
@@ -407,21 +514,14 @@ async def rerun_media(
     _require_image_gen()
     _attachment, recipe = _load_recipe_or_raise(media_id, current_user.id)
     try:
-        payload = _merged_generation(recipe, None, set())
+        merged = _merged_generation(recipe, None, set())
     except ValidationError as exc:
         raise HTTPException(
             status_code=422, detail="The stored recipe has values this server cannot run.") from exc
-    try:
-        attachments, _sidecar = await _execute_recipe(
-            recipe, payload, current_user.id, media_id, openrouter_key)
-    except hosted_images.OpenRouterImageError as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-    except UnsupportedImageControl as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except ImageGenError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return {"images": [a.model_dump(mode="json") for a in attachments],
-            "source_media_id": media_id}
+    return await _run_recipe_once(
+        media_id, recipe, merged, current_user.id, openrouter_key,
+        scope="image-rerun", label="image re-run",
+        key=payload.idempotency_key if payload else None)
 
 
 @router.post("/media/{media_id}/vary")
@@ -444,17 +544,10 @@ async def vary_media(
     except ValidationError as exc:
         raise HTTPException(
             status_code=422, detail="The merged recipe has values this server cannot run.") from exc
-    try:
-        attachments, _sidecar = await _execute_recipe(
-            recipe, merged, current_user.id, media_id, openrouter_key)
-    except hosted_images.OpenRouterImageError as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-    except UnsupportedImageControl as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except ImageGenError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return {"images": [a.model_dump(mode="json") for a in attachments],
-            "source_media_id": media_id}
+    return await _run_recipe_once(
+        media_id, recipe, merged, current_user.id, openrouter_key,
+        scope="image-vary-media", label="image vary",
+        key=payload.idempotency_key)
 
 
 class MaskIn(BaseModel):
@@ -477,7 +570,7 @@ async def build_mask_endpoint(payload: MaskIn):
         from ..image_ops import UnsupportedOp, feather_mask
         feathered = feather_mask(raw, radius=payload.feather_radius)
     except UnsupportedOp as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
     return {"mask_b64": base64.b64encode(feathered).decode(),
             "note": "Caller-supplied PNG mask, feathered at the edges only."}
 
@@ -518,9 +611,13 @@ def _run_op(fn, *args, owner_id: str, operation: str = "image-op",
     try:
         results, method = fn(*args)
     except UnsupportedOp as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=503, detail=f"Image operation failed: {exc}") from exc
+        from ..contracts import redact_error_message  # noqa: PLC0415
+
+        raise HTTPException(status_code=503, detail=(
+            "Image operation failed: " + scrub_replay_value(
+                redact_error_message(str(exc))))) from exc
     source = args[0] if args and isinstance(args[0], (bytes, bytearray)) else None
     return _save_op_images(results, method, owner_id, operation=operation,
                            source_bytes=bytes(source) if source else None,
@@ -531,7 +628,7 @@ class ImageOpIn(KeyedIn):
     image_b64: str | None = None
     mask_b64: str | None = None
     prompt: str | None = Field(default=None, max_length=8000)
-    strength: str = "subtle"
+    strength: str = Field(default="subtle", max_length=32)
     factor: float = Field(default=2.0, ge=1.1, le=4.0)
     # P8-MEDIA-1: extra reference images for image-prompt (multi-
     # reference edit), second photo for compare, bg tolerance.
@@ -540,34 +637,107 @@ class ImageOpIn(KeyedIn):
     tolerance: int = Field(default=24, ge=0, le=128)
 
 
+def _engine_spend_or_422(label: str, *names: str) -> bool:
+    """P39 pre-effect engine check, mirroring image_ops: no engine
+    or no method refuses 422 before the claim (burns no intent).
+    Returns True when the op will spend on the engine."""
+    engine = _image_ops.get_engine()
+    if engine is None:
+        raise HTTPException(status_code=422, detail=(
+            "No image engine available. Set IMAGE_OPENAI_API_KEY or "
+            "run a local OpenAI-compatible image server."))
+    if not any(callable(getattr(engine, name, None)) for name in names):
+        raise HTTPException(status_code=422, detail=(
+            f"{label} is not supported by the "
+            f"{getattr(engine, 'name', 'current')} engine."))
+    return True
+
+
+async def _op_once(  # noqa: PLR0913 — op + intent inputs named
+        user_id, *, scope, label, key, spend, text="",
+                   fn, args, operation, arguments=None, prompt=None):
+    """P39: one image op exactly once. Engine spend reserves on
+    the token axis; a local fallback claims without a reservation
+    so a corrupt cap never blocks free local work."""
+    async def _produce():
+        return await run_in_threadpool(
+            _run_op, fn, *args, owner_id=user_id,
+            operation=operation, arguments=arguments, prompt=prompt)
+
+    return await run_single_call_once(
+        user_id, scope=scope, label=label, kind="image", key=key,
+        text=text, model_id="image-engine" if spend else None,
+        calls=1, output_tokens=1500, produce=_produce)
+
+
 @router.post("/image/vary")
 async def vary_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
+    _require_image_gen()
     img = _decode_b64(payload.image_b64, "image_b64")
-    return _run_op(vary, img, payload.strength, owner_id=current_user.id, operation="vary", arguments={"strength": payload.strength})
+    spend = _engine_spend_or_422("Vary", "vary", "variations")
+    return await _op_once(
+        current_user.id, scope="image-vary", label="image vary",
+        key=payload.idempotency_key, spend=spend,
+        fn=vary, args=(img, payload.strength), operation="vary",
+        arguments={"strength": payload.strength})
 
 
 @router.post("/image/upscale")
 async def upscale_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
+    _require_image_gen()
     img = _decode_b64(payload.image_b64, "image_b64")
-    return _run_op(upscale, img, payload.factor, owner_id=current_user.id, operation="upscale", arguments={"factor": payload.factor})
+    # Mirror image_ops.upscale: an engine must resolve (else 422
+    # pre-claim); engine-native upscale spends, the Pillow fallback
+    # is free local work (claim only).
+    engine = _image_ops.get_engine()
+    if engine is None:
+        raise HTTPException(status_code=422, detail=(
+            "No image engine available. Set IMAGE_OPENAI_API_KEY or "
+            "run a local OpenAI-compatible image server."))
+    spend = callable(getattr(engine, "upscale", None))
+    return await _op_once(
+        current_user.id, scope="image-upscale", label="image upscale",
+        key=payload.idempotency_key, spend=spend,
+        fn=upscale, args=(img, payload.factor), operation="upscale",
+        arguments={"factor": payload.factor})
 
 
 @router.post("/image/inpaint")
 async def inpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
+    _require_image_gen()
     img = _decode_b64(payload.image_b64, "image_b64")
-    mask = base64.b64decode(payload.mask_b64) if payload.mask_b64 else None
+    mask = (_decode_b64(payload.mask_b64, "mask_b64")
+            if payload.mask_b64 else None)
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for inpaint")
-    return _run_op(inpaint, img, payload.prompt, mask, owner_id=current_user.id, operation="inpaint", prompt=payload.prompt)
+    if mask is None:
+        raise HTTPException(status_code=422, detail=(
+            "Inpaint needs a mask image (PNG) marking the area "
+            "to repaint."))
+    spend = _engine_spend_or_422("Inpaint", "edits", "edit", "inpaint")
+    return await _op_once(
+        current_user.id, scope="image-inpaint",
+        label="image inpaint", key=payload.idempotency_key,
+        spend=spend, text=payload.prompt,
+        fn=inpaint, args=(img, payload.prompt, mask),
+        operation="inpaint", prompt=payload.prompt)
 
 
 @router.post("/image/outpaint")
 async def outpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
+    _require_image_gen()
     img = _decode_b64(payload.image_b64, "image_b64")
-    mask = base64.b64decode(payload.mask_b64) if payload.mask_b64 else None
+    mask = (_decode_b64(payload.mask_b64, "mask_b64")
+            if payload.mask_b64 else None)
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for outpaint")
-    return _run_op(outpaint, img, payload.prompt, mask, owner_id=current_user.id, operation="outpaint", prompt=payload.prompt)
+    spend = _engine_spend_or_422("Outpaint", "edits", "edit", "outpaint")
+    return await _op_once(
+        current_user.id, scope="image-outpaint",
+        label="image outpaint", key=payload.idempotency_key,
+        spend=spend, text=payload.prompt,
+        fn=outpaint, args=(img, payload.prompt, mask),
+        operation="outpaint", prompt=payload.prompt)
 
 
 @router.post("/image/image-prompt")
@@ -623,10 +793,19 @@ async def image_prompt_endpoint(payload: ImageOpIn, current_user=Depends(get_cur
 async def remove_background_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     """P8-MEDIA-1: engine segmentation when offered, else labelled
     local solid-background removal (see image_ops.remove_background)."""
+    _require_image_gen()
     img = _decode_b64(payload.image_b64, "image_b64")
-    return _run_op(remove_background, img, payload.tolerance,
-                   owner_id=current_user.id, operation="remove-background",
-                   arguments={"tolerance": payload.tolerance})
+    # Engine segmentation spends; the local solid-background
+    # fallback is free local work (claim only).
+    engine = _image_ops.get_engine()
+    spend = engine is not None and callable(
+        getattr(engine, "remove_background", None))
+    return await _op_once(
+        current_user.id, scope="image-remove-background",
+        label="background removal", key=payload.idempotency_key,
+        spend=spend, fn=remove_background,
+        args=(img, payload.tolerance), operation="remove-background",
+        arguments={"tolerance": payload.tolerance})
 
 
 @router.post("/image/compare")
@@ -638,7 +817,7 @@ async def compare_image_endpoint(payload: ImageOpIn, current_user=Depends(get_cu
     try:
         return compare_images(first, second)
     except UnsupportedOp as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
 
 
 class ImageCaptionIn(KeyedIn):
@@ -792,7 +971,7 @@ async def analyze_image_endpoint(payload: ImageAnalyzeIn, current_user=Depends(g
     try:
         analysis = analyze_image(img)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
     out: dict = {
         "analysis": analysis,
         "note": ("Deterministic local structural analysis only: facts about "
@@ -803,18 +982,18 @@ async def analyze_image_endpoint(payload: ImageAnalyzeIn, current_user=Depends(g
         try:
             out["ui"] = analyze_dom(payload.dom_html)
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
     if payload.diagram is not None:
         out["diagram"] = validate_diagram_doc(payload.diagram)
     if payload.chart_csv is not None:
         try:
             out["chart"] = describe_chart_csv(payload.chart_csv)
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
     return out
 
 
-class ImageEditIn(BaseModel):
+class ImageEditIn(KeyedIn):
     image_b64: str | None = None
     instruction: str = Field(min_length=1, max_length=500)
 
@@ -832,5 +1011,19 @@ async def edit_image_endpoint(payload: ImageEditIn, current_user=Depends(get_cur
     Anything else is a 422: general instruction-driven editing needs a
     generation provider and is never faked locally.
     """
+    _require_image_gen()
     img = _decode_b64(payload.image_b64, "image_b64")
-    return _run_op(edit_by_instruction, img, payload.instruction, owner_id=current_user.id, operation="edit", arguments={"instruction": payload.instruction})
+    # Unmapped instruction refuses pre-claim (burns no intent);
+    # the mapped op is free local work (claim only).
+    try:
+        _image_ops.parse_edit_instruction(payload.instruction)
+    except UnsupportedOp as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=scrub_replay_value(str(exc))) from exc
+    return await _op_once(
+        current_user.id, scope="image-edit", label="image edit",
+        key=payload.idempotency_key, spend=False,
+        text=payload.instruction, fn=edit_by_instruction,
+        args=(img, payload.instruction), operation="edit",
+        arguments={"instruction": payload.instruction})

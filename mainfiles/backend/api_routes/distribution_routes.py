@@ -75,6 +75,7 @@ from ..single_call_once import (
     PreEffectRefusal,
     run_single_call_once,
 )
+from backend.single_call_once import CrossLoopLock, run_create_once
 from ..token_hash import hash_token
 from .common import public_router, router
 
@@ -110,7 +111,7 @@ def _client_ip(request: Request) -> str:
 # Publish-as-page
 # ---------------------------------------------------------------------------
 
-class PublishIn(BaseModel):
+class PublishIn(KeyedIn):
     kind: str = Field(pattern=r"^(artifact|note)$")
     source_id: str = Field(min_length=1, max_length=64)
     description: str = Field(default="", max_length=300)
@@ -118,7 +119,7 @@ class PublishIn(BaseModel):
     expires_in_hours: int = Field(default=168, ge=0, le=24 * 365)
 
 
-class RepublishIn(BaseModel):
+class RepublishIn(KeyedIn):
     expires_in_hours: int = Field(default=168, ge=0, le=24 * 365)
 
 
@@ -185,24 +186,32 @@ async def publish_page(payload: PublishIn, request: Request,
         raise HTTPException(status_code=422, detail="This content is too large to publish.")
     if not content.strip():
         raise HTTPException(status_code=422, detail="There is no content to publish.")
-    raw_token = issue_token(PAGE_TOKEN_PREFIX)
-    page = PublishedPage(
-        user_id=user.id, kind=payload.kind, source_id=payload.source_id,
-        title=title[:200], description=payload.description.strip(),
-        content_type=content_type, language=language,
-        content=content, token_hash=hash_token(raw_token),
-        expires_at=_expiry(payload.expires_in_hours))
-    db.add(page)
-    await db.commit()
-    await db.refresh(page)
-    base = str(request.base_url).rstrip("/")
-    return JSONResponse({
-        "page": _page_out(page),
-        # Shown once; only the hash is stored. Fragment keeps the token
-        # out of server logs and referrers.
-        "url": f"{base}/api/public/page#{raw_token}",
-        "token": raw_token,
-    }, status_code=201, headers=_PRIVATE_HEADERS)
+    # P40-AUTO-AGENT: one published page per intent (a retry used
+    # to mint a second live public link); the token is shown
+    # once to the winner and never stored for replay.
+    shown_once: dict = {}
+
+    async def _produce():
+        raw_token = issue_token(PAGE_TOKEN_PREFIX)
+        page = PublishedPage(
+            user_id=user.id, kind=payload.kind, source_id=payload.source_id,
+            title=title[:200], description=payload.description.strip(),
+            content_type=content_type, language=language,
+            content=content, token_hash=hash_token(raw_token),
+            expires_at=_expiry(payload.expires_in_hours))
+        db.add(page)
+        await db.commit()
+        await db.refresh(page)
+        base = str(request.base_url).rstrip("/")
+        shown_once["url"] = f"{base}/api/public/page#{raw_token}"
+        shown_once["token"] = raw_token
+        return {"page": _page_out(page)}
+
+    return await run_create_once(
+        user.id, scope="distribution-publish",
+        label="published page", kind="distribution",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, headers=_PRIVATE_HEADERS)
 
 
 @router.get("/distribution/pages")
@@ -225,26 +234,60 @@ async def _owned_page(db: AsyncSession, page_id: str, user_id: str) -> Published
 async def republish_page(page_id: str, payload: RepublishIn, request: Request,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
-    """Fresh snapshot + fresh token (the old link dies immediately)."""
+    """Fresh snapshot + fresh token (the old link dies immediately).
+
+    P40-AUTO-AGENT: one rotation per intent — a retry used to rotate
+    again and kill the link the first answer had just shown. The
+    rotation is also conditional on the token hash read, so a
+    concurrent republish/revoke with a different intent loses with
+    409 instead of silently killing the winner's link. The token is
+    shown once to the winner, never stored for replay.
+    """
     page = await _owned_page(db, page_id, user.id)
+    seen_hash = page.token_hash
     title, content, content_type, language = await _snapshot_source(
         db, user.id, page.kind, page.source_id)
     if len(content) > MAX_SNAPSHOT_CHARS or not content.strip():
         raise HTTPException(status_code=422, detail="Source content cannot be published now.")
-    raw_token = issue_token(PAGE_TOKEN_PREFIX)
-    page.title, page.content = title[:200], content
-    page.content_type, page.language = content_type, language
-    page.token_hash = hash_token(raw_token)
-    page.expires_at = _expiry(payload.expires_in_hours)
-    page.revoked_at = None
-    page.view_count = 0
-    await db.commit()
-    base = str(request.base_url).rstrip("/")
-    return JSONResponse({
-        "page": _page_out(page),
-        "url": f"{base}/api/public/page#{raw_token}",
-        "token": raw_token,
-    }, headers=_PRIVATE_HEADERS)
+    shown_once: dict = {}
+
+    async def _produce():
+        raw_token = issue_token(PAGE_TOKEN_PREFIX)
+        result = await db.execute(
+            update(PublishedPage).where(
+                PublishedPage.id == page_id,
+                PublishedPage.user_id == user.id,
+                PublishedPage.token_hash == seen_hash)
+            .values(title=title[:200], content=content,
+                    content_type=content_type, language=language,
+                    token_hash=hash_token(raw_token),
+                    expires_at=_expiry(payload.expires_in_hours),
+                    revoked_at=None, view_count=0))
+        if result.rowcount != 1:
+            await db.rollback()
+            raise PreEffectRefusal(
+                409, "This page changed while republishing — reload "
+                     "and try again.")
+        await db.commit()
+        await db.refresh(page)
+        base = str(request.base_url).rstrip("/")
+        shown_once["url"] = f"{base}/api/public/page#{raw_token}"
+        shown_once["token"] = raw_token
+        return {"page": _page_out(page)}
+
+    if not payload.idempotency_key:
+        try:
+            out = await _produce()
+        except PreEffectRefusal as exc:
+            raise HTTPException(status_code=exc.status_code,
+                                detail=exc.detail) from exc
+        return JSONResponse({**out, **shown_once},
+                            headers=_PRIVATE_HEADERS)
+    return await run_create_once(
+        user.id, scope=f"distribution-republish-{page_id}",
+        label="republished page", kind="distribution",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, headers=_PRIVATE_HEADERS, status_code=200)
 
 
 @router.delete("/distribution/pages/{page_id}")
@@ -252,8 +295,22 @@ async def revoke_page(page_id: str, db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
     page = await _owned_page(db, page_id, user.id)
     if page.revoked_at is None:
-        page.revoked_at = _now()
+        # P40-AUTO-AGENT: conditional — a republish landing first
+        # must not be revoked by this stale read (and vice versa).
+        result = await db.execute(
+            update(PublishedPage).where(
+                PublishedPage.id == page_id,
+                PublishedPage.user_id == user.id,
+                PublishedPage.token_hash == page.token_hash,
+                PublishedPage.revoked_at.is_(None))
+            .values(revoked_at=_now()))
         await db.commit()
+        await db.refresh(page)
+        if result.rowcount != 1 and page.revoked_at is None:
+            raise HTTPException(
+                status_code=409,
+                detail="This page changed while revoking — reload "
+                       "and try again.")
     return {"ok": True, "page": _page_out(page)}
 
 
@@ -355,7 +412,7 @@ fetch(location.pathname, {method:'POST', credentials:'omit', cache:'no-store',
 # Embed widget (own sites; scoped PAT binding + budget + origin allowlist)
 # ---------------------------------------------------------------------------
 
-class EmbedIn(BaseModel):
+class EmbedIn(KeyedIn):
     name: str = Field(min_length=1, max_length=100)
     pat_id: str = Field(min_length=1, max_length=64)
     origins: list[str] = Field(min_length=1, max_length=10)
@@ -447,22 +504,34 @@ async def create_embed(payload: EmbedIn, request: Request,
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await _validate_embed_binding(db, user.id, payload.pat_id, payload.agent_id)
-    raw_key = issue_token(EMBED_KEY_PREFIX)
-    widget = EmbedWidget(
-        user_id=user.id, name=payload.name.strip(), agent_id=payload.agent_id,
-        model_id=(payload.model_id or "").strip() or None, pat_id=payload.pat_id,
-        key_hash=hash_token(raw_key), origins_json=json.dumps(origins),
-        daily_message_limit=payload.daily_message_limit,
-        daily_usd_cap=payload.daily_usd_cap, max_tokens=payload.max_tokens)
-    db.add(widget)
-    await db.commit()
-    await db.refresh(widget)
-    return JSONResponse({
-        "widget": _widget_out(widget),
-        # Shown once; the PAT itself is never in the snippet (D-P714-2).
-        "embed_key": raw_key,
-        "snippet": _snippet(request, widget.id, raw_key),
-    }, status_code=201, headers=_PRIVATE_HEADERS)
+    # P40-AUTO-AGENT: one widget per intent; the embed key is shown
+    # once to the winner and never stored for replay.
+    shown_once: dict = {}
+
+    async def _produce():
+        raw_key = issue_token(EMBED_KEY_PREFIX)
+        widget = EmbedWidget(
+            user_id=user.id, name=payload.name.strip(),
+            agent_id=payload.agent_id,
+            model_id=(payload.model_id or "").strip() or None,
+            pat_id=payload.pat_id, key_hash=hash_token(raw_key),
+            origins_json=json.dumps(origins),
+            daily_message_limit=payload.daily_message_limit,
+            daily_usd_cap=payload.daily_usd_cap,
+            max_tokens=payload.max_tokens)
+        db.add(widget)
+        await db.commit()
+        await db.refresh(widget)
+        # Shown once; the PAT itself is never in the snippet.
+        shown_once["embed_key"] = raw_key
+        shown_once["snippet"] = _snippet(request, widget.id, raw_key)
+        return {"widget": _widget_out(widget)}
+
+    return await run_create_once(
+        user.id, scope="distribution-embed-create", label="embed widget",
+        kind="distribution", key=payload.idempotency_key,
+        produce=_produce, shown_once=shown_once,
+        headers=_PRIVATE_HEADERS)
 
 
 @router.get("/distribution/embeds")
@@ -495,23 +564,43 @@ async def update_embed(widget_id: str, payload: EmbedUpdateIn,
     widget = await _owned_widget(db, widget_id, user.id)
     if widget.revoked_at is not None:
         raise HTTPException(status_code=409, detail="This widget was revoked; create a new one.")
+    # P40-AUTO-AGENT: collect values, then one conditional UPDATE —
+    # a revoke landing between read and write must not be undone by
+    # this stale save re-enabling the widget.
+    values: dict = {}
     fields = payload.model_fields_set
     if "origins" in fields and payload.origins is not None:
         try:
-            widget.origins_json = json.dumps(normalize_origins(payload.origins))
+            values["origins_json"] = json.dumps(
+                normalize_origins(payload.origins))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     if "agent_id" in fields:
         await _validate_embed_binding(db, user.id, widget.pat_id, payload.agent_id)
-        widget.agent_id = payload.agent_id
+        values["agent_id"] = payload.agent_id
     for field in ("name", "model_id", "daily_message_limit", "daily_usd_cap",
                   "max_tokens", "enabled"):
         if field in fields and getattr(payload, field) is not None:
             value = getattr(payload, field)
-            setattr(widget, field, value.strip() if isinstance(value, str) else value)
+            values[field] = value.strip() if isinstance(value, str) else value
     if "model_id" in fields and not (payload.model_id or "").strip():
-        widget.model_id = None
-    await db.commit()
+        values["model_id"] = None
+    if values:
+        result = await db.execute(
+            update(EmbedWidget).where(
+                EmbedWidget.id == widget_id,
+                EmbedWidget.user_id == user.id,
+                EmbedWidget.key_hash == widget.key_hash,
+                EmbedWidget.revoked_at.is_(None))
+            .values(**values))
+        if result.rowcount != 1:
+            await db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="This widget was revoked or changed while "
+                       "saving — reload and try again.")
+        await db.commit()
+        await db.refresh(widget)
     return {"widget": _widget_out(widget)}
 
 
@@ -520,9 +609,15 @@ async def revoke_embed(widget_id: str, db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
     widget = await _owned_widget(db, widget_id, user.id)
     if widget.revoked_at is None:
-        widget.revoked_at = _now()
-        widget.enabled = False
+        await db.execute(
+            update(EmbedWidget).where(
+                EmbedWidget.id == widget_id,
+                EmbedWidget.user_id == user.id,
+                EmbedWidget.key_hash == widget.key_hash,
+                EmbedWidget.revoked_at.is_(None))
+            .values(revoked_at=_now(), enabled=False))
         await db.commit()
+        await db.refresh(widget)
     return {"ok": True, "widget": _widget_out(widget)}
 
 
@@ -804,7 +899,7 @@ class PackageExportIn(BaseModel):
     all: bool = False
 
 
-class PackageImportIn(BaseModel):
+class PackageImportIn(KeyedIn):
     package: dict
 
 
@@ -915,174 +1010,186 @@ async def import_package(payload: PackageImportIn,
         items, verified = validate_package(payload.package)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    from .agents_routes import ALL_TOOLS
-    from .notebooks_routes import _ingest_url_for_source
-    created: list[dict] = []
-    imported_notes_notebook: Notebook | None = None
-    skipped: list[dict] = []
-    for index, item in enumerate(items):
-        kind = item.get("kind")
-        try:
-            if kind == "agent":
-                name = str(item.get("name") or "").strip()[:100]
-                if not name:
-                    raise ValueError("agent item has no name")
-                tools = [t for t in (item.get("tool_names") or [])
-                         if isinstance(t, str) and t in ALL_TOOLS]
-                agent = CustomAgent(
-                    user_id=user.id, name=name,
-                    description=(str(item["description"])[:500]
-                                 if item.get("description") else None),
-                    system_prompt=(str(item["system_prompt"])[:100_000]
-                                   if item.get("system_prompt") else None),
-                    model_id=(str(item["model_id"])[:128]
-                              if item.get("model_id") else None),
-                    tool_names=json.dumps(tools),
-                    # P12-STRESS: int(inf) OverflowErrors; NaN cost is
-                    # not a budget. Both degrade like the agent bundle.
-                    max_steps=_safe_max_steps(item.get("max_steps")),
-                    # A shared file must not smuggle automatic approval
-                    # or MCP exposure (D-P714-4).
-                    approval_policy="default", mcp_enabled=False,
-                    cost_budget=_safe_cost(item.get("cost_budget")))
-                db.add(agent)
-                await db.flush()
-                created.append({"kind": "agent", "id": agent.id, "name": name,
-                                "tools_kept": len(tools)})
-            elif kind == "prompt":
-                title = str(item.get("title") or "").strip()[:200]
-                body = str(item.get("body") or "")
-                if not title or not body.strip() or len(body) > 100_000:
-                    raise ValueError("prompt item needs a title and a body under 100k chars")
-                tags = [str(t)[:32] for t in (item.get("tags") or [])
-                        if isinstance(t, str) and str(t).strip()][:20]
-                prompt = SavedPrompt(
-                    user_id=user.id, title=title, body=body,
-                    category=(str(item.get("category") or "general")[:64] or "general"),
-                    tags=json.dumps(tags))
-                db.add(prompt)
-                await db.flush()
-                created.append({"kind": "prompt", "id": prompt.id, "title": title})
-            elif kind in ("notebook", "note"):
-                # P8-EXT-1: notes live in notebooks, so a standalone
-                # note lands in one shared "Imported notes" notebook
-                # per import; a notebook item recreates its notes and
-                # URL sources (ingested fresh for the importer — the
-                # exporter's file ids never travel).
-                if kind == "note":
-                    title = str(item.get("title") or "").strip()[:200]
-                    content = str(item.get("content") or "")
-                    if not title or len(content) > 500_000:
-                        raise ValueError("note item needs a title and content under 500k chars")
-                    if imported_notes_notebook is None:
-                        imported_notes_notebook = Notebook(
-                            id=f"nb-{uuid.uuid4().hex[:12]}",
-                            user_id=user.id, name="Imported notes",
-                            description="Notes imported from a shared package.")
-                        db.add(imported_notes_notebook)
-                        await db.flush()
-                    note = NotebookNote(
-                        id=f"nbn-{uuid.uuid4().hex[:12]}",
-                        notebook_id=imported_notes_notebook.id,
-                        user_id=user.id, title=title, content=content)
-                    db.add(note)
-                    await db.flush()
-                    created.append({"kind": "note", "id": note.id,
-                                    "title": title,
-                                    "notebook_id": imported_notes_notebook.id})
-                else:
-                    name = str(item.get("name") or "").strip()[:200]
+    # P40-AUTO-AGENT: one import per intent — a retry used to
+    # duplicate every agent/prompt/notebook in the package.
+    async def _produce():  # noqa: PLR0912, PLR0915 — moved import body
+        from .agents_routes import ALL_TOOLS
+        from .notebooks_routes import _ingest_url_for_source
+        created: list[dict] = []
+        imported_notes_notebook: Notebook | None = None
+        skipped: list[dict] = []
+        for index, item in enumerate(items):
+            kind = item.get("kind")
+            try:
+                if kind == "agent":
+                    name = str(item.get("name") or "").strip()[:100]
                     if not name:
-                        raise ValueError("notebook item has no name")
-                    notebook = Notebook(
-                        id=f"nb-{uuid.uuid4().hex[:12]}", user_id=user.id,
-                        name=name,
-                        description=str(item.get("description") or "")[:2000])
-                    db.add(notebook)
+                        raise ValueError("agent item has no name")
+                    tools = [t for t in (item.get("tool_names") or [])
+                             if isinstance(t, str) and t in ALL_TOOLS]
+                    agent = CustomAgent(
+                        user_id=user.id, name=name,
+                        description=(str(item["description"])[:500]
+                                     if item.get("description") else None),
+                        system_prompt=(str(item["system_prompt"])[:100_000]
+                                       if item.get("system_prompt") else None),
+                        model_id=(str(item["model_id"])[:128]
+                                  if item.get("model_id") else None),
+                        tool_names=json.dumps(tools),
+                        # P12-STRESS: int(inf) OverflowErrors; NaN cost is
+                        # not a budget. Both degrade like the agent bundle.
+                        max_steps=_safe_max_steps(item.get("max_steps")),
+                        # A shared file must not smuggle automatic approval
+                        # or MCP exposure (D-P714-4).
+                        approval_policy="default", mcp_enabled=False,
+                        cost_budget=_safe_cost(item.get("cost_budget")))
+                    db.add(agent)
                     await db.flush()
-                    note_count = 0
-                    # P12-STRESS: dropped notes/sources are reported in
-                    # `skipped`, never silently truncated away.
-                    raw_notes = item.get("notes") or []
-                    if not isinstance(raw_notes, list):
-                        raw_notes = []
-                    dropped_notes = max(0, len(raw_notes) - 200)
-                    for raw_note in raw_notes[:200]:
-                        if not isinstance(raw_note, dict):
-                            dropped_notes += 1
-                            continue
-                        note_title = str(raw_note.get("title") or "").strip()[:200]
-                        note_content = str(raw_note.get("content") or "")
-                        if not note_title or len(note_content) > 500_000:
-                            dropped_notes += 1
-                            continue
-                        db.add(NotebookNote(
+                    created.append({"kind": "agent", "id": agent.id, "name": name,
+                                    "tools_kept": len(tools)})
+                elif kind == "prompt":
+                    title = str(item.get("title") or "").strip()[:200]
+                    body = str(item.get("body") or "")
+                    if not title or not body.strip() or len(body) > 100_000:
+                        raise ValueError("prompt item needs a title and a body under 100k chars")
+                    tags = [str(t)[:32] for t in (item.get("tags") or [])
+                            if isinstance(t, str) and str(t).strip()][:20]
+                    prompt = SavedPrompt(
+                        user_id=user.id, title=title, body=body,
+                        category=(str(item.get("category") or "general")[:64] or "general"),
+                        tags=json.dumps(tags))
+                    db.add(prompt)
+                    await db.flush()
+                    created.append({"kind": "prompt", "id": prompt.id, "title": title})
+                elif kind in ("notebook", "note"):
+                    # P8-EXT-1: notes live in notebooks, so a standalone
+                    # note lands in one shared "Imported notes" notebook
+                    # per import; a notebook item recreates its notes and
+                    # URL sources (ingested fresh for the importer — the
+                    # exporter's file ids never travel).
+                    if kind == "note":
+                        title = str(item.get("title") or "").strip()[:200]
+                        content = str(item.get("content") or "")
+                        if not title or len(content) > 500_000:
+                            raise ValueError("note item needs a title and content under 500k chars")
+                        if imported_notes_notebook is None:
+                            imported_notes_notebook = Notebook(
+                                id=f"nb-{uuid.uuid4().hex[:12]}",
+                                user_id=user.id, name="Imported notes",
+                                description="Notes imported from a shared package.")
+                            db.add(imported_notes_notebook)
+                            await db.flush()
+                        note = NotebookNote(
                             id=f"nbn-{uuid.uuid4().hex[:12]}",
-                            notebook_id=notebook.id, user_id=user.id,
-                            title=note_title, content=note_content))
-                        note_count += 1
-                    if dropped_notes:
-                        skipped.append({
-                            "index": index, "kind": "notebook-notes",
-                            "reason": f"{dropped_notes} note(s) were not "
-                                      "imported (over the 200-note cap, "
-                                      "untitled, or over 500k chars)"})
-                    source_count = 0
-                    raw_sources = item.get("sources") or []
-                    if not isinstance(raw_sources, list):
-                        raw_sources = []
-                    dropped_sources = max(0, len(raw_sources) - 200)
-                    for raw_source in raw_sources[:200]:
-                        if not isinstance(raw_source, dict) \
-                                or raw_source.get("kind") != "url":
-                            dropped_sources += 1
-                            continue
-                        ref = str(raw_source.get("ref") or "").strip()[:512]
-                        if not ref.startswith(("http://", "https://")):
-                            dropped_sources += 1
-                            continue
-                        mode = str(raw_source.get("context_mode") or "full")
-                        if mode not in ("full", "summary", "excluded"):
-                            mode = "full"
-                        source = NotebookSource(
-                            id=f"nbs-{uuid.uuid4().hex[:12]}",
-                            notebook_id=notebook.id, user_id=user.id,
-                            kind="url", ref=ref, context_mode=mode)
-                        db.add(source)
+                            notebook_id=imported_notes_notebook.id,
+                            user_id=user.id, title=title, content=content)
+                        db.add(note)
                         await db.flush()
-                        if mode != "excluded":
-                            file_id, status, error = \
-                                await _ingest_url_for_source(db, user.id, ref)
-                            source.file_id = file_id
-                            source.ingest_status = status
-                            source.ingest_error = error or ""
-                        source_count += 1
-                    if dropped_sources:
-                        skipped.append({
-                            "index": index, "kind": "notebook-sources",
-                            "reason": f"{dropped_sources} source(s) were "
-                                      "not imported (over the 200-source "
-                                      "cap or not an http(s) URL)"})
-                    created.append({"kind": "notebook", "id": notebook.id,
-                                    "name": name, "notes": note_count,
-                                    "sources": source_count})
-            else:
-                raise ValueError(f"unknown item kind: {kind!r}")
-        except (ValueError, TypeError, OverflowError) as exc:
-            skipped.append({"index": index, "kind": kind, "reason": str(exc)})
-    if not created:
-        await db.rollback()
-        raise HTTPException(status_code=422,
-                            detail="Nothing in this package could be imported.")
-    await db.commit()
-    return JSONResponse({"created": created, "skipped": skipped,
-                         "checksum_verified": verified},
-                        status_code=201, headers=_PRIVATE_HEADERS)
+                        created.append({"kind": "note", "id": note.id,
+                                        "title": title,
+                                        "notebook_id": imported_notes_notebook.id})
+                    else:
+                        name = str(item.get("name") or "").strip()[:200]
+                        if not name:
+                            raise ValueError("notebook item has no name")
+                        notebook = Notebook(
+                            id=f"nb-{uuid.uuid4().hex[:12]}", user_id=user.id,
+                            name=name,
+                            description=str(item.get("description") or "")[:2000])
+                        db.add(notebook)
+                        await db.flush()
+                        note_count = 0
+                        # P12-STRESS: dropped notes/sources are reported in
+                        # `skipped`, never silently truncated away.
+                        raw_notes = item.get("notes") or []
+                        if not isinstance(raw_notes, list):
+                            raw_notes = []
+                        dropped_notes = max(0, len(raw_notes) - 200)
+                        for raw_note in raw_notes[:200]:
+                            if not isinstance(raw_note, dict):
+                                dropped_notes += 1
+                                continue
+                            note_title = str(raw_note.get("title") or "").strip()[:200]
+                            note_content = str(raw_note.get("content") or "")
+                            if not note_title or len(note_content) > 500_000:
+                                dropped_notes += 1
+                                continue
+                            db.add(NotebookNote(
+                                id=f"nbn-{uuid.uuid4().hex[:12]}",
+                                notebook_id=notebook.id, user_id=user.id,
+                                title=note_title, content=note_content))
+                            note_count += 1
+                        if dropped_notes:
+                            skipped.append({
+                                "index": index, "kind": "notebook-notes",
+                                "reason": f"{dropped_notes} note(s) were not "
+                                          "imported (over the 200-note cap, "
+                                          "untitled, or over 500k chars)"})
+                        source_count = 0
+                        raw_sources = item.get("sources") or []
+                        if not isinstance(raw_sources, list):
+                            raw_sources = []
+                        dropped_sources = max(0, len(raw_sources) - 200)
+                        for raw_source in raw_sources[:200]:
+                            if not isinstance(raw_source, dict) \
+                                    or raw_source.get("kind") != "url":
+                                dropped_sources += 1
+                                continue
+                            ref = str(raw_source.get("ref") or "").strip()[:512]
+                            if not ref.startswith(("http://", "https://")):
+                                dropped_sources += 1
+                                continue
+                            mode = str(raw_source.get("context_mode") or "full")
+                            if mode not in ("full", "summary", "excluded"):
+                                mode = "full"
+                            source = NotebookSource(
+                                id=f"nbs-{uuid.uuid4().hex[:12]}",
+                                notebook_id=notebook.id, user_id=user.id,
+                                kind="url", ref=ref, context_mode=mode)
+                            db.add(source)
+                            await db.flush()
+                            if mode != "excluded":
+                                file_id, status, error = \
+                                    await _ingest_url_for_source(db, user.id, ref)
+                                source.file_id = file_id
+                                source.ingest_status = status
+                                source.ingest_error = error or ""
+                            source_count += 1
+                        if dropped_sources:
+                            skipped.append({
+                                "index": index, "kind": "notebook-sources",
+                                "reason": f"{dropped_sources} source(s) were "
+                                          "not imported (over the 200-source "
+                                          "cap or not an http(s) URL)"})
+                        created.append({"kind": "notebook", "id": notebook.id,
+                                        "name": name, "notes": note_count,
+                                        "sources": source_count})
+                else:
+                    raise ValueError(f"unknown item kind: {kind!r}")
+            except (ValueError, TypeError, OverflowError) as exc:
+                skipped.append({"index": index, "kind": kind, "reason": str(exc)})
+        if not created:
+            await db.rollback()
+            raise PreEffectRefusal(422,
+                "Nothing in this package could be imported.")
+        await db.commit()
+        return {"created": created, "skipped": skipped,
+                "checksum_verified": verified}
+
+    return await run_create_once(
+        user.id, scope="distribution-package-import",
+        label="package import", kind="distribution",
+        key=payload.idempotency_key, produce=_produce,
+        headers=_PRIVATE_HEADERS)
 
 
 # ---------------------------------------------------------------------------
 # Annotation → dataset → eval loop
 # ---------------------------------------------------------------------------
+
+# P44-AUTO-AGENT: annotate upsert critical section (below).
+_ANNOTATE_LOCK = CrossLoopLock()
+
 
 class AnnotateIn(BaseModel):
     message_id: str = Field(min_length=1, max_length=64)
@@ -1090,7 +1197,7 @@ class AnnotateIn(BaseModel):
     correction: str = Field(default="", max_length=4000)
 
 
-class DatasetBuildIn(BaseModel):
+class DatasetBuildIn(KeyedIn):
     name: str = Field(default="", max_length=120)
     limit: int = Field(default=100, ge=1, le=500)
     include_up: bool = True
@@ -1129,24 +1236,36 @@ async def annotate_message(payload: AnnotateIn,
     """Thumbs + correction on one assistant reply (feeds the eval loop)."""
     if payload.rating == 0:
         raise HTTPException(status_code=422, detail="Rating must be 1 (good) or -1 (bad).")
-    message = await _owned_assistant_message(db, payload.message_id, user.id)
-    message.feedback = "up" if payload.rating > 0 else "down"
-    message.feedback_note = payload.correction.strip() or None
-    existing = (await db.execute(select(RunAnnotation).where(
-        RunAnnotation.user_id == user.id,
-        RunAnnotation.target_type == "chat_turn",
-        RunAnnotation.target_id == message.id,
-        RunAnnotation.model == (message.model or "")))).scalar_one_or_none()
-    if existing is None:
-        existing = RunAnnotation(
-            user_id=user.id, target_type="chat_turn", target_id=message.id,
-            model=message.model or "", rating=payload.rating,
-            note=payload.correction.strip())
-        db.add(existing)
-    else:
-        existing.rating = payload.rating
-        existing.note = payload.correction.strip()
-    await db.commit()
+    # P44-AUTO-AGENT: the named annotate race — concurrent
+    # double-annotate both read "no row" and both inserted — the
+    # unique index then 500s the loser and its rating is lost. The
+    # whole read-upsert-commit is one critical section (in-process,
+    # single-process desktop shape). first() on the newest row also
+    # survives any pre-index duplicates instead of
+    # scalar_one_or_none crashing; such rows are left in place
+    # (dataset build dedupes by message), never silently deleted.
+    async with _ANNOTATE_LOCK:
+        message = await _owned_assistant_message(
+            db, payload.message_id, user.id)
+        message.feedback = "up" if payload.rating > 0 else "down"
+        message.feedback_note = payload.correction.strip() or None
+        existing = (await db.execute(select(RunAnnotation).where(
+            RunAnnotation.user_id == user.id,
+            RunAnnotation.target_type == "chat_turn",
+            RunAnnotation.target_id == message.id,
+            RunAnnotation.model == (message.model or ""))
+            .order_by(desc(RunAnnotation.updated_at),
+                      desc(RunAnnotation.id)))).scalars().first()
+        if existing is None:
+            existing = RunAnnotation(
+                user_id=user.id, target_type="chat_turn",
+                target_id=message.id, model=message.model or "",
+                rating=payload.rating, note=payload.correction.strip())
+            db.add(existing)
+        else:
+            existing.rating = payload.rating
+            existing.note = payload.correction.strip()
+        await db.commit()
     return JSONResponse({"message_id": message.id, "rating": payload.rating,
                          "correction": payload.correction.strip()},
                         status_code=201, headers=_PRIVATE_HEADERS)
@@ -1172,92 +1291,99 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
     wanted = ({1} if payload.include_up else set()) | ({-1} if payload.include_down else set())
     if not wanted:
         raise HTTPException(status_code=422, detail="Include thumbs-up, thumbs-down, or both.")
-    cases: dict[tuple[str, str], dict] = {}
-    skipped_no_prompt = 0
+    # P40-AUTO-AGENT: one dataset per intent — a retry used to
+    # duplicate the (unapproved) dataset and all its cases.
+    async def _produce():  # noqa: PLR0912 — moved dataset body
+        cases: dict[tuple[str, str], dict] = {}
+        skipped_no_prompt = 0
 
-    # 1) Message feedback (owned chats only — legacy ownerless excluded).
-    feedback_values = [("up" if r > 0 else "down") for r in wanted]
-    messages = (await db.execute(
-        select(Message).join(Chat, Chat.id == Message.chat_id)
-        .where(Message.role == "assistant", Message.feedback.in_(feedback_values),
-               Chat.owner_id == user.id)
-        .order_by(desc(Message.created_at)).limit(payload.limit * 2))).scalars().all()
-    for message in messages:
-        prompt = await _preceding_user_prompt(db, message)
-        if not prompt:
-            skipped_no_prompt += 1
-            continue
-        cases[("chat_message", message.id)] = {
-            "prompt": prompt[:8000], "reference_reply": (message.content or "")[:8000],
-            "correction": (message.feedback_note or "")[:4000],
-            "rating": 1 if message.feedback == "up" else -1,
-            "source_kind": "chat_message", "source_id": message.id}
-
-    # 2) Run annotations (chat turns dedupe onto the message case;
-    #    workbench legs carry their own prompt).
-    annotations = (await db.execute(
-        select(RunAnnotation).where(RunAnnotation.user_id == user.id,
-                                    RunAnnotation.rating.in_(list(wanted)))
-        .order_by(desc(RunAnnotation.updated_at)).limit(payload.limit * 2))).scalars().all()
-    for ann in annotations:
-        if ann.target_type == "chat_turn":
-            key = ("chat_message", ann.target_id)
-            if key in cases:
-                if ann.note and not cases[key]["correction"]:
-                    cases[key]["correction"] = ann.note[:4000]
-                continue
-            try:
-                message = await _owned_assistant_message(db, ann.target_id, user.id)
-            except HTTPException:
-                continue
+        # 1) Message feedback (owned chats only — legacy ownerless excluded).
+        feedback_values = [("up" if r > 0 else "down") for r in wanted]
+        messages = (await db.execute(
+            select(Message).join(Chat, Chat.id == Message.chat_id)
+            .where(Message.role == "assistant", Message.feedback.in_(feedback_values),
+                   Chat.owner_id == user.id)
+            .order_by(desc(Message.created_at)).limit(payload.limit * 2))).scalars().all()
+        for message in messages:
             prompt = await _preceding_user_prompt(db, message)
             if not prompt:
                 skipped_no_prompt += 1
                 continue
-            cases[key] = {
+            cases[("chat_message", message.id)] = {
                 "prompt": prompt[:8000], "reference_reply": (message.content or "")[:8000],
-                "correction": (ann.note or message.feedback_note or "")[:4000],
-                "rating": int(ann.rating), "source_kind": "chat_message",
-                "source_id": message.id}
-        elif ann.target_type == "workbench_run":
-            run = await db.get(WorkbenchRun, ann.target_id)
-            if run is None or run.user_id != user.id:
-                continue
-            try:
-                legs = json.loads(run.results_json or "[]")
-            except (ValueError, TypeError, RecursionError):
-                legs = []
-            leg = next((entry for entry in legs if isinstance(entry, dict)
-                        and entry.get("model") == ann.model), None)
-            cases[("workbench_run", f"{run.id}:{ann.model}")] = {
-                "prompt": (run.prompt_text or "")[:8000],
-                "reference_reply": str((leg or {}).get("output") or "")[:8000],
-                "correction": (ann.note or "")[:4000], "rating": int(ann.rating),
-                "source_kind": "workbench_run", "source_id": run.id}
+                "correction": (message.feedback_note or "")[:4000],
+                "rating": 1 if message.feedback == "up" else -1,
+                "source_kind": "chat_message", "source_id": message.id}
 
-    selected = [c for c in cases.values() if c["prompt"].strip()][:payload.limit]
-    if not selected:
-        raise HTTPException(
-            status_code=422,
-            detail="No rated replies found yet. Rate some replies with thumbs "
-                   "up/down (and corrections) first.")
-    dataset = EvalDataset(
-        user_id=user.id,
-        name=payload.name.strip() or f"Annotations {_now().date().isoformat()}",
-        approved=False,
-        source_json=json.dumps({
-            "cases": len(selected),
-            "up": sum(1 for c in selected if c["rating"] > 0),
-            "down": sum(1 for c in selected if c["rating"] < 0),
-            "with_correction": sum(1 for c in selected if c["correction"]),
-            "skipped_no_prompt": skipped_no_prompt}))
-    db.add(dataset)
-    await db.flush()
-    for case in selected:
-        db.add(EvalCase(dataset_id=dataset.id, user_id=user.id, **case))
-    await db.commit()
-    return JSONResponse({"dataset": _dataset_out(dataset, len(selected))},
-                        status_code=201, headers=_PRIVATE_HEADERS)
+        # 2) Run annotations (chat turns dedupe onto the message case;
+        #    workbench legs carry their own prompt).
+        annotations = (await db.execute(
+            select(RunAnnotation).where(RunAnnotation.user_id == user.id,
+                                        RunAnnotation.rating.in_(list(wanted)))
+            .order_by(desc(RunAnnotation.updated_at)).limit(payload.limit * 2))).scalars().all()
+        for ann in annotations:
+            if ann.target_type == "chat_turn":
+                key = ("chat_message", ann.target_id)
+                if key in cases:
+                    if ann.note and not cases[key]["correction"]:
+                        cases[key]["correction"] = ann.note[:4000]
+                    continue
+                try:
+                    message = await _owned_assistant_message(db, ann.target_id, user.id)
+                except HTTPException:
+                    continue
+                prompt = await _preceding_user_prompt(db, message)
+                if not prompt:
+                    skipped_no_prompt += 1
+                    continue
+                cases[key] = {
+                    "prompt": prompt[:8000], "reference_reply": (message.content or "")[:8000],
+                    "correction": (ann.note or message.feedback_note or "")[:4000],
+                    "rating": int(ann.rating), "source_kind": "chat_message",
+                    "source_id": message.id}
+            elif ann.target_type == "workbench_run":
+                run = await db.get(WorkbenchRun, ann.target_id)
+                if run is None or run.user_id != user.id:
+                    continue
+                try:
+                    legs = json.loads(run.results_json or "[]")
+                except (ValueError, TypeError, RecursionError):
+                    legs = []
+                leg = next((entry for entry in legs if isinstance(entry, dict)
+                            and entry.get("model") == ann.model), None)
+                cases[("workbench_run", f"{run.id}:{ann.model}")] = {
+                    "prompt": (run.prompt_text or "")[:8000],
+                    "reference_reply": str((leg or {}).get("output") or "")[:8000],
+                    "correction": (ann.note or "")[:4000], "rating": int(ann.rating),
+                    "source_kind": "workbench_run", "source_id": run.id}
+
+        selected = [c for c in cases.values() if c["prompt"].strip()][:payload.limit]
+        if not selected:
+            raise PreEffectRefusal(
+                422, "No rated replies found yet. Rate some replies with thumbs "
+                       "up/down (and corrections) first.")
+        dataset = EvalDataset(
+            user_id=user.id,
+            name=payload.name.strip() or f"Annotations {_now().date().isoformat()}",
+            approved=False,
+            source_json=json.dumps({
+                "cases": len(selected),
+                "up": sum(1 for c in selected if c["rating"] > 0),
+                "down": sum(1 for c in selected if c["rating"] < 0),
+                "with_correction": sum(1 for c in selected if c["correction"]),
+                "skipped_no_prompt": skipped_no_prompt}))
+        db.add(dataset)
+        await db.flush()
+        for case in selected:
+            db.add(EvalCase(dataset_id=dataset.id, user_id=user.id, **case))
+        await db.commit()
+        return {"dataset": _dataset_out(dataset, len(selected))}
+
+    return await run_create_once(
+        user.id, scope="distribution-dataset-build",
+        label="dataset build", kind="distribution",
+        key=payload.idempotency_key, produce=_produce,
+        headers=_PRIVATE_HEADERS)
 
 
 def _dataset_out(dataset: EvalDataset, case_count: int = 0) -> dict:

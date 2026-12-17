@@ -24,6 +24,24 @@ function markInvalid(field) {
 }
 
 
+// P44-AUTO-AGENT: one idempotency key per create/import/
+// duplicate/diary/share intent, scoped to the exact payload and
+// kept only while the outcome is unknown (network failure), so a
+// hand retry after a lost response replays instead of duplicating
+// the agent or minting a second share link. Rotated after any
+// definitive answer.
+const agentIntents = new Map();
+function agentIntentKey(scope) {
+  if (!agentIntents.has(scope)) {
+    agentIntents.set(scope, globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
+  return agentIntents.get(scope);
+}
+function settleAgentIntent(scope, err) {
+  if (!err || err?.status !== 0) agentIntents.delete(scope);
+}
+
 // Built-in agents catalog (static)
 const BUILTINS = [
   { id: 'researcher', name: 'Researcher', icon: 'fa-magnifying-glass',
@@ -214,17 +232,27 @@ function wireRouteImport(bodyEl) {
     }
   });
   goBtn?.addEventListener('click', async () => {
+    const bundle = readBundle();
+    const scope = `import:${JSON.stringify(bundle)}`;
     try {
       const data = await (await apiFetch('/agents/import', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bundle: readBundle() }),
+        body: JSON.stringify({ bundle,
+          idempotency_key: agentIntentKey(scope) }),
       })).json();
-      showToast({ type: 'success', title: `Imported "${data.agent.name}"` });
+      settleAgentIntent(scope);
+      showToast({ type: 'success',
+        title: data.deduplicated
+          ? `Already imported "${data.agent.name}" — not copied twice`
+          : `Imported "${data.agent.name}"` });
       goBtn.hidden = true;
       result.textContent = '';
       importForm.reset();
       if (bodyEl.isConnected) await loadMine(bodyEl);
-    } catch (err) { result.textContent = err?.message || String(err); }
+    } catch (err) {
+      settleAgentIntent(scope, err);
+      result.textContent = err?.message || String(err);
+    }
   });
 }
 
@@ -285,13 +313,23 @@ async function openDiary(bodyEl, agent) {
   wrap.querySelector('[data-diary-form]')?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const form = ev.target;
-    await apiFetch(`/agents/${encodeURIComponent(agent.id)}/diary`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: form.title.value.trim(),
-                             body: form.body.value, kind: 'note' }),
-    });
-    form.reset();
-    refresh();
+    const entry = { title: form.title.value.trim(),
+                    body: form.body.value, kind: 'note' };
+    const scope = `diary:${agent.id}:${JSON.stringify(entry)}`;
+    try {
+      await apiFetch(`/agents/${encodeURIComponent(agent.id)}/diary`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...entry,
+          idempotency_key: agentIntentKey(scope) }),
+      });
+      settleAgentIntent(scope);
+      form.reset();
+      refresh();
+    } catch (err) {
+      settleAgentIntent(scope, err);
+      showToast({ type: 'error', title: 'Diary entry could not be added',
+        message: err?.message || String(err) });
+    }
   });
   wrap.querySelector('[data-diary-close]')?.addEventListener('click',
     () => { wrap.innerHTML = ''; });
@@ -386,21 +424,37 @@ function wireDepthPanel(bodyEl) {
     } catch (err) { show(err?.message || String(err)); }
   });
 
+  // P42-AUTO-AGENT: one key per review intent (exact diff/spec/
+  // standards), kept while the outcome is unknown.
+  let twoAxisIntent = null;
   panel.querySelector('[data-two-axis-form]')?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const form = ev.target;
     show('Reviewing on both axes…');
+    const scope = JSON.stringify(
+      [form.diff.value, form.spec.value, form.standards.value]);
+    if (!twoAxisIntent || twoAxisIntent.scope !== scope) {
+      twoAxisIntent = { scope, key: globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
     try {
       const data = await (await apiFetch('/agents/code-review/two-axis', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ diff: form.diff.value, spec: form.spec.value,
-                               standards: form.standards.value }),
+                               standards: form.standards.value,
+                               idempotency_key: twoAxisIntent.key }),
       })).json();
-      show(`Standards verdict: ${data.standards.verdict || 'not stated'}\n`
+      twoAxisIntent = null;
+      show((data.deduplicated
+        ? 'That review already ran, so it was not run again.\n\n' : '')
+        + `Standards verdict: ${data.standards.verdict || 'not stated'}\n`
         + `${data.standards.findings}\n\n`
         + `Spec verdict: ${data.spec.verdict || 'not stated'}\n`
         + `${data.spec.findings}\n\n${data.note}`);
-    } catch (err) { show(err?.message || String(err)); }
+    } catch (err) {
+      if (err?.status && err.status !== 409) twoAxisIntent = null;
+      show(err?.message || String(err));
+    }
   });
 }
 
@@ -835,20 +889,32 @@ function openBuilder4(bodyEl) {
     });
     wrap.querySelector('[data-b-create]')?.addEventListener('click', async (e) => {
       e.currentTarget.disabled = true;
+      const payload = {
+        name: state.name.trim(), description: state.job.trim(),
+        system_prompt: state.instructions.trim() || state.job.trim(),
+        tool_names: state.tools, approval_policy: state.policy,
+      };
+      const scope = `create:${JSON.stringify(payload)}`;
       try {
         const res = await apiFetch('/agents', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: state.name.trim(), description: state.job.trim(),
-            system_prompt: state.instructions.trim() || state.job.trim(),
-            tool_names: state.tools, approval_policy: state.policy,
-          }),
+          body: JSON.stringify({ ...payload,
+            idempotency_key: agentIntentKey(scope) }),
         });
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Create failed (${res.status})`);
-        showToast({ type: 'success', title: `Agent "${state.name.trim()}" created` });
+        if (!res.ok) {
+          settleAgentIntent(scope);
+          throw new Error((await res.json().catch(() => ({}))).detail || `Create failed (${res.status})`);
+        }
+        const data = await res.json().catch(() => ({}));
+        settleAgentIntent(scope);
+        showToast({ type: 'success',
+          title: data.deduplicated
+            ? `Agent "${state.name.trim()}" already exists — not created twice`
+            : `Agent "${state.name.trim()}" created` });
         wrap.innerHTML = '';
         if (bodyEl.isConnected) await loadMine(bodyEl);
       } catch (err) {
+        settleAgentIntent(scope, err);
         showToast({ type: 'error', title: 'Could not create agent', message: err?.message || String(err) });
         e.currentTarget.disabled = false;
       }
@@ -933,11 +999,25 @@ async function loadMine(bodyEl) {
         });
       });
       card.querySelector('[data-act="duplicate"]')?.addEventListener('click', async () => {
+        const scope = `duplicate:${id}`;
         try {
-          await apiFetch(`/agents/${encodeURIComponent(id)}/duplicate`, { method: 'POST' });
-          showToast({ type: 'success', title: 'Agent duplicated' });
+          const data = await (await apiFetch(
+            `/agents/${encodeURIComponent(id)}/duplicate`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                idempotency_key: agentIntentKey(scope) }),
+            })).json();
+          settleAgentIntent(scope);
+          showToast({ type: 'success',
+            title: data.deduplicated
+              ? 'Already duplicated — not copied twice'
+              : 'Agent duplicated' });
           await loadMine(bodyEl);
-        } catch (e) { showToast({ type: 'error', title: 'Duplicate failed', message: e?.message }); }
+        } catch (e) {
+          settleAgentIntent(scope, e);
+          showToast({ type: 'error', title: 'Duplicate failed', message: e?.message });
+        }
       });
       card.querySelector('[data-act="export"]')?.addEventListener('click', async () => {
         try {
@@ -982,11 +1062,14 @@ async function loadMine(bodyEl) {
           confirmLabel: turningOn ? 'Share by link' : 'Stop sharing',
         });
         if (!ok) return;
+        const scope = `share:${id}:${turningOn ? 'link' : 'private'}`;
         try {
           const data = await (await apiFetch(`/agents/${encodeURIComponent(id)}/share`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ visibility: turningOn ? 'link' : 'private' }),
+            body: JSON.stringify({ visibility: turningOn ? 'link' : 'private',
+              idempotency_key: agentIntentKey(scope) }),
           })).json();
+          settleAgentIntent(scope);
           if (turningOn && data.share_path) {
             const link = `${window.location.origin}${data.share_path}`;
             try {
@@ -996,11 +1079,17 @@ async function loadMine(bodyEl) {
               showToast({ type: 'error', title: 'Sharing is on, but the link could not be copied',
                 message: link });
             }
+          } else if (turningOn && data.deduplicated) {
+            showToast({ type: 'success',
+              title: 'Already shared — the first link still works' });
           } else {
             showToast({ type: 'success', title: 'Sharing off — link revoked' });
           }
           await loadMine(bodyEl);
-        } catch (e) { showToast({ type: 'error', title: 'Share failed', message: e?.message }); }
+        } catch (e) {
+          settleAgentIntent(scope, e);
+          showToast({ type: 'error', title: 'Share failed', message: e?.message });
+        }
       });
       card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {
         const approvedDelete = await showConfirmDialog({
@@ -1264,8 +1353,22 @@ async function openForm(bodyEl, agent) {
         await apiFetch(`/agents/${encodeURIComponent(agent.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
         showToast({ type: 'success', title: 'Agent updated' });
       } else {
-        await apiFetch('/agents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        showToast({ type: 'success', title: 'Agent created' });
+        const scope = `create:${JSON.stringify(payload)}`;
+        try {
+          const data = await (await apiFetch('/agents', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload,
+              idempotency_key: agentIntentKey(scope) }),
+          })).json();
+          settleAgentIntent(scope);
+          showToast({ type: 'success',
+            title: data.deduplicated
+              ? 'Agent already exists — not created twice'
+              : 'Agent created' });
+        } catch (err) {
+          settleAgentIntent(scope, err);
+          throw err;
+        }
       }
       removeForm();
       if (bodyEl.isConnected) await loadMine(bodyEl);

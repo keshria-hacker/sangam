@@ -12,7 +12,7 @@
  * Existing styles/classes only, no new CSS. Values are set via
  * textContent / properties, never innerHTML with user data.
  */
-import { apiGet, apiPost } from '../../shared/http.js';
+import { apiFetch, apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { getModels, getSelectedModel } from '../../core/state.js';
@@ -336,10 +336,23 @@ export async function renderMotionSection(bodyEl) {
     stopPolling();
     pollRetryBtn.hidden = true;
     let failures = 0;
+    let jobEtag = null; // P42-PERF: conditional watcher poll (studio parity)
+    let tickInFlight = false; // P43-PERF: never stack watcher checks
     const tick = async () => {
+      if (tickInFlight) return;
+      tickInFlight = true;
+      try { await tickOnce(); } finally { tickInFlight = false; }
+    };
+    const tickOnce = async () => {
       if (disposed) { stopPolling(); return; }
+      if (document.hidden) return; // P40-PERF: resume next tick when visible
       try {
-        const data = await (await apiGet(`/media-jobs/${encodeURIComponent(job.id)}`)).json();
+        const res = await apiFetch(`/media-jobs/${encodeURIComponent(job.id)}`, {
+          headers: jobEtag ? { 'X-Sangam-If-None-Match': jobEtag } : {},
+        });
+        if (res.status === 304) { failures = 0; return; } // unchanged
+        jobEtag = res.headers.get('etag') || jobEtag;
+        const data = await res.json();
         failures = 0;
         job.status = data.status;
         job.error = data.error;

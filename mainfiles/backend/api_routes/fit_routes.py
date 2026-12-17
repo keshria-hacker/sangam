@@ -66,6 +66,7 @@ from ..model_fit import (
 )
 from ..run_history import scrub_replay_value
 from ..single_call_once import KeyedIn, run_single_call_once
+from backend.single_call_once import PreEffectRefusal, run_create_once
 from .common import router
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,14 @@ OLLAMA_UNREACHABLE = (
     "Ollama is not reachable on this machine. Start it with `ollama serve` "
     "and download a model, or use a cloud key instead."
 )
+
+def _scrub_detail(text: str) -> str:
+    """P40-AUTO-AGENT: engine/HF error text can echo a labelled
+    secret (e.g. a create system prompt); scrub before it is
+    returned or stored in a job record."""
+    value = scrub_replay_value(str(text))
+    return value if isinstance(value, str) else str(text)
+
 
 _PULLS: dict[str, dict] = {}
 _PULL_LOCK = threading.Lock()
@@ -381,7 +390,12 @@ def _pull_key(model: str) -> str:
 
 def _update_pull(pull_id: str, status: str, detail: str) -> None:
     with _PULL_LOCK:
-        _PULLS[pull_id].update(status=status, detail=detail[:500])
+        # P40-AUTO-AGENT: a terminal pull record is never overwritten
+        # by a late worker update; detail is secret-scrubbed.
+        rec = _PULLS.get(pull_id)
+        if rec is None or rec.get("status") in ("success", "error"):
+            return
+        rec.update(status=status, detail=_scrub_detail(detail)[:500])
 
 
 def _pull_worker(pull_id: str, model: str) -> None:
@@ -471,7 +485,8 @@ async def ollama_delete(model: str, user=Depends(get_current_user)):
     if resp.status_code == 404:
         raise HTTPException(status_code=404, detail=f"Ollama model not found: {model}")
     if resp.status_code >= 400:
-        raise HTTPException(status_code=502, detail=f"Ollama delete failed: {resp.text[:200]}")
+        raise HTTPException(status_code=502, detail=_scrub_detail(
+            f"Ollama delete failed: {resp.text[:200]}"))
     return {"model": model, "deleted": True}
 
 
@@ -498,7 +513,7 @@ def _ollama_name(raw: str, field: str) -> str:
     return name
 
 
-class OllamaCopyIn(BaseModel):
+class OllamaCopyIn(KeyedIn):
     source: str = Field(max_length=200)
     destination: str = Field(max_length=200)
 
@@ -510,22 +525,33 @@ async def ollama_copy(payload: OllamaCopyIn, user=Depends(get_current_user)):
     if _pull_key(source) == _pull_key(destination):
         raise HTTPException(status_code=422,
                             detail="The new name is the same as the source.")
-    try:
-        resp = await run_in_threadpool(
-            httpx.post, f"{_ollama_base()}/api/copy",
-            json={"source": source, "destination": destination}, timeout=60)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=503, detail=OLLAMA_UNREACHABLE) from exc
-    if resp.status_code == 404:
-        raise HTTPException(status_code=404,
-                            detail=f"Ollama model not found: {source}")
-    if resp.status_code >= 400:
-        raise HTTPException(status_code=502,
-                            detail=f"Ollama copy failed: {resp.text[:200]}")
-    return {"source": source, "model": destination, "copied": True}
+
+    async def _produce():
+        # P40-AUTO-AGENT: one copy per intent — a retry used to
+        # overwrite the destination model again. Unreachable/404
+        # are pre-effect (nothing copied): intent not burned.
+        try:
+            resp = await run_in_threadpool(
+                httpx.post, f"{_ollama_base()}/api/copy",
+                json={"source": source, "destination": destination},
+                timeout=60)
+        except Exception as exc:  # noqa: BLE001
+            raise PreEffectRefusal(503, OLLAMA_UNREACHABLE) from exc
+        if resp.status_code == 404:
+            raise PreEffectRefusal(
+                404, f"Ollama model not found: {source}")
+        if resp.status_code >= 400:
+            raise HTTPException(status_code=502, detail=_scrub_detail(
+                f"Ollama copy failed: {resp.text[:200]}"))
+        return {"source": source, "model": destination, "copied": True}
+
+    return await run_create_once(
+        user.id, scope="fit-ollama-copy", label="model copy",
+        kind="fit", key=payload.idempotency_key, produce=_produce,
+        status_code=200)
 
 
-class OllamaCreateIn(BaseModel):
+class OllamaCreateIn(KeyedIn):
     model: str = Field(max_length=200)
     from_model: str = Field(max_length=200)
     system: str = Field(default="", max_length=20_000)
@@ -579,18 +605,28 @@ async def ollama_create(payload: OllamaCreateIn,
         body["license"] = payload.license
     if parameters:
         body["parameters"] = parameters
-    try:
-        resp = await run_in_threadpool(
-            httpx.post, f"{_ollama_base()}/api/create", json=body, timeout=300)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=503, detail=OLLAMA_UNREACHABLE) from exc
-    if resp.status_code == 404:
-        raise HTTPException(status_code=404,
-                            detail=f"Base model not found in Ollama: {from_model}")
-    if resp.status_code >= 400:
-        raise HTTPException(status_code=502,
-                            detail=f"Ollama create failed: {resp.text[:200]}")
-    return {"model": model, "from_model": from_model, "created": True}
+    async def _produce():
+        # P40-AUTO-AGENT: one create per intent (a retry overwrote
+        # the custom model again); unreachable/404 burn no intent.
+        try:
+            resp = await run_in_threadpool(
+                httpx.post, f"{_ollama_base()}/api/create", json=body,
+                timeout=300)
+        except Exception as exc:  # noqa: BLE001
+            raise PreEffectRefusal(503, OLLAMA_UNREACHABLE) from exc
+        if resp.status_code == 404:
+            raise PreEffectRefusal(
+                404, f"Base model not found in Ollama: {from_model}")
+        if resp.status_code >= 400:
+            raise HTTPException(status_code=502, detail=_scrub_detail(
+                f"Ollama create failed: {resp.text[:200]}"))
+        return {"model": model, "from_model": from_model,
+                "created": True}
+
+    return await run_create_once(
+        user.id, scope="fit-ollama-create", label="model create",
+        kind="fit", key=payload.idempotency_key, produce=_produce,
+        status_code=200)
 
 
 # ------------------------------------------- P7-16 local engines (expanded)
@@ -726,32 +762,47 @@ async def hf_inspect(payload: HfInspectIn, user=Depends(get_current_user)):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502,
-                            detail=f"Hugging Face lookup failed: {str(exc)[:200]}") from exc
+                            detail=_scrub_detail(
+                f"Hugging Face lookup failed: {str(exc)[:200]}")) from exc
+
+
+def _hf_terminal(job_id: str, status: str, detail: str,
+                 extra: dict | None = None) -> bool:
+    """P40-AUTO-AGENT: conditional terminal transition — only a
+    still-downloading record settles; a late worker can never
+    overwrite a finished/cancelled record. Detail is scrubbed."""
+    with _HF_LOCK:
+        rec = _HF_DOWNLOADS.get(job_id)
+        if rec is None or rec.get("status") != "downloading":
+            return False
+        rec.update(status=status, detail=_scrub_detail(detail)[:500],
+                   **(extra or {}))
+        return True
 
 
 def _hf_worker(job_id: str, repo: str, filename: str,
                expected_size, expected_sha256) -> None:
     def progress(done, total):
         with _HF_LOCK:
-            _HF_DOWNLOADS[job_id].update(bytes_done=done, bytes_total=total)
+            rec = _HF_DOWNLOADS.get(job_id)
+            if rec is not None and rec.get("status") == "downloading":
+                rec.update(bytes_done=done, bytes_total=total)
 
     def cancelled():
         with _HF_LOCK:
-            return bool(_HF_DOWNLOADS[job_id].get("cancel_requested"))
+            rec = _HF_DOWNLOADS.get(job_id)
+            return bool(rec and rec.get("cancel_requested"))
 
     try:
         result = _le.download_hf_file(
             repo, filename, _le.local_models_dir(),
             expected_size=expected_size, expected_sha256=expected_sha256,
             progress=progress, cancelled=cancelled)
-        with _HF_LOCK:
-            _HF_DOWNLOADS[job_id].update(status="success", detail="", **result)
+        _hf_terminal(job_id, "success", "", result)
     except _le.DownloadCancelled as exc:
-        with _HF_LOCK:
-            _HF_DOWNLOADS[job_id].update(status="cancelled", detail=str(exc))
+        _hf_terminal(job_id, "cancelled", str(exc))
     except Exception as exc:  # noqa: BLE001
-        with _HF_LOCK:
-            _HF_DOWNLOADS[job_id].update(status="error", detail=str(exc)[:500])
+        _hf_terminal(job_id, "error", str(exc))
 
 
 @router.post("/models/hf/download", status_code=202)
@@ -770,7 +821,8 @@ async def hf_download(payload: HfDownloadIn, user=Depends(get_current_user)):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502,
-                            detail=f"Hugging Face lookup failed: {str(exc)[:200]}") from exc
+                            detail=_scrub_detail(
+                f"Hugging Face lookup failed: {str(exc)[:200]}")) from exc
     filename = payload.filename.strip() or inspected["recommended_filename"] or ""
     if not filename:
         raise HTTPException(
@@ -853,6 +905,14 @@ async def hf_download_cancel(job_id: str, user=Depends(get_current_user)):
         rec = _HF_DOWNLOADS.get(job_id)
         if not rec or rec.get("user_id") != user.id:
             raise HTTPException(status_code=404, detail="Unknown download id")
+        # P40-AUTO-AGENT: cancelling a finished download is a
+        # truthful no-op — it must not claim a cancel was requested
+        # on a success/error record.
+        if rec["status"] != "downloading":
+            return {"id": job_id, "status": rec["status"],
+                    "cancel_requested": bool(rec.get("cancel_requested")),
+                    "note": "This download already finished, so there "
+                            "was nothing to cancel."}
         rec["cancel_requested"] = True
         return {"id": job_id, "status": rec["status"], "cancel_requested": True,
                 "note": "The partial file is kept so the download can resume."}

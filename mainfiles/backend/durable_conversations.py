@@ -45,14 +45,17 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Text
-from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import Base
 from .jsonutil import dumps_bounded_list
+
+# P40-PERF: tables live in the light durable_conversation_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .durable_conversation_models import (  # noqa: F401,E402
+    DurableConversation,
+)
 
 logger = logging.getLogger("sangam.durable_conversations")
 
@@ -64,32 +67,6 @@ logger = logging.getLogger("sangam.durable_conversations")
 _MESSAGES_CAP = 200
 _CONTENT_CAP = 8000
 _MESSAGES_JSON_CAP = 500000
-
-
-class DurableConversation(Base):
-    """One durable conversation checkpoint (one row per run).
-
-    ``messages_json`` is the loop's message history for ``run_id``
-    (list of ``{"role", "content", ...}`` dicts, sanitised on save).
-    ``turns`` counts the assistant messages — a cheap "how far did
-    this run get" without parsing the JSON. A checkpoint is owned by
-    one account: loads are owner-scoped, so another account's run id
-    is a miss. No foreign key to ``agent_runs`` (the durable_tasks
-    precedent): a checkpoint outlives nothing and is deleted with
-    its run only when the caller asks.
-    """
-
-    __tablename__ = "durable_conversations"
-
-    run_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    messages_json: Mapped[str] = mapped_column(Text, default="[]")
-    turns: Mapped[int] = mapped_column(default=0)
-    created_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC),
-        onupdate=lambda: datetime.now(UTC))
 
 
 def _sanitise_messages(messages: Any) -> list[dict]:

@@ -31,6 +31,7 @@ from backend.polish_cluster import (
     EPISODE_PROFILES,
     FOCUS_PRESETS,
     ORDER_MODES,
+    ConcurrentEditError,
     GroupConversation,
     GroupMessage,
     PodcastEpisode,
@@ -46,14 +47,34 @@ from backend.polish_cluster import (
     validate_script,
     validate_speakers,
 )
+from backend.run_history import scrub_replay_value
+from backend.single_call_once import (
+    KeyedIn,
+    PreEffectRefusal,
+    model_is_local_or_free,
+    run_create_once,
+)
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
-from sqlalchemy import delete, desc, select
+from sqlalchemy import delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..jsonutil import loads_or  # P30-PERF: corrupt-blob-safe stored JSON
 from .common import public_router, router
+
+# P40-STRESS: one render per episode at a time — two concurrent
+# renders both synthesised the whole script, and an edit landing
+# mid-render was then marked "rendered" for a script that never
+# rendered. The claim is in-process (crawl precedent); the settle
+# write is conditional on the exact script/speakers rendered.
+_RENDERING: set[str] = set()
+# P42-AUTO-AGENT: one turn / script generation per group/episode
+# at a time across different intents too — two concurrent turns
+# minted the same round/positions, and two generations both
+# spent. Same-intent twins are claimed durably before produce.
+_TURNING: set[str] = set()
+_GENERATING: set[str] = set()
 
 
 # ---------------------------------------------------------- notify ingress
@@ -194,6 +215,12 @@ async def focused_search_route(q: str, focus: str = "all",
     media lane when the provider supplies one."""
     if not q.strip():
         raise HTTPException(status_code=422, detail="Query (q) is required")
+    if len(q) > 1000:
+        # P40-NIGHT: an unbounded q reached the search provider and
+        # surfaced as a 502; cap it plainly like other query inputs.
+        raise HTTPException(
+            status_code=422,
+            detail="Search query is too long. Keep it under 1000 characters.")
     try:
         return await focused_search(
             q.strip(), focus=focus,
@@ -205,7 +232,7 @@ async def focused_search_route(q: str, focus: str = "all",
 
 
 # ------------------------------------------------------------- group chat
-class GroupIn(BaseModel):
+class GroupIn(KeyedIn):
     title: str = "Group chat"
     participants: list[dict[str, Any]]
     order_mode: str = "sequential"
@@ -217,12 +244,12 @@ class GroupPatchIn(BaseModel):
     order_mode: str | None = None
 
 
-class GroupTurnIn(BaseModel):
+class GroupTurnIn(KeyedIn):
     content: str
     only: list[str] | None = None
 
 
-class GroupRedoIn(BaseModel):
+class GroupRedoIn(KeyedIn):
     instruction: str = ""
 
 
@@ -249,14 +276,25 @@ async def create_group(payload: GroupIn, db: AsyncSession = Depends(get_db),
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    group = GroupConversation(
-        id=f"grp-{uuid.uuid4().hex[:12]}", user_id=user.id,
-        title=(payload.title or "Group chat").strip()[:120] or "Group chat",
-        participants_json=json.dumps(participants),
-        order_mode=payload.order_mode)
-    db.add(group)
-    await db.commit()
-    return group_out(group, [])
+    shown_once: dict = {}
+
+    async def _produce():
+        group = GroupConversation(
+            id=f"grp-{uuid.uuid4().hex[:12]}", user_id=user.id,
+            title=(payload.title or "Group chat").strip()[:120]
+            or "Group chat",
+            participants_json=json.dumps(participants),
+            order_mode=payload.order_mode)
+        db.add(group)
+        await db.commit()
+        out = group_out(group, [])
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope="group-chat-create", label="group chat",
+        kind="group-chat", key=payload.idempotency_key,
+        produce=_produce, shown_once=shown_once)
 
 
 @router.get("/group-chats")
@@ -284,18 +322,41 @@ async def patch_group(group_id: str, payload: GroupPatchIn,
                       db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
     group = await _own_group(db, user.id, group_id)
+    snapshot = (group.title, group.participants_json, group.order_mode)
+    values: dict = {}
     if payload.order_mode is not None:
         _check_order(payload.order_mode)
-        group.order_mode = payload.order_mode
+        values["order_mode"] = payload.order_mode
     if payload.title is not None:
-        group.title = payload.title.strip()[:120] or group.title
+        values["title"] = payload.title.strip()[:120] or group.title
     if payload.participants is not None:
         try:
-            group.participants_json = json.dumps(
+            values["participants_json"] = json.dumps(
                 validate_participants(payload.participants))
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    await db.commit()
+    if values:
+        # P42-AUTO-AGENT: conditional transition on the exact row
+        # read — a racing edit/turn is a plain 409, not overwritten.
+        from datetime import UTC, datetime  # noqa: PLC0415
+
+        result = await db.execute(
+            update(GroupConversation)
+            .where(GroupConversation.id == group.id,
+                   GroupConversation.user_id == user.id,
+                   GroupConversation.title == snapshot[0],
+                   GroupConversation.participants_json == snapshot[1],
+                   GroupConversation.order_mode == snapshot[2])
+            .values(**values, updated_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False))
+        if not result.rowcount:
+            await db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="This group chat changed while you were "
+                       "editing it; reload and try again.")
+        await db.commit()
+        await db.refresh(group)
     return group_out(group)
 
 
@@ -323,10 +384,41 @@ async def group_turn(group_id: str, payload: GroupTurnIn,
         if unknown:
             raise HTTPException(status_code=422,
                                 detail=f"Unknown participants: {', '.join(unknown)}")
-    result = await run_group_turn(db, group, content=payload.content.strip(),
-                                  only=payload.only)
-    await db.commit()
-    return result
+    participants = loads_or(group.participants_json, [])
+    speakers = [p for p in participants
+                if not payload.only or p["id"] in payload.only]
+    # Reserve against a paid speaker when there is one; an
+    # all-local/free round is never cap-refused (helper rule).
+    model_id = next(
+        (p["model"] for p in speakers
+         if not model_is_local_or_free(p["model"])),
+        speakers[0]["model"] if speakers else None)
+    shown_once: dict = {}
+
+    async def _produce():
+        if group_id in _TURNING:
+            raise PreEffectRefusal(
+                409, "This group is already replying to a message; "
+                     "wait for that round to finish.")
+        _TURNING.add(group_id)
+        try:
+            fresh = await _own_group(db, user.id, group_id)
+            result = await run_group_turn(
+                db, fresh, content=payload.content.strip(),
+                only=payload.only)
+            await db.commit()
+        finally:
+            _TURNING.discard(group_id)
+        shown_once.update(result)
+        return result
+
+    return await run_create_once(
+        user.id, scope=f"group-chat-turn-{group_id}",
+        label="group chat turn", kind="group-chat",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200,
+        text=payload.content, model_id=model_id,
+        calls=max(1, len(speakers)), output_tokens=4096)
 
 
 @router.post("/group-chats/{group_id}/messages/{message_id}/redo")
@@ -338,21 +430,51 @@ async def group_redo(group_id: str, message_id: str, payload: GroupRedoIn,
     msg = await db.get(GroupMessage, message_id)
     if msg is None or msg.group_id != group.id or msg.speaker_id == "user":
         raise HTTPException(status_code=404, detail="Speaker message not found")
-    try:
-        result = await redo_group_message(db, group, msg,
-                                          instruction=payload.instruction.strip())
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001 — model failure is a 502, old text kept
-        await db.rollback()
-        raise HTTPException(status_code=502,
-                            detail=f"Redo failed: {type(exc).__name__}: {exc}") from exc
-    await db.commit()
-    return result
+    participants = loads_or(group.participants_json, [])
+    participant = next(
+        (p for p in participants if p["id"] == msg.speaker_id), None)
+    if participant is None:
+        raise HTTPException(
+            status_code=422,
+            detail="That speaker is no longer in the group.")
+    shown_once: dict = {}
+
+    async def _produce():
+        fresh_group = await _own_group(db, user.id, group_id)
+        fresh_msg = await db.get(GroupMessage, message_id)
+        if fresh_msg is None or fresh_msg.group_id != group_id \
+                or fresh_msg.speaker_id == "user":
+            raise PreEffectRefusal(404, "Speaker message not found")
+        try:
+            result = await redo_group_message(
+                db, fresh_group, fresh_msg,
+                instruction=payload.instruction.strip())
+        except ConcurrentEditError as exc:
+            await db.rollback()
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise PreEffectRefusal(422, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 — model failure is a 502, old text kept
+            await db.rollback()
+            raise HTTPException(
+                status_code=502,
+                detail="Redo failed: " + str(scrub_replay_value(
+                    f"{type(exc).__name__}: {exc}"))) from exc
+        await db.commit()
+        shown_once.update(result)
+        return result
+
+    return await run_create_once(
+        user.id, scope=f"group-chat-redo-{message_id}",
+        label="group chat redo", kind="group-chat",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200,
+        text=payload.instruction, model_id=participant["model"],
+        output_tokens=4096)
 
 
 # ---------------------------------------------------------------- podcast
-class PodcastIn(BaseModel):
+class PodcastIn(KeyedIn):
     title: str = "Untitled episode"
     topic: str = ""
     source_text: str = ""
@@ -369,7 +491,7 @@ class PodcastPatchIn(BaseModel):
     script: list[dict[str, Any]] | None = None
 
 
-class ScriptGenerateIn(BaseModel):
+class ScriptGenerateIn(KeyedIn):
     model: str = ""
 
 
@@ -396,15 +518,26 @@ async def create_podcast(payload: PodcastIn, db: AsyncSession = Depends(get_db),
         profile = validate_profile(payload.profile)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    ep = PodcastEpisode(
-        id=f"pod-{uuid.uuid4().hex[:12]}", user_id=user.id,
-        title=(payload.title or "Untitled episode").strip()[:200],
-        topic=payload.topic.strip()[:500],
-        source_text=payload.source_text[:20000],
-        profile_json=json.dumps(profile), speakers_json=json.dumps(speakers))
-    db.add(ep)
-    await db.commit()
-    return episode_out(ep)
+    shown_once: dict = {}
+
+    async def _produce():
+        ep = PodcastEpisode(
+            id=f"pod-{uuid.uuid4().hex[:12]}", user_id=user.id,
+            title=(payload.title or "Untitled episode").strip()[:200],
+            topic=payload.topic.strip()[:500],
+            source_text=payload.source_text[:20000],
+            profile_json=json.dumps(profile),
+            speakers_json=json.dumps(speakers))
+        db.add(ep)
+        await db.commit()
+        out = episode_out(ep)
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope="podcast-create", label="podcast episode",
+        kind="podcast", key=payload.idempotency_key,
+        produce=_produce, shown_once=shown_once)
 
 
 @router.get("/podcasts")
@@ -430,25 +563,53 @@ async def patch_podcast(episode_id: str, payload: PodcastPatchIn,
     script lines wholesale; speakers must be in the cast)."""
 
     ep = await _own_episode(db, user.id, episode_id)
+    snapshot = {field: getattr(ep, field) for field in (
+        "title", "topic", "source_text", "profile_json",
+        "speakers_json", "script_json", "script_source", "status")}
+    values: dict = {}
     try:
         if payload.speakers is not None:
-            ep.speakers_json = json.dumps(validate_speakers(payload.speakers))
+            values["speakers_json"] = json.dumps(
+                validate_speakers(payload.speakers))
         if payload.profile is not None:
-            ep.profile_json = json.dumps(validate_profile(payload.profile))
+            values["profile_json"] = json.dumps(
+                validate_profile(payload.profile))
         if payload.script is not None:
-            speakers = json.loads(ep.speakers_json or "[]")
-            ep.script_json = json.dumps(validate_script(payload.script, speakers))
-            ep.script_source = "manual"
-            ep.status = "scripted"
+            speakers = json.loads(
+                values.get("speakers_json") or ep.speakers_json or "[]")
+            values["script_json"] = json.dumps(
+                validate_script(payload.script, speakers))
+            values["script_source"] = "manual"
+            values["status"] = "scripted"
     except (ValueError, RecursionError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.title is not None:
-        ep.title = payload.title.strip()[:200] or ep.title
+        values["title"] = payload.title.strip()[:200] or ep.title
     if payload.topic is not None:
-        ep.topic = payload.topic.strip()[:500]
+        values["topic"] = payload.topic.strip()[:500]
     if payload.source_text is not None:
-        ep.source_text = payload.source_text[:20000]
-    await db.commit()
+        values["source_text"] = payload.source_text[:20000]
+    if values:
+        # P42-AUTO-AGENT: conditional transition on the exact row
+        # read — a racing edit/generation is a plain 409.
+        from datetime import UTC, datetime  # noqa: PLC0415
+
+        result = await db.execute(
+            update(PodcastEpisode)
+            .where(PodcastEpisode.id == ep.id,
+                   PodcastEpisode.user_id == user.id,
+                   *[getattr(PodcastEpisode, field) == value
+                     for field, value in snapshot.items()])
+            .values(**values, updated_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False))
+        if not result.rowcount:
+            await db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail="This episode changed while you were "
+                       "editing it; reload and try again.")
+        await db.commit()
+        await db.refresh(ep)
     return episode_out(ep)
 
 
@@ -466,9 +627,37 @@ async def generate_podcast_script(episode_id: str, payload: ScriptGenerateIn,
                                   db: AsyncSession = Depends(get_db),
                                   user=Depends(get_current_user)):
     ep = await _own_episode(db, user.id, episode_id)
-    result = await generate_script(db, ep, model=payload.model.strip())
-    await db.commit()
-    return {**result, "episode": episode_out(ep)}
+    model = payload.model.strip()
+    shown_once: dict = {}
+
+    async def _produce():
+        if episode_id in _GENERATING:
+            raise PreEffectRefusal(
+                409, "This episode's script is already being "
+                     "written; wait for that to finish.")
+        _GENERATING.add(episode_id)
+        try:
+            fresh = await _own_episode(db, user.id, episode_id)
+            try:
+                result = await generate_script(db, fresh, model=model)
+            except ConcurrentEditError as exc:
+                await db.rollback()
+                raise HTTPException(
+                    status_code=409, detail=str(exc)) from exc
+            await db.commit()
+            out = {**result, "episode": episode_out(fresh)}
+        finally:
+            _GENERATING.discard(episode_id)
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope=f"podcast-script-{episode_id}",
+        label="podcast script", kind="podcast",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200,
+        text=(ep.topic + ep.source_text)[:8000],
+        model_id=model or None, output_tokens=4096)
 
 
 def _render_lines(script: list[dict], speakers: list[dict],
@@ -508,9 +697,6 @@ async def render_podcast(episode_id: str, payload: PodcastRenderIn | None = None
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """Render the whole episode to one audio file via the TTS lane."""
-
-    from backend.voice import VoiceError  # noqa: PLC0415 — lazy: engines load on first use
-
     ep = await _own_episode(db, user.id, episode_id)
     script = loads_or(ep.script_json, [])
     if not script:
@@ -523,10 +709,27 @@ async def render_podcast(episode_id: str, payload: PodcastRenderIn | None = None
                             detail="music_bed must be none, calm or bright")
     if payload.format not in ("wav", "mp3"):
         raise HTTPException(status_code=422, detail="format must be wav or mp3")
+    if episode_id in _RENDERING:
+        raise HTTPException(
+            status_code=409,
+            detail="This episode is already rendering; wait for that "
+                   "render to finish.")
+    _RENDERING.add(episode_id)
+    try:
+        return await _render_claimed(db, ep, script, speakers, payload)
+    finally:
+        _RENDERING.discard(episode_id)
+
+
+async def _render_claimed(db, ep, script, speakers, payload):
+    from backend.voice import VoiceError  # noqa: PLC0415 — lazy: engines load on first use
+
+    rendered_script, rendered_speakers = ep.script_json, ep.speakers_json
     try:
         audio, mime = await asyncio.to_thread(_render_lines, script, speakers)
     except VoiceError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail=str(
+            scrub_replay_value(str(exc)))) from exc
     ext = "wav"
     try:
         if payload.music_bed != "none":
@@ -539,7 +742,18 @@ async def render_podcast(episode_id: str, payload: PodcastRenderIn | None = None
             mime, ext = "audio/mpeg", "mp3"
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    ep.status = "rendered"
+    # Conditional settle: only the exact script/speakers that
+    # rendered may flip to "rendered" — an edit that landed
+    # mid-render keeps its own (scripted) status, and the audio
+    # returned is still the render the caller asked for.
+    await db.execute(
+        update(PodcastEpisode)
+        .where(PodcastEpisode.id == ep.id,
+               PodcastEpisode.user_id == ep.user_id,
+               PodcastEpisode.script_json == rendered_script,
+               PodcastEpisode.speakers_json == rendered_speakers)
+        .values(status="rendered")
+        .execution_options(synchronize_session=False))
     await db.commit()
     return Response(content=audio, media_type=mime, headers={
         "X-Podcast-Lines": str(len(script)),
@@ -562,9 +776,20 @@ async def render_podcast_line(episode_id: str, index: int,
     if not 0 <= index < len(script):
         raise HTTPException(status_code=404, detail="Script line not found")
     speakers = loads_or(ep.speakers_json, [])
+    line_key = f"{episode_id}:{index}"
+    if line_key in _RENDERING:
+        raise HTTPException(
+            status_code=409,
+            detail="That line is already rendering; wait for that "
+                   "render to finish.")
+    _RENDERING.add(line_key)
     try:
-        audio, mime = await asyncio.to_thread(_render_lines, script, speakers, index)
+        audio, mime = await asyncio.to_thread(
+            _render_lines, script, speakers, index)
     except VoiceError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail=str(
+            scrub_replay_value(str(exc)))) from exc
+    finally:
+        _RENDERING.discard(line_key)
     return Response(content=audio, media_type=mime, headers={
         "X-Podcast-Speaker": script[index]["speaker"]})

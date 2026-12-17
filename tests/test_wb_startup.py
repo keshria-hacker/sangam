@@ -236,7 +236,10 @@ def test_backend_static_revalidates_assets():
 def test_service_worker_forces_revalidation():
     sw = (ROOT / "mainfiles" / "frontend" / "sw.js").read_text(
         encoding="utf-8")
-    assert "cache: 'no-cache'" in sw
+    # P39-MOBILE: revalidation is an explicit ETag exchange now
+    # (If-None-Match -> 304 serves cached bytes); freshness is the
+    # same, the warm-reload bytes are not. See test_p39_mobile.py.
+    assert "If-None-Match" in sw
     assert "cache: 'no-store'" in sw
 
 

@@ -45,12 +45,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import DateTime, String
-from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import Base
 from .json_store import atomic_update
 from .token_hash import hash_token
+
+# P40-PERF: tables live in the light phone_approval_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .phone_approval_models import (  # noqa: F401,E402
+    PhoneApprovalTokenRow,
+)
 
 TOKEN_TTL_S = 900  # 15 minutes
 
@@ -64,20 +68,6 @@ def default_phone_store_path() -> str:
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-class PhoneApprovalTokenRow(Base):
-    """Durable row for one scoped phone-approval token (hash only)."""
-
-    __tablename__ = "phone_approval_tokens"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    approval_id: Mapped[str] = mapped_column(String(64), index=True)
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    request_fingerprint: Mapped[str] = mapped_column(String(64), index=True)
-    used: Mapped[bool] = mapped_column(default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-    expires_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 def request_fingerprint(approval_id: str, tool: str, command_preview: str,

@@ -65,6 +65,23 @@ function cardBusy(card, busy) {
   card.querySelectorAll('[data-act]').forEach((el) => { el.disabled = busy; });
 }
 function loadError(wrap, what, err, retry) {
+  // P44-UI37: a failed refresh wiped the shown cards into a dead
+  // end. Shown cards stay, labelled, with retry in place; only a
+  // first failure (nothing shown yet) replaces the list.
+  if (wrap.dataset.loaded === '1') {
+    wrap.querySelector('[data-auto-stale]')?.remove();
+    const banner = document.createElement('p');
+    banner.className = 'settings-hint';
+    banner.setAttribute('data-auto-stale', '');
+    banner.setAttribute('role', 'alert');
+    banner.innerHTML = `Could not load ${escapeHtml(what)}: ${escapeHtml(err?.message || err)} `
+      + 'The list below may be out of date. '
+      + '<button type="button" class="btn-secondary btn-sm" data-auto-retry>Try again</button>';
+    banner.querySelector('[data-auto-retry]')
+      ?.addEventListener('click', retry);
+    wrap.prepend(banner);
+    return;
+  }
   wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load ${what}: ${escapeHtml(err?.message || err)}</p>`
     + '<button type="button" class="btn-secondary btn-sm" data-auto-retry>Try again</button>';
   wrap.querySelector('[data-auto-retry]')?.addEventListener('click', retry);
@@ -197,7 +214,8 @@ async function loadTriggers(bodyEl) {
   try {
     const data = await (await apiFetch('/run-triggers')).json();
     if (!current()) return;
-    const allTriggers = data.triggers || [];
+    const allTriggers = Array.isArray(data.triggers) ? data.triggers : [];
+    wrap.dataset.loaded = '1';
     const triggers = allTriggers.slice(0, 50);
     if (!triggers.length) {
       wrap.innerHTML = '<p class="settings-hint">No triggers yet. Create one to fire an automation or an agent task on a schedule.</p>';
@@ -212,7 +230,7 @@ async function loadTriggers(bodyEl) {
       <div class="hub-card${t.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(t.id)}">
         <div class="hub-card-head">
           <i class="fa-solid fa-bolt" aria-hidden="true"></i>
-          <strong>${escapeHtml(t.name)}</strong>
+          <strong>${escapeHtml(String(t.name || '(unnamed trigger)'))}</strong>
           <label class="switch auto-toggle" title="${t.enabled ? 'Disable' : 'Enable'}">
             <input type="checkbox" data-act="toggle"${t.enabled ? ' checked' : ''} aria-label="Enable trigger ${escapeHtml(t.name)}">
             <span class="switch-track"><span class="switch-thumb"></span></span>
@@ -414,17 +432,22 @@ async function openTriggerForm(bodyEl, trigger) {
     form.querySelector('[type="submit"]').disabled = true;
     try {
       const path = wasEdit ? `/run-triggers/${encodeURIComponent(editId)}` : '/run-triggers';
+      // P41-AUTO-AGENT: one key per create intent; a replay says
+      // plainly the shown-once webhook token is not re-shown.
+      const createScope = `trg-create:${submitted}`;
       const res = await apiFetch(path, {
         method: wasEdit ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(wasEdit ? payload
+          : { ...payload, idempotency_key: runIntentKey(createScope) }),
       });
+      if (!wasEdit && res.ok) runIntentKeys.delete(createScope);
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
       if (result.id) editId = result.id;
       const changed = form.isConnected && formFingerprint(form) !== submitted;
       showToast({ type: 'success', title: wasEdit ? 'Trigger saved' : 'Trigger created',
-        message: [result.webhook_token ? `Webhook token (shown once — copy it now): ${result.webhook_token}` : '',
+        message: [result.deduplicated ? 'This trigger already exists — its webhook token was shown once and is not shown again.' : '', result.webhook_token ? `Webhook token (shown once — copy it now): ${result.webhook_token}` : '',
           changed ? 'Words changed while saving are still unsaved.' : ''].filter(Boolean).join(' ') });
       await loadTriggers(bodyEl);
       if (!form.isConnected) return;
@@ -455,7 +478,8 @@ async function loadAutomations(bodyEl) {
   try {
     const data = await (await apiFetch('/automations')).json();
     if (!ownsList()) return;
-    const allAutos = data.automations || [];
+    const allAutos = Array.isArray(data.automations) ? data.automations : [];
+    wrap.dataset.loaded = '1';
     const autos = allAutos.slice(0, 50);
     if (!autos.length) {
       wrap.innerHTML = '<p class="settings-hint">No automations yet. Create one to run tasks on a schedule.</p>';
@@ -468,7 +492,7 @@ async function loadAutomations(bodyEl) {
       <div class="hub-card${a.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(a.id)}">
         <div class="hub-card-head">
           <i class="fa-solid ${icon}" aria-hidden="true"></i>
-          <strong>${escapeHtml(a.name)}</strong>
+          <strong>${escapeHtml(String(a.name || '(unnamed automation)'))}</strong>
           <label class="switch auto-toggle" title="${a.enabled ? 'Disable' : 'Enable'}">
             <input type="checkbox" data-act="toggle"${a.enabled ? ' checked' : ''} aria-label="Enable automation ${escapeHtml(a.name)}">
             <span class="switch-track"><span class="switch-thumb"></span></span>
@@ -599,21 +623,31 @@ async function renderBriefings(bodyEl, auto) {
   const state = automationMounts.get(bodyEl);
   const revision = state ? ++state.deliveriesRevision : 0;
   const current = () => mount.isConnected && (!state || state.deliveriesRevision === revision);
-  mount.innerHTML = `<div class="lib-section"><h4>Briefing deliveries — ${escapeHtml(auto.name)}</h4><p class="settings-hint">Loading…</p></div>`;
+  // P44-UI37: re-opening the same panel wiped shown deliveries to
+  // Loading, then to an error on failure. Keep them, labelled.
+  const deliveriesKey = `briefings:${auto.id}`;
+  const keepShown = mount.dataset.deliveriesKey === deliveriesKey
+    && mount.querySelector('.lib-card, [data-deliveries-empty]');
+  if (!keepShown) {
+    mount.dataset.deliveriesKey = deliveriesKey;
+    mount.innerHTML = `<div class="lib-section"><h4>Briefing deliveries — ${escapeHtml(String(auto.name || ''))}</h4><p class="settings-hint">Loading…</p></div>`;
+  }
   try {
     const data = await (await apiFetch(`/automations/${encodeURIComponent(auto.id)}/briefings`)).json();
     if (!current()) return;
-    const briefings = (data.briefings || []).slice(0, 20);
+    const allBriefings = (Array.isArray(data.briefings) ? data.briefings : []).filter((b) => b && typeof b === 'object');
+    const briefings = allBriefings.slice(0, 20);
+    mount.dataset.deliveriesKey = deliveriesKey;
     if (!briefings.length) {
-      mount.innerHTML = `<div class="lib-section"><h4>Briefing deliveries — ${escapeHtml(auto.name)}</h4><p class="settings-hint">No briefings delivered yet. Use Run now to deliver one.</p></div>`;
+      mount.innerHTML = `<div class="lib-section"><h4>Briefing deliveries — ${escapeHtml(String(auto.name || ''))}</h4><p class="settings-hint" data-deliveries-empty>No briefings delivered yet. Use Run now to deliver one.</p></div>`;
       return;
     }
-    mount.innerHTML = `<div class="lib-section"><h4>Briefing deliveries — ${escapeHtml(auto.name)}</h4>
-      ${(data.briefings || []).length > 20 ? `<p class="settings-hint">Showing the latest 20 of ${(data.briefings || []).length} deliveries.</p>` : ''}
+    mount.innerHTML = `<div class="lib-section"><h4>Briefing deliveries — ${escapeHtml(String(auto.name || ''))}</h4>
+      ${allBriefings.length > 20 ? `<p class="settings-hint">Showing the latest 20 of ${allBriefings.length} deliveries.</p>` : ''}
       <div class="lib-grid">${briefings.map((b) => `
         <div class="lib-card">
-          <div class="lib-card-head"><strong>${escapeHtml(b.title)}</strong></div>
-          <pre class="lib-template-body">${escapeHtml((b.content || '').slice(0, 200))}${(b.content || '').length > 200 ? '…' : ''}</pre>
+          <div class="lib-card-head"><strong>${escapeHtml(String(b?.title || '(untitled briefing)'))}</strong></div>
+          <pre class="lib-template-body">${escapeHtml(String(b.content || '').slice(0, 200))}${String(b.content || '').length > 200 ? '…' : ''}</pre>
           <div class="lib-card-meta settings-hint">${escapeHtml(humanizeLast(b.created_at))}</div>
           <div class="lib-card-foot">
             ${b.chat_id ? `<button class="btn-secondary btn-sm" data-open-chat="${escapeHtml(b.chat_id)}"><i class="fa-regular fa-comment" aria-hidden="true"></i> Open briefing chat</button>` : ''}
@@ -634,7 +668,19 @@ async function renderBriefings(bodyEl, auto) {
     });
   } catch (err) {
     if (!current()) return;
-    mount.innerHTML = `<div class="lib-section"><h4>Briefing deliveries — ${escapeHtml(auto.name)}</h4><p class="settings-hint" role="alert">Could not load deliveries: ${escapeHtml(err?.message || err)}</p><button type="button" class="btn-secondary btn-sm" data-auto-retry>Try again</button></div>`;
+    if (keepShown) {
+      mount.querySelector('[data-auto-stale]')?.remove();
+      const banner = document.createElement('p');
+      banner.className = 'settings-hint';
+      banner.setAttribute('data-auto-stale', '');
+      banner.setAttribute('role', 'alert');
+      banner.innerHTML = `Could not load deliveries: ${escapeHtml(err?.message || err)} The deliveries below may be out of date. <button type="button" class="btn-secondary btn-sm" data-auto-retry>Try again</button>`;
+      banner.querySelector('[data-auto-retry]')
+        ?.addEventListener('click', () => renderBriefings(bodyEl, auto));
+      mount.querySelector('.lib-section')?.prepend(banner);
+      return;
+    }
+    mount.innerHTML = `<div class="lib-section"><h4>Briefing deliveries — ${escapeHtml(String(auto.name || ''))}</h4><p class="settings-hint" role="alert">Could not load deliveries: ${escapeHtml(err?.message || err)}</p><button type="button" class="btn-secondary btn-sm" data-auto-retry>Try again</button></div>`;
     mount.querySelector('[data-auto-retry]')?.addEventListener('click', () => renderBriefings(bodyEl, auto));
   }
 }
@@ -647,30 +693,69 @@ async function renderHistory(bodyEl, auto) {
   const state = automationMounts.get(bodyEl);
   const revision = state ? ++state.deliveriesRevision : 0;
   const current = () => mount.isConnected && (!state || state.deliveriesRevision === revision);
-  mount.innerHTML = `<div class="lib-section"><h4>Run history — ${escapeHtml(auto.name)}</h4><p class="settings-hint">Loading…</p></div>`;
+  const deliveriesKey = `history:${auto.id}`;
+  const keepShown = mount.dataset.deliveriesKey === deliveriesKey
+    && mount.querySelector('.lib-card, [data-deliveries-empty]');
+  if (!keepShown) {
+    mount.dataset.deliveriesKey = deliveriesKey;
+    mount.innerHTML = `<div class="lib-section"><h4>Run history — ${escapeHtml(String(auto.name || ''))}</h4><p class="settings-hint">Loading…</p></div>`;
+  }
   try {
     const data = await (await apiFetch(`/automations/${encodeURIComponent(auto.id)}/runs`)).json();
     if (!current()) return;
-    const runs = (data.runs || []).slice(0, 20);
+    const allRuns = (Array.isArray(data.runs) ? data.runs : []).filter((r) => r && typeof r === 'object');
+    const runs = allRuns.slice(0, 20);
+    mount.dataset.deliveriesKey = deliveriesKey;
     if (!runs.length) {
-      mount.innerHTML = `<div class="lib-section"><h4>Run history — ${escapeHtml(auto.name)}</h4><p class="settings-hint">No runs yet. Use Run now, or wait for the schedule.</p></div>`;
+      mount.innerHTML = `<div class="lib-section"><h4>Run history — ${escapeHtml(String(auto.name || ''))}</h4><p class="settings-hint" data-deliveries-empty>No runs yet. Use Run now, or wait for the schedule.</p></div>`;
       return;
     }
-    mount.innerHTML = `<div class="lib-section"><h4>Run history — ${escapeHtml(auto.name)}</h4>
-      ${(data.runs || []).length > 20 ? `<p class="settings-hint">Showing the latest 20 of ${(data.runs || []).length} runs.</p>` : ''}
+    mount.innerHTML = `<div class="lib-section"><h4>Run history — ${escapeHtml(String(auto.name || ''))}</h4>
+      ${allRuns.length > 20 ? `<p class="settings-hint">Showing the latest 20 of ${allRuns.length} runs.</p>` : ''}
       <div class="lib-grid">${runs.map((r) => `
         <div class="lib-card">
-          <div class="lib-card-head"><strong>${escapeHtml(r.status.replaceAll('_', ' '))}</strong>
+          <div class="lib-card-head"><strong>${escapeHtml(String(r.status || 'unknown').replaceAll('_', ' '))}</strong>
             <span class="auto-badge">${r.model_invoked ? 'model ran' : 'no model call'}</span></div>
           ${r.detail ? `<p class="settings-hint">${escapeHtml(r.detail)}</p>` : ''}
-          ${r.diff ? `<pre class="lib-template-body">${escapeHtml(r.diff.slice(0, 600))}</pre>` : ''}
+          ${r.diff ? `<pre class="lib-template-body">${escapeHtml(String(r.diff).slice(0, 600))}</pre>` : ''}
           <div class="lib-card-meta settings-hint">${escapeHtml(humanizeLast(r.created_at))}</div>
         </div>`).join('')}</div></div>`;
   } catch (err) {
     if (!current()) return;
-    mount.innerHTML = `<div class="lib-section"><h4>Run history — ${escapeHtml(auto.name)}</h4><p class="settings-hint" role="alert">Could not load history: ${escapeHtml(err?.message || err)}</p><button type="button" class="btn-secondary btn-sm" data-auto-retry>Try again</button></div>`;
+    if (keepShown) {
+      mount.querySelector('[data-auto-stale]')?.remove();
+      const banner = document.createElement('p');
+      banner.className = 'settings-hint';
+      banner.setAttribute('data-auto-stale', '');
+      banner.setAttribute('role', 'alert');
+      banner.innerHTML = `Could not load history: ${escapeHtml(err?.message || err)} The runs below may be out of date. <button type="button" class="btn-secondary btn-sm" data-auto-retry>Try again</button>`;
+      banner.querySelector('[data-auto-retry]')
+        ?.addEventListener('click', () => renderHistory(bodyEl, auto));
+      mount.querySelector('.lib-section')?.prepend(banner);
+      return;
+    }
+    mount.innerHTML = `<div class="lib-section"><h4>Run history — ${escapeHtml(String(auto.name || ''))}</h4><p class="settings-hint" role="alert">Could not load history: ${escapeHtml(err?.message || err)}</p><button type="button" class="btn-secondary btn-sm" data-auto-retry>Try again</button></div>`;
     mount.querySelector('[data-auto-retry]')?.addEventListener('click', () => renderHistory(bodyEl, auto));
   }
+}
+
+// P44-UI37: words typed while the discard question was open were
+// discarded under the first answer (trigger/integration forms
+// already re-checked; the automation form did not).
+async function confirmDiscardAutomationForm(form) {
+  const snapshot = formFingerprint(form);
+  const approved = await showConfirmDialog({
+    title: 'Discard unsaved automation changes?',
+    message: 'Your unsaved automation changes will be permanently removed.',
+    confirmLabel: 'Discard changes',
+  });
+  if (!approved) return false;
+  if (form.isConnected && formFingerprint(form) !== snapshot) {
+    showToast({ type: 'info', title: 'Your newer words were kept',
+      message: 'The form changed while you were deciding, so nothing was discarded.' });
+    return false;
+  }
+  return true;
 }
 
 async function openForm(bodyEl, auto) {
@@ -678,12 +763,7 @@ async function openForm(bodyEl, auto) {
   if (wrap.querySelector('[aria-busy="true"]')) return;
   const previous = wrap.querySelector('form');
   if (previous?.dataset.workspaceDraft === 'true') {
-    const approvedDiscard = await showConfirmDialog({
-      title: 'Discard unsaved automation changes?',
-      message: 'Your unsaved automation changes will be permanently removed.',
-      confirmLabel: 'Discard changes',
-    });
-    if (!approvedDiscard) return;
+    if (!(await confirmDiscardAutomationForm(previous))) return;
   }
   if (previous) setWorkspaceDraftStatus(previous, false);
   const isEdit = !!auto;
@@ -853,12 +933,7 @@ async function openForm(bodyEl, auto) {
   cancel.addEventListener('click', async () => {
     if (saving) return;
     if (fingerprint() === baseline) { closeForm(); return; }
-    const approvedDiscard = await showConfirmDialog({
-      title: 'Discard unsaved automation changes?',
-      message: 'Your unsaved automation changes will be permanently removed.',
-      confirmLabel: 'Discard changes',
-    });
-    if (approvedDiscard) closeForm();
+    if (await confirmDiscardAutomationForm(form)) closeForm();
   });
 
   form?.addEventListener('submit', async (e) => {
@@ -977,12 +1052,20 @@ async function openForm(bodyEl, auto) {
     syncDraft();
     try {
       const path = updating ? `/automations/${encodeURIComponent(automationId)}` : '/automations';
+      // P40-AUTO-AGENT: one key per create intent — a lost
+      // response retried by hand returns the automation already
+      // created instead of a second enabled schedule.
+      const createScope = `auto-create:${submitted}`;
       const response = await apiFetch(path, {
         method: updating ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(updating ? payload
+          : { ...payload, idempotency_key: runIntentKey(createScope) }),
       });
-      if (!updating) automationId = (await response.json()).id;
+      if (!updating) {
+        automationId = (await response.json()).id;
+        runIntentKeys.delete(createScope);
+      }
       if (!form.isConnected) return;
       savedAction = actionVal;
       savedConfig = config;
@@ -1028,7 +1111,8 @@ async function loadIntegrations(bodyEl) {
   try {
     const data = await (await apiFetch('/automation-integrations')).json();
     if (!current()) return;
-    const allIntegrations = data.integrations || [];
+    const allIntegrations = Array.isArray(data.integrations) ? data.integrations : [];
+    wrap.dataset.loaded = '1';
     const integrations = allIntegrations.slice(0, 50);
     if (!integrations.length) {
       wrap.innerHTML = '<p class="settings-hint">No integrations yet. Add one to post triggered-run results back to Slack, GitHub, or a webhook.</p>';
@@ -1041,7 +1125,7 @@ async function loadIntegrations(bodyEl) {
       <div class="hub-card${it.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(it.id)}">
         <div class="hub-card-head">
           <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
-          <strong>${escapeHtml(it.name)}</strong>
+          <strong>${escapeHtml(String(it.name || '(unnamed integration)'))}</strong>
           <label class="switch auto-toggle" title="${it.enabled ? 'Disable' : 'Enable'}">
             <input type="checkbox" data-act="toggle"${it.enabled ? ' checked' : ''} aria-label="Enable integration ${escapeHtml(it.name)}">
             <span class="switch-track"><span class="switch-thumb"></span></span>
@@ -1087,10 +1171,16 @@ async function loadIntegrations(bodyEl) {
         const btn = e.currentTarget;
         cardBusy(card, true);
         try {
-          const res = await apiFetch(`/automation-integrations/${encodeURIComponent(id)}/test`, { method: 'POST' });
+          // P41-AUTO-AGENT: one test post per intent.
+          const testScope = `intg-test:${id}`;
+          const res = await apiFetch(`/automation-integrations/${encodeURIComponent(id)}/test`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idempotency_key: runIntentKey(testScope) }),
+          });
+          if (res.ok) runIntentKeys.delete(testScope);
           const result = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
-          showToast({ type: result.posted ? 'success' : 'error', title: result.posted ? 'Test posted' : 'Test failed', message: result.error || '' });
+          showToast({ type: result.posted ? 'success' : 'error', title: result.deduplicated ? 'Test already posted — not posted again' : (result.posted ? 'Test posted' : 'Test failed'), message: result.error || '' });
           await loadIntegrations(bodyEl);
         } catch (err) {
           showToast({ type: 'error', title: 'Test failed', message: err?.message });
@@ -1128,13 +1218,14 @@ async function loadIntegrationAttempts(card, integrationId) {
   if (!wrap) return;
   try {
     const data = await (await apiFetch(`/automation-integrations/${encodeURIComponent(integrationId)}/attempts`)).json();
-    const attempts = (data.attempts || []).slice(0, 5);
+    const allAttempts = (Array.isArray(data.attempts) ? data.attempts : []).filter((a) => a && typeof a === 'object');
+    const attempts = allAttempts.slice(0, 5);
     if (!attempts.length) {
       wrap.innerHTML = '<span>No result posts yet.</span>';
       return;
     }
-    wrap.innerHTML = ((data.attempts || []).length > 5
-      ? `<span>Showing the latest 5 of ${(data.attempts || []).length} result posts.</span>` : '')
+    wrap.innerHTML = (allAttempts.length > 5
+      ? `<span>Showing the latest 5 of ${allAttempts.length} result posts.</span>` : '')
       + attempts.map((a) => {
       const label = a.run_id ? `run ${a.run_id} · ${a.run_status || ''}` : 'test post';
       const detail = a.status === 'posted'
@@ -1143,7 +1234,13 @@ async function loadIntegrationAttempts(card, integrationId) {
       return `<span title="${escapeHtml(humanizeLast(a.created_at))}"><i class="fa-solid ${a.status === 'posted' ? 'fa-check' : 'fa-xmark'}" aria-hidden="true"></i> ${escapeHtml(label)}: ${escapeHtml(detail)}</span>`;
     }).join('');
   } catch {
-    if (wrap.isConnected) wrap.innerHTML = '<span>Could not load result posts — reload this tab to try again.</span>';
+    // P44-UI37: this was a dead end ("reload this tab").
+    if (wrap.isConnected) {
+      wrap.innerHTML = '<span>Could not load result posts. '
+        + '<button type="button" class="btn-secondary btn-sm" data-attempts-retry>Try again</button></span>';
+      wrap.querySelector('[data-attempts-retry]')
+        ?.addEventListener('click', () => loadIntegrationAttempts(card, integrationId));
+    }
   }
 }
 
@@ -1251,11 +1348,16 @@ async function openIntegrationForm(bodyEl, integration) {
     form.querySelector('[type="submit"]').disabled = true;
     try {
       const path = wasEdit ? `/automation-integrations/${encodeURIComponent(editId)}` : '/automation-integrations';
+      // P41-AUTO-AGENT: one key per create intent (scope carries
+      // no secret value).
+      const createScope = `intg-create:${payload.type}:${payload.name}:${payload.target}:${payload.trigger_id || ''}`;
       const res = await apiFetch(path, {
         method: wasEdit ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(wasEdit ? payload
+          : { ...payload, idempotency_key: runIntentKey(createScope) }),
       });
+      if (!wasEdit && res.ok) runIntentKeys.delete(createScope);
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.detail || `HTTP ${res.status}`);
       if (result.id) editId = result.id;

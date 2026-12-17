@@ -82,7 +82,11 @@ def test_first_load_headroom_reclaimed():
     # first-load tabs/CSS/settings, taking it to 451,052 B — inside
     # the 455,000 B budget with 3,948 B headroom. Bound trips ~3 KB
     # before the budget.
-    assert total_gz < 452_000, total_gz
+    # Re-based 2026-12-16 (Phase 40 seam): P40-PERF chart lazy-load
+    # reclaimed ~3.1 KB but P40-UI33 eager settings/CSS added back;
+    # merged tree measures 452,364 B gz (2,636 B headroom, budget
+    # unchanged). Bound trips ~2 KB before the budget.
+    assert total_gz < 453_000, total_gz
 
 
 def test_lazy_entry_points_still_wired():

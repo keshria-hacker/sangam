@@ -319,8 +319,24 @@ async def approve_skill_proposal(
     if row.status != "proposed":
         raise HTTPException(status_code=409, detail=f"Proposal is already {row.status}")
     proposal = skill_proposal_to_dict(row)
+    draft = skill_draft_markdown(proposal)
+    # P39-STRESS: conditional claim — a concurrent approve loses
+    # with 409 instead of both answering approved.
+    from sqlalchemy import update as _update  # noqa: PLC0415
+
+    claimed = await db.execute(
+        _update(TeamSkillProposal)
+        .where(TeamSkillProposal.id == row.id,
+               TeamSkillProposal.user_id == user.id,
+               TeamSkillProposal.status == "proposed")
+        .values(status="approved", skill_draft=draft)
+        .execution_options(synchronize_session=False))
+    if not claimed.rowcount:
+        await db.rollback()
+        raise HTTPException(status_code=409,
+                            detail="Proposal is already approved")
     row.status = "approved"
-    row.skill_draft = skill_draft_markdown(proposal)
+    row.skill_draft = draft
     await db.commit()
     return skill_proposal_to_dict(row)
 

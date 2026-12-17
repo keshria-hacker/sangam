@@ -12,6 +12,7 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { renderLifeSection } from './life.js';
+import { getSetting } from '../../shared/settings_store.js';
 
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
@@ -56,8 +57,33 @@ function localInputValue(iso) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+// P44-UI37: one malformed row (missing title, bad dates, a non-list
+// payload) used to crash the screen or read "undefined"/"Invalid
+// Date". Rows are normalised; rows with no usable time are counted
+// and named, never silently dropped or guessed.
+function normalizeEvents(raw) {
+  const rows = Array.isArray(raw) ? raw : [];
+  const events = [];
+  let dropped = 0;
+  for (const ev of rows) {
+    const start = new Date(ev?.occurrence_start);
+    const end = new Date(ev?.occurrence_end);
+    if (!ev || typeof ev !== 'object' || Number.isNaN(start.getTime())
+        || Number.isNaN(end.getTime())) { dropped += 1; continue; }
+    events.push({ ...ev,
+      event_id: String(ev.event_id ?? ev.id ?? ''),
+      title: String(ev.title || '(untitled event)'),
+      location: String(ev.location || '') });
+  }
+  return { events, dropped };
+}
+
 export async function renderCalendarPage(bodyEl) {
-  const state = { view: 'month', anchor: startOfDay(new Date()), events: [], editing: null };
+  // P44-UI37: opening view is the user's (Settings, general).
+  const defaultView = ['month', 'week', 'agenda']
+    .includes(getSetting('calendarDefaultView'))
+    ? getSetting('calendarDefaultView') : 'month';
+  const state = { view: defaultView, anchor: startOfDay(new Date()), events: [], editing: null };
   bodyEl.innerHTML = `
     <div class="calendar-page">
       <div class="calendar-toolbar">
@@ -70,7 +96,7 @@ export async function renderCalendarPage(bodyEl) {
         <div class="calendar-nav" role="tablist" aria-label="Calendar view">
           ${['month', 'week', 'agenda'].map((v) => `
             <button type="button" role="tab" class="btn-secondary btn-sm"
-              data-cal-view="${v}" aria-selected="${v === 'month'}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}
+              data-cal-view="${v}" aria-selected="${v === defaultView}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}
           <button type="button" class="btn-primary btn-sm" data-cal="new">New event</button>
         </div>
       </div>
@@ -82,7 +108,9 @@ export async function renderCalendarPage(bodyEl) {
         <button type="submit" class="btn-secondary btn-sm">Search</button>
         <button type="button" class="btn-secondary btn-sm" data-cal-search-clear hidden>Clear search</button>
       </form>
+      <p class="settings-hint" data-cal-search-status role="status"></p>
       <div data-cal-search-results></div>
+      <p class="settings-hint" data-cal-status role="status"></p>
       <div data-cal-body><p class="settings-hint">Loading…</p></div>
       <div data-cal-editor></div>
       <section class="calendar-panel">
@@ -99,6 +127,7 @@ export async function renderCalendarPage(bodyEl) {
           <input type="text" name="name" placeholder="Name (optional)" aria-label="Subscription name">
           <button type="submit" class="btn-secondary btn-sm">Subscribe</button>
         </form>
+        <p class="settings-hint" data-cal-sub-status role="status"></p>
         <div data-cal-subscriptions><p class="settings-hint">Loading subscriptions…</p></div>
       </section>
       <div data-life-mount></div>
@@ -230,23 +259,94 @@ export async function renderCalendarPage(bodyEl) {
     target.focus();
   });
 
+  let loadSeq = 0;
+  let loadedOnce = false;
+  let loadedWindow = null; // {view, anchor} the shown events belong to
+  let failedWindow = null; // period the retry should ask for again
   async function load() {
+    // P39-UI32: window loads were unsequenced — a slow earlier month
+    // could land after a newer one and present its events under the
+    // new title. A failure wiped the grid to a dead end.
+    const seq = ++loadSeq;
     const { start, end } = windowFor();
     try {
       const data = await (await apiFetch(
         `/calendar/events?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`)).json();
-      state.events = data.events || [];
+      if (seq !== loadSeq) return;
+      const norm = normalizeEvents(data.events);
+      state.events = norm.events;
+      loadedOnce = true;
+      loadedWindow = { view: state.view, anchor: new Date(state.anchor) };
+      failedWindow = null;
+      bodyEl.querySelector('[data-cal-status]').textContent = norm.dropped
+        ? `${norm.dropped} event${norm.dropped === 1 ? '' : 's'} could not be shown (missing time). The rest are below.`
+        : '';
     } catch (err) {
-      body.innerHTML = `<p class="team-error" role="alert">Could not load events: ${escapeHtml(err?.message || String(err))}</p>
+      if (seq !== loadSeq) return;
+      if (!loadedOnce) {
+        body.innerHTML = `<p class="team-error" role="alert">Could not load events: ${escapeHtml(err?.message || String(err))}</p>
+          <button type="button" class="btn-secondary btn-sm" data-cal-retry>Try again</button>`;
+        titleEl.textContent = titleFor();
+        return;
+      }
+      // P44-UI37: navigating then failing rendered the old events
+      // under the new title/grid — a fake-empty new period. Go back
+      // to the period the shown events belong to and say so.
+      failedWindow = { view: state.view, anchor: new Date(state.anchor) };
+      if (loadedWindow) {
+        state.view = loadedWindow.view;
+        state.anchor = new Date(loadedWindow.anchor);
+      }
+      const status = bodyEl.querySelector('[data-cal-status]');
+      status.innerHTML = `Events could not be loaded (${escapeHtml(err?.message || String(err))}).
+        The calendar below may be out of date — showing the period below, not the one you asked for.
         <button type="button" class="btn-secondary btn-sm" data-cal-retry>Try again</button>`;
-      return;
     }
     render();
   }
 
-  function closeEditor() { state.editing = null; editorEl.innerHTML = ''; }
+  function closeEditor() {
+    state.editing = null;
+    editorEl.innerHTML = '';
+    editorOpenedSnapshot = null;
+  }
 
-  function openEditor(ev, occurrenceStart, presetDay) {
+  // P39-UI32: typed event edits were silently replaced by opening
+  // another event/day, cancelling, or a save finishing; sibling
+  // actions (save/skip/duplicate/delete) raced each other.
+  let editorOpenedSnapshot = null;
+  function editorSnapshot() {
+    const form = editorEl.querySelector('[data-cal-form]');
+    if (!form) return null;
+    return JSON.stringify([...form.querySelectorAll('input, select, textarea')]
+      .map((el) => (el.type === 'checkbox' ? el.checked : el.value)));
+  }
+  function editorDirty() {
+    const now = editorSnapshot();
+    return now !== null && editorOpenedSnapshot !== null
+      && now !== editorOpenedSnapshot;
+  }
+  async function confirmDiscardEditor() {
+    if (!editorDirty()) return true;
+    const judged = editorSnapshot();
+    const ok = await showConfirmDialog({
+      title: 'Discard your unsaved event changes?',
+      message: 'What you typed in the event editor has not been saved. '
+        + 'Discarding loses those changes.',
+      confirmLabel: 'Discard my changes',
+    });
+    if (ok && editorSnapshot() !== judged) return confirmDiscardEditor();
+    return ok;
+  }
+  function setEditorBusy(busy) {
+    editorEl.querySelectorAll('[data-cal-form] button')
+      .forEach((b) => { b.disabled = busy; });
+  }
+
+
+
+  async function openEditor(ev, occurrenceStart, presetDay) {
+    if (!(await confirmDiscardEditor())) return false;
     state.editing = ev;
     const start = ev ? ev.starts_at
       : (presetDay ? new Date(new Date(presetDay).setHours(9, 0, 0, 0)).toISOString()
@@ -298,6 +398,7 @@ export async function renderCalendarPage(bodyEl) {
         </div>
         <p class="settings-hint" data-cal-form-status role="status"></p>
       </form>`;
+    editorOpenedSnapshot = editorSnapshot();
     editorEl.querySelector('[name="title"]').focus();
 
     editorEl.querySelector('[data-cal-form]').addEventListener('submit', async (e) => {
@@ -321,6 +422,8 @@ export async function renderCalendarPage(bodyEl) {
       }
       const release = guardSubmit(e);
       if (!release) return;
+      setEditorBusy(true);
+      const submittedSnapshot = editorSnapshot();
       const form = new FormData(e.target);
       const freq = form.get('freq');
       const reminder = form.get('reminder');
@@ -343,26 +446,44 @@ export async function renderCalendarPage(bodyEl) {
         reminder_minutes: reminder === '' ? [] : [Number(reminder)],
       };
       try {
-        await apiFetch(ev ? `/calendar/events/${encodeURIComponent(ev.id)}` : '/calendar/events', {
-          method: ev ? 'PUT' : 'POST',
+        // state.editing, not the opened ev: after a save that kept
+        // newer edits, this form edits the saved event — saving
+        // again must update it, not create a second copy.
+        const target = state.editing;
+        const saved = await (await apiFetch(target ? `/calendar/events/${encodeURIComponent(target.id)}` : '/calendar/events', {
+          method: target ? 'PUT' : 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
-        });
-        showToast({ type: 'success', title: ev ? 'Event saved' : 'Event created' });
-        closeEditor();
+        })).json().catch(() => null);
+        showToast({ type: 'success', title: target ? 'Event saved' : 'Event created' });
+        if (editorSnapshot() !== submittedSnapshot) {
+          // Edits typed while saving are newer than what was saved:
+          // keep the editor open on the saved event, named unsaved.
+          if (saved?.id) state.editing = saved;
+          editorOpenedSnapshot = submittedSnapshot;
+          status.textContent = 'Saved. Changes you typed while saving are still here, unsaved — save again to keep them.';
+          setEditorBusy(false);
+        } else {
+          closeEditor();
+        }
         await load();
       } catch (err) {
         status.textContent = err?.message || String(err);
+        setEditorBusy(false);
       } finally {
         release();
       }
     });
 
-    editorEl.querySelector('[data-cal="cancel"]').addEventListener('click', closeEditor);
+    editorEl.querySelector('[data-cal="cancel"]').addEventListener('click', async () => {
+      if (await confirmDiscardEditor()) closeEditor();
+    });
     const skipBtn = editorEl.querySelector('[data-cal="skip"]');
     if (skipBtn) skipBtn.addEventListener('click', async () => {
       if (skipBtn.disabled) return;
-      skipBtn.disabled = true;
+      // P44-UI37: skipping closed the editor over unsaved edits.
+      if (!(await confirmDiscardEditor())) return;
+      setEditorBusy(true);
       try {
         await apiFetch(`/calendar/events/${encodeURIComponent(ev.id)}/exceptions`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -374,7 +495,7 @@ export async function renderCalendarPage(bodyEl) {
       } catch (err) {
         showToast({ type: 'error', title: 'Could not skip that occurrence',
           message: err?.message || String(err) });
-        skipBtn.disabled = false;
+        setEditorBusy(false);
       }
     });
     const duplicateBtn = editorEl.querySelector('[data-cal="duplicate"]');
@@ -382,7 +503,7 @@ export async function renderCalendarPage(bodyEl) {
       // P12-CAPABILITY: copy the saved event (not unsaved edits) so a
       // similar event next week is one click, then edit the copy.
       if (duplicateBtn.disabled) return;
-      duplicateBtn.disabled = true;
+      setEditorBusy(true);
       try {
         const copy = await (await apiFetch('/calendar/events', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -396,24 +517,28 @@ export async function renderCalendarPage(bodyEl) {
           }),
         })).json();
         showToast({ type: 'success', title: 'Event duplicated',
-          message: 'You are now editing the copy — change its date and save.' });
-        openEditor(copy, copy.starts_at);
+          message: 'The copy is in the calendar. Change its date and save.' });
+        setEditorBusy(false);
+        // Unsaved edits here are asked about before the copy
+        // replaces them; declining keeps both.
+        await openEditor(copy, copy.starts_at);
         await load();
       } catch (err) {
         editorEl.querySelector('[data-cal-form-status]').textContent =
           err?.message || String(err);
-        duplicateBtn.disabled = false;
+        setEditorBusy(false);
       }
     });
     const deleteBtn = editorEl.querySelector('[data-cal="delete"]');
     if (deleteBtn) deleteBtn.addEventListener('click', async () => {
       if (deleteBtn.disabled) return;
-      deleteBtn.disabled = true;
+      if (!(await confirmDiscardEditor())) return;
+      setEditorBusy(true);
       const ok = await showConfirmDialog({
         title: 'Delete event?', message: `“${ev.title}” will be deleted.`,
         confirmLabel: 'Delete',
       });
-      if (!ok) { deleteBtn.disabled = false; return; }
+      if (!ok) { setEditorBusy(false); return; }
       try {
         await apiFetch(`/calendar/events/${encodeURIComponent(ev.id)}`, { method: 'DELETE' });
         showToast({ type: 'success', title: 'Event deleted' });
@@ -422,16 +547,20 @@ export async function renderCalendarPage(bodyEl) {
       } catch (err) {
         showToast({ type: 'error', title: 'Could not delete that event',
           message: err?.message || String(err) });
-        deleteBtn.disabled = false;
+        setEditorBusy(false);
       }
     });
   }
 
+  let subsLoadedOnce = false;
   async function loadSubscriptions() {
     const wrap = bodyEl.querySelector('[data-cal-subscriptions]');
     try {
       const data = await (await apiFetch('/calendar/subscriptions')).json();
-      const subs = data.subscriptions || [];
+      const subs = (Array.isArray(data.subscriptions) ? data.subscriptions : [])
+        .filter((x) => x && typeof x === 'object')
+        .map((x) => ({ ...x, name: String(x.name || '(unnamed subscription)'),
+          url_host: String(x.url_host || '') }));
       wrap.innerHTML = subs.length ? subs.map((s) => `
         <div class="calendar-agenda-row">
           <span><strong>${escapeHtml(s.name)}</strong>
@@ -445,14 +574,28 @@ export async function renderCalendarPage(bodyEl) {
         </div>`).join('')
         : '<p class="settings-hint">No subscriptions. Paste a private iCal link above to mirror another calendar here.</p>';
       syncRovingTabStops(wrap, '[data-cal-sub-action]');
+      subsLoadedOnce = true;
+      bodyEl.querySelector('[data-cal-sub-status]').textContent = '';
     } catch (err) {
-      wrap.innerHTML = `<p class="team-error" role="alert">Could not load subscriptions: ${escapeHtml(err?.message || String(err))}</p>
+      // P39-UI32: a refresh failure wiped the shown subscriptions.
+      if (!subsLoadedOnce) {
+        wrap.innerHTML = `<p class="team-error" role="alert">Could not load subscriptions: ${escapeHtml(err?.message || String(err))}</p>
+          <button type="button" class="btn-secondary btn-sm" data-cal-sub-retry>Try again</button>`;
+        return;
+      }
+      const status = bodyEl.querySelector('[data-cal-sub-status]');
+      status.innerHTML = `Subscriptions could not be loaded (${escapeHtml(err?.message || String(err))}).
+        The list below may be out of date.
         <button type="button" class="btn-secondary btn-sm" data-cal-sub-retry>Try again</button>`;
     }
   }
 
+  let chipSeq = 0;
   bodyEl.addEventListener('click', async (e) => {
-    if (e.target.closest('[data-cal-retry]')) { await load(); return; }
+    if (e.target.closest('[data-cal-retry]')) {
+      if (failedWindow) { state.view = failedWindow.view; state.anchor = new Date(failedWindow.anchor); }
+      await load(); return;
+    }
     if (e.target.closest('[data-cal-sub-retry]')) { await loadSubscriptions(); return; }
     const viewBtn = e.target.closest('[data-cal-view]');
     if (viewBtn) { state.view = viewBtn.dataset.calView; await load(); return; }
@@ -467,10 +610,14 @@ export async function renderCalendarPage(bodyEl) {
     }
     const chip = e.target.closest('[data-cal-event]');
     if (chip) {
+      // P39-UI32: a slow earlier chip could replace the editor for
+      // the event clicked last.
+      const seq = ++chipSeq;
       try {
         const ev = await (await apiFetch(
           `/calendar/events/${encodeURIComponent(chip.dataset.calEvent)}`)).json();
-        openEditor(ev, chip.dataset.calOccurrence);
+        if (seq !== chipSeq) return;
+        await openEditor(ev, chip.dataset.calOccurrence);
       } catch (err) {
         showToast({ type: 'error', title: 'Could not open that event',
           message: err?.message || String(err) });
@@ -482,7 +629,8 @@ export async function renderCalendarPage(bodyEl) {
     const syncBtn = e.target.closest('[data-cal-sync]');
     if (syncBtn) {
       if (syncBtn.disabled) return;
-      syncBtn.disabled = true;
+      bodyEl.querySelectorAll('[data-cal-sub-action]')
+        .forEach((b) => { b.disabled = true; });
       try {
         const data = await (await apiFetch(
           `/calendar/subscriptions/${encodeURIComponent(syncBtn.dataset.calSync)}/sync`,
@@ -494,20 +642,26 @@ export async function renderCalendarPage(bodyEl) {
       } catch (err) {
         showToast({ type: 'error', title: 'Could not sync that subscription',
           message: err?.message || String(err) });
-        syncBtn.disabled = false;
+        bodyEl.querySelectorAll('[data-cal-sub-action]')
+          .forEach((b) => { b.disabled = false; });
       }
       return;
     }
     const unsubBtn = e.target.closest('[data-cal-unsub]');
     if (unsubBtn) {
       if (unsubBtn.disabled) return;
-      unsubBtn.disabled = true;
+      bodyEl.querySelectorAll('[data-cal-sub-action]')
+        .forEach((b) => { b.disabled = true; });
       const ok = await showConfirmDialog({
         title: 'Remove subscription?',
         message: 'Its mirrored events will be removed too.',
         confirmLabel: 'Remove',
       });
-      if (!ok) { unsubBtn.disabled = false; return; }
+      if (!ok) {
+        bodyEl.querySelectorAll('[data-cal-sub-action]')
+          .forEach((b) => { b.disabled = false; });
+        return;
+      }
       try {
         await apiFetch(`/calendar/subscriptions/${encodeURIComponent(unsubBtn.dataset.calUnsub)}`,
           { method: 'DELETE' });
@@ -515,7 +669,8 @@ export async function renderCalendarPage(bodyEl) {
       } catch (err) {
         showToast({ type: 'error', title: 'Could not remove that subscription',
           message: err?.message || String(err) });
-        unsubBtn.disabled = false;
+        bodyEl.querySelectorAll('[data-cal-sub-action]')
+          .forEach((b) => { b.disabled = false; });
       }
       return;
     }
@@ -535,6 +690,9 @@ export async function renderCalendarPage(bodyEl) {
     if (action === 'export') {
       // P12-STRESS: a failed export used to throw uncaught (no
       // feedback at all). Report it; never download an error body.
+      const exportBtn = e.target.closest('[data-cal="export"]');
+      if (exportBtn?.disabled) return;
+      if (exportBtn) exportBtn.disabled = true;
       try {
         const res = await apiFetch('/calendar/export.ics');
         const blob = await res.blob();
@@ -546,6 +704,8 @@ export async function renderCalendarPage(bodyEl) {
       } catch (err) {
         showToast({ type: 'error', title: 'Export failed',
           message: err?.message || String(err) });
+      } finally {
+        if (exportBtn) exportBtn.disabled = false;
       }
       return;
     }
@@ -584,7 +744,8 @@ export async function renderCalendarPage(bodyEl) {
       });
       const data = await (await apiFetch(`/calendar/events?${params}`)).json();
       if (seq !== searchSeq) return;
-      const hits = data.events || [];
+      bodyEl.querySelector('[data-cal-search-status]').textContent = '';
+      const hits = normalizeEvents(data.events).events;
       searchClear.hidden = false;
       searchOffset += hits.length;
       if (append) {
@@ -592,7 +753,7 @@ export async function renderCalendarPage(bodyEl) {
           ?.insertAdjacentHTML('beforeend', hits.map(searchRow).join(''));
       } else {
         searchResults.innerHTML = hits.length
-          ? `<div class="calendar-agenda"><h4>${data.total} match${data.total === 1 ? '' : 'es'} for “${escapeHtml(q)}”</h4><div data-cal-search-list>${
+          ? `<div class="calendar-agenda"><h4>${Number(data.total) || hits.length} match${data.total === 1 ? '' : 'es'} for “${escapeHtml(q)}”</h4><div data-cal-search-list>${
             hits.map(searchRow).join('')}</div></div>`
           : `<p class="settings-hint">No events match “${escapeHtml(q)}”.</p>`;
       }
@@ -602,13 +763,20 @@ export async function renderCalendarPage(bodyEl) {
         more.type = 'button';
         more.className = 'btn-secondary btn-sm';
         more.setAttribute('data-cal-search-more', '');
-        more.textContent = `Load more matches (showing ${searchOffset} of ${data.total})`;
+        more.textContent = `Load more matches (showing ${searchOffset} of ${Number(data.total) || searchOffset})`;
         more.addEventListener('click', () => { void runSearch(true); });
         searchResults.append(more);
       }
     } catch (err) {
       if (seq === searchSeq) {
-        searchResults.innerHTML = `<p class="team-error" role="alert">Search failed: ${escapeHtml(err?.message || String(err))}</p>`;
+        // P39-UI32: a failed search (or load-more) wiped the
+        // results already shown. Keep them, labelled, retryable.
+        const status = bodyEl.querySelector('[data-cal-search-status]');
+        status.innerHTML = `Search failed (${escapeHtml(err?.message || String(err))}).
+          ${searchResults.textContent.trim() ? 'The matches below may be out of date.' : ''}
+          <button type="button" class="btn-secondary btn-sm" data-cal-search-retry>Try again</button>`;
+        status.querySelector('[data-cal-search-retry]')
+          .addEventListener('click', () => { void runSearch(append); });
       }
     } finally {
       if (append) searchLoading = false;
@@ -620,6 +788,10 @@ export async function renderCalendarPage(bodyEl) {
       void runSearch();
     });
   searchClear.addEventListener('click', () => {
+    // P39-UI32: clearing did not stop an in-flight search landing
+    // after the clear and resurrecting the results.
+    searchSeq += 1;
+    bodyEl.querySelector('[data-cal-search-status]').textContent = '';
     bodyEl.querySelector('[data-cal-search]').value = '';
     searchResults.innerHTML = '';
     searchClear.hidden = true;
@@ -627,9 +799,12 @@ export async function renderCalendarPage(bodyEl) {
     searchOffset = 0;
   });
 
+  let importing = false;
   bodyEl.querySelector('[data-cal-import]').addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || importing) { e.target.value = ''; return; }
+    importing = true;
+    e.target.disabled = true;
     // P12-STRESS: a refused import (too large, too many events,
     // malformed) used to throw uncaught — no toast, and the file
     // input kept the file so re-picking it did nothing.
@@ -641,13 +816,15 @@ export async function renderCalendarPage(bodyEl) {
       })).json();
       showToast({
         type: 'success', title: 'Import complete',
-        message: `${data.imported} new, ${data.updated} updated, ${data.skipped} skipped`,
+        message: `${Number(data.imported) || 0} new, ${Number(data.updated) || 0} updated, ${Number(data.skipped) || 0} skipped`,
       });
       await load();
     } catch (err) {
       showToast({ type: 'error', title: 'Import failed',
         message: err?.message || String(err) });
     } finally {
+      importing = false;
+      e.target.disabled = false;
       e.target.value = '';
     }
   });
@@ -662,6 +839,8 @@ export async function renderCalendarPage(bodyEl) {
     }
     const release = guardSubmit(e);
     if (!release) return;
+    const submitted = JSON.stringify(
+      [...e.target.querySelectorAll('input')].map((el) => el.value));
     const form = new FormData(e.target);
     try {
       const data = await (await apiFetch('/calendar/subscriptions', {
@@ -671,7 +850,14 @@ export async function renderCalendarPage(bodyEl) {
       showToast(data.sync?.ok
         ? { type: 'success', title: 'Subscribed and synced' }
         : { type: 'error', title: 'Subscribed, sync failed', message: data.sync?.error || '' });
-      e.target.reset();
+      // P39-UI32: reset wiped a next link typed while subscribing.
+      if (JSON.stringify([...e.target.querySelectorAll('input')]
+          .map((el) => el.value)) === submitted) {
+        e.target.reset();
+      } else {
+        showToast({ type: 'info', title: 'Kept what you typed while subscribing',
+          message: 'It is still in the subscribe boxes, not subscribed yet.' });
+      }
       await Promise.all([load(), loadSubscriptions()]);
     } catch (err) {
       showToast({ type: 'error', title: 'Could not subscribe', message: err?.message || String(err) });

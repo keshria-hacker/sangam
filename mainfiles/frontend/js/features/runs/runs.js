@@ -132,6 +132,10 @@ export async function renderArtifactsTab(bodyEl) {
 async function loadOpsStrip(bodyEl) {
   const strip = bodyEl.querySelector('#opsStrip');
   if (!strip) return;
+  // P44-PERF: single-flight on the 15 s tick (slow links stacked
+  // checks), and an identical rounded render is not repainted.
+  if (strip.dataset.opsInFlight) return;
+  strip.dataset.opsInFlight = '1';
   try {
     const d = await (await apiFetch('/ops/resources')).json();
     if (!strip.isConnected) return;
@@ -140,12 +144,22 @@ async function loadOpsStrip(bodyEl) {
     const cpu = d.cpu || {}; const mem = d.memory || {}; const disk = d.disk || {};
     // P14-UI7: plain first — load average and core count are
     // developer depth, kept in the tooltip one hover deeper.
-    strip.innerHTML = `<p class="settings-hint" data-ops-strip title="Health ${escapeHtml(d.health?.status || 'unknown')}${cpu.load_1m != null ? ` · load ${escapeHtml(String(cpu.load_1m))}${cpu.cores ? ` / ${escapeHtml(String(cpu.cores))} cores` : ''}` : ''}">
+    const html = `<p class="settings-hint" data-ops-strip title="Health ${escapeHtml(d.health?.status || 'unknown')}${cpu.load_1m != null ? ` · load ${escapeHtml(String(cpu.load_1m))}${cpu.cores ? ` / ${escapeHtml(String(cpu.cores))} cores` : ''}` : ''}">
       This computer · processor ${escapeHtml(pct(cpu.used_percent))} busy
       · memory ${escapeHtml(pct(mem.used_percent))} used (${escapeHtml(gb(mem.available_bytes))} free)
       · storage ${escapeHtml(pct(disk.used_percent))} used (${escapeHtml(gb(disk.free_bytes))} free)</p>`;
+    if (strip.dataset.opsHtml !== html) {
+      strip.dataset.opsHtml = html;
+      strip.innerHTML = html;
+    }
   } catch {
-    if (strip.isConnected) strip.innerHTML = '<p class="settings-hint">Computer resources unavailable.</p>';
+    const html = '<p class="settings-hint">Computer resources unavailable.</p>';
+    if (strip.isConnected && strip.dataset.opsHtml !== html) {
+      strip.dataset.opsHtml = html;
+      strip.innerHTML = html;
+    }
+  } finally {
+    delete strip.dataset.opsInFlight;
   }
 }
 
@@ -860,8 +874,22 @@ async function loadCrewDetail(bodyEl) {
   const crewId = view.openId;
   const seq = (view.crewDetailSeq = (view.crewDetailSeq || 0) + 1);
   detail.style.overflowWrap = 'anywhere';
+  view.crewDetailInFlight = (view.crewDetailInFlight || 0) + 1;
   try {
-    const crew = await (await apiGet(`/crew/runs/${encodeURIComponent(crewId)}`)).json();
+    // P44-PERF: conditional poll — an unchanged crew (the common
+    // case between worker transitions) answers 304/0 B instead of
+    // every worker's result + diff, and the render below is skipped
+    // entirely, so review-note drafts and focus are never churned.
+    // The ETag is per crew: opening another crew starts unconditional.
+    const etag = view.crewEtagId === crewId ? view.crewEtag : null;
+    const res = await apiFetch(`/crew/runs/${encodeURIComponent(crewId)}`, {
+      headers: etag ? { 'X-Sangam-If-None-Match': etag } : {},
+    });
+    if (seq !== view.crewDetailSeq || view.openId !== crewId || !detail.isConnected) return;
+    if (res.status === 304) return; // unchanged: keep the render
+    view.crewEtag = res.headers.get('etag') || null;
+    view.crewEtagId = crewId;
+    const crew = await res.json();
     if (seq !== view.crewDetailSeq || view.openId !== crewId || !detail.isConnected) return;
     view.openStatus = crew.status;
     const captured = captureCrewDrafts(detail);
@@ -873,6 +901,8 @@ async function loadCrewDetail(bodyEl) {
       + '<button type="button" class="btn-secondary btn-sm" data-crew-detail-retry>Try again</button>';
     detail.querySelector('[data-crew-detail-retry]')
       ?.addEventListener('click', () => void loadCrewDetail(bodyEl));
+  } finally {
+    view.crewDetailInFlight -= 1;
   }
 }
 
@@ -882,6 +912,10 @@ async function refreshOpenCrewDetail(bodyEl) {
   // Only poll a crew that is still running — a finished crew's detail
   // is static, and re-rendering it would wipe a review form mid-type.
   if (view.openStatus !== 'running' && view.openStatus !== 'cancelling') return;
+  // P44-PERF: single-flight — on a link slower than the 5 s tick,
+  // polls stacked and each shipped the full crew payload. Explicit
+  // loads (open, review, cancel) still run immediately.
+  if (view.crewDetailInFlight) return;
   await loadCrewDetail(bodyEl);
 }
 
@@ -1197,7 +1231,14 @@ async function loadLive(bodyEl) {
 
 async function refreshLive(bodyEl, snapshot) {
   try {
-    const data = await (await apiFetch('/runs/live?active_only=true', { signal: snapshot.controller.signal })).json();
+    // P41-PERF: conditional poll — unchanged live list is 304/0 B.
+    const res = await apiFetch('/runs/live?active_only=true', {
+      signal: snapshot.controller.signal,
+      headers: snapshot.etag ? { 'X-Sangam-If-None-Match': snapshot.etag } : {},
+    });
+    if (res.status === 304) { renderLive(bodyEl, snapshot); return; }
+    snapshot.etag = res.headers.get('etag') || snapshot.etag;
+    const data = await res.json();
     if (!Array.isArray(data.runs)) throw new Error('Invalid live runs response.');
     snapshot.ready = true;
     snapshot.runs = data.runs.filter((run) => activeServerStates.has(run.state) || run.browser_running || run.browser_paused);

@@ -14,7 +14,8 @@ import asyncio
 import json
 from datetime import UTC, datetime
 
-from fastapi import BackgroundTasks, Depends, HTTPException
+from backend.conditional_json import conditional_json
+from fastapi import BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import desc, select
@@ -287,9 +288,14 @@ async def list_runs(db: AsyncSession = Depends(get_db),
 
 
 @router.get("/data-analysis/runs/{run_id}")
-async def get_run(run_id: str, db: AsyncSession = Depends(get_db),
+async def get_run(run_id: str, request: Request = None,
+                  db: AsyncSession = Depends(get_db),
                   user=Depends(get_current_user)):
-    return _run_out(await _get_owned_run(db, run_id, user.id))
+    # P42-PERF: the workspace polls this every second while a run
+    # executes and the payload carries steps + result/chart; an
+    # unchanged run revalidates by ETag (304, no body), P40 pattern.
+    return conditional_json(
+        request, _run_out(await _get_owned_run(db, run_id, user.id)))
 
 
 @router.post("/data-analysis/runs/{run_id}/rerun", status_code=202)
