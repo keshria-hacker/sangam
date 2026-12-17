@@ -324,8 +324,8 @@ export const SETTINGS_SCHEMA = [
     default: false, category: 'research' },
 
   // ---- Voice ----
-  { key: 'voiceAutoSpeak', label: 'Auto-speak responses', type: 'boolean',
-    default: false, category: 'voice_output', description: 'Read responses aloud automatically.' },
+  { key: 'voiceAutoSpeak', label: 'Speak replies aloud by default', type: 'boolean',
+    default: false, category: 'voice_output', description: 'Read typed-chat replies aloud automatically. Voice conversation always speaks.' },
   { key: 'voiceId', label: 'Voice', description: 'TTS voice.', type: 'string',
     default: '', category: 'voice_output', placeholder: 'Pick a voice in the Voice section below' },
   { key: 'voiceSpeed', label: 'Speech speed', type: 'number',

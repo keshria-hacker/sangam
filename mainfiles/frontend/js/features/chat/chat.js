@@ -2762,6 +2762,43 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // model call — it works with a weak model or no model at all.
     // A compound ask ("open image tab and create a cat") opens
     // first, then the model does the rest of the same message.
+    // P48-WAKE instant commands ride the same pre-routing: time,
+    // what needs me, note/reminder, calculate, spoken replies,
+    // stop/undo — no model, no key, no net. Typed and spoken
+    // turns share this send, so both get them. The exchange is
+    // shown in the transcript (local only, not saved to chat
+    // history; a saved note/reminder itself persists) and spoken
+    // when a voice session or spoken-by-default is on.
+    if (text && files.length === 0 && !source
+        && elements.messageInput?.value === draft) {
+      try {
+        const instant = await import('./instant_commands.js');
+        if (instant.isInstantCandidate(text)
+            && elements.messageInput?.value === draft) {
+          const done = await instant.tryInstantCommand(text);
+          if (done && elements.messageInput?.value === draft) {
+            elements.messageInput.value = '';
+            elements.messageInput.dispatchEvent(
+              new Event('input', { bubbles: true }));
+            autoResizeTextarea();
+            const userMsg = { role: 'user', content: text,
+              created_at: new Date().toISOString() };
+            const replyMsg = { role: 'assistant',
+              content: `${done.message}\n\n— Instant command, `
+                + 'no model used.',
+              created_at: new Date().toISOString() };
+            setMessages([...getMessages(), userMsg, replyMsg]);
+            elements.messages?.appendChild(buildMessageNode(userMsg));
+            elements.messages?.appendChild(buildMessageNode(replyMsg));
+            scrollToBottom(true);
+            import('../voice/voice.js')
+              .then((m) => m.maybeAutoSpeak(done.message))
+              .catch(() => {});
+            return;
+          }
+        }
+      } catch { /* instant path must never block sending */ }
+    }
     if (text && files.length === 0 && !source) {
       try {
         const surfaceActions = await import('./surface_actions.js');
