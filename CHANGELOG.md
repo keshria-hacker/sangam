@@ -1,5 +1,33 @@
 # Sangam changelog
 
+## Phase 51 (2026-12-17) — P51-OFFICE-EVERYDAY
+- Spreadsheet: the recorded pure-local tail closes —
+  CONCATENATE (legacy scalar join), PEARSON, GAUSS,
+  PHI, EUROCONVERT (21 fixed euro rates, rounding
+  and triangulation verified), NUMBERSTRING (Chinese
+  ordinary/formal/digit-by-digit forms) and the
+  FORECAST.ETS family (AAA exponential smoothing
+  fitted to the entered series, auto seasonality,
+  duplicate aggregation, missing-point completion,
+  monthly step, CONFINT/SEASONALITY/STAT). Spellings
+  verified against LibreOffice 24.2.7.2: the ETS
+  four ride `_xlfn.` in XLSX and `COM.MICROSOFT.` in
+  ODS and calculate in both, GAUSS/PHI `_xlfn.`/bare,
+  the legacy three bare, NUMBERSTRING `_xlfn.`
+  preserved and read #NAME? there (ODS note names
+  it); Sangam-exported files opened by LibreOffice
+  matched. 10 functions, KNOWN_FUNCTIONS 492→502,
+  both engines, 200-formula parity max relative
+  difference 6.6e-9 (the ETS fit); CELL/INFO stay
+  #NAME? (no faked platform identity) and the
+  service-/pivot-bound names remain.
+- Eight no-AI everyday tools on existing surfaces:
+  clove a tree, cocoa pods to dry beans, mahua
+  flowers, duck eggs, spirulina tanks, moringa
+  powder, chironji kernels, camel milk — exact
+  Decimal/paise, plain refusals, a missing price
+  never fakes a margin, no live rate claimed.
+  Record: `docs/planning/phase51/P51-OFFICE.md`.
 ## Phase 50 (2026-12-17) — P50-DOCS
 - Docs accuracy vs the measured Phase 49 tree (1,352 routes /
   111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files
