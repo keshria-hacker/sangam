@@ -1,0 +1,212 @@
+/**
+ * Voice session (P47-VOICE) — talk to Sangam, Sangam talks back.
+ *
+ * A spoken turn is transcribed and sent through the SAME chat send
+ * a typed turn uses: same model, same tools, same approval gate.
+ * There is no second voice brain and no voice-only tool list.
+ * Replies are spoken by default while the session is on (server
+ * TTS, browser read-aloud fallback) and shown as captions here and
+ * in the transcript. Interrupt by tapping Interrupt / the
+ * microphone, or by speaking loudly (level monitor, headphones
+ * work best). Ending the session restores the user's own
+ * auto-speak / auto-send settings untouched — the session flag is
+ * separate and never persisted.
+ *
+ * No wake word: no on-device engine is bundled and browser speech
+ * recognition is not on-device everywhere, so always-listening
+ * would be neither private nor honest (see /voice/manifest).
+ */
+import { showToast } from '../../shared/toast.js';
+import {
+  cleanForSpeech, getDictState, isSpeaking, onVoiceState,
+  stopSpeaking, toggleRecording,
+} from './controller.js';
+
+let active = false;
+let announcedApprovals = new Set();
+let bargeStream = null;
+let bargeTimer = null;
+let bargeLoudChecks = 0;
+let speakingSince = 0;
+
+export function isVoiceSessionActive() { return active; }
+
+function captionEl() { return document.getElementById('voiceCaption'); }
+function captionTextEl() {
+  return document.querySelector('[data-voice-caption-text]');
+}
+
+export function setVoiceCaption(text) {
+  const el = captionTextEl();
+  if (el && text) el.textContent = text;
+}
+
+function syncSessionUi() {
+  const bar = captionEl();
+  if (bar) bar.hidden = !active;
+  const btn = document.getElementById('voiceSessionBtn');
+  if (btn) {
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.classList.toggle('toggle-on', active);
+    const label = btn.querySelector('[data-voice-session-label]');
+    if (label) label.textContent = active ? 'Voice on' : 'Voice conversation';
+  }
+  const interrupt = document.querySelector('[data-voice-interrupt]');
+  if (interrupt) interrupt.hidden = !(active && isSpeaking());
+}
+
+/** Start listening for the next spoken turn. */
+export function listenForTurn() {
+  if (!active) return;
+  if (getDictState() === 'idle') void toggleRecording();
+  setVoiceCaption('Listening… speak, then tap the microphone to send.');
+}
+
+/** Barge-in: stop the spoken reply cleanly and listen instead. */
+export function bargeIn() {
+  stopBargeMonitor();
+  stopSpeaking();
+  if (active) listenForTurn();
+}
+
+export function startVoiceSession() {
+  if (active) return;
+  active = true;
+  window.__sangamVoiceSession = true;
+  announcedApprovals = new Set();
+  syncSessionUi();
+  setVoiceCaption(
+    'Voice on. Replies will be read aloud and shown here. '
+    + 'Tap Interrupt to stop Sangam talking.');
+  listenForTurn();
+}
+
+export function stopVoiceSession() {
+  if (!active) return;
+  active = false;
+  window.__sangamVoiceSession = false;
+  stopBargeMonitor();
+  stopSpeaking();
+  syncSessionUi();
+}
+
+export function toggleVoiceSession() {
+  if (active) stopVoiceSession();
+  else startVoiceSession();
+}
+
+/** A finished reply: caption it (spoken by maybeAutoSpeak). */
+export function noteVoiceReply(text) {
+  if (!active || !text) return;
+  const clean = cleanForSpeech(text);
+  setVoiceCaption(clean.length > 280 ? `${clean.slice(0, 280)}…` : clean);
+}
+
+// --- Speak-to-interrupt monitor -------------------------------------
+// While Sangam speaks in a session, watch the microphone level. A
+// loud, sustained level after a short grace period is treated as
+// the user talking over Sangam: stop speech, start listening.
+// Speakers can false-trigger this — the caption says headphones
+// work best, and tap Interrupt always works. The mic stream is
+// closed the moment speech ends or the session stops.
+const BARGE_RMS = 0.22;
+const BARGE_CHECKS = 3; // ~300 ms sustained
+const BARGE_GRACE_MS = 700;
+
+async function startBargeMonitor() {
+  if (!active || bargeStream || !navigator.mediaDevices?.getUserMedia) return;
+  try {
+    bargeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch { return; } // tap interrupt still works
+  if (!active || !isSpeaking()) { stopBargeMonitor(); return; }
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const source = ctx.createMediaStreamSource(bargeStream);
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 512;
+  source.connect(analyser);
+  const samples = new Float32Array(analyser.fftSize);
+  bargeLoudChecks = 0;
+  bargeTimer = window.setInterval(() => {
+    analyser.getFloatTimeDomainData(samples);
+    let sum = 0;
+    for (const v of samples) sum += v * v;
+    const rms = Math.sqrt(sum / samples.length);
+    if (Date.now() - speakingSince > BARGE_GRACE_MS && rms > BARGE_RMS) {
+      bargeLoudChecks += 1;
+      if (bargeLoudChecks >= BARGE_CHECKS) {
+        void ctx.close().catch(() => {});
+        bargeIn();
+      }
+    } else {
+      bargeLoudChecks = 0;
+    }
+  }, 100);
+  bargeStream.__ctx = ctx;
+}
+
+function stopBargeMonitor() {
+  if (bargeTimer) { window.clearInterval(bargeTimer); bargeTimer = null; }
+  if (bargeStream) {
+    bargeStream.getTracks().forEach((t) => t.stop());
+    void bargeStream.__ctx?.close?.().catch(() => {});
+    bargeStream = null;
+  }
+  bargeLoudChecks = 0;
+}
+
+/** Wire the session button, caption bar, and event hooks once. */
+export function initVoiceSession() {
+  const btn = document.getElementById('voiceSessionBtn');
+  if (!btn || btn.dataset.voiceSessionWired) return;
+  btn.dataset.voiceSessionWired = '1';
+  btn.addEventListener('click', () => {
+    if (!active && window.__sangamVoiceInputReady === false) {
+      showToast({ type: 'info', title: 'Voice input is not ready',
+        message: 'Install a speech-to-text engine, or turn on '
+          + 'Browser voice typing in Settings, then try again.' });
+      return;
+    }
+    toggleVoiceSession();
+  });
+  document.querySelector('[data-voice-interrupt]')
+    ?.addEventListener('click', () => bargeIn());
+  document.querySelector('[data-voice-stop]')
+    ?.addEventListener('click', () => stopVoiceSession());
+  document.querySelector('[data-voice-listen]')
+    ?.addEventListener('click', () => listenForTurn());
+
+  onVoiceState((state) => {
+    syncSessionUi();
+    if (!active) return;
+    if (state === 'speaking') {
+      speakingSince = Date.now();
+      void startBargeMonitor();
+    } else if (state === 'idle') {
+      stopBargeMonitor();
+    }
+  });
+  document.addEventListener('sangam:dictation-interim', (e) => {
+    if (active && e.detail?.text) setVoiceCaption(`Hearing: ${e.detail.text}`);
+  });
+  document.addEventListener('sangam:dictation-transcribed', (e) => {
+    if (active && e.detail?.text) {
+      setVoiceCaption(`You said: ${e.detail.text}`);
+    }
+  });
+  // Two-way telling: an approval arriving mid-session is announced
+  // in the caption and spoken, once per approval. Sensitive ones
+  // say plainly that a tap on the card is required.
+  document.addEventListener('sangam:approval-pending', async (e) => {
+    if (!active) return;
+    const { id, label, sensitive } = e.detail || {};
+    if (!id || announcedApprovals.has(id)) return;
+    announcedApprovals.add(id);
+    const prompt = sensitive
+      ? `Approval needed: ${label}. This one needs your tap on Allow or Deny.`
+      : `Approval needed: ${label}. Say yes or no, or tap Allow or Deny.`;
+    setVoiceCaption(prompt);
+    const { speak } = await import('./controller.js');
+    void speak(prompt);
+  });
+  syncSessionUi();
+}
