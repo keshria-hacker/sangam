@@ -25,9 +25,14 @@ export const EMOJI = [
   ['book', '📚'], ['code', '💻'], ['bug', '🐛'], ['sparkles', '✨'],
 ];
 
+// FIX2-CHAT: caches expire and a failed load is never cached —
+// before, one transient failure (or a skill/folder added later)
+// left the $/# menus empty until a full reload.
+const TRIGGER_CACHE_MS = 60000;
 let skillsCache = null;
+let skillsCacheAt = 0;
 async function loadSkills() {
-  if (skillsCache) return skillsCache;
+  if (skillsCache && Date.now() - skillsCacheAt < TRIGGER_CACHE_MS) return skillsCache;
   try {
     const data = await (await apiFetch('/skills')).json();
     const list = Array.isArray(data) ? data : (data.skills || data.items || []);
@@ -35,13 +40,15 @@ async function loadSkills() {
       name: String(s.name || s.title || s.id || ''),
       desc: String(s.description || ''),
     })).filter((s) => s.name);
-  } catch { skillsCache = []; }
+    skillsCacheAt = Date.now();
+  } catch { return skillsCache || []; }
   return skillsCache;
 }
 
 let knowledgeCache = null;
+let knowledgeCacheAt = 0;
 async function loadKnowledge() {
-  if (knowledgeCache) return knowledgeCache;
+  if (knowledgeCache && Date.now() - knowledgeCacheAt < TRIGGER_CACHE_MS) return knowledgeCache;
   try {
     const data = await (await apiFetch('/knowledge/watched-folders')).json();
     const list = Array.isArray(data) ? data : (data.folders || data.sources || []);
@@ -49,7 +56,8 @@ async function loadKnowledge() {
       name: String(f.name || f.label || f.path || f.id || ''),
       desc: 'Watched knowledge folder',
     })).filter((f) => f.name);
-  } catch { knowledgeCache = []; }
+    knowledgeCacheAt = Date.now();
+  } catch { return knowledgeCache || []; }
   return knowledgeCache;
 }
 

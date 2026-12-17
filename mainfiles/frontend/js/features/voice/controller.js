@@ -144,6 +144,8 @@ let dictTarget = null; // P16-REF2: field dictation lands in
 let dictCallback = null; // P47-VOICE: one-shot transcript consumer
 let browserRec = null; // P47-VOICE: browser voice-typing session
 let dictCancelled = false; // Escape during transcription: insert nothing, send nothing
+let dictStarting = false; // FIX2-CHAT: getUserMedia in flight (state still idle)
+let dictStartToken = 0;
 
 export function getDictState() { return dictState; }
 
@@ -222,7 +224,11 @@ function deliverTranscript(text) {
   const target = (dictTarget && dictTarget.isConnected) ? dictTarget : input;
   dictTarget = null;
   if (target && clean && insertDictated(target, clean)) {
-    if (getSetting('voiceAutoSend') === true || window.__sangamVoiceSession) {
+    // FIX2-CHAT: auto-send only for the composer itself — dictating
+    // into another field must not fire the chat Send button and
+    // send whatever draft happened to be sitting there.
+    if (target === input
+        && (getSetting('voiceAutoSend') === true || window.__sangamVoiceSession)) {
       document.querySelector('[data-chat-field="sendBtn"], #sendBtn')?.click();
     }
   }
@@ -290,7 +296,7 @@ function startBrowserDictation() {
 
 export async function toggleRecording() {
   if (dictState === 'recording') { stopRecording(false); return; }
-  if (dictState !== 'idle') return;
+  if (dictState !== 'idle' || dictStarting) return;
   dictCancelled = false;
   stopSpeaking(); // mic-start stops speech (tap barge-in)
   if (window.__sangamServerStt === false
@@ -302,8 +308,19 @@ export async function toggleRecording() {
     showToast({ type: 'error', title: 'Recording not supported in this browser' });
     return;
   }
+  // FIX2-CHAT: while the mic prompt is pending the state is still
+  // idle, so a second tap started a second recorder (the first
+  // stream leaked, mic stuck on) and Stop did nothing, then
+  // recording began anyway. One start at a time; a stop during
+  // the prompt cancels the pending start.
+  dictStarting = true;
+  const startToken = ++dictStartToken;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (startToken !== dictStartToken) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
     recordChunks = [];
     const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
     recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
@@ -321,12 +338,17 @@ export async function toggleRecording() {
       if (el) el.textContent = `${Math.floor((Date.now() - recordStart) / 1000)}s`;
     }, 500);
   } catch (err) {
-    showToast({ type: 'error', title: 'Microphone unavailable', message: err?.message || String(err) });
+    if (startToken === dictStartToken) {
+      showToast({ type: 'error', title: 'Microphone unavailable', message: err?.message || String(err) });
+    }
+  } finally {
+    if (startToken === dictStartToken) dictStarting = false;
   }
 }
 
 /** Stop recording. discard=true throws the audio away. */
 export function stopRecording(discard = false) {
+  if (dictStarting) { dictStartToken++; dictStarting = false; }
   if (browserRec) {
     const rec = browserRec;
     if (discard) { browserRec = null; dictCallback = null; setDictState('idle'); }
@@ -394,7 +416,7 @@ export function stopAllVoice() {
   stopSpeaking();
   dictCallback = null; // a cancelled utterance decides nothing
   dictCancelled = true;
-  if (dictState === 'recording') stopRecording(true);
+  if (dictState === 'recording' || dictStarting) stopRecording(true);
 }
 
 

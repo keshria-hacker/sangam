@@ -66,8 +66,13 @@ export function initGhostCompletion(textarea, signal, { getModel } = {}) {
   }, { signal });
 
   textarea.addEventListener('keydown', (e) => {
-    if (!ghost) return;
+    if (!ghost || e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Tab') {
+      // FIX2-CHAT: the ghost completes the END of the draft; with
+      // the caret elsewhere (or a selection) Tab keeps its normal
+      // job instead of splicing the completion mid-text.
+      if (textarea.selectionStart !== textarea.value.length
+          || textarea.selectionEnd !== textarea.value.length) return;
       e.preventDefault(); e.stopImmediatePropagation();
       const pos = textarea.selectionStart ?? textarea.value.length;
       textarea.value = textarea.value.slice(0, pos) + ghost
@@ -77,7 +82,8 @@ export function initGhostCompletion(textarea, signal, { getModel } = {}) {
       clear();
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     } else if (e.key === 'Escape') {
-      e.preventDefault(); clear();
+      // Dismissing the ghost must not also stop a running reply.
+      e.preventDefault(); e.stopImmediatePropagation(); clear();
     }
   }, { capture: true, signal });
   textarea.addEventListener('blur', clear, { signal });

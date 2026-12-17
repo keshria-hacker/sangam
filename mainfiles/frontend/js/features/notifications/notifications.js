@@ -14,6 +14,7 @@ import { showToast } from '../../shared/toast.js';
 
 let wired = false;
 let loadSeq = 0;
+let undoLoadSeq = 0; // FIX2-CHAT: sequence undo loads like notifications
 
 // P48-UI41: a malformed row (null, id-less, a non-list payload)
 // crashed renderList and read as a load failure, hiding the good
@@ -99,8 +100,12 @@ async function loadUndoList(panel) {
   const list = panel.querySelector('[data-undo-list]');
   const status = panel.querySelector('[data-undo-status]');
   if (!section || !list || !status) return;
+  const seq = ++undoLoadSeq;
   try {
     const data = await (await apiFetch('/undo?limit=10')).json();
+    // FIX2-CHAT: a slow earlier load must not overwrite the list
+    // after an undo (the undone entry reappeared, clickable).
+    if (seq !== undoLoadSeq || !panel.isConnected) return;
     const entries = Array.isArray(data?.entries)
       ? data.entries.filter((e) => e && e.id && e.label) : [];
     section.hidden = false;
@@ -124,6 +129,7 @@ async function loadUndoList(panel) {
       undo.addEventListener('click', async () => {
         if (undo.disabled) return;
         undo.disabled = true;
+        const hadFocus = document.activeElement === undo;
         try {
           const response = await apiPost(
             `/undo/${encodeURIComponent(entry.id)}`, {});
@@ -131,6 +137,12 @@ async function loadUndoList(panel) {
           showToast({ type: 'success', title: 'Undone',
             message: result?.message || entry.label });
           await loadUndoList(panel);
+          // FIX2-CHAT: the clicked button is gone after reload —
+          // keep keyboard focus in the panel, not on <body>.
+          if (hadFocus && !panel.hidden && document.activeElement === document.body) {
+            (panel.querySelector('[data-undo-list] button')
+              || panel.querySelector('[data-notifications-close]'))?.focus();
+          }
         } catch (error) {
           status.textContent = error.message;
           undo.disabled = false;
@@ -140,6 +152,7 @@ async function loadUndoList(panel) {
       return item;
     }));
   } catch {
+    if (seq !== undoLoadSeq) return;
     // The bell still works without the undo list; hide the
     // section rather than showing a stale or broken one.
     section.hidden = true;

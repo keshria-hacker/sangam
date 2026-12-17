@@ -1,5 +1,22 @@
 # Sangam changelog
 
+## Fix-and-perfect round 2 — FIX2-CHAT (2026-12-18)
+- Chat defect hunt (audit + desktop/mobile Chromium probes with
+  real qwen2.5:0.5b), no new features, counts 729/4/0: More-menu
+  Escape works with focus inside; send closes only its own
+  workspace's More; waiting notes survive interval throttling;
+  Auto/fallback Thinking steps use plain model names; workspace
+  picker warms local models; expanded Thinking reasoning paints
+  once per frame; ghost completion IME/caret/Escape guards;
+  $/# trigger caches expire and never cache failure; unsaved
+  message edits preserved; voice session stop ends listening,
+  mic-start race closed, dictation auto-send only from the
+  composer; telling strip re-enable/ack-queue/speak-once/
+  visibility refresh; undo list sequenced with focus kept.
+  Tests: test_fix2_chat 14 failing-first, neighbours 92 passed.
+  Owner retest pending, no push. Record:
+  `docs/planning/phase51/FIX2-CHAT.md`.
+
 ## Phase 51 COMPLETE (2026-12-17)
 - Seven batches merged (Jarvis tools 90→94, UI44 + quoteStyle 181 settings, office 502 functions + 8 everyday tools, extract/RAG, auto-agent, perf/mobile first-load 426,415 B gz with JS 162→186, docs), then owner stop-phases order (2026-12-17 23:24 IST): fix-and-perfect only, no new features/count growth, no next phase dispatched. Photo defects fixed: local-model warm on select + keep-alive + tiny context + plain-chat tool-loop skip + embedding cache + trivial-turn extraction skip (Sangam warm "hi" TTFT 0.11–0.48 s measured here; owner retest pending), compact grouped composer More menu (counters out), stale failure link hidden during live reply, plain elapsed progress. Milestone 9,219 passed-equivalent / 0 genuine / 112 skipped of 9,356 (raw 9,202/38/112; 25 LAN + 2 vision disk-full environment, 11 seam fixed and delta-verified; no single green full run claimed); tabs 406 PASS + smoke 155 PASS. Shape 1,352 routes / 111 modules / 188 tables / Alembic 71 / 186 JS / 693 test files (687 top-level) / 30 tabs / 94 tools / 181 settings / 502 functions. Counts 729/4/0 (SG-0095, SG-0184, SG-0189, SG-0676). Phase 44 pushed `805c5ee4`; Phase 45–51 local only, push offer pending. No push/packaging/flagged/language/keys.
 

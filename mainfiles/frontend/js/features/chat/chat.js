@@ -29,7 +29,7 @@ import {
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
 import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts, getModelCatalogState,
   getProviderReachabilityState,
-  modelSupportsChatTools, selectModel as chooseChatModel, wireWorkspaceModelPicker } from '../models/models.js';
+  modelSupportsChatTools, selectModel as chooseChatModel, warmLocalModel, wireWorkspaceModelPicker } from '../models/models.js';
 import { getActiveTabId, openToolTab, switchTab } from '../tabs/tabs.js';
 import {
   createMessageRenderer,
@@ -983,6 +983,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function setWorkspaceModelId(modelId) {
     if (workspaceModelId === modelId) return;
     workspaceModelId = modelId;
+    // FIX2-CHAT: a local model picked in a chat tab warms like the
+    // pinned picker — the first message must not pay its cold load.
+    warmLocalModel(getModels().find((item) => item.id === modelId));
     onModelChange(modelId);
     syncModelPicker?.();
     updateSendAvailability();
@@ -2045,15 +2048,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             && typeof createImageBitmap === 'function') {
           try {
             const bitmap = await createImageBitmap(file);
-            const maxW = Number(getSetting('imageMaxWidth')) || 1600;
-            if (bitmap.width > maxW) {
-              const canvas = document.createElement('canvas');
-              canvas.width = maxW;
-              canvas.height = Math.round(bitmap.height * maxW / bitmap.width);
-              canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-              const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
-              if (blob) uploadFile = new File([blob], placeholder.name.replace(/\.\w+$/, '.jpg'), { type: 'image/jpeg' });
-            }
+            try {
+              const maxW = Number(getSetting('imageMaxWidth')) || 1600;
+              if (bitmap.width > maxW) {
+                const canvas = document.createElement('canvas');
+                canvas.width = maxW;
+                // FIX2-CHAT: an extreme panorama rounded to height 0
+                // and silently skipped compression; floor at 1.
+                canvas.height = Math.max(1, Math.round(bitmap.height * maxW / bitmap.width));
+                canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+                const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
+                if (blob) uploadFile = new File([blob], placeholder.name.replace(/\.\w+$/, '.jpg'), { type: 'image/jpeg' });
+              }
+            } finally { bitmap.close?.(); }
           } catch { /* compression is best-effort; original uploads */ }
         }
         const form = new FormData();
@@ -3704,10 +3711,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // consumed, and the floating menu must not cover the reply
     // or a Retry button.
     composerMoreOpen = false;
-    document.querySelectorAll('.composer-more:not([hidden])')
-      .forEach((menu) => { menu.hidden = true; });
-    document.querySelectorAll('.composer-more-btn[aria-expanded="true"]')
-      .forEach((btn) => btn.setAttribute('aria-expanded', 'false'));
+    // FIX2-CHAT: close only THIS workspace's More menu — sending in
+    // one chat tab must not collapse another tab's open menu.
+    if (elements.composerMore) elements.composerMore.hidden = true;
+    elements.composerMoreBtn?.setAttribute('aria-expanded', 'false');
     const info = getProviderInfo(model);
 
     // Initial assistant message node with CONNECTING phase
@@ -3728,21 +3735,28 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     var _thinkStartTime = Date.now();
     var sawFirstToken = false;
     var _thinkTimer = null;
+    var _waitNotesShown = new Set();
     function startElapsedTimer() {
       if (_thinkTimer) clearInterval(_thinkTimer);
       _thinkTimer = setInterval(function() {
         var elapsed = Math.floor((Date.now() - _thinkStartTime) / 1000);
         var es = typingNode.querySelector(".msg-thinking .think-elapsed");
         if (es) es.textContent = elapsed > 0 ? "· " + elapsed + "s" : "";
-        if (elapsed === 8 && !sawFirstToken) {
+        // FIX2-CHAT: >= with once-flags — a throttled background-tab
+        // interval can jump past the exact second and the honest
+        // waiting note would never appear.
+        if (elapsed >= 8 && !sawFirstToken && !_waitNotesShown.has(8)) {
+          _waitNotesShown.add(8);
           addThinkingStatus(typingNode,
             "Still waiting for the model — a local model can take a while to load the first time, and a busy online model can queue.");
         }
-        if (elapsed === 25 && !sawFirstToken) {
+        if (elapsed >= 25 && !sawFirstToken && !_waitNotesShown.has(25)) {
+          _waitNotesShown.add(25);
           addThinkingStatus(typingNode,
             "Still working after 25 seconds. A small local model on a busy laptop can be slow to start; Sangam keeps it loaded afterwards so the next message is faster.");
         }
-        if (elapsed === 60 && !sawFirstToken) {
+        if (elapsed >= 60 && !sawFirstToken && !_waitNotesShown.has(60)) {
+          _waitNotesShown.add(60);
           addThinkingStatus(typingNode,
             "Over a minute with no reply yet. You can keep waiting, or press Stop and pick another model (or Auto) — your message stays in the box.");
         }
@@ -4143,8 +4157,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             const parsed = JSON.parse(data);
             if (parsed && typeof parsed.to_model === 'string' && parsed.to_model) {
               pendingProviderFallback = parsed;
+              // FIX2-CHAT: plain model name, never the raw
+              // provider::id slug, in the Thinking step.
               addThinkingStatus(typingNode,
-                `That model did not answer — switching to ${parsed.to_model}…`);
+                `That model did not answer — switching to ${String(parsed.to_model).split('::').pop().replace(/^ollama\//, '')}…`);
             }
           } catch { /* Ignore a malformed optional fallback notice. */ }
           continue;
@@ -4156,7 +4172,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               && parsed.model !== parsed.requested_model) {
               pendingRoutingDecision = parsed;
               addThinkingStatus(typingNode,
-                `Auto chose ${parsed.model}${parsed.reason ? ` — ${parsed.reason}` : ''}`);
+                `Auto chose ${String(parsed.model).split('::').pop().replace(/^ollama\//, '')}${parsed.reason ? ` — ${parsed.reason}` : ''}`);
             }
           } catch { /* Ignore a malformed optional routing notice. */ }
           continue;
@@ -5120,9 +5136,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       document.addEventListener('keydown', (event) => {
         // A sub-popover (Mode/Tools/Tune) owns Escape first: it
         // closes itself and refocuses its own button.
+        // FIX2-CHAT: focus inside the menu is the normal case after
+        // toggling an option — Escape must still close it (only an
+        // open sub-popover owns Escape first).
         if (event.key === 'Escape' && !more.hidden
             && !more.querySelector('.composer-popover:not(.hidden)')
-            && !more.contains(document.activeElement)) {
+            // The sub-popover's own Escape handler may run first and
+            // close it (restoring focus to its button); the event
+            // target still shows that Escape belonged to it.
+            && !event.target.closest?.('.composer-popover')) {
           setMoreOpen(false);
           moreBtn.focus();
         }

@@ -444,7 +444,16 @@ export function showReasoningInNode(node, text, opts = {}) {
   }
   section.pendingReasoning = text || '';
   if (displayPref === 'hide') return;
-  if (section.querySelector('details')?.open) renderPendingReasoning(section);
+  // FIX2-CHAT: expanded Thinking re-rendered the whole reasoning
+  // markdown on every token delta — visible jank with a fast local
+  // model. Coalesce to one paint per animation frame, like the
+  // reply stream; the latest pending text always wins.
+  if (section.querySelector('details')?.open && !section.reasoningFrame) {
+    section.reasoningFrame = requestAnimationFrame(() => {
+      section.reasoningFrame = null;
+      if (section.querySelector('details')?.open) renderPendingReasoning(section);
+    });
+  }
 }
 
 
@@ -1774,6 +1783,15 @@ export function userAvatarHtml() {
   return fallback;
 }
 
+// FIX2-CHAT: unsaved message-edit drafts, keyed by message id.
+// sessionStorage-backed so a reload mid-edit keeps the words too
+// (same tab only; Save/Cancel clear the entry).
+const editDrafts = {
+  get(id) { try { return sessionStorage.getItem(`sangam-edit-draft:${id}`); } catch { return null; } },
+  set(id, text) { try { sessionStorage.setItem(`sangam-edit-draft:${id}`, text); } catch { /* private mode */ } },
+  delete(id) { try { sessionStorage.removeItem(`sangam-edit-draft:${id}`); } catch { /* private mode */ } },
+};
+
 function buildMessageNode(msg, {
   getMessages, subscribeMessages, getSelectedModel, getActiveChatId, getIsGenerating, regenerate, continueResponse,
   editMessage, branchMessage, branchWithModel,
@@ -1879,7 +1897,16 @@ function buildMessageNode(msg, {
         ta.className = "msg-edit-textarea";
         ta.setAttribute('aria-label', 'Edit message');
         ta.maxLength = 100_000;
-        ta.value = origText;
+        // FIX2-CHAT: an in-progress edit survives a re-render / chat
+        // switch (typed words are never lost) — reopening Edit
+        // restores the unsaved edit; Save/Cancel clear it.
+        const editDraftKey = msg.id ? `id:${msg.id}` : null;
+        ta.value = (editDraftKey && editDrafts.get(editDraftKey)) || origText;
+        ta.addEventListener('input', () => {
+          if (!editDraftKey) return;
+          if (ta.value === origText) editDrafts.delete(editDraftKey);
+          else editDrafts.set(editDraftKey, ta.value);
+        });
         contentEl.replaceWith(ta);
         editBtn.classList.add("hidden");
 
@@ -1907,6 +1934,7 @@ function buildMessageNode(msg, {
             return;
           }
           if (text === origText || !getMessages().includes(msg)) {
+            if (editDraftKey) editDrafts.delete(editDraftKey);
             doCancel();
             return;
           }
@@ -1924,6 +1952,7 @@ function buildMessageNode(msg, {
             adiv.removeAttribute('aria-busy');
             saving = false;
           }
+          if (saved && editDraftKey) editDrafts.delete(editDraftKey);
           if (!node.isConnected) return;
           if (saved) doCancel();
           else ta.focus();
@@ -1940,12 +1969,12 @@ function buildMessageNode(msg, {
           editBtn.focus();
         }
         adiv.querySelector(".msg-edit-save").addEventListener("click", doSave);
-        adiv.querySelector(".msg-edit-cancel").addEventListener("click", doCancel);
+        adiv.querySelector(".msg-edit-cancel").addEventListener("click", () => { if (editDraftKey) editDrafts.delete(editDraftKey); doCancel(); });
         ta.addEventListener("keydown", function(e) {
           // P50-UI43: IME composition keys are not Save/Cancel.
           if (e.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSave(); }
-          if (e.key === "Escape") { e.preventDefault(); doCancel(); }
+          if (e.key === "Escape") { e.preventDefault(); if (editDraftKey) editDrafts.delete(editDraftKey); doCancel(); }
         });
       });
     }
