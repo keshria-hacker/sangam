@@ -598,7 +598,13 @@ a{color:var(--accent);}
 /* Voice */
 .speak-msg-btn.speaking{color:var(--danger);}
 .dict-timer{font-size:var(--text-meta); font-weight:600; color:var(--danger); min-width:28px; text-align:center;}
-.dict-cancel{color:var(--danger);}
+".dict-cancel{color:var(--danger);}
+/* P47-VOICE caption bar: calm paper strip, plain words, one row. */
+.voice-caption{display:flex; gap:var(--space-4); align-items:center; justify-content:space-between; flex-wrap:wrap; padding:var(--space-3) var(--space-4); margin:var(--space-2) 0; background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
+.voice-caption[hidden]{display:none;}
+.voice-caption-text{flex:1; min-width:min(100%, 220px); font-size:var(--text-sm); color:var(--text-primary); overflow-wrap:anywhere;}
+.voice-caption-actions{display:flex; gap:var(--space-2); flex-wrap:wrap;}
+.toggle-pill.toggle-on{border-color:var(--accent); color:var(--text-primary);}
 .agent-steps{display:flex; flex-direction:column; gap:var(--space-4); margin:var(--space-4) 0;}
 .agent-step{font-size:var(--text-sm); line-height:1.5;}
 .agent-thought{color:var(--text-secondary); font-size:var(--text-meta); display:flex; gap:var(--space-4);}

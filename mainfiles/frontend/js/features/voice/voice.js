@@ -15,6 +15,9 @@ import {
   speak, stopSpeaking as controllerStop, stopAllVoice,
   toggleRecording, onVoiceState, getSpeakingNode, wirePushToTalk, dictateIntoFocused,
 } from './controller.js';
+import {
+  initVoiceSession, isVoiceSessionActive, noteVoiceReply, stopVoiceSession,
+} from './session.js';
 
 
 let voiceEnabled = false;
@@ -31,7 +34,10 @@ export async function initVoice() {
   }
   // OPT-8: shared getter — one /features request for the whole startup.
   voiceEnabled = !!(await getFeatures()).voice;
-  if (!voiceEnabled) return false;
+  if (!voiceEnabled) {
+    document.getElementById('voiceSessionBtn')?.classList.add('hidden');
+    return false;
+  }
   try {
     voiceStatus = await (await apiFetch('/voice/status')).json();
   } catch {
@@ -45,8 +51,14 @@ export async function initVoice() {
   const serverIn = !!(voiceStatus && voiceStatus.stt_engine);
   const serverOut = !!(voiceStatus && voiceStatus.tts_engine);
   window.__sangamVoice = browserOut || serverOut;
+  // P47-VOICE: controller uses browser voice typing only when no
+  // server STT exists and the user turned it on; session button
+  // explains plainly when neither input lane is ready.
+  window.__sangamServerStt = serverIn;
+  window.__sangamVoiceInputReady = browserIn || serverIn;
   if (browserIn || serverIn) micBtn?.classList.remove('hidden');
   else micBtn?.classList.add('hidden');
+  initVoiceSession();
 
   // Cancel button discards the recording
   const cancelBtn = document.getElementById('dictCancelBtn');
@@ -71,15 +83,26 @@ function wireGlobalStops() {
   if (window.__sangamVoiceStops) return;
   window.__sangamVoiceStops = true;
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') stopAllVoice();
+    if (e.key === 'Escape') {
+      // P47-VOICE: Escape ends a voice session, not just speech.
+      if (isVoiceSessionActive()) stopVoiceSession();
+      stopAllVoice();
+    }
     // P16-REF2: dictate into the field you are in (Sangam only).
     if (e.ctrlKey && e.shiftKey && e.code === 'Space') {
       e.preventDefault();
       dictateIntoFocused();
     }
   });
-  document.addEventListener('sangam:before-send', () => stopAllVoice());
-  document.addEventListener('sangam:chat-switched', () => stopAllVoice());
+  document.addEventListener('sangam:before-send', () => {
+    // A spoken turn sends through chat: stop talking, keep session.
+    if (isVoiceSessionActive()) controllerStop();
+    else stopAllVoice();
+  });
+  document.addEventListener('sangam:chat-switched', () => {
+    if (isVoiceSessionActive()) controllerStop();
+    else stopAllVoice();
+  });
 }
 
 // --- Re-exports over the controller ---
@@ -97,7 +120,13 @@ export function stopSpeaking() {
 export function maybeAutoSpeak(text) {
   if (!voiceEnabled) return;
   try {
-    if (getSetting('voiceAutoSpeak')) speak(text);
+    // P47-VOICE: spoken by default inside a voice session,
+    // whatever the standing auto-speak setting says; the caption
+    // mirrors the reply. Outside a session the setting rules.
+    if (isVoiceSessionActive()) {
+      noteVoiceReply(text);
+      speak(text);
+    } else if (getSetting('voiceAutoSpeak')) speak(text);
   } catch { /* noop */ }
 }
 
@@ -149,6 +178,7 @@ export async function renderVoiceSettings(host) {
         <span class="switch-track"><span class="switch-thumb"></span></span>
       </label>
     </div>
+    <p class="settings-hint">Voice conversation lives in the chat composer's More menu: speak, and Sangam answers aloud with captions, using the same tools as typed chat. Ctrl+Shift+Space dictates into the field you are in. There is no wake word — no on-device wake engine is bundled, and the microphone is only on while you speak.</p>
     <h4 class="sp-section-subtitle">Engine</h4>
     <p class="settings-hint">Local speech engine (TTS + STT) running on this machine or your private network. Only local addresses are used — the engine itself is a separate service, not part of Sangam.</p>
     <div class="memory-controls">

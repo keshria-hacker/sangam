@@ -274,3 +274,44 @@ def test_fake_stt_tts_roundtrip_still_works(tmp_path, monkeypatch):
     resp = client.post("/api/voice/tts", headers=headers,
                        json={"text": "Done — note saved."})
     assert resp.status_code == 200 and resp.content.startswith(b"RIFF")
+
+
+# --- frontend wiring pins -------------------------------------------------
+
+def _read(rel):
+    return (_ROOT / "mainfiles" / "frontend" / rel).read_text(encoding="utf-8")
+
+
+def test_frontend_voice_session_wiring():
+    session = _read("js/features/voice/session.js")
+    voice = _read("js/features/voice/voice.js")
+    controller = _read("js/features/voice/controller.js")
+    index = _read("index.html")
+    strip = _read("js/features/approvals/strip.js")
+    # Session entry + caption bar with live region + tap barge-in.
+    assert 'id="voiceSessionBtn"' in index
+    assert 'id="voiceCaption"' in index and 'aria-live="polite"' in index
+    assert "data-voice-interrupt" in index and "bargeIn" in session
+    # Spoken by default in session; standing setting rules outside.
+    assert "isVoiceSessionActive()" in voice
+    assert "noteVoiceReply(text)" in voice
+    # Spoken turn auto-sends through the normal chat send in session.
+    assert "window.__sangamVoiceSession" in controller
+    # Speak-to-interrupt monitor + clean cancel.
+    assert "startBargeMonitor" in session and "stopSpeaking()" in session
+    # Dictation anywhere: caret insertion, secret fields excluded.
+    assert "selectionStart" in controller
+    assert "data-no-dictation" in controller
+    assert "'password'" not in controller.split("dictateIntoFocused")[1][:600]
+    # Browser voice typing only as opt-in fallback, interim captions.
+    assert "__sangamServerStt === false" in controller
+    assert "browserVoiceInput" in controller
+    assert "sangam:dictation-interim" in controller
+    # Approval by voice: card button, endpoint, sensitive tap rule.
+    assert "data-strip-voice" in strip
+    assert "/voice/approval-decision" in strip
+    assert "voice_sensitive" in strip
+    assert "sangam:approval-pending" in strip
+    assert "sangam:approval-pending" in session
+    # No wake-word claim in the UI copy.
+    assert "No wake word" in index

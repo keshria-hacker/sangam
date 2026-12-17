@@ -59,6 +59,12 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
+def _voice_sensitive(tool: str) -> bool:
+    from backend.voice.session import is_sensitive_tool
+
+    return is_sensitive_tool(tool)
+
+
 def _approval_out(row: AgentApproval, run_title: str = "") -> dict:
     try:
         summary = json.loads(row.args_json or "{}")
@@ -73,6 +79,9 @@ def _approval_out(row: AgentApproval, run_title: str = "") -> dict:
         "questions": summary.get("questions") if row.tool == QUESTION_TOOL
         else None,
         "can_always": row.tool in PERMISSION_MATRIX,
+        # P47-VOICE: sensitive approvals need an on-screen tap;
+        # voice alone cannot decide them (single source of truth).
+        "voice_sensitive": _voice_sensitive(row.tool),
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
 
@@ -123,7 +132,8 @@ async def approval_strip(db: AsyncSession = Depends(get_db),
         entry = tray_item.to_dict()
         entry.update({"source": "tray", "run_title": "", "summary": {},
                       "questions": None,
-                      "can_always": tray_item.tool in PERMISSION_MATRIX})
+                      "can_always": tray_item.tool in PERMISSION_MATRIX,
+                      "voice_sensitive": _voice_sensitive(tray_item.tool)})
         items.append(entry)
     # P40-PERF: 15 s fallback poll + live-event refreshes revalidate
     # by ETag; unchanged pending set answers 304, no body.

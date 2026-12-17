@@ -2245,6 +2245,8 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/voice/summarize` | Yes | Summarize a recording: staged STT + deterministic extractive summary of the transcript (SG-0683) |
 | POST | `/api/voice/summarize-text` | Yes | Summarize an existing transcript with the same extractive summarizer (SG-0683) |
 | POST | `/api/voice/detect-language` | Yes | Audio-language detection: engine-reported language first, local stopword detector over the transcript second, unknown when neither can say (SG-0684) |
+| GET | `/api/voice/manifest` | Yes | Voice-session tool manifest derived from the live chat registry (voice tools = chat tools, chart pair conditional in both) + honest capabilities: no wake word, no live speech-to-speech (P47-VOICE, SG-0676 stays Partial) |
+| POST | `/api/voice/approval-decision` | Yes | Spoken yes/no decision for a pending approval, exactly once; sensitive tools (delete/publish/spend/send/activate/run code) and unclear speech decide nothing and require the on-screen card (P47-VOICE) |
 | POST | `/api/voice/ask` | Yes | Voice interaction with tools and web search: transcript -> shared ToolExecutor (read-only `web_search`/`calculate_arithmetic` only) -> answer spoken back via TTS (SG-0685) |
 | POST | `/api/image/generate` | Yes | Generate images owned by the signed-in account |
 | GET | `/api/image/status` | Yes | Image engine status |

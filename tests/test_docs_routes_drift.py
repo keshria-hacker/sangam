@@ -470,8 +470,8 @@ def test_docs_table_matches_live_routes():
     # P29-REF: +2 routes — POST /api/design-systems/import-markdown
     # and GET /api/design-systems/{id}/export — pin 1327 -> 1329,
     # rows added too; coordinator reconciles across Phase 29 branches.
-    assert len(live) == 1329, f"expected 1329 live routes, found {len(live)}"
-    assert len(table) == 1329, f"expected 1329 §13.2 rows, found {len(table)}"
+    assert len(live) == 1331, f"expected 1331 live routes, found {len(live)}"  # P47-VOICE +2
+    assert len(table) == 1331, f"expected 1331 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -591,7 +591,7 @@ def test_ia_counts_match_architecture():
         # 151 -> 152 (create/slide_editor.js).
         "settings_custom_sections": 33,
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        "frontend_js_files": 157,  # P43 seam: shared/settings_core.js
+        "frontend_js_files": 158,  # P47-VOICE: features/voice/session.js
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
