@@ -1067,7 +1067,8 @@ async function renderCodeAgentView(bodyEl) {
   });
 
   wireCodeLookup(bodyEl.querySelector('.ca-explore'));
-  setTimeout(() => taskEl.focus(), 0);
+  // FIX2-SCREENS: fine pointer only (phone keyboard would cover the tab).
+  setTimeout(() => { if (matchMedia('(pointer:fine)').matches) taskEl.focus(); }, 0);
 }
 
 // SG-0088 (D-WS2-3): render a file-edit tool result's unified diff

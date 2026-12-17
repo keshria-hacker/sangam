@@ -303,7 +303,11 @@ export async function renderProjectsWorkspace(body) {
   };
 
   function projectLoadFailed(error, reload) {
-    status.textContent = error.message;
+    // FIX2-SCREENS: plain words first — the raw server detail alone
+    // ("FIX2 simulated…" in the sweep) named neither the screen nor
+    // what to do. Detail stays available in the title.
+    status.textContent = 'Could not load projects just now. Your saved projects are safe — try again.';
+    status.title = error?.message || '';
     reloadProject = reload;
     retryProject.hidden = false;
   }

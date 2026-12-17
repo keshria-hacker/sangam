@@ -241,11 +241,17 @@ function renderTab(bodyEl, state) {
     const error = document.createElement('p');
     error.className = 'settings-hint';
     error.setAttribute('role', 'alert');
-    error.textContent = `Could not load extensions: ${state.loadError}`;
+    // FIX2-SCREENS: name the section the person opened — Skills and
+    // Tool servers share this load, and "extensions" on those tabs
+    // read as the wrong screen failing. Plain words first; the
+    // server detail stays one line deeper in the title.
+    const sectionLabel = TABS.find((t) => t.id === state.activeTab)?.label || 'Library';
+    error.textContent = `Could not load ${sectionLabel} just now. Your saved work is safe — try again.`;
+    error.title = state.loadError;
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'btn-secondary btn-sm';
-    retry.textContent = 'Retry loading extensions';
+    retry.textContent = 'Try again';
     retry.addEventListener('click', () => loadExtensions(bodyEl, state));
     wrap.append(error, retry);
   } else if (state.activeTab === 'skills') renderSkills(wrap, state);

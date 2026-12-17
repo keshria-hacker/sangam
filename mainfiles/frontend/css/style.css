@@ -6372,3 +6372,59 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .chat-followup-chip,.chat-branch-row,.floating-quick-actions button{min-height:44px;}
   .file-chip-remove,.file-chip-preview{min-width:44px;min-height:44px;}
 }
+
+/* FIX2-SCREENS (whole-app black-box sweep, 2026-12-18): the 44px
+   coarse-pointer floor was applied screen by screen (P39-P51) and
+   still missed plain .btn buttons (Security tool toggles 36px,
+   Saved-outputs actions 34px), Poster colour swatches (32px) and
+   most tool-body form controls (40px on every screen measured).
+   One floor for the whole tool body; desktop unchanged. */
+@media (pointer:coarse){
+  /* The floor is functional, so it wins outright (P40 form-text
+     precedent): measured specificity losses left inputs at 40px
+     (.tool-tab-body input:not(...) chain) and plain .btn at 36px.
+     Textareas keep their taller 72px rule. */
+  .tool-tab-body button,
+  .tool-tab-body summary,
+  .tool-tab-body :is(select,input:not([type="checkbox"]):not([type="radio"]):not([type="range"])){min-height:44px !important;}
+  .tool-tab-body .poster-swatch{min-width:44px;}
+  .tool-tab-body label:has(> input[type="checkbox"]){min-height:44px;}
+}
+/* FIX2-SCREENS: flex form rows squeezed inputs to slivers on phones
+   (Voice select 22px, Studio pipeline fields 30-36px, Home sync
+   fields 24-69px, Workflow name 52px at 390px). Fields wrap to a
+   usable width instead of shrinking. */
+@media (max-width:760px){
+  .sg-prompt-row :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea),
+  .kn-mem-controls :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){flex:1 1 10rem;min-width:0;}
+  .vs-controls{flex-wrap:wrap;}
+  .vs-controls :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){flex:1 1 10rem;min-width:0;}
+}
+/* FIX2-SCREENS: layout shift on first open (measured CLS Home
+   0.39 desktop / 0.71 mobile, Library Skills 0.56/0.58, Night
+   0.24/0.33, Calendar 0.25/0.20, Reference mobile 0.24). Async
+   sections reserve close to their settled fresh height so content
+   below does not jump; the 200px Home loading block collapsed to
+   a one-line empty state. Reserves are minimums only. */
+.home-recent .loading,.home-cards .loading{height:auto;min-height:3.5rem;}
+#homeEveryday{min-height:24rem;}
+#homeStarts{min-height:15.5rem;}
+#libRecommend{min-height:10.5rem;}
+#libDiscovery{min-height:21rem;}
+[data-night-caps]{min-height:25rem;}
+[data-night-suggestions]{min-height:8rem;}
+[data-night-queue]{min-height:7rem;}
+[data-night-report]{min-height:5rem;}
+[data-cal-body]{min-height:40rem;}
+@media (max-width:430px){
+  #homeEveryday{min-height:25rem;}
+  #homeStarts{min-height:45rem;}
+  [data-cal-body]{min-height:28rem;}
+}
+/* FIX2-SCREENS: remaining phone slivers after the row fix — bare
+   selects clipped to 42-62px (Agents, Studio episodes, Code
+   lookup) and a colour input squeezed to 6px (Calendar lists). */
+@media (max-width:760px){
+  .tool-tab-body select{min-width:min(7rem,100%);}
+  .tool-tab-body input[type="color"]{min-width:44px;flex:none;}
+}
