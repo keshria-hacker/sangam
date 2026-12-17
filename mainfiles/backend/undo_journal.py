@@ -69,6 +69,8 @@ INVERSE_KINDS = frozenset({
     "automation_delete", "life_delete", "life_restore",
     "task_delete", "task_restore", "goal_delete", "goal_restore",
     "project_delete",
+    # P50-JARVIS: telling preferences + cancelled night task.
+    "telling_restore", "night_requeue",
 })
 
 #: Plain-words retention, surfaced in the API/tool/UI so pruning is
@@ -1010,6 +1012,72 @@ async def _restore_file(db: AsyncSession, user_id: str,
     return f"{target.name} is back to its previous text."
 
 
+
+async def _restore_telling(db: AsyncSession, user_id: str,
+                           payload: dict[str, Any]) -> str:
+    """P50-JARVIS: put the previous telling preferences back.
+
+    The payload is re-validated through telling.validate_prefs, so a
+    journal row can never store telling rules the settings route
+    would refuse."""
+    from .telling import validate_prefs
+
+    try:
+        prefs = validate_prefs(payload.get("previous") or {})
+    except ValueError as exc:
+        raise UndoError(str(exc)) from exc
+    from .models import UserPreference
+    from .schema_migration import INTERNAL_SETTINGS_KEYS, migrate_settings
+    from .settings_blob import SettingsBlobCorrupt, parse_settings_blob
+
+    pref = await db.get(UserPreference, user_id)
+    try:
+        stored = parse_settings_blob(
+            pref.settings_json if pref else None, for_write=True)
+        blob, _report = migrate_settings(stored)
+    except (SettingsBlobCorrupt, ValueError) as exc:
+        raise UndoError(str(exc)) from exc
+    blob["telling"] = prefs
+    for internal in INTERNAL_SETTINGS_KEYS:
+        if internal in stored and internal not in blob:
+            blob[internal] = stored[internal]
+    if pref is None:
+        pref = UserPreference(user_id=user_id)
+        db.add(pref)
+    pref.settings_json = json.dumps(blob)
+    await db.flush()
+    return "Your telling preferences are back to how they were."
+
+
+async def _requeue_night(db: AsyncSession, user_id: str,
+                         payload: dict[str, Any]) -> str:
+    """P50-JARVIS: undo a night-task cancel by re-queueing it.
+
+    Only while it is still cancelled and its start time is still
+    ahead — re-queueing into the past would run it at the next tick
+    without the user expecting overnight work now."""
+    from .night_models import NightItem
+
+    item = await db.get(NightItem, str(payload.get("item_id") or ""))
+    if item is None or item.user_id != user_id:
+        raise UndoError("That night task was not found, so it "
+                        "cannot be re-queued.")
+    if item.status != "cancelled":
+        raise UndoError(f"{item.title!r} is {item.status}, not "
+                        "cancelled, so there is nothing to undo.")
+    if item.run_after is not None and item.run_after <= _now():
+        raise UndoError(
+            f"The start time for {item.title!r} has already "
+            "passed, so undo would run it straight away. Queue it "
+            "again for tonight instead; nothing was changed.")
+    item.status = "queued"
+    item.detail = ""
+    item.finished_at = None
+    item.updated_at = _now()
+    await db.flush()
+    return f"{item.title!r} is queued for the night again."
+
+
 _RESTORERS = {
     "setting_restore": _restore_setting,
     "note_delete": _delete_note,
@@ -1030,6 +1098,8 @@ _RESTORERS = {
     "goal_delete": _delete_goal,
     "goal_restore": _restore_goal,
     "project_delete": _delete_project,
+    "telling_restore": _restore_telling,  # P50-JARVIS
+    "night_requeue": _requeue_night,  # P50-JARVIS
 }
 
 

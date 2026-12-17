@@ -823,10 +823,10 @@ def test_audit_tool_surface_verdicts():
     # P9-AGENT-LIVE: +20 feature tools, all keep with reasons.
     # P10-AGENT: +14 feature tools, all keep with reasons.
     # P17-CAPABILITY: +1 everyday_tool (keep) — 64 registered.
-    assert audit["counts"] == {"registered": 86, "keep": 83, "flag": 3,
+    assert audit["counts"] == {"registered": 90, "keep": 87, "flag": 3,
                                "unreviewed": 0}
     by_name = {t["name"]: t for t in audit["tools"]}
-    assert len(by_name) == 86  # +P17 extract_web_page + everyday_tool + P47 workflow x7 + surface/settings x5 + what_needs_me + P48 undo x2 + delegate x4 + night x2
+    assert len(by_name) == 90  # +P17 extract_web_page + everyday_tool + P47 workflow x7 + surface/settings x5 + what_needs_me + P48 undo x2 + delegate x4 + night x2 + P50-JARVIS x4
     # pi's four are all keep.
     for name in ("read_file", "list_files", "write_file", "edit_file",
                  "run_bash"):

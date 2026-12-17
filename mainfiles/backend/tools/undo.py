@@ -153,6 +153,14 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
     "cancel_delegation": ("none", None,
                           "A stopped delegation cannot be restarted; "
                           "delegate the task again if needed."),
+    # P50-JARVIS: journaled inverses — re-queue the night task
+    # (while its start is still ahead) / restore telling prefs.
+    "cancel_night_item": ("restore", None,
+                          "Undo re-queues the night task while "
+                          "its start time is still ahead."),
+    "set_telling_preferences": ("restore", None,
+                                "Undo puts the previous telling "
+                                "preferences back."),
 }
 
 # Delete routes per tool (owner-scoped HTTP API, same paths the
@@ -192,6 +200,8 @@ _JOURNAL_ONLY_RESTORE = frozenset({
     "delete_automation", "delete_life_entry",
     "calendar_delete_event", "calendar_update_event",
     "update_task_status",
+    # P50-JARVIS
+    "cancel_night_item", "set_telling_preferences",
 })
 
 

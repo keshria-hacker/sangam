@@ -801,6 +801,321 @@ night_report_tool = ToolDefinition(
     requires_confirmation=False)
 
 
+# ---------------------------------------------------------------------------
+# P50-JARVIS: night queue management + telling preferences.
+# Queue/report existed; listing/cancelling tonight's work and reading/
+# changing how Sangam tells him did not — "what is queued tonight?",
+# "cancel tonight's report", "don't tell me after 10pm" were not
+# operable from a prompt (REQ-C audit, Phase 50 re-audit).
+# ---------------------------------------------------------------------------
+
+_NIGHT_STATUSES = ("queued", "running", "done", "failed",
+                   "needs_you", "cancelled", "interrupted")
+
+
+def _night_item_brief(item: dict[str, Any]) -> dict[str, Any]:
+    brief = dict(item)
+    for key in ("task", "detail"):
+        if isinstance(brief.get(key), str) and len(brief[key]) > 200:
+            brief[key] = brief[key][:200] + "…"
+    return brief
+
+
+async def list_night_queue_handler(night_date: str = "",
+                                   status: str = "",
+                                   limit: int = 50) -> dict[str, Any]:
+    """P50-JARVIS: "what is queued tonight?" — owner-scoped read of
+    the night queue (the Night work surface, from a prompt)."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(night_date, str) or not isinstance(status, str):
+        return {"error": "night_date and status must be text."}
+    wanted = status.strip().lower()
+    if wanted and wanted not in _NIGHT_STATUSES:
+        return {"error": "status must be one of "
+                         f"{', '.join(_NIGHT_STATUSES)}, or empty "
+                         "for all. Nothing was changed."}
+    from ..night import item_out, list_items, scheduler_enabled
+
+    async with AsyncSessionLocal() as db:
+        items = await list_items(
+            db, user_id=owner_id, night_date=night_date.strip(),
+            limit=_cap(limit, 50, 200))
+    out = [_night_item_brief(item_out(item)) for item in items
+           if not wanted or item.status == wanted]
+    queued = [i for i in out if i["status"] == "queued"]
+    summary = (
+        f"{len(queued)} night task(s) queued"
+        + (f" for {night_date.strip()}" if night_date.strip() else "")
+        + (f"; {len(out)} shown in total." if len(out) != len(queued)
+           else ".")
+        if out else "Nothing is in your night queue"
+        + (f" for {night_date.strip()}." if night_date.strip() else "."))
+    return {"ok": True, "items": out, "count": len(out),
+            "queued_count": len(queued), "summary": summary,
+            "scheduler_enabled": scheduler_enabled(),
+            "visible_action": {"kind": "open_surface",
+                               "surface_id": "work.night",
+                               "title": "Night work",
+                               "item_id": None, "focus": "queue"}}
+
+
+list_night_queue_tool = ToolDefinition(
+    name="list_night_queue",
+    description="List the user's night-work queue: what is queued for tonight, running, done or cancelled, with budget caps. Use when the user asks what is queued tonight / overnight, or before cancelling a night task. Read-only.",
+    parameters={"type": "object", "properties": {
+        "night_date": {"type": "string",
+                       "description": "Optional evening date YYYY-MM-DD; empty = all nights"},
+        "status": {"type": "string",
+                   "enum": ["", *_NIGHT_STATUSES],
+                   "description": "Optional status filter; empty = all"},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 200}},
+        "required": [], "additionalProperties": False},
+    handler=list_night_queue_handler, capabilities=["night_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+async def cancel_night_item_handler(item_id: str = "",
+                                    title: str = "") -> dict[str, Any]:
+    """P50-JARVIS: "cancel tonight's report" — stops queued night
+    work before it starts (and before any spend). Like cancelling a
+    delegation it is never chat-gated: stopping spend must not wait.
+    The cancel is journaled, so Undo re-queues it while its start
+    time is still ahead."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(item_id, str) or not isinstance(title, str):
+        return {"error": "item_id and title must be text."}
+    from ..night import cancel_item, item_out, list_items
+    from ..night_models import NightItem
+
+    async with AsyncSessionLocal() as db:
+        item = None
+        if item_id.strip():
+            found = await db.get(NightItem, item_id.strip())
+            if found is not None and found.user_id == owner_id:
+                item = found
+            if item is None:
+                return {"error": "That night task was not found in "
+                                 "your queue. Nothing was changed; "
+                                 "ask me to list the night queue."}
+        elif title.strip():
+            queued = [i for i in await list_items(db, user_id=owner_id)
+                      if i.status == "queued"]
+            needle = title.strip().lower()
+            exact = [i for i in queued if i.title.lower() == needle]
+            matches = exact or [i for i in queued
+                                if needle in i.title.lower()]
+            if not matches:
+                return {"error": f"No queued night task matches "
+                                 f"{title.strip()!r}. Nothing was "
+                                 "changed."}
+            if len(matches) > 1:
+                names = "; ".join(i.title for i in matches[:5])
+                return {"error": f"More than one queued night task "
+                                 f"matches {title.strip()!r}: {names}. "
+                                 "Which one should I cancel?"}
+            item = matches[0]
+        else:
+            return {"error": "Tell me which night task to cancel — "
+                             "its title, or ask me to list the "
+                             "night queue first."}
+        was_status = item.status
+        if was_status == "running":
+            return {"error": f"{item.title!r} is already running, so "
+                             "it cannot be cancelled from here. It "
+                             "will finish inside its cap and the "
+                             "morning report will say what happened."}
+        if was_status not in ("queued", "cancelled"):
+            return {"error": f"{item.title!r} already finished "
+                             f"({was_status}), so there is nothing "
+                             "to cancel."}
+        cancelled = await cancel_item(db, user_id=owner_id,
+                                      item_id=item.id)
+        await db.commit()
+        out = item_out(cancelled)
+    result: dict[str, Any] = {
+        "ok": True, "item": _night_item_brief(out),
+        "already_cancelled": was_status == "cancelled",
+        "summary": (f"{out['title']!r} was already cancelled."
+                    if was_status == "cancelled" else
+                    f"Cancelled {out['title']!r} for the night of "
+                    f"{out['night_date']} before it started. No "
+                    "spend will happen for it."),
+        "visible_action": {"kind": "open_surface",
+                           "surface_id": "work.night",
+                           "title": "Night work",
+                           "item_id": out["id"], "focus": "queue"}}
+    if was_status == "queued":
+        from ..undo_journal import journal_record
+
+        journal_id = await journal_record(
+            owner_id, action="cancel_night_item", surface="work.night",
+            label=f"Cancelled night task {out['title']}",
+            inverse_kind="night_requeue",
+            payload={"item_id": out["id"]})
+        if journal_id:
+            result["undo_journal_id"] = journal_id
+    return result
+
+
+cancel_night_item_tool = ToolDefinition(
+    name="cancel_night_item",
+    description="Cancel one queued night task before it starts, by item_id or by (part of) its title. Stopping queued work never waits for approval and spends nothing; undo re-queues it while its start time is still ahead. A running or finished task cannot be cancelled.",
+    parameters={"type": "object", "properties": {
+        "item_id": {"type": "string", "maxLength": 128},
+        "title": {"type": "string", "maxLength": 200}},
+        "required": [], "additionalProperties": False},
+    handler=cancel_night_item_handler, capabilities=["night_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+def _telling_summary(prefs: dict[str, Any]) -> str:
+    if not prefs.get("enabled"):
+        return "Telling is switched off — Sangam will not proactively tell you anything."
+    quiet = (f"Quiet hours {prefs['quiet_start']}–{prefs['quiet_end']} "
+             f"({prefs['timezone']})."
+             if prefs.get("quiet_start") else "No quiet hours.")
+    off = [name for name, on in (prefs.get("sources") or {}).items()
+           if not on]
+    sources = ("All telling sources are on." if not off
+               else f"Switched off: {', '.join(sorted(off))}.")
+    spoken = ("Urgent tellings may be spoken aloud."
+              if prefs.get("speak_urgent")
+              else "Urgent tellings are shown, not spoken.")
+    return f"Telling is on. {quiet} {sources} {spoken}"
+
+
+async def get_telling_preferences_handler() -> dict[str, Any]:
+    """P50-JARVIS: "when will you tell me things?" — the two-way
+    telling rules, read back in plain words. Read-only."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..telling import SOURCE_LABELS, load_prefs
+
+    async with AsyncSessionLocal() as db:
+        prefs, _blob = await load_prefs(db, owner_id)
+    return {"ok": True, "preferences": prefs,
+            "source_labels": dict(SOURCE_LABELS),
+            "summary": _telling_summary(prefs)}
+
+
+get_telling_preferences_tool = ToolDefinition(
+    name="get_telling_preferences",
+    description="Read how Sangam proactively tells the user things: on/off, quiet hours and timezone, which sources may tell (jobs, approvals, reminders, calendar, automations, budget, night report), and whether urgent tellings may be spoken. Read-only.",
+    parameters={"type": "object", "properties": {},
+                "required": [], "additionalProperties": False},
+    handler=get_telling_preferences_handler,
+    capabilities=["telling_read"], category="general",
+    safety_level="safe", read_only=True, requires_confirmation=False)
+
+
+async def set_telling_preferences_handler(
+        enabled: bool | None = None,
+        quiet_start: str | None = None,
+        quiet_end: str | None = None,
+        timezone: str = "",
+        speak_urgent: bool | None = None,
+        sources: dict[str, Any] | None = None) -> dict[str, Any]:
+    """P50-JARVIS: "don't tell me after 10pm" / "stop telling me
+    about budget" — partial change merged onto the current prefs,
+    validated by the same validator as the settings route, gated by
+    chat approval (silencing Sangam or letting it speak urgent
+    things aloud is the user's call), journaled for Undo."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    for name, value in (("enabled", enabled),
+                        ("speak_urgent", speak_urgent)):
+        if value is not None and not isinstance(value, bool):
+            return {"error": f"{name} must be true or false. "
+                             "Nothing was changed."}
+    if sources is not None and not isinstance(sources, dict):
+        return {"error": "sources must be an object of on/off "
+                         "switches. Nothing was changed."}
+    from ..telling import load_prefs, save_prefs, validate_prefs
+
+    async with AsyncSessionLocal() as db:
+        previous, _blob = await load_prefs(db, owner_id)
+    merged = {**previous,
+              "sources": dict(previous.get("sources") or {})}
+    if enabled is not None:
+        merged["enabled"] = enabled
+    if speak_urgent is not None:
+        merged["speak_urgent"] = speak_urgent
+    if isinstance(timezone, str) and timezone.strip():
+        merged["timezone"] = timezone.strip()
+    clear_quiet = any(
+        isinstance(v, str) and v.strip().lower() in ("off", "none", "no")
+        for v in (quiet_start, quiet_end))
+    if clear_quiet:
+        merged["quiet_start"] = None
+        merged["quiet_end"] = None
+    else:
+        if quiet_start is not None:
+            merged["quiet_start"] = quiet_start
+        if quiet_end is not None:
+            merged["quiet_end"] = quiet_end
+    if sources:
+        merged["sources"].update(sources)
+    try:
+        prefs = validate_prefs(merged)
+    except ValueError as exc:
+        return {"error": f"{exc} Nothing was changed."}
+    if prefs == previous:
+        return {"ok": True, "preferences": prefs,
+                "previous_preferences": previous, "changed": False,
+                "summary": "That is already how telling is set. "
+                           + _telling_summary(prefs)}
+    async with AsyncSessionLocal() as db:
+        try:
+            saved = await save_prefs(db, owner_id, prefs)
+        except ValueError as exc:
+            return {"error": str(exc)}
+    from ..undo_journal import journal_record
+
+    journal_id = await journal_record(
+        owner_id, action="set_telling_preferences", surface="settings",
+        label="Changed telling preferences",
+        inverse_kind="telling_restore",
+        payload={"previous": previous, "after": saved})
+    result: dict[str, Any] = {
+        "ok": True, "preferences": saved,
+        "previous_preferences": previous, "changed": True,
+        "summary": _telling_summary(saved),
+        "visible_action": {"kind": "telling_changed",
+                           "preferences": saved}}
+    if journal_id:
+        result["undo_journal_id"] = journal_id
+    return result
+
+
+set_telling_preferences_tool = ToolDefinition(
+    name="set_telling_preferences",
+    description="Change how Sangam proactively tells the user things: enabled on/off, quiet_start/quiet_end as HH:MM ('off' for no quiet hours; give both), timezone like Asia/Kolkata, speak_urgent, and per-source on/off switches (job, approval, reminder, calendar, automation, budget, night). Only the fields given change. Requires user approval; undo restores the previous telling rules.",
+    parameters={"type": "object", "properties": {
+        "enabled": {"type": "boolean"},
+        "quiet_start": {"type": "string", "maxLength": 8,
+                        "description": "HH:MM, or 'off' for no quiet hours"},
+        "quiet_end": {"type": "string", "maxLength": 8,
+                      "description": "HH:MM, or 'off' for no quiet hours"},
+        "timezone": {"type": "string", "maxLength": 64},
+        "speak_urgent": {"type": "boolean"},
+        "sources": {"type": "object",
+                    "additionalProperties": {"type": "boolean"},
+                    "description": "Per-source switches, e.g. {\"budget\": false}"}},
+        "required": [], "additionalProperties": False},
+    handler=set_telling_preferences_handler,
+    capabilities=["telling_write"], category="general",
+    safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
 what_needs_me_tool = ToolDefinition(
     name="what_needs_me",
     description="Answer 'what needs me?': approvals waiting, failures, reminders due, calendar starting soon and finished work, in plain words. Use when the user asks what needs them, what happened, or for a status digest.",
@@ -4151,7 +4466,9 @@ FEATURE_TOOLS = [
     list_artifacts_tool, create_artifact_tool, list_automations_tool,
     create_automation_tool, list_life_entries_tool, add_life_entry_tool,
     budget_status_tool, what_needs_me_tool, queue_for_night_tool,
-    night_report_tool, list_models_status_tool,
+    night_report_tool, list_night_queue_tool,
+    cancel_night_item_tool, get_telling_preferences_tool,
+    set_telling_preferences_tool, list_models_status_tool,
     list_connectors_status_tool, list_agents_skills_tool, speak_text_tool,
     publish_artifact_tool, list_eval_tasks_tool, create_eval_task_tool,
     # P10-AGENT: read/update/delete existing work + projects/goals/tasks.

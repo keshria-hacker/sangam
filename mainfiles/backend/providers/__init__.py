@@ -581,6 +581,11 @@ CHAT_APPROVAL_TOOLS = frozenset({
     # P48-NIGHT: queueing overnight work inside a budget cap is
     # schedule + spend — waits for Allow.
     "queue_for_night",
+    # P50-JARVIS: changing telling rules (silencing Sangam, or
+    # letting it speak urgent things) waits for Allow.
+    # Cancelling a night task is deliberately absent: stopping
+    # queued spend never waits (cancel_delegation precedent).
+    "set_telling_preferences",
 })
 
 

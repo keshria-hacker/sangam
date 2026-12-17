@@ -43,6 +43,7 @@ CHAT_GATED = {
     "undo_action",  # P48-UNDO
     "delegate_to_agent",  # P48-DELEGATE spend gate
     "queue_for_night",  # P48-NIGHT schedule+spend
+    "set_telling_preferences",  # P50-JARVIS telling-rule gate
 }
 
 
@@ -145,7 +146,7 @@ def test_new_tools_registered_everywhere_with_tiers():
 
     names = set(registry.list_all())
     assert names >= NEW_TOOLS
-    assert len(names) == 86  # 48 + P10-AGENT 14 + P16 edit_photo + P17 extract_web_page + everyday_tool + P47 workflow x7 + surface/settings x5 + what_needs_me + P48 undo x2 + delegate x4 + night x2
+    assert len(names) == 90  # 48 + P10-AGENT 14 + P16 edit_photo + P17 extract_web_page + everyday_tool + P47 workflow x7 + surface/settings x5 + what_needs_me + P48 undo x2 + delegate x4 + night x2 + P50-JARVIS x4
     assert frozenset(names) == BUILTIN_TOOL_NAMES
     assert set(PERMISSION_MATRIX) == names
     assert set(TOOL_RESULT_SCHEMAS) == names
@@ -164,7 +165,7 @@ def test_new_tools_registered_everywhere_with_tiers():
     # Email still has no send tool, by design.
     assert not any("send" in n and "email" in n for n in names)
     audit = audit_tool_surface()
-    assert audit["counts"] == {"registered": 86, "keep": 83, "flag": 3,
+    assert audit["counts"] == {"registered": 90, "keep": 87, "flag": 3,
                                "unreviewed": 0}
 
 

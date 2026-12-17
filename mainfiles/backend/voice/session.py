@@ -61,6 +61,9 @@ _SENSITIVE_EXPLICIT = frozenset({
     # cancel_delegation stays voice-approvable: "stop it" spoken.
     "delegate_to_agent",
     "queue_for_night",  # P48-NIGHT schedule+spend, tap-only
+    # P50-JARVIS: telling-rule change tap-only; cancelling a
+    # night task stays voice-approvable ("cancel tonight's…").
+    "set_telling_preferences",
     "undo_action",  # P48 seam: undo deletes/restores — tap-only
 })
 _SENSITIVE_PREFIXES = ("delete_", "publish_", "send_")

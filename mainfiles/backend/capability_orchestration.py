@@ -288,6 +288,28 @@ EXPLICIT_TOOL_KEYWORDS = {
         "what did you do last night", "what happened last night",
         "while i slept", "last night's work",
     ],
+    # P50-JARVIS: night queue management + telling preferences,
+    # routed deterministically for weak/local models.
+    "list_night_queue": [
+        "what is queued tonight", "queued for tonight",
+        "night queue", "tonight's queue", "what will you do tonight",
+        "queued overnight", "show my night tasks",
+    ],
+    "cancel_night_item": [
+        "cancel tonight", "cancel the night task",
+        "cancel my night task", "cancel overnight",
+        "don't do it tonight", "stop tonight's",
+    ],
+    "get_telling_preferences": [
+        "telling preferences", "when will you tell me",
+        "quiet hours", "how do you tell me",
+    ],
+    "set_telling_preferences": [
+        "don't tell me after", "do not tell me after",
+        "stop telling me", "tell me only", "change quiet hours",
+        "set quiet hours", "turn off telling", "turn on telling",
+        "don't wake me", "do not wake me",
+    ],
     "list_models_status": [
         "which models can use tools", "which models can drive",
         "list my models", "which models do i have",
@@ -524,6 +546,9 @@ BUILTIN_TOOL_NAMES = frozenset({
     "list_agents", "delegate_to_agent", "get_delegation",
     "cancel_delegation",
     "queue_for_night", "night_report",  # P48-NIGHT
+    # P50-JARVIS night queue + telling preferences.
+    "list_night_queue", "cancel_night_item",
+    "get_telling_preferences", "set_telling_preferences",
 })
 
 
@@ -982,7 +1007,11 @@ def capability_decide(
                   "list_agents", "delegate_to_agent",
                   "get_delegation", "cancel_delegation",
                   # P48-NIGHT explicit night queue/report.
-                  "queue_for_night", "night_report"):
+                  "queue_for_night", "night_report",
+                  # P50-JARVIS explicit night queue/telling prefs.
+                  "list_night_queue", "cancel_night_item",
+                  "get_telling_preferences",
+                  "set_telling_preferences"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)
@@ -1034,6 +1063,10 @@ def capability_decide(
         # cancel needs the delegation list for run ids.
         "delegate_to_agent": "list_agents",
         "cancel_delegation": "get_delegation",
+        # P50-JARVIS: cancel by title/id needs the queue list;
+        # a telling change may need the current rules.
+        "cancel_night_item": "list_night_queue",
+        "set_telling_preferences": "get_telling_preferences",
     }
     for _name in list(explicit_tool_names):
         _companion = _ID_COMPANIONS.get(_name)
