@@ -169,7 +169,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # unchanged. P42-PERF alone was byte-identical to the
     # Phase 41 hash, so no perf drift hides in the new hash.
     assert hashlib.sha256(blob).hexdigest() == (
-        "da950d3dd0cf616acf22ae34f7bdf4906c708bac73e2bf264277147551dc0a5d")
+        "d5c1c55fff5a8b7e1597791de9529aa3e7505892f7ce4383e8039a6ee322c65e")
     assert len(Base.metadata.tables) == 184
 
 

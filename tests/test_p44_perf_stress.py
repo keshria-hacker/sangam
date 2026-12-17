@@ -203,7 +203,7 @@ def test_runs_tab_poll_wiring():
 def test_static_gzip_cache_concurrent_cold_load():
     from backend import frontend_static as fs
 
-    files = [str(p.relative_to(fs.FRONTEND_DIR))
+    files = [p.relative_to(fs.FRONTEND_DIR).as_posix()
              for p in sorted(fs.FRONTEND_DIR.rglob("*.js"))
              if p.stat().st_size >= 1024][:40]
     assert len(files) == 40
