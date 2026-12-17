@@ -190,8 +190,15 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # media-graph/engineering schemas; paths 2,334 / tables 184
     # unchanged. P42-PERF alone was byte-identical to the
     # Phase 41 hash, so no perf drift hides in the new hash.
+    # Re-based at the Phase 45 seam: P45-AUTO-AGENT added
+    # idempotency_key fields to notebook create/source/note/
+    # from-chat/extract-section/saved-transform schemas (plus
+    # optional KeyedIn bodies on save-as-note/seed); paths
+    # 2,334 / tables 184 unchanged, verified by structural
+    # diff vs the Phase 44-close spec (only those fields,
+    # bodies and endpoint descriptions moved).
     assert hashlib.sha256(blob).hexdigest() == (
-        "d5c1c55fff5a8b7e1597791de9529aa3e7505892f7ce4383e8039a6ee322c65e")
+        "53b272ce412171bcfd3521236e7c503b9224bc9cec3bdca2e87957b4929807a3")
     assert len(Base.metadata.tables) == 184
 
 

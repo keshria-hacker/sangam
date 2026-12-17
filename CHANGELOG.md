@@ -1,6 +1,14 @@
 # Sangam changelog
 
 ## Phase 45 (2026-12-17)
+- Seam fixes: OpenAPI pins re-based to the Phase 45 spec
+  (notebook idempotency_key schema, +5,560 B served; paths
+  2,334 / tables 184 unchanged, structural diff vs Phase 44
+  verified); Files stale rows are frozen (inert) and dimmed
+  while a new view loads, so actions no longer land on the
+  old view during a scope/search reload (smoke Files cluster
+  green again, 154 PASS; tabs stream-render p95 10.3 ms
+  quiet). Detail: `docs/planning/phase45/P45-SEAM.md`.
 - Spreadsheet: the engineering conversions — the
   12 base conversions (BIN2DEC…OCT2HEX, two's
   complement, places rules), CONVERT (full unit

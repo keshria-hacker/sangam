@@ -86,3 +86,25 @@ def test_mobile_library_files_code_targets_44px():
     assert ".files-workspace :is(select,input:not([type=\"checkbox\"])){min-height:44px" in CSS
     assert ".code-agent .ca-tdd,.code-agent .ca-lifecycle{min-height:44px" in CSS
     assert ".files-workspace summary{min-height:44px" in CSS
+
+
+def test_files_stale_rows_frozen_while_new_view_loads():
+    # P45-SEAM regression: browse() keeps the shown files until
+    # the new view loads (above), but the stale rows stayed
+    # interactive — expanding one during a scope/search reload
+    # acted on the old row and the swap silently discarded it
+    # (smoke: summary press closed the stale row, the fresh
+    # collapsed row then hid "Remove from project" for 30 s).
+    # The list is inert for exactly the in-flight load and
+    # released in the same finally that clears aria-busy, so a
+    # failed load leaves the labelled stale list usable.
+    assert "list.inert = true;" in FILES
+    assert "list.inert = false;" in FILES
+    busy = FILES.index("list.setAttribute('aria-busy', 'true');")
+    assert busy < FILES.index("list.inert = true;") < FILES.index(
+        "await (await apiFetch(`/files?${params}`")
+    assert FILES.index("list.removeAttribute('aria-busy');") < \
+        FILES.index("list.inert = false;")
+    # Stale rows are also dimmed while loading (aria-busy rule),
+    # so the old view is never mistaken for the one just asked for.
+    assert '.files-workspace ul[aria-busy="true"]{opacity:.55;}' in CSS

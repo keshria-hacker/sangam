@@ -534,6 +534,14 @@ export async function renderFilesWorkspace(body) {
     fileRetry.setAttribute('aria-disabled', 'true');
     status.textContent = 'Loading files…';
     list.setAttribute('aria-busy', 'true');
+    // P45-SEAM: the shown files stay visible while the new view
+    // loads (P45-UI38), but they are the old view: freeze them
+    // until the swap, so an expand/click/draft made on a stale
+    // row is not silently discarded (or acted on under the new
+    // scope) when the fresh rows replace it. Released in the
+    // finally below, so a failed load leaves the labelled
+    // stale list usable again.
+    list.inert = true;
     try {
       const data = await (await apiFetch(`/files?${params}`, { signal })).json();
       if (signal.aborted || !list.isConnected) return;
@@ -591,6 +599,7 @@ export async function renderFilesWorkspace(body) {
         next.removeAttribute('aria-disabled');
         fileRetry.removeAttribute('aria-disabled');
         list.removeAttribute('aria-busy');
+        list.inert = false;
       }
     }
   }
