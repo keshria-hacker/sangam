@@ -71,8 +71,12 @@ def test_settings_schema_is_lazy_and_first_load_shrank():
     total_gz = sum(len(gzip.compress(p.read_bytes(), compresslevel=9,
                                      mtime=0)) for p in files)
     # Base 452,886 B gz; budget unchanged, headroom reclaimed.
+    # Re-based at the Phase 46 seam: P46-CHAT streaming/Thinking
+    # + P46-UI39 designPreviewWidth grew the eager graph
+    # 441,473 -> 444,351 B gz; budget 455,000 unchanged
+    # (10,649 B headroom), tripwire follows the measured tree.
     assert total_gz < 455_000, total_gz
-    assert total_gz <= 441_500, total_gz
+    assert total_gz <= 444_500, total_gz
     # Eager importers read the core, not the schema.
     for rel in ("js/shared/settings_store.js",
                 "js/features/settings/appearance.js",
