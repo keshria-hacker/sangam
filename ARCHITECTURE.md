@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 43 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-43-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 44 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-44-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -1364,13 +1364,13 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (636 `test_*.py` files after Phase 43 complete: 630 top-level; 630 (624) at Phase 42 complete; 624 (618) at Phase 41 complete; 618 (612) at Phase 40 complete; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
+The test suite is a single unified tree at `tests/` (642 `test_*.py` files after Phase 44 complete: 636 top-level; 636 (630) at Phase 43 complete; 630 (624) at Phase 42 complete; 624 (618) at Phase 41 complete; 618 (612) at Phase 40 complete; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`). P36-CREATIVE-EVERYDAY (2026-12-16) adds eight no-AI everyday text actions (newspaper bill, parking charge, cricket run rate, SMS segments, candle batch, bread hydration, slow motion, subnet) on the existing `POST /everyday/text` route and `everyday_tool` agent tool — no new route, tool or table; see `docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`.
-Latest milestone (Phase 43 close,
-2026-12-17): **8,576 passed-equivalent / 0 genuine / 112 skipped of 8,713 collected** (raw reconciled
-8,559 passed / 36 failed / 6 errors / 112 skipped — 25 known virtual-adapter LAN environment failures + 11 seam failures fixed and delta-verified + 6 disk-full split-run errors proven standalone; no single green full run
-claimed); smoke 155 PASS, tabs 406 PASS. The Phase 42 milestone was 8,563 passed-equivalent of 8,700; the Phase 41 milestone was 8,501 passed-equivalent of 8,640; the Phase 40 milestone was 8,429 passed-equivalent of 8,568 (whole-night A-to-Z + live tiny-local-model testing followed it; reports `docs/planning/phase40/P40-NIGHT-TESTING.md` and `P40-LOCAL-MODEL-LIVE-TEST.md`); the Phase 39 milestone was 8,344 passed-equivalent of 8,481; the Phase 38 milestone was 8,267 passed-equivalent of 8,404. The white-box/black-box verification + Q1–Q3 refinement that
+Latest milestone (Phase 44 close,
+2026-12-17): **8,634 passed-equivalent / 0 genuine / 112 skipped of 8,771 collected** (raw reconciled
+8,619 passed / 36 failed / 4 errors / 112 skipped — 25 known virtual-adapter LAN environment failures + 9 seam failures fixed and delta-verified + 2 failures and 4 errors proven split-run artifacts standalone; no single green full run
+claimed); smoke 155 PASS, tabs 406 PASS. The Phase 43 milestone was 8,576 passed-equivalent of 8,713; the Phase 42 milestone was 8,563 passed-equivalent of 8,700; the Phase 41 milestone was 8,501 passed-equivalent of 8,640; the Phase 40 milestone was 8,429 passed-equivalent of 8,568 (whole-night A-to-Z + live tiny-local-model testing followed it; reports `docs/planning/phase40/P40-NIGHT-TESTING.md` and `P40-LOCAL-MODEL-LIVE-TEST.md`); the Phase 39 milestone was 8,344 passed-equivalent of 8,481; the Phase 38 milestone was 8,267 passed-equivalent of 8,404. The white-box/black-box verification + Q1–Q3 refinement that
 followed Phase 30, before Phase 31 (2026-12-16, `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`)
 is not a new full-suite milestone claim: its final regression was tabs 406 PASS
 + smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
@@ -1380,7 +1380,7 @@ classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 37 mile
 (8,202 passed-equivalent of 8,314), Phase 36 milestone
 (8,112 passed-equivalent of 8,249) and Phase 35 milestone
 (8,041 passed-equivalent of 8,178) are the prior records; the
-Phase 43 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+Phase 44 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -2831,7 +2831,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | GET | `/api/tools/programmatic/catalog` | Yes | Programmatic catalog (Phase 7 P7-12) |
 | POST | `/api/tools/programmatic/run` | Yes | Programmatic run (Phase 7 P7-12) |
 | GET | `/api/tools/search` | Yes | Deferred tool search (Phase 7 P7-13) |
-| GET | `/api/workflows/catalog` | Yes | Typed node catalogue (46 entries: 45 builder steps + Subgraph, each with plain-language search keywords) the grouped, searchable canvas palette/forms render from. (Phase 7 P7-15, Phase 11 P11-PALETTE) |
+| GET | `/api/workflows/catalog` | Yes | Typed node catalogue (47 entries: 46 builder steps + Subgraph, each with plain-language search keywords) the grouped, searchable canvas palette/forms render from. (Phase 7 P7-15, Phase 11 P11-PALETTE) |
 | PUT | `/api/workflows/external/config` | Yes | Save (or clear, with an empty URL) the caller's graph server. (Phase 7 P7-15) |
 | GET | `/api/workflows/external/jobs/{prompt_id}` | Yes | Poll one queued prompt on the caller's graph server. (Phase 7 P7-15) |
 | GET | `/api/workflows/external/status` | Yes | Honest state of the user-run graph-server lane. (Phase 7 P7-15) |
@@ -3283,7 +3283,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 43 to Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 44 to Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3510,6 +3510,16 @@ at 2,334 (P43-AUTO `idempotency_key` fields re-based the hash
 pin; cached 2,331,709 B).
 Milestone 8,576 passed-equivalent / 0 genuine / 112 skipped of
 8,713, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–43 local
+only (Phase 38 pushed `5152b7be` and pulled).
+Phase 44 complete (2026-12-17; office/extract/auto/UI37/creative/
+perf/docs, seam `ec7db2e9`): **642 test
+files** (636 top-level), **174 schema settings**
+(`calendarDefaultView`), **157 frontend JS**, first-load
+441,144 B gz (13,856 B headroom), OpenAPI paths unchanged
+at 2,334 (P44-AUTO `idempotency_key` fields re-based the hash
+pin).
+Milestone 8,634 passed-equivalent / 0 genuine / 112 skipped of
+8,771, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–44 local
 only (Phase 38 pushed `5152b7be` and pulled). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
