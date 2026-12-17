@@ -467,6 +467,7 @@ a{color:var(--accent);}
   .chat-panel-tabs [role="tab"] {
     transition: none !important;
   }
+  .msg-phase-status .thinking-dot { animation: none; }
 }
 
 /* High contrast mode support */
@@ -6196,9 +6197,6 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 .msg-phase-status.writing .thinking-dot,
 .msg-phase-status.done .thinking-dot{animation:none; opacity:.55;}
 @keyframes thinkingPulse{0%,100%{opacity:.35; transform:scale(.85);} 50%{opacity:1; transform:scale(1.15);}}
-@media (prefers-reduced-motion:reduce){
-  .msg-phase-status .thinking-dot{animation:none;}
-}
 .thinking-chevron{font-size:var(--text-micro); color:var(--text-tertiary); transition:transform var(--dur-fast) var(--ease);}
 .msg-thinking details[open] .thinking-chevron{transform:rotate(180deg);}
 .msg-thinking .think-elapsed{color:var(--text-tertiary); font-size:var(--text-label);}
