@@ -114,6 +114,8 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
                        "P9-AGENT-LIVE life entry write, ask-tier"),
     "budget_status": ("other", "keep",
                       "P9-AGENT-LIVE spend/budget read, no keys"),
+    "what_needs_me": ("other", "keep",
+                      "P47-TELLING approvals/failures/reminders/deadlines digest"),
     "list_models_status": ("other", "keep",
                            "P9-AGENT-LIVE models + can-drive-tools note, no keys"),
     "list_connectors_status": ("other", "keep",

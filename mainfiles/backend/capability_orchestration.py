@@ -236,6 +236,14 @@ EXPLICIT_TOOL_KEYWORDS = {
         "budget status", "how much have i spent", "my spending",
         "what is my budget", "show my budget",
     ],
+    # P47-TELLING: deterministic routing for the two-way digest, so a
+    # weak local model still lands on the right tool.
+    "what_needs_me": [
+        "what needs me", "what needs my attention", "anything need me",
+        "what happened while i was away", "what did i miss",
+        "what is waiting for me", "what's waiting for me",
+        "morning report", "daily digest",
+    ],
     "list_models_status": [
         "which models can use tools", "which models can drive",
         "list my models", "which models do i have",
@@ -393,6 +401,7 @@ BUILTIN_TOOL_NAMES = frozenset({
     "edit_photo",
     # P17-EXTRACT structured page read — same leak if omitted.
     "extract_web_page", "everyday_tool",
+    "what_needs_me",  # P47-TELLING
 })
 
 

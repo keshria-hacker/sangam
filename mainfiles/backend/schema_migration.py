@@ -718,6 +718,7 @@ INTERNAL_SETTINGS_KEYS = frozenset({
     "messageActions",     # declarative extensions
     "inletFilters",       # declarative extensions
     "teaching_profile",   # learn/teaching_profile
+    "telling",            # P47-TELLING proactive telling prefs (backend.telling)
 })
 
 
