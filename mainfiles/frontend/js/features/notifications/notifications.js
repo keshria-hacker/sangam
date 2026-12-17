@@ -90,7 +90,64 @@ function renderList(panel, notes) {
   }));
 }
 
+// P49-UNDO: the undo journal, in plain words, under the
+// notifications. Each entry undoes once; a conflict (changed
+// since, already undone) is shown as the server's plain sentence,
+// never swallowed. Retention is stated, not silent.
+async function loadUndoList(panel) {
+  const section = panel.querySelector('[data-undo-section]');
+  const list = panel.querySelector('[data-undo-list]');
+  const status = panel.querySelector('[data-undo-status]');
+  if (!section || !list || !status) return;
+  try {
+    const data = await (await apiFetch('/undo?limit=10')).json();
+    const entries = Array.isArray(data?.entries)
+      ? data.entries.filter((e) => e && e.id && e.label) : [];
+    section.hidden = false;
+    if (!entries.length) {
+      status.textContent = 'Nothing to undo right now.';
+      list.replaceChildren();
+      return;
+    }
+    status.textContent = data.retention || '';
+    list.replaceChildren(...entries.map((entry) => {
+      const item = document.createElement('li');
+      item.className = 'notif-item';
+      const title = document.createElement('strong');
+      title.textContent = entry.label;
+      title.style.overflowWrap = 'anywhere';
+      const undo = document.createElement('button');
+      undo.type = 'button';
+      undo.className = 'btn-secondary btn-sm';
+      undo.textContent = 'Undo';
+      undo.setAttribute('aria-label', `Undo: ${entry.label}`);
+      undo.addEventListener('click', async () => {
+        if (undo.disabled) return;
+        undo.disabled = true;
+        try {
+          const response = await apiPost(
+            `/undo/${encodeURIComponent(entry.id)}`, {});
+          const result = await response.json().catch(() => null);
+          showToast({ type: 'success', title: 'Undone',
+            message: result?.message || entry.label });
+          await loadUndoList(panel);
+        } catch (error) {
+          status.textContent = error.message;
+          undo.disabled = false;
+        }
+      });
+      item.append(title, undo);
+      return item;
+    }));
+  } catch {
+    // The bell still works without the undo list; hide the
+    // section rather than showing a stale or broken one.
+    section.hidden = true;
+  }
+}
+
 async function loadNotifications(panel) {
+  void loadUndoList(panel);
   const status = panel.querySelector('[data-notifications-status]');
   const list = panel.querySelector('[data-notifications-list]');
   const seq = ++loadSeq;

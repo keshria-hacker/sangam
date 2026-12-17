@@ -198,9 +198,22 @@ async def delete_calendar_event(event_id: str,
                                 db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
     ev = await _own_event(db, user, event_id)
+    # P49-UNDO: the user's own delete journals too (actor=user),
+    # so an accidental delete can be brought back from the undo
+    # list. Same transaction.
+    from ..undo_journal import calendar_snapshot, journal_add
+    entry = await journal_add(
+        db, user.id, action="calendar_delete_event",
+        surface="work.calendar", label=f"Deleted event '{ev.title}'",
+        inverse_kind="calendar_restore",
+        payload={"mode": "recreate", "event": calendar_snapshot(ev)},
+        actor="user")
     await db.delete(ev)
     await db.commit()
-    return {"ok": True, "id": event_id}
+    out = {"ok": True, "id": event_id}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.post("/calendar/events/{event_id}/exceptions")

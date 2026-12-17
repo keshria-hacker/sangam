@@ -1062,6 +1062,8 @@ button[data-notifications-bell]{position:relative;}
 .notif-action p{margin:var(--space-2) 0 0;}
 .notif-action-hint{margin:0 0 var(--space-5);}
 .notifications-panel [data-notifications-list]{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-5);}
+.notifications-panel [data-undo-list]{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-5);}
+.notifications-panel [data-undo-section]{margin-top:var(--space-6);}
 .notif-item{border-top:1px solid var(--border-soft); padding-top:var(--space-5);}
 .notif-item strong{display:block; font-size:var(--text-sm); color:var(--text-primary);}
 .notif-item p{margin:var(--space-1) 0 var(--space-5); font-size:var(--text-sm); color:var(--text-secondary); white-space:pre-wrap;}

@@ -63,7 +63,21 @@ INVERSE_KINDS = frozenset({
     "setting_restore", "note_delete", "note_restore",
     "artifact_delete", "artifact_restore", "workflow_delete",
     "workflow_restore", "automation_restore", "file_restore",
+    # P49-UNDO: calendar, automation create/delete, life entries,
+    # tasks/goals/projects — same journal, conflict-guarded.
+    "calendar_delete", "calendar_restore",
+    "automation_delete", "life_delete", "life_restore",
+    "task_delete", "task_restore", "goal_delete", "goal_restore",
+    "project_delete",
 })
+
+#: Plain-words retention, surfaced in the API/tool/UI so pruning is
+#: never a silent surprise: only the newest entries per account are
+#: kept, and a pruned entry's soft-deleted snapshot goes with it.
+RETENTION_NOTE = (
+    f"Undo keeps the newest {MAX_ENTRIES_PER_USER} actions per "
+    "account. Older "
+    "actions drop off the list and can no longer be undone.")
 
 _SECRET_KEY_RE = re.compile(
     r"(secret|token|password|passwd|api[_-]?key|apikey|"
@@ -112,6 +126,106 @@ def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def state_fingerprint(fields: dict[str, Any]) -> str:
+    """Stable hash of a row's user-visible state (P49-UNDO).
+
+    Journaled with create/update inverses so undo can tell "still
+    exactly what that action left" from "changed since" and refuse
+    plainly instead of deleting or overwriting newer work — the
+    file conflict guard, for database rows.
+    """
+    encoded = json.dumps(fields, ensure_ascii=False, sort_keys=True,
+                         default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _iso(value: Any) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def _parse_dt(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=None) if parsed.tzinfo else parsed
+
+
+# Snapshot builders (P49-UNDO). One place decides what is kept, so
+# tool and route wiring cannot drift: secrets and runtime state
+# (leases, check state, subscription links, external ids) are
+# excluded by construction, and automation config is scrubbed as
+# structured data, not as an opaque string.
+
+def calendar_snapshot(ev: Any) -> dict[str, Any]:
+    return {
+        "id": ev.id, "title": ev.title,
+        "description": ev.description or "",
+        "location": ev.location or "",
+        "starts_at": _iso(ev.starts_at), "ends_at": _iso(ev.ends_at),
+        "timezone": ev.timezone or "UTC",
+        "all_day": bool(ev.all_day), "color": ev.color or "",
+        "recurrence_json": ev.recurrence_json,
+        "reminder_minutes_json": ev.reminder_minutes_json or "[]",
+        "source": ev.source or "manual",
+    }
+
+
+def automation_snapshot(auto: Any) -> dict[str, Any]:
+    try:
+        config = json.loads(auto.config_json or "{}")
+    except (ValueError, RecursionError):
+        config = {}
+    if not isinstance(config, dict):
+        config = {}
+    return {
+        "id": auto.id, "name": auto.name, "trigger": auto.trigger,
+        "action": auto.action,
+        "config": scrub_payload(config),
+        "enabled": bool(auto.enabled),
+        "expires_at": _iso(auto.expires_at),
+    }
+
+
+def life_snapshot(entry: Any) -> dict[str, Any]:
+    return {
+        "id": entry.id, "kind": entry.kind, "title": entry.title,
+        "note": entry.note or "", "category": entry.category or "",
+        "amount": entry.amount, "currency": entry.currency or "",
+        "due_at": _iso(entry.due_at), "done": bool(entry.done),
+    }
+
+
+def task_snapshot(task: Any) -> dict[str, Any]:
+    return {
+        "id": task.id, "goal_id": task.goal_id,
+        "project_id": task.project_id, "parent_id": task.parent_id,
+        "title": task.title, "description": task.description or "",
+        "status": task.status,
+        "status_version": int(task.status_version or 0),
+        "priority": task.priority,
+        "assignee_team": task.assignee_team,
+        "work_ref_type": task.work_ref_type,
+        "work_ref_id": task.work_ref_id,
+    }
+
+
+def goal_snapshot(goal: Any) -> dict[str, Any]:
+    return {
+        "id": goal.id, "title": goal.title,
+        "description": goal.description or "",
+        "parent_id": goal.parent_id, "status": goal.status,
+    }
+
+
+def project_fields(project: Any) -> dict[str, Any]:
+    return {"id": project.id, "name": project.name,
+            "instructions": project.instructions or "",
+            "archived": project.archived_at is not None}
+
+
 async def journal_add(db: AsyncSession, user_id: str, *, action: str,
                       surface: str, label: str, inverse_kind: str,
                       payload: dict[str, Any],
@@ -144,7 +258,10 @@ async def journal_add(db: AsyncSession, user_id: str, *, action: str,
         .offset(MAX_ENTRIES_PER_USER))).scalars().all()
     for stale_id in stale:
         row = await db.get(UndoJournalEntry, stale_id)
-        if row is not None:
+        # P49-UNDO: never prune an entry whose undo is in flight —
+        # deleting it mid-restore would orphan the exactly-once
+        # claim. The cap may be exceeded by in-flight entries only.
+        if row is not None and row.status != "undoing":
             await db.delete(row)
     return entry
 
@@ -428,9 +545,42 @@ async def _restore_automation(db: AsyncSession, user_id: str,
 
     auto = await db.get(Automation,
                         str(payload.get("automation_id") or ""))
+    if payload.get("mode") == "recreate":
+        # P49-UNDO: undoing a delete. Recreated OFF, always — undo
+        # must not silently reactivate a schedule. Run history and
+        # counters are not restored (never journaled).
+        snap = payload.get("automation") or {}
+        auto_id = str(snap.get("id") or "")
+        if not auto_id:
+            raise UndoError("That journal entry has no automation "
+                            "to restore.")
+        if auto is not None:
+            raise UndoError(
+                "An automation with that identity exists again, so "
+                "undo will not overwrite it. Nothing was changed.")
+        auto = Automation(
+            id=auto_id, user_id=user_id,
+            name=str(snap.get("name") or "Untitled automation")[:200],
+            trigger=str(snap.get("trigger") or "daily")[:64],
+            action=str(snap.get("action") or "chat")[:32],
+            config_json=json.dumps(snap.get("config") or {}),
+            enabled=False, next_run=None,
+            expires_at=_parse_dt(snap.get("expires_at")),
+            created_at=_now())
+        db.add(auto)
+        await db.flush()
+        return (f"Automation '{auto.name}' is back, turned off. "
+                "Review it, then turn it on when ready.")
     if auto is None or auto.user_id != user_id:
         raise UndoError("That automation is gone, so its previous "
                         "state cannot be put back.")
+    if "after_enabled" in payload and \
+            bool(auto.enabled) != bool(payload.get("after_enabled")):
+        raise UndoError(
+            f"Automation '{auto.name}' was turned "
+            f"{'on' if auto.enabled else 'off'} again since, so "
+            "undo would fight that newer change. Nothing was "
+            "changed.")
     auto.enabled = bool(payload.get("previous_enabled"))
     if auto.enabled:
         try:
@@ -445,6 +595,345 @@ async def _restore_automation(db: AsyncSession, user_id: str,
     await db.flush()
     state = "on" if auto.enabled else "off"
     return f"Automation '{auto.name}' is {state} again."
+
+
+# ---------------------------------------------------------------------------
+# P49-UNDO restorers: calendar / automation create / life / task /
+# goal / project. Conflict rule (all of them): undo applies only to
+# the state the journaled action left. Changed since, already gone,
+# or recreated under the same id -> plain refusal, entry back to
+# pending, nothing overwritten.
+# ---------------------------------------------------------------------------
+
+def _changed_since(what: str, name: str) -> UndoError:
+    return UndoError(
+        f"{what} '{name}' has changed since that action, so undo "
+        "would overwrite newer work. Nothing was changed; undo "
+        "the newer change first, or edit it back by hand.")
+
+
+async def _delete_calendar(db: AsyncSession, user_id: str,
+                           payload: dict[str, Any]) -> str:
+    from .calendar_models import CalendarEvent
+
+    ev = await db.get(CalendarEvent, str(payload.get("event_id") or ""))
+    if ev is None or ev.user_id != user_id:
+        raise UndoError("That event is already gone, so there is "
+                        "nothing to undo.")
+    expected = str(payload.get("after_fingerprint") or "")
+    if expected and state_fingerprint(calendar_snapshot(ev)) != expected:
+        raise _changed_since("Event", ev.title)
+    title = ev.title
+    await db.delete(ev)
+    await db.flush()
+    return f"Removed the event '{title}' that was created."
+
+
+async def _restore_calendar(db: AsyncSession, user_id: str,
+                            payload: dict[str, Any]) -> str:
+    from .calendar_models import CalendarEvent
+
+    snap = payload.get("event") or {}
+    event_id = str(snap.get("id") or "")
+    if not event_id:
+        raise UndoError("That journal entry has no event to restore.")
+    ev = await db.get(CalendarEvent, event_id)
+    if ev is not None and ev.user_id != user_id:
+        raise UndoError("That event is not yours, so nothing changed.")
+    mode = payload.get("mode")
+    if ev is None:
+        if mode != "recreate":
+            raise UndoError("That event is gone, so its previous "
+                            "state cannot be put back.")
+        # Restored as a manual event: the subscription link and
+        # external id were never journaled, so a synced event
+        # comes back as your own copy, not a resurrected sync row.
+        ev = CalendarEvent(id=event_id, user_id=user_id, source="manual")
+        db.add(ev)
+    elif mode == "recreate":
+        raise UndoError(
+            "An event with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    else:
+        expected = str(payload.get("after_fingerprint") or "")
+        if expected and \
+                state_fingerprint(calendar_snapshot(ev)) != expected:
+            raise _changed_since("Event", ev.title)
+    ev.title = str(snap.get("title") or "Untitled")[:200]
+    ev.description = str(snap.get("description") or "")
+    ev.location = str(snap.get("location") or "")[:200]
+    ev.starts_at = _parse_dt(snap.get("starts_at")) or _now()
+    ev.ends_at = _parse_dt(snap.get("ends_at")) or ev.starts_at
+    ev.timezone = str(snap.get("timezone") or "UTC")[:64]
+    ev.all_day = bool(snap.get("all_day"))
+    ev.color = str(snap.get("color") or "")[:16]
+    ev.recurrence_json = snap.get("recurrence_json")
+    ev.reminder_minutes_json = str(
+        snap.get("reminder_minutes_json") or "[]")
+    ev.updated_at = _now()
+    await db.flush()
+    if mode == "recreate" and snap.get("source") not in (None, "manual"):
+        return (f"Event '{ev.title}' is back as your own copy "
+                "(it came from a synced calendar before).")
+    return f"Event '{ev.title}' is back as it was."
+
+
+async def _delete_automation(db: AsyncSession, user_id: str,
+                             payload: dict[str, Any]) -> str:
+    from .models import Automation
+
+    auto = await db.get(Automation,
+                        str(payload.get("automation_id") or ""))
+    if auto is None or auto.user_id != user_id:
+        raise UndoError("That automation is already gone, so there "
+                        "is nothing to undo.")
+    if auto.enabled or int(auto.total_runs or 0) > 0:
+        raise UndoError(
+            f"Automation '{auto.name}' has been turned on or has "
+            "run since it was created, so undo will not delete a "
+            "live automation. Turn it off and delete it yourself "
+            "if you still want it gone.")
+    expected = str(payload.get("after_fingerprint") or "")
+    if expected and \
+            state_fingerprint(automation_snapshot(auto)) != expected:
+        raise _changed_since("Automation", auto.name)
+    name = auto.name
+    await db.delete(auto)
+    await db.flush()
+    return f"Removed the automation draft '{name}' that was created."
+
+
+async def _delete_life(db: AsyncSession, user_id: str,
+                       payload: dict[str, Any]) -> str:
+    from .life_models import LifeEntry
+
+    entry = await db.get(LifeEntry, str(payload.get("entry_id") or ""))
+    if entry is None or entry.user_id != user_id:
+        raise UndoError("That entry is already gone, so there is "
+                        "nothing to undo.")
+    expected = str(payload.get("after_fingerprint") or "")
+    if expected and state_fingerprint(life_snapshot(entry)) != expected:
+        raise _changed_since("Entry", entry.title)
+    title = entry.title
+    await db.delete(entry)
+    await db.flush()
+    return f"Removed the entry '{title}' that was created."
+
+
+async def _restore_life(db: AsyncSession, user_id: str,
+                        payload: dict[str, Any]) -> str:
+    from .life_models import LifeEntry
+
+    snap = payload.get("entry") or {}
+    entry_id = str(snap.get("id") or "")
+    if not entry_id:
+        raise UndoError("That journal entry has no entry to restore.")
+    existing = await db.get(LifeEntry, entry_id)
+    if existing is not None:
+        raise UndoError(
+            "An entry with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    entry = LifeEntry(
+        id=entry_id, user_id=user_id,
+        kind=str(snap.get("kind") or "reminder")[:16],
+        title=str(snap.get("title") or "")[:200],
+        note=str(snap.get("note") or ""),
+        category=str(snap.get("category") or "")[:60],
+        amount=snap.get("amount"),
+        currency=str(snap.get("currency") or "")[:8],
+        due_at=_parse_dt(snap.get("due_at")),
+        done=bool(snap.get("done")),
+        created_at=_now(), updated_at=_now())
+    db.add(entry)
+    await db.flush()
+    return f"Entry '{entry.title}' is back as it was."
+
+
+async def _delete_task(db: AsyncSession, user_id: str,
+                       payload: dict[str, Any]) -> str:
+    from .goal_models import Task
+
+    task = await db.get(Task, str(payload.get("task_id") or ""))
+    if task is None or task.user_id != user_id:
+        raise UndoError("That task is already gone, so there is "
+                        "nothing to undo.")
+    children = (await db.execute(
+        select(Task.id).where(Task.user_id == user_id,
+                              Task.parent_id == task.id).limit(1))
+    ).scalar_one_or_none()
+    if children:
+        raise UndoError(
+            f"Task '{task.title}' has subtasks added since it was "
+            "created, so undo will not delete it. Remove the "
+            "subtasks first if you still want it gone.")
+    expected = str(payload.get("after_fingerprint") or "")
+    if expected and state_fingerprint(task_snapshot(task)) != expected:
+        raise _changed_since("Task", task.title)
+    title = task.title
+    await db.delete(task)
+    await db.flush()
+    return f"Removed the task '{title}' that was created."
+
+
+async def _restore_task(db: AsyncSession, user_id: str,
+                        payload: dict[str, Any]) -> str:
+    from .goal_models import TASK_STATUSES, Goal, Task, set_task_status
+    from .models import Project
+
+    if payload.get("mode") == "status":
+        task = await db.get(Task, str(payload.get("task_id") or ""))
+        if task is None or task.user_id != user_id:
+            raise UndoError("That task is gone, so its previous "
+                            "status cannot be put back.")
+        if task.status != payload.get("after_status"):
+            raise UndoError(
+                f"Task '{task.title}' has moved again since "
+                f"(it is '{task.status}' now), so undo would "
+                "fight that newer move. Nothing was changed.")
+        previous = str(payload.get("previous_status") or "")
+        if previous not in TASK_STATUSES:
+            raise UndoError("That journal entry has no valid "
+                            "previous status.")
+        set_task_status(task, previous)
+        await db.flush()
+        return f"Task '{task.title}' is '{previous}' again."
+    snap = payload.get("task") or {}
+    task_id = str(snap.get("id") or "")
+    if not task_id:
+        raise UndoError("That journal entry has no task to restore.")
+    if await db.get(Task, task_id) is not None:
+        raise UndoError(
+            "A task with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    # Links back only where the target still exists and is yours;
+    # a dead link is dropped, never resurrected or borrowed.
+    dropped = []
+    links: dict[str, str | None] = {}
+    for key, model in (("goal_id", Goal), ("project_id", Project),
+                       ("parent_id", Task)):
+        target_id = snap.get(key)
+        target = await db.get(model, target_id) if target_id else None
+        if target_id and (target is None
+                          or getattr(target, "user_id", user_id) != user_id):
+            dropped.append(key.removesuffix("_id"))
+            links[key] = None
+        else:
+            links[key] = target_id
+    task = Task(
+        id=task_id, user_id=user_id, **links,
+        title=str(snap.get("title") or "Untitled")[:200],
+        description=str(snap.get("description") or ""),
+        status=str(snap.get("status") or "backlog")
+        if snap.get("status") in TASK_STATUSES else "backlog",
+        status_version=int(snap.get("status_version") or 0),
+        priority=str(snap.get("priority") or "medium")[:16],
+        assignee_team=snap.get("assignee_team"),
+        work_ref_type=snap.get("work_ref_type"),
+        work_ref_id=snap.get("work_ref_id"),
+        created_at=_now(), updated_at=_now())
+    db.add(task)
+    await db.flush()
+    note = (f" Its link to the deleted {', '.join(dropped)} "
+            "could not be restored." if dropped else "")
+    return f"Task '{task.title}' is back as it was.{note}"
+
+
+async def _delete_goal(db: AsyncSession, user_id: str,
+                       payload: dict[str, Any]) -> str:
+    from .goal_models import Goal, Task
+
+    goal = await db.get(Goal, str(payload.get("goal_id") or ""))
+    if goal is None or goal.user_id != user_id:
+        raise UndoError("That goal is already gone, so there is "
+                        "nothing to undo.")
+    attached = (await db.execute(
+        select(Task.id).where(Task.user_id == user_id,
+                              Task.goal_id == goal.id).limit(1))
+    ).scalar_one_or_none()
+    subgoal = (await db.execute(
+        select(Goal.id).where(Goal.user_id == user_id,
+                              Goal.parent_id == goal.id).limit(1))
+    ).scalar_one_or_none()
+    if attached or subgoal:
+        raise UndoError(
+            f"Goal '{goal.title}' has tasks or subgoals added "
+            "since it was created, so undo will not delete it. "
+            "Move them first if you still want it gone.")
+    expected = str(payload.get("after_fingerprint") or "")
+    if expected and state_fingerprint(goal_snapshot(goal)) != expected:
+        raise _changed_since("Goal", goal.title)
+    title = goal.title
+    await db.delete(goal)
+    await db.flush()
+    return f"Removed the goal '{title}' that was created."
+
+
+async def _restore_goal(db: AsyncSession, user_id: str,
+                        payload: dict[str, Any]) -> str:
+    from .goal_models import GOAL_STATUSES, Goal, Task
+
+    snap = payload.get("goal") or {}
+    goal_id = str(snap.get("id") or "")
+    if not goal_id:
+        raise UndoError("That journal entry has no goal to restore.")
+    if await db.get(Goal, goal_id) is not None:
+        raise UndoError(
+            "A goal with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    parent_id = snap.get("parent_id")
+    parent = await db.get(Goal, parent_id) if parent_id else None
+    if parent_id and (parent is None or parent.user_id != user_id):
+        parent_id = None
+    goal = Goal(
+        id=goal_id, user_id=user_id, parent_id=parent_id,
+        title=str(snap.get("title") or "Untitled")[:200],
+        description=str(snap.get("description") or ""),
+        status=str(snap.get("status") or "planned")
+        if snap.get("status") in GOAL_STATUSES else "planned",
+        created_at=_now(), updated_at=_now())
+    db.add(goal)
+    await db.flush()
+    # Deleting a goal unlinks its tasks; undo relinks exactly the
+    # ones that delete unlinked and that are still unlinked yours.
+    relinked = 0
+    for task_id in payload.get("relink_task_ids") or []:
+        task = await db.get(Task, str(task_id))
+        if task is not None and task.user_id == user_id \
+                and task.goal_id is None:
+            task.goal_id = goal_id
+            relinked += 1
+    await db.flush()
+    note = (f" {relinked} task(s) linked back to it."
+            if relinked else "")
+    return f"Goal '{goal.title}' is back as it was.{note}"
+
+
+async def _delete_project(db: AsyncSession, user_id: str,
+                          payload: dict[str, Any]) -> str:
+    from .goal_models import Task
+    from .models import Project
+
+    project = await db.get(Project, str(payload.get("project_id") or ""))
+    if project is None or project.user_id != user_id:
+        raise UndoError("That project is already gone, so there "
+                        "is nothing to undo.")
+    attached = (await db.execute(
+        select(Task.id).where(Task.user_id == user_id,
+                              Task.project_id == project.id).limit(1))
+    ).scalar_one_or_none()
+    if attached:
+        raise UndoError(
+            f"Project '{project.name}' has tasks added since it "
+            "was created, so undo will not delete it. Move them "
+            "first if you still want it gone.")
+    expected = str(payload.get("after_fingerprint") or "")
+    if expected and \
+            state_fingerprint(project_fields(project)) != expected:
+        raise _changed_since("Project", project.name)
+    name = project.name
+    await db.delete(project)
+    await db.flush()
+    return f"Removed the project '{name}' that was created."
 
 
 _SECRET_FILE_RE = re.compile(
@@ -531,6 +1020,16 @@ _RESTORERS = {
     "workflow_restore": _restore_workflow,
     "automation_restore": _restore_automation,
     "file_restore": _restore_file,
+    "calendar_delete": _delete_calendar,
+    "calendar_restore": _restore_calendar,
+    "automation_delete": _delete_automation,
+    "life_delete": _delete_life,
+    "life_restore": _restore_life,
+    "task_delete": _delete_task,
+    "task_restore": _restore_task,
+    "goal_delete": _delete_goal,
+    "goal_restore": _restore_goal,
+    "project_delete": _delete_project,
 }
 
 
