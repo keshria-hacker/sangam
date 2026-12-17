@@ -12,7 +12,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Column, ForeignKey, String, Text
+from sqlalchemy import Column, ForeignKey
+from .tolerant_types import TolerantString as String  # FIX4-REL
+from .tolerant_types import TolerantText as Text  # FIX4-REL
 
 from .database import Base
 from .tolerant_types import TolerantDateTime as DateTime  # FIX3-REL

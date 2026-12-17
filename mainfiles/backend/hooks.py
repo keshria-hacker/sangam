@@ -365,7 +365,7 @@ def format_stop_report(checks: list[StopCheck]) -> str:
 # module has been imported (code_agent imports it, and every route that
 # runs the agent imports code_agent first).
 
-from sqlalchemy import Text  # noqa: E402
+from .tolerant_types import TolerantText as Text  # FIX4-REL
 from sqlalchemy.orm import Mapped, mapped_column  # noqa: E402
 
 from .database import Base  # noqa: E402

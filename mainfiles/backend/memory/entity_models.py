@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import String
+from ..tolerant_types import TolerantString as String  # FIX4-REL
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base

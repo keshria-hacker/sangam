@@ -16,7 +16,8 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Index, String, UniqueConstraint
+from sqlalchemy import Index, UniqueConstraint
+from .tolerant_types import TolerantString as String  # FIX4-REL
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base

@@ -107,6 +107,23 @@ def get_engine():
 
         @event.listens_for(_engine.sync_engine, "connect")
         def _set_sqlite_pragmas(dbapi_connection, connection_record):
+            # FIX4-REL: blob bytes in a TEXT column made sqlite3 raise
+            # "Could not decode to UTF-8" on CAST(... AS VARCHAR)
+            # reads (chat detail/export) before any type processor
+            # could help. Decode with replacement instead: the damaged
+            # row stays readable/deletable, the surface never 500s.
+            # Blob-typed values (LargeBinary) are unaffected —
+            # text_factory only runs for TEXT-typed results.
+            _tolerant_text = lambda b: b.decode(  # noqa: E731
+                "utf-8", "replace")
+            for _target in (dbapi_connection,
+                            getattr(dbapi_connection,
+                                    "driver_connection", None)):
+                if _target is not None:
+                    try:
+                        _target.text_factory = _tolerant_text
+                    except Exception:  # noqa: BLE001 — best effort
+                        pass
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys = ON")
             cursor.execute("PRAGMA journal_mode = WAL")
@@ -154,6 +171,7 @@ class Base(DeclarativeBase):
     from .tolerant_types import TolerantDateTime as _TolerantDateTime
     from .tolerant_types import TolerantFloat as _TolerantFloat
     from .tolerant_types import TolerantInteger as _TolerantInteger
+    from .tolerant_types import TolerantString as _TolerantString
 
     type_annotation_map = {
         _datetime: _TolerantDateTime,
@@ -161,6 +179,9 @@ class Base(DeclarativeBase):
         int: _TolerantInteger,
         float: _TolerantFloat,
         bool: _TolerantBoolean,
+        # FIX4-REL: blob bytes in a text column read as replacement
+        # text, never bytes into JSON serialisation.
+        str: _TolerantString,
     }
 
 

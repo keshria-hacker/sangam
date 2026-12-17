@@ -39,6 +39,8 @@ from sqlalchemy import Boolean as _Boolean
 from sqlalchemy import Date, DateTime
 from sqlalchemy import Float as _Float
 from sqlalchemy import Integer as _Integer
+from sqlalchemy import String as _String
+from sqlalchemy import Text as _Text
 from sqlalchemy.types import TypeDecorator
 
 #: Read-back value for an unparseable stored timestamp. Naive, like
@@ -309,5 +311,53 @@ class TolerantBoolean(TypeDecorator):
     def result_processor(self, dialect, coltype):  # noqa: ANN001, ANN202, ARG002
         def process(value):  # noqa: ANN001, ANN202
             return None if value is None else _parse_bool(value)
+
+        return process
+
+
+# FIX4-REL: blob bytes stored in a TEXT/VARCHAR column (the leftover
+# FIX3 recorded). SQLite returns them as ``bytes``; the stock String
+# processor hands bytes through, and the surface then dies at JSON
+# serialisation (``UnicodeDecodeError`` / "bytes is not JSON
+# serializable") — measured: one blob row 500'd quick-notes, projects,
+# goals and chats list + detail + export. Same read-side-only
+# treatment: bytes decode UTF-8 with replacement (the row stays
+# visible and deletable, obviously damaged, never a whole-surface
+# 500), stray numbers read as their text spelling. Writing the row
+# back heals the stored value. ``LargeBinary`` columns are untouched:
+# bytes there are the real data. The CAST(... AS VARCHAR) decode path
+# is covered separately by the tolerant ``text_factory`` on the
+# connection (database.py), which sqlite3 consults before any type
+# processor runs.
+def _parse_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).decode("utf-8", "replace")
+    return str(value)
+
+
+class TolerantString(TypeDecorator):
+    """``String`` whose read side never hands back bytes."""
+
+    impl = _String
+    cache_ok = True
+
+    def result_processor(self, dialect, coltype):  # noqa: ANN001, ANN202, ARG002
+        def process(value):  # noqa: ANN001, ANN202
+            return None if value is None else _parse_text(value)
+
+        return process
+
+
+class TolerantText(TypeDecorator):
+    """``Text`` whose read side never hands back bytes."""
+
+    impl = _Text
+    cache_ok = True
+
+    def result_processor(self, dialect, coltype):  # noqa: ANN001, ANN202, ARG002
+        def process(value):  # noqa: ANN001, ANN202
+            return None if value is None else _parse_text(value)
 
         return process
