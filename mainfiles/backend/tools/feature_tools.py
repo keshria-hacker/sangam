@@ -787,9 +787,13 @@ async def night_report_handler(night_date: str = "") -> dict[str, Any]:
     from ..night import morning_report
 
     async with AsyncSessionLocal() as db:
-        payload = await morning_report(
-            db, user_id=owner_id,
-            night_date=night_date.strip() if isinstance(night_date, str) else "")
+        try:
+            payload = await morning_report(
+                db, user_id=owner_id,
+                night_date=night_date.strip()
+                if isinstance(night_date, str) else "")
+        except ValueError as exc:
+            return {"error": str(exc)}
         await db.commit()
     return {"ok": True, "report": payload,
             "summary": payload["summary"], "counts": payload["counts"]}
@@ -847,9 +851,8 @@ async def list_night_queue_handler(night_date: str = "",
     async with AsyncSessionLocal() as db:
         items = await list_items(
             db, user_id=owner_id, night_date=night_date.strip(),
-            limit=_cap(limit, 50, 200))
-    out = [_night_item_brief(item_out(item)) for item in items
-           if not wanted or item.status == wanted]
+            limit=_cap(limit, 50, 200), status=wanted)
+    out = [_night_item_brief(item_out(item)) for item in items]
     queued = [i for i in out if i["status"] == "queued"]
     summary = (
         f"{len(queued)} night task(s) queued"
@@ -942,6 +945,13 @@ async def cancel_night_item_handler(item_id: str = "",
         cancelled = await cancel_item(db, user_id=owner_id,
                                       item_id=item.id)
         await db.commit()
+        if was_status == "queued" and cancelled.status != "cancelled":
+            # FIX4-JARVIS: a runner claimed it between read and
+            # cancel — say so, and journal no re-queue undo.
+            return {"error": f"{cancelled.title!r} just started "
+                             f"({cancelled.status}), so it could not "
+                             "be cancelled. The morning report will "
+                             "say what happened."}
         out = item_out(cancelled)
     result: dict[str, Any] = {
         "ok": True, "item": _night_item_brief(out),

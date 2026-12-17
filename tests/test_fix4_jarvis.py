@@ -416,3 +416,124 @@ def test_undo_automation_recreate_drops_redacted_keys(tmp_path, monkeypatch):
             assert auto.enabled is False
 
     _run(_go())
+
+
+# --- night -----------------------------------------------------------------
+
+def test_night_partial_prefs_merge_and_corrupt_caps_fail_closed(
+        tmp_path, monkeypatch):
+    from backend.database import AsyncSessionLocal
+    from backend.models import UserPreference
+    from backend.night import load_prefs, save_prefs
+
+    owner = _db(tmp_path, monkeypatch)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            await save_prefs(db, owner, {
+                "max_budget_usd_per_item": 0.10,
+                "max_budget_usd_per_night": 0.20,
+                "max_items_per_night": 2})
+            await save_prefs(db, owner, {"enabled": False})
+            prefs, _blob = await load_prefs(db, owner)
+            assert prefs["enabled"] is False
+            assert prefs["max_budget_usd_per_item"] == 0.10
+            assert prefs["max_items_per_night"] == 2
+            # Corrupt stored caps: fail closed, never widen to defaults.
+            pref = await db.get(UserPreference, owner)
+            pref.settings_json = (
+                '{"night": {"enabled": true,'
+                ' "max_budget_usd_per_item": "junk",'
+                ' "max_budget_usd_per_night": 0.2,'
+                ' "max_items_per_night": 2}}')
+            await db.commit()
+            prefs, _blob = await load_prefs(db, owner)
+            assert prefs["enabled"] is False
+            assert prefs["max_budget_usd_per_item"] == 0.0
+
+    _run(_go())
+
+
+def test_night_runtime_per_item_cap_rechecked(tmp_path, monkeypatch):
+    """Cap lowered after queueing: the item parks needs-you, no run."""
+    from backend.database import AsyncSessionLocal
+    from backend.night import queue_item, run_due, save_prefs
+
+    owner = _db(tmp_path, monkeypatch)
+    moment = datetime(2026, 12, 17, 23, 0)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            item, created = await queue_item(
+                db, user_id=owner, kind="agent", title="Research",
+                task="do it", budget_usd_cap=0.90,
+                run_after=moment, now=moment)
+            assert created
+            await db.commit()
+            await save_prefs(db, owner, {
+                "max_budget_usd_per_item": 0.10,
+                "max_budget_usd_per_night": 0.20})
+            result = await run_due(db, now=moment, force=True,
+                                   user_id=owner)
+            assert result["ran"][0]["status"] == "needs_you"
+            await db.refresh(item)
+            assert item.status == "needs_you"
+            assert item.started_at is None
+
+    _run(_go())
+
+
+def test_night_dedupe_mismatch_refused_and_report_date_validated(
+        tmp_path, monkeypatch):
+    import pytest
+    from backend.database import AsyncSessionLocal
+    from backend.night import morning_report, queue_item
+
+    owner = _db(tmp_path, monkeypatch)
+    moment = datetime(2026, 12, 17, 20, 0)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            item, created = await queue_item(
+                db, user_id=owner, kind="briefing", title="Brief",
+                dedupe_key="k1", now=moment)
+            assert created
+            again, created = await queue_item(
+                db, user_id=owner, kind="briefing", title="Brief",
+                dedupe_key="k1", now=moment)
+            assert not created and again.id == item.id
+            with pytest.raises(ValueError, match="different task"):
+                await queue_item(
+                    db, user_id=owner, kind="briefing", title="Other",
+                    dedupe_key="k1", now=moment)
+            await db.rollback()
+            with pytest.raises(ValueError, match="night_date"):
+                await morning_report(db, user_id=owner,
+                                     night_date="not-a-date", now=moment)
+
+    _run(_go())
+
+
+def test_night_stale_running_null_started_recovers(tmp_path, monkeypatch):
+    from backend.database import AsyncSessionLocal
+    from backend.night import run_due
+    from backend.night_models import NightItem
+
+    owner = _db(tmp_path, monkeypatch)
+    moment = datetime(2026, 12, 17, 23, 0)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            db.add(NightItem(
+                id="stucknight1", user_id=owner, kind="agent",
+                title="Stuck", task="x", budget_usd_cap=0.5,
+                status="running", night_date="2026-12-17",
+                run_after=moment, started_at=None,
+                created_at=moment, updated_at=moment))
+            await db.commit()
+            result = await run_due(db, now=moment, user_id=owner)
+            assert result["recovered_interrupted"] == 1
+            item = await db.get(NightItem, "stucknight1")
+            assert item.status == "interrupted"
+
+    _run(_go())

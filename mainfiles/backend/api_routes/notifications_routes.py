@@ -375,8 +375,11 @@ async def night_report(night_date: str = "",
     (default the most recent night with tasks)."""
     from ..night import morning_report
 
-    payload = await morning_report(db, user_id=user.id,
-                                   night_date=night_date)
+    try:
+        payload = await morning_report(db, user_id=user.id,
+                                       night_date=night_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     await db.commit()
     return {"ok": True, "report": payload}
 
