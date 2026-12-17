@@ -654,19 +654,23 @@ export function renderProviderFilters() {
  * Select a model and update UI.
  */
 let lastWarmedLocalModel = '';
-export function selectModel(model, opts = {}) {
-  if (!model) return;
-  selectionRequired = false;
-  setSelectedModel(model);
-  // P51-FIX: warm a selected local model in the background so the
-  // first message does not pay its cold load (47 s for "hi" on the
-  // owner's laptop). Fire-and-forget; the backend single-flights it.
-  if (model.provider === 'ollama' && model.name
+// P51-FIX: warm a selected local model in the background so the
+// first message does not pay its cold load (47 s for "hi" on the
+// owner's laptop). Fire-and-forget; the backend single-flights it.
+// FIX2-CHAT: shared by the pinned and workspace-tab pickers.
+export function warmLocalModel(model) {
+  if (model?.provider === 'ollama' && model.name
       && model.name !== lastWarmedLocalModel) {
     lastWarmedLocalModel = model.name;
     apiFetch(`/models/ollama?warm=${encodeURIComponent(model.name)}`)
       .catch(() => { lastWarmedLocalModel = ''; });
   }
+}
+export function selectModel(model, opts = {}) {
+  if (!model) return;
+  selectionRequired = false;
+  setSelectedModel(model);
+  warmLocalModel(model);
   // Notify listeners (e.g. Think mode gating on reasoning capability)
   window.dispatchEvent(new CustomEvent('sangam:model-changed', { detail: { model } }));
   setModelButtonName(model.name);
