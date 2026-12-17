@@ -643,6 +643,32 @@ budget_status_tool = ToolDefinition(
     requires_confirmation=False)
 
 
+async def what_needs_me_handler() -> dict[str, Any]:
+    """P47-TELLING: "Sangam, what needs me?" — approvals + failures +
+    reminders + deadlines in plain words, from the telling queue.
+    Deterministic (no model call); collecting fresh sources writes
+    only deduped telling-queue rows, never user content."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..telling import what_needs_me
+
+    async with AsyncSessionLocal() as db:
+        payload = await what_needs_me(db, user_id=owner_id)
+        await db.commit()
+    return payload
+
+
+what_needs_me_tool = ToolDefinition(
+    name="what_needs_me",
+    description="Answer 'what needs me?': approvals waiting, failures, reminders due, calendar starting soon and finished work, in plain words. Use when the user asks what needs them, what happened, or for a status digest.",
+    parameters={"type": "object", "properties": {},
+                "required": [], "additionalProperties": False},
+    handler=what_needs_me_handler, capabilities=["telling_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
 async def list_models_status_handler(limit: int = 50) -> dict[str, Any]:
     owner_id = _owner()
     if not owner_id:
@@ -3194,7 +3220,7 @@ FEATURE_TOOLS = [
     search_chats_tool, list_notes_tool, create_note_tool,
     list_artifacts_tool, create_artifact_tool, list_automations_tool,
     create_automation_tool, list_life_entries_tool, add_life_entry_tool,
-    budget_status_tool, list_models_status_tool,
+    budget_status_tool, what_needs_me_tool, list_models_status_tool,
     list_connectors_status_tool, list_agents_skills_tool, speak_text_tool,
     publish_artifact_tool, list_eval_tasks_tool, create_eval_task_tool,
     # P10-AGENT: read/update/delete existing work + projects/goals/tasks.

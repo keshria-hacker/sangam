@@ -1538,3 +1538,109 @@ export async function renderBackupsSection(container) {
     });
   }
 }
+
+// ---------------------------------------------------------------------------
+// P47-TELLING: proactive telling settings — quiet hours, per-source
+// toggles, spoken-urgent opt-in. Plain words first; Sangam tells him
+// what finished, what failed and what needs him, and never nags.
+// ---------------------------------------------------------------------------
+
+export async function renderTellingSection(container) {
+  const wrap = document.createElement('div');
+  wrap.className = 'sp-custom-section';
+  wrap.innerHTML = `
+    <h3 class="sp-section-title"><i class="fa-solid fa-bell" aria-hidden="true"></i> Telling you things</h3>
+    <p class="settings-hint">Sangam tells you when work finishes or fails, an approval is waiting, a reminder is due, something is starting soon, or your budget needs attention. Quiet hours hold everything except urgent things until morning.</p>
+    <div class="sp-section-body" data-telling-body><p class="settings-hint">Loading…</p></div>
+    <p role="status" data-telling-status></p>`;
+  container.appendChild(wrap);
+  const body = wrap.querySelector('[data-telling-body]');
+  const status = wrap.querySelector('[data-telling-status]');
+
+  let data = null;
+  try {
+    data = await (await apiFetch('/telling/settings')).json();
+  } catch { data = null; }
+  if (!wrap.isConnected) return;
+  if (!data?.settings) {
+    body.innerHTML = '<p class="settings-hint">Could not load telling settings.</p>';
+    return;
+  }
+  const settings = data.settings;
+  const labels = data.source_labels || {};
+  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const switchRow = (key, label, desc, checked) => `
+    <div class="sp-setting-row">
+      <div class="sp-setting-info">
+        <div class="sp-setting-label" id="telling-label-${key}">${escapeHtml(label)}</div>
+        <div class="sp-setting-desc" id="telling-desc-${key}">${escapeHtml(desc)}</div>
+      </div>
+      <div class="sp-setting-right">
+        <label class="switch" title="${checked ? 'Switch off' : 'Switch on'} ${escapeHtml(label)}">
+          <input type="checkbox" data-telling="${key}"${checked ? ' checked' : ''}
+                 aria-labelledby="telling-label-${key}" aria-describedby="telling-desc-${key}">
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+        </label>
+      </div>
+    </div>`;
+
+  body.innerHTML = `
+    ${switchRow('enabled', 'Tell me things', 'The calm strip and digest. Off means Sangam never proactively tells you.', settings.enabled)}
+    <div class="sp-setting-row">
+      <div class="sp-setting-info">
+        <div class="sp-setting-label">Quiet hours</div>
+        <div class="sp-setting-desc">Hold non-urgent tellings between these times. Leave both empty for no quiet hours.</div>
+      </div>
+      <div class="sp-setting-right">
+        <label>From <input type="time" data-telling-quiet-start value="${escapeHtml(settings.quiet_start || '')}"></label>
+        <label>to <input type="time" data-telling-quiet-end value="${escapeHtml(settings.quiet_end || '')}"></label>
+      </div>
+    </div>
+    <div class="sp-setting-row">
+      <div class="sp-setting-info">
+        <div class="sp-setting-label">Timezone</div>
+        <div class="sp-setting-desc">Quiet hours use this timezone. Yours looks like ${escapeHtml(localZone)}.</div>
+      </div>
+      <div class="sp-setting-right">
+        <input type="text" data-telling-timezone value="${escapeHtml(settings.timezone || localZone)}"
+               aria-label="Timezone for quiet hours" autocomplete="off">
+      </div>
+    </div>
+    ${switchRow('speak_urgent', 'Speak urgent things aloud', 'Even in quiet hours. Needs-you things are spoken only while voice replies are on.', settings.speak_urgent)}
+    ${Object.entries(labels).map(([source, label]) =>
+      switchRow(`source-${source}`, label, '', settings.sources?.[source] !== false)).join('')}
+    <button class="btn-primary btn-sm" data-telling-save>Save telling settings</button>`;
+
+  body.querySelector('[data-telling-save]').addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const quietStart = body.querySelector('[data-telling-quiet-start]').value || null;
+    const quietEnd = body.querySelector('[data-telling-quiet-end]').value || null;
+    const payload = {
+      enabled: body.querySelector('[data-telling="enabled"]').checked,
+      quiet_start: quietStart,
+      quiet_end: quietEnd,
+      timezone: body.querySelector('[data-telling-timezone]').value.trim() || localZone,
+      speak_urgent: body.querySelector('[data-telling="speak_urgent"]').checked,
+      sources: Object.fromEntries(Object.keys(labels).map((source) => [
+        source, body.querySelector(`[data-telling="source-${source}"]`).checked,
+      ])),
+    };
+    try {
+      const res = await apiFetch('/telling/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: payload }),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(result.detail || 'Could not save telling settings.');
+      status.textContent = 'Telling settings saved.';
+      showToast({ type: 'success', title: 'Telling settings saved' });
+    } catch (err) {
+      status.textContent = err?.message || String(err);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}

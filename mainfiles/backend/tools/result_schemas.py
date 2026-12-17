@@ -332,6 +332,12 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "ok": {"const": True}, "spend": _TOOL_RESULT,
         "policy": _TOOL_RESULT,
     }, ["ok", "spend", "policy"]),
+    "what_needs_me": _schema({
+        "ok": {"const": True}, "summary": {"type": "string"},
+        "counts": _TOOL_RESULT, "held_count": {"type": "integer"},
+        "quiet_now": {"type": "boolean"},
+        "items": {"type": "array", "items": _TOOL_RESULT},
+    }, ["ok", "summary", "counts", "held_count", "quiet_now", "items"]),
     "list_models_status": _schema({
         "models": {"type": "array", "items": _schema({
             "id": {"type": "string"}, "name": {"type": "string"},

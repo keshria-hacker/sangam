@@ -15,6 +15,7 @@ from ..auth import get_current_user
 from ..database import get_db
 from ..models import Notification
 from ..notifications import reconcile_scheduled_notifications
+from ..telling_models import TellingEvent  # noqa: F401 — P47-TELLING table registration at startup
 from .common import router
 
 
@@ -70,3 +71,128 @@ async def reconcile_notifications(db: AsyncSession = Depends(get_db),
     """
     result = await reconcile_scheduled_notifications(db, user.id)
     return {"ok": True, **result}
+
+
+# ---------------------------------------------------------------------------
+# P47-TELLING: proactive telling (REQ-C-V5 / REQ-I-16). Same eager
+# router as the inbox: the calm strip polls GET /telling, next open
+# POSTs /telling/collect first so fresh approvals/reminders/calendar/
+# budget tellings are queued deterministically (no model).
+# ---------------------------------------------------------------------------
+
+from pydantic import BaseModel as _BaseModel  # noqa: E402
+
+
+class _TellingSettingsIn(_BaseModel):
+    settings: dict
+
+
+class _TellingAckAllIn(_BaseModel):
+    importance: str | None = None
+
+
+class _TellingSpokenIn(_BaseModel):
+    event_ids: list[str]
+
+
+@router.get("/telling")
+async def telling_digest(db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    """What Sangam wants to tell you now: needs-you + info digest,
+    quiet-hours held count, and the one sentence to speak (if any)."""
+    from ..telling import digest
+
+    payload = await digest(db, user_id=user.id)
+    await db.commit()  # shown_count bookkeeping
+    return payload
+
+
+@router.post("/telling/collect")
+async def telling_collect(db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Next-open scan: queue fresh tellings from approvals, due
+    reminders, calendar-soon, budget and unread notifications, run
+    the one re-tell escalation, then return the digest."""
+    from ..telling import collect_sources, digest
+
+    counts = await collect_sources(db, user_id=user.id)
+    payload = await digest(db, user_id=user.id)
+    await db.commit()
+    return {"ok": True, "collected": counts, **payload}
+
+
+@router.get("/telling/what-needs-me")
+async def telling_what_needs_me(db: AsyncSession = Depends(get_db),
+                                user=Depends(get_current_user)):
+    """Plain-words digest: approvals + failures + reminders +
+    deadlines. The no-model path behind "Sangam, what needs me?"."""
+    from ..telling import what_needs_me
+
+    payload = await what_needs_me(db, user_id=user.id)
+    await db.commit()
+    return payload
+
+
+@router.post("/telling/{event_id}/ack")
+async def telling_ack(event_id: str, db: AsyncSession = Depends(get_db),
+                      user=Depends(get_current_user)):
+    """Acknowledge one telling ("Got it"). Owner-scoped, idempotent."""
+    from ..telling import acknowledge, event_out
+
+    event = await acknowledge(db, user_id=user.id, event_id=event_id, via="strip")
+    if event is None:
+        raise HTTPException(status_code=404, detail="Telling not found")
+    await db.commit()
+    return {"ok": True, "event": event_out(event)}
+
+
+@router.post("/telling/ack-all")
+async def telling_ack_all(payload: _TellingAckAllIn,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """Acknowledge every pending telling (or one importance, e.g.
+    dismissing the calm info digest without touching needs-you)."""
+    from ..telling import IMPORTANCE, acknowledge_all
+
+    if payload.importance is not None and payload.importance not in IMPORTANCE:
+        raise HTTPException(status_code=422, detail="Unknown importance")
+    count = await acknowledge_all(
+        db, user_id=user.id, via="digest", importance=payload.importance)
+    await db.commit()
+    return {"ok": True, "acknowledged": count}
+
+
+@router.post("/telling/spoken")
+async def telling_spoken(payload: _TellingSpokenIn,
+                         db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    """Mark tellings as spoken so Sangam never says the same thing
+    twice (the one escalation re-tell resets this)."""
+    from ..telling import mark_spoken
+
+    count = await mark_spoken(db, user_id=user.id, event_ids=payload.event_ids)
+    await db.commit()
+    return {"ok": True, "marked": count}
+
+
+@router.get("/telling/settings")
+async def telling_settings(db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    from ..telling import SOURCE_LABELS, load_prefs
+
+    prefs, _blob = await load_prefs(db, user.id)
+    return {"settings": prefs, "source_labels": SOURCE_LABELS}
+
+
+@router.put("/telling/settings")
+async def telling_settings_put(payload: _TellingSettingsIn,
+                               db: AsyncSession = Depends(get_db),
+                               user=Depends(get_current_user)):
+    """Quiet hours, per-source toggles, spoken-urgent opt-in."""
+    from ..telling import save_prefs
+
+    try:
+        prefs = await save_prefs(db, user.id, payload.settings)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {"ok": True, "settings": prefs}

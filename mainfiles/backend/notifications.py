@@ -161,6 +161,22 @@ async def record_notification_with_created(  # noqa: PLR0913 — db + identity +
                 + (f" (run {run_id})" if run_id else "") + f": {title}",
     ))
     await db.flush()
+    # P47-TELLING: every genuinely new notification also enters the
+    # proactive telling queue (importance + quiet hours + ack live
+    # there), in the same transaction. Best-effort: a telling failure
+    # is logged, never a broken notification. Backfills
+    # (deliver=False, reconciliation of old runs) do not queue: a run
+    # that finished long ago must not nag now; collect_sources
+    # backfills only the last 7 days of unread notifications.
+    if deliver:
+        try:
+            from .telling import tell_from_notification
+
+            await tell_from_notification(
+                db, user_id=user_id, dedup_key=dedup_key, kind=kind,
+                title=title, body=body)
+        except Exception:  # noqa: BLE001 — telling never breaks recording
+            logger.warning("telling hook failed for %s", dedup_key, exc_info=True)
     if deliver:
         # P3-66 Gotify hook — best-effort, never raises, in the
         # caller's session/transaction (a second session would block

@@ -86,7 +86,7 @@ def test_manifest_pins_registry_modes_and_frontend():
     from backend.tools.registry import registry
 
     names = set(registry.list_all())
-    assert len(names) == 77  # 65 + workflow x7 + surface/settings x5 (merged)
+    assert len(names) == 78  # 65 + workflow x7 + surface/settings x5 + what_needs_me (merged)
     assert names >= P47_TOOLS
     # Every tool has exactly one manifest row; no dead rows.
     assert set(TOOL_SURFACE) == names

@@ -905,6 +905,7 @@ def _register_models() -> None:
         spec_chain_models,  # P39-PERF: spec-chain tables (was via spec_chain)
         team_mailbox_models,  # P39-PERF: mailbox tables (was via team_mailbox)
         team_pipeline_models,  # P38-PERF: team tables (was via team_pipeline)
+        telling_models,  # P47-TELLING: proactive telling queue table
         telemetry_models,  # P40-PERF: tables (was via telemetry_export)
         typed_decision_models,  # P41-PERF: table (was via typed_decisions)
         workflow_models,  # P41-PERF: table (was via workflows, 266 KB)

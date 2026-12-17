@@ -5048,6 +5048,12 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .approval-question{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-3); margin:var(--space-2) 0 0; display:flex; flex-direction:column; gap:var(--space-2);}
 .approval-option{display:flex; gap:var(--space-2); align-items:center;}
 .approval-strip-pill{display:flex; gap:var(--space-2); flex-wrap:wrap;}
+/* P47-TELLING: same calm strip family; 44px touch targets on phones. */
+.telling-strip .btn-sm{min-height:44px;}
+@media (max-width:760px){
+  .telling-strip{padding:var(--space-2) var(--space-4);}
+  .telling-strip .approval-strip-actions{width:100%;}
+}
 .plan-pill{font-size:var(--text-sm); padding:var(--space-1) var(--space-3); border:1px solid var(--border-soft); border-radius:var(--radius-sm); background:var(--bg-surface);}
 /* P4-G3: quota pills take one scrolling row on small screens — wrapping
    ate ~25% of a 390px viewport. Approvals (separate list) unaffected. */

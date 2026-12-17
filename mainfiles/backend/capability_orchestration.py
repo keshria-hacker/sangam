@@ -268,6 +268,14 @@ EXPLICIT_TOOL_KEYWORDS = {
         "budget status", "how much have i spent", "my spending",
         "what is my budget", "show my budget",
     ],
+    # P47-TELLING: deterministic routing for the two-way digest, so a
+    # weak local model still lands on the right tool.
+    "what_needs_me": [
+        "what needs me", "what needs my attention", "anything need me",
+        "what happened while i was away", "what did i miss",
+        "what is waiting for me", "what's waiting for me",
+        "morning report", "daily digest",
+    ],
     "list_models_status": [
         "which models can use tools", "which models can drive",
         "list my models", "which models do i have",
@@ -465,6 +473,7 @@ BUILTIN_TOOL_NAMES = frozenset({
     # P47-SURFACE-SETTINGS — same leak if omitted.
     "open_surface", "list_surface_actions", "get_setting",
     "set_setting", "switch_model",
+    "what_needs_me",  # P47-TELLING
 })
 
 

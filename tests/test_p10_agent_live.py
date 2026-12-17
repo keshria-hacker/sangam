@@ -142,7 +142,7 @@ def test_new_tools_registered_everywhere_with_tiers():
 
     names = set(registry.list_all())
     assert names >= NEW_TOOLS
-    assert len(names) == 77  # 48 + P10-AGENT 14 + P16 edit_photo + P17 extract_web_page + everyday_tool + P47 workflow x7 + surface/settings x5
+    assert len(names) == 78  # 48 + P10-AGENT 14 + P16 edit_photo + P17 extract_web_page + everyday_tool + P47 workflow x7 + surface/settings x5 + what_needs_me
     assert frozenset(names) == BUILTIN_TOOL_NAMES
     assert set(PERMISSION_MATRIX) == names
     assert set(TOOL_RESULT_SCHEMAS) == names
@@ -161,7 +161,7 @@ def test_new_tools_registered_everywhere_with_tiers():
     # Email still has no send tool, by design.
     assert not any("send" in n and "email" in n for n in names)
     audit = audit_tool_surface()
-    assert audit["counts"] == {"registered": 77, "keep": 74, "flag": 3,
+    assert audit["counts"] == {"registered": 78, "keep": 75, "flag": 3,
                                "unreviewed": 0}
 
 

@@ -156,6 +156,7 @@ TOOL_SURFACE: dict[str, str] = {
     "get_setting": "settings",
     "set_setting": "settings",
     "switch_model": "settings.models",
+    "what_needs_me": "core",  # P47-TELLING (merged)
     # Core chat helpers
     "web_search": "knowledge.research",
     "extract_web_page": "knowledge.files",

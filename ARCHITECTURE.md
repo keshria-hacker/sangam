@@ -521,7 +521,7 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | **Library** | `library.*` | 5 tabs: Skills, Tool servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
-Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 33 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
+Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 34 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Telling you things (P47-TELLING), Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
 
 One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
@@ -1423,7 +1423,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 157 frontend JS files (1 `app.js` + 3 `core/` + 113 `features/` + 33 `shared/` + 7
+all 158 frontend JS files (1 `app.js` + 3 `core/` + 114 `features/` + 33 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -2197,6 +2197,14 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/notifications` | Yes | Scheduled-task notification inbox, owner-scoped, newest first (`unread_only`, `limit` 1–200) (SG-0647) |
 | POST | `/api/notifications/{note_id}/read` | Yes | Mark one of the caller's notifications read (SG-0647) |
 | POST | `/api/notifications/reconcile` | Yes | Backfill notifications for the caller's terminal runs / pre-batch automations that have none; re-running is a no-op (SG-0647) |
+| GET | `/api/telling` | Yes | Proactive telling digest: needs-you + info, quiet-hours held count, one spoken sentence when voice session active or urgent enabled (P47-TELLING, REQ-C-V5) |
+| POST | `/api/telling/collect` | Yes | Next-open deterministic scan (approvals/reminders/calendar/budget/unread notifications) into the telling queue + one re-tell escalation, returns the digest (P47-TELLING) |
+| GET | `/api/telling/what-needs-me` | Yes | Plain-words approvals + failures + reminders + deadlines digest, no model (P47-TELLING) |
+| POST | `/api/telling/{event_id}/ack` | Yes | Acknowledge one telling, owner-scoped, idempotent (P47-TELLING) |
+| POST | `/api/telling/ack-all` | Yes | Acknowledge all pending tellings or one importance (P47-TELLING) |
+| POST | `/api/telling/spoken` | Yes | Mark tellings spoken so nothing is said twice (P47-TELLING) |
+| GET | `/api/telling/settings` | Yes | Telling prefs: quiet hours, per-source toggles, spoken-urgent (P47-TELLING) |
+| PUT | `/api/telling/settings` | Yes | Save telling prefs, validated (P47-TELLING) |
 | POST | `/api/compare` | Yes | Parallel model comparison (Phase 6.4c); P35 idempotency key + budget reservation, replay returns the stored result (blind: same letters/run id) |
 | POST | `/api/compare/stream` | Yes | Parallel model comparison (SSE); accepts a single model for a per-model retry leg (P1 continue-retry, SG-0388) while the non-streaming `/api/compare` still requires at least two |
 | POST | `/api/compare/synthesize` | Yes | Ensemble synthesis (P1 multi-model-eval, SG-0713): one model combines 2–4 supplied replies; a failed synthesis (provider failure or empty reply) is a 502 envelope, never a stitched fallback (stabilisation batch 7, D-STAB7-3) |

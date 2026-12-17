@@ -625,6 +625,8 @@ export async function startApplication() {
     import('./features/polish/polish.js').then((m) => m.initSearchEntry()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // P3-72: approval strip under the tab strip (5s poll, live-runs interval).
     import('./features/approvals/strip.js').then((m) => m.initApprovalStrip()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
+    // P47-TELLING: calm proactive telling strip + next-open digest.
+    import('./features/telling/strip.js').then((m) => m.initTellingStrip()).catch(() => {});
     // Command palette (Ctrl+P).
     import('./features/palette/palette.js').then((m) => m.initPalette()).catch(() => showToast({ type: 'warning', title: 'Some parts of Sangam could not load', message: 'Reload Sangam; if it keeps happening, the app files may be out of date.' }));
     // Batch 1: guided first-run setup in Chat when no provider is ready.

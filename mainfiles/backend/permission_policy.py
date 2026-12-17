@@ -164,6 +164,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "list_automations": "allow",
     "list_life_entries": "allow",
     "budget_status": "allow",
+    "what_needs_me": "allow",  # P47-TELLING digest read
     "list_models_status": "allow",
     "list_connectors_status": "allow",
     "list_agents_skills": "allow",

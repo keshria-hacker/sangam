@@ -117,7 +117,7 @@ def _all_candidates() -> list[dict[str, str]]:
     ]
     cands += [{"name": name, "description": desc}
               for name, desc in _EXTRA_TOOLS]
-    assert len(cands) == 85, f"expected 85 candidates, got {len(cands)}"  # 77 builtin (P17 extract_web_page + everyday_tool + P47 workflow x7 + surface/settings x5) + 8 extra
+    assert len(cands) == 86, f"expected 86 candidates, got {len(cands)}"  # 78 builtin (P17 extract_web_page + everyday_tool + P47 workflow x7 + surface/settings x5) + 8 extra
     return cands
 
 
