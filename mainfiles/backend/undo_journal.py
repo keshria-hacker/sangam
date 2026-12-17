@@ -278,8 +278,14 @@ async def journal_add(db: AsyncSession, user_id: str, *, action: str,
     """
     if not user_id or inverse_kind not in INVERSE_KINDS:
         return None
-    clean = scrub_payload(payload)
-    encoded = json.dumps(clean, ensure_ascii=False, default=str)
+    try:
+        clean = scrub_payload(payload)
+        encoded = json.dumps(clean, ensure_ascii=False, default=str)
+    except (RecursionError, TypeError, ValueError):
+        # FIX4-JARVIS: a circular/deeply-nested payload raised out of
+        # journal_add and broke the same-transaction action it was
+        # meant to make undoable. Honestly not journaled instead.
+        return None
     if len(encoded) > MAX_PAYLOAD_CHARS:
         return None
     entry = UndoJournalEntry(
@@ -297,6 +303,11 @@ async def journal_add(db: AsyncSession, user_id: str, *, action: str,
                   desc(UndoJournalEntry.id))
         .offset(MAX_ENTRIES_PER_USER))).scalars().all()
     for stale_id in stale:
+        if stale_id == entry.id:
+            # FIX4-JARVIS: same-timestamp ties order by random id, so
+            # the entry just added could prune itself and the caller
+            # would offer an Undo id that no longer exists.
+            continue
         row = await db.get(UndoJournalEntry, stale_id)
         # P49-UNDO: never prune an entry whose undo is in flight —
         # deleting it mid-restore would orphan the exactly-once
@@ -350,12 +361,16 @@ STALE_UNDOING = timedelta(minutes=10)
 
 async def _recover_stuck_undoing(db: AsyncSession, user_id: str) -> int:
     cutoff = _now() - STALE_UNDOING
+    from sqlalchemy import or_
+
     result = await db.execute(
         update(UndoJournalEntry)
         .where(UndoJournalEntry.user_id == user_id,
                UndoJournalEntry.status == "undoing",
-               UndoJournalEntry.updated_at.is_not(None),
-               UndoJournalEntry.updated_at < cutoff)
+               # FIX4-JARVIS: legacy rows have NULL updated_at and
+               # were stuck "undoing" forever.
+               or_(UndoJournalEntry.updated_at.is_(None),
+                   UndoJournalEntry.updated_at < cutoff))
         .values(status="pending", updated_at=_now(),
                 error="The last undo attempt was interrupted; "
                       "you can try again."))
@@ -435,6 +450,16 @@ async def _restore_note(db: AsyncSession, user_id: str,
     note = await db.get(QuickNote, note_id)
     if note is not None and note.user_id != user_id:
         raise UndoError("That note is not yours, so nothing changed.")
+    if note is not None and payload.get("mode") == "recreate":
+        raise UndoError(
+            "A note with that identity exists again, so undo will "
+            "not overwrite it. Nothing was changed.")
+    if note is not None:
+        # FIX4-JARVIS: undoing an edit applies only to the state the
+        # edit left; a newer edit is never silently overwritten.
+        expected = str(payload.get("after_fingerprint") or "")
+        if expected and state_fingerprint(note_snapshot(note)) != expected:
+            raise _changed_since("Note", note.title or "Untitled")
     if note is None:
         # Soft-delete restore: same id, unshared (the share secret
         # was never journaled, so the old link stays dead).
@@ -477,6 +502,10 @@ async def _restore_artifact(db: AsyncSession, user_id: str,
     if artifact is not None and artifact.user_id != user_id:
         raise UndoError("That document is not yours, so nothing changed.")
     mode = payload.get("mode")
+    if artifact is not None and mode == "recreate":
+        raise UndoError(
+            "A document with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
     if artifact is None:
         if mode != "recreate":
             raise UndoError("That document is gone, so its previous "
@@ -501,13 +530,19 @@ async def _restore_artifact(db: AsyncSession, user_id: str,
         return f"Document '{artifact.title}' is back, with its history."
     # Update undo: previous title + previous content as a NEW
     # version — history is never rewritten.
-    artifact.title = str(snap.get("title") or artifact.title)[:200]
-    artifact.updated_at = _now()
     latest = (await db.execute(
         select(ArtifactVersion)
         .where(ArtifactVersion.artifact_id == artifact_id)
         .order_by(desc(ArtifactVersion.version)).limit(1))
     ).scalar_one_or_none()
+    expected = str(payload.get("after_fingerprint") or "")
+    if expected:
+        current = artifact_snapshot(
+            artifact, latest.content if latest else "")
+        if state_fingerprint(current) != expected:
+            raise _changed_since("Document", artifact.title)
+    artifact.title = str(snap.get("title") or artifact.title)[:200]
+    artifact.updated_at = _now()
     db.add(ArtifactVersion(
         id=f"ver-{uuid.uuid4().hex[:12]}", artifact_id=artifact_id,
         version=(latest.version if latest else 0) + 1,
@@ -558,6 +593,10 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
     if wf is not None and wf.user_id != user_id:
         raise UndoError("That workflow is not yours, so nothing changed.")
     mode = payload.get("mode")
+    if wf is not None and mode == "recreate":
+        raise UndoError(
+            "A workflow with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
     if wf is None:
         if mode != "recreate":
             raise UndoError("That workflow is gone, so its previous "
@@ -578,6 +617,13 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
         return (f"Workflow '{wf.name}' is back, turned off. "
                 "Review it, then turn it on when ready.")
     if mode == "enabled":
+        if "after_enabled" in payload and \
+                bool(wf.enabled) != bool(payload.get("after_enabled")):
+            raise UndoError(
+                f"Workflow '{wf.name}' was turned "
+                f"{'on' if wf.enabled else 'off'} again since, so "
+                "undo would fight that newer change. Nothing was "
+                "changed.")
         wf.enabled = bool(snap.get("enabled"))
         wf.next_run = (parse_schedule(wf.trigger)
                        if wf.enabled and wf.trigger != "manual"
@@ -587,15 +633,20 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
         await db.flush()
         state = "on" if wf.enabled else "off"
         return f"Workflow '{wf.name}' is {state} again."
+    expected = str(payload.get("after_fingerprint") or "")
+    if expected and state_fingerprint(workflow_snapshot(wf)) != expected:
+        raise _changed_since("Workflow", wf.name)
     wf.name = str(snap.get("name") or wf.name)[:200]
     wf.definition_json = str(snap.get("definition_json")
                              or wf.definition_json)
     wf.trigger = str(snap.get("trigger") or wf.trigger)[:64]
     wf.version = int(wf.version or 1) + 1
+    # FIX4-JARVIS: a manual/event trigger has no next run — keeping
+    # the stale scheduled instant could fire it on the old schedule.
     wf.next_run = (parse_schedule(wf.trigger)
                    if wf.enabled and wf.trigger != "manual"
                    and not wf.trigger.startswith("event:")
-                   else (wf.next_run if wf.enabled else None))
+                   else None)
     wf.updated_at = _now()
     await db.flush()
     return f"Workflow '{wf.name}' is back to its previous steps."
@@ -623,6 +674,17 @@ async def _delete_workflow(db: AsyncSession, user_id: str,
     return f"Removed the workflow draft '{name}' that was created."
 
 
+def _drop_redacted(value: Any) -> Any:
+    """Remove journal-redacted placeholders from a restored config."""
+    if isinstance(value, dict):
+        return {key: _drop_redacted(item) for key, item in value.items()
+                if item != "[redacted — never journaled]"}
+    if isinstance(value, list):
+        return [_drop_redacted(item) for item in value
+                if item != "[redacted — never journaled]"]
+    return value
+
+
 async def _restore_automation(db: AsyncSession, user_id: str,
                               payload: dict[str, Any]) -> str:
     from .automations import compute_next_run, config_timezone
@@ -648,7 +710,11 @@ async def _restore_automation(db: AsyncSession, user_id: str,
             name=str(snap.get("name") or "Untitled automation")[:200],
             trigger=str(snap.get("trigger") or "daily")[:64],
             action=str(snap.get("action") or "chat")[:32],
-            config_json=json.dumps(snap.get("config") or {}),
+            # FIX4-JARVIS: secret values were journaled as a redacted
+            # placeholder; restoring the placeholder as a live
+            # webhook/credential value is worse than omitting the
+            # key (the automation comes back off for review anyway).
+            config_json=json.dumps(_drop_redacted(snap.get("config") or {})),
             enabled=False, next_run=None,
             expires_at=_parse_dt(snap.get("expires_at")),
             created_at=_now())
@@ -681,7 +747,7 @@ async def _restore_automation(db: AsyncSession, user_id: str,
         auto.name = str(snap.get("name") or auto.name)[:200]
         auto.trigger = str(snap.get("trigger") or auto.trigger)[:64]
         auto.action = str(snap.get("action") or auto.action)[:32]
-        auto.config_json = json.dumps(config)
+        auto.config_json = json.dumps(_drop_redacted(config))
         auto.expires_at = _parse_dt(snap.get("expires_at"))
         auto.next_run = compute_next_run(
             auto.trigger, auto.expires_at,
@@ -1082,8 +1148,21 @@ async def _restore_file(db: AsyncSession, user_id: str,
                         payload: dict[str, Any]) -> str:
     target = Path(str(payload.get("path") or ""))
     root = Path(str(payload.get("root") or ""))
+    # FIX4-JARVIS: the snapshot-time secret exclusion is re-checked
+    # at restore (a corrupt/tampered journal row must not write a
+    # .env/key file), symlinks are never written through, and a
+    # filesystem-root "workspace" is not a workspace.
+    if _SECRET_FILE_RE.search(target.name):
+        raise UndoError("That file looks like a secret file, so undo "
+                        "will not write it. Nothing was changed.")
+    if target.is_symlink():
+        raise UndoError(f"{target.name} is a link now, so undo will "
+                        "not write through it. Nothing was changed.")
     try:
-        target.resolve().relative_to(root.resolve())
+        resolved_root = root.resolve()
+        if resolved_root == Path(resolved_root.anchor):
+            raise ValueError("root")
+        target.resolve().relative_to(resolved_root)
     except (ValueError, OSError):
         raise UndoError("That file is outside the workspace it was "
                         "written in, so nothing was changed.") from None
@@ -1151,6 +1230,17 @@ async def _restore_telling(db: AsyncSession, user_id: str,
         blob, _report = migrate_settings(stored)
     except (SettingsBlobCorrupt, ValueError) as exc:
         raise UndoError(str(exc)) from exc
+    if "after" in payload:
+        # FIX4-JARVIS: telling rules changed again since — undo must
+        # not clobber the newer rules (setting_restore precedent).
+        from .telling import _prefs_from_blob
+
+        if _prefs_from_blob(stored) != validate_prefs(
+                payload.get("after") or {}):
+            raise UndoError(
+                "Your telling preferences were changed again since "
+                "that action, so undo would fight the newer change. "
+                "Nothing was changed.")
     blob["telling"] = prefs
     for internal in INTERNAL_SETTINGS_KEYS:
         if internal in stored and internal not in blob:

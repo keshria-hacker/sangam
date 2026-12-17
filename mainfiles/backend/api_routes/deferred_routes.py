@@ -229,13 +229,16 @@ async def patch_note(note_id: str, payload: NotePatch,
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if payload.pinned is not None:
         note.pinned = payload.pinned
-    from ..undo_journal import journal_add
+    from ..undo_journal import journal_add, note_snapshot, state_fingerprint
 
     entry = await journal_add(
         db, user.id, action="update_note",
         surface="create.documents",
         label=f"Edited note '{note.title or 'Untitled'}'",
-        inverse_kind="note_restore", payload={"note": previous},
+        inverse_kind="note_restore",
+        payload={"mode": "update", "note": previous,
+                 "after_fingerprint": state_fingerprint(
+                     note_snapshot(note))},
         actor="user")
     await db.commit()
     out = note_out(note)
@@ -256,7 +259,8 @@ async def delete_note(note_id: str, db: AsyncSession = Depends(get_db),
         surface="create.documents",
         label=f"Deleted note '{note.title or 'Untitled'}'",
         inverse_kind="note_restore",
-        payload={"note": {"id": note.id, "title": note.title,
+        payload={"mode": "recreate",
+                 "note": {"id": note.id, "title": note.title,
                           "body": note.body,
                           "pinned": bool(note.pinned)}},
         actor="user")

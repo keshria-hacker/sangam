@@ -1743,7 +1743,11 @@ async def update_artifact_handler(artifact_id: str,
         # P48-UNDO: journal the previous state; undo restores it
         # as a new version (history never rewritten). A document
         # too large to snapshot is honestly not journaled.
-        from ..undo_journal import journal_add
+        from ..undo_journal import (
+            artifact_snapshot,
+            journal_add,
+            state_fingerprint,
+        )
 
         entry = await journal_add(
             db, owner_id, action="update_artifact",
@@ -1755,7 +1759,12 @@ async def update_artifact_handler(artifact_id: str,
                                   "title": previous_title,
                                   "type": artifact.type,
                                   "language": artifact.language},
-                     "previous_content": previous_content})
+                     "previous_content": previous_content,
+                     "after_fingerprint": state_fingerprint(
+                         artifact_snapshot(
+                             artifact,
+                             content if content is not None
+                             else previous_content))})
         await db.commit()
         result = {"ok": True,
                   "artifact": {"id": artifact.id,
@@ -1869,14 +1878,17 @@ async def update_note_handler(note_id: str, title: str | None = None,
             note.pinned = bool(pinned)
         note.updated_at = datetime.now(UTC)
         # P48-UNDO: journal the previous text, same transaction.
-        from ..undo_journal import journal_add
+        from ..undo_journal import journal_add, note_snapshot, state_fingerprint
 
         entry = await journal_add(
             db, owner_id, action="update_note",
             surface="create.documents",
             label=f"Edited note '{clean_title or 'Untitled'}'",
             inverse_kind="note_restore",
-            payload={"note": {"id": note.id, **previous}})
+            payload={"mode": "update",
+                     "note": {"id": note.id, **previous},
+                     "after_fingerprint": state_fingerprint(
+                         note_snapshot(note))})
         await db.commit()
         await db.refresh(note)
         result = {"ok": True, "note": note_out(note),
@@ -1919,7 +1931,8 @@ async def delete_note_handler(note_id: str) -> dict[str, Any]:
             surface="create.documents",
             label=f"Deleted note '{note.title or 'Untitled'}'",
             inverse_kind="note_restore",
-            payload={"note": {"id": note.id, "title": note.title,
+            payload={"mode": "recreate",
+                     "note": {"id": note.id, "title": note.title,
                               "body": note.body,
                               "pinned": bool(note.pinned)}})
         await db.delete(note)
@@ -2892,7 +2905,7 @@ async def _wf_apply_update(owner_id: str, workflow_id: str,
             return {"error": "This workflow changed while you were "
                              "editing it — read it again with "
                              "get_workflow and retry."}
-        from ..undo_journal import journal_add
+        from ..undo_journal import journal_add, state_fingerprint
 
         entry = await journal_add(
             db, owner_id, action="update_workflow",
@@ -2900,7 +2913,13 @@ async def _wf_apply_update(owner_id: str, workflow_id: str,
             label=f"Edited workflow '{new_name[:200]}'",
             inverse_kind="workflow_restore",
             payload={"mode": "update",
-                     "workflow": previous_snapshot})
+                     "workflow": previous_snapshot,
+                     "after_fingerprint": state_fingerprint({
+                         "id": workflow_id,
+                         "name": new_name[:200],
+                         "definition_json": json.dumps(new_definition),
+                         "trigger": new_trigger,
+                         "enabled": seen[4]})})
         await db.commit()
         await db.refresh(wf)
         out = {"ok": True, "workflow": _wf_out(wf),
@@ -3066,6 +3085,7 @@ async def set_workflow_enabled_handler(
                    f"{'on' if wf.enabled else 'off'}"),
             inverse_kind="workflow_restore",
             payload={"mode": "enabled",
+                     "after_enabled": bool(wf.enabled),
                      "workflow": {"id": wf.id,
                                   "enabled": previous}})
         await db.commit()

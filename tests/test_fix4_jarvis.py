@@ -250,3 +250,169 @@ def test_telling_reminders_page_past_acknowledged(tmp_path, monkeypatch):
             assert [e.title for e in pending] == ["Reminder due: R50"]
 
     _run(_go())
+
+
+# --- undo journal ----------------------------------------------------------
+
+def test_undo_note_edit_conflict_and_recreate_exists(tmp_path, monkeypatch):
+    import pytest
+    from backend.database import AsyncSessionLocal
+    from backend.quick_note_models import QuickNote
+    from backend.undo_journal import (
+        UndoError,
+        journal_add,
+        note_snapshot,
+        state_fingerprint,
+        undo_entry,
+    )
+
+    owner = _db(tmp_path, monkeypatch)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            note = QuickNote(id="n1", user_id=owner, title="New",
+                             body="edited", pinned=False)
+            db.add(note)
+            await db.flush()
+            entry = await journal_add(
+                db, owner, action="update_note", surface="create.documents",
+                label="Edited note", inverse_kind="note_restore",
+                payload={"mode": "update",
+                         "note": {"id": "n1", "title": "Old",
+                                  "body": "before", "pinned": False},
+                         "after_fingerprint": state_fingerprint(
+                             note_snapshot(note))})
+            await db.commit()
+            entry_id = entry.id
+            # A newer edit lands; undo must refuse, not overwrite.
+            note.body = "even newer"
+            await db.commit()
+            with pytest.raises(UndoError, match="changed since"):
+                await undo_entry(db, owner, entry_id)
+            fresh = await db.get(QuickNote, "n1")
+            assert fresh.body == "even newer"
+            # Recreate-mode undo over an existing note refuses too.
+            entry2 = await journal_add(
+                db, owner, action="delete_note",
+                surface="create.documents", label="Deleted note",
+                inverse_kind="note_restore",
+                payload={"mode": "recreate",
+                         "note": {"id": "n1", "title": "Old",
+                                  "body": "before", "pinned": False}})
+            await db.commit()
+            with pytest.raises(UndoError, match="exists again"):
+                await undo_entry(db, owner, entry2.id)
+
+    _run(_go())
+
+
+def test_undo_stuck_null_updated_at_recovers(tmp_path, monkeypatch):
+    from backend.database import AsyncSessionLocal
+    from backend.undo_journal import list_entries
+    from backend.undo_journal_models import UndoJournalEntry
+
+    owner = _db(tmp_path, monkeypatch)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            db.add(UndoJournalEntry(
+                id="stuck1", user_id=owner, action="set_setting",
+                surface="settings", label="Stuck",
+                inverse_kind="setting_restore", payload_json="{}",
+                status="undoing", updated_at=None))
+            await db.commit()
+            entries = await list_entries(db, owner)
+            assert [e["id"] for e in entries] == ["stuck1"]
+            assert entries[0]["status"] == "pending"
+
+    _run(_go())
+
+
+def test_undo_journal_circular_payload_not_journaled(tmp_path, monkeypatch):
+    from backend.database import AsyncSessionLocal
+    from backend.undo_journal import journal_add
+
+    owner = _db(tmp_path, monkeypatch)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            payload = {"note": {"id": "n1"}}
+            payload["self"] = payload
+            entry = await journal_add(
+                db, owner, action="update_note",
+                surface="create.documents", label="x",
+                inverse_kind="note_restore", payload=payload)
+            assert entry is None
+
+    _run(_go())
+
+
+def test_undo_file_restore_refuses_secret_and_symlink(tmp_path, monkeypatch):
+    import pytest
+    from backend.database import AsyncSessionLocal
+    from backend.undo_journal import UndoError, journal_add, undo_entry
+
+    owner = _db(tmp_path, monkeypatch)
+    root = tmp_path / "ws"
+    root.mkdir()
+    secret = root / ".env"
+    secret.write_text("NEW=1\n")
+    real = root / "real.txt"
+    real.write_text("after")
+    link = root / "link.txt"
+    link.symlink_to(real)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            for path in (secret, link):
+                entry = await journal_add(
+                    db, owner, action="write_file", surface="work.code",
+                    label="Wrote", inverse_kind="file_restore",
+                    payload={"path": str(path), "root": str(root),
+                             "existed": True,
+                             "previous_content": "OLD=1\n",
+                             "after_sha256": ""})
+                await db.commit()
+                with pytest.raises(UndoError):
+                    await undo_entry(db, owner, entry.id)
+            assert secret.read_text() == "NEW=1\n"
+            assert real.read_text() == "after"
+
+    _run(_go())
+
+
+def test_undo_automation_recreate_drops_redacted_keys(tmp_path, monkeypatch):
+    import json as _json
+
+    from backend.database import AsyncSessionLocal
+    from backend.models import Automation
+    from backend.undo_journal import journal_add, undo_entry
+
+    owner = _db(tmp_path, monkeypatch)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            entry = await journal_add(
+                db, owner, action="delete_automation",
+                surface="work.automations", label="Deleted",
+                inverse_kind="automation_restore",
+                payload={"mode": "recreate", "automation_id": "a1",
+                         "automation": {
+                             "id": "a1", "name": "Hook", "trigger": "daily",
+                             "action": "chat",
+                             "config": {"message": "hi",
+                                        "webhook_secret":
+                                            "[redacted — never journaled]",
+                                        "headers": {"Authorization":
+                                            "[redacted — never journaled]",
+                                            "X-Ok": "1"}},
+                             "enabled": True, "expires_at": None}})
+            await db.commit()
+            await undo_entry(db, owner, entry.id)
+            auto = await db.get(Automation, "a1")
+            config = _json.loads(auto.config_json)
+            assert config == {"message": "hi",
+                              "headers": {"X-Ok": "1"}}
+            assert auto.enabled is False
+
+    _run(_go())
