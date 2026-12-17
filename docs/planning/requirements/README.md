@@ -35,17 +35,23 @@ which tab to open, the vision has failed — the tabs are the
 workshop, the assistant is the one who works in it; tabs remain
 for hands-on work.
 
-## The documents (114 given links)
+## The documents (116 given links)
 
-The programme now covers **114 links Abhishek has given**: the
-105 projects in REQ-A plus 9 more verified 2026-12-17 — the 8
+The programme now covers **116 links Abhishek has given**: the
+105 projects in REQ-A plus 11 more verified 2026-12-17 — the 8
 references in REQ-D…REQ-K below, with DeskDive's comparison
-target (OpenAI Skydive, REQ-D) counted as the ninth. Each was
-verified live from primary sources (repo/licence/vendor pages,
-not the reel/post that carried it), extracted as customer
-requirements at the same priority, and none is skipped silently;
-upstream names/branding stay out of Sangam, credit is recorded
-in each doc.
+target (OpenAI Skydive, REQ-D) counted as the ninth, Open
+Ultron (REQ-L) as the tenth, and the 2026-12-17 Diagram Design
+reel as the eleventh **link** — a re-send of REQ-A #36 (already
+adapted A16/A41/A127), recorded in REQ-L §8, so unique new
+projects rise by one, not two, and no REQ-M was created. Each
+was verified live from primary sources (repo/licence/vendor
+pages, not the reel/post that carried it), extracted as
+customer requirements at the same priority, and none is skipped
+silently; upstream names/branding stay out of Sangam, credit is
+recorded in each doc. Dated Phase 46 records elsewhere still
+say 114 — that was true at Phase 46 close; 116 is the current
+count from Phase 47 (REQ-L) onward.
 
 | Doc | What it covers | Counts |
 | --- | --- | --- |
@@ -60,6 +66,7 @@ in each doc.
 | [REQ-I-SLEEPYTOKEN.md](REQ-I-SLEEPYTOKEN.md) | SleepyToken overnight/background agents, quota-aware handoff, morning report | **Verdict:** real MIT project and the overnight pattern is genuinely valuable, but "spends only unused quota / costs nothing / never pushes or spends" is conditional, not guaranteed — adapt the pattern inside Sangam's approval/budget caps, never its no-questions autonomy (20 requirements) |
 | [REQ-J-VISUALIZE.md](REQ-J-VISUALIZE.md) | Visualize one-line prompt → interactive voice-guided 3D cutaway / tactile explainer | **Verdict:** real MIT project, strongest interactive-teaching pattern given so far, but "an explainer you can actually trust" is qualified, not proven — adapt the teaching studio, never present its checks as proof the science is right (20 requirements) |
 | [REQ-K-UNSLOP.md](REQ-K-UNSLOP.md) | unslop-anything friction-first AI-slop detection/treatment for Sangam's design law + slop gate | **Verdict:** real MIT project directly on Sangam's design law, but the post's numbers are already stale (33 → 57 rules) and the value is the ordering — user friction first, looks second — a rule catalogue/workflow to mine, not a missing capability to import (18 requirements) |
+| [REQ-L-OPEN-ULTRON.md](REQ-L-OPEN-ULTRON.md) | Open Ultron free local voice assistant (wake word, voice ID, spoken replies, PC pilot control) + Diagram Design re-send identification | **Verdict:** real Apache-2.0 project (19 days old, 62 commits, built on Stanford OpenJarvis — not PersonalJarvis), closest Jarvis picture yet, but "free / local / only listens to you / under 10 minutes" all qualified and safety documented-not-audited — adapt voice-floor + egress-honesty mechanisms, desktop pilot gated behind REQ-D safety design (20 requirements); second reel = Diagram Design re-send (REQ-A #36, 52→54 types), no new requirements, no REQ-M |
 
 ## Design pointers (in REQ-C)
 
@@ -110,17 +117,23 @@ in each doc.
    + model switching operable; one capability manifest killing
    mode-dependent tool loss; undo journal (real restore +
    soft-delete + file snapshots); agents delegable from chat/voice.
-3. **Voice = Jarvis** (REQ-C-V1/V4, SG-0676): voice tools equal
-   text tools (today voice-ask has 2), wake word, dictation
-   anywhere, spoken-by-default replies, barge-in, live
-   speech-to-speech when an engine exists.
+3. **Voice = Jarvis** (REQ-C-V1/V4, SG-0676, REQ-L-01…03/05/08):
+   voice tools equal text tools (today voice-ask has 2 —
+   re-verified at `db5f70f8`), offline wake word, speaker-check
+   convenience gate, instant no-model commands, dictation
+   anywhere, spoken-by-default replies, barge-in, verified
+   fully-offline voice mode, live speech-to-speech when an
+   engine exists; per-mode egress table (REQ-L-07) designed
+   with it.
 4. **Proactive telling engine** (REQ-C-V5): one queue deciding
    what is worth telling him now, spoken + shown, acknowledgement
    tracked — the two-way half of the vision.
 5. Then P1 (media job tools, research/ingest/notebook tools,
    browser task tool, skills/MCP operate tools, activity/export/
    prompts/reference tools, persistent specialists, continuity)
-   and P2 (desktop computer use, external coding CLIs side by
+   and P2 (desktop computer use — REQ-D + REQ-L-13/14, safety
+   design P0 now, implementation gated after internal surfaces
+   + desktop app — external coding CLIs side by
    side, marketplace installs, phone reach beyond paired mobile).
    Desktop app (REQ-B J1) stays gated: recorded end-state, its own
    window/environment, never browser, packaging off until the
