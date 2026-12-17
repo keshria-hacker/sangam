@@ -203,6 +203,11 @@ export const SETTINGS_SCHEMA = [
     description: 'Icon with a word under each message, or icon only for a tighter row. Screen-reader names stay either way.',
     options: [{ v: 'words', l: 'Icon and word' }, { v: 'icons', l: 'Icon only' }],
     default: 'words', category: 'chat' },
+  // P51-UI44: quote marks by default; plain for beginners.
+  { key: 'quoteStyle', label: 'Quote in draft as', type: 'select',
+    description: 'What Quote in draft puts in the message box: quote marks on each line, or the plain words.',
+    options: [{ v: 'quote', l: 'Quote marks (> …)' }, { v: 'plain', l: 'Plain words' }],
+    default: 'quote', category: 'chat' },
   { key: 'composerSendKey', label: 'Send message with', type: 'select',
     description: 'Automatic sends with Enter on wide screens; on narrow screens Enter makes a new line and Shift+Enter sends. Ctrl+Enter or Command+Enter always sends.',
     options: [{ v: 'auto', l: 'Automatic' }, { v: 'enter', l: 'Enter' },

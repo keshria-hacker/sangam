@@ -236,7 +236,13 @@ never re-renders unseen reasoning, one More menu open at a time
 (outside press closes, arrows move), empty replies never fake-copy
 or fake-save, feedback cannot double-toggle, message edit is
 IME-safe, auto-scroll-off still marks new text below, and
-load-older/routing/custom-action/panel failures say so); one calm
+load-older/routing/custom-action/panel failures say so; Chat UI44 —
+Thinking Hide never paints reasoning and Expand never auto-collapses,
+version-pager actions use the version on screen (server actions say
+use-this-version first), Workflow/Ask-other-models use this reply's
+prompt not the latest, empty quote/download and dead branch clicks
+say why, save-as-prompt fires once, follow-up chips never go stale
+or double-send, quality check/rewrite never race or fake-copy); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
@@ -259,7 +265,8 @@ one setting away) and how many recent chats Home lists
 (`homeRecentChats`, UI41) and what Copy puts on the clipboard
 (`copyMessageFormat`, UI42 — Markdown as written, or plain text
 as shown) and message action labels (`messageActionLabels`, UI43
-— icon and word by default, icon only for a tighter row) are
+— icon and word by default, icon only for a tighter row) and quote
+style (`quoteStyle`, UI44 — quote marks by default, plain words) are
 plain Appearance/Chat
 settings, and the details/inspector panel width is the user's
 (240–560px, UI33; phones still stack it full-width); verify in a
