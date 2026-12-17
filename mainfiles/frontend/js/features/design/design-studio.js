@@ -428,7 +428,8 @@ export function renderDesignTab(bodyEl) {
       openBtn.disabled = !hasPreview;
       downloadBtn.disabled = !(hasPreview || error instanceof RangeError);
       previewWidth.disabled = !hasPreview;
-      if (error instanceof RangeError) showPreviewStatus(error.message);
+      if (error instanceof RangeError) showPreviewStatus(error.message
+        + (hasPreview ? ' The preview still shows the previous design and may be out of date.' : ''));
       else if (error.status === 404) showPreviewStatus('Design not found. It may belong to another account — sign in with the owning account or start a new design.');
       else showPreviewStatus('Could not check the preview. Use Refresh preview to try again.'
         + (hasPreview ? ' The preview still shows the previous design and may be out of date.' : ''));

@@ -491,6 +491,7 @@ def verify_chat_auto_web_search(page):
     # perf checks use).
     expect(page.locator('#modelSelectorBtn')).to_contain_text('Mock (smoke test)', timeout=30000)
     tools = page.locator('#toolsBtn')
+    _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
     tools.click()
     tool_panel = page.get_by_role('group', name='Tools for this message')
     web_search = tool_panel.get_by_role('checkbox', name='Web search', exact=True)
@@ -1340,8 +1341,10 @@ def verify_design_without_preview_cookie(browser, frontend_url, backend_url, tok
             refresh = design.get_by_role('button', name='Refresh preview')
             refresh.press('Enter')
             expect(design.locator('#dsPreviewStatus')).to_contain_text('The preview exceeds 10 MiB')
+            # P46-UI39: the shown previous preview stays usable, labelled.
+            expect(design.locator('#dsPreviewStatus')).to_contain_text('still shows the previous design')
             expect(heading).to_be_visible()
-            expect(design.get_by_role('button', name='Open in new window')).to_be_disabled()
+            expect(design.get_by_role('button', name='Open in new window')).to_be_enabled()
             with viewer.expect_download() as original:
                 design.get_by_role('button', name='Download HTML').press('Enter')
             assert original.value.path().read_text(encoding='utf-8') == DESIGN_FIXTURE
@@ -3083,6 +3086,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#tokenCounter')).to_contain_text('context')
             expect(page.locator('#tokenCounter')).to_contain_text('est. input')
             tune_button = page.locator('#tuneBtn')
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             tune_button.press('Enter')
             tune_effort = page.locator('#tuneEffort')
             expect(tune_effort).to_have_value('none')
@@ -3090,17 +3094,20 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             tune_effort.press('Escape')
             expect(tune_button).to_be_focused()
             tools_button = page.locator('#toolsBtn')
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             tools_button.press('Enter')
             search_toggle = page.locator('#toolsPopover').get_by_role('checkbox', name='Web search', exact=True)
             expect(search_toggle).to_be_focused()
             search_toggle.press('Escape')
             expect(tools_button).to_be_focused()
             mode_button = page.locator('#modeBtn')
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             mode_button.press('Enter')
             expect(page.locator('#modePopover [data-mode="chat"]')).to_be_focused()
             page.locator('#modePopover [data-mode="think"]').click()
             expect(mode_button).to_be_focused()
             expect(page.locator('#modeBtn')).to_contain_text('Think')
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             page.locator('#tuneBtn').click()
             expect(page.locator('#tuneEffort')).to_be_visible()
             expect(page.locator('#tuneEffort')).to_have_value('high')
@@ -3190,6 +3197,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 selectModel({...model, capabilities:{...model.capabilities, auto_reply_tokens:tokens}}, {silent:true});
             }'''
             page.evaluate(set_auto_reply_budget, 2048)
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             if not cap.is_visible():
                 page.locator('#tuneBtn').click()
             cap.select_option('auto')
@@ -3198,6 +3206,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(budget_dialog).to_contain_text('Auto reserves 2,048 tokens in the context estimate.')
             budget_dialog.get_by_role('button', name='Close estimate').press('Enter')
             page.evaluate(set_auto_reply_budget, None)
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             if not cap.is_visible():
                 page.locator('#tuneBtn').click()
             cap.select_option('1024')
@@ -3226,6 +3235,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             }''')
             print('PASS: Chat exposes keyboard-accessible context and cost estimates and warns about a large draft', flush=True)
             page.set_viewport_size(desktop_viewport)
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             page.locator('#tuneBtn').click()
             cap.select_option('auto')
             expect(page.locator('#tokenCounter')).not_to_contain_text('at reply cap')
@@ -3310,8 +3320,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#modelSelectorBtn').click()
             page.locator('.model-option').filter(has_text='Mock (smoke test)').click()
             expect(page.locator('#modeBtn')).to_contain_text('Chat')
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             page.locator('#modeBtn').click()
             expect(page.locator('#modePopover [data-mode="think"]')).to_be_disabled()
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             page.locator('#modeBtn').press('Escape')
             page.evaluate('''async () => {
                 const {getModels, setModels, getProviders, setProviders} = await import('/js/core/state.js');
@@ -3455,6 +3467,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             image_generate_route = '**/api/image/generate'
             page.route(image_status_route, lambda route: route.fulfill(status=404, json={'detail': 'Disabled fixture'}))
             composer_image.fill('Keep the Chat draft while opening Studio')
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             page.locator('#modeBtn').click()
             expect(page.locator('#modeBtn')).to_have_attribute('aria-expanded', 'true')
             page.locator('#modePopover [data-mode="image"]').press('Enter')
@@ -3491,6 +3504,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             overlay.get_by_role('button', name='Close').click()
             expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
             expect(page.locator('#modeBtn')).to_contain_text('Chat')
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="image"]').press('Enter')
             image_studio.get_by_role('button', name='Attach to main Chat').click()
@@ -3556,6 +3570,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # editor tab, which stays open as its own instance tab.
             for mode, destination in [('write', 'tool-create'), ('create', 'tool-create'),
                                       ('code', 'tool-work')]:
+                _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
                 page.locator('#modeBtn').click()
                 page.locator(f'#modePopover [data-mode="{mode}"]').press('Enter')
                 workspace_tab = page.locator(f'[data-tab-id="{destination}"]')
@@ -3565,7 +3580,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(page.locator('#modeBtn')).to_contain_text('Chat')
             print('PASS: Write, Create and Code open their workspaces and keep the Chat draft', flush=True)
             page.locator('#mainTab').click()
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             expect(page.locator('#modeBtn')).to_be_visible()
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="code"]').press('Enter')
             code_workspace = page.locator('[id="tabbody-tool-work"]')
@@ -3587,6 +3604,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: the Code wizard sends multiline fields to the real spec API and stages a selected task', flush=True)
             verify_design_previews(page, browser, frontend_url, backend_url, db_path=db_path)
             expect(composer_image).to_have_value('Keep the Chat draft while opening Studio')
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="analyze"]').press('Enter')
             expect(page.locator('#modeBtn')).to_contain_text('Analyze')
@@ -3596,6 +3614,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert analyze_request.value.post_data_json['task_mode'] == 'analyze'
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('Check analysis mode in smoke')
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="chat"]').press('Enter')
             page.locator('#newChatBtn').click()
@@ -3983,6 +4002,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(instructions_field).to_have_value('Keep these unsaved edits')
             instructions_dialog.get_by_role('button', name='Cancel').click()
             print('PASS: saved conversations can disable shared memory while retaining their instructions', flush=True)
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             page.locator('#toolsBtn').click()
             skip_tools = page.get_by_role('checkbox', name='Skip model tools for next reply')
             skip_tools.check()
@@ -5177,6 +5197,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             }).format(16384)''')
             expect(tune).to_contain_text(f'Tune · {compact_limit}')
             expect(tune).to_have_attribute('title', re.compile('16,384 tokens'))
+            _open_composer_more(page)  # P46-CHAT: Tune behind More
             tune.press('Enter')
             expect(tune).to_have_attribute('aria-expanded', 'true')
             tuning = page.get_by_role('group', name='Generation tuning')
@@ -5197,8 +5218,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 setMaxTokens(value);
             }''', saved_limit)
             print('PASS: Tune describes its settings and shows the active model token limit', flush=True)
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="agent"]').click()
+            _open_composer_more(page)  # P46-CHAT: Tune behind More
             tune.click()
             expect(tuning.get_by_role('combobox', name='Output style')).to_be_disabled()
             expect(tuning.get_by_role('combobox', name='Thinking block')).to_be_enabled()
@@ -5209,8 +5232,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(tuning).to_contain_text(
                 'Agent mode uses provider-default temperature and reply limit.')
             page.keyboard.press('Escape')  # close Tune; it overlaps Mode
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             page.locator('#modeBtn').click()
             page.locator('#modePopover [data-mode="chat"]').click()
+            _open_composer_more(page)  # P46-CHAT: Tune behind More
             tune.click()
             style = tuning.get_by_role('combobox', name='Output style')
             expect(style.locator('option')).to_have_text([
@@ -5227,6 +5252,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             tuning.get_by_role('button', name='Apply', exact=True).click()
             expect(style).to_have_value('concise')
             expect(max_tokens).to_have_value('2048')
+            _open_composer_more(page)  # P46-CHAT: Tune behind More
             tune.click()
             composer.fill('Check output style in smoke')
             with page.expect_request(lambda request: request.method == 'POST'
@@ -5236,6 +5262,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert styled.value.post_data_json['max_tokens'] == 2048
             expect(page.locator('#messages [data-test-id="assistant-response"]')).to_contain_text('Smoke test reply')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+            _open_composer_more(page)  # P46-CHAT: Tune behind More
             tune.click()
             tuning.get_by_role('button', name='Reset to defaults').click()
             expect(tuning.get_by_role('checkbox', name='Use provider temperature')).not_to_be_checked()
@@ -5244,6 +5271,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(max_tokens).to_have_value('auto')
             expect(style).to_have_value('concise')
             style.select_option('formal')
+            _open_composer_more(page)  # P46-CHAT: Tune behind More
             tune.click()
             composer.fill('Check formal style in smoke')
             with page.expect_request(stream_route) as formal:
@@ -5251,12 +5279,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert formal.value.post_data_json['output_style'] == 'formal'
             expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Check formal style in smoke')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+            _open_composer_more(page)  # P46-CHAT: Tune behind More
             tune.click()
             style.select_option('normal')
+            _open_composer_more(page)  # P46-CHAT: Tune behind More
             tune.click()
             page.locator('#newChatBtn').click()
             print('PASS: Chat output style reaches the provider prompt and Agent tuning is unavailable', flush=True)
             tools = page.locator('#toolsBtn')
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             tools.click()
             tool_panel = page.get_by_role('group', name='Tools for this message')
             web_search = tool_panel.get_by_role('checkbox', name='Web search', exact=True)
@@ -5273,8 +5304,10 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 assert sent.value.post_data_json['web_search'] is should_search
                 expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text(prompt)
                 expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             tools.click()
             expect(web_search).not_to_be_checked()
+            _open_composer_more(page)  # P46-CHAT: Mode/Tools/Tune behind More
             tools.click()
             guarded_reply = page.evaluate('''async (model) => {
                 const {apiFetch, apiPut} = await import('/js/shared/http.js');
@@ -5860,12 +5893,14 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#toolTabList')).to_be_empty()
             assert not page_errors, page_errors
             print('PASS: authenticated reload restores workspace order, pin and selection when enabled', flush=True)
+            _open_composer_more(page)  # P46-CHAT: Tune behind More
             tune.click()
             tuning.get_by_text('Saved presets', exact=True).click()
             preset_picker = tuning.get_by_role('combobox', name='Saved preset')
             preset_picker.select_option(label='Quick <reply>')
             tuning.get_by_role('button', name='Remove', exact=True).click()
             expect(preset_picker.get_by_role('option', name='Quick <reply>')).to_have_count(0)
+            _open_composer_more(page)  # P46-CHAT: Tune behind More
             tune.click()
             print('PASS: tuning presets save, apply, survive reload and can be removed', flush=True)
 

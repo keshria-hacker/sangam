@@ -6883,7 +6883,10 @@ def verify_reasoning_rewrite_finalisation(page, url):
     expect(reasoning).to_have_count(1)
     expect(reasoning).to_contain_text('Checked the values')
     thinking = reasoning.locator('summary')
-    thinking.press('Enter')
+    # P46-CHAT: expand/collapse is remembered, so the panel may
+    # already be open; only toggle when it is closed.
+    if reasoning.locator('details').get_attribute('open') is None:
+        thinking.press('Enter')
     expect(reasoning.locator('details')).to_have_attribute('open', '')
     expect(thinking).to_be_focused()
     page.evaluate('async () => { finalizeReasoning(); await reasoningJob; }')
@@ -8366,6 +8369,8 @@ def verify_chat_tool_selection(page, url):
         };
     }''')
     pinned = page.locator('#chatView')
+    # P46-CHAT calm composer: Tools lives behind More.
+    pinned.locator('#composerMoreBtn').click()
     tools = pinned.locator('#toolsBtn')
     tools.press('Enter')
     panel = pinned.locator('#toolsPopover')
@@ -8391,6 +8396,8 @@ def verify_chat_tool_selection(page, url):
     assert body['web_search'] is True and body['tool_names'] == ['calculate_arithmetic', 'create_line_chart']
     expect(pinned.locator('#stopBtn')).to_be_hidden()
     if panel.is_hidden():
+        if pinned.locator('#composerMoreBtn').get_attribute('aria-expanded') != 'true':
+            pinned.locator('#composerMoreBtn').click()
         pinned.locator('#toolsBtn').click()
     expect(restrict).not_to_be_checked()
     page.keyboard.press('Escape')
@@ -12602,7 +12609,7 @@ def verify_ui_polish_typography_reading(page, url):
         # color transition over 200ms), so let the transition settle before
         # reading computed colours.
         page.wait_for_timeout(300)
-        for width, expected_resp, expected_pad in ((1280, 16.0, '28px 24px 12px'), (390, 15.5, '18px 14px 8px')):
+        for width, expected_resp, expected_pad in ((1280, 16.0, '12px 16px 8px'), (390, 15.5, '8px 10px 6px')):  # P46-CHAT tighter padding
             page.set_viewport_size({'width': width, 'height': 800})
             m = page.evaluate('''() => {
               const cs = (el, p) => getComputedStyle(el)[p];
@@ -12644,16 +12651,16 @@ def verify_ui_polish_typography_reading(page, url):
             assert m['h2Font'] > m['respFont'], m
             assert m['timeFont'] == 11, m
             assert m['actionFont'] == 12, m
-            assert m['gap'] == '24px', m
+            assert m['gap'] == '18px', m  # P46-CHAT tighter rhythm (was 24px)
             assert m['actionsMargin'] == '10px', m
             assert (m['colPadTop'], m['colPadRight'], m['colPadBottom']) == tuple(expected_pad.split()), m
             assert m['headerFont'] == 17, m
             if width == 1280:
-                assert m['colWidth'] == 760 and m['colMax'] == '760px', m
+                assert m['colWidth'] == 820 and m['colMax'] == '820px', m  # P46-CHAT column
                 assert 45 <= m['cpl'] <= 95, m
             else:
                 assert m['cpl'] <= 60, m
-        print(f'PASS: typography scale, 760px reading width and spacing hold in {theme} at desktop and mobile')
+        print(f'PASS: typography scale, 820px reading width and spacing hold in {theme} at desktop and mobile')
     page.set_viewport_size({'width': 1280, 'height': 800})
 
 
@@ -12768,7 +12775,7 @@ def verify_ui_polish_long_response(page, url):
         assert overflow['tableScrolls'], overflow
         assert overflow['tableOverflowX'] == 'auto', overflow
         if width == 1280:
-            assert overflow['colMax'] == '760px', overflow
+            assert overflow['colMax'] == '820px', overflow  # P46-CHAT column
     scroll = page.locator('#chatScroll')
     assert scroll.evaluate('el => el.scrollHeight') > scroll.evaluate('el => el.clientHeight')
     deep = page.locator('#longReply p').nth(250)
@@ -14860,8 +14867,10 @@ def verify_project_members(page, url):
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Remove').click()
         expect(root.locator('[data-sharing-status]')).to_contain_text('Not shared with anyone yet.')
-        assert calls == [('add', {'username': 'teammate', 'role': 'viewer'}),
-                          ('remove', {'user_id': 'user-2'})], calls
+        # P46-AUTO: the add carries a per-intent idempotency_key.
+        add_call = dict(calls[0][1]); assert add_call.pop('idempotency_key'), calls
+        assert calls[0][0] == 'add' and add_call == {'username': 'teammate', 'role': 'viewer'}, calls
+        assert calls[1] == ('remove', {'user_id': 'user-2'}), calls
         print('PASS: the project Sharing section revokes a member')
         with page.expect_request(lambda req: req.url.endswith('/projects?shared=true')):
             root.get_by_label('Show projects shared with me').check()
@@ -15261,7 +15270,9 @@ def verify_agents_tasks_view(page, url):
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/projects/proj-1/tasks')):
             root.locator('[data-task-create]').get_by_role('button', name='Add task').click()
         expect(task_list).to_contain_text('New project task')
-        assert ('create', {'title': 'New project task'}) in calls, calls
+        # P46-AUTO: task create carries a per-intent idempotency_key.
+        assert any(kind == 'create' and body.get('title') == 'New project task'
+                   and body.get('idempotency_key') for kind, body in calls), calls
         print('PASS: the Tasks view creates a task into the selected project')
         # REF-12: the Goals list/create view inside Tasks.
         expect(root.get_by_role('heading', name='Goals')).to_be_visible()
@@ -15378,7 +15389,9 @@ def verify_project_tasks_knowledge(page, url):
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/projects/proj-1/tasks')):
             tasks_section.locator('[data-task-create]').get_by_role('button', name='Add task').click()
         expect(tasks_section).to_contain_text('Review the draft')
-        assert ('create', {'title': 'Review the draft'}) in calls, calls
+        # P46-AUTO: task create carries a per-intent idempotency_key.
+        assert any(kind == 'create' and body.get('title') == 'Review the draft'
+                   and body.get('idempotency_key') for kind, body in calls), calls
         print('PASS: the owner creates a project task from the Projects workspace')
         tasks_section.locator('select[aria-label="Status for Draft the spec"]').select_option('in_progress')
         expect(tasks_section).to_contain_text('in_progress')

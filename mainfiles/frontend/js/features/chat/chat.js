@@ -3577,7 +3577,18 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     };
 
     let collected = '';
-    let streamRenderScheduled = false;
+    let streamRenderFrame = null;
+    const paintStream = () => {
+      streamRenderFrame = null;
+      if (isStale()) return;
+      const responseEl = typingNode.querySelector('.assistant-response');
+      if (responseEl) {
+        const startedAt = streamMetrics?.startRender(responseEl);
+        updateStreamMarkdown(responseEl, collected, true);
+        streamMetrics?.finishRender(startedAt, responseEl);
+      }
+      autoscroll?.scrollToBottomIfNearBottom();
+    };
     let generation = null;
     let replySaved = false;
     let historyConflict = false;
@@ -3676,19 +3687,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // still appear as they arrive (a frame is ~16ms), but a
           // fast local model no longer forces a full markdown
           // re-render per token on a weak laptop.
-          if (!streamRenderScheduled) {
-            streamRenderScheduled = true;
-            requestAnimationFrame(() => {
-              streamRenderScheduled = false;
-              if (isStale()) return;
-              const responseEl = typingNode.querySelector('.assistant-response');
-              if (responseEl) {
-                const startedAt = streamMetrics?.startRender(responseEl);
-                updateStreamMarkdown(responseEl, collected, true);
-                streamMetrics?.finishRender(startedAt, responseEl);
-              }
-              autoscroll?.scrollToBottomIfNearBottom();
-            });
+          if (streamRenderFrame === null) {
+            streamRenderFrame = requestAnimationFrame(paintStream);
           }
         },
         reasoningDelta: (text) => {
@@ -4000,6 +4000,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
     try {
       if (aborted || streamError) responseController?.flush();
+      // P46 milestone seam: a stream that finishes inside one frame
+      // still paints (and counts) its reply before metrics report.
+      if (streamRenderFrame !== null) {
+        cancelAnimationFrame(streamRenderFrame);
+        paintStream();
+      }
       if (!isStale()) streamMetrics?.report(responseController, aborted);
       // SG-0554: retire the controller now the stream is done — a
       // superseded or aborted controller must not emit into a dead view
