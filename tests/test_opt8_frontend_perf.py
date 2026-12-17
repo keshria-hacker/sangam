@@ -154,7 +154,10 @@ def test_serve_frontend_index_is_no_store_and_compressed():
         assert resp.status == 200
         assert resp.getheader("Content-Encoding") == "gzip"
         assert resp.getheader("Cache-Control") == "no-store, must-revalidate"
-        assert gzip.decompress(body) == (FRONTEND / "index.html").read_bytes()
+        # FIX4-SPEED: served index.html is comment-stripped (source
+        # keeps its rationale comments; 13,458 -> 10,545 B gz).
+        assert gzip.decompress(body) == serve_frontend._strip_html_comments(
+            (FRONTEND / "index.html").read_bytes())
 
 
 def test_serve_frontend_honours_if_modified_since():
