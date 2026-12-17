@@ -20,10 +20,27 @@ let providerState = 'loading';
 let selectionRequired = false;
 const PARTIAL_CATALOG_NOTICE = 'Some providers could not refresh. Earlier results remain available.';
 
+// FIX2-PERF: unchanged catalogue revalidates 304/0 B; snapshot is the
+// exact listed entries last confirmed, identical for every caller.
+let catalogEtag = null;
+let catalogSnapshot = null;
+
 export async function readModelCatalog(previous, options) {
-  const response = await apiFetch('/models', options);
-  const document = await response.json();
-  const entries = Array.isArray(document) ? document : document?.models;
+  const headers = { ...(options?.headers || {}),
+    ...(catalogEtag && catalogSnapshot
+      ? { 'X-Sangam-If-None-Match': catalogEtag } : {}) };
+  const response = await apiFetch('/models', { ...options, headers });
+  let entries;
+  if (response.status === 304 && catalogSnapshot) {
+    entries = catalogSnapshot;
+  } else {
+    const document = await response.json();
+    entries = Array.isArray(document) ? document : document?.models;
+    if (Array.isArray(entries)) {
+      catalogEtag = response.headers.get('etag') || null;
+      catalogSnapshot = entries;
+    }
+  }
   if (!Array.isArray(entries)) throw new Error('Invalid model catalog response.');
   const listed = entries.filter((model) => typeof model?.id === 'string' && model.id);
   const incomplete = new Set((response.headers.get('X-Sangam-Incomplete-Providers') || '').split(',').filter(Boolean));

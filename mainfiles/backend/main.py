@@ -161,17 +161,23 @@ def startup_banner(env: dict | None = None) -> str:
             "press Ctrl+C here to stop it.")
 
 
-def _warm_first_chat_paths(delay_seconds: float = 5.0) -> None:
+def _warm_first_chat_paths(delay_seconds: float = 1.0) -> None:
     """Warm the first chat turn's lazy imports in the background.
 
     WB-STARTUP profile: the first message after opening Sangam paid
     memory recall opening Chroma (~6.7 s cumulative here), the RAG
     client and tiktoken encoding load (~1.3 s) before the first
     token, even for a brand-new account with no memories. Those
-    imports are deliberately lazy at startup; warming them a few
-    seconds after the banner — while the user is on the welcome /
+    imports are deliberately lazy at startup; warming them just
+    after the banner — while the user is on the welcome /
     sign-in screen — keeps startup fast and makes the first chat
     behave like every later one (0.26-0.61 s measured warm).
+    FIX2-PERF: delay 5 s -> 1 s. A user who signs in and sends
+    "hi" quickly reached the first chat before the 5 s delay plus
+    the multi-second Chroma open had finished, so the warm-up raced
+    the first message instead of preceding it; starting at 1 s
+    spends the CPU during welcome/sign-in (light) rather than
+    during the first reply (heavy).
     Best-effort per part; never raises.
     """
     import time as _time

@@ -1527,15 +1527,20 @@ async def search_knowledge(
             (_ltitle.like(f"{_esc_c}%", escape="\\"), 2),
             (_ltitle.like(f"%{_esc_c}%", escape="\\"), 1),
             else_=0)
-        chats = list(await db.scalars(
-            select(Chat).where(visible_chat_scope(user.id), chat_text_matches(q))
+        # FIX2-PERF: id+title only (the P15-PERF document-lane
+        # narrowing, applied to chats): the full Chat row dragged
+        # summary/key_topics/instructions for up to 500 rows just to
+        # read id+title. Results are byte-identical.
+        chats = list((await db.execute(
+            select(Chat.id, Chat.title).where(
+                visible_chat_scope(user.id), chat_text_matches(q))
             .order_by(_chat_score.desc(), Chat.updated_at.desc(), Chat.id)
             .limit(500 if linked_to or not q.isascii() else limit)
-        ))
+        )).all())
         if fuzzy and len(chats) < limit:
-            pool = list(await db.scalars(
-                select(Chat).where(visible_chat_scope(user.id))
-                .order_by(Chat.updated_at.desc(), Chat.id).limit(500)))
+            pool = list((await db.execute(
+                select(Chat.id, Chat.title).where(visible_chat_scope(user.id))
+                .order_by(Chat.updated_at.desc(), Chat.id).limit(500))).all())
             seen_chat_ids = {c.id for c in chats}
             chats += [c for c in pool
                       if c.id not in seen_chat_ids
