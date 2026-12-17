@@ -6149,3 +6149,17 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .email-page :is(select,input:not([type="checkbox"]):not([type="file"])),
   .automations :is(select,input:not([type="checkbox"])){min-height:44px;}
 }
+
+/* P45-UI38 mobile: small buttons (.btn-sm, 36px) beat the coarse
+   44px floor on specificity, so Library/Code small actions were
+   under the floor on phones; Files/Code/Library form controls and
+   Code checkbox labels likewise. Desktop unchanged. */
+@media (pointer:coarse){
+  .btn-primary.btn-sm,.btn-secondary.btn-sm,.btn-danger.btn-sm{min-height:44px;}
+  .files-workspace :is(select,input:not([type="checkbox"])){min-height:44px;}
+  .library :is(select,input:not([type="checkbox"]):not([type="file"])){min-height:44px;}
+  .code-agent :is(select,input:not([type="checkbox"])){min-height:44px;}
+  .code-agent .ca-tdd,.code-agent .ca-lifecycle{min-height:44px;align-items:center;}
+  .code-agent .ca-gates label{min-height:44px;display:inline-flex;align-items:center;gap:var(--space-2);}
+  .files-workspace summary{min-height:44px;}
+}

@@ -263,12 +263,23 @@ async function renderCodeAgentView(bodyEl) {
       humanCode.dispatchEvent(new Event('input', { bubbles: true }));
     }
   });
+  // P45-UI38: Open/Save/Run guarded only themselves; saving or
+  // opening while a run was in flight raced the run's own save.
+  const humanBtns = ['#caHumanOpen', '#caHumanSave', '#caHumanRun']
+    .map((sel) => bodyEl.querySelector(sel));
+  let humanBusy = false;
+  const setHumanBusy = (busy) => {
+    humanBusy = busy;
+    humanBtns.forEach((b) => { if (b) b.disabled = busy; });
+  };
   bodyEl.querySelector('#caHumanOpen').addEventListener('click', async () => {
+    if (humanBusy) return;
     if (caHumanDirty() && !await showConfirmDialog({
       title: 'Discard unsaved changes?',
       message: 'Your unsaved code will be replaced by the file you open.',
       confirmLabel: 'Discard and open',
     })) return;
+    setHumanBusy(true);
     try {
       const data = await humanJson(`/code-agent/workspace/preview?path=${encodeURIComponent(humanPath.value.trim())}`);
       if (data.binary) throw new Error('That is a binary file — it cannot be edited here.');
@@ -287,7 +298,7 @@ async function renderCodeAgentView(bodyEl) {
       humanStatus.textContent = /^not a file:/.test(err.message)
         ? `No file named ${wanted || 'that'} yet — write your code below and press Save file to create it, or pick a file from Workspace below.`
         : `Could not open: ${err.message}`;
-    }
+    } finally { setHumanBusy(false); }
   });
   const humanSave = async () => {
     if (caHumanTruncated()) {
@@ -306,11 +317,14 @@ async function renderCodeAgentView(bodyEl) {
     return data;
   };
   bodyEl.querySelector('#caHumanSave').addEventListener('click', async () => {
+    if (humanBusy) return;
+    setHumanBusy(true);
     try { await humanSave(); } catch (err) { humanStatus.textContent = `Could not save: ${err.message}`; }
+    finally { setHumanBusy(false); }
   });
   bodyEl.querySelector('#caHumanRun').addEventListener('click', async () => {
-    const btn = bodyEl.querySelector('#caHumanRun');
-    btn.disabled = true;
+    if (humanBusy) return;
+    setHumanBusy(true);
     try {
       await humanSave();
       humanStatus.textContent = 'Running…';
@@ -323,7 +337,7 @@ async function renderCodeAgentView(bodyEl) {
         ? 'Stopped — the program ran too long.'
         : `Finished (exit code ${run.returncode})${run.truncated ? ' — output shortened' : ''}.`;
     } catch (err) { humanStatus.textContent = `Could not run: ${err.message}`; }
-    finally { btn.disabled = false; }
+    finally { setHumanBusy(false); }
   });
   // SG-0088 (D-WS2-2): unified file tree — the caller's uploads +
   // code artifacts, owner-scoped by the endpoints themselves. No raw
@@ -334,10 +348,12 @@ async function renderCodeAgentView(bodyEl) {
   const filePreview = bodyEl.querySelector('#caFilePreview');
   let codeFiles = { files: [], artifacts: [] };
   let filesRequest = 0;
+  let codeFilesLoaded = false;
   async function loadCodeFiles(query = '') {
     const request = ++filesRequest;
     filesStatus.textContent = 'Loading files…';
-    fileTree.replaceChildren();
+    // P45-UI38: shown files stay while reloading; wiping first
+    // made a failed refresh/search read as "no files".
     try {
       const params = query ? `?q=${encodeURIComponent(query)}` : '';
       const [filesData, artifactsData] = await Promise.all([
@@ -345,17 +361,26 @@ async function renderCodeAgentView(bodyEl) {
         (await apiFetch('/artifacts?type=code')).json(),
       ]);
       if (request !== filesRequest || !bodyEl.isConnected) return;
+      if (!Array.isArray(filesData.files) || !Array.isArray(artifactsData.artifacts)) {
+        throw new Error('The file list came back unreadable.');
+      }
       const needle = query.toLowerCase();
       codeFiles = {
-        files: filesData.files || [],
-        artifacts: (artifactsData.artifacts || [])
-          .filter((a) => !needle || (a.title || '').toLowerCase().includes(needle)),
+        files: filesData.files.filter((f) => f && f.id != null)
+          .map((f) => ({ ...f, filename: String(f.filename || '(unnamed file)') })),
+        artifacts: artifactsData.artifacts
+          .filter((a) => a && a.id != null)
+          .map((a) => ({ ...a, title: String(a.title || '(untitled artifact)') }))
+          .filter((a) => !needle || a.title.toLowerCase().includes(needle)),
       };
+      codeFilesLoaded = true;
       renderCodeFileTree();
       filesStatus.textContent = '';
     } catch (err) {
       if (request !== filesRequest || !bodyEl.isConnected) return;
-      filesStatus.textContent = `Could not load files: ${err?.message || err}`;
+      filesStatus.textContent = codeFilesLoaded
+        ? `Could not load files: ${err?.message || err} — the files below are from before and may be out of date. Press Refresh files to try again.`
+        : `Could not load files: ${err?.message || err} Press Refresh files to try again.`;
     }
   }
   function renderCodeFileTree() {
@@ -749,24 +774,33 @@ async function renderCodeAgentView(bodyEl) {
   debtBtn.addEventListener('click', async () => {
     debtBtn.disabled = true;
     debtStatus.textContent = 'Loading debt ledger…';
-    debtList.replaceChildren();
+    // P45-UI38: shown rows stay until the reload succeeds.
     try {
       const data = await (await apiFetch('/code-agent/debt')).json();
-      const items = Array.isArray(data.items) ? data.items : [];
+      if (!Array.isArray(data.items)) throw new Error('The debt ledger came back unreadable.');
+      const items = data.items.filter((item) => item && typeof item === 'object');
+      debtList.replaceChildren();
       debtStatus.textContent = items.length
-        ? `${data.count} shortcut(s), ${data.rot_count} with no upgrade trigger.`
+        ? `${Number(data.count) || items.length} shortcut(s), ${Number(data.rot_count) || 0} with no upgrade trigger.`
         : 'No shortcut: comments found in the workspace.';
       for (const item of items) {
         const row = document.createElement('div');
         row.className = 'ca-debt-row';
         const label = document.createElement('span');
-        label.textContent = `${item.file}:${item.line} — ceiling: ${item.ceiling}; upgrade when: ${item.trigger || '(none)'}${item.rot ? ' [ROT: no upgrade trigger]' : ''}`;
+        label.textContent = `${String(item.file || '(unknown file)')}:${Number(item.line) || '?'} — ceiling: ${String(item.ceiling || '(not recorded)')}; upgrade when: ${String(item.trigger || '(none)')}${item.rot ? ' [ROT: no upgrade trigger]' : ''}`;
         const resolve = document.createElement('button');
         resolve.type = 'button';
         resolve.className = 'btn-secondary btn-sm';
         resolve.textContent = 'Resolve';
-        resolve.addEventListener('click', () => {
-          taskEl.value = item.resolve_task || '';
+        resolve.addEventListener('click', async () => {
+          // P45-UI38: Resolve overwrote a typed task silently.
+          const next = String(item.resolve_task || '');
+          if (taskEl.value.trim() && taskEl.value !== next && !await showConfirmDialog({
+            title: 'Discard the task you typed?',
+            message: 'Resolve will replace the task box with the fix task for this shortcut.',
+            confirmLabel: 'Discard and replace',
+          })) return;
+          taskEl.value = next;
           taskEl.focus();
           syncDraft();
         });
@@ -774,7 +808,9 @@ async function renderCodeAgentView(bodyEl) {
         debtList.append(row);
       }
     } catch (err) {
-      debtStatus.textContent = `Could not load the debt ledger: ${err?.message || err}`;
+      debtStatus.textContent = debtList.children.length
+        ? `Could not load the debt ledger: ${err?.message || err} — the rows below are from before and may be out of date.`
+        : `Could not load the debt ledger: ${err?.message || err}`;
     } finally {
       debtBtn.disabled = false;
     }
@@ -810,10 +846,15 @@ async function renderCodeAgentView(bodyEl) {
   })();
   bodyEl.querySelector('#caWsLoad')?.addEventListener('click', async () => {
     wsStatus.textContent = 'Loading workspace…';
-    wsTree.replaceChildren();
+    // P45-UI38: shown tree stays until the reload succeeds.
     try {
       const scope = scopeValue();
       const data = await wsJson(`/code-agent/workspace/tree${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`);
+      if (!Array.isArray(data.entries)) throw new Error('The workspace list came back unreadable.');
+      data.entries = data.entries.filter((e) => e && typeof e === 'object')
+        .map((e) => ({ ...e, name: String(e.name || '(unnamed)'), path: String(e.path || ''),
+          depth: Number(e.depth) || 0 }));
+      wsTree.replaceChildren();
       wsStatus.textContent = `${data.entries.length} entries${data.truncated ? ' (truncated)' : ''}${data.is_git ? '' : ' — not a git repository'}.`;
       const list = document.createElement('ul');
       list.className = 'ca-file-tree';
@@ -871,7 +912,9 @@ async function renderCodeAgentView(bodyEl) {
       }
       wsTree.append(list);
     } catch (err) {
-      wsStatus.textContent = `Could not load workspace: ${err?.message || err}`;
+      wsStatus.textContent = wsTree.children.length
+        ? `Could not load workspace: ${err?.message || err} — the tree below is from before and may be out of date.`
+        : `Could not load workspace: ${err?.message || err}`;
     }
   });
 
@@ -882,32 +925,47 @@ async function renderCodeAgentView(bodyEl) {
     lspOut.classList.remove('hidden');
     lspOut.textContent = text;
   }
+  // P45-UI38: Definition/References/Ghost/Next-edit each guarded
+  // nothing; double-clicks and siblings could spend twice.
+  const lspBtns = ['#caLspDefinition', '#caLspReferences', '#caGhost', '#caNextEdit']
+    .map((sel) => bodyEl.querySelector(sel));
+  let lspBusy = false;
+  const setLspBusy = (busy) => {
+    lspBusy = busy;
+    lspBtns.forEach((b) => { if (b) b.disabled = busy; });
+  };
   async function lspCall(method) {
+    if (lspBusy) return;
     const symbol = bodyEl.querySelector('#caLspSymbol')?.value.trim() || '';
     if (!symbol) { lspStatus.textContent = 'Type a symbol name first.'; return; }
+    setLspBusy(true);
     lspStatus.textContent = 'Looking…';
     try {
       const data = await wsJson('/code-agent/lsp', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ method, symbol, path: wsPreview.dataset.path || '' }),
       });
-      const rows = data.definitions || data.references || [];
+      const rows = (Array.isArray(data.definitions) ? data.definitions
+        : Array.isArray(data.references) ? data.references : [])
+        .filter((r) => r && r.range && r.range.start);
       lspStatus.textContent = data.note || `${rows.length} result(s).`;
       showLsp(rows.length ? rows.map((r) => (
         `${r.path}:${(r.range.start.line + 1)} ${r.signature || r.preview || ''}`)).join('\n')
         : 'Nothing found in this workspace.');
     } catch (err) {
       lspStatus.textContent = `Could not look up: ${err?.message || err}`;
-    }
+    } finally { setLspBusy(false); }
   }
   bodyEl.querySelector('#caLspDefinition')?.addEventListener('click', () => lspCall('definition'));
   bodyEl.querySelector('#caLspReferences')?.addEventListener('click', () => lspCall('references'));
   bodyEl.querySelector('#caGhost')?.addEventListener('click', async () => {
+    if (lspBusy) return;
     const content = wsPreview.textContent || '';
     if (!wsPreview.dataset.path || !content) {
       lspStatus.textContent = 'Preview a file first.';
       return;
     }
+    setLspBusy(true);
     lspStatus.textContent = 'Asking your model…';
     try {
       const data = await wsJson('/code-agent/ghost-text', {
@@ -919,14 +977,16 @@ async function renderCodeAgentView(bodyEl) {
       showLsp(data.insertion || '(no suggestion)');
     } catch (err) {
       lspStatus.textContent = `Ghost-text unavailable: ${err?.message || err}`;
-    }
+    } finally { setLspBusy(false); }
   });
   bodyEl.querySelector('#caNextEdit')?.addEventListener('click', async () => {
+    if (lspBusy) return;
     const content = wsPreview.textContent || '';
     if (!wsPreview.dataset.path || !content) {
       lspStatus.textContent = 'Preview a file first.';
       return;
     }
+    setLspBusy(true);
     lspStatus.textContent = 'Asking your model…';
     try {
       const data = await wsJson('/code-agent/next-edit', {
@@ -942,7 +1002,7 @@ async function renderCodeAgentView(bodyEl) {
       }
     } catch (err) {
       lspStatus.textContent = `Next edit unavailable: ${err?.message || err}`;
-    }
+    } finally { setLspBusy(false); }
   });
   function showGitText(text) {
     const pre = document.createElement('pre');
@@ -966,18 +1026,20 @@ async function renderCodeAgentView(bodyEl) {
     try {
       const scope = scopeValue();
       const draft = await wsJson(`/code-agent/git/commit-draft${scope ? `?scope=${encodeURIComponent(scope)}` : ''}`);
-      if (draft.empty) { showGitText(draft.detail); return; }
+      if (draft.empty || !Array.isArray(draft.files)) { showGitText(draft.detail || 'Nothing to commit.'); return; }
       showGitText(draft.message);
       const commitBtn = document.createElement('button');
       commitBtn.type = 'button';
       commitBtn.className = 'btn-secondary btn-sm';
       commitBtn.textContent = `Commit these ${draft.files.length} file(s)`;
       commitBtn.addEventListener('click', async () => {
+        if (commitBtn.disabled) return;
         if (!await showConfirmDialog({ title: 'Commit files?', message: `Commit exactly these ${draft.files.length} file(s) on ${draft.branch}? Nothing else is staged.`, confirmLabel: 'Commit', danger: false })) return;
+        commitBtn.disabled = true;
         try {
           const done = await wsJson('/code-agent/git/commit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: draft.message, paths: draft.files, confirm: true }) });
           showGitText(`Committed ${done.sha}: ${done.paths.join(', ')}`);
-        } catch (err) { showGitText(`Commit failed: ${err?.message || err}`); }
+        } catch (err) { showGitText(`Commit failed: ${err?.message || err}`); commitBtn.disabled = false; gitOut.append(commitBtn); }
       });
       gitOut.append(commitBtn);
     } catch (err) { showGitText(`Commit draft failed: ${err?.message || err}`); }
@@ -992,11 +1054,13 @@ async function renderCodeAgentView(bodyEl) {
       prBtn.className = 'btn-secondary btn-sm';
       prBtn.textContent = 'Create pull request';
       prBtn.addEventListener('click', async () => {
+        if (prBtn.disabled) return;
         if (!await showConfirmDialog({ title: 'Create pull request?', message: `This pushes branch ${draft.branch} to origin and opens a PR into ${draft.base}.`, confirmLabel: 'Create PR', danger: false })) return;
+        prBtn.disabled = true;
         try {
           const done = await wsJson('/code-agent/git/pr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: draft.title, body: draft.body, base: draft.base, confirm: true }) });
           showGitText(`Pull request created: ${done.url}`);
-        } catch (err) { showGitText(`PR creation failed: ${err?.message || err}`); }
+        } catch (err) { showGitText(`PR creation failed: ${err?.message || err}`); prBtn.disabled = false; gitOut.append(prBtn); }
       });
       gitOut.append(prBtn);
     } catch (err) { showGitText(`PR draft failed: ${err?.message || err}`); }

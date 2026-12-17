@@ -281,6 +281,10 @@ SETTINGS_TABLE: dict[str, dict] = {
     # P44-UI37: calendar opening view (mirrors settings_schema.js).
     "calendarDefaultView": {"type": "select", "default": "month",
                             "options": ["month", "week", "agenda"]},
+    # P45-UI38: files opening sort (mirrors settings_schema.js).
+    "filesDefaultSort": {"type": "select", "default": "newest",
+                         "options": ["newest", "oldest", "name", "name_desc",
+                                     "largest", "smallest"]},
 }
 
 

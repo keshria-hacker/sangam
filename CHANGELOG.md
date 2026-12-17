@@ -1,5 +1,20 @@
 # Sangam changelog
 
+## Phase 45 (2026-12-17)
+- UI round 38 (Library/Files/Code unseen-state honesty):
+  failed prompt search, catalogue search, files browse and
+  code tree/debt/workspace reloads keep shown content labelled
+  "may be out of date" instead of wiping to fake-empty;
+  malformed prompt/catalogue/file/debt/tree rows render plainly;
+  prompt Cancel and debt Resolve ask before discarding typed
+  words; model-help buttons disable together (no double-spend),
+  git commit/PR buttons cannot double-submit, human-editor
+  Open/Save/Run cannot race. New setting "Files open sorted by"
+  (175 settings). Mobile: small buttons, Library/Files/Code
+  controls, Code checkbox labels and Files summaries floored at
+  44px on coarse pointers. Detail:
+  `docs/planning/phase45/P45-UI38.md`.
+
 ## Phase 44 (2026-12-17)
 - Spreadsheet: the database family (DAVERAGE/DCOUNT/
   DCOUNTA/DGET/DMAX/DMIN/DPRODUCT/DSTDEV/DSTDEVP/
