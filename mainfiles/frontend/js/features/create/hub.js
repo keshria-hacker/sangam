@@ -1065,13 +1065,21 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       saveBtn.disabled = true;
       const undoRestore = wrap.querySelector('#ceUndoRestore');
       if (undoRestore) undoRestore.disabled = true;
+      // P51-AUTO-AGENT: one intent per save; kept on the
+      // artifact while the outcome is unknown so a retry after
+      // a lost response replays instead of appending a version.
+      a.saveIntentKey = a.saveIntentKey
+        || globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const pending = apiPut(`/artifacts/${a.id}`, {
         title: a.title, content: a.content, expected_version: a.version,
+        idempotency_key: a.saveIntentKey,
         ...(a.type === 'code' ? { language: a.language } : {}),
       }).then((response) => response.json());
       pendingSaves.set(a.id, pending);
       try {
         const res = await pending;
+        a.saveIntentKey = null;
         pendingSaves.delete(a.id);
         if (editing !== a || !root.isConnected) return;
         a.version = res.version;

@@ -471,6 +471,7 @@ async def detect_recording_language(
 
 class InstantCommandIn(BaseModel):
     text: str = Field(min_length=1, max_length=500)
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/voice/instant-command")
@@ -486,8 +487,41 @@ async def instant_command(
     pipeline. No model is called either way; note/reminder
     writes are owner-scoped and committed here.
     """
-    from ..instant_commands import run_instant_command
+    from backend.instant_commands import (  # noqa: PLC0415 — deferred, house shape
+        parse_instant_command,
+        run_instant_command,
+    )
 
+    # P51-AUTO-AGENT: note/reminder/timer are creates — one
+    # intent per command, so a lost response or double-send
+    # cannot duplicate the row. Declined and non-write commands
+    # keep the legacy shape and burn no intent; the parse is
+    # pure and pre-claim. Exact title/message ride shown_once;
+    # the stored replay is secret-scrubbed. No model is called,
+    # so no budget reservation applies.
+    plan = parse_instant_command(payload.text)
+    if payload.idempotency_key and plan \
+            and plan["command"] in ("note", "reminder"):
+        from backend.single_call_once import (  # noqa: PLC0415
+            rollback_on_error,
+            run_create_once,
+        )
+
+        shown_once: dict = {}
+
+        async def _produce():
+            result = await run_instant_command(
+                db, user_id=user.id, text=payload.text)
+            await db.commit()
+            shown_once.update(result)
+            return result
+
+        return await run_create_once(
+            user.id, scope=f"instant-{plan['command']}",
+            label=f"instant {plan['command']}", kind="voice",
+            key=payload.idempotency_key,
+            produce=rollback_on_error(db, _produce),
+            shown_once=shown_once, status_code=200)
     result = await run_instant_command(
         db, user_id=user.id, text=payload.text)
     if result.get("handled"):

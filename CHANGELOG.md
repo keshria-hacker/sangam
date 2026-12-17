@@ -100,6 +100,22 @@
   no push, packaging gate stands, Phase 51 not claimed
   complete. Record:
   `docs/planning/phase51/P51-EXTRACT-RAG.md`.
+## Phase 51 (2026-12-17) — P51-AUTO-AGENT
+- Next unprotected family from the P50 record: artifact PUT
+  save exactly-once + conditional expected-version CAS
+  (concurrent same-expected saves land one version), glossary
+  expected-version CAS, project membership `expected_include`
+  and source-settings expected-value CAS, grill/diagnose
+  start/answer/advance intent keys + round/phase CAS, and
+  voice instant-command note/reminder/timer exactly-once
+  (audit find). Stored replays secret-scrubbed; refusals burn
+  no intent; legacy unguarded saves unchanged. No model spend
+  in this family, so no budget reservation; email still has
+  no agent send tool and AI drafts never auto-activate
+  (pinned). 7 new tests + 128 neighbours passed. Counts
+  729/4/0; no push/packaging. Record:
+  `docs/planning/phase51/P51-AUTO-AGENT.md`.
+
 ## Phase 50 (2026-12-17) — P50-DOCS
 - Docs accuracy vs the measured Phase 49 tree (1,352 routes /
   111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files

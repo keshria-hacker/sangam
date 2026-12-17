@@ -89,7 +89,7 @@ _DIFF_SOURCE_LIMIT = 128_000
 _DIFF_LINE_LIMIT = 1_500
 _DIFF_OUTPUT_LIMIT = 64_000
 
-class ArtifactUpdate(BaseModel):
+class ArtifactUpdate(KeyedIn):
     title: str | None = None
     content: str | None = None
     language: str | None = Field(default=None, max_length=32)
@@ -666,36 +666,73 @@ async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
             except SlideDeckError as exc:
                 raise HTTPException(status_code=422,
                                     detail=str(exc)) from exc
-    now = datetime.now(UTC)
-    changes: dict[str, datetime | str] = {"updated_at": now}
-    if payload.title:
-        changes["title"] = payload.title[:200]
-    if payload.language is not None:
-        changes["language"] = payload.language
-    # Acquire the database write lock before reading the latest version.
-    result = await db.execute(
-        update(Artifact).where(Artifact.id == artifact_id, Artifact.user_id == user.id).values(**changes)
-    )
-    if result.rowcount != 1:
-        await db.rollback()
-        raise HTTPException(status_code=404, detail="Artifact not found")
-    latest = (await db.execute(_artifact_versions(artifact_id).limit(1))).scalar_one_or_none()
-    current_version = latest.version if latest else 1
-    if payload.expected_version is not None and payload.expected_version != current_version:
-        await db.rollback()
-        raise HTTPException(status_code=409, detail="The saved artifact version has changed.")
+    # P51-AUTO-AGENT: one intent per save — a lost response used
+    # to append another version per retry. The exact row read is
+    # claimed conditionally when expected_version guards the save
+    # (the P50 regenerate CAS), so concurrent same-expected saves
+    # land exactly one instead of racing the version counter; the
+    # stale check lives inside produce so the winning intent's
+    # replay answers stored instead of 409-ing on its own version.
+    # Unguarded legacy saves keep last-writer-wins under the write
+    # lock. Title rides shown_once; stored replays are scrubbed.
+    seen = await db.scalar(select(Artifact.updated_at).where(
+        Artifact.id == artifact_id, Artifact.user_id == user.id))
+    shown_once: dict = {}
 
-    new_version = current_version + 1
-    revision_id = f"ver-{uuid.uuid4().hex[:12]}"
-    db.add(ArtifactVersion(
-        id=revision_id,
-        artifact_id=artifact_id,
-        version=new_version,
-        content=payload.content if payload.content is not None else (latest.content if latest else ""),
-        created_at=now,
-    ))
-    await db.commit()
-    return {"id": artifact_id, "version": new_version, "revision_id": revision_id}
+    async def _produce():
+        now = datetime.now(UTC)
+        changes: dict[str, datetime | str] = {"updated_at": now}
+        if payload.title:
+            changes["title"] = payload.title[:200]
+        if payload.language is not None:
+            changes["language"] = payload.language
+        stmt = update(Artifact).where(
+            Artifact.id == artifact_id, Artifact.user_id == user.id)
+        if payload.expected_version is not None:
+            guard = Artifact.updated_at.is_(None) if seen is None \
+                else Artifact.updated_at == seen
+            stmt = stmt.where(guard)
+        # Acquire the database write lock before reading latest.
+        result = await db.execute(stmt.values(**changes))
+        if result.rowcount != 1:
+            exists = await db.scalar(select(Artifact.id).where(
+                Artifact.id == artifact_id,
+                Artifact.user_id == user.id))
+            if exists is None:
+                raise PreEffectRefusal(404, "Artifact not found")
+            raise PreEffectRefusal(
+                409, "The saved artifact version has changed.")
+        latest = (await db.execute(
+            _artifact_versions(artifact_id).limit(1))
+        ).scalar_one_or_none()
+        current_version = latest.version if latest else 1
+        if payload.expected_version is not None \
+                and payload.expected_version != current_version:
+            raise PreEffectRefusal(
+                409, "The saved artifact version has changed.")
+        new_version = current_version + 1
+        revision_id = f"ver-{uuid.uuid4().hex[:12]}"
+        db.add(ArtifactVersion(
+            id=revision_id,
+            artifact_id=artifact_id,
+            version=new_version,
+            content=payload.content if payload.content is not None
+            else (latest.content if latest else ""),
+            created_at=now,
+        ))
+        await db.commit()
+        out = {"id": artifact_id, "version": new_version,
+               "revision_id": revision_id,
+               "title": payload.title[:200] if payload.title else None}
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope=f"artifact-save-{artifact_id}",
+        label="artifact save", kind="artifact",
+        key=payload.idempotency_key,
+        produce=rollback_on_error(db, _produce),
+        shown_once=shown_once, status_code=200)
 
 
 @router.get("/artifacts/{artifact_id}/versions")
