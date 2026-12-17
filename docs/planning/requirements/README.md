@@ -1,0 +1,118 @@
+# Sangam requirements programme — Jarvis vision (2026-12-17)
+
+This folder is the durable requirements programme behind the next
+phases. It does not replace `FEATURE_TRACEABILITY.json`
+(733 SG requirements, **729 Implemented / 4 Partially / 0 Not
+implemented** — the 4 Partials SG-0095, SG-0184, SG-0189, SG-0676
+stay Partial honestly); it sits above it and says what "perfect"
+means from the customer's side.
+
+## The vision (owner, 2026-12-17 11:13–11:15 IST)
+
+**Jarvis: he tells it everything, it does everything.** Sangam is
+everything in one place — AI + non-AI, personal + non-personal,
+image / video / audio / text / code / documents. One assistant
+(voice + text, same brain, memory and tools) operates the whole
+workspace visibly — one calm expandable Thinking/activity line
+showing what it is actually doing, real streaming, never fake
+reasoning — and asks approval on sensitive actions (delete /
+publish / spend / send; email never auto-sends; AI-drafted
+automations never auto-activate).
+
+**Two-way telling, not one-way commands:** "Sangam also telling
+us. I am also telling Sangam. Sangam also telling me." Spoken
+replies, proactive telling (task done, reminder due, approval
+waiting, failure, "this needs you") with importance/quiet-hours
+rules so it never nags, and conversation continuity across voice,
+text, days and surfaces ("that poster from yesterday" resolves;
+an interrupted task resumes).
+
+Any brain, his choice: frontier model when available, a very
+mini local model when there is no money/no net, and full non-AI
+use (documents, diagrams, posters, automations, everyday tools)
+on a weak laptop with no model at all. If the user must know
+which tab to open, the vision has failed — the tabs are the
+workshop, the assistant is the one who works in it; tabs remain
+for hands-on work.
+
+## The three documents
+
+| Doc | What it covers | Counts |
+| --- | --- | --- |
+| [REQ-A-GIVEN-PROJECTS.md](REQ-A-GIVEN-PROJECTS.md) | Every project/link Abhishek gave, extracted as customer requirements, same priority (P1), none skipped silently | **105 projects / 183 requirements**; by project: have 18, partial 65, missing 13, flagged 7, not-required 2; 18 UNVERIFIED rows still owe upstream feature extraction |
+| [REQ-B-BIG-APPS.md](REQ-B-BIG-APPS.md) | ChatGPT, Claude, Muse, Grok, Gemini, DeepSeek, Copilot, Codex benchmarked feature by feature, unbiased | **59 requirements** (P0: 11, P1: 32, P2: 16); mostly Partial; Missing: live social pulse (H3), desktop app (J1, gated by the owner), plus realtime voice / code-agent legs |
+| [REQ-C-AGENTS-AUDIT.md](REQ-C-AGENTS-AUDIT.md) | AI-agent software categories + "agent does everything" audit of Sangam itself: can the assistant operate every surface from a prompt? | **29 surfaces audited: 6 Have / 17 Partial / 6 Missing**; 65 agent tools vs 1,329 API routes — mostly an exposure + visibility gap, not a missing-engine gap |
+
+## Design pointers (in REQ-C)
+
+- **HLD** — REQ-C §7: one Jarvis orchestrator (intent → plan →
+  delegate, approval policy, budgets) over a **surface action
+  registry** (every surface declares typed actions + undo +
+  approval + open-target in one capability manifest that chat,
+  voice, agent mode, MCP and workflow nodes all read), specialist
+  agents, and deterministic no-AI tools; a visible execution
+  layer (open surface → highlight → step cards → result card with
+  Open/Undo/Approve → spoken + written telling); undo journal +
+  run history + memory/continuity store.
+- **LLD** — REQ-C §8: concrete proposed pieces (`open_surface`,
+  `get_setting`/`set_setting`, `create_workflow`/`run_workflow`,
+  `run_research`, `ingest_source`, media job tools, `what_needs_me`,
+  `tell_user`, the `undo_journal` table, voice pipeline
+  wake-word → VAD → STT → same orchestrator → streaming TTS with
+  barge-in, continuity store, proactive `telling_events` queue).
+- **Feasibility** — REQ-C §8, local/weak/no-money: typed surface
+  actions, open/highlight, settings/model switch, workflow
+  create/run, research/ingest tools, undo journal, proactive
+  telling and local dictation/TTS are feasible now (backend routes
+  already exist for most); a small local model (0.5–4B) as Jarvis
+  brain is feasible with care (narrowed tool set, strict schemas,
+  argument repair, deterministic pre-routing); frontier-quality
+  realtime speech-to-speech, high-quality video/music generation
+  and pixel computer-use with a tiny vision model are **not**
+  honestly feasible locally — they degrade to queued/background
+  work, smaller local engines, or an optional provider key, never
+  faked, never blocking the rest.
+- **Acceptance** — REQ-C §9: per surface, one scripted prompt must
+  open the surface visibly, operate the core object, show activity
+  + result card, undo it, and prove approval where sensitive —
+  run with a frontier model, a mini local model, and no model.
+
+## Build order — P0 gaps first
+
+1. **Chat heart** (REQ-B A1–A3/B1, Phase 46 priority #1): real
+   token streaming on every provider path, one expandable
+   Thinking/activity panel showing actual work with a duration
+   chip, no double animation, calm tight composer/layout. Landed
+   in Phase 46 locally; **not claimed fixed for the owner until
+   his laptop retest** after a push he instructs.
+2. **Operate every surface from a prompt** (REQ-C §6/§10 P0):
+   `open_surface` + visible execution; workflow create/edit/run/
+   test-node tools for the 46-node graph (chat today can only
+   draft a simple scheduled automation — worst gap #1); settings
+   + model switching operable; one capability manifest killing
+   mode-dependent tool loss; undo journal (real restore +
+   soft-delete + file snapshots); agents delegable from chat/voice.
+3. **Voice = Jarvis** (REQ-C-V1/V4, SG-0676): voice tools equal
+   text tools (today voice-ask has 2), wake word, dictation
+   anywhere, spoken-by-default replies, barge-in, live
+   speech-to-speech when an engine exists.
+4. **Proactive telling engine** (REQ-C-V5): one queue deciding
+   what is worth telling him now, spoken + shown, acknowledgement
+   tracked — the two-way half of the vision.
+5. Then P1 (media job tools, research/ingest/notebook tools,
+   browser task tool, skills/MCP operate tools, activity/export/
+   prompts/reference tools, persistent specialists, continuity)
+   and P2 (desktop computer use, external coding CLIs side by
+   side, marketplace installs, phone reach beyond paired mobile).
+   Desktop app (REQ-B J1) stays gated: recorded end-state, its own
+   window/environment, never browser, packaging off until the
+   owner says perfect. Flagged decisions (voice cloning, FaceSwap,
+   own-app analytics, OS tweaking, telephony) stay the owner's.
+   All-Indian-languages expansion stays held.
+
+Honesty rules carried from the three docs: adapting a mechanism
+is not having the whole project (REQ-A partial is the default);
+"have" means the tool path exists in code, not that it is proven
+live — live-provider legs (SG-0184/SG-0189), realtime voice
+(SG-0676) and the owner's laptop/phone retests are the real
+proof. Nothing here authorises a push or packaging.
