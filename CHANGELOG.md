@@ -1,5 +1,19 @@
 # Sangam changelog
 
+## Phase 43 (2026-12-17)
+- Performance/mobile/stress: the full settings schema (labels,
+  descriptions, categories for 172 settings) no longer loads on
+  first paint — a generated eager core (defaults, validation,
+  keys, output styles) replaces it and the schema loads with
+  the Settings page; first-load 452,886 -> 440,586 B gz
+  (headroom 2,114 -> 14,414 B, budget unchanged, same request
+  count). Phone polls (data-analysis, motion, chat background,
+  approvals) are single-flight on slow links instead of stacking
+  overlapping requests. Crew reruns are exactly-once per worker
+  (no two agents in one worktree) and rerun spend increments
+  atomically instead of overwriting from a stale row. Detail:
+  `docs/planning/phase43/P43-PERF-MOBILE-STRESS.md`.
+
 ## Phase 42 (2026-12-17)
 - Spreadsheet: bond-coupon family (PRICE/YIELD,
   COUP*, DURATION/MDURATION, ACCRINT/ACCRINTM,

@@ -1,13 +1,14 @@
 /**
  * Settings store — typed settings with server persistence (Sangam-native).
  *
- * Source of truth: shared/settings_schema.js (keys, defaults, validation).
+ * Source of truth: shared/settings_schema.js; eager defaults and
+ * validation come from its generated slice, settings_core.js.
  * Persistence: PUT /api/user/settings (server), localStorage (cache).
  * Emits 'sangam:settings-changed' { key, value } on change.
  */
 import { apiFetch, getApiBaseUrl } from './http.js';
 import { showToast } from './toast.js';
-import { getAllDefaults, SETTINGS_SCHEMA } from './settings_schema.js';
+import { getAllDefaults, getDefault, hasSetting, validateSettingValue } from './settings_core.js';
 
 
 let cacheKey = null;
@@ -50,22 +51,11 @@ function cacheSettings() {
   try { localStorage.setItem(cacheKey, JSON.stringify(settings)); } catch {}
 }
 
-function validate(key, value) {
-  const def = SETTINGS_SCHEMA.find((s) => s.key === key);
-  if (!def) return false;
-  switch (def.type) {
-    case 'boolean': return typeof value === 'boolean';
-    case 'number': return typeof value === 'number' && !Number.isNaN(value);
-    case 'string': return typeof value === 'string';
-    case 'select':
-      return def.options.some((o) => o.v === value);
-    case 'multiselect':
-      return Array.isArray(value) && value.every((v) => def.options.some((o) => o.v === v));
-    default: return false;
-  }
-}
+// P43-PERF: validation runs against the generated eager core
+// (Map lookup); verdicts identical to the schema-driven version.
+const validate = validateSettingValue;
 
-export { validate as validateSettingValue };
+export { validateSettingValue };
 
 export function getSetting(key) {
   return settings[key];
@@ -140,8 +130,7 @@ export function setSetting(key, value) {
 }
 
 export function resetSetting(key) {
-  const def = SETTINGS_SCHEMA.find((s) => s.key === key);
-  if (def) setSetting(key, def.default);
+  if (hasSetting(key)) setSetting(key, getDefault(key));
 }
 
 export function resetAllSettings() {

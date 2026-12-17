@@ -253,6 +253,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   let backgroundPollTimer = null;
   let backgroundKnownStatus = new Map();
   let backgroundEtag = null; // P40-PERF: conditional 3 s poll
+  let backgroundPollInFlightFor = null; // P43-PERF: one check per chat
+  let backgroundPollGeneration = 0; // P43-PERF: stale answers never apply
   let queuedMessages = [];
   // P38-COMPOSER: one send at a time while it is starting (routing,
   // upload wait, confirm dialog). A second click/Enter in that
@@ -2325,6 +2327,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   async function refreshChatDepth(chatId) {
     stopBackgroundPoll();
+    backgroundPollGeneration += 1;
     backgroundKnownStatus = new Map();
     backgroundEtag = null;
     if (elements.followups) { elements.followups.hidden = true; elements.followups.replaceChildren(); }
@@ -2335,6 +2338,22 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   async function pollBackgroundTurns(chatId, first = false) {
     if (getActiveChatId() !== chatId) { stopBackgroundPoll(); return; }
+    // P43-PERF: on a link slower than the 3 s interval ticks stacked
+    // overlapping checks; one per chat now (a chat switch still
+    // checks immediately — the generation guard drops stale answers).
+    if (backgroundPollInFlightFor === chatId) return;
+    backgroundPollInFlightFor = chatId;
+    const generation = backgroundPollGeneration;
+    try {
+      await pollBackgroundTurnsOnce(chatId, first, generation);
+    } finally {
+      if (backgroundPollInFlightFor === chatId) {
+        backgroundPollInFlightFor = null;
+      }
+    }
+  }
+
+  async function pollBackgroundTurnsOnce(chatId, first, generation) {
     let turns = [];
     try {
       const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}/background-turns`, {
@@ -2342,9 +2361,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }, false);
       if (res.status === 304) return; // unchanged; timer keeps running
       if (!res.ok) return;
+      if (generation !== backgroundPollGeneration) return; // stale chat
       backgroundEtag = res.headers.get('etag') || backgroundEtag;
       turns = (await res.json()).turns || [];
     } catch { return; }
+    if (generation !== backgroundPollGeneration) return; // stale chat
     if (getActiveChatId() !== chatId) return;
     let finishedNow = false;
     for (const turn of turns) {

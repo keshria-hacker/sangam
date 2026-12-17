@@ -10,7 +10,7 @@ import { applyThemeTokens, parseStoredThemeTokens } from '../../shared/theme_tok
 import { CODE_THEME_URLS, STORAGE_KEYS } from '../../shared/constants.js';
 import { showToast } from '../../shared/toast.js';
 import { apiFetch } from '../../shared/http.js';
-import { SETTINGS_SCHEMA } from '../../shared/settings_schema.js';
+import { SETTING_KEYS } from '../../shared/settings_core.js';
 import { applyI18n, resolveInitialLang, setLang, setLabelOverrides } from '../../shared/i18n.js';
 import { artworkById, backgroundVariant } from '../../shared/artwork.js';
 
@@ -93,7 +93,7 @@ function applyLineHeight() {
 // P7-11b: every preference key is applied as body[data-pref-<kebab>] so
 // CSS + chat behaviours share one source of truth; theme keys also set
 // CSS vars (UI scale, any-installed-font, chat background, banner).
-const PREF_KEYS = SETTINGS_SCHEMA.map((d) => d.key);
+const PREF_KEYS = SETTING_KEYS; // P43-PERF: keys only, no schema parse
 function kebab(key) { return key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()); }
 function safeFont(name) {
   const clean = String(name || '').replace(/[^a-zA-Z0-9 \-]/g, '').trim().slice(0, 80);
