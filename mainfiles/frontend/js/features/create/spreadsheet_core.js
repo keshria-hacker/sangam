@@ -2433,11 +2433,9 @@ class Evaluator {
     // A LAMBDA written there, a LET-bound lambda, or a
     // defined name holding one. Anything else is #CALC!;
     // an unknown name stays #NAME? from the name read.
-    const value = this.node(node, sheetIdx);
-    if (!(value instanceof LambdaValue)) {
-      throw new CellError('#CALC!');
-    }
-    return value;
+    // P50-OFFICE: an eta-reduced name (SUM, ...) reads
+    // as a lambda here too, as in Excel.
+    return this.aggregator(node, sheetIdx, '#CALC!')[0];
   }
   helperScalar(value) {
     if (value === MISSING) return 0;
@@ -2581,7 +2579,9 @@ class Evaluator {
         // P44-OFFICE: matrix results spill.
         'MMULT', 'MINVERSE', 'MUNIT',
         // P47-OFFICE: FREQUENCY and EXPAND spill.
-        'FREQUENCY', 'EXPAND']
+        'FREQUENCY', 'EXPAND',
+        // P50-OFFICE: aggregation results spill.
+        'GROUPBY', 'PIVOTBY', 'TRIMRANGE']
         .includes(node.name)) return true;
       if (node.name === 'LET' && node.args.length) {
         return this.couldSpill(node.args[node.args.length - 1]);
@@ -7837,6 +7837,522 @@ class Evaluator {
     // rounds to zero (verified: -0.004).
     return guard((value < 0 ? 'ลบ' : '') + shown);
   }
+  aggregator(node, sheetIdx, error = '#VALUE!') {
+    // P50-OFFICE: [lambda, eta name or null] for an
+    // aggregator argument — a LAMBDA, a LET/defined-name
+    // lambda (those win), or an eta-reduced function
+    // name (SUM, PERCENTOF, ...). Mirrors Python.
+    if (node.k === 'name' && node.sheet === null) {
+      let upper = node.name.toUpperCase();
+      for (const prefix of ['_XLFN._XLWS.', '_XLFN.',
+        'COM.MICROSOFT.']) {
+        if (upper.startsWith(prefix)) {
+          upper = upper.slice(prefix.length);
+          break;
+        }
+      }
+      let value;
+      try {
+        value = this.node(node, sheetIdx);
+      } catch (err) {
+        if (err instanceof CellError
+            && err.code === '#NAME?'
+            && KNOWN_FUNCTIONS.has(upper)
+            && !['LET', 'LAMBDA', 'ISOMITTED']
+              .includes(upper)) {
+          const params = [['_eta_a', false]];
+          const callArgs = [
+            { k: 'name', sheet: null, name: '_eta_a' }];
+          if (upper === 'PERCENTOF') {
+            params.push(['_eta_b', false]);
+            callArgs.push(
+              { k: 'name', sheet: null, name: '_eta_b' });
+          }
+          return [new LambdaValue(params,
+            { k: 'call', name: upper, args: callArgs,
+              sheet: null }, [], sheetIdx), upper];
+        }
+        throw err;
+      }
+      if (value instanceof LambdaValue) return [value, null];
+      throw new CellError(error);
+    }
+    const value = this.node(node, sheetIdx);
+    if (value instanceof LambdaValue) return [value, null];
+    throw new CellError(error);
+  }
+  aggregators(node, sheetIdx) {
+    // One aggregator, or an HSTACK vector of them. A
+    // VSTACK vector is refused plainly (mirrors Python).
+    if (node.k === 'call' && node.name === 'HSTACK'
+        && !node.sheet) {
+      if (!node.args.length) {
+        throw new CellError('#VALUE!');
+      }
+      return node.args.map(
+        (arg) => this.aggregator(arg, sheetIdx));
+    }
+    if (node.k === 'call' && node.name === 'VSTACK'
+        && !node.sheet) {
+      throw new CellError('#VALUE!');
+    }
+    return [this.aggregator(node, sheetIdx)];
+  }
+  p50Call(name, args, sheetIdx) {
+    // P50-OFFICE: GROUPBY/PIVOTBY/PERCENTOF/TRIMRANGE,
+    // mirroring Python _p50_call exactly. All four ride
+    // _xlfn. in XLSX and ODS (LibreOffice 24.2 preserves
+    // the spelling, reads #NAME? — verified); semantics
+    // follow Microsoft's documented behaviour.
+    // CELL/INFO stay #NAME? (P48 record).
+    const opt = (index, fallback = null) => (
+      index >= args.length || args[index].k === 'missing'
+        ? fallback : this.scalar(args[index], sheetIdx));
+    const optInt = (index, fallback = null) => {
+      const value = opt(index, null);
+      return value === null ? fallback
+        : Math.trunc(toNumber(value));
+    };
+    if (name === 'PERCENTOF') {
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      const sumOf = (list) => this.flat(list, sheetIdx)
+        .map(aggNumber).filter((v) => v !== null)
+        .reduce((a, b) => a + b, 0);
+      const subset = sumOf(args.slice(0, 1));
+      const total = sumOf(args.slice(1));
+      if (total === 0) throw new CellError('#DIV/0!');
+      return guard(subset / total);
+    }
+    if (name === 'TRIMRANGE') {
+      if (args.length < 1 || args.length > 3) {
+        throw new CellError('#VALUE!');
+      }
+      const grid = this.grid(args[0], sheetIdx);
+      const trimRows = optInt(1, 3);
+      const trimCols = optInt(2, 3);
+      if (![0, 1, 2, 3].includes(trimRows)
+          || ![0, 1, 2, 3].includes(trimCols)) {
+        throw new CellError('#VALUE!');
+      }
+      const blank = (v) => v === null || v === undefined
+        || v === '';
+      const filledRows = grid.map((row, r) => r)
+        .filter((r) => grid[r].some((v) => !blank(v)));
+      const width = grid.length ? grid[0].length : 0;
+      const filledCols = Array.from({ length: width },
+        (_, c) => c).filter((c) => grid.some(
+        (row) => !blank(row[c])));
+      if (!filledRows.length || !filledCols.length) {
+        if (trimRows === 0 && trimCols === 0) {
+          return arrayFromGrid(grid);
+        }
+        throw new CellError('#CALC!');
+      }
+      const r1 = [1, 3].includes(trimRows)
+        ? filledRows[0] : 0;
+      const r2 = [2, 3].includes(trimRows)
+        ? filledRows[filledRows.length - 1]
+        : grid.length - 1;
+      const c1 = [1, 3].includes(trimCols)
+        ? filledCols[0] : 0;
+      const c2 = [2, 3].includes(trimCols)
+        ? filledCols[filledCols.length - 1] : width - 1;
+      return arrayFromGrid(grid.slice(r1, r2 + 1)
+        .map((row) => row.slice(c1, c2 + 1)));
+    }
+    const pivot = name === 'PIVOTBY';
+    let rowGrid; let colGrid = null; let valGrid;
+    let fnNode; let base;
+    if (pivot) {
+      if (args.length < 4 || args.length > 11) {
+        throw new CellError('#VALUE!');
+      }
+      rowGrid = this.grid(args[0], sheetIdx);
+      colGrid = this.grid(args[1], sheetIdx);
+      valGrid = this.grid(args[2], sheetIdx);
+      fnNode = args[3]; base = 4;
+    } else {
+      if (args.length < 3 || args.length > 8) {
+        throw new CellError('#VALUE!');
+      }
+      rowGrid = this.grid(args[0], sheetIdx);
+      valGrid = this.grid(args[1], sheetIdx);
+      fnNode = args[2]; base = 3;
+    }
+    const grids = pivot
+      ? [rowGrid, valGrid, colGrid] : [rowGrid, valGrid];
+    if (!rowGrid.length
+        || grids.some((g) => g.length !== rowGrid.length)) {
+      throw new CellError('#VALUE!');
+    }
+    const aggregators = this.aggregators(fnNode, sheetIdx);
+    const valCols = valGrid[0].length;
+    let aggCols;
+    if (aggregators.length === 1) {
+      aggCols = Array.from({ length: valCols },
+        (_, c) => [aggregators[0], c]);
+    } else if (valCols === 1) {
+      aggCols = aggregators.map((fn) => [fn, 0]);
+    } else if (aggregators.length === valCols) {
+      aggCols = aggregators.map((fn, c) => [fn, c]);
+    } else {
+      throw new CellError('#VALUE!');
+    }
+    const fieldHeaders = optInt(base, null);
+    if (fieldHeaders !== null
+        && ![0, 1, 2, 3].includes(fieldHeaders)) {
+      throw new CellError('#VALUE!');
+    }
+    const autoHeaders = fieldHeaders === null;
+    const headersPresent = [1, 3].includes(fieldHeaders)
+      || (autoHeaders && valGrid.length > 1
+        && typeof valGrid[0][0] === 'string'
+        && valGrid[0][0] !== ''
+        && typeof valGrid[1][0] === 'number');
+    const rowFields = rowGrid[0].length;
+    const colFields = pivot ? colGrid[0].length : 0;
+    const showHeaders = [2, 3].includes(fieldHeaders)
+      || (autoHeaders && headersPresent
+        && (rowFields > 1 || colFields > 1));
+    let sourceHeaders = null;
+    if (headersPresent) {
+      sourceHeaders = [[...rowGrid[0]],
+        pivot ? [...colGrid[0]] : [], [...valGrid[0]]];
+      rowGrid = rowGrid.slice(1);
+      valGrid = valGrid.slice(1);
+      if (pivot) colGrid = colGrid.slice(1);
+      if (!rowGrid.length) throw new CellError('#CALC!');
+    }
+    const valueHeader = (aggIndex) => {
+      const [[, eta], valCol] = aggCols[aggIndex];
+      if (fieldHeaders === 2) {
+        return eta && aggCols.length > 1
+          ? eta : `Value ${valCol + 1}`;
+      }
+      if (eta && aggCols.length > 1) return eta;
+      if (sourceHeaders) return sourceHeaders[2][valCol];
+      return `Value ${valCol + 1}`;
+    };
+    const fieldHeader = (kind, index) => {
+      if (fieldHeaders === 2 || !sourceHeaders) {
+        const label = kind === 'row'
+          ? 'Row Field' : 'Column Field';
+        return `${label} ${index + 1}`;
+      }
+      return sourceHeaders[kind === 'row' ? 0 : 1][index];
+    };
+    const filterIndex = base + (pivot ? 5 : 3);
+    let kept = rowGrid.map((_, i) => i);
+    if (filterIndex < args.length
+        && args[filterIndex].k !== 'missing') {
+      const maskGrid = this.grid(
+        args[filterIndex], sheetIdx);
+      if (maskGrid[0].length !== 1) {
+        throw new CellError('#VALUE!');
+      }
+      let mask = maskGrid.map((row) => row[0]);
+      if (headersPresent
+          && mask.length === rowGrid.length + 1) {
+        mask = mask.slice(1);
+      }
+      if (mask.length !== rowGrid.length) {
+        throw new CellError('#VALUE!');
+      }
+      kept = kept.filter((i) => mask[i] !== null
+        && mask[i] !== undefined && toBool(mask[i]));
+      if (!kept.length) throw new CellError('#CALC!');
+    }
+    const groupKey = (row) => JSON.stringify(
+      row.map((v) => sortKey(v)));
+    const groupsOf = (grid) => {
+      const order = [];
+      const byKey = new Map();
+      for (const i of kept) {
+        const key = groupKey(grid[i]);
+        if (!byKey.has(key)) {
+          byKey.set(key, [grid[i].map(
+            (v) => (v === null || v === '' ? null : v)),
+            []]);
+          order.push(key);
+        }
+        byKey.get(key)[1].push(i);
+      }
+      return order.map((key) => byKey.get(key));
+    };
+    const aggregate = (aggIndex, rows, totalRows) => {
+      const [[fn], valCol] = aggCols[aggIndex];
+      const subset = makeArray(
+        rows.map((i) => valGrid[i][valCol]),
+        rows.length, 1);
+      let value;
+      if (fn.params.length >= 2) {
+        const totalset = makeArray(
+          totalRows.map((i) => valGrid[i][valCol]),
+          totalRows.length, 1);
+        value = this.applyLambdaValues(
+          fn, [subset, totalset]);
+      } else if (fn.params.length === 1) {
+        value = this.applyLambdaValues(fn, [subset]);
+      } else {
+        throw new CellError('#VALUE!');
+      }
+      return this.helperScalar(value);
+    };
+    const sortSpecs = (index, fields) => {
+      if (index >= args.length
+          || args[index].k === 'missing') return null;
+      const grid = this.grid(args[index], sheetIdx);
+      const specs = grid.flat().map((value) => {
+        const number = Math.trunc(toNumber(value));
+        if (number === 0
+            || Math.abs(number) > fields + valCols) {
+          throw new CellError('#VALUE!');
+        }
+        return number;
+      });
+      if (specs.length > 1) {
+        if (specs.some((s) => Math.abs(s) > fields)) {
+          throw new CellError('#VALUE!');
+        }
+        return specs.map((s) => [Math.abs(s) - 1,
+          s > 0 ? 1 : -1]);
+      }
+      const number = specs[0];
+      if (Math.abs(number) <= fields) {
+        return [[Math.abs(number) - 1,
+          number > 0 ? 1 : -1]];
+      }
+      return ['values',
+        Math.min(Math.abs(number) - fields - 1,
+          aggCols.length - 1),
+        number > 0 ? 1 : -1];
+    };
+    const orderGroups = (groups, specs, fields,
+      flatValues = false) => {
+      if (specs === null) {
+        specs = Array.from({ length: fields },
+          (_, i) => [i, 1]);
+      }
+      if (specs[0] === 'values') {
+        const [, aggIndex, direction] = specs;
+        const aggOf = (rows) => sortKey(
+          aggregate(aggIndex, rows, kept));
+        const keyOf = (key) => key.map((v) => sortKey(v));
+        const compareKeys = (a, b) => {
+          for (let i = 0; i < a.length; i += 1) {
+            const diff = compareSortKeys(a[i], b[i]);
+            if (diff) return diff;
+          }
+          return 0;
+        };
+        if (flatValues) {
+          const filled = groups.filter(
+            (g) => aggOf(g[1])[0] !== 3);
+          const blanks = groups.filter(
+            (g) => aggOf(g[1])[0] === 3);
+          filled.sort((a, b) => compareKeys(
+            keyOf(a[0]), keyOf(b[0])));
+          filled.sort((a, b) => compareSortKeys(
+            aggOf(a[1]), aggOf(b[1]))
+            * (direction === -1 ? -1 : 1));
+          blanks.sort((a, b) => compareKeys(
+            keyOf(a[0]), keyOf(b[0])));
+          return [...filled, ...blanks];
+        }
+        const orderLevel = (items, level) => {
+          if (level === fields) return items;
+          const buckets = [];
+          const seen = new Map();
+          for (const item of items) {
+            const prefix = groupKey(
+              item[0].slice(0, level + 1));
+            if (!seen.has(prefix)) {
+              seen.set(prefix, []);
+              buckets.push(seen.get(prefix));
+            }
+            seen.get(prefix).push(item);
+          }
+          const bucketRows = (bucket) => bucket.flatMap(
+            ([, rows]) => rows);
+          const bucketKey = (bucket) => keyOf(
+            bucket[0][0].slice(0, level + 1));
+          const filled = buckets.filter(
+            (b) => aggOf(bucketRows(b))[0] !== 3);
+          const blanks = buckets.filter(
+            (b) => aggOf(bucketRows(b))[0] === 3);
+          filled.sort((a, b) => compareKeys(
+            bucketKey(a), bucketKey(b)));
+          filled.sort((a, b) => compareSortKeys(
+            aggOf(bucketRows(a)), aggOf(bucketRows(b)))
+            * (direction === -1 ? -1 : 1));
+          blanks.sort((a, b) => compareKeys(
+            bucketKey(a), bucketKey(b)));
+          return [...filled, ...blanks].flatMap(
+            (bucket) => orderLevel(bucket, level + 1));
+        };
+        return orderLevel(groups, 0);
+      }
+      const full = [...specs, ...Array.from(
+        { length: fields }, (_, i) => i)
+        .filter((i) => !specs.some(([c]) => c === i))
+        .map((i) => [i, 1])];
+      let ordered = [...groups];
+      for (const [column, direction]
+        of [...full].reverse()) {
+        const filled = ordered.filter(
+          (g) => sortKey(g[0][column])[0] !== 3);
+        const blanks = ordered.filter(
+          (g) => sortKey(g[0][column])[0] === 3);
+        filled.sort((a, b) => compareSortKeys(
+          sortKey(a[0][column]), sortKey(b[0][column]))
+          * (direction === -1 ? -1 : 1));
+        ordered = [...filled, ...blanks];
+      }
+      return ordered;
+    };
+    const totalDepth = (index, fields) => {
+      const value = optInt(index, null);
+      if (value === null) return fields >= 2 ? 2 : 1;
+      if (value === 0) return 0;
+      const capped = Math.min(Math.abs(value),
+        Math.max(1, fields));
+      return value > 0 ? capped : -capped;
+    };
+    const entries = (groups, depth, fields,
+      subtotals = true) => {
+      let levels = Math.abs(depth);
+      if (!subtotals) levels = Math.min(levels, 1);
+      const out = [];
+      const label = (prefix, level) => {
+        if (level === 0) {
+          const head = levels === 1
+            ? 'Total' : 'Grand Total';
+          return [head, ...Array(fields - 1).fill(null)];
+        }
+        return [...prefix,
+          ...Array(fields - level).fill(null)];
+      };
+      const walk = (items, level) => {
+        const rows = items.flatMap(([, groupRows]) => groupRows);
+        const isTotal = levels >= 1 && level <= levels - 1;
+        if (depth < 0 && isTotal) {
+          out.push([label(items[0][0].slice(0, level),
+            level), rows, true]);
+        }
+        if (level === fields) {
+          for (const [key, groupRows] of items) {
+            out.push([[...key], groupRows, false]);
+          }
+        } else {
+          const buckets = [];
+          const seen = new Map();
+          for (const item of items) {
+            const prefix = groupKey(
+              item[0].slice(0, level + 1));
+            if (!seen.has(prefix)) {
+              seen.set(prefix, []);
+              buckets.push(seen.get(prefix));
+            }
+            seen.get(prefix).push(item);
+          }
+          for (const bucket of buckets) {
+            walk(bucket, level + 1);
+          }
+        }
+        if (depth > 0 && isTotal) {
+          out.push([label(items[0][0].slice(0, level),
+            level), rows, true]);
+        }
+      };
+      walk(groups, 0);
+      return out;
+    };
+    if (!pivot) {
+      const relationship = optInt(base + 4, 0);
+      if (![0, 1].includes(relationship)) {
+        throw new CellError('#VALUE!');
+      }
+      const groups = orderGroups(groupsOf(rowGrid),
+        sortSpecs(base + 2, rowFields), rowFields,
+        relationship === 1);
+      const depth = totalDepth(base + 1, rowFields);
+      const out = [];
+      if (showHeaders) {
+        out.push([...Array.from({ length: rowFields },
+          (_, i) => fieldHeader('row', i)),
+          ...aggCols.map((_, a) => valueHeader(a))]);
+      }
+      for (const [labelCells, rows] of entries(
+        groups, depth, rowFields, relationship === 0)) {
+        out.push([...labelCells, ...aggCols.map(
+          (_, a) => aggregate(a, rows, kept))]);
+      }
+      return arrayFromGrid(out);
+    }
+    const relativeTo = optInt(base + 6, 0);
+    if (![0, 1, 2, 3, 4].includes(relativeTo)) {
+      throw new CellError('#VALUE!');
+    }
+    const rowGroups = orderGroups(groupsOf(rowGrid),
+      sortSpecs(base + 2, rowFields), rowFields);
+    const colGroups = orderGroups(groupsOf(colGrid),
+      sortSpecs(base + 4, colFields), colFields);
+    const rowEntries = entries(rowGroups,
+      totalDepth(base + 1, rowFields), rowFields);
+    const colEntries = entries(colGroups,
+      totalDepth(base + 3, colFields), colFields);
+    const out = [];
+    for (let level = 0; level < colFields; level += 1) {
+      const header = Array.from({ length: rowFields },
+        (_, i) => (level === 0 && showHeaders
+          ? fieldHeader('row', i) : null));
+      for (const [labelCells] of colEntries) {
+        header.push(...Array(aggCols.length)
+          .fill(labelCells[level]));
+      }
+      out.push(header);
+    }
+    if (aggCols.length > 1) {
+      out.push([...Array(rowFields).fill(null),
+        ...colEntries.flatMap(() => aggCols.map(
+          (_, a) => valueHeader(a)))]);
+    }
+    for (const [rowLabel, rowRows] of rowEntries) {
+      const line = [...rowLabel];
+      const rowSet = new Set(rowRows);
+      for (const [colLabel, colRows] of colEntries) {
+        const both = colRows.filter((i) => rowSet.has(i));
+        for (let a = 0; a < aggCols.length; a += 1) {
+          if (!both.length) {
+            line.push(null);
+            continue;
+          }
+          let totalRows;
+          if (relativeTo === 0) totalRows = colRows;
+          else if (relativeTo === 1) totalRows = rowRows;
+          else if (relativeTo === 2) totalRows = kept;
+          else if (relativeTo === 3) {
+            totalRows = colFields > 1
+              ? kept.filter((i) => groupKey(
+                colGrid[i].slice(0, colFields - 1))
+                === groupKey(
+                  colLabel.slice(0, colFields - 1)))
+              : kept;
+          } else {
+            totalRows = rowFields > 1
+              ? kept.filter((i) => groupKey(
+                rowGrid[i].slice(0, rowFields - 1))
+                === groupKey(
+                  rowLabel.slice(0, rowFields - 1)))
+              : kept;
+          }
+          line.push(aggregate(a, both, totalRows));
+        }
+      }
+      out.push(line);
+    }
+    return arrayFromGrid(out);
+  }
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -8145,6 +8661,11 @@ class Evaluator {
       'BAHTTEXT'].includes(name)) {
       // P49-OFFICE: DBCS/width text.
       return this.p49Call(name, args, sheetIdx);
+    }
+    if (['GROUPBY', 'PIVOTBY', 'PERCENTOF', 'TRIMRANGE']
+      .includes(name)) {
+      // P50-OFFICE: aggregation family.
+      return this.p50Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -10619,7 +11140,9 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   // P49-OFFICE: DBCS/width text (see p49Call).
   'LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
   'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
-  'BAHTTEXT']);
+  'BAHTTEXT',
+  // P50-OFFICE: aggregation family (see p50Call).
+  'GROUPBY', 'PIVOTBY', 'PERCENTOF', 'TRIMRANGE']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -10756,7 +11279,9 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   // P49-OFFICE: DBCS/width text (see p49Call).
   'LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
   'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
-  'BAHTTEXT']);
+  'BAHTTEXT',
+  // P50-OFFICE: aggregation family (see p50Call).
+  'GROUPBY', 'PIVOTBY', 'PERCENTOF', 'TRIMRANGE']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */
