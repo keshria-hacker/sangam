@@ -637,9 +637,16 @@ async def digest(
     needs = [e for e in deliverable if e.importance in ("needs-you", "urgent")]
     info = [e for e in deliverable if e.importance == "info"]
     fresh = [e for e in deliverable if not e.shown_count]
-    for event in deliverable:
-        event.shown_count = (event.shown_count or 0) + 1
-    if deliverable:
+    # P48-PERF: only never-shown events are written. shown_count is
+    # read nowhere except as this fresh/seen boolean (event_out does
+    # not carry it), yet every 60 s strip poll rewrote every
+    # deliverable row and committed — a write transaction a minute,
+    # forever, on the weak laptop/phone path. Marking 0 -> 1 keeps
+    # fresh_count and every payload field identical; the stored
+    # count now caps at 1 instead of counting polls.
+    for event in fresh:
+        event.shown_count = 1
+    if fresh:
         await db.flush()
 
     # Spoken rules: voice session active (voiceAutoSpeak) hears

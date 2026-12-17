@@ -24,6 +24,7 @@ const POLL_MS = 60000; // calm: telling must never feel like nagging
 let wired = false;
 let lastSignature = '';
 let refreshInFlight = false;
+let tellingEtag = ''; // P48-PERF: unchanged digest answers 304/0 B
 
 async function speakOnce(speak) {
   if (!speak?.text || !speak.event_ids?.length) return;
@@ -104,6 +105,7 @@ export function initTellingStrip() {
         try {
           await apiPost(`/telling/${encodeURIComponent(id)}/ack`, {});
           lastSignature = '';
+          tellingEtag = ''; // ack changed the digest: fetch it in full
           await refresh(false);
         } catch (err) {
           showToast({ type: 'error', title: 'Could not mark that done', message: err?.message || String(err) });
@@ -125,6 +127,7 @@ export function initTellingStrip() {
       try {
         await apiPost('/telling/ack-all', { importance: 'info' });
         lastSignature = '';
+        tellingEtag = ''; // ack changed the digest: fetch it in full
         await refresh(false);
       } catch (err) {
         showToast({ type: 'error', title: 'Could not dismiss updates', message: err?.message || String(err) });
@@ -138,9 +141,17 @@ export function initTellingStrip() {
     if (document.hidden && !collect) return;
     refreshInFlight = true;
     try {
-      const data = collect
-        ? await apiPost('/telling/collect', {})
-        : await (await apiFetch('/telling')).json();
+      let data;
+      if (collect) {
+        data = await apiPost('/telling/collect', {});
+      } else {
+        const res = await apiFetch('/telling', {
+          headers: tellingEtag ? { 'X-Sangam-If-None-Match': tellingEtag } : {},
+        });
+        if (res.status === 304) return; // unchanged: keep the strip
+        tellingEtag = res.headers.get('etag') || tellingEtag;
+        data = await res.json();
+      }
       if (!data || data.enabled === false) { strip.hidden = true; return; }
       render(data);
       void speakOnce(data.speak);

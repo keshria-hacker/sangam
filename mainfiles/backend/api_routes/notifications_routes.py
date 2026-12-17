@@ -7,11 +7,12 @@ api_routes/notifications_routes.py — the scheduled-task notification inbox (SG
 (``notifications.reconcile_scheduled_notifications``) for the caller.
 """
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
+from ..conditional_json import conditional_json
 from ..database import get_db
 from ..models import Notification
 from ..notifications import reconcile_scheduled_notifications
@@ -96,15 +97,24 @@ class _TellingSpokenIn(_BaseModel):
 
 
 @router.get("/telling")
-async def telling_digest(db: AsyncSession = Depends(get_db),
+async def telling_digest(request: Request,
+                         db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """What Sangam wants to tell you now: needs-you + info digest,
-    quiet-hours held count, and the one sentence to speak (if any)."""
+    quiet-hours held count, and the one sentence to speak (if any).
+
+    P48-PERF: the strip polls this every 60 s forever; unchanged
+    answers revalidate by ETag (304, no body — the P40 pattern).
+    A pending speak sentence always answers in full, so a failed
+    voice attempt still retries on the next poll exactly as before.
+    """
     from ..telling import digest
 
     payload = await digest(db, user_id=user.id)
     await db.commit()  # shown_count bookkeeping
-    return payload
+    if payload.get("speak", {}).get("text"):
+        return payload
+    return conditional_json(request, payload)
 
 
 @router.post("/telling/collect")
