@@ -280,6 +280,12 @@ async def tell(  # noqa: PLR0913 — one telling's full identity
         if existing.status == "pending":
             existing.repeat_count = (existing.repeat_count or 1) + 1
             existing.updated_at = moment
+            # FIX3-CHAT: a repeat scan freshens the words — a calendar
+            # telling created at "in 60 minutes" must not still say so
+            # at T-5, and a reminder whose note changed says the new note.
+            if existing.title != title[:200] or existing.body != body[:2000]:
+                existing.title = title[:200]
+                existing.body = body[:2000]
             if _RANK[importance] > _RANK.get(existing.importance, 0):
                 # The same thing got more important (e.g. a budget
                 # warning crossing the hard cap): raise it, and let
@@ -458,6 +464,56 @@ async def _resolve_stale_approvals(db: Any, user_id: str, pending_ids: set[str],
     return closed
 
 
+async def _resolve_stale_sources(db: Any, user_id: str, now: datetime) -> int:
+    """FIX3-CHAT: reminder/calendar/notification tellings whose source
+    moved on resolve instead of nagging (the approval precedent).
+    A reminder done/deleted/rescheduled, a calendar event gone, moved
+    out of the soon window or long started, and a notification read
+    in the inbox are all done being told."""
+    from .calendar_models import CalendarEvent
+    from .life_models import LifeEntry
+    from .models import Notification
+
+    rows = (await db.execute(select(TellingEvent).where(
+        TellingEvent.user_id == user_id,
+        TellingEvent.status == "pending",
+        TellingEvent.source.in_(("reminder", "calendar", "job",
+                                 "automation")),
+    ))).scalars().all()
+    closed = 0
+    for row in rows:
+        key = row.dedupe_key
+        stale = False
+        if ":reminder:" in key:
+            entry_id, _, due = key.rsplit(":reminder:", 1)[-1].partition(":")
+            entry = await db.get(LifeEntry, entry_id) if entry_id else None
+            stale = (entry is None or entry.user_id != user_id or entry.done
+                     or entry.due_at is None
+                     or entry.due_at.date().isoformat() != due
+                     or entry.due_at > now)
+        elif ":calendar:" in key:
+            event_id, _, starts = key.rsplit(":calendar:", 1)[-1].partition(":")
+            event = await db.get(CalendarEvent, event_id) if event_id else None
+            stale = (event is None or event.user_id != user_id
+                     or event.starts_at.isoformat() != starts
+                     or event.starts_at <= now - timedelta(minutes=15))
+        elif ":notif:" in key:
+            dedup = key.rsplit(":notif:", 1)[-1]
+            note = (await db.execute(select(Notification).where(
+                Notification.user_id == user_id,
+                Notification.dedup_key == dedup))).scalars().first()
+            stale = note is not None and bool(note.read)
+        if stale:
+            row.status = "acknowledged"
+            row.acknowledged_at = now
+            row.ack_via = "resolved"
+            row.updated_at = now
+            closed += 1
+    if closed:
+        await db.flush()
+    return closed
+
+
 async def collect_sources(
     db: Any, *, user_id: str, now: datetime | None = None,
     prefs: dict | None = None,
@@ -491,6 +547,7 @@ async def collect_sources(
     pending = CHANNEL.pending(owner_id=user_id, filter_owner=True)
     counts["resolved"] += await _resolve_stale_approvals(
         db, user_id, {item.id for item in pending}, moment)
+    counts["resolved"] += await _resolve_stale_sources(db, user_id, moment)
     for item in pending:
         await _tell(
             "approval", "needs-you",
@@ -508,8 +565,10 @@ async def collect_sources(
         Notification.user_id == user_id,
         Notification.read.is_(False),
         Notification.created_at >= moment - BACKFILL_WINDOW,
-    ).order_by(Notification.created_at).limit(100))).scalars().all()
-    for note in notes:
+    ).order_by(Notification.created_at.desc()).limit(100))).scalars().all()
+    # FIX3-CHAT: newest first — oldest-first starved every notification
+    # past the first 100 unread forever (they were never reached).
+    for note in reversed(notes):
         mapping = NOTIFICATION_TELLING.get(note.kind)
         if mapping is None:
             continue
@@ -581,7 +640,7 @@ async def collect_sources(
                 importance, title, body = level
                 await _tell(
                     "budget", importance, title.capitalize(), body,
-                    f"budget:{window}:{moment.date().isoformat()}:{importance}",
+                    f"budget:{window}:{moment.date().isoformat()}",
                     "settings")
     except Exception:  # noqa: BLE001 — a budget read must not break telling
         logger.warning("telling budget scan failed", exc_info=True)
@@ -639,6 +698,13 @@ async def digest(
         prefs = prefs or loaded_prefs
         blob = blob if blob is not None else loaded_blob
     pending = await pending_events(db, user_id)
+    # FIX3-CHAT: switching telling (or a source) off silences what is
+    # already queued too — before, a pending urgent telling was still
+    # shown and spoken after he turned it off.
+    if not prefs["enabled"]:
+        pending = []
+    else:
+        pending = [e for e in pending if prefs["sources"].get(e.source, True)]
     deliverable = [e for e in pending if e.deliver_after <= moment]
     held = [e for e in pending if e.deliver_after > moment]
     needs = [e for e in deliverable if e.importance in ("needs-you", "urgent")]
@@ -705,6 +771,10 @@ async def what_needs_me(
     prefs, blob = await load_prefs(db, user_id)
     await collect_sources(db, user_id=user_id, now=moment, prefs=prefs)
     pending = await pending_events(db, user_id)
+    if not prefs["enabled"]:
+        pending = []
+    else:
+        pending = [e for e in pending if prefs["sources"].get(e.source, True)]
     deliverable = [e for e in pending if e.deliver_after <= moment]
     held = [e for e in pending if e.deliver_after > moment]
     sections: dict[str, list[TellingEvent]] = {
@@ -752,6 +822,10 @@ async def briefing_lines(
     prefs, _blob = await load_prefs(db, user_id)
     await collect_sources(db, user_id=user_id, now=moment, prefs=prefs)
     pending = await pending_events(db, user_id)
+    if not prefs["enabled"]:
+        pending = []
+    else:
+        pending = [e for e in pending if prefs["sources"].get(e.source, True)]
     deliverable = [e for e in pending if e.deliver_after <= moment]
     if not deliverable:
         return ["What needs you:", "- Nothing needs you right now.", ""], 0

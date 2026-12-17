@@ -66,5 +66,9 @@ class UndoJournalEntry(Base):
     undone_via: Mapped[str] = mapped_column(String(16), default="")
     error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    # FIX3-CHAT: claim/transition time, so an undo orphaned by a dead
+    # process (stuck "undoing") can be recovered instead of lost.
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime,
+                                                       nullable=True)
     undone_at: Mapped[datetime | None] = mapped_column(DateTime,
                                                        nullable=True)

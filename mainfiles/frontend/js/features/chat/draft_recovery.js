@@ -92,8 +92,12 @@ function readSnapshot() {
   }
 }
 
+let draftUsername = null;
+
 export function initDraftRecovery(username) {
-  if (storageKey || typeof username !== 'string' || !username) return;
+  if (typeof username !== 'string' || !username) return;
+  if (storageKey && draftUsername === username) return;
+  draftUsername = username;
   storageKey = `sangam:chat-drafts:${encodeURIComponent(getApiBaseUrl())}:${encodeURIComponent(username)}`;
   preferenceKey = `${storageKey}:preference`;
   try {
@@ -326,6 +330,12 @@ export function clearDraftRecoveryForLogout() {
     localStorage.removeItem(storageKey);
     sessionStorage.removeItem(storageKey);
     enabled = false;
+    // FIX3-CHAT: forget the account key too — signing in as someone
+    // else without a reload kept saving/restoring drafts under the
+    // previous account's key.
+    storageKey = null;
+    preferenceKey = null;
+    draftUsername = null;
     return true;
   } catch {
     return false;

@@ -341,10 +341,17 @@ export function ensureThinkingPanel(node, opts = {}) {
     // P48-UI41: the done-phase auto-collapse below is Sangam's own
     // doing, not the user's choice — recording it overwrote the
     // Expand setting with remembered=0 after the first reply.
-    if (section.dataset.programmaticToggle) {
+    // FIX3-CHAT: only the toggle event matching the programmatic
+    // change is ours — a user toggle racing it (async toggle events)
+    // must still record the choice and paint pending reasoning.
+    if (section.dataset.programmaticToggle
+        && String(details.open) === section.dataset.programmaticOpen) {
       delete section.dataset.programmaticToggle;
+      delete section.dataset.programmaticOpen;
       return;
     }
+    delete section.dataset.programmaticToggle;
+    delete section.dataset.programmaticOpen;
     section.dataset.userToggled = '1';
     try {
       localStorage.setItem(THINKING_OPEN_KEY, details.open ? '1' : '0');
@@ -405,6 +412,7 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
         && section.dataset.thinkingDisplay !== 'expand'
         && thinkingRememberedOpen() !== true) {
       section.dataset.programmaticToggle = '1';
+      section.dataset.programmaticOpen = 'false';
       details.open = false;
     }
   }

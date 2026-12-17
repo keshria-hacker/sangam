@@ -51,13 +51,14 @@ export async function speak(text, node = null) {
   const voiceId = getSetting('voiceId') || null;
   setSpeechState('fetching', node);
 
-  fetchController = new AbortController();
+  const controller = new AbortController();
+  fetchController = controller;
   try {
     const res = await apiFetch('/voice/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: text.slice(0, 4000), voice: voiceId }),
-      signal: fetchController.signal,
+      signal: controller.signal,
     });
     if (token !== speechToken) return; // superseded
     if (!res.ok) throw new Error(`TTS ${res.status}`);
@@ -65,17 +66,26 @@ export async function speak(text, node = null) {
     if (token !== speechToken) return;
     if (!buf.byteLength) throw new Error('empty audio');
     const blob = new Blob([buf], { type: res.headers.get('content-type') || 'audio/wav' });
-    currentAudio = new Audio(URL.createObjectURL(blob));
+    const audio = new Audio(URL.createObjectURL(blob));
+    currentAudio = audio;
     setSpeechState('speaking', node);
-    currentAudio.onended = () => { if (token === speechToken) setSpeechState('idle'); currentAudio = null; };
-    currentAudio.onerror = () => { if (token === speechToken) setSpeechState('idle'); currentAudio = null; };
-    await currentAudio.play();
+    audio.onended = () => {
+      if (token === speechToken) setSpeechState('idle');
+      if (currentAudio === audio) currentAudio = null;
+    };
+    audio.onerror = () => {
+      if (token === speechToken) setSpeechState('idle');
+      if (currentAudio === audio) currentAudio = null;
+    };
+    await audio.play();
   } catch (err) {
     if (err?.name === 'AbortError' || token !== speechToken) return; // stopped, not a failure
     // Backend TTS unavailable — browser fallback
     browserSpeak(text, token, node);
   } finally {
-    fetchController = null;
+    // FIX3-CHAT: a superseded speak() must not clear the newer
+    // request's controller (Stop then could not abort it).
+    if (fetchController === controller) fetchController = null;
   }
 }
 
@@ -108,6 +118,9 @@ async function browserSpeak(text, token, node) {
       const speed = getSetting('voiceSpeed');
       if (typeof speed === 'number' && speed > 0) utter.rate = speed;
     } catch { /* use default rate */ }
+    // FIX3-CHAT: Stop during the settings import must not be
+    // followed by speech starting anyway.
+    if (token !== speechToken) return;
     utter.onend = () => { if (token === speechToken) setSpeechState('idle'); };
     utter.onerror = () => { if (token === speechToken) setSpeechState('idle'); };
     window.speechSynthesis.cancel();
@@ -136,6 +149,7 @@ export function stopSpeaking() {
 // --- Dictation state ---
 let dictState = 'idle'; // idle | recording | transcribing
 let recorder = null;
+let recordStream = null;
 let recordChunks = [];
 let recordTimer = null;
 let recordStart = 0;
@@ -146,6 +160,7 @@ let browserRec = null; // P47-VOICE: browser voice-typing session
 let dictCancelled = false; // Escape during transcription: insert nothing, send nothing
 let dictStarting = false; // FIX2-CHAT: getUserMedia in flight (state still idle)
 let dictStartToken = 0;
+let dictToken = 0; // FIX3-CHAT: transcription generation
 
 export function getDictState() { return dictState; }
 
@@ -322,11 +337,13 @@ export async function toggleRecording() {
       return;
     }
     recordChunks = [];
+    recordStream = stream;
     const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
     recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     recorder.ondataavailable = (e) => { if (e.data.size) recordChunks.push(e.data); };
     recorder.onstop = () => {
       stream.getTracks().forEach((t) => t.stop());
+      if (recordStream === stream) recordStream = null;
       clearInterval(recordTimer);
       sendForTranscription();
     };
@@ -364,6 +381,10 @@ export function stopRecording(discard = false) {
     recordChunks = [];
     r.onstop = () => {};
     try { r.stop(); } catch {}
+    // FIX3-CHAT: discarding replaced onstop (which stopped the mic
+    // tracks) with a no-op — the microphone stayed on.
+    recordStream?.getTracks().forEach((t) => t.stop());
+    recordStream = null;
     setDictState('idle');
   } else {
     recorder.stop();
@@ -371,6 +392,7 @@ export function stopRecording(discard = false) {
 }
 
 async function sendForTranscription() {
+  const token = ++dictToken;
   const blob = new Blob(recordChunks, { type: recorder?.mimeType || 'audio/webm' });
   recordChunks = [];
   recorder = null;
@@ -395,6 +417,10 @@ async function sendForTranscription() {
       throw new Error(err.detail || `Transcription failed (${res.status})`);
     }
     const { text } = await res.json();
+    // FIX3-CHAT: cancelled/superseded while transcribing — the old
+    // transcript must not land in a new dictation/composer (and
+    // auto-send) after Stop.
+    if (token !== dictToken || dictCancelled) return;
     lastBlob = null; // success — drop the blob (delete-after-transcribe)
     recordDictationStats(text, (Date.now() - recordStart) / 1000);
     deliverTranscript(text);
@@ -416,6 +442,7 @@ export function stopAllVoice() {
   stopSpeaking();
   dictCallback = null; // a cancelled utterance decides nothing
   dictCancelled = true;
+  dictToken++; // invalidate any in-flight transcription
   if (dictState === 'recording' || dictStarting) stopRecording(true);
 }
 
@@ -464,7 +491,9 @@ export function wirePushToTalk(micBtn) {
     if (pushToTalk) {
       pushToTalk = false;
       suppressClick = true;
-      if (dictState === 'recording') stopRecording(false);
+      // FIX3-CHAT: releasing while the mic prompt is still pending
+      // must cancel the pending start, not record after release.
+      if (dictState === 'recording' || dictStarting) stopRecording(false);
     }
   };
   micBtn.addEventListener('pointerup', release);

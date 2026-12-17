@@ -210,6 +210,9 @@ async def _add_missing_columns(conn: Any) -> None:
             "share_token":
                 "ALTER TABLE custom_agents ADD COLUMN share_token VARCHAR(48)",
         },
+        "undo_journal": {
+            "updated_at": "ALTER TABLE undo_journal ADD COLUMN updated_at DATETIME",
+        },
         "agent_runs": {
             "agent_id":
                 "ALTER TABLE agent_runs ADD COLUMN agent_id VARCHAR(12)",
