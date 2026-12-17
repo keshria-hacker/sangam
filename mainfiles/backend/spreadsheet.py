@@ -3204,9 +3204,10 @@ class _Evaluator:
         holding one (sheet-qualified included). Anything else
         is #CALC!, as calling a non-lambda is; an unknown name
         stays #NAME? from the name read itself."""
-        value = self.node(node, sheet_idx)
-        if not isinstance(value, _Lambda):
-            raise _CellError("#CALC!")
+        # P50-OFFICE: an eta-reduced name (SUM, ...)
+        # reads as a lambda here too, as in Excel.
+        value, _eta = self._aggregator(
+            node, sheet_idx, error="#CALC!")
         return value
 
     @staticmethod
@@ -3397,7 +3398,11 @@ class _Evaluator:
                         "MMULT", "MINVERSE", "MUNIT",
                         # P47-OFFICE: FREQUENCY and
                         # EXPAND spill their array.
-                        "FREQUENCY", "EXPAND"):
+                        "FREQUENCY", "EXPAND",
+                        # P50-OFFICE: aggregation
+                        # results spill their array.
+                        "GROUPBY", "PIVOTBY",
+                        "TRIMRANGE"):
                 return True
             if name == "LET" and args:
                 return self._could_spill(args[-1])
@@ -9593,6 +9598,544 @@ class _Evaluator:
         # rounds to zero (verified: -0.004).
         return _guard(("ลบ" if value < 0 else "") + shown)
 
+    # ---- P50-OFFICE aggregation family ----
+    def _aggregator(self, node, sheet_idx, error="#VALUE!"):
+        """(lambda, eta name or None) for an aggregator
+        argument (P50-OFFICE): a LAMBDA, a LET/defined-name
+        lambda (those win, as everywhere), or an
+        eta-reduced function name (SUM, PERCENTOF, ...).
+        An unknown bare name stays #NAME?; anything else
+        that is not a lambda is the caller's error."""
+        if node[0] == "name" and node[1] is None:
+            upper = node[2].upper()
+            for prefix in ("_XLFN._XLWS.", "_XLFN.",
+                           "COM.MICROSOFT."):
+                if upper.startswith(prefix):
+                    upper = upper[len(prefix):]
+                    break
+            try:
+                value = self.node(node, sheet_idx)
+            except _CellError as exc:
+                if exc.code == "#NAME?" and upper in \
+                        KNOWN_FUNCTIONS and upper not in (
+                        "LET", "LAMBDA", "ISOMITTED"):
+                    params = [("_eta_a", False)]
+                    call_args = [("name", None, "_eta_a")]
+                    if upper == "PERCENTOF":
+                        params.append(("_eta_b", False))
+                        call_args.append(
+                            ("name", None, "_eta_b"))
+                    return _Lambda(
+                        params,
+                        ("call", upper, call_args, None),
+                        [], sheet_idx), upper
+                raise
+            if isinstance(value, _Lambda):
+                return value, None
+            raise _CellError(error)
+        value = self.node(node, sheet_idx)
+        if isinstance(value, _Lambda):
+            return value, None
+        raise _CellError(error)
+
+    def _aggregators(self, node, sheet_idx):
+        """The function argument of GROUPBY/PIVOTBY: one
+        aggregator, or an HSTACK vector of them (P50).
+        A VSTACK vector (row-wise layout) is refused
+        plainly rather than guessed."""
+        if node[0] == "call" and node[1] == "HSTACK" \
+                and node[3] is None:
+            if not node[2]:
+                raise _CellError("#VALUE!")
+            return [self._aggregator(arg, sheet_idx)
+                    for arg in node[2]]
+        if node[0] == "call" and node[1] == "VSTACK" \
+                and node[3] is None:
+            raise _CellError("#VALUE!")
+        return [self._aggregator(node, sheet_idx)]
+
+    def _p50_call(self, name, args, sheet_idx):  # noqa: PLR0911,PLR0912,PLR0915 — one branch per function shape
+        # P50-OFFICE: GROUPBY/PIVOTBY/PERCENTOF/TRIMRANGE,
+        # the modern aggregation family recorded since
+        # P46. All four ride _xlfn. in XLSX and ODS
+        # (LibreOffice 24.2 preserves the spelling, reads
+        # #NAME? — verified); semantics follow Microsoft's
+        # documented behaviour. CELL/INFO stay #NAME?.
+        def opt(index, default=None):
+            if index >= len(args) \
+                    or args[index][0] == "missing":
+                return default
+            return self.scalar(args[index], sheet_idx)
+
+        def opt_int(index, default=None):
+            value = opt(index, None)
+            return default if value is None else int(
+                _to_number(value))
+
+        if name == "PERCENTOF":
+            if len(args) != 2:
+                raise _CellError("#VALUE!")
+            subset = sum(self.numbers(args[:1], sheet_idx))
+            total = sum(self.numbers(args[1:], sheet_idx))
+            if total == 0:
+                raise _CellError("#DIV/0!")
+            return _guard(subset / total)
+
+        if name == "TRIMRANGE":
+            if not 1 <= len(args) <= 3:
+                raise _CellError("#VALUE!")
+            grid = self._grid(args[0], sheet_idx)
+            trim_rows = opt_int(1, 3)
+            trim_cols = opt_int(2, 3)
+            if trim_rows not in (0, 1, 2, 3) \
+                    or trim_cols not in (0, 1, 2, 3):
+                raise _CellError("#VALUE!")
+
+            def blank(value):
+                return value is None or value == ""
+
+            filled_rows = [r for r, row in enumerate(grid)
+                           if any(not blank(v) for v in row)]
+            filled_cols = [
+                c for c in range(len(grid[0]) if grid else 0)
+                if any(not blank(grid[r][c])
+                       for r in range(len(grid)))]
+            if not filled_rows or not filled_cols:
+                if trim_rows == 0 and trim_cols == 0:
+                    return _array_from_grid(grid)
+                raise _CellError("#CALC!")
+            r1 = filled_rows[0] if trim_rows in (1, 3) else 0
+            r2 = filled_rows[-1] if trim_rows in (2, 3) \
+                else len(grid) - 1
+            c1 = filled_cols[0] if trim_cols in (1, 3) else 0
+            c2 = filled_cols[-1] if trim_cols in (2, 3) \
+                else len(grid[0]) - 1
+            return _array_from_grid(
+                [row[c1:c2 + 1] for row in grid[r1:r2 + 1]])
+
+        # ---- GROUPBY / PIVOTBY shared preparation ----
+        pivot = name == "PIVOTBY"
+        if pivot:
+            if not 4 <= len(args) <= 11:
+                raise _CellError("#VALUE!")
+            row_grid = self._grid(args[0], sheet_idx)
+            col_grid = self._grid(args[1], sheet_idx)
+            val_grid = self._grid(args[2], sheet_idx)
+            fn_node, base = args[3], 4
+        else:
+            if not 3 <= len(args) <= 8:
+                raise _CellError("#VALUE!")
+            row_grid = self._grid(args[0], sheet_idx)
+            col_grid = None
+            val_grid = self._grid(args[1], sheet_idx)
+            fn_node, base = args[2], 3
+        grids = [row_grid, val_grid] + (
+            [col_grid] if pivot else [])
+        if any(len(g) != len(row_grid) for g in grids) \
+                or not row_grid:
+            raise _CellError("#VALUE!")
+        aggregators = self._aggregators(fn_node, sheet_idx)
+        val_cols = len(val_grid[0])
+        if len(aggregators) == 1:
+            agg_cols = [(aggregators[0], c)
+                        for c in range(val_cols)]
+        elif val_cols == 1:
+            agg_cols = [(fn, 0) for fn in aggregators]
+        elif len(aggregators) == val_cols:
+            agg_cols = [(fn, c) for c, fn in
+                        enumerate(aggregators)]
+        else:
+            raise _CellError("#VALUE!")
+
+        field_headers = opt_int(base, None)
+        if field_headers is not None \
+                and field_headers not in (0, 1, 2, 3):
+            raise _CellError("#VALUE!")
+        auto_headers = field_headers is None
+        headers_present = field_headers in (1, 3) or (
+            auto_headers and len(val_grid) > 1
+            and isinstance(val_grid[0][0], str)
+            and val_grid[0][0] != ""
+            and isinstance(val_grid[1][0], (int, float))
+            and not isinstance(val_grid[1][0], bool))
+        row_fields = len(row_grid[0])
+        col_fields = len(col_grid[0]) if pivot else 0
+        show_headers = field_headers in (2, 3) or (
+            auto_headers and headers_present
+            and (row_fields > 1 or col_fields > 1))
+        source_headers = None
+        if headers_present:
+            source_headers = (
+                list(row_grid[0]),
+                list(col_grid[0]) if pivot else [],
+                list(val_grid[0]))
+            row_grid = row_grid[1:]
+            val_grid = val_grid[1:]
+            if pivot:
+                col_grid = col_grid[1:]
+            if not row_grid:
+                raise _CellError("#CALC!")
+
+        def value_header(agg_index):
+            (fn, eta), val_col = agg_cols[agg_index]
+            if field_headers == 2:
+                return eta if eta and len(agg_cols) > 1 \
+                    else f"Value {val_col + 1}"
+            if eta and len(agg_cols) > 1:
+                return eta
+            if source_headers:
+                return source_headers[2][val_col]
+            return f"Value {val_col + 1}"
+
+        def field_header(kind, index):
+            if field_headers == 2 or not source_headers:
+                label = "Row Field" if kind == "row" \
+                    else "Column Field"
+                return f"{label} {index + 1}"
+            return source_headers[
+                0 if kind == "row" else 1][index]
+
+        # Filter, after headers: its length may count the
+        # header row or only the data rows.
+        filter_index = base + (5 if pivot else 3)
+        kept = list(range(len(row_grid)))
+        if filter_index < len(args) \
+                and args[filter_index][0] != "missing":
+            mask_grid = self._grid(
+                args[filter_index], sheet_idx)
+            if len(mask_grid[0]) != 1:
+                raise _CellError("#VALUE!")
+            mask = [row[0] for row in mask_grid]
+            if headers_present \
+                    and len(mask) == len(row_grid) + 1:
+                mask = mask[1:]
+            if len(mask) != len(row_grid):
+                raise _CellError("#VALUE!")
+            kept = [i for i in kept
+                    if mask[i] is not None
+                    and _to_bool(mask[i])]
+            if not kept:
+                raise _CellError("#CALC!")
+
+        def group_key(row):
+            return tuple(self._sort_key(v) for v in row)
+
+        def groups_of(grid):
+            """[(display key, [row indices])] in first-seen
+            order; blank reads as one group, text groups
+            case-insensitively like SORT."""
+            order, by_key = [], {}
+            for i in kept:
+                key = group_key(grid[i])
+                if key not in by_key:
+                    by_key[key] = (
+                        [None if v is None or v == "" else v
+                         for v in grid[i]], [])
+                    order.append(key)
+                by_key[key][1].append(i)
+            return [by_key[key] for key in order]
+
+        def aggregate(agg_index, rows, total_rows):
+            (fn, _eta), val_col = agg_cols[agg_index]
+            subset = _Array(
+                [val_grid[i][val_col] for i in rows],
+                len(rows), 1)
+            if len(fn.params) >= 2:
+                totalset = _Array(
+                    [val_grid[i][val_col]
+                     for i in total_rows],
+                    len(total_rows), 1)
+                value = self._apply_lambda_values(
+                    fn, [subset, totalset])
+            elif len(fn.params) == 1:
+                value = self._apply_lambda_values(
+                    fn, [subset])
+            else:
+                raise _CellError("#VALUE!")
+            return self._helper_scalar(value)
+
+        def sort_specs(index, fields):
+            """[(column, direction)] or ('values', agg,
+            direction); None means the default field order."""
+            if index >= len(args) \
+                    or args[index][0] == "missing":
+                return None
+            grid = self._grid(args[index], sheet_idx)
+            flat = [v for row in grid for v in row]
+            specs = []
+            for value in flat:
+                number = int(_to_number(value))
+                if number == 0 or abs(number) > \
+                        fields + val_cols:
+                    raise _CellError("#VALUE!")
+                specs.append(number)
+            if len(specs) > 1:
+                if any(abs(s) > fields for s in specs):
+                    raise _CellError("#VALUE!")
+                return [(abs(s) - 1, 1 if s > 0 else -1)
+                        for s in specs]
+            number = specs[0]
+            if abs(number) <= fields:
+                return [(abs(number) - 1,
+                         1 if number > 0 else -1)]
+            agg_index = min(abs(number) - fields - 1,
+                            len(agg_cols) - 1)
+            return ("values", agg_index,
+                    1 if number > 0 else -1)
+
+        def order_groups(groups, specs, fields,
+                         flat_values=False):
+            """Groups in output order. Field sorts are
+            lexicographic (unspecified fields ascending);
+            a values sort orders siblings inside each
+            parent by their subtree aggregate, keeping the
+            hierarchy together (flat when asked)."""
+            if specs is None:
+                specs = [(i, 1) for i in range(fields)]
+            if isinstance(specs, tuple):
+                _tag, agg_index, direction = specs
+
+                def agg_of(rows):
+                    value = aggregate(
+                        agg_index, rows, kept)
+                    return self._sort_key(value)
+
+                # Recursive sibling ordering.
+                def order_level(items, level):
+                    if level == fields:
+                        return items
+                    buckets, seen = [], {}
+                    for item in items:
+                        prefix = group_key(
+                            item[0][:level + 1])
+                        if prefix not in seen:
+                            seen[prefix] = []
+                            buckets.append(seen[prefix])
+                        seen[prefix].append(item)
+
+                    def bucket_rows(bucket):
+                        return [i for _k, rows in bucket
+                                for i in rows]
+
+                    def bucket_key(bucket):
+                        return [self._sort_key(v) for v in
+                                bucket[0][0][:level + 1]]
+
+                    filled = [b for b in buckets
+                              if agg_of(bucket_rows(b))[0]
+                              != 3]
+                    blanks = [b for b in buckets
+                              if agg_of(bucket_rows(b))[0]
+                              == 3]
+                    filled.sort(key=bucket_key)
+                    filled.sort(
+                        key=lambda b: agg_of(
+                            bucket_rows(b)),
+                        reverse=direction == -1)
+                    blanks.sort(key=bucket_key)
+                    out = []
+                    for bucket in filled + blanks:
+                        out.extend(
+                            order_level(bucket, level + 1))
+                    return out
+
+                if flat_values:
+                    filled = [g for g in groups
+                              if agg_of(g[1])[0] != 3]
+                    blanks = [g for g in groups
+                              if agg_of(g[1])[0] == 3]
+                    filled.sort(
+                        key=lambda g: [self._sort_key(v)
+                                       for v in g[0]])
+                    filled.sort(
+                        key=lambda g: agg_of(g[1]),
+                        reverse=direction == -1)
+                    blanks.sort(
+                        key=lambda g: [self._sort_key(v)
+                                       for v in g[0]])
+                    return filled + blanks
+                return order_level(groups, 0)
+            full = list(specs) + [
+                (i, 1) for i in range(fields)
+                if i not in {c for c, _d in specs}]
+            ordered = list(groups)
+            for column, direction in reversed(full):
+                filled = [g for g in ordered
+                          if self._sort_key(
+                              g[0][column])[0] != 3]
+                blanks = [g for g in ordered
+                          if self._sort_key(
+                              g[0][column])[0] == 3]
+                filled.sort(
+                    key=lambda g: self._sort_key(
+                        g[0][column]),
+                    reverse=direction == -1)
+                ordered = filled + blanks
+            return ordered
+
+        def total_depth(index, fields):
+            value = opt_int(index, None)
+            if value is None:
+                return 2 if fields >= 2 else 1
+            if value == 0:
+                return 0
+            capped = min(abs(value), max(1, fields))
+            return capped if value > 0 else -capped
+
+        def entries(groups, depth, fields,
+                    subtotals=True):
+            """[(label cells, rows, is_total)] with grand
+            and subtotal rows placed by the depth sign."""
+            levels = abs(depth)
+            if not subtotals:
+                levels = min(levels, 1)
+            out = []
+
+            def label(prefix, level):
+                if level == 0:
+                    head = "Total" if levels == 1 \
+                        else "Grand Total"
+                    return [head] + [None] * (fields - 1)
+                return list(prefix) + [None] * (
+                    fields - level)
+
+            def walk(items, level):
+                rows = [i for _k, group_rows in items
+                        for i in group_rows]
+                is_total_level = levels >= 1 \
+                    and level <= levels - 1
+                if depth < 0 and is_total_level:
+                    out.append((label(
+                        items[0][0][:level], level),
+                        rows, True))
+                if level == fields:
+                    for key, group_rows in items:
+                        out.append(
+                            (list(key), group_rows, False))
+                else:
+                    buckets, seen = [], {}
+                    for item in items:
+                        prefix = group_key(
+                            item[0][:level + 1])
+                        if prefix not in seen:
+                            seen[prefix] = []
+                            buckets.append(seen[prefix])
+                        seen[prefix].append(item)
+                    for bucket in buckets:
+                        walk(bucket, level + 1)
+                if depth > 0 and is_total_level:
+                    out.append((label(
+                        items[0][0][:level], level),
+                        rows, True))
+
+            walk(groups, 0)
+            return out
+
+        if not pivot:
+            relationship = opt_int(base + 4, 0)
+            if relationship not in (0, 1):
+                raise _CellError("#VALUE!")
+            groups = order_groups(
+                groups_of(row_grid),
+                sort_specs(base + 2, row_fields),
+                row_fields,
+                flat_values=relationship == 1)
+            depth = total_depth(base + 1, row_fields)
+            out = []
+            if show_headers:
+                out.append(
+                    [field_header("row", i)
+                     for i in range(row_fields)]
+                    + [value_header(a)
+                       for a in range(len(agg_cols))])
+            for label_cells, rows, _is_total in entries(
+                    groups, depth, row_fields,
+                    subtotals=relationship == 0):
+                out.append(label_cells + [
+                    aggregate(a, rows, kept)
+                    for a in range(len(agg_cols))])
+            return _array_from_grid(out)
+
+        # ---- PIVOTBY ----
+        relative_to = opt_int(base + 6, 0)
+        if relative_to not in (0, 1, 2, 3, 4):
+            raise _CellError("#VALUE!")
+        row_groups = order_groups(
+            groups_of(row_grid),
+            sort_specs(base + 2, row_fields), row_fields)
+        col_groups = order_groups(
+            groups_of(col_grid),
+            sort_specs(base + 4, col_fields), col_fields)
+        row_entries = entries(
+            row_groups, total_depth(base + 1, row_fields),
+            row_fields)
+        col_entries = entries(
+            col_groups, total_depth(base + 3, col_fields),
+            col_fields)
+        out = []
+        for level in range(col_fields):
+            header = []
+            for i in range(row_fields):
+                header.append(
+                    field_header("row", i)
+                    if level == 0 and show_headers else None)
+            for label_cells, _rows, _total in col_entries:
+                header.extend(
+                    [label_cells[level]]
+                    * len(agg_cols))
+            out.append(header)
+        if len(agg_cols) > 1:
+            out.append([None] * row_fields + [
+                value_header(a)
+                for _entry in col_entries
+                for a in range(len(agg_cols))])
+        elif show_headers:
+            # The values header rides under the column
+            # labels only when headers are shown.
+            pass
+        for row_label, row_rows, _rt in row_entries:
+            line = list(row_label)
+            row_set = set(row_rows)
+            for col_label, col_rows, _ct in col_entries:
+                both = [i for i in col_rows
+                        if i in row_set]
+                for a in range(len(agg_cols)):
+                    if not both:
+                        line.append(None)
+                        continue
+                    if relative_to == 0:
+                        total_rows = col_rows
+                    elif relative_to == 1:
+                        total_rows = row_rows
+                    elif relative_to == 2:
+                        total_rows = kept
+                    elif relative_to == 3:
+                        parent = [
+                            i for i in kept
+                            if group_key(
+                                col_grid[i][:max(
+                                    0, col_fields - 1)])
+                            == group_key(
+                                col_label[:max(
+                                    0, col_fields - 1)])
+                            ] if col_fields > 1 else kept
+                        total_rows = parent
+                    else:
+                        parent = [
+                            i for i in kept
+                            if group_key(
+                                row_grid[i][:max(
+                                    0, row_fields - 1)])
+                            == group_key(
+                                row_label[:max(
+                                    0, row_fields - 1)])
+                            ] if row_fields > 1 else kept
+                        total_rows = parent
+                    line.append(aggregate(
+                        a, both, total_rows))
+            out.append(line)
+        return _array_from_grid(out)
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -9928,6 +10471,12 @@ class _Evaluator:
                 "FINDB", "SEARCHB", "REPLACEB", "ASC",
                 "JIS", "PHONETIC", "BAHTTEXT"):
             return self._p49_call(name, args, sheet_idx)
+        if name in (
+                # P50-OFFICE: aggregation family — see
+                # _p50_call.
+                "GROUPBY", "PIVOTBY", "PERCENTOF",
+                "TRIMRANGE"):
+            return self._p50_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -12541,6 +13090,13 @@ KNOWN_FUNCTIONS = frozenset({
     "LEFTB", "RIGHTB", "MIDB", "LENB", "FINDB",
     "SEARCHB", "REPLACEB", "ASC", "JIS", "PHONETIC",
     "BAHTTEXT",
+    # P50-OFFICE: the modern aggregation family. All
+    # four ride _xlfn. in XLSX and ODS (LibreOffice
+    # 24.2 preserves the spelling, reads #NAME? —
+    # verified, eta _xlfn.SUM included); semantics
+    # follow Microsoft's documented behaviour.
+    # CELL/INFO stay #NAME? (P48 record).
+    "GROUPBY", "PIVOTBY", "PERCENTOF", "TRIMRANGE",
 })
 
 
@@ -12699,6 +13255,11 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "LEFTB", "RIGHTB", "MIDB", "LENB", "FINDB",
     "SEARCHB", "REPLACEB", "ASC", "JIS", "PHONETIC",
     "BAHTTEXT",
+    # P50-OFFICE: dispatch in _everyday_call via
+    # _p50_call; rides this set so an existing
+    # defined name with its spelling keeps winning,
+    # as before.
+    "GROUPBY", "PIVOTBY", "PERCENTOF", "TRIMRANGE",
 })
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
@@ -14236,7 +14797,8 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
                 r"TEXTBEFORE|TEXTAFTER|CHOOSECOLS|CHOOSEROWS|"
                 r"WRAPROWS|WRAPCOLS|TEXTSPLIT|REGEXTEST|"
                 r"REGEXEXTRACT|REGEXREPLACE|RANDARRAY|"
-                r"ARRAYTOTEXT|VALUETOTEXT|EXPAND|PHONETIC)\s*\(",
+                r"ARRAYTOTEXT|VALUETOTEXT|EXPAND|PHONETIC|"
+                r"GROUPBY|PIVOTBY|PERCENTOF|TRIMRANGE)\s*\(",
                 text)})
         if found:
             joined = " and ".join(found)
@@ -14754,6 +15316,10 @@ _XLFN_FUNCTIONS = frozenset({
     # (verified); the byte/width nine and PHONETIC
     # ride bare.
     "BAHTTEXT",
+    # P50-OFFICE: the aggregation family rides
+    # _xlfn. in XLSX (LibreOffice 24.2 preserves it,
+    # reads #NAME? — verified).
+    "GROUPBY", "PIVOTBY", "PERCENTOF", "TRIMRANGE",
     # P44-OFFICE: MUNIT is Excel 2013 — bare it
     # reads #NAME? in LibreOffice, with _xlfn. it
     # calculates (verified); the database/matrix
@@ -14880,6 +15446,14 @@ def _xlsx_formula(raw: str) -> str:  # noqa: PLR0915 — binder, value and body 
             elif nxt == ("op", "(") and upper in _XLWS_FUNCTIONS:
                 out.append(f"_xlfn._xlws.{upper}")
             elif nxt == ("op", "(") and upper in _XLFN_FUNCTIONS:
+                out.append(f"_xlfn.{upper}")
+            elif nxt != ("op", "(") and upper in KNOWN_FUNCTIONS \
+                    and prev in (("op", "("), ("op", ",")):
+                # P50-OFFICE: an eta-reduced aggregator
+                # in argument position (GROUPBY(...,SUM),
+                # BYROW(...,SUM)) is stored _xlfn.SUM,
+                # as Excel writes it and LibreOffice
+                # preserves it (verified).
                 out.append(f"_xlfn.{upper}")
             else:
                 out.append(text)
@@ -17382,6 +17956,22 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
         elif kind == "ident" and text.upper() in ("TRUE", "FALSE") \
                 and (i + 1 >= len(tokens) or tokens[i + 1] != ("op", "(")):
             out.append(f"{text.upper()}()")  # ODF spells these as calls
+        elif kind == "ident" and i > 0 \
+                and tokens[i - 1] in (("op", "("), ("op", ",")) \
+                and (i + 1 >= len(tokens)
+                     or tokens[i + 1] != ("op", "(")) \
+                and text.upper().removeprefix("_XLFN.") \
+                .removeprefix("_XLWS.") in KNOWN_FUNCTIONS:
+            # P50-OFFICE: an eta-reduced aggregator in
+            # argument position rides _xlfn. in ODS too
+            # (LibreOffice preserves it, verified).
+            upper = text.upper()
+            for prefix in ("_XLFN._XLWS.", "_XLFN.",
+                           "COM.MICROSOFT."):
+                if upper.startswith(prefix):
+                    upper = upper[len(prefix):]
+                    break
+            out.append(f"_xlfn.{upper}")
         elif kind == "ident" and i + 1 < len(tokens) \
                 and tokens[i + 1] == ("op", "("):
             # P30-OFFICE ODS spellings, verified against real
@@ -17534,7 +18124,13 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                            # NUMBERVALUE is native there
                            # and rides bare (verified).
                            "ARRAYTOTEXT",
-                           "VALUETOTEXT"):
+                           "VALUETOTEXT",
+                           # P50-OFFICE: preserved under
+                           # _xlfn. in ODS, #NAME? in
+                           # LibreOffice 24.2 (verified);
+                           # the export note names them.
+                           "GROUPBY", "PIVOTBY",
+                           "PERCENTOF", "TRIMRANGE"):
                 # LibreOffice 24.2 preserves _xlfn.LET/LAMBDA
                 # but cannot calculate them yet (the export
                 # note names them); Sangam/Excel read them
