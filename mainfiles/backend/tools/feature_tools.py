@@ -4292,7 +4292,23 @@ everyday_tool_tool = ToolDefinition(
         "like 'drumstick 300 trees, 18 kg pods a tree'), "
         "tendu leaves (tendu_leaves, like 'tendu leaves "
         "40 collectors, 25 bundles a collector a day, 20 "
-        "days'); "
+        "days'), clove harvest (clove_harvest, like "
+        "'clove 200 trees, 4 kg dry clove a tree'), cocoa "
+        "beans (cocoa_beans, like 'cocoa 300 trees, 40 "
+        "pods a tree, 35 gram dry beans a pod'), mahua "
+        "flowers (mahua_flowers, like 'mahua 30 "
+        "collectors, 12 kg flowers a collector a day, "
+        "25 days'), duck eggs (duck_eggs, like 'duck "
+        "eggs 200 ducks, 0.8 eggs a duck a day, 90 "
+        "days'), spirulina tanks (spirulina, like "
+        "'spirulina 10 tanks, 80 gram a tank a day, 60 "
+        "days'), moringa powder (moringa_powder, like "
+        "'moringa 500 kg fresh leaves, 18 kg powder per "
+        "100 kg'), chironji kernels (chironji, like "
+        "'chironji 1000 kg fruit, 8 kg kernels per 100 "
+        "kg fruit'), camel milk (camel_milk, like "
+        "'camel milk 20 camels, 5 litre a camel a day, "
+        "60 days'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -4470,7 +4486,14 @@ everyday_tool_tool = ToolDefinition(
                                  "tamarind_pulp", "wool_shearing",
                                  "prawn_pond",
                                  "drumstick",
-                                 "tendu_leaves"]},
+                                 "tendu_leaves",
+                                 "clove_harvest",
+                                 "cocoa_beans",
+                                 "mahua_flowers",
+                                 "duck_eggs", "spirulina",
+                                 "moringa_powder",
+                                 "chironji",
+                                 "camel_milk"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

@@ -727,6 +727,14 @@ export function renderEverydaySection(container) {
           <option value="prawn_pond">Prawn pond (prawn pond 3 ponds, 800 kg prawns a pond, sell ₹450 per kg)</option>
           <option value="drumstick">Drumstick (drumstick 300 trees, 18 kg pods a tree, sell ₹60 per kg)</option>
           <option value="tendu_leaves">Tendu leaves (tendu leaves 40 collectors, 25 bundles a collector a day, 20 days, sell ₹8 per bundle)</option>
+          <option value="clove_harvest">Clove (clove 200 trees, 4 kg dry clove a tree, sell ₹900 per kg)</option>
+          <option value="cocoa_beans">Cocoa beans (cocoa 300 trees, 40 pods a tree, 35 gram dry beans a pod, sell ₹250 per kg)</option>
+          <option value="mahua_flowers">Mahua flowers (mahua 30 collectors, 12 kg flowers a collector a day, 25 days, sell ₹40 per kg)</option>
+          <option value="duck_eggs">Duck eggs (duck eggs 200 ducks, 0.8 eggs a duck a day, 90 days, sell ₹7 per egg)</option>
+          <option value="spirulina">Spirulina (spirulina 10 tanks, 80 gram a tank a day, 60 days, sell ₹1200 per kg)</option>
+          <option value="moringa_powder">Moringa powder (moringa 500 kg fresh leaves, 18 kg powder per 100 kg, sell ₹400 per kg)</option>
+          <option value="chironji">Chironji (chironji 1000 kg fruit, 8 kg kernels per 100 kg fruit, sell ₹900 per kg)</option>
+          <option value="camel_milk">Camel milk (camel milk 20 camels, 5 litre a camel a day, 60 days, sell ₹80 per litre)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
