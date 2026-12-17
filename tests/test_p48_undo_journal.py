@@ -127,7 +127,7 @@ def test_tools_registered_with_approval_rules():
 
     names = set(registry.list_all())
     assert {"list_undoable", "undo_action"} <= names
-    assert len(names) == 86  # P48 merged: undo x2 + delegate x4 + night x2
+    assert len(names) == 90  # P48 merged: undo x2 + delegate x4 + night x2 + P50-JARVIS x4
     assert set(TOOL_SURFACE) == names
     assert TOOL_SURFACE["undo_action"] == "core"
     assert frozenset(names) == BUILTIN_TOOL_NAMES

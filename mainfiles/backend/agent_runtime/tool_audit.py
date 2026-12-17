@@ -120,6 +120,16 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
                         "P48-NIGHT overnight queue write, ask-tier + chat gate, explicit cap"),
     "night_report": ("other", "keep",
                      "P48-NIGHT morning report read, owner-scoped"),
+    "list_night_queue": ("other", "keep",
+                         "P50-JARVIS night queue read, owner-scoped"),
+    "cancel_night_item": ("other", "keep",
+                          "P50-JARVIS cancel queued night work, "
+                          "journaled re-queue undo"),
+    "get_telling_preferences": ("other", "keep",
+                                "P50-JARVIS telling rules read"),
+    "set_telling_preferences": ("other", "keep",
+                                "P50-JARVIS telling rules write, "
+                                "ask-tier + chat gate, journaled"),
     "list_models_status": ("other", "keep",
                            "P9-AGENT-LIVE models + can-drive-tools note, no keys"),
     "list_connectors_status": ("other", "keep",

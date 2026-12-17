@@ -128,7 +128,11 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      # P48-DELEGATE: delegating spends; cancelling stops work.
      "delegate_to_agent", "cancel_delegation",
      # P48-NIGHT: queueing overnight work/spend asks.
-     "queue_for_night"}
+     "queue_for_night",
+     # P50-JARVIS: cancelling queued night work and changing
+     # telling rules ask in the agent loop (chat: cancel runs
+     # at once, telling change waits for Allow).
+     "cancel_night_item", "set_telling_preferences"}
 )
 
 
@@ -173,6 +177,8 @@ PERMISSION_MATRIX: dict[str, str] = {
     "what_needs_me": "allow",  # P47-TELLING digest read
     "list_undoable": "allow",  # P48-UNDO journal read
     "night_report": "allow",  # P48-NIGHT morning report read
+    "list_night_queue": "allow",  # P50-JARVIS queue read
+    "get_telling_preferences": "allow",  # P50-JARVIS prefs read
     "list_models_status": "allow",
     "list_connectors_status": "allow",
     "list_agents_skills": "allow",
@@ -248,6 +254,10 @@ PERMISSION_MATRIX: dict[str, str] = {
     "cancel_delegation": "ask",
     # P48-NIGHT: schedule + spend approval for tonight.
     "queue_for_night": "ask",
+    # P50-JARVIS: cancel stops queued work; telling change can
+    # silence Sangam or let it speak urgent things aloud.
+    "cancel_night_item": "ask",
+    "set_telling_preferences": "ask",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

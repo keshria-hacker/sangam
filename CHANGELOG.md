@@ -39,6 +39,29 @@
   never fakes a margin, no live rate claimed.
   Record: `docs/planning/phase50/P50-OFFICE.md`.
   Counts 729/4/0.
+## Phase 50 (2026-12-17) — P50-JARVIS
+- Jarvis depth re-audit (86 tools / 37 surfaces / 30 tabs; Have 9 /
+  Partial 14 / Missing 6 of 29 feature sections — navigation,
+  settings, undo-from-chat already existed from P47–P49 and were
+  not re-done) + four tools closing the highest-value gaps with
+  existing backends (86 → 90 tools, no new routes/tables):
+  `list_night_queue` / `cancel_night_item` (cancel by id or unique
+  title, plain refusals, never chat-gated — stopping queued spend
+  does not wait — journaled re-queue undo while the start is still
+  ahead) and `get_telling_preferences` /
+  `set_telling_preferences` (quiet hours/sources/speak-urgent/on-off
+  by prompt, partial merge, same validator as Settings, chat
+  approval + voice tap-only, journaled restore undo). Full wiring:
+  manifest, permission matrix, agent mode, routing phrases, result
+  schemas, undo specs, tool audit, activity/result cards; count
+  pins 86 → 90. Tests: new `test_p50_jarvis` 4 passed, neighbours
+  119 passed, fixed-pin + embedding batch 25 passed with
+  `--cached-embeddings` (6 failures without it were the missing
+  local embedding archive, not this change). Audit table + honest
+  leftovers (security/engineering/studio/extensions/templates/
+  reference still Missing; night spend caps still settings-only)
+  in `docs/planning/phase50/P50-JARVIS.md`. Counts 729/4/0; owner
+  retest pending, local only.
 
 ## Phase 49 COMPLETE (2026-12-17)
 - Phase 49 COMPLETE (2026-12-17): undo coverage depth (calendar/automation/life/task/goal/project journal with conflict guards, user-click delete journaling, retention honesty, bell-panel undo list), night idea mining (suggestion-only, no model/spend/write, redacted, no-repeat) + Night work UI surface (queue/caps/morning report/cancel, honest empty states; +1 route GET /night/suggestions, tabs 29→30, Work sections 11→12, surfaces 37), wake detector lab-proven (sherpa-onnx proven in scratch, product wake word honestly still gated/not shipped, SG-0676 stays Partial), UI round 42 chat parity (copy works on LAN phone, typed draft never replaced, dead regenerate/continue explain, malformed content, audio cap, jump-button new-below, copyMessageFormat setting 179), office DBCS/width text family in both engines (488 functions; CELL/INFO stay #NAME?, no faked platform identity) + 8 everyday tools, perf startup init_db 210→11 statements + conditional chat-list reload (304/0B) + chat/artifact exactly-once creates, docs accuracy + search/extraction depth; milestone 9,078 passed-equivalent / 0 genuine / 112 skipped of 9,215 (24 round-robin sections over 673 top-level files + integration 42/42 reconciled: raw 9,016 passed / 87 failed / 112 skipped — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 62 shape/genuine failures fixed and delta-verified 225 passed / 0 failed / 1 skipped over the 22 previously-failing non-LAN files; no single green full run claimed), browser tabs 406 PASS + smoke 155 PASS, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files (673 top-level) / 30 tabs / 86 tools / 46 step types / 179 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 452,642 B gz (budget 455,000). Counts 729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested on his laptop; Phase 45–49 local only, push offer pending his answer, no further push without fresh explicit instruction. Owner retest pending (chat/undo/night/UI42 landed in code only, not claimed fixed for him); QR pairing works on real phone, mobile-quality retest pending. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched.

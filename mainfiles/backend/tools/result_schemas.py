@@ -346,6 +346,26 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "ok": {"const": True}, "report": _TOOL_RESULT,
         "summary": {"type": "string"}, "counts": _TOOL_RESULT,
     }, ["ok", "report", "summary", "counts"]),
+    # P50-JARVIS night queue management + telling preferences.
+    "list_night_queue": _schema({
+        "ok": {"const": True},
+        "items": {"type": "array", "items": _TOOL_RESULT},
+        "count": {"type": "integer"},
+        "queued_count": {"type": "integer"},
+        "summary": {"type": "string"},
+    }, ["ok", "items", "count", "queued_count", "summary"]),
+    "cancel_night_item": _schema({
+        "ok": {"const": True}, "item": _TOOL_RESULT,
+        "summary": {"type": "string"},
+    }, ["ok", "item", "summary"]),
+    "get_telling_preferences": _schema({
+        "ok": {"const": True}, "preferences": _TOOL_RESULT,
+        "summary": {"type": "string"},
+    }, ["ok", "preferences", "summary"]),
+    "set_telling_preferences": _schema({
+        "ok": {"const": True}, "preferences": _TOOL_RESULT,
+        "summary": {"type": "string"},
+    }, ["ok", "preferences", "summary"]),
     "list_models_status": _schema({
         "models": {"type": "array", "items": _schema({
             "id": {"type": "string"}, "name": {"type": "string"},

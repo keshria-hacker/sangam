@@ -165,6 +165,11 @@ TOOL_SURFACE: dict[str, str] = {
     "undo_action": "core",
     "queue_for_night": "work.night",  # P49-NIGHT surface
     "night_report": "work.night",  # P49-NIGHT surface
+    # P50-JARVIS: night queue management + telling preferences.
+    "list_night_queue": "work.night",
+    "cancel_night_item": "work.night",
+    "get_telling_preferences": "core",
+    "set_telling_preferences": "core",
     # Core chat helpers
     "web_search": "knowledge.research",
     "extract_web_page": "knowledge.files",

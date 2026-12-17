@@ -544,6 +544,11 @@ const TOOL_ACTIVITY = {
   what_needs_me: ['Checking what needs you', null],  // P47-TELLING (merged)
   queue_for_night: ['Queueing it for tonight', 'work.night'],  // P49-NIGHT
   night_report: ['Reading your morning report', 'work.night'],  // P49-NIGHT
+  // P50-JARVIS: night queue management + telling preferences.
+  list_night_queue: ['Checking tonight\'s queue', 'work.night'],
+  cancel_night_item: ['Cancelling that night task', 'work.night'],
+  get_telling_preferences: ['Checking how I tell you things', null],
+  set_telling_preferences: ['Changing how I tell you things', null],
 };
 
 export function toolActivityLabel(name) {
@@ -625,6 +630,12 @@ export function toolResultCard(toolCall) {
       return card(`Tonight: ${data.item?.title || 'night task'} (queued)`);
     case 'night_report':
       return card(data.summary || 'Morning report');
+    // P50-JARVIS result cards (Open -> Night work / plain summary).
+    case 'list_night_queue':
+    case 'cancel_night_item':
+    case 'get_telling_preferences':
+    case 'set_telling_preferences':
+      return card(data.summary || 'Done');
     case 'add_life_entry':
       return card(data.entry?.title || 'Life entry',
         data.entry?.id ? `/life/entries/${encodeURIComponent(data.entry.id)}` : null);
