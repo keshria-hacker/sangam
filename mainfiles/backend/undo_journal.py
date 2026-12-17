@@ -84,7 +84,14 @@ RETENTION_NOTE = (
 _SECRET_KEY_RE = re.compile(
     r"(secret|token|password|passwd|api[_-]?key|apikey|access[_-]?key|"
     r"authorization|credential|private[_-]?key|share[_-]?token|"
-    r"webhook|cookie|session[_-]?id|^key$|^auth$|bearer)", re.IGNORECASE)
+    r"webhook|cookie|session[_-]?id|bearer)", re.IGNORECASE)
+# FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
+# is credential-shaped — setting_restore payloads legitimately carry
+# {"key": "theme"} and must survive journaling.
+_BARE_SECRET_KEY_RE = re.compile(r"^(key|auth)$", re.IGNORECASE)
+_CREDENTIAL_SHAPE_RE = re.compile(
+    r"^(sk-[A-Za-z0-9_-]{8,}|Bearer\s+\S+|gh[pousr]_[A-Za-z0-9]{16,}|"
+    r"AKIA[0-9A-Z]{12,}|[A-Za-z0-9+/=_-]{32,})$")
 # Content fields are the user's own words; key-based scrubbing still
 # applies inside structured content (a workflow definition's http
 # headers), but a note body that merely mentions a password is the
@@ -111,6 +118,10 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
         for key, item in value.items():
             name = str(key)
             if _SECRET_KEY_RE.search(name) and name not in _CONTENT_KEYS:
+                out[name] = "[redacted — never journaled]"
+            elif (_BARE_SECRET_KEY_RE.match(name)
+                    and isinstance(item, str)
+                    and _CREDENTIAL_SHAPE_RE.match(item.strip())):
                 out[name] = "[redacted — never journaled]"
             else:
                 out[name] = scrub_payload(item, name)
