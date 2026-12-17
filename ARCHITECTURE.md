@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 45 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-46-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 47 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-47-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -236,7 +236,7 @@ Database columns that hold JSON (`*_json`, `settings_json`, `tags`) are normally
 
 There is one schema story. The live path is startup migration: `init_db` (`mainfiles/backend/database.py`) runs `Base.metadata.create_all` for fresh databases, then `_add_missing_columns` (ALTERs for columns added after a table already exists) and `_rebuild_provider_keys_pk` (composite `(provider_id, user_id)` PK) for existing databases. Every model change that affects an existing database needs its column in `_add_missing_columns` (or a rebuild) — `create_all` alone never alters an existing table.
 
-The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 68 revisions, single head `p32auto1a2b3` (Phase 32 P32-AUTO-AGENT idempotency claims; Phase 30 P30-AUTO-AGENT budget reservations; Phase 22 P22-AUTO-AGENT automation run-lease columns; Phase 19 P19-AUTO-AGENT automation idempotency indexes; Phase 17 P17-CAPABILITY habits table; Phase 15 P15-PERF email folder-count covering index; Phase 13 P13-PERF history/chat-list indexes + derived trigram `messages_fts` with sync triggers, mirrored from `database.ensure_perf_indexes`; the P15 opt-in files/email FTS derived tables exist only when `SANGAM_FILES_FTS`/`SANGAM_EMAIL_FTS` is on and are created/dropped by `ensure_perf_indexes`, never by a revision; Phase 8 P8-AGENT-2; Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 184-table metadata (measured 2026-12-16 at Phase 32 close by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, 162 at Phase 7 close, 180 at Phase 8 close — see §15); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
+The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 69 revisions, single head `p47tell1a2b3` (Phase 47 P47-TELLING telling_events; Phase 32 P32-AUTO-AGENT idempotency claims; Phase 30 P30-AUTO-AGENT budget reservations; Phase 22 P22-AUTO-AGENT automation run-lease columns; Phase 19 P19-AUTO-AGENT automation idempotency indexes; Phase 17 P17-CAPABILITY habits table; Phase 15 P15-PERF email folder-count covering index; Phase 13 P13-PERF history/chat-list indexes + derived trigram `messages_fts` with sync triggers, mirrored from `database.ensure_perf_indexes`; the P15 opt-in files/email FTS derived tables exist only when `SANGAM_FILES_FTS`/`SANGAM_EMAIL_FTS` is on and are created/dropped by `ensure_perf_indexes`, never by a revision; Phase 8 P8-AGENT-2; Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 185-table metadata (measured 2026-12-17 at Phase 47 close by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, 162 at Phase 7 close, 180 at Phase 8 close — see §15); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
 
 ### 3.3 CORS Configuration
 
@@ -547,7 +547,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 157 modules total (verified by
+feature owns its own DOM, state, and logic. 160 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -1354,7 +1354,7 @@ Every export/download surface is non-overwriting by construction in exactly one 
 
 Project portability (D-EX-4/D-EX-5): project export v2 carries config + conversations + linked documents/notes/files/webpages + plan as text (exports exclude local file paths by design); import creates fresh ids, so round-trip equality is by content. Whole-DB bytes round-trip via the CLI — `cli.backup_zip` → `cli.restore_zip` into a clean data dir, verified by row/value + byte equality and `integrity_check`. HTTP `/api/system/backup` stays removed (404) — the deliberate Phase 5 decision: a whole-DB export to any authenticated user would bypass per-file ownership, and no admin role exists. Standalone user-owned artifacts not linked to a project round-trip via the CLI backup (whole DB), not via project export. The single-owner-legacy rules are untouched: legacy documents/notes/webpages still drop on import with counts, no migration, no nullable `user_id`.
 
-Versioned migration utilities (D-EX-7/D-EX-8) live in the pure module `mainfiles/backend/schema_migration.py`: `migrate_project_snapshot(data)` (v1→v2 carries project + conversations verbatim, defaults the five v2 sections `documents/notes/files/webpages/plan` to `[]`, stamps version 2; v2 passes through after a structural check; missing/unknown/non-integer version → `ValueError`, never guess forward) and `migrate_settings(raw)` (the version marker is the `settingsVersion` key inside the stored blob, absent = version 0; v0→v1 drops unknown keys and resets invalid values to schema defaults, stamping `settingsVersion: 1`; an unknown future version → `ValueError`). Both return a report `{from_version, to_version, dropped_keys, reset_keys, changed}`. Deep validation stays at the import boundary (`POST /projects/import` via `_IMPORT_SCHEMA`); migration is a shape upgrade. Frontend `settings_schema.js` is the source of truth for keys/defaults; the Python module carries a hand-written 176-entry `SETTINGS_TABLE` of the same schema, pinned by a drift test that parses the JS file (the backend must not depend on frontend file layout at import time). CLI: `python -m cli migrate-project <in.json> <out.json>`.
+Versioned migration utilities (D-EX-7/D-EX-8) live in the pure module `mainfiles/backend/schema_migration.py`: `migrate_project_snapshot(data)` (v1→v2 carries project + conversations verbatim, defaults the five v2 sections `documents/notes/files/webpages/plan` to `[]`, stamps version 2; v2 passes through after a structural check; missing/unknown/non-integer version → `ValueError`, never guess forward) and `migrate_settings(raw)` (the version marker is the `settingsVersion` key inside the stored blob, absent = version 0; v0→v1 drops unknown keys and resets invalid values to schema defaults, stamping `settingsVersion: 1`; an unknown future version → `ValueError`). Both return a report `{from_version, to_version, dropped_keys, reset_keys, changed}`. Deep validation stays at the import boundary (`POST /projects/import` via `_IMPORT_SCHEMA`); migration is a shape upgrade. Frontend `settings_schema.js` is the source of truth for keys/defaults; the Python module carries a hand-written 177-entry `SETTINGS_TABLE` of the same schema, pinned by a drift test that parses the JS file (the backend must not depend on frontend file layout at import time). CLI: `python -m cli migrate-project <in.json> <out.json>`.
 
 Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored legacy blob on read and persists the migrated form (a one-time upgrade write derived from the user's own values); the response gains additive `migrated: bool` + `migration: {from_version, to_version, dropped_keys, reset_keys}` (empty/None when nothing changed) and the frontend reads only `data.settings`. A corrupt (non-JSON) stored blob still returns `{}` as before; a blob whose version is newer than the build (or a non-integer marker) serves `{}` with a migration error and the stored blob is left untouched — never guess, never destroy. `PUT /user/settings` validates every known key against the schema — wrong-typed value, out-of-range number, unknown select option, or non-list/bad-entry multiselect → 422 listing the bad keys, and nothing is stored. Unknown keys on PUT are dropped (migration) and reported as `dropped_keys`, not a 422, so old clients sending retired keys are not bricked. Boundary (D-EX-12): SG-0171 closes only the config/settings upgrade path; SG-0172–SG-0175 are untouched. No DB/alembic migration — settings live in the `user_preferences` blob, so there is no schema change.
 
@@ -1364,15 +1364,15 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (655 `test_*.py` files after Phase 46 complete: 649 top-level; 648 (642) at Phase 45 complete; 642 (636) at Phase 44 complete; 636 (630) at Phase 43 complete; 630 (624) at Phase 42 complete; 624 (618) at Phase 41 complete; 618 (612) at Phase 40 complete; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
+The test suite is a single unified tree at `tests/` (663 `test_*.py` files after Phase 47 complete: 657 top-level; 655 (649) at Phase 46 complete; 648 (642) at Phase 45 complete; 642 (636) at Phase 44 complete; 636 (630) at Phase 43 complete; 630 (624) at Phase 42 complete; 624 (618) at Phase 41 complete; 618 (612) at Phase 40 complete; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`). P36-CREATIVE-EVERYDAY (2026-12-16) adds eight no-AI everyday text actions (newspaper bill, parking charge, cricket run rate, SMS segments, candle batch, bread hydration, slow motion, subnet) on the existing `POST /everyday/text` route and `everyday_tool` agent tool — no new route, tool or table; see `docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`.
-Latest milestone (Phase 46 close,
-2026-12-17): **8,796 passed-equivalent / 0 genuine / 112 skipped of 8,933 collected** (reconciled in
-24 round-robin sections over 649 top-level files + integration 42/42: raw 8,779 passed / 42 failed /
-112 skipped — 25 known virtual-adapter LAN environment failures, 17 seam failures fixed and
+Latest milestone (Phase 47 close,
+2026-12-17): **8,900 passed-equivalent / 0 genuine / 112 skipped of 9,037 collected** (reconciled in
+24 round-robin sections over 657 top-level files + integration 42/42: raw 8,796 passed / 87 failed /
+112 skipped — 25 known virtual-adapter LAN environment failures, 62 seam failures fixed and
 delta-verified; no single green full run claimed); smoke 155 PASS, tabs 406 PASS, fresh-DB
-desktop+mobile zero page errors. The Phase 45 milestone was 8,727 passed-equivalent of 8,864; the Phase 44 milestone was 8,634 passed-equivalent of 8,771; the Phase 43 milestone was 8,576 passed-equivalent of 8,713; the Phase 42 milestone was 8,563 passed-equivalent of 8,700; the Phase 41 milestone was 8,501 passed-equivalent of 8,640; the Phase 40 milestone was 8,429 passed-equivalent of 8,568 (whole-night A-to-Z + live tiny-local-model testing followed it; reports `docs/planning/phase40/P40-NIGHT-TESTING.md` and `P40-LOCAL-MODEL-LIVE-TEST.md`); the Phase 39 milestone was 8,344 passed-equivalent of 8,481; the Phase 38 milestone was 8,267 passed-equivalent of 8,404. The white-box/black-box verification + Q1–Q3 refinement that
+desktop+mobile zero page errors. The Phase 46 milestone was 8,796 passed-equivalent of 8,933. The Phase 45 milestone was 8,727 passed-equivalent of 8,864; the Phase 44 milestone was 8,634 passed-equivalent of 8,771; the Phase 43 milestone was 8,576 passed-equivalent of 8,713; the Phase 42 milestone was 8,563 passed-equivalent of 8,700; the Phase 41 milestone was 8,501 passed-equivalent of 8,640; the Phase 40 milestone was 8,429 passed-equivalent of 8,568 (whole-night A-to-Z + live tiny-local-model testing followed it; reports `docs/planning/phase40/P40-NIGHT-TESTING.md` and `P40-LOCAL-MODEL-LIVE-TEST.md`); the Phase 39 milestone was 8,344 passed-equivalent of 8,481; the Phase 38 milestone was 8,267 passed-equivalent of 8,404. The white-box/black-box verification + Q1–Q3 refinement that
 followed Phase 30, before Phase 31 (2026-12-16, `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`)
 is not a new full-suite milestone claim: its final regression was tabs 406 PASS
 + smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
@@ -1382,7 +1382,7 @@ classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 37 mile
 (8,202 passed-equivalent of 8,314), Phase 36 milestone
 (8,112 passed-equivalent of 8,249) and Phase 35 milestone
 (8,041 passed-equivalent of 8,178) are the prior records; the
-Phase 46 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+Phase 47 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -1423,7 +1423,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 158 frontend JS files (1 `app.js` + 3 `core/` + 114 `features/` + 33 `shared/` + 7
+all 160 frontend JS files (1 `app.js` + 3 `core/` + 116 `features/` + 33 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -3016,7 +3016,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 ```
 
 
-> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 184 tables.
+> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 185 tables.
 
 | Table | Defined in |
 | --- | --- |
@@ -3188,6 +3188,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `team_tasks` | `mainfiles/backend/team_mailbox.py` |
 | `team_verdicts` | `mainfiles/backend/team_pipeline.py` |
 | `telemetry_configs` | `mainfiles/backend/telemetry_export.py` |
+| `telling_events` | `mainfiles/backend/telling_models.py` |
 | `tool_call_journal` | `mainfiles/backend/run_guardrails.py` |
 | `tool_permissions` | `mainfiles/backend/models.py` |
 | `totp_credentials` | `mainfiles/backend/account_security.py` |
@@ -3205,7 +3206,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `workflow_versions` | `mainfiles/backend/workflows.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 184 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 185 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
 
 ### 13.4 Startup Sequence
@@ -3295,7 +3296,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 46 to Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 47 to Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3556,7 +3557,20 @@ re-based the hash pin, served 2,344,061 B), lazy 102 modules /
 Milestone 8,796 passed-equivalent / 0 genuine / 112 skipped of
 8,933, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
 `805c5ee4` and pulled/retested, Phase 45–46 local only; chat not
-claimed fixed for the owner until his laptop retest. (Historical
+claimed fixed for the owner until his laptop retest.
+Phase 47 complete (2026-12-17; Jarvis core workflow/surface/telling/voice
+slices in code, REQ-L, UI40, office 471 functions/everyday/perf, seams
+`b2a775fa`/`cc81cfee`/`2a16090f`): **663 test files** (657 top-level),
+**177 settings** (schema, `messageActionsVisibility`), **160 frontend JS**,
+first-load 448,426 B gz (6,574 B headroom under the 455,000 budget), OpenAPI
+paths 2,352 (telling +8 routes, voice +2; served 2,359,608 B), lazy 102
+modules / 1,291 routes, 178 icons, 78 tools, 185 tables, Alembic 69
+(single head `p47tell1a2b3`), coverage 86.39% last measured.
+Milestone 8,900 passed-equivalent / 0 genuine / 112 skipped of
+9,037, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
+`805c5ee4` and pulled/retested, Phase 45–47 local only; chat not
+claimed fixed for the owner until his laptop retest, workflow/surface/
+telling/voice retest pending. (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
@@ -4199,3 +4213,26 @@ first-load 444,427 B gz. Counts 729/4/0. Phase 44 pushed
 `805c5ee4` and pulled/retested; Phase 45–46 local only. Chat
 not claimed fixed for him until his laptop retest. See RESUME
 Phase 46 COMPLETE section.
+
+Phase 47 close (2026-12-17): Jarvis core slices in code — workflow
+graph tools, capability manifest + surface/settings/model tools
+with visible execution, proactive telling engine, voice = chat
+(same registry/approval; wake word + SG-0676 honestly open),
+REQ-L Open Ultron (116 given links), UI round 40 + message-actions
+setting (177 settings), spreadsheet BESSELI/J/K/Y/DELTA/GESTEP/
+FREQUENCY/REPLACE/EXPAND/ENCODEURL both engines (471 functions),
+8 everyday tools, formula parse cache; milestone 8,900
+passed-equivalent / 0 genuine / 112 skipped of 9,037 (24
+round-robin sections + integration 42/42: raw 8,796/87/112, 25
+known virtual-adapter LAN failures, 62 seam failures fixed and
+delta-verified; no single green full run claimed), tabs 406 +
+smoke 155, real local model qwen2.5:0.5b streaming probe (cold
+TTFT 4.30s/64 chunks, warm 0.23s). Shape 1,339 routes / 111
+modules / 185 tables / Alembic 69 / 160 JS / 663 test files (657
+top-level) / 29 tabs / 78 tools / 46 step types / 177 settings /
+49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills /
+lazy 102/1,291 / first-load 448,426 B gz. Counts 729/4/0. Phase
+44 pushed `805c5ee4` and pulled/retested; Phase 45–47 local only.
+Chat not claimed fixed for him until his laptop retest;
+workflow/surface/telling/voice retest pending. See RESUME
+Phase 47 COMPLETE section.

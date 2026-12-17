@@ -2,7 +2,7 @@
 
 Complete per-path map of copied or adapted code (rows A1–A130 through
 Phase 29 P29-REF; P18-PLAN/P19-PLAN extend A128 and P18/P20/P21-EXTRACT extend
-A129, the remaining Phase 18–46 batches (other than P29-REF) and the
+A129, the remaining Phase 18–47 batches (other than P29-REF) and the
 2026-12-16 verification/Q1–Q3 refinement are Sangam-original with no new row).
 Generated 2026-12-05 (P0 cluster D) and extended per batch —
 each adapted mechanism gains its row in the batch that lands it;
