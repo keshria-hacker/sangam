@@ -43,8 +43,16 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.Column("updated_at", sa.DateTime(), nullable=False),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("dedupe_key", name="uq_telling_events_dedupe_key"),
     )
+    # Index set mirrors the model exactly (column index=True flags
+    # plus the two composite indexes).
+    op.create_index("ix_telling_events_user_id", "telling_events", ["user_id"])
+    op.create_index("ix_telling_events_source", "telling_events", ["source"])
+    op.create_index("ix_telling_events_importance",
+                    "telling_events", ["importance"])
+    op.create_index("ix_telling_events_dedupe_key",
+                    "telling_events", ["dedupe_key"], unique=True)
+    op.create_index("ix_telling_events_status", "telling_events", ["status"])
     op.create_index("ix_telling_events_user_status",
                     "telling_events", ["user_id", "status"])
     op.create_index("ix_telling_events_user_deliver",
@@ -52,8 +60,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_telling_events_user_deliver",
-                  table_name="telling_events")
-    op.drop_index("ix_telling_events_user_status",
-                  table_name="telling_events")
+    for index in ("ix_telling_events_user_deliver",
+                  "ix_telling_events_user_status",
+                  "ix_telling_events_status",
+                  "ix_telling_events_dedupe_key",
+                  "ix_telling_events_importance",
+                  "ix_telling_events_source",
+                  "ix_telling_events_user_id"):
+        op.drop_index(index, table_name="telling_events")
     op.drop_table("telling_events")

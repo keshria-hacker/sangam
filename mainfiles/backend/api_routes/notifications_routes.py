@@ -15,6 +15,7 @@ from ..auth import get_current_user
 from ..database import get_db
 from ..models import Notification
 from ..notifications import reconcile_scheduled_notifications
+from ..telling_models import TellingEvent  # noqa: F401 — P47-TELLING table registration at startup
 from .common import router
 
 
