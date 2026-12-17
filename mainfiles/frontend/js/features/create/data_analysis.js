@@ -46,7 +46,16 @@ function cellText(value) {
   return String(value);
 }
 
+// P46-UI39: malformed columns/rows render plainly, never crash.
+function normalizeColumns(columns) {
+  if (!Array.isArray(columns)) return [];
+  return columns.filter((c) => c && typeof c === 'object' && c.name != null)
+    .map((c) => ({ name: String(c.name), kind: String(c.kind || 'text') }));
+}
+
 function sampleTable(columns, rows) {
+  columns = normalizeColumns(columns);
+  rows = Array.isArray(rows) ? rows.filter((r) => r && typeof r === 'object') : [];
   if (!rows.length) return '<p class="settings-hint">No rows.</p>';
   const head = columns.map((c) => `<th scope="col">${escapeHtml(c.name)} (${escapeHtml(c.kind)})</th>`).join('');
   const body = rows.map((row) => `<tr>${columns.map((c) => `<td>${escapeHtml(cellText(row[c.name]))}</td>`).join('')}</tr>`).join('');
@@ -54,16 +63,25 @@ function sampleTable(columns, rows) {
 }
 
 function statsTable(stats) {
-  const entries = Object.entries(stats?.columns || {});
+  const cols = (stats?.columns && typeof stats.columns === 'object'
+    && !Array.isArray(stats.columns)) ? stats.columns : {};
+  const entries = Object.entries(cols);
   if (!entries.length) return '<p class="settings-hint">No numeric columns.</p>';
+  const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== ''
+    ? Number(v).toFixed(4) : '—');
   const rows = entries.map(([name, s]) => {
-    if (!s.count) return `<tr><th scope="row">${escapeHtml(name)}</th><td colspan="6">No numeric values.</td></tr>`;
-    return `<tr><th scope="row">${escapeHtml(name)}</th><td>${s.count}</td><td>${s.mean.toFixed(4)}</td>`
-      + `<td>${s.median.toFixed(4)}</td><td>${s.stdev.toFixed(4)}</td>`
-      + `<td>${s.min}</td><td>${s.max}</td></tr>`;
+    if (!s || typeof s !== 'object' || !Number(s.count)
+        || !Number.isFinite(Number(s.mean))) {
+      return `<tr><th scope="row">${escapeHtml(name)}</th><td colspan="6">No numeric values.</td></tr>`;
+    }
+    return `<tr><th scope="row">${escapeHtml(name)}</th><td>${Number(s.count)}</td><td>${num(s.mean)}</td>`
+      + `<td>${num(s.median)}</td><td>${num(s.stdev)}</td>`
+      + `<td>${escapeHtml(cellText(s.min))}</td><td>${escapeHtml(cellText(s.max))}</td></tr>`;
   }).join('');
-  const correlations = (stats?.correlations || []).map((c) => {
-    const value = c.value === null ? 'undefined (constant column)' : c.value.toFixed(4);
+  const correlations = (Array.isArray(stats?.correlations)
+    ? stats.correlations.filter((c) => c && typeof c === 'object') : []).map((c) => {
+    const value = c.value === null || !Number.isFinite(Number(c.value))
+      ? 'undefined (constant column)' : Number(c.value).toFixed(4);
     return `<p class="settings-hint">Correlation ${escapeHtml(c.x)} / ${escapeHtml(c.y)}: ${escapeHtml(value)}</p>`;
   }).join('');
   return `<table class="data-table"><thead><tr><th scope="col">Column</th><th scope="col">Count</th>`
@@ -170,7 +188,9 @@ export async function renderDataSection(container) {
   }
   function syncRunEnabled() {
     $('#daRun').disabled = starting || runActive || loading || !dataset || csvStale();
-    $('#daLoad').disabled = loading || runActive;
+    // P46-UI39: Load during a starting run swapped the dataset
+    // under the run that was just starting.
+    $('#daLoad').disabled = loading || runActive || starting;
   }
   ['#daCsv', '#daName'].forEach((sel) => $(sel).addEventListener('input', () => {
     if (csvStale() && !runActive) {
@@ -182,7 +202,11 @@ export async function renderDataSection(container) {
   }));
   // Editing operations after a large-run confirmation prompt cancels
   // that confirmation: it was for the earlier operations.
+  let resultsShown = false;
   opsEl.addEventListener('input', () => {
+    if (resultsShown && !runActive && !starting) {
+      statusEl.textContent = 'The operations changed — the results below are for the earlier operations. Run the analysis again for the operations now picked.';
+    }
     if (pendingRun && !$('#daConfirmBox').hidden) {
       pendingRun = null;
       $('#daConfirmBox').hidden = true;
@@ -209,17 +233,18 @@ export async function renderDataSection(container) {
   }
 
   function renderArtifact(run) {
-    const steps = run.steps || {};
+    if (!run || typeof run !== 'object') return;
+    const steps = (run.steps && typeof run.steps === 'object') ? run.steps : {};
     const cleaning = steps.cleaning?.result;
     const statistics = steps.statistics?.result;
     const chart = steps.chart?.result?.chart;
     const result = run.result;
     let html = '';
     if (cleaning) {
-      html += `<h3>Cleaned data</h3><p class="settings-hint">${cleaning.before_rows} rows before, `
-        + `${cleaning.after_rows} rows after.</p>`;
-      if (cleaning.op_reports?.length) {
-        html += `<ul>${cleaning.op_reports.map((r) => `<li>${escapeHtml(r.op)}: ${
+      html += `<h3>Cleaned data</h3><p class="settings-hint">${Number(cleaning.before_rows) || 0} rows before, `
+        + `${Number(cleaning.after_rows) || 0} rows after.</p>`;
+      if (Array.isArray(cleaning.op_reports) && cleaning.op_reports.length) {
+        html += `<ul>${cleaning.op_reports.filter((r) => r && typeof r === 'object').map((r) => `<li>${escapeHtml(r.op)}: ${
           escapeHtml(Object.entries(r).filter(([k]) => k !== 'op')
             .map(([k, v]) => `${k} ${v}`).join(', '))}</li>`).join('')}</ul>`;
       }
@@ -247,12 +272,13 @@ export async function renderDataSection(container) {
         + `<button type="button" class="btn-secondary" id="daInsertDoc">Insert results into a document</button>`
         + `<p class="settings-hint" id="daInsertStatus" role="status"></p>`
         + `<details class="data-method"><summary>Method and assumptions</summary><ul>`
-        + `${(result.method || []).map((m) => `<li>${escapeHtml(m)}</li>`).join('')}`
-        + `${(result.assumptions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join('')}</ul></details>`;
+        + `${(Array.isArray(result.method) ? result.method : []).map((m) => `<li>${escapeHtml(m)}</li>`).join('')}`
+        + `${(Array.isArray(result.assumptions) ? result.assumptions : []).map((a) => `<li>${escapeHtml(a)}</li>`).join('')}</ul></details>`;
     }
     if (run.status === 'failed') {
       html += `<p class="team-error" role="alert">Run failed: ${escapeHtml(run.error || 'Unknown error')}</p>`;
     }
+    if (html) resultsShown = true;
     if (artifactEl.dataset.html === html) return;
     artifactEl.dataset.html = html;
     const activeId = artifactEl.contains(document.activeElement) ? document.activeElement.id : null;
@@ -269,6 +295,10 @@ export async function renderDataSection(container) {
       }
       insertBtn.addEventListener('click', async () => {
         if (insertBtn.disabled || insertBusy || insertedRunId === thisRun) return;
+        if (!lastReport) {
+          $('#daInsertStatus').textContent = 'This run has no report to insert, so no document was created.';
+          return;
+        }
         insertBusy = true;
         insertBtn.disabled = true;
         const insertStatus = $('#daInsertStatus');
@@ -278,6 +308,7 @@ export async function renderDataSection(container) {
             type: 'doc', content: lastReport,
           });
           const artifact = await response.json();
+          if (!artifact?.id) throw new Error('The document was not returned, so Sangam cannot say it was created.');
           insertedRunId = thisRun;
           insertStatus.textContent = `Inserted into document “${artifact.title || artifact.id}”.`;
           showToast({ type: 'success', title: 'Document created',
@@ -311,6 +342,7 @@ export async function renderDataSection(container) {
       runEtag = res.headers.get('etag') || runEtag;
       const run = await res.json();
       if (thisRun !== runId) return;
+      if (!run || typeof run !== 'object') throw new Error('bad run answer');
       pollFailures = 0;
       retryBtn.hidden = true;
       renderSteps(run.steps);
@@ -431,6 +463,7 @@ export async function renderDataSection(container) {
       const response = await apiPost('/data-analysis/runs',
         { dataset_id: dataset.id, ops: spec.ops, claim: spec.claim, confirmed });
       const run = await response.json();
+      if (!run?.id) throw new Error('The run start did not return a run id, so Sangam cannot follow it here. Check Activity before starting another.');
       pendingRun = null;
       runActive = true;
       pollFailures = 0;
@@ -444,8 +477,8 @@ export async function renderDataSection(container) {
       if (err.status === 409 && err.detail?.confirm_required) {
         pendingRun = { spec };
         const preview = err.detail.preview || {};
-        $('#daConfirmText').textContent = `This dataset has ${preview.row_count ?? '?'} rows `
-          + `(${preview.estimated_cells ?? '?'} estimated cells). Confirm to run the analysis with the operations above, or cancel.`;
+        $('#daConfirmText').textContent = `This dataset has ${Number(preview.row_count) || '?'} rows `
+          + `(${Number(preview.estimated_cells) || '?'} estimated cells). Confirm to run the analysis with the operations above, or cancel.`;
         $('#daConfirmBox').hidden = false;
         statusEl.textContent = 'Confirmation needed before this large run starts.';
         $('#daConfirm').focus();
@@ -460,8 +493,7 @@ export async function renderDataSection(container) {
   }
 
   $('#daLoad').addEventListener('click', async (ev) => {
-    if (loading) return;
-    if (runActive) return;
+    if (loading || runActive || starting) return;
     const name = $('#daName').value.trim() || 'Untitled dataset';
     const csvText = $('#daCsv').value;
     if (!csvText.trim()) {
@@ -476,23 +508,39 @@ export async function renderDataSection(container) {
     statusEl.textContent = 'Loading dataset…';
     try {
       const response = await apiPost('/data-analysis/datasets', { name, csv_text: csvText });
-      dataset = await response.json();
+      const loaded = await response.json();
+      // P46-UI39: validate before swapping state — a malformed
+      // answer used to half-load (dataset set, screen crashed).
+      const preview = (loaded?.preview && typeof loaded.preview === 'object')
+        ? loaded.preview : {};
+      if (!loaded?.id || !Array.isArray(preview.columns)) {
+        throw new Error('The dataset answer came back incomplete, so nothing was loaded from it.');
+      }
+      dataset = loaded;
       loadedCsv = csvText;
       loadedName = name;
-      const preview = dataset.preview || {};
-      const columns = preview.columns || [];
-      previewEl.innerHTML = `<h3>Preview — ${escapeHtml(dataset.name)}</h3>`
-        + `<p class="settings-hint">${preview.row_count} rows · `
-        + `${preview.estimated_cells} estimated cells · first ${Math.min(PREVIEW_ROWS, preview.row_count ?? PREVIEW_ROWS)} rows shown.</p>`
-        + (preview.warnings || []).map((w) => `<p class="team-error">${escapeHtml(w)}</p>`).join('')
+      resultsShown = false;
+      const columns = normalizeColumns(preview.columns);
+      previewEl.innerHTML = `<h3>Preview — ${escapeHtml(dataset.name || name)}</h3>`
+        + `<p class="settings-hint">${Number(preview.row_count) || 0} rows · `
+        + `${Number(preview.estimated_cells) || 0} estimated cells · first ${Math.min(PREVIEW_ROWS, Number(preview.row_count) || PREVIEW_ROWS)} rows shown.</p>`
+        + (Array.isArray(preview.warnings) ? preview.warnings : [])
+          .map((w) => `<p class="team-error">${escapeHtml(w)}</p>`).join('')
         + sampleTable(columns, preview.sample_rows || []);
       const fillSelect = $('#daFillColumn');
       const claimSelect = $('#daClaimColumn');
+      const fillBefore = fillSelect.value;
+      const claimBefore = claimSelect.value;
       fillSelect.innerHTML = '<option value="">— none —</option>'
         + columns.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
       claimSelect.innerHTML = '<option value="">— none —</option>'
         + columns.filter((c) => c.kind === 'numeric')
           .map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join('');
+      // Keep column picks that still exist in the new dataset.
+      if (columns.some((c) => c.name === fillBefore)) fillSelect.value = fillBefore;
+      if (columns.some((c) => c.name === claimBefore && c.kind === 'numeric')) {
+        claimSelect.value = claimBefore;
+      }
       opsEl.hidden = false;
       artifactEl.innerHTML = '';
       artifactEl.dataset.html = '';

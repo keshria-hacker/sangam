@@ -1,5 +1,21 @@
 # Sangam changelog
 
+## Phase 46 (2026-12-17)
+- UI round 39 (Design/Poster/Data unseen-state honesty):
+  failed guide checks, preview refreshes, saved-poster and
+  picture refreshes keep what is shown, labelled "may be out
+  of date", instead of wiping to fake-empty/fake-clean;
+  malformed guide/poster/data/stats rows render plainly;
+  poster save/open/download and data run/insert never claim
+  success on an empty answer; a picture decoded after the
+  page changed no longer lands on the new poster; Load cannot
+  race a starting data run; edited brief/operations label the
+  shown preview/results as the earlier words'. New setting
+  "Design preview opens at" (176 settings). Mobile:
+  Design/Poster/Data controls, Data checkbox labels and
+  Poster/Design summaries floored at 44px on coarse pointers.
+  Detail: `docs/planning/phase46/P46-UI39.md`.
+
 ## Phase 45 (2026-12-17)
 - Seam-2 fix: Files keyboard focus is preserved across a
   reload — the inert freeze no longer drops focus to the page

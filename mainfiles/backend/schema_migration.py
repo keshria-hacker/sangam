@@ -285,6 +285,9 @@ SETTINGS_TABLE: dict[str, dict] = {
     "filesDefaultSort": {"type": "select", "default": "newest",
                          "options": ["newest", "oldest", "name", "name_desc",
                                      "largest", "smallest"]},
+    # P46-UI39: design preview opening width (mirrors settings_schema.js).
+    "designPreviewWidth": {"type": "select", "default": "fit",
+                           "options": ["fit", "390", "768", "1280"]},
 }
 
 
