@@ -213,7 +213,9 @@ once, Apply really disables while applying; Calendar/Email/
 Automations UI37 — unseen states stay honest and the calendar
 opening view is the user's choice; Library/Files/Code UI38 —
 unseen states stay honest, Files stale rows go inert with focus
-restored, and the Files opening sort is the user's choice); one calm
+restored, and the Files opening sort is the user's choice;
+Design/Poster/Data UI39 — unseen states stay honest and the
+Design preview opening width is the user's choice); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
@@ -228,7 +230,8 @@ it); letter spacing, exact chat width and space between messages
 (`codeLinesWrap`, UI35) and the usage screen opening range
 (`analyticsDefaultRange`, UI36) and the calendar opening view
 (`calendarDefaultView`, UI37) and the Files opening sort
-(`filesDefaultSort`, UI38) are plain Appearance/Chat
+(`filesDefaultSort`, UI38) and the Design preview opening
+width (`designPreviewWidth`, UI39) are plain Appearance/Chat
 settings, and the details/inspector panel width is the user's
 (240–560px, UI33; phones still stack it full-width); verify in a
 real browser at desktop and mobile widths, empty and data-filled.

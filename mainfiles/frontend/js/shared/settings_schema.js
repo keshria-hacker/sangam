@@ -171,6 +171,11 @@ export const SETTINGS_SCHEMA = [
               { v: 'name', l: 'Name (A to Z)' }, { v: 'name_desc', l: 'Name (Z to A)' },
               { v: 'largest', l: 'Largest first' }, { v: 'smallest', l: 'Smallest first' }],
     default: 'newest', category: 'general' },
+  // P46-UI39: design preview width was fixed at Fit workspace.
+  { key: 'designPreviewWidth', label: 'Design preview opens at', description: 'How wide the Design preview is when it opens. You can still change it there each time.', type: 'select',
+    options: [{ v: 'fit', l: 'Fit workspace' }, { v: '390', l: 'Phone (390 px)' },
+              { v: '768', l: 'Tablet (768 px)' }, { v: '1280', l: 'Desktop (1280 px)' }],
+    default: 'fit', category: 'general' },
 
   // ---- Chat & Composer ----
   { key: 'composerSendKey', label: 'Send message with', type: 'select',

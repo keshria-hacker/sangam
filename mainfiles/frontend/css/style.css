@@ -6260,3 +6260,16 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 .msg.user .msg-content{padding:var(--space-5) var(--space-7);}
 .welcome-screen{padding:6vh var(--space-5) 4vh;}
 .chat-failed-turn{margin-block:var(--space-2);}
+/* P46-UI39 mobile: Design/Poster/Data form controls, Data checkbox
+   labels and Poster summaries were under the 44px touch floor on
+   coarse pointers. Desktop unchanged; 16px form text already
+   floored above. */
+@media (pointer:coarse){
+  .design-studio :is(select,input:not([type="checkbox"]):not([type="file"]),textarea){min-height:44px;}
+  .poster-studio :is(select,input:not([type="checkbox"]):not([type="color"]):not([type="file"])){min-height:44px;}
+  .data-analysis :is(select,input:not([type="checkbox"]),textarea){min-height:44px;}
+  .data-analysis label:has(> input[type="checkbox"]){min-height:44px;display:flex;align-items:center;gap:var(--space-3);}
+  .poster-studio summary{min-height:44px;display:flex;align-items:center;}
+  .design-studio summary{min-height:44px;display:flex;align-items:center;}
+  .poster-check{min-height:44px;display:inline-flex;align-items:center;gap:var(--space-3);}
+}
