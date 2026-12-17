@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from backend.run_history import scrub_replay_value
 from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
+from backend.spec_chain import CHAIN_BUSY
 from fastapi import Depends, HTTPException
 from pydantic import Field
 from sqlalchemy import desc, select, update
@@ -66,10 +67,9 @@ class AdvanceIn(KeyedIn):
 
 
 # P42-AUTO-AGENT: one chain mutation per pipeline at a time
-# across different intents (the chain is sequential by design;
-# concurrent advances/runs minted duplicate rows/rounds).
-# Same-intent twins are claimed durably before produce.
-_CHAIN_BUSY: set[str] = set()
+# across different intents; P43 shares the set with the
+# spec-workflow routes via spec_chain.CHAIN_BUSY.
+_CHAIN_BUSY = CHAIN_BUSY
 
 
 def _owner(pipe: EngineeringPipeline | None = None) -> str:

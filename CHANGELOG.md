@@ -1,5 +1,19 @@
 # Sangam changelog
 
+## Phase 43 (in progress, 2026-12-17)
+
+- Automation/agent: project spec create, chain converge, bug
+  create/fix/verify and idea create/advance exactly-once (one
+  claimed intent, pre-effect refusals, one chain mutation per
+  pipeline shared with engineering routes); a verified bug can
+  no longer be flipped by a later verdict; test-command output
+  secret-scrubbed at the source; Windows backslash test-command
+  paths split correctly; deferred-approval decisions apply
+  exactly once under a lock; weaker-model draft repair for
+  numeric ids, cased/hyphenated step types and string configs
+  (drafts still never saved or activated). Detail:
+  `docs/planning/phase43/P43-AUTO-AGENT.md`.
+
 ## Phase 42 (2026-12-17)
 - Spreadsheet: bond-coupon family (PRICE/YIELD,
   COUP*, DURATION/MDURATION, ACCRINT/ACCRINTM,
