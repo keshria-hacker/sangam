@@ -95,6 +95,31 @@
   452,642 -> 452,999 B gz (budget 455,000 not raised). 8 new
   tests passed, neighbours 58 passed. Counts 729/4/0; owner
   phone retest pending. Detail: `docs/planning/phase50/P50-PERF.md`.
+## Phase 50 (2026-12-17) — P50-AUTO
+- Workflow canvas spend routes gated: playground step and
+  test-node executed llm/agent/skill/image/voice/sub-workflow
+  steps with no idempotency key and no budget reserve (the
+  agent tool was gated, the HTTP siblings were not). Spend
+  steps now reserve the worst case before the claim — corrupt
+  caps fail closed keyed and unkeyed, local/free models never
+  cap-refused — and keyed retries replay secret-scrubbed
+  instead of spending again; pure steps keep legacy shape.
+- Remaining create siblings exactly-once: artifact duplicate/
+  from-data/regenerate/import-external/import-sheet, chat
+  branch/import, diagram brand create claim one intent each
+  (header key where the body is the file); refusals burn no
+  intent, exact titles ride shown-once, stored replays are
+  secret-scrubbed, unkeyed callers unchanged. Regenerate also
+  CAS-claims the artifact row (no duplicate version numbers).
+- Notebook last-writer-wins closed: note update honours
+  expected title/content under the mutation lock (4-way
+  same-expected saves land one), notebook update honours
+  expected_updated_at, source context honours
+  expected_context_mode — stale saves answer a plain 409.
+- Automation run-now failure/replay text secret-scrubbed (a
+  labelled secret in a provider error rode back raw).
+  Counts 729/4/0; owner laptop/phone retest pending, no push.
+  Record: `docs/planning/phase50/P50-AUTO.md`.
 
 ## Phase 49 COMPLETE (2026-12-17)
 - Phase 49 COMPLETE (2026-12-17): undo coverage depth (calendar/automation/life/task/goal/project journal with conflict guards, user-click delete journaling, retention honesty, bell-panel undo list), night idea mining (suggestion-only, no model/spend/write, redacted, no-repeat) + Night work UI surface (queue/caps/morning report/cancel, honest empty states; +1 route GET /night/suggestions, tabs 29→30, Work sections 11→12, surfaces 37), wake detector lab-proven (sherpa-onnx proven in scratch, product wake word honestly still gated/not shipped, SG-0676 stays Partial), UI round 42 chat parity (copy works on LAN phone, typed draft never replaced, dead regenerate/continue explain, malformed content, audio cap, jump-button new-below, copyMessageFormat setting 179), office DBCS/width text family in both engines (488 functions; CELL/INFO stay #NAME?, no faked platform identity) + 8 everyday tools, perf startup init_db 210→11 statements + conditional chat-list reload (304/0B) + chat/artifact exactly-once creates, docs accuracy + search/extraction depth; milestone 9,078 passed-equivalent / 0 genuine / 112 skipped of 9,215 (24 round-robin sections over 673 top-level files + integration 42/42 reconciled: raw 9,016 passed / 87 failed / 112 skipped — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 62 shape/genuine failures fixed and delta-verified 225 passed / 0 failed / 1 skipped over the 22 previously-failing non-LAN files; no single green full run claimed), browser tabs 406 PASS + smoke 155 PASS, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files (673 top-level) / 30 tabs / 86 tools / 46 step types / 179 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 452,642 B gz (budget 455,000). Counts 729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested on his laptop; Phase 45–49 local only, push offer pending his answer, no further push without fresh explicit instruction. Owner retest pending (chat/undo/night/UI42 landed in code only, not claimed fixed for him); QR pairing works on real phone, mobile-quality retest pending. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched.

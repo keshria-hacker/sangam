@@ -257,6 +257,7 @@ export async function renderDiagramsSection(bodyEl) {
   let openedId = null;
   let pendingSaveKey = null; // P49-PERF: create intent, cleared on success
   let pendingCopyKey = null; // P50-PERF: duplicate intent {id, key}
+  let pendingBrandKey = null; // P50-AUTO: diagram-brand intent
   let openedTitle = '';
   let openedVersion = null;
   let savedBrand = JSON.stringify(['', '']);
@@ -713,7 +714,13 @@ export async function renderDiagramsSection(bodyEl) {
     if (!name) { showToast({ type: 'info', title: 'Name your brand first' }); markInvalid(brandName); return; }
     brandCreate.disabled = true;
     try {
-      await post('/diagrams/brands', { name, accent });
+      // P50-AUTO: one intent per brand save (diagram-brand).
+      pendingBrandKey = pendingBrandKey
+        || globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      await post('/diagrams/brands',
+        { name, accent, idempotency_key: pendingBrandKey });
+      pendingBrandKey = null;
       if (!bodyEl.isConnected) return;
       savedBrand = submitted;
       syncBrand();

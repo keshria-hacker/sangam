@@ -633,48 +633,88 @@ async def import_chat_transcript(
 ):
     """Restore a Sangam transcript, or import a foreign chat export (P7-1)."""
     kind, parsed = _parse_import_file(await _read_import_body(request))
-    if kind == "foreign":
-        return await _import_foreign(db, request, current_user, parsed)
-    transcript = parsed
+    # P50-AUTO: exactly-once sibling — the body is the file
+    # itself, so the intent key rides X-Idempotency-Key
+    # (project-import precedent). Parse refusals above burn no
+    # intent; a Sangam transcript's chronology is checked here
+    # too, before the claim. Foreign imports keep their
+    # fingerprint dedupe inside produce. Exact titles ride
+    # shown_once; the stored replay is secret-scrubbed.
+    from ..run_guardrails import clean_client_idempotency_key
+    from ..single_call_once import rollback_on_error, run_create_once
 
-    source = transcript.conversation
-    now = datetime.now(UTC).replace(tzinfo=None)
-    created_at = _transcript_date(source.created_at) if source.created_at else now
-    previous = next((_transcript_date(msg.created_at) for msg in transcript.messages if msg.created_at), created_at)
-    # Exports-owner-fields batch (SG-0094/SG-0147): a chat whose export
-    # provenance says legacy is imported OWNERLESS (owner_id None) so it
-    # stays visible/claimable via POST /api/chats/{id}/claim instead of
-    # being silently stolen by the importer. An owned-provenance chat is
-    # imported importer-owned (the opaque owner id is installation-local
-    # and is never treated as cross-install identity). An old export
-    # with no provenance imports importer-owned, exactly as before.
-    legacy = provenance_is_legacy(source.provenance)
-    chat = Chat(title=source.title.strip() or "Imported conversation",
-                owner_id=None if legacy else current_user.id,
-                model=source.model, created_at=created_at, updated_at=now,
-                use_saved_memory=await new_chat_uses_saved_memory(db, current_user.id, request))
-    db.add(chat)
-    await db.flush()
-    if source.provenance is not None:
-        from ..security_guardrails import audit_row
+    raw_key = request.headers.get("x-idempotency-key")
+    if raw_key is not None and len(raw_key) > 128:
+        raise HTTPException(status_code=422,
+                            detail="Idempotency key is too long.")
+    try:
+        key = clean_client_idempotency_key(raw_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if kind != "foreign":
+        stamps = [_transcript_date(m.created_at)
+                  for m in parsed.messages if m.created_at]
+        if stamps != sorted(stamps):
+            raise HTTPException(
+                status_code=422,
+                detail="Conversation messages must be in "
+                       "chronological order.")
+    shown_once: dict = {}
 
-        db.add(audit_row(
-            run_id=chat.id, user_id=current_user.id, action="chat.import",
-            summary=(f"Chat {chat.id} imported by {current_user.id}; source "
-                     f"legacy={legacy}, owner_kind={source.provenance.owner_kind}."),
-        ))
-    for offset in range(0, len(transcript.messages), 500):
-        batch = []
-        for message in transcript.messages[offset:offset + 500]:
-            stamp = _transcript_date(message.created_at) if message.created_at else previous
-            if stamp < previous:
-                raise HTTPException(status_code=422, detail="Conversation messages must be in chronological order.")
-            batch.append({"chat_id": chat.id, "role": message.role, "content": message.content,
-                          "model": message.model, "created_at": stamp})
-            previous = stamp
-        await db.execute(Message.__table__.insert(), batch)
-    await db.commit()
-    return {"id": chat.id, "title": chat.title, "model": chat.model, "message_count": len(transcript.messages)}
+    async def _produce():
+        out = await _import_once()
+        shown_once.update(out)
+        return out
+
+    async def _import_once():
+        if kind == "foreign":
+            return await _import_foreign(db, request, current_user, parsed)
+        transcript = parsed
+
+        source = transcript.conversation
+        now = datetime.now(UTC).replace(tzinfo=None)
+        created_at = _transcript_date(source.created_at) if source.created_at else now
+        previous = next((_transcript_date(msg.created_at) for msg in transcript.messages if msg.created_at), created_at)
+        # Exports-owner-fields batch (SG-0094/SG-0147): a chat whose export
+        # provenance says legacy is imported OWNERLESS (owner_id None) so it
+        # stays visible/claimable via POST /api/chats/{id}/claim instead of
+        # being silently stolen by the importer. An owned-provenance chat is
+        # imported importer-owned (the opaque owner id is installation-local
+        # and is never treated as cross-install identity). An old export
+        # with no provenance imports importer-owned, exactly as before.
+        legacy = provenance_is_legacy(source.provenance)
+        chat = Chat(title=source.title.strip() or "Imported conversation",
+                    owner_id=None if legacy else current_user.id,
+                    model=source.model, created_at=created_at, updated_at=now,
+                    use_saved_memory=await new_chat_uses_saved_memory(db, current_user.id, request))
+        db.add(chat)
+        await db.flush()
+        if source.provenance is not None:
+            from ..security_guardrails import audit_row
+
+            db.add(audit_row(
+                run_id=chat.id, user_id=current_user.id, action="chat.import",
+                summary=(f"Chat {chat.id} imported by {current_user.id}; source "
+                         f"legacy={legacy}, owner_kind={source.provenance.owner_kind}."),
+            ))
+        for offset in range(0, len(transcript.messages), 500):
+            batch = []
+            for message in transcript.messages[offset:offset + 500]:
+                stamp = _transcript_date(message.created_at) if message.created_at else previous
+                if stamp < previous:
+                    raise HTTPException(status_code=422, detail="Conversation messages must be in chronological order.")
+                batch.append({"chat_id": chat.id, "role": message.role, "content": message.content,
+                              "model": message.model, "created_at": stamp})
+                previous = stamp
+            await db.execute(Message.__table__.insert(), batch)
+        await db.commit()
+        return {"id": chat.id, "title": chat.title, "model": chat.model, "message_count": len(transcript.messages)}
+
+    return await run_create_once(
+        current_user.id, scope="chat-import", label="chat import",
+        kind="chat", key=key,
+        produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
 
 
 async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str],
@@ -810,6 +850,10 @@ async def export_chat(
 
 
 class ChatBranchIn(BaseModel):
+    # P50-AUTO: one intent key per branch; validated by the
+    # shared client-key rule in the handler (deferred import,
+    # eager route module).
+    idempotency_key: str | None = Field(default=None, max_length=128)
     message_id: str = Field(min_length=1, max_length=12)
     content: str | None = Field(default=None, min_length=1, max_length=100_000)
     model: str = Field(min_length=1)
@@ -924,8 +968,8 @@ async def branch_chat(
         }
 
     return await run_create_once(
-        current_user.id, scope="chat-branch", label="branch",
-        kind="chat", key=key,
+        current_user.id, scope=f"chat-branch-{chat_id}",
+        label="branch", kind="chat", key=key,
         produce=rollback_on_error(db, _produce))
 
 
