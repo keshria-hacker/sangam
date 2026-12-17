@@ -1,0 +1,170 @@
+"""backend.voice.session — P47-VOICE: one assistant, voice + text.
+
+The voice session is NOT a second brain. A spoken turn is transcribed
+(server STT engine, or the browser's own voice typing when the user
+turned that on), sent through the SAME chat pipeline a typed turn
+uses — same model, same tool registry, same capability narrowing,
+same approval gate — and the reply is spoken back with the caption
+(the chat transcript itself) on screen. That is what makes the tool
+sets equal by construction instead of by a copied allowlist that
+drifts: the manifest below is derived from the live registry, and
+the parity pin in tests/test_p47_voice.py fails if voice and chat
+ever diverge beyond the recorded exceptions.
+
+Recorded exceptions (identical in chat, so parity still holds):
+the two chart tools are offered only when the turn actually asks
+for a chart (``requested_chart_tool`` in the provider loop) — in
+voice exactly as in text.
+
+The old ``/voice/ask`` direct-tool path stays as a small read-only
+utility (web search / arithmetic, no model). It is not the voice
+conversation and the manifest says so plainly.
+
+Approval by voice: the on-screen card always shows. A clear spoken
+yes/no may decide an ordinary approval; a sensitive one (delete /
+publish / spend / send / activate / run code or shell) is never
+decided by voice alone — the user taps Allow/Deny on screen. A
+misheard "yes" must not delete anything.
+
+Wake word: not shipped, and not faked. See WAKE_WORD below.
+SG-0676 (live real-time speech-to-speech) stays Partial: this is
+turn-based voice over the existing STT/TTS engines, honestly.
+"""
+from __future__ import annotations
+
+import re
+
+# Chart tools: conditional in BOTH chat and voice (offered only when
+# the turn asks for a chart). Kept in sync with tools/charts.py by
+# the parity pin, not by trust.
+CONDITIONAL_TOOLS = ("create_bar_chart", "create_line_chart")
+
+# Sensitive = a spoken yes alone must never authorise it. The chat
+# approval gate (providers.CHAT_APPROVAL_TOOLS: delete / publish /
+# spend / activate) plus shell/code execution and anything whose
+# name says delete/publish/send. The parity pin asserts the chat
+# gate is a subset of this set, so a new gated tool cannot slip
+# into voice-approvable by accident.
+_SENSITIVE_EXPLICIT = frozenset({
+    "calendar_delete_event", "delete_artifact", "delete_automation",
+    "delete_life_entry", "delete_note", "generate_image",
+    "publish_artifact", "render_motion_scene",
+    "set_automation_enabled", "speak_text",
+    "run_bash", "execute_code", "git_commit",
+})
+_SENSITIVE_PREFIXES = ("delete_", "publish_", "send_")
+
+WAKE_WORD = {
+    "available": False,
+    "reason": (
+        "No on-device wake-word engine is bundled with Sangam, and "
+        "the browser's speech recognition is not on-device in every "
+        "browser (audio may go to the browser vendor), so an "
+        "always-listening wake phrase would be neither private nor "
+        "honest to claim. Start a voice conversation with the "
+        "Voice button instead; the microphone is only on while "
+        "you are dictating or interrupting."
+    ),
+    "design": (
+        "When an on-device engine is chosen (a small local keyword "
+        "model, owner-approved always-on microphone, visible "
+        "listening indicator, custom phrase stored on this "
+        "computer), it should only start the same voice session "
+        "the Voice button starts — never a separate command path."
+    ),
+}
+
+
+def is_sensitive_tool(tool: str | None) -> bool:
+    """True when voice alone must not approve this tool."""
+    name = (tool or "").strip()
+    return name in _SENSITIVE_EXPLICIT or name.startswith(_SENSITIVE_PREFIXES)
+
+
+def voice_tool_manifest(enabled_tool_names) -> dict:
+    """The voice session's tool manifest, derived from the registry.
+
+    ``enabled_tool_names`` is the live chat registry's enabled set.
+    Voice gets exactly that set; the chart pair is conditional in
+    both modes. There is no voice-only allowlist to drift.
+    """
+    tools = sorted(set(enabled_tool_names))
+    conditional = [t for t in CONDITIONAL_TOOLS if t in tools]
+    return {
+        "tools": tools,
+        "tool_count": len(tools),
+        "conditional_tools": conditional,
+        "conditional_reason": (
+            "Chart tools are offered only when the turn asks for a "
+            "chart — the same rule in voice and in typed chat."),
+        "approval_tools": [t for t in tools if is_sensitive_tool(t)],
+        "same_as_chat": True,
+        "route": (
+            "A spoken turn is transcribed and sent through the same "
+            "chat pipeline as a typed turn (same model, tools, "
+            "capability narrowing and approval gate); the reply is "
+            "spoken back and shown as captions in the transcript."),
+        "direct_ask_tools": ["web_search", "calculate_arithmetic"],
+        "direct_ask_note": (
+            "/voice/ask is a small read-only utility with no model; "
+            "it is not the voice conversation."),
+    }
+
+
+# --- Spoken yes/no ---------------------------------------------------
+# Strict on purpose: a short utterance that is clearly one decision.
+# Anything longer, mixed, or hedged is ambiguous and decides
+# nothing — the card stays up and Sangam asks again / the user taps.
+_APPROVE = frozenset({
+    "yes", "yeah", "yep", "allow", "approve", "approved", "ok",
+    "okay", "go ahead", "do it", "yes please", "allow it",
+    "approve it", "yes allow", "yes approve",
+})
+_DENY = frozenset({
+    "no", "nope", "deny", "denied", "stop", "cancel", "do not",
+    "don't", "dont", "no thanks", "deny it", "cancel it",
+    "no cancel", "no deny",
+})
+
+
+def parse_spoken_decision(transcript: str | None) -> bool | None:
+    """True = approve, False = deny, None = not a clear decision."""
+    text = re.sub(r"[^a-z' ]+", " ", (transcript or "").lower())
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text or len(text.split()) > 4:
+        return None
+    if text in _APPROVE:
+        return True
+    if text in _DENY:
+        return False
+    return None
+
+
+def session_capabilities() -> dict:
+    """Honest capability record for the manifest endpoint + UI."""
+    return {
+        "voice_session": True,
+        "spoken_replies_by_default_in_session": True,
+        "captions": True,
+        "dictation_anywhere_in_sangam": True,
+        "dictation_note": (
+            "Ctrl+Shift+Space dictates into the field you are in, "
+            "inside Sangam. A web app cannot type into other apps; "
+            "that needs the desktop app."),
+        "barge_in": "tap_or_speak",
+        "barge_in_note": (
+            "Tap Interrupt, tap the microphone, or speak loudly "
+            "while Sangam is talking (headphones work best — "
+            "speakers can be mistaken for your voice)."),
+        "voice_approval": (
+            "Spoken yes/no plus the on-screen card; sensitive "
+            "actions (delete, publish, spend, send, activate, run "
+            "code) always need a tap on the card."),
+        "wake_word": WAKE_WORD,
+        "live_speech_to_speech": False,
+        "live_speech_to_speech_note": (
+            "Turn-based voice over the configured STT/TTS engines "
+            "(or browser voice typing/read-aloud). No live "
+            "real-time voice engine is bundled (SG-0676)."),
+        "voice_cloning": False,
+    }
