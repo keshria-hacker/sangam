@@ -970,6 +970,11 @@ def odf_formula_to_excel(formula: str) -> str:
         # under its native SKEWP spelling (verified).
         converted = re.sub(r"(?i)\bSKEWP\s*\(", "SKEW.P(",
                            converted)
+        # P48-OFFICE: LibreOffice writes FORMULATEXT in
+        # ODS under its native FORMULA spelling
+        # (verified by conversion both ways).
+        converted = re.sub(r"(?i)\bFORMULA\s*\(",
+                           "FORMULATEXT(", converted)
         # P41-OFFICE: LibreOffice writes the legacy
         # distribution spellings under LEGACY.* in ODS,
         # and its native FDIST/FINV there are the modern
