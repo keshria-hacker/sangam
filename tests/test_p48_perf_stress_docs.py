@@ -325,7 +325,7 @@ def test_strip_poll_is_conditional_and_resets_on_ack():
     assert "X-Sangam-If-None-Match" in strip
     assert "res.status === 304" in strip
     # Both ack paths drop the etag so the next fetch is in full.
-    assert strip.count("tellingEtag = '';") >= 3  # init + 2 ack paths
+    assert strip.count('tellingEtag = null;') >= 3  # init + 2 ack paths (P48 seam)
 
 
 def test_runbook_pointer_matches_phase47_shape():

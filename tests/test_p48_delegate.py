@@ -180,7 +180,7 @@ def test_registration_tiers_gates_voice_manifest():
 
     names = set(registry.list_all())
     assert names >= NEW_READ | NEW_WRITE
-    assert len(names) == 82  # 78 + P48 delegate x4
+    assert len(names) == 86  # 78 + P48 delegate x4 + undo x2 + night x2
     assert frozenset(names) == BUILTIN_TOOL_NAMES
     assert set(PERMISSION_MATRIX) == names
     assert set(TOOL_RESULT_SCHEMAS) == names

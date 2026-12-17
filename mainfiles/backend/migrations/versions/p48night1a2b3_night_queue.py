@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "p48night1a2b3"
-down_revision: str | Sequence[str] | None = "p47tell1a2b3"
+down_revision: str | Sequence[str] | None = "p48undo1a2b3"  # P48 seam: single chain after undo journal
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

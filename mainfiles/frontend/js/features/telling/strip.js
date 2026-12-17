@@ -105,6 +105,7 @@ export function initTellingStrip() {
         try {
           await apiPost(`/telling/${encodeURIComponent(id)}/ack`, {});
           lastSignature = '';
+          tellingEtag = null; // P48 seam: ack changed the digest
           await refresh(false);
         } catch (err) {
           showToast({ type: 'error', title: 'Could not mark that done', message: err?.message || String(err) });
@@ -126,6 +127,7 @@ export function initTellingStrip() {
       try {
         await apiPost('/telling/ack-all', { importance: 'info' });
         lastSignature = '';
+        tellingEtag = null; // P48 seam: ack changed the digest
         await refresh(false);
       } catch (err) {
         showToast({ type: 'error', title: 'Could not dismiss updates', message: err?.message || String(err) });
