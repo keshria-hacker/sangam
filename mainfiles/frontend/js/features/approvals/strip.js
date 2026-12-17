@@ -17,6 +17,7 @@ import { onLiveEvent } from '../../shared/live_events.js';
 
 
 const POLL_MS = 15000; // P39-MOBILE: live events push instantly; this poll is only a fallback (was 5s — 12 req/min on a phone forever)
+const POLL_EMPTY_MS = 45000; // P47-UI40: nothing pending → 1.3 req/min fallback; live events still push instantly
 let wired = false;
 let lastSignature = '';
 let stripEtag = null; // P40-PERF: conditional fallback poll
@@ -310,8 +311,15 @@ export function initApprovalStrip() {
       void refresh(true);
     }
   });
-  void refresh(true);
   if (pillEl) void loadPlanPill(pillEl);
-  window.setInterval(() => { void refresh(); }, POLL_MS);
+  // P47-UI40: self-scheduling fallback — fast only while something
+  // is actually pending, slow (still conditional/304) when empty.
+  const schedulePoll = () => {
+    window.setTimeout(async () => {
+      await refresh();
+      schedulePoll();
+    }, lastSignature ? POLL_MS : POLL_EMPTY_MS);
+  };
+  void refresh(true).then(schedulePoll);
   window.setInterval(() => { if (!document.hidden && pillEl) void loadPlanPill(pillEl); }, 60000);
 }

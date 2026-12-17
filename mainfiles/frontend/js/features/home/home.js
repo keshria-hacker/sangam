@@ -209,7 +209,12 @@ export async function renderHome(bodyEl) {
     let chats = null;
     try {
       const data = await (await apiFetch('/chats?limit=3')).json();
-      chats = Array.isArray(data) ? data : (data.chats || data.items || []);
+      // P47-UI40: malformed rows used to throw here and stick Home
+      // on "Loading…" forever.
+      const rows = Array.isArray(data) ? data
+        : (Array.isArray(data?.chats) ? data.chats
+          : Array.isArray(data?.items) ? data.items : []);
+      chats = rows.filter((c) => c && typeof c === 'object' && c.id != null);
     } catch { chats = null; }
     if (!recentEl.isConnected) return;
     const jobs = getJobs().slice(0, 3);
@@ -263,7 +268,8 @@ export async function renderHome(bodyEl) {
     let visible = null;
     try {
       const { suggestions } = await (await apiFetch('/suggestions')).json();
-      visible = (Array.isArray(suggestions) ? suggestions : []).filter((x) => !dismissed.has(x.id));
+      visible = (Array.isArray(suggestions) ? suggestions : [])
+        .filter((x) => x && typeof x === 'object' && x.id != null && !dismissed.has(x.id));
     } catch { visible = null; }
     if (!suggestionsEl.isConnected) return;
     if (visible === null) {

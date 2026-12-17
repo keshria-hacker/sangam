@@ -1061,11 +1061,20 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function setSendButtonState(generating) {
     const { sendBtn, stopBtn } = elements;
     elements.messages?.toggleAttribute('data-generating', generating);
+    // P47-UI40: append-path sends never re-render the list, so keep
+    // the quiet-actions mode synced here too.
+    if (elements.messages) {
+      elements.messages.dataset.messageActions =
+        ['always', 'hover'].includes(getSetting('messageActionsVisibility'))
+          ? getSetting('messageActionsVisibility') : 'latest';
+    }
     if (elements.retryBtn) elements.retryBtn.disabled = generating;
     syncReplyMediaControl(getWorkspaceModel());
     updateSendAvailability();
     if (!sendBtn || !stopBtn) return;
     stopBtn.disabled = false;
+    stopBtn.setAttribute('aria-label', 'Stop generating');
+    stopBtn.title = 'Stop generating';
 
     if (generating) {
       sendStarting = false;
@@ -1221,6 +1230,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const messages = getMessages();
     const container = elements.messages;
     if (!container) return;
+    // P47-UI40: quiet message actions (setting-governed, CSS-applied).
+    container.dataset.messageActions =
+      ['always', 'hover'].includes(getSetting('messageActionsVisibility'))
+        ? getSetting('messageActionsVisibility') : 'latest';
 
     const history = document.createDocumentFragment();
     for (const message of messages) history.append(buildMessageNode(message));
@@ -3427,12 +3440,36 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   function continueResponse(response) {
     const interrupted = interruptedReplies.get(response);
-    if (!interrupted || interrupted.audioDraft !== undefined
-        || getMessages().at(-1) !== response || response.content.length > 100_000) return;
+    if (getMessages().at(-1) !== response || response.content.length > 100_000) return;
     const pending = pendingForChat(getActiveChatId())
       || rearmRestoredPendingDraft(getActiveChatId());
-    return runGeneration({ ...interrupted, resumeResponse: response,
-      pendingDraftId: pending?.id });
+    if (interrupted) {
+      if (interrupted.audioDraft !== undefined) return;
+      return runGeneration({ ...interrupted, resumeResponse: response,
+        pendingDraftId: pending?.id });
+    }
+    // P47-UI40: a saved reply cut at the length limit continues in
+    // place — resumeResponse carries the prefix, replaceResponse
+    // makes the server replace that reply instead of duplicating it.
+    if (response.generation?.truncated !== true || temporaryMode
+        || getChatHistoryLoad().status !== 'ready' || needsLatestHistory()
+        || getIsGenerating() || !getLastUserText()) return;
+    const model = response.model
+      ? getModels().find((item) => item.id === response.model) : getWorkspaceModel();
+    if (!model) {
+      showToast({ type: 'info', title: 'Original model unavailable', message: 'Reconnect it or choose Branch with another model.' });
+      return;
+    }
+    const prompt = getMessages().findLast((message) => message.role === 'user');
+    return runGeneration({
+      content: getLastUserText(), ...promptOptions(prompt), regenerate: true, model,
+      resumeResponse: response,
+      replaceResponse: response.id && getActiveChatId() ? response : null,
+      ...(typeof response.generation?.web_search === 'boolean'
+        ? { webSearch: response.generation.web_search } : {}),
+      ...(response.generation?.allow_tools === false ? { allowTools: false } : {}),
+      pendingDraftId: pending?.id,
+    });
   }
 
   /**
@@ -3626,6 +3663,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     let askedForClarification = false;
    let reasoningContent = '';
    let hasStartedWriting = false;
+   let firstTokenAt = null;
    let newChatId = null;
    let newChatMemory;
    let streamError = null;
@@ -3709,6 +3747,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // PHASE: Writing — first visible content token arrived
           if (!hasStartedWriting) {
             hasStartedWriting = true;
+            firstTokenAt = Date.now();
             setThinkingPhase(typingNode, 'writing');
           }
 
@@ -4229,7 +4268,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         // (never registered) and silently saved nothing.
         if (interrupted) snapshotInterruptedState();
         if (!interrupted) {
-          setThinkingPhase(typingNode, 'done', elapsedSec);
+          // P47-UI40: the chip counts thinking, not writing —
+          // "Thought for Xs" is time to the first visible token;
+          // without reasoning it stays an honest total "Done — Xs".
+          const thinkSeconds = firstTokenAt
+            ? Math.max(0, (firstTokenAt - genStartedAt) / 1000) : elapsedMs / 1000;
+          const chipSeconds = reasoningContent
+            ? (thinkSeconds >= 10 ? String(Math.round(thinkSeconds)) : thinkSeconds.toFixed(1))
+            : elapsedSec;
+          setThinkingPhase(typingNode, 'done', chipSeconds);
           await new Promise((r) => setTimeout(r, 600));
         }
         if (getChatHistoryLoad() === history && getMessages().at(-1) === finalMsg) {
@@ -4733,7 +4780,18 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    */
   function stopGeneration() {
     const ac = getAbortController();
-    if (ac && !elements.stopBtn?.disabled) ac.abort();
+    if (!ac || elements.stopBtn?.disabled) return;
+    // P47-UI40: stopping must look stopped at once — a hung provider
+    // unwinds slowly, and an unchanged Stop button reads as dead.
+    if (elements.stopBtn) {
+      elements.stopBtn.disabled = true;
+      elements.stopBtn.setAttribute('aria-label', 'Stopping…');
+      elements.stopBtn.title = 'Stopping…';
+    }
+    const label = elements.messages?.querySelector(
+      '.msg.assistant:last-of-type .thinking-label');
+    if (label) label.textContent = 'Stopping…';
+    ac.abort();
   }
 
   /**
@@ -5111,6 +5169,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       handleFileSelection(files);
     }, { signal });
     elements.messageInput?.addEventListener('keydown', (e) => {
+      // P47-UI40: Escape stops a running reply from the composer
+      // (ChatGPT/Claude parity); it never clears typed words.
+      if (e.key === 'Escape' && getIsGenerating()) {
+        e.preventDefault();
+        stopGeneration();
+        return;
+      }
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
       const preference = getSetting('composerSendKey');
       const sends = e.ctrlKey || e.metaKey || (preference === 'enter' && !e.shiftKey)

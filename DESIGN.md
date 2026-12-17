@@ -215,7 +215,11 @@ opening view is the user's choice; Library/Files/Code UI38 —
 unseen states stay honest, Files stale rows go inert with focus
 restored, and the Files opening sort is the user's choice;
 Design/Poster/Data UI39 — unseen states stay honest and the
-Design preview opening width is the user's choice); one calm
+Design preview opening width is the user's choice;
+Chat/Models/Inspector/Home UI40 — a length-truncated reply says
+so and offers Continue in place, the duration chip counts
+thinking not writing, Stop looks stopped at once, and unseen
+states stay honest); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
@@ -231,14 +235,19 @@ it); letter spacing, exact chat width and space between messages
 (`analyticsDefaultRange`, UI36) and the calendar opening view
 (`calendarDefaultView`, UI37) and the Files opening sort
 (`filesDefaultSort`, UI38) and the Design preview opening
-width (`designPreviewWidth`, UI39) are plain Appearance/Chat
+width (`designPreviewWidth`, UI39) and message action rows
+(`messageActionsVisibility`, UI40 — latest message only by
+default, earlier rows on hover/focus, always on touch, Always
+one setting away) are plain Appearance/Chat
 settings, and the details/inspector panel width is the user's
 (240–560px, UI33; phones still stack it full-width); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 
 Do not: add sidebar destinations; copy another product's look, name,
 or branding; use gradients/glow/glass as decoration; hide actions
-behind hover or roving toolbars; fake progress; auto-send, auto-
+behind hover or roving toolbars (the one recorded exception is
+UI40 message rows: latest always shown, earlier on hover/focus,
+always on touch, user-settable to Always); fake progress; auto-send, auto-
 publish, or auto-activate anything; or ship a screen that only works
 with a model, a key, or a strong laptop.
 
