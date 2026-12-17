@@ -466,6 +466,101 @@ const TOOL_ACTIVITY = {
   delete_workflow: ['Deleting your workflow', 'work.workflows'],
   run_workflow: ['Running your workflow', 'work.workflows'],
   test_workflow_node: ['Testing that step', 'work.workflows'],
+  list_life_entries: ['Checking your life entries', 'home'],
+  add_life_entry: ['Adding that for you', 'home'],
+  budget_status: ['Checking your budget', 'settings'],
+  list_models_status: ['Checking your models', 'settings.models'],
+  list_connectors_status: ['Checking your connectors', 'library.mcp'],
+  list_agents_skills: ['Checking your agents and skills', 'work.agents'],
+  speak_text: ['Reading it aloud', 'create.voice'],
+  publish_artifact: ['Publishing your page', 'work.artifacts'],
+  list_eval_tasks: ['Checking your eval tasks', 'work.devqa'],
+  create_eval_task: ['Creating your eval task', 'work.devqa'],
+  web_search: ['Searching the web', null],
+  generate_image: ['Creating your image', 'create.image'],
+  render_motion_scene: ['Making your video', 'create.media'],
+  diary_write: ['Writing in the diary', 'work.agents'],
+  ask_user: ['Asking you a question', null],
+  wait_timer: ['Waiting a moment', null],
+  // P10-AGENT: read/update/delete existing work + projects/goals/tasks.
+  get_artifact: ['Opening your saved work', 'work.artifacts'],
+  update_artifact: ['Updating it for you', 'create.documents'],
+  delete_artifact: ['Deleting your saved work', 'work.artifacts'],
+  update_note: ['Updating your note', 'create.documents'],
+  delete_note: ['Deleting your note', 'create.documents'],
+  set_automation_enabled: ['Changing your automation', 'work.automations'],
+  delete_automation: ['Deleting your automation', 'work.automations'],
+  delete_life_entry: ['Deleting that entry', 'home'],
+  list_projects: ['Looking at your projects', 'knowledge.projects'],
+  create_project: ['Creating your project', 'knowledge.projects'],
+  list_goals_tasks: ['Checking your goals and tasks', 'home'],
+  create_goal: ['Setting your goal', 'home'],
+  create_task: ['Adding your task', 'home'],
+  update_task_status: ['Updating your task', 'home'],
+  edit_photo: ['Editing your photo', 'create.image'],
+  extract_web_page: ['Reading that web page', 'knowledge.files'],
+  // P47-SURFACE-SETTINGS: the assistant opens/operates Sangam itself.
+  open_surface: ['Opening it for you', null],
+  list_surface_actions: ['Checking what I can open and do', null],
+  get_setting: ['Checking your setting', 'settings'],
+  set_setting: ['Changing your setting', 'settings'],
+  switch_model: ['Switching your model', 'settings.models'],
+  what_needs_me: ['Checking what needs you', null],  // P47-TELLING (merged)
+};
+
+export function toolActivityLabel(name) {
+  return TOOL_ACTIVITY[name]?.[0] || null;
+}
+
+function parseToolData(toolCall) {
+  if (toolCall.data && typeof toolCall.data === 'object') return toolCall.data;
+  if (typeof toolCall.result !== 'string') return null;
+  try {
+    const parsed = JSON.parse(toolCall.result);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch { return null; }
+}
+
+/** Result card model for a finished action, or null. */
+export function toolResultCard(toolCall) {
+  if (!toolCall || toolCall.error) return null;
+  const data = parseToolData(toolCall);
+  if (!data || data.ok !== true) return null;
+  const feature = TOOL_ACTIVITY[toolCall.name]?.[1] || null;
+  const card = (title, undoPath = null, openFeature = feature) => {
+    // P10-AGENT: the server undo descriptor (tools/undo.py) is the
+    // source of truth — delete offers Undo, restore/none say plainly
+    // why there is no Undo button instead of silently omitting it.
+    const undo = data.undo && typeof data.undo === 'object' ? data.undo : null;
+    let undoNote = null;
+    let undoMethod = 'DELETE';
+    if (undo?.kind === 'delete' && typeof undo.path === 'string') {
+      undoPath = undo.path;
+    } else if (undo?.kind === 'none') {
+      undoPath = null;
+      undoNote = `Can't undo — ${undo.reason || 'this cannot be undone.'}`;
+    } else if (undo?.kind === 'restore' && typeof undo.path === 'string') {
+      // P47-WORKFLOW-AGENT: a restore with a route is a real Undo
+      // button (POST puts the previous state back), not just a note.
+      undoPath = undo.path;
+      undoMethod = undo.method === 'POST' ? 'POST' : 'DELETE';
+    } else if (undo?.kind === 'restore') {
+      undoPath = null;
+      // P47: when a one-click undo_action rides along, the button
+      // says it; the note would only repeat it.
+      undoNote = data.undo_action ? null
+        : (undo.reason || 'The previous state is kept.');
+    }
+    return {
+      title: String(title || 'Done').slice(0, 160),
+      undoPath, undoMethod, openFeature, undoNote,
+      // P47: one-click restore for setting/model changes, and the
+      // exact surface an Open button should show.
+      undoAction: data.undo_action && typeof data.undo_action === 'object'
+        ? data.undo_action : null,
+      openSurface: data.visible_action?.kind === 'open_surface'
+        ? data.visible_action.surface_id : null,
+      openItemId: data.visible_action?.item_id || null,
     };
   };
   switch (toolCall.name) {

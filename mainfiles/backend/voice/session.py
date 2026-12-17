@@ -51,6 +51,12 @@ _SENSITIVE_EXPLICIT = frozenset({
     "publish_artifact", "render_motion_scene",
     "set_automation_enabled", "speak_text",
     "run_bash", "execute_code", "git_commit",
+    # P47 merged: workflow edit/activate/run/step-test are chat-gated
+    # (providers.CHAT_APPROVAL_TOOLS), so a spoken yes alone must
+    # never decide them; set_setting only reaches an approval card
+    # for a sensitive key, which likewise needs the on-screen tap.
+    "update_workflow", "set_workflow_enabled", "run_workflow",
+    "test_workflow_node", "set_setting",
 })
 _SENSITIVE_PREFIXES = ("delete_", "publish_", "send_")
 
