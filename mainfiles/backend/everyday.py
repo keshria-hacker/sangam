@@ -11314,6 +11314,474 @@ def _soap_bars(text: str) -> dict:
                     "wrapping and unsold bars are outside — "
                     "Sangam does not judge the soap itself."}
 
+def _bamboo_baskets(text: str) -> dict:
+    """Bamboo baskets from poles (P46, creative making).
+
+    "bamboo baskets 20 poles, 2 baskets a pole, sell ₹180
+    each, cost ₹1500". Sell price and cost optional, in
+    order; a missing one never fakes a margin. Baskets a
+    pole is the maker's own entered figure.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"bamboo\s+baskets?\s+(\d+)\s+poles?\s*,\s*(\d+)\s+baskets?"
+        rf"\s+a\s+pole"
+        rf"(?:\s*,\s*sell\s+rs\s*{num}\s+each)?"
+        rf"(?:\s*,\s*cost\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: bamboo baskets 20 poles, 2 "
+            "baskets a pole, sell ₹180 each, cost ₹1500.")
+    poles = int(match.group(1))
+    a_pole = int(match.group(2))
+    if poles < 1 or poles > 100000:
+        raise EverydayError("Enter how many poles, above zero.")
+    if a_pole < 1 or a_pole > 50:
+        raise EverydayError(
+            "That baskets-a-pole looks like a typing slip "
+            "— enter the baskets one pole makes.")
+    baskets = poles * a_pole
+    sale = (_paise(baskets * _money_in(match.group(3)))
+            if match.group(3) is not None else None)
+    cost = (_paise(_money_in(match.group(4)))
+            if match.group(4) is not None else None)
+    margin = (None if sale is None or cost is None
+              else sale - cost)
+    shown = f"{poles} pole(s) make {baskets} basket(s)"
+    if sale is not None:
+        shown += f" — ₹{_plain_number(sale)} if all sell"
+    if margin is not None:
+        shown += (f", ₹{_plain_number(abs(margin))} "
+                  f"{'over' if margin >= 0 else 'short of'} "
+                  f"the cost entered")
+    return {"ok": True, "action": "bamboo_baskets",
+            "poles": poles,
+            "baskets_a_pole": a_pole,
+            "baskets": baskets,
+            "sale_value": None if sale is None else float(sale),
+            "cost": None if cost is None else float(cost),
+            "margin": None if margin is None else float(margin),
+            "output": shown + ".",
+            "note": "From the poles, baskets a pole, price "
+                    "and cost entered. Splitting waste, "
+                    "binding, colour and unsold baskets are "
+                    "outside — the margin is only against "
+                    "the cost entered."}
+
+
+def _scrap_sale(text: str) -> dict:
+    """Scrap (raddi) sold by weight: paper, plastic, iron (P46).
+
+    "scrap paper 45 kg at ₹14 per kg, plastic 8 kg at ₹10
+    per kg, iron 3 kg at ₹25 per kg". Plastic and iron
+    optional, in order; a missing one never fakes an
+    amount. Rates are the buyer's entered ones — Sangam
+    has no live scrap rate.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"scrap\s+paper\s+{num}\s*kg\s+at\s+rs\s*{num}\s+per\s+kg"
+        rf"(?:\s*,\s*plastic\s+{num}\s*kg\s+at\s+rs\s*{num}"
+        rf"\s+per\s+kg)?"
+        rf"(?:\s*,\s*iron\s+{num}\s*kg\s+at\s+rs\s*{num}"
+        rf"\s+per\s+kg)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: scrap paper 45 kg at ₹14 per "
+            "kg, plastic 8 kg at ₹10 per kg, iron 3 kg at "
+            "₹25 per kg.")
+    parts = []
+    for label, kg_group, rate_group in (
+            ("paper", 1, 2), ("plastic", 3, 4), ("iron", 5, 6)):
+        if match.group(kg_group) is None:
+            parts.append((label, None, None))
+            continue
+        kg = _entered_decimal(match.group(kg_group))
+        if kg <= 0 or kg > 100000:
+            raise EverydayError(
+                f"Enter the {label} in kg, above zero.")
+        amount = _paise(kg * _money_in(match.group(rate_group)))
+        parts.append((label, kg, amount))
+    total = sum(amount for _label, _kg, amount in parts
+                if amount is not None)
+    shown = "; ".join(
+        f"{label} {_plain_number(_shown2(kg))} kg, "
+        f"₹{_plain_number(amount)}"
+        for label, kg, amount in parts if amount is not None)
+    shown += f" — ₹{_plain_number(total)} in all"
+    return {"ok": True, "action": "scrap_sale",
+            "paper_kg": _shown2(parts[0][1]),
+            "paper_amount": float(parts[0][2]),
+            "plastic_kg": (None if parts[1][1] is None
+                           else _shown2(parts[1][1])),
+            "plastic_amount": (None if parts[1][2] is None
+                               else float(parts[1][2])),
+            "iron_kg": (None if parts[2][1] is None
+                        else _shown2(parts[2][1])),
+            "iron_amount": (None if parts[2][2] is None
+                            else float(parts[2][2])),
+            "total": float(total),
+            "output": shown + ".",
+            "note": "From the weights and per-kg rates "
+                    "entered. Weighing differences and any "
+                    "material not entered are outside — "
+                    "Sangam has no live scrap rate."}
+
+
+def _steel_utensils(text: str) -> dict:
+    """Steel utensils bought by weight (P46).
+
+    "steel utensils 12.5 kg at ₹450 per kg, making ₹800".
+    Making charge optional. The per-kg rate is the shop's
+    entered one — Sangam has no live steel rate.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"steel\s+utensils?\s+{num}\s*kg\s+at\s+rs\s*{num}"
+        rf"\s+per\s+kg"
+        rf"(?:\s*,\s*making\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: steel utensils 12.5 kg at ₹450 "
+            "per kg, making ₹800.")
+    kg = _entered_decimal(match.group(1))
+    if kg <= 0 or kg > 10000:
+        raise EverydayError(
+            "That weight looks like a typing slip — enter "
+            "the utensils' weight in kg.")
+    metal = _paise(kg * _money_in(match.group(2)))
+    making = (_paise(_money_in(match.group(3)))
+              if match.group(3) is not None else None)
+    total = metal + (making or 0)
+    per_kg = _paise(total / kg)
+    shown = (f"{_plain_number(_shown2(kg))} kg of utensils "
+             f"comes to ₹{_plain_number(metal)}")
+    if making is not None:
+        shown += f", plus ₹{_plain_number(making)} making"
+    shown += (f" — ₹{_plain_number(total)} in all, "
+              f"₹{_plain_number(per_kg)} a kg")
+    return {"ok": True, "action": "steel_utensils",
+            "weight_kg": _shown2(kg),
+            "metal_cost": float(metal),
+            "making": None if making is None else float(making),
+            "total_cost": float(total),
+            "cost_per_kg": float(per_kg),
+            "output": shown + ".",
+            "note": "From the weight, per-kg rate and "
+                    "making charge entered. Old-utensil "
+                    "exchange, polish and brand are outside "
+                    "— Sangam has no live steel rate."}
+
+
+def _kulfi_batch(text: str) -> dict:
+    """Kulfi from a volume of mix (P46, creative making).
+
+    "kulfi 4.8 litres mix, 80 ml a kulfi, sell ₹30 each,
+    cost ₹600". Sell price and cost optional, in order; a
+    missing one never fakes a margin.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"kulfi\s+{num}\s*litres?\s+mix\s*,\s*{num}\s*ml"
+        rf"\s+a\s+kulfi"
+        rf"(?:\s*,\s*sell\s+rs\s*{num}\s+each)?"
+        rf"(?:\s*,\s*cost\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: kulfi 4.8 litres mix, 80 ml a "
+            "kulfi, sell ₹30 each, cost ₹600.")
+    total_ml = _entered_decimal(match.group(1)) * 1000
+    a_kulfi = _entered_decimal(match.group(2))
+    if total_ml <= 0 or total_ml > 100000000:
+        raise EverydayError("Enter the mix in litres, above zero.")
+    if a_kulfi <= 0 or a_kulfi > 1000:
+        raise EverydayError(
+            "That ml-a-kulfi looks like a typing slip — "
+            "enter the ml one kulfi takes.")
+    kulfis = math.floor(total_ml / a_kulfi)
+    if kulfis < 1:
+        raise EverydayError(
+            "That mix does not make even one kulfi — "
+            "check both amounts.")
+    leftover = total_ml - kulfis * a_kulfi
+    sale = (_paise(kulfis * _money_in(match.group(3)))
+            if match.group(3) is not None else None)
+    cost = (_paise(_money_in(match.group(4)))
+            if match.group(4) is not None else None)
+    margin = (None if sale is None or cost is None
+              else sale - cost)
+    shown = (f"{_plain_number(_shown2(total_ml / 1000))} "
+             f"litre(s) of mix makes {kulfis} kulfi(s), "
+             f"{_plain_number(_shown2(leftover))} ml left")
+    if sale is not None:
+        shown += f" — ₹{_plain_number(sale)} if all sell"
+    if margin is not None:
+        shown += (f", ₹{_plain_number(abs(margin))} "
+                  f"{'over' if margin >= 0 else 'short of'} "
+                  f"the cost entered")
+    return {"ok": True, "action": "kulfi_batch",
+            "mix_litres": _shown2(total_ml / 1000),
+            "ml_a_kulfi": _shown2(a_kulfi),
+            "kulfis": kulfis,
+            "leftover_ml": _shown2(leftover),
+            "sale_value": None if sale is None else float(sale),
+            "cost": None if cost is None else float(cost),
+            "margin": None if margin is None else float(margin),
+            "output": shown + ".",
+            "note": "From the mix, ml a kulfi, price and "
+                    "cost entered. Sticks, freezing, melting "
+                    "and unsold kulfis are outside — Sangam "
+                    "does not judge the kulfi itself."}
+
+
+def _mushroom_bags(text: str) -> dict:
+    """Mushroom bags at the entered harvest a bag (P46).
+
+    "mushroom 40 bags, harvest 2 kg a bag, sell ₹180 per
+    kg, spoilt 5 kg, cost ₹3600". Spoilt and cost optional,
+    in order. The harvest is the grower's entered figure —
+    Sangam does not know what a bag will give.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"mushrooms?\s+(\d+)\s+bags?\s*,\s*harvest\s+{num}\s*kg"
+        rf"\s+a\s+bag\s*,\s*sell\s+rs\s*{num}\s+per\s+kg"
+        rf"(?:\s*,\s*spoilt\s+{num}\s*kg)?"
+        rf"(?:\s*,\s*cost\s+rs\s*{num})?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: mushroom 40 bags, harvest 2 kg "
+            "a bag, sell ₹180 per kg, spoilt 5 kg, cost "
+            "₹3600.")
+    bags = int(match.group(1))
+    harvest = _entered_decimal(match.group(2))
+    if bags < 1 or bags > 100000:
+        raise EverydayError("Enter how many bags, above zero.")
+    if harvest <= 0 or harvest > 50:
+        raise EverydayError(
+            "That harvest-a-bag looks like a typing slip "
+            "— enter the kg one bag gives, as you expect "
+            "it.")
+    total_kg = bags * harvest
+    spoilt = (_entered_decimal(match.group(4))
+              if match.group(4) is not None else None)
+    if spoilt is not None and spoilt >= total_kg:
+        raise EverydayError(
+            "Every kilo spoilt leaves nothing to sell — "
+            "check the bags, harvest and spoilt weight.")
+    sellable = total_kg - (spoilt or 0)
+    sale = _paise(sellable * _money_in(match.group(3)))
+    cost = (_paise(_money_in(match.group(5)))
+            if match.group(5) is not None else None)
+    margin = None if cost is None else sale - cost
+    shown = (f"{bags} bag(s) at "
+             f"{_plain_number(_shown2(harvest))} kg a bag "
+             f"is {_plain_number(_shown2(total_kg))} kg")
+    if spoilt:
+        shown += (f"; {_plain_number(_shown2(sellable))} kg "
+                  f"sellable after "
+                  f"{_plain_number(_shown2(spoilt))} kg spoilt")
+    shown += f" — ₹{_plain_number(sale)} if all sells"
+    if margin is not None:
+        shown += (f", ₹{_plain_number(abs(margin))} "
+                  f"{'over' if margin >= 0 else 'short of'} "
+                  f"the cost entered")
+    return {"ok": True, "action": "mushroom_bags",
+            "bags": bags,
+            "harvest_kg_a_bag": _shown2(harvest),
+            "total_kg": _shown2(total_kg),
+            "spoilt_kg": (None if spoilt is None
+                          else _shown2(spoilt)),
+            "sellable_kg": _shown2(sellable),
+            "sale_value": float(sale),
+            "cost": None if cost is None else float(cost),
+            "margin": None if margin is None else float(margin),
+            "output": shown + ".",
+            "note": "From the bags, harvest, price, spoilt "
+                    "weight and cost entered. Spawn, room, "
+                    "packing and unsold mushrooms are "
+                    "outside — Sangam does not know what a "
+                    "bag will give."}
+
+
+def _saplings(text: str) -> dict:
+    """Saplings with guards at the entered survive rate (P46).
+
+    "saplings 200 saplings at ₹40 each, guards ₹60 each,
+    survive 80 percent". Guards and survive optional, in
+    order. The survive rate is the entered one — Sangam
+    does not know the species, soil or weather.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"saplings?\s+(\d+)\s+saplings?\s+at\s+rs\s*{num}\s+each"
+        rf"(?:\s*,\s*guards?\s+rs\s*{num}\s+each)?"
+        rf"(?:\s*,\s*survive\s+{num}\s*(?:percent|%))?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: saplings 200 saplings at ₹40 "
+            "each, guards ₹60 each, survive 80 percent.")
+    saplings = int(match.group(1))
+    if saplings < 1 or saplings > 1000000:
+        raise EverydayError("Enter how many saplings, above zero.")
+    sapling_cost = _paise(saplings * _money_in(match.group(2)))
+    guard_cost = (_paise(saplings * _money_in(match.group(3)))
+                  if match.group(3) is not None else None)
+    total = sapling_cost + (guard_cost or 0)
+    percent = alive = per_surviving = None
+    if match.group(4) is not None:
+        percent = _entered_decimal(match.group(4))
+        if percent <= 0 or percent > 100:
+            raise EverydayError(
+                "That survive percent looks like a typing "
+                "slip — enter a percent above 0 and at "
+                "most 100.")
+        alive = saplings * percent / 100
+        if alive < 1:
+            raise EverydayError(
+                "That works out to less than one surviving "
+                "sapling — check the saplings and survive "
+                "percent.")
+        per_surviving = _paise(total / alive)
+    shown = (f"{saplings} sapling(s), "
+             f"₹{_plain_number(sapling_cost)}")
+    if guard_cost is not None:
+        shown += f"; guards ₹{_plain_number(guard_cost)}"
+    shown += f" — ₹{_plain_number(total)} in all"
+    if alive is not None:
+        shown += (f"; at "
+                  f"{_plain_number(_shown2(percent))} percent "
+                  f"surviving, about "
+                  f"{_plain_number(_shown2(alive))} live, "
+                  f"₹{_plain_number(per_surviving)} for each "
+                  f"surviving one")
+    return {"ok": True, "action": "saplings",
+            "saplings": saplings,
+            "sapling_cost": float(sapling_cost),
+            "guard_cost": (None if guard_cost is None
+                           else float(guard_cost)),
+            "total_cost": float(total),
+            "survive_percent": (None if percent is None
+                                else _shown2(percent)),
+            "expected_alive": (None if alive is None
+                               else _shown2(alive)),
+            "cost_per_surviving": (None if per_surviving is None
+                                   else float(per_surviving)),
+            "output": shown + ".",
+            "note": "From the saplings, prices and survive "
+                    "percent entered. Digging, watering and "
+                    "fencing beyond the guards are outside "
+                    "— Sangam does not know the species, "
+                    "soil or weather."}
+
+
+def _purifier_service(text: str) -> dict:
+    """Water purifier service over a year (P46).
+
+    "purifier service 4 visits a year at ₹800 a visit,
+    filters ₹2400 a year". Filters optional. Charges are
+    the entered ones — Sangam does not judge a service
+    plan or the water.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"purifier\s+service\s+(\d+)\s+visits?\s+a\s+year"
+        rf"\s+at\s+rs\s*{num}\s+a\s+visit"
+        rf"(?:\s*,\s*filters?\s+rs\s*{num}\s+a\s+year)?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: purifier service 4 visits a "
+            "year at ₹800 a visit, filters ₹2400 a year.")
+    visits = int(match.group(1))
+    if visits < 1 or visits > 52:
+        raise EverydayError(
+            "That visits-a-year looks like a typing slip "
+            "— enter the visits in one year.")
+    visit_cost = _paise(visits * _money_in(match.group(2)))
+    filters = (_paise(_money_in(match.group(3)))
+               if match.group(3) is not None else None)
+    total = visit_cost + (filters or 0)
+    a_month = _paise(total / 12)
+    shown = (f"{visits} visit(s) come to "
+             f"₹{_plain_number(visit_cost)} a year")
+    if filters is not None:
+        shown += f", filters ₹{_plain_number(filters)}"
+    shown += (f" — ₹{_plain_number(total)} a year, "
+              f"₹{_plain_number(a_month)} a month")
+    return {"ok": True, "action": "purifier_service",
+            "visits_a_year": visits,
+            "visit_cost": float(visit_cost),
+            "filters_a_year": (None if filters is None
+                               else float(filters)),
+            "total_a_year": float(total),
+            "cost_a_month": float(a_month),
+            "output": shown + ".",
+            "note": "From the visits, charge and filters "
+                    "entered. Parts beyond the filters and "
+                    "plan terms are outside — Sangam does "
+                    "not judge the plan or the water."}
+
+
+def _umbrella_stock(text: str) -> dict:
+    """Umbrella stock less damaged pieces (P46).
+
+    "umbrellas 50 umbrellas, cost ₹220 each, sell ₹350
+    each, damaged 3". Damaged optional. Prices are the
+    entered ones — Sangam has no live umbrella price.
+    """
+    raw = _entered_raw(text)
+    num = r"([\d,]+(?:\.\d+)?)"
+    match = re.fullmatch(
+        rf"umbrellas?\s+(\d+)\s+umbrellas?\s*,\s*cost\s+rs"
+        rf"\s*{num}\s+each\s*,\s*sell\s+rs\s*{num}\s+each"
+        rf"(?:\s*,\s*damaged\s+(\d+))?", raw)
+    if not match:
+        raise EverydayError(
+            "Write it like: umbrellas 50 umbrellas, cost "
+            "₹220 each, sell ₹350 each, damaged 3.")
+    umbrellas = int(match.group(1))
+    if umbrellas < 1 or umbrellas > 1000000:
+        raise EverydayError(
+            "Enter how many umbrellas, above zero.")
+    damaged = (int(match.group(4))
+               if match.group(4) is not None else None)
+    if damaged is not None and damaged >= umbrellas:
+        raise EverydayError(
+            "Every umbrella damaged leaves nothing to "
+            "sell — check both counts.")
+    sellable = umbrellas - (damaged or 0)
+    total_cost = _paise(umbrellas * _money_in(match.group(2)))
+    sale = _paise(sellable * _money_in(match.group(3)))
+    margin = sale - total_cost
+    shown = f"{umbrellas} umbrella(s)"
+    if damaged:
+        shown += f", {sellable} sellable after {damaged} damaged"
+    shown += (f" — ₹{_plain_number(sale)} if all sellable "
+              f"sell, ₹{_plain_number(abs(margin))} "
+              f"{'over' if margin >= 0 else 'short of'} the "
+              f"₹{_plain_number(total_cost)} cost")
+    return {"ok": True, "action": "umbrella_stock",
+            "umbrellas": umbrellas,
+            "damaged": damaged,
+            "sellable": sellable,
+            "total_cost": float(total_cost),
+            "sale_value": float(sale),
+            "margin": float(margin),
+            "output": shown + ".",
+            "note": "From the umbrellas, prices and damaged "
+                    "count entered. Storage, season demand "
+                    "and unsold umbrellas beyond the "
+                    "damaged ones are outside — Sangam has "
+                    "no live umbrella price."}
+
+
 
 def _regex_test(text: str, mode: str, pattern: str) -> dict:
     from .resource_limits import UserRegexError, user_regex_matches  # noqa: PLC0415 — bounded engine
@@ -11661,6 +12129,22 @@ def _code_text_tool(  # noqa: PLR0911, PLR0912, PLR0915 — job table
         return _vegetable_crates(text)
     if action == "soap_bars":
         return _soap_bars(text)
+    if action == "bamboo_baskets":
+        return _bamboo_baskets(text)
+    if action == "scrap_sale":
+        return _scrap_sale(text)
+    if action == "steel_utensils":
+        return _steel_utensils(text)
+    if action == "kulfi_batch":
+        return _kulfi_batch(text)
+    if action == "mushroom_bags":
+        return _mushroom_bags(text)
+    if action == "saplings":
+        return _saplings(text)
+    if action == "purifier_service":
+        return _purifier_service(text)
+    if action == "umbrella_stock":
+        return _umbrella_stock(text)
     if action == "regex":
         return _regex_test(text, mode, other)
     if action in ("encode", "decode"):
@@ -11931,7 +12415,11 @@ def text_tool(action: str, text: str = "", mode: str = "",
                   "notebook_bundle", "cycle_repair",
                   "milk_packets", "invitation_cards",
                   "seed_packets", "vegetable_crates",
-                  "soap_bars"):
+                  "soap_bars", "bamboo_baskets",
+                  "scrap_sale", "steel_utensils",
+                  "kulfi_batch", "mushroom_bags",
+                  "saplings", "purifier_service",
+                  "umbrella_stock"):
         return _code_text_tool(action, text, mode, other)
     raise EverydayError(
         "Choose count, change case, tidy lines, link name, make a "
@@ -11992,6 +12480,9 @@ def text_tool(action: str, text: str = "", mode: str = "",
         "a notebook bundle, a cycle repair, milk "
         "packets, invitation cards, seed packets, "
         "vegetable crates, soap bars, "
+        "bamboo baskets, a scrap sale, steel utensils, "
+        "a kulfi batch, mushroom bags, saplings, "
+        "purifier service, umbrella stock, "
         "or test a pattern.")
 
 

@@ -687,6 +687,14 @@ export function renderEverydaySection(container) {
           <option value="seed_packets">Seed packets (seed packets 20 packets, 400 seeds a packet, sprout 75 percent)</option>
           <option value="vegetable_crates">Vegetable crates (vegetables 20 crates, 15 kg a crate, cost ₹600 a crate, sell ₹60 per kg)</option>
           <option value="soap_bars">Soap bars (soap 5 kg base, 100 g a bar, sell ₹60 a bar)</option>
+          <option value="bamboo_baskets">Bamboo baskets (bamboo baskets 20 poles, 2 baskets a pole, sell ₹180 each)</option>
+          <option value="scrap_sale">Scrap sale (scrap paper 45 kg at ₹14 per kg, plastic 8 kg at ₹10 per kg)</option>
+          <option value="steel_utensils">Steel utensils (steel utensils 12.5 kg at ₹450 per kg, making ₹800)</option>
+          <option value="kulfi_batch">Kulfi batch (kulfi 4.8 litres mix, 80 ml a kulfi, sell ₹30 each)</option>
+          <option value="mushroom_bags">Mushroom bags (mushroom 40 bags, harvest 2 kg a bag, sell ₹180 per kg)</option>
+          <option value="saplings">Sapling plantation (saplings 200 saplings at ₹40 each, guards ₹60 each)</option>
+          <option value="purifier_service">Purifier service (purifier service 4 visits a year at ₹800 a visit)</option>
+          <option value="umbrella_stock">Umbrella stock (umbrellas 50 umbrellas, cost ₹220 each, sell ₹350 each)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

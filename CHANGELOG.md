@@ -92,6 +92,18 @@
   Design/Poster/Data controls, Data checkbox labels and
   Poster/Design summaries floored at 44px on coarse pointers.
   Detail: `docs/planning/phase46/P46-UI39.md`.
+## Phase 46 (2026-12-17)
+- Creative/everyday no-AI: bamboo baskets from poles, a
+  scrap (raddi) sale by weight (paper/plastic/iron), steel
+  utensils bought by weight, a kulfi batch from mix,
+  mushroom bags at the entered harvest, saplings with
+  guards at the entered survive rate, purifier service
+  over a year and umbrella stock less damaged pieces —
+  eight new everyday tools on the existing text/agent/UI
+  surfaces, exact Decimal/paise, plain refusals, no live
+  rate invented (9 new tests, neighbours 167 passed,
+  Chromium probe 12/12). Detail:
+  `docs/planning/phase46/P46-CREATIVE.md`.
 
 ## Phase 45 (2026-12-17)
 - Seam-2 fix: Files keyboard focus is preserved across a
