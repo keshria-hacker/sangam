@@ -66,6 +66,18 @@
   (no two agents in one worktree) and rerun spend increments
   atomically instead of overwriting from a stale row. Detail:
   `docs/planning/phase43/P43-PERF-MOBILE-STRESS.md`.
+- Docs accuracy (P43-DOCS) vs the Phase 42-close tree:
+  runbook head + link-device status (QR pairing works on a
+  real phone; mobile-quality/laptop chat retests pending)
+  and repo-coverage pointer now Phase 39–42 local only,
+  README + docs/DESIGN line-spacing truth (`lineHeight`
+  shipped since P38-CUSTOMIZE, no longer "no choice yet"),
+  root DESIGN UI34-before-UI35 seam de-duplicated,
+  coverage snapshot Phase 42 clause added. Shape
+  unchanged: 1,329 `/api` routes, 111 route modules, 184
+  tables, 630 test files (624 top-level), 172 settings,
+  first-load 452,886 B gz, counts 729/4/0. Phase 38 is on
+  GitHub (`5152b7be`) and pulled; Phase 39–42 local only.
 
 ## Phase 42 (2026-12-17)
 - Spreadsheet: bond-coupon family (PRICE/YIELD,

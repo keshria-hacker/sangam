@@ -1,6 +1,6 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-17 (Phase 42 complete: 29 feature tabs, 1,329 `/api` routes, 111 route modules, 68 Alembic revisions, 184 tables, 630 test files (624 top-level), 172 settings, first-load 452,886 B gz; Phase 38 pushed 2026-12-16 remote `5152b7be` and pulled by the owner, Phase 39–41 local only; QR pairing works on a real phone, mobile-quality + laptop chat retests pending; §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS); §10 GitHub snapshot-push/approval-card explanation added 2026-12-16 (Phase 34 P34-DOCS). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-17 (Phase 42 complete: 29 feature tabs, 1,329 `/api` routes, 111 route modules, 68 Alembic revisions, 184 tables, 630 test files (624 top-level), 172 settings, first-load 452,886 B gz; Phase 38 pushed 2026-12-16 remote `5152b7be` and pulled by the owner, Phase 39–42 local only; QR pairing works on a real phone, mobile-quality + laptop chat retests pending; §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS); §10 GitHub snapshot-push/approval-card explanation added 2026-12-16 (Phase 34 P34-DOCS). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
@@ -285,9 +285,10 @@ laptop" section is the short version of this).
   and expires in 5 minutes. Pairing refuses with plain steps when it
   provably cannot work (laptop-only bind, no usable Wi-Fi address, TLS
   required but not serving) instead of issuing a dead QR. Honest
-  status: the link-device fixes are proven by simulation/static pins and black-box state walks here;
-  the real-phone retest on the owner's laptop is still pending, so
-  treat a failure as a reportable bug and use the in-panel
+  status: QR pairing works on the owner's real phone (first
+  success 2026-12-16); the phone view/speed (mobile-quality) and
+  laptop chat retests after the next push/pull are still pending,
+  so treat a failure there as a reportable bug and use the in-panel
   "Phone page not opening?" checklist first.
 - **Run tests safely:** from the Sangam folder,
   `venv\Scripts\python.exe -m pytest tests -v`. Since P23-QA-WINDOWS
