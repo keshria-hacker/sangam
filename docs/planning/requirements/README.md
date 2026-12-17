@@ -35,13 +35,31 @@ which tab to open, the vision has failed — the tabs are the
 workshop, the assistant is the one who works in it; tabs remain
 for hands-on work.
 
-## The three documents
+## The documents (114 given links)
+
+The programme now covers **114 links Abhishek has given**: the
+105 projects in REQ-A plus 9 more verified 2026-12-17 — the 8
+references in REQ-D…REQ-K below, with DeskDive's comparison
+target (OpenAI Skydive, REQ-D) counted as the ninth. Each was
+verified live from primary sources (repo/licence/vendor pages,
+not the reel/post that carried it), extracted as customer
+requirements at the same priority, and none is skipped silently;
+upstream names/branding stay out of Sangam, credit is recorded
+in each doc.
 
 | Doc | What it covers | Counts |
 | --- | --- | --- |
 | [REQ-A-GIVEN-PROJECTS.md](REQ-A-GIVEN-PROJECTS.md) | Every project/link Abhishek gave, extracted as customer requirements, same priority (P1), none skipped silently | **105 projects / 183 requirements**; by project: have 18, partial 65, missing 13, flagged 7, not-required 2; 18 UNVERIFIED rows still owe upstream feature extraction |
 | [REQ-B-BIG-APPS.md](REQ-B-BIG-APPS.md) | ChatGPT, Claude, Muse, Grok, Gemini, DeepSeek, Copilot, Codex benchmarked feature by feature, unbiased | **59 requirements** (P0: 11, P1: 32, P2: 16); mostly Partial; Missing: live social pulse (H3), desktop app (J1, gated by the owner), plus realtime voice / code-agent legs |
 | [REQ-C-AGENTS-AUDIT.md](REQ-C-AGENTS-AUDIT.md) | AI-agent software categories + "agent does everything" audit of Sangam itself: can the assistant operate every surface from a prompt? | **29 surfaces audited: 6 Have / 17 Partial / 6 Missing**; 65 agent tools vs 1,329 API routes — mostly an exposure + visibility gap, not a missing-engine gap |
+| [REQ-D-DESKDIVE.md](REQ-D-DESKDIVE.md) | DeskDive local computer-use + OpenAI Skydive comparison: live capture, MCP control, risky-click approval | **Verdict:** real project, headline claims mostly true but speed/platform framing qualified and every performance number author-measured on high-end Linux X11 (2-day-old v0.2.0) — adapt its safety mechanisms now, evaluate a native helper later, do not vendor/ship its binaries on this evidence (18 requirements) |
+| [REQ-E-IDEOGRAM.md](REQ-E-IDEOGRAM.md) | Ideogram 4.6 Dev precise image editing (targeted edit, face identical) | **Verdict:** real model, real Apache-2.0 code repo, real licence — with three marketing caveats (gated weights, size/compute, licence terms) to read before adapting |
+| [REQ-F-CLI-ANYTHING.md](REQ-F-CLI-ANYTHING.md) | CLI-Anything agent-native CLI patterns (make any software operable by an agent; Blender demo) | **Verdict:** real Apache-2.0 repo, real Blender demo — marketing caveats recorded; the agent-native surface pattern is directly Jarvis-core |
+| [REQ-G-RUST-ANYTHING.md](REQ-G-RUST-ANYTHING.md) | rust-anything record/replay-verified porting (Record → Port → Check → Lift) | **Verdict:** real MIT repo, real technique — headline speed number needs its caveats; toolkit verification technique only, Sangam's Python/JS base is not reopened |
+| [REQ-H-FFRAMES.md](REQ-H-FFRAMES.md) | FFrames prompt → preview → iterate motion graphics ("video vibe coding") | **Verdict:** real MIT repo, speed claim real but narrower than marketed (codec caveat recorded) — adapt the preview/iterate loop, not the headline |
+| [REQ-I-SLEEPYTOKEN.md](REQ-I-SLEEPYTOKEN.md) | SleepyToken overnight/background agents, quota-aware handoff, morning report | **Verdict:** real MIT project and the overnight pattern is genuinely valuable, but "spends only unused quota / costs nothing / never pushes or spends" is conditional, not guaranteed — adapt the pattern inside Sangam's approval/budget caps, never its no-questions autonomy (20 requirements) |
+| [REQ-J-VISUALIZE.md](REQ-J-VISUALIZE.md) | Visualize one-line prompt → interactive voice-guided 3D cutaway / tactile explainer | **Verdict:** real MIT project, strongest interactive-teaching pattern given so far, but "an explainer you can actually trust" is qualified, not proven — adapt the teaching studio, never present its checks as proof the science is right (20 requirements) |
+| [REQ-K-UNSLOP.md](REQ-K-UNSLOP.md) | unslop-anything friction-first AI-slop detection/treatment for Sangam's design law + slop gate | **Verdict:** real MIT project directly on Sangam's design law, but the post's numbers are already stale (33 → 57 rules) and the value is the ordering — user friction first, looks second — a rule catalogue/workflow to mine, not a missing capability to import (18 requirements) |
 
 ## Design pointers (in REQ-C)
 
@@ -110,7 +128,7 @@ for hands-on work.
    own-app analytics, OS tweaking, telephony) stay the owner's.
    All-Indian-languages expansion stays held.
 
-Honesty rules carried from the three docs: adapting a mechanism
+Honesty rules carried from these docs: adapting a mechanism
 is not having the whole project (REQ-A partial is the default);
 "have" means the tool path exists in code, not that it is proven
 live — live-provider legs (SG-0184/SG-0189), realtime voice
