@@ -96,10 +96,14 @@ export async function loadProvidersAndModels() {
     try {
       providers = await (await apiFetch('/providers', options)).json();
       if (!Array.isArray(providers)) throw new Error('Invalid provider status response.');
+      // P47-UI40: malformed rows must not crash the pulse/list.
+      providers = providers.filter((p) => p && typeof p.id === 'string' && p.id);
     } catch (error) {
       if (request.signal.aborted) return;
       providerState = error instanceof ApiError && error.status === 0 ? 'unreachable' : 'error';
-      setProviders([]);
+      // P47-UI40: a failed refresh keeps the providers already
+      // shown, labelled as possibly out of date — wiping them read
+      // as "no providers exist" (fake-empty).
       renderProviderStatusList();
       renderConnPulse();
       return;
@@ -747,8 +751,10 @@ export function renderConnPulse() {
     // working local test model — say so instead of "No reachable providers".
     const hasLocalTestModel = getModels().some((m) => getProviderInfo(m.provider).state === 'local');
     const statusText = providerState === 'loading' ? 'Checking providers…'
-      : providerState === 'unreachable' ? 'Not connected to Sangam'
-      : providerState === 'error' ? 'Provider status unavailable'
+      : providerState === 'unreachable' && !providers.length ? 'Not connected to Sangam'
+      : providerState === 'error' && !providers.length ? 'Provider status unavailable'
+      : (providerState === 'unreachable' || providerState === 'error')
+        ? 'Provider status may be out of date'
       : online ? `${online} online · ${local} local`
       : local ? 'Local providers only' : hasLocalTestModel ? 'Local test model only' : 'No reachable providers';
     const dotColor = providerState === 'ready' && (online + local || hasLocalTestModel) ? 'var(--success)' : 'var(--text-tertiary)';
@@ -783,7 +789,10 @@ export async function renderProviderStatusList() {
   } catch { /* ignore */ }
   if (providers !== getProviders() || !list.isConnected) return;
 
-  list.innerHTML = providers.map((p) => {
+  const staleNote = providerState === 'unreachable' || providerState === 'error'
+    ? '<div class="no-results" role="alert">Could not refresh provider status — the list below may be out of date.</div>'
+    : '';
+  list.innerHTML = staleNote + providers.map((p) => {
     const cs = chainStates[p.id];
     let healthBadge = '';
     if (cs) {
@@ -799,8 +808,8 @@ export async function renderProviderStatusList() {
     return `
     <div class="provider-status-row">
       <span class="provider-dot" style="--dot-color:${PROVIDER_COLORS[p.id] || '#9AA1AC'}"></span>
-      <span class="provider-label">${escapeHtml(p.label)}</span>
-      <span class="provider-state ${escapeHtml(p.state)}">${getProviderInfo(p.id).statusLabel}</span>
+      <span class="provider-label">${escapeHtml(p.label || p.id)}</span>
+      <span class="provider-state ${escapeHtml(p.state || '')}">${getProviderInfo(p.id).statusLabel}</span>
       ${healthBadge}
     </div>`;
   }).join('');

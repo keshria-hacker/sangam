@@ -250,12 +250,18 @@ async function loadLiveRuns() {
   request.className = 'settings-hint';
   request.setAttribute('role', 'status');
   request.textContent = 'Loading live runs…';
-  section.innerHTML = '<h4>Live runs</h4><p class="settings-hint">Filtered view of Runs — live runs only.</p>';
+  // P47-UI40: reopening/refreshing must not wipe runs already
+  // shown; they stay until fresh ones replace them.
+  const hadShown = Boolean(section.querySelector('.insp-ev-item'));
+  if (!hadShown) {
+    section.innerHTML = '<h4>Live runs</h4><p class="settings-hint">Filtered view of Runs — live runs only.</p>';
+  }
   section.append(request);
   try {
     const data = await (await apiGet('/runs/live')).json();
     if (!request.isConnected || seq !== liveRunsSeq) return;
-    const runs = data.runs || [];
+    const runs = (Array.isArray(data.runs) ? data.runs : [])
+      .filter((r) => r && typeof r === 'object');
     section.innerHTML = `<h4>Live runs</h4>
       <p class="settings-hint">Filtered view of Runs — live runs only.</p>` + (runs.length
       ? runs.slice(0, 5).map((r) => `
@@ -276,7 +282,12 @@ async function loadLiveRuns() {
   } catch {
     if (seq !== liveRunsSeq) return;
     // P31-UI24: failure was a dead end with no retry and no route on.
-    request.textContent = 'Could not load live runs. ';
+    // P47-UI40: runs already shown stay, labelled possibly stale.
+    if (hadShown) request.setAttribute('data-insp-runs-stale', '1');
+    request.setAttribute('role', 'alert');
+    request.textContent = hadShown
+      ? 'Could not refresh live runs — the runs above may be out of date. '
+      : 'Could not load live runs. ';
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'btn-secondary btn-sm';
@@ -409,16 +420,23 @@ async function loadProofLedger(message) {
     const ledger = await (await apiGet(
       `/ledgers/proof/message/${encodeURIComponent(message.id)}`)).json();
     if (!host.isConnected) return;
-    const summary = ledger.claim_summary || {};
-    const egress = (ledger.egress || []).slice(0, 20).map((e) =>
+    // P47-UI40: malformed ledger shapes render plainly, never crash
+    // into the could-not-load wipe.
+    const summary = ledger?.claim_summary && typeof ledger.claim_summary === 'object'
+      ? ledger.claim_summary : {};
+    const allEgress = (Array.isArray(ledger?.egress) ? ledger.egress : [])
+      .filter((e) => e && typeof e === 'object');
+    const allClaims = (Array.isArray(ledger.claims) ? ledger.claims : [])
+      .filter((c) => c && typeof c === 'object');
+    const egress = allEgress.slice(0, 20).map((e) =>
       `<div class="insp-ev-item"><strong>${escapeHtml(e.destination_label)}</strong>
-        <span>${escapeHtml(e.locality)} · ~${Number(e.bytes_approx || 0).toLocaleString()} bytes · ${escapeHtml(Object.keys(e.categories || {}).join(', '))}</span></div>`).join('');
-    const claims = (ledger.claims || []).slice(0, 12).map((c) =>
+        <span>${escapeHtml(e.locality)} · ~${(Number(e.bytes_approx) || 0).toLocaleString()} bytes · ${escapeHtml(Object.keys(e.categories && typeof e.categories === 'object' ? e.categories : {}).join(', '))}</span></div>`).join('');
+    const claims = allClaims.slice(0, 12).map((c) =>
       `<div class="insp-ev-item"><span>${escapeHtml(c.status)}</span>
         <span>${escapeHtml(c.claim)}</span></div>`).join('');
     host.innerHTML = `<h5>Proof ledger</h5>
-      <p class="settings-hint">${summary.supported || 0} supported · ${summary.weak || 0} weak · ${summary.unsupported || 0} unsupported claims · ${ledger.memories_recalled || 0} memories recalled</p>
-      ${claims}${(ledger.claims || []).length > 12 ? `<p class="settings-hint">Showing the first 12 of ${(ledger.claims || []).length} claims. Export the audit bundle for all of them.</p>` : ''}${egress}${(ledger.egress || []).length > 20 ? `<p class="settings-hint">Showing the first 20 of ${(ledger.egress || []).length} data-leaving records.</p>` : ''}
+      <p class="settings-hint">${Number(summary.supported) || 0} supported · ${Number(summary.weak) || 0} weak · ${Number(summary.unsupported) || 0} unsupported claims · ${Number(ledger.memories_recalled) || 0} memories recalled</p>
+      ${claims}${allClaims.length > 12 ? `<p class="settings-hint">Showing the first 12 of ${allClaims.length} claims. Export the audit bundle for all of them.</p>` : ''}${egress}${allEgress.length > 20 ? `<p class="settings-hint">Showing the first 20 of ${allEgress.length} data-leaving records.</p>` : ''}
       <p class="settings-hint">${escapeHtml(ledger.method_note || '')}</p>
       <button type="button" class="btn-secondary" data-proof-export="json">Export audit bundle (JSON)</button>
       <button type="button" class="btn-secondary" data-proof-export="md">Export audit bundle (Markdown)</button>`;
@@ -432,6 +450,8 @@ async function loadProofLedger(message) {
           const response = await apiFetch(
             `/ledgers/proof/message/${encodeURIComponent(message.id)}/export?format=${format}`);
           const blob = await response.blob();
+          // P47-UI40: an empty bundle is not a successful download.
+          if (blob.size === 0) throw new Error('empty audit bundle');
           const url = URL.createObjectURL(blob);
           const link = document.createElement('a');
           link.href = url;
@@ -453,6 +473,26 @@ async function loadProofLedger(message) {
     // P31-UI24: silent failure left the person unsure whether there
     // was no ledger or it simply never loaded.
     if (!host.isConnected) return;
+    // P47-UI40: a ledger already shown stays on a failed refresh,
+    // labelled possibly out of date, instead of being wiped.
+    if (host.querySelector('.insp-ev-item') && !host.querySelector('[data-proof-stale]')) {
+      const note = document.createElement('p');
+      note.className = 'settings-hint';
+      note.setAttribute('role', 'alert');
+      note.setAttribute('data-proof-stale', '1');
+      note.textContent = 'Could not refresh the proof ledger — the one below may be out of date. ';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn-secondary btn-sm';
+      retry.setAttribute('data-proof-retry', '');
+      retry.textContent = 'Try again';
+      retry.addEventListener('click', () => void loadProofLedger(message));
+      note.append(retry);
+      host.prepend(note);
+      host.hidden = false;
+      return;
+    }
+    if (host.querySelector('[data-proof-stale]')) return;
     host.innerHTML = '<h5>Proof ledger</h5><p class="settings-hint" role="alert">Could not load the proof ledger. '
       + '<button type="button" class="btn-secondary btn-sm" data-proof-retry>Try again</button></p>';
     host.hidden = false;
