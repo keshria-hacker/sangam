@@ -723,6 +723,9 @@ async def stream_response_events(
     )
     yield builder.message_start()
     collected_text = ""
+    # P46-CHAT: prose already streamed on the structured-fallback
+    # path (directive tail held back — see streamable_prefix).
+    fallback_emitted = ""
     collected_reasoning = ""
     tool_round = 0
     fallback_repair_used = False  # P10-AGENT: one bounded repair round
@@ -823,6 +826,18 @@ async def stream_response_events(
                     collected_text += chunk.text
                     if not fallback_tools:
                         for e in builder.text_delta(chunk.text): yield e
+                    else:
+                        # P46-CHAT: stream prose live; hold back only
+                        # a possible directive tail.
+                        from backend.tools.structured_fallback import (
+                            streamable_prefix,
+                        )
+
+                        piece = streamable_prefix(
+                            collected_text, fallback_emitted)
+                        if piece:
+                            fallback_emitted += piece
+                            for e in builder.text_delta(piece): yield e
                 if chunk.reasoning:
                     collected_reasoning += chunk.reasoning
                     for e in builder.reasoning_delta(chunk.reasoning): yield e
@@ -893,9 +908,14 @@ async def stream_response_events(
                              for entry in fallback_tools}
             directives, cleaned = parse_tool_directives(
                 collected_text, offered_names)
+            # P46-CHAT: prose before the directive already streamed;
+            # emit only the part of the cleaned text not yet shown.
+            remainder = (cleaned[len(fallback_emitted):]
+                         if cleaned.startswith(fallback_emitted) else "")
             if directives:
-                if cleaned:
-                    for e in builder.text_delta(cleaned): yield e
+                if remainder:
+                    for e in builder.text_delta(remainder): yield e
+                fallback_emitted = cleaned
                 accumulated_tool_calls = {
                     index: {
                         "id": f"fallback-{tool_round}-{index}",
@@ -916,7 +936,8 @@ async def stream_response_events(
                 # not be read even after syntactic repair. Give it ONE
                 # bounded repair round with the exact format restated,
                 # instead of a dead end. The malformed block was never
-                # shown to the user (fallback text is withheld).
+                # shown to the user (the directive tail is held back;
+                # P46-CHAT prose before it already streamed).
                 fallback_repair_used = True
                 if usage:
                     yield builder.usage(usage)
@@ -933,14 +954,18 @@ async def stream_response_events(
                         "the argument names listed.]")},
                 ]
                 collected_text = ""
+                fallback_emitted = ""
                 tool_round += 1
                 continue
             else:
                 visible = cleaned or (
                     "I couldn't do that action with this model."
                     if attempted_directive(collected_text) else "")
-                if visible:
-                    for e in builder.text_delta(visible): yield e
+                tail = (visible[len(fallback_emitted):]
+                        if visible.startswith(fallback_emitted) else visible)
+                if tail:
+                    for e in builder.text_delta(tail): yield e
+                fallback_emitted = visible
                 collected_text = visible
         if usage:
             yield builder.usage(usage)
@@ -1097,6 +1122,7 @@ async def stream_response_events(
                     pass
             current_messages = [*current_messages, assistant_message, *tool_results_for_model]
             collected_text = ""
+            fallback_emitted = ""
             tool_round += 1
             continue
         if builder._text_open:

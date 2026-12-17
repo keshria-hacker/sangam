@@ -135,6 +135,13 @@ from ..project_access import project_context_revision, read_project_excerpt, rea
 # long-lived streaming connections during slow model generations.
 SSE_HEARTBEAT_INTERVAL = 15
 
+# P46-CHAT: tokens must reach the browser as they are generated —
+# no proxy/browser buffering of the event stream.
+SSE_HEADERS = {
+    "Cache-Control": "no-cache, no-transform",
+    "X-Accel-Buffering": "no",
+}
+
 # --- Wave-2 message-evidence persistence ---------------------------------
 # The stream loop below collects tool calls / citations / artifacts from
 # the canonical response events and stores them on the assistant Message
@@ -1330,7 +1337,7 @@ async def chat_stream(  # noqa: PLR0912
                     logger.warning("Clarification stream failed: %s", exc)
                     yield sse_event("Could not start the clarification prompt.", event="error")
                     return
-        return StreamingResponse(clarification_generator(), media_type="text/event-stream")
+        return StreamingResponse(clarification_generator(), media_type="text/event-stream", headers=SSE_HEADERS)
 
     is_project_chat = chat.project_id is not None
     if project and chat.use_saved_memory:
@@ -2005,6 +2012,13 @@ async def chat_stream(  # noqa: PLR0912
                 finish_reason = None
                 saw_reasoning = False
                 refusal_kind = None
+                # P46-CHAT: honest live status for the expandable
+                # Thinking panel — what Sangam is actually doing,
+                # never invented reasoning.
+                yield sse_event(json.dumps({
+                    "stage": "asking",
+                    "message": f"Asking {model_info.name or payload.model}…",
+                }), event="status")
                 async for event in llm.stream_response_events(
                     model_id=payload.model,
                     messages=provider_messages,
@@ -2684,7 +2698,7 @@ async def chat_stream(  # noqa: PLR0912
         finally:
             concurrency.release(generation_slot)
 
-    return StreamingResponse(_guarded_stream(), media_type="text/event-stream")
+    return StreamingResponse(_guarded_stream(), media_type="text/event-stream", headers=SSE_HEADERS)
 
 
 router.add_api_route(
@@ -2871,5 +2885,5 @@ async def temporary_chat_stream(
 
     return StreamingResponse(
         event_generator(), media_type="text/event-stream",
-        headers={"Cache-Control": "no-store"},
+        headers={**SSE_HEADERS, "Cache-Control": "no-store"},
     )

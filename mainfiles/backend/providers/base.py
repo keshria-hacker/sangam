@@ -126,7 +126,13 @@ async def iter_bounded_lines(
     undecodable bytes are replaced, never a crash.
     """
     buffer = bytearray()
-    async for chunk in response.aiter_bytes(chunk_size=65536):
+    # P46-CHAT: never pass chunk_size — httpx's ByteChunker buffers
+    # decoded bytes until that many accumulate, so chunk_size=65536
+    # held every provider reply until 64 KiB or EOF and chat showed
+    # the whole answer at once (Abhishek's Phase 44 retest). With no
+    # chunk_size each network chunk is yielded as it arrives; the
+    # line cap below still bounds memory.
+    async for chunk in response.aiter_bytes():
         buffer.extend(chunk)
         while True:
             newline = buffer.find(b"\n")

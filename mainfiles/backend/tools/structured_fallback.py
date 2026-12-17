@@ -235,6 +235,39 @@ def fallback_instruction(tools: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+_DIRECTIVE_OPENERS = ("```sangam-tool", "```tool", "```function_call",
+                      "```function", "<tool_call")
+
+
+def streamable_prefix(text: str, emitted: str) -> str:
+    """P46-CHAT: the part of ``text`` safe to stream to the user now.
+
+    Structured-fallback replies used to be withheld whole until the
+    round ended, so a model without native tools never streamed.
+    Prose streams as it arrives; only a possible directive tail is
+    held back: an open directive fence/tag, or a trailing partial
+    opener (`` `` ``, `` ```sanga ``) that could still become one.
+    ``emitted`` is what was already streamed for this round.
+    """
+    hold = len(text)
+    lowered = text.lower()
+    for opener in _DIRECTIVE_OPENERS:
+        index = lowered.find(opener)
+        if index != -1:
+            hold = min(hold, index)
+    # Trailing partial opener: the longest suffix that is a prefix of
+    # an opener (covers a lone backtick run still forming a fence).
+    for opener in _DIRECTIVE_OPENERS:
+        for size in range(min(len(opener) - 1, len(text)), 0, -1):
+            if lowered.endswith(opener[:size]):
+                hold = min(hold, len(text) - size)
+                break
+    safe = text[:hold]
+    if safe.startswith(emitted):
+        return safe[len(emitted):]
+    return ""
+
+
 def parse_tool_directives(
         text: str, offered_names: set[str]) -> tuple[list[dict[str, Any]], str]:
     """Extract valid directives for offered tools from model text.
