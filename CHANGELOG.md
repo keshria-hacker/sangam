@@ -47,6 +47,13 @@
   setting (settings 173→174), mobile 44px calendar/email/
   automation targets at 360/390/430.
   Detail: `docs/planning/phase44/P44-UI37.md`.
+- 8 new no-AI everyday tools (roti batch, chai cups,
+  paneer batch, dung cakes, handloom sarees, ration kit,
+  cooler water, dry-fruit boxes) — exact Decimal/paise
+  arithmetic on user-entered rates, plain refusals
+  (including no live ration price or entitlement), agent
+  exposure for all eight (password maker still excluded).
+  Detail: `docs/planning/phase44/P44-CREATIVE-EVERYDAY.md`.
 
 ## Phase 43 (2026-12-17)
 - Spreadsheet: SUBTOTAL/AGGREGATE (filtered totals,
