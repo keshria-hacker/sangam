@@ -95,7 +95,11 @@ def test_manifest_pins_registry_modes_and_frontend():
     # exclusions equal the real difference for each mode.
     assert set(MODE_EXCLUSIONS["agent"]) == names - set(CHAT_AGENT_TOOLS)
     assert set(MODE_EXCLUSIONS["code"]) == names - set(CODE_AGENT_TOOLS)
-    assert set(MODE_EXCLUSIONS["voice"]) == names - set(_VOICE_ASK_TOOLS)
+    # P47 merged truth: voice conversation = full chat registry
+    # (P47-VOICE); /voice/ask is a labelled read-only utility pair.
+    from backend.capability_manifest import DIRECT_ASK_TOOLS
+    assert MODE_EXCLUSIONS["voice"] == {}
+    assert set(_VOICE_ASK_TOOLS) == set(DIRECT_ASK_TOOLS)
     # The Jarvis core is present in chat AND agent mode.
     assert set(CHAT_AGENT_TOOLS) >= P47_TOOLS
     assert not (P47_TOOLS & set(MODE_EXCLUSIONS["agent"]))

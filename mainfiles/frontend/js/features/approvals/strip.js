@@ -68,7 +68,10 @@ function itemHtml(item) {
     ? `<button class="btn-primary btn-sm" data-strip-answer>Send answers</button>`
     : `<button class="btn-primary btn-sm" data-strip-decide="allow">Allow</button>
        ${item.can_always ? '<button class="btn-secondary btn-sm" data-strip-always title="Allow this and always allow this tool (revoke in Agents, Approvals)">Always</button>' : ''}
-       <button class="btn-secondary btn-sm" data-strip-decide="deny">Deny</button>`;
+       <button class="btn-secondary btn-sm" data-strip-decide="deny">Deny</button>
+       <button class="btn-secondary btn-sm" data-strip-voice title="${item.voice_sensitive
+         ? 'This one needs your tap on Allow or Deny — voice alone cannot decide it'
+         : 'Answer by voice: say yes or no'}">Answer by voice</button>`;
   return `
     <div class="approval-strip-item" data-strip-id="${escapeHtml(item.id)}"
          data-strip-source="${escapeHtml(item.source || 'inbox')}">
@@ -109,6 +112,33 @@ function wireItem(row, item, refresh) {
         await refresh(true);
       } catch (err) {
         showToast({ type: 'error', title: 'Could not decide', message: err?.message || String(err) });
+        setRowBusy(row, false);
+      }
+    });
+  });
+  row.querySelector('[data-strip-voice]')?.addEventListener('click', async () => {
+    if (row.dataset.stripBusy) return;
+    if (item.voice_sensitive) {
+      showToast({ type: 'info', title: 'This one needs your tap',
+        message: 'Voice alone cannot decide it. Tap Allow or Deny on the card.' });
+      return;
+    }
+    const { dictateOnce } = await import('../voice/controller.js');
+    showToast({ type: 'info', title: 'Listening — say yes or no',
+      message: 'Tap Answer by voice again when you have finished speaking.' });
+    dictateOnce(async (transcript) => {
+      if (row.dataset.stripBusy) return;
+      setRowBusy(row, true);
+      try {
+        const data = await postJson('/voice/approval-decision',
+          { approval_id: item.id, transcript });
+        showToast({ type: data.applied ? 'success' : 'info',
+          title: data.message || (data.applied ? 'Decided.' : 'Not decided.') });
+        await refresh(true);
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not decide by voice',
+          message: err?.message || String(err) });
+      } finally {
         setRowBusy(row, false);
       }
     });
@@ -258,6 +288,14 @@ export function initApprovalStrip() {
       strip.hidden = !items.length;
       const restore = preserveStripState(listEl);
       listEl.innerHTML = items.map(itemHtml).join('');
+      for (const item of items) {
+        if (!item.questions?.length) {
+          document.dispatchEvent(new CustomEvent('sangam:approval-pending', {
+            detail: { id: item.id, label: plainToolName(item.tool),
+                      sensitive: !!item.voice_sensitive },
+          }));
+        }
+      }
       listEl.querySelectorAll('[data-strip-id]').forEach((row, i) => {
         wireItem(row, items[i], refresh);
       });

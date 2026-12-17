@@ -470,10 +470,10 @@ def test_docs_table_matches_live_routes():
     # P29-REF: +2 routes — POST /api/design-systems/import-markdown
     # and GET /api/design-systems/{id}/export — pin 1327 -> 1329,
     # rows added too; coordinator reconciles across Phase 29 branches.
-    # P47-TELLING: +8 routes — /telling digest/collect/what-needs-me/
-    # ack/ack-all/spoken/settings GET+PUT — pin 1329 -> 1337, rows added.
-    assert len(live) == 1337, f"expected 1337 live routes, found {len(live)}"
-    assert len(table) == 1337, f"expected 1337 §13.2 rows, found {len(table)}"
+    # P47 merged: TELLING +8 (/telling digest/collect/what-needs-me/
+    # ack/ack-all/spoken/settings GET+PUT) + VOICE +2 — 1329 -> 1339.
+    assert len(live) == 1339, f"expected 1339 live routes, found {len(live)}"
+    assert len(table) == 1339, f"expected 1339 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -593,7 +593,7 @@ def test_ia_counts_match_architecture():
         # 151 -> 152 (create/slide_editor.js).
         "settings_custom_sections": 34,  # P47-TELLING section
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        "frontend_js_files": 158,  # P47-TELLING: features/telling/strip.js
+        "frontend_js_files": 160,  # P47 merged: surface_actions + telling/strip + voice/session (157+3)
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

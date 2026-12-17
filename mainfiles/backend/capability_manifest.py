@@ -283,31 +283,33 @@ MODE_EXCLUSIONS: dict[str, dict[str, str]] = {
         "generate_image": "image generation is chat-only today",
         "create_bar_chart": "charts are chat-only today",
         "create_line_chart": "charts are chat-only today",
-        "calculate_arithmetic": "calculator is chat/voice-only today",
+        "calculate_arithmetic": "calculator is chat-only today (voice = chat)",
         "run_programmatic_tools": "programmatic runner is chat-only",
     },
     # Code mode (CODE_AGENT_TOOLS): a coding subset by design; every
     # other surface is absent. Recorded whole so the size of the
     # narrowing is visible, not discovered by a failed prompt.
     "code": {},  # filled below from TOOL_SURFACE minus the code set
-    # Voice ask: read-only pair only (REQ-C V1 gap, P0 leftover).
-    "voice": {},  # filled below
+    # Voice conversation (P47-VOICE merged): a spoken turn runs the
+    # SAME chat pipeline — full chat registry, no voice-only loss.
+    # The /voice/ask direct-tool path is a small read-only utility
+    # (web search + calculator, no model), NOT the voice
+    # conversation; it is labelled as such in voice/session.py.
+    "voice": {},
 }
+
+#: /voice/ask utility pair — not a mode, never the conversation.
+DIRECT_ASK_TOOLS = frozenset({"web_search", "calculate_arithmetic"})
 
 _CODE_MODE_TOOLS = frozenset({
     "list_files", "read_file", "write_file", "edit_file", "run_bash",
     "execute_code", "web_search", "code_map", "git_status", "git_diff",
     "git_log", "git_commit", "ask_user", "wait_timer",
 })
-_VOICE_MODE_TOOLS = frozenset({"web_search", "calculate_arithmetic"})
 
 MODE_EXCLUSIONS["code"] = {
     name: "code mode offers the coding subset only"
     for name in TOOL_SURFACE if name not in _CODE_MODE_TOOLS
-}
-MODE_EXCLUSIONS["voice"] = {
-    name: "voice ask offers read-only web search + calculator only"
-    for name in TOOL_SURFACE if name not in _VOICE_MODE_TOOLS
 }
 
 # ---------------------------------------------------------------------------

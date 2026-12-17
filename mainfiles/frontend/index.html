@@ -404,6 +404,18 @@ if (location.protocol === 'file:') {
              never a guessed offline state. -->
         <p class="composer-offline-line" id="offlineBoundaryLine" role="status" hidden></p>
 
+        <!-- P47-VOICE: voice-session caption bar. Hidden unless a
+             voice conversation is on; captions mirror what is
+             spoken, Interrupt is the tap barge-in. -->
+        <div class="voice-caption" id="voiceCaption" hidden>
+          <span class="voice-caption-text" data-voice-caption-text role="status" aria-live="polite">Voice on.</span>
+          <span class="voice-caption-actions">
+            <button type="button" class="btn-secondary btn-sm" data-voice-listen title="Speak your next message">Speak</button>
+            <button type="button" class="btn-secondary btn-sm" data-voice-interrupt title="Stop Sangam talking and listen to you instead" hidden>Interrupt</button>
+            <button type="button" class="btn-secondary btn-sm" data-voice-stop title="End the voice conversation">Stop voice</button>
+          </span>
+        </div>
+
         <div class="composer-controls">
           <button type="button" class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files" data-i18n-aria="attach_files" data-i18n-title="attach_files">
             <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
@@ -471,6 +483,9 @@ if (location.protocol === 'file:') {
             </button>
             <div class="composer-popover hidden" id="tunePopover" role="group" aria-label="Generation tuning"></div>
           </div>
+          <button type="button" class="pill-control toggle-pill" id="voiceSessionBtn" aria-pressed="false" title="Voice conversation — speak to Sangam and hear replies read aloud, with the same tools as typed chat. No wake word: the microphone is only on while you speak.">
+            <i class="fa-solid fa-microphone" aria-hidden="true"></i><span data-voice-session-label>Voice conversation</span>
+          </button>
           <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
             <input type="checkbox" data-chat-field="chatAnswerQuery"> <span data-i18n="my_sources_only">My sources only</span>
           </label>
