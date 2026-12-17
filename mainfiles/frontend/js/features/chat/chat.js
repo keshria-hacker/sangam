@@ -206,6 +206,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   let workspaceToolSelection = null;
   let syncWorkspaceToolSelection;
   let syncComposerMoreDot;
+  let composerMoreOpen = false;
   let syncModelPicker;
   let knownHistoryRevision;
   let knownProjectContext;
@@ -3699,6 +3700,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // "Why did the last reply fail?" link must not float over it.
     // If this attempt fails, its own failure link is shown then.
     showFailedTurn(null);
+    // P51-FIX: sending closes the More menu — its options are
+    // consumed, and the floating menu must not cover the reply
+    // or a Retry button.
+    composerMoreOpen = false;
+    document.querySelectorAll('.composer-more:not([hidden])')
+      .forEach((menu) => { menu.hidden = true; });
+    document.querySelectorAll('.composer-more-btn[aria-expanded="true"]')
+      .forEach((btn) => btn.setAttribute('aria-expanded', 'false'));
     const info = getProviderInfo(model);
 
     // Initial assistant message node with CONNECTING phase
@@ -5078,19 +5087,42 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           ? 'More message options (some are on)' : 'More message options');
       };
       const setMoreOpen = (open) => {
+        composerMoreOpen = open;
         more.hidden = !open;
         moreBtn.setAttribute('aria-expanded', String(open));
+        if (open) {
+          // P51-FIX: keep the menu on-screen — open downward when
+          // there is not enough room above (workspace composer),
+          // and clamp horizontally inside the viewport.
+          more.classList.remove('composer-more-down', 'composer-more-left');
+          const btnRect = moreBtn.getBoundingClientRect();
+          if (btnRect.top - more.offsetHeight < 8) {
+            more.classList.add('composer-more-down');
+          }
+          if (more.getBoundingClientRect().left < 8) {
+            more.classList.add('composer-more-left');
+          }
+        }
         syncMoreDot();
       };
       moreBtn.addEventListener('click', () => setMoreOpen(more.hidden), { signal });
       // P51-FIX: the More menu closes like a menu — outside click or
       // Escape — instead of staying open over the conversation.
       document.addEventListener('click', (event) => {
-        if (!more.hidden && !more.contains(event.target)
-            && !moreBtn.contains(event.target)) setMoreOpen(false);
+        // Synthetic clicks (toast auto-dismiss) are not the user
+        // clicking away from the menu.
+        if (event.isTrusted && !more.hidden && !more.contains(event.target)
+            && !moreBtn.contains(event.target)
+            && !event.target.closest('.composer-more-btn')
+            && !event.target.closest('.composer-row, .composer-meta')
+            && !event.target.closest('[role="dialog"], dialog')) setMoreOpen(false);
       }, { signal });
       document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && !more.hidden) {
+        // A sub-popover (Mode/Tools/Tune) owns Escape first: it
+        // closes itself and refocuses its own button.
+        if (event.key === 'Escape' && !more.hidden
+            && !more.querySelector('.composer-popover:not(.hidden)')
+            && !more.contains(document.activeElement)) {
           setMoreOpen(false);
           moreBtn.focus();
         }
@@ -5099,6 +5131,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       more.addEventListener('change', syncMoreDot, { signal });
       syncComposerMoreDot = syncMoreDot;
       syncMoreDot();
+      // A re-render (model select, chat load) must not silently
+      // close a menu the user opened.
+      if (composerMoreOpen) setMoreOpen(true);
     }
     if (elements.toolSelection) {
       syncWorkspaceToolSelection = wireModelToolSelection(elements.toolSelection, {

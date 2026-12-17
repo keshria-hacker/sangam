@@ -80,8 +80,18 @@ def _open_composer_more(scope):
     live behind the More pill, collapsed on load. Open it (only if
     closed) exactly as a user reaching those controls would."""
     more = scope.get_by_role('button', name=re.compile(r'^More message options'))
-    if more.count() and more.first.get_attribute('aria-expanded') != 'true':
-        more.first.click()
+    # P51-FIX: a chat load finishing after the click can reset the
+    # menu closed; retry until it is actually open, as a user would.
+    page = scope if hasattr(scope, 'wait_for_timeout') else scope.page
+    for _ in range(20):
+        page.wait_for_timeout(500)
+        if not more.count():
+            break
+        if more.first.get_attribute('aria-expanded') == 'true' and page.evaluate(
+                "document.querySelector('#composerMore')?.hidden === false"):
+            break
+        if more.first.get_attribute('aria-expanded') != 'true':
+            more.first.click()
     return more
 
 class SmokeDirectory(tempfile.TemporaryDirectory):
@@ -855,6 +865,8 @@ def verify_hosted_media_replies(page):
 
     page.wait_for_function("""() => performance.getEntriesByType('resource').some(entry =>
         new URL(entry.name).pathname === '/js/features/setup/setup.js')""")
+    # P51-FIX: Format lives in the More menu, which sending closes.
+    _open_composer_more(page)
     reply_format = page.locator('#chatView').get_by_role('combobox', name='Next reply format')
     expect(reply_format).to_be_hidden()
     page.evaluate('''async () => {
@@ -886,6 +898,7 @@ def verify_hosted_media_replies(page):
     assert hosted_image.value.post_data_json['allow_tools'] is False
     assert hosted_image.value.post_data_json['model'] == 'openrouter::fixture/image-chat'
     expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    _open_composer_more(page)  # P51-FIX: sending closed the menu
     expect(reply_format).to_have_value('')
     expect(result_button).to_be_visible()
     expect(generated_reply).to_contain_text('OpenRouter pixel.png')
@@ -904,6 +917,7 @@ def verify_hosted_media_replies(page):
     page.locator('#newChatBtn').click()
     print('PASS: OpenRouter image replies require a capability and explicit per-reply choice', flush=True)
     page.evaluate("selectMediaReplyFixture('audio')")
+    _open_composer_more(page)  # P51-FIX: menu may be closed
     expect(reply_format).to_be_enabled()
     expect(reply_format.locator('option[value="image"]')).to_have_attribute('disabled', '')
     composer_image.fill('Create the hosted audio reply fixture')
@@ -926,6 +940,7 @@ def verify_hosted_media_replies(page):
     overlay.get_by_role('button', name='Cancel').click()
     expect(composer_image).to_have_value('Create the hosted audio reply fixture')
     expect(page.locator('#fileChips')).to_contain_text('original recording.wav')
+    _open_composer_more(page)  # P51-FIX: menu may be closed
     expect(reply_format).to_have_value('audio')
     assert prompts and 'Send the original WAV recording to OpenAI' in prompts[-1]
     with page.expect_request(stream_route) as hosted_audio:
@@ -938,6 +953,7 @@ def verify_hosted_media_replies(page):
     assert audio_payload['audio_input'] == GENERATED_WAV and not audio_payload.get('media_ids')
     assert GENERATED_WAV not in json.dumps(audio_payload['messages'])
     expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+    _open_composer_more(page)  # P51-FIX: sending closed the menu
     expect(reply_format).to_have_value('')
     expect(generated_reply).to_contain_text('This is the spoken fixture.')
     inline_load = generated_reply.get_by_role('button', name='Load audio', exact=True)
@@ -2241,6 +2257,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # 30s: first RAG-backed reply can take >5s to first token
             # under load (embedding/retrieval warm-up, P7-19).
             expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text('Use my selected project source in smoke', timeout=30000)
+            # P51-FIX: sending closed the More menu; reopen it.
+            _open_composer_more(page)
             expect(page.get_by_role('button', name='Project source', exact=True)).to_be_visible()
             files_chat.fill('Follow up without a project source in smoke')
             with page.expect_request('**/api/chat/stream') as without_source:
@@ -2352,6 +2370,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#errorState')).to_contain_text('Select another source')
             expect(files_chat).to_have_value('Keep this draft when a project source disappears')
             page.get_by_role('button', name='Load latest conversation').click()
+            # P51-FIX: sending closed the More menu; reopen it.
+            _open_composer_more(page)
             expect(page.get_by_role('button', name='Project source', exact=True)).to_be_visible()
             context_sources.locator('summary').press('Enter')
             expect(context_sources).to_contain_text('Project document')
@@ -4014,6 +4034,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#messages [data-test-id="assistant-response"]').last).to_contain_text(
                 'Verify model tools are skipped for this reply', timeout=30000)
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
+            _open_composer_more(page)  # P51-FIX: sending closed the menu
             tools_button = page.locator('#toolsBtn')
             if tools_button.get_attribute('aria-expanded') != 'true':
                 tools_button.click()
@@ -4544,6 +4565,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert parallel_request.value.post_data_json['output_style'] == 'concise'
             assert parallel_request.value.post_data_json['reasoning_effort'] is None
             assert parallel_request.value.post_data_json['task_mode'] == 'analyze'
+            _open_composer_more(beta)  # P51-FIX: sending closed the menu
             expect(beta.get_by_role('checkbox', name='Search web for next reply')).not_to_be_checked()
             alpha.get_by_role('button', name='Stop generating').click()
             expect(alpha.get_by_role('button', name='Continue reply')).to_be_visible()

@@ -8438,6 +8438,9 @@ def verify_chat_tool_selection(page, url):
     page.wait_for_function('toolRequests.length === 3')
     expect(workspace.get_by_role('button', name='Stop generating')).to_be_hidden()
     # P4-G6: the failed send restores the draft with its reply options.
+    # P51-FIX: sending closed the More menu; reopen it.
+    if workspace_more.get_attribute('aria-expanded') != 'true':
+        workspace_more.click()
     expect(restrict).to_be_checked()
     page.evaluate('window.failToolRequest = false')
     workspace.get_by_role('button', name='Retry', exact=True).press('Enter')
@@ -8447,6 +8450,10 @@ def verify_chat_tool_selection(page, url):
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 680})
     try:
+        # P51-FIX: the More menu closes on outside click, so reopen
+        # it before reaching Tools at phone width.
+        if pinned.locator('#composerMoreBtn').get_attribute('aria-expanded') != 'true':
+            pinned.locator('#composerMoreBtn').click()
         tools.press('Enter')
         panel.get_by_role('checkbox', name='Only selected model tools for next reply').check()
         expect(panel.get_by_role('checkbox', name='Line chart')).to_be_visible()
