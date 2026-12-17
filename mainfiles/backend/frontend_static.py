@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import gzip as _gzip
 import mimetypes
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,16 @@ _GZIP_MAX_BYTES = 8 * 1024 * 1024
 _GZIP_CACHE_MAX_BYTES = 16 * 1024 * 1024
 _gzip_cache: dict[str, tuple[int, int, bytes]] = {}
 _gzip_cache_bytes = 0
+# P44-PERF: cold first load is concurrent by design (the phone and
+# desktop open ~52 assets at once, reloads overlap). The unlocked
+# cache let every concurrent request for one file compress it again
+# and add its bytes to the accounting again: measured 8 threads x
+# 80 files accounted 3.3-5.2 MB for 0.85 MB actually cached, so the
+# 16 MB bound evicted (clear-all) with ~3 MB really held and warm
+# reloads re-paid level-9 compression. One compressor per file now;
+# waiters share its result, accounting moves only under the lock.
+_gzip_lock = threading.Lock()
+_gzip_inflight: dict[str, threading.Event] = {}
 
 
 def accepts_gzip(accept_encoding: str | None) -> bool:
@@ -58,23 +69,43 @@ def accepts_gzip(accept_encoding: str | None) -> bool:
 def _compressed(candidate: Path, mtime_ns: int, size: int) -> bytes:
     global _gzip_cache_bytes  # noqa: PLW0603 — bounded module cache
     key = str(candidate)
-    entry = _gzip_cache.get(key)
-    if entry is None or entry[0] != mtime_ns or entry[1] != size:
+    while True:
+        with _gzip_lock:
+            entry = _gzip_cache.get(key)
+            if entry is not None and entry[0] == mtime_ns \
+                    and entry[1] == size:
+                return entry[2]
+            event = _gzip_inflight.get(key)
+            if event is None:
+                event = threading.Event()
+                _gzip_inflight[key] = event
+                break  # this thread compresses; others wait below
+        event.wait()
+    try:
         # Level 9 (P11-PERF): compression happens once per file version
         # and is cached, so the ~10% extra one-time CPU buys a smaller
         # wire on every load (measured -2,685 B across the first-load
-        # text set vs level 6).
+        # text set vs level 6). Outside the lock: other files still
+        # compress in parallel on a cold first load.
         compressed = _gzip.compress(candidate.read_bytes(),
                                     compresslevel=9, mtime=0)
+    except BaseException:
+        with _gzip_lock:
+            _gzip_inflight.pop(key, None)
+            event.set()  # a waiter retries and raises its own error
+        raise
+    with _gzip_lock:
+        entry = _gzip_cache.get(key)
         if entry is not None:
             _gzip_cache_bytes -= len(entry[2])
         if _gzip_cache_bytes + len(compressed) > _GZIP_CACHE_MAX_BYTES:
             _gzip_cache.clear()
             _gzip_cache_bytes = 0
-        entry = (mtime_ns, size, compressed)
-        _gzip_cache[key] = entry
+        _gzip_cache[key] = (mtime_ns, size, compressed)
         _gzip_cache_bytes += len(compressed)
-    return entry[2]
+        _gzip_inflight.pop(key, None)
+        event.set()
+    return compressed
 
 
 def static_file_response(

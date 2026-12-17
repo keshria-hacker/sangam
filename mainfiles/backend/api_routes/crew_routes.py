@@ -28,6 +28,7 @@ from pathlib import Path
 
 from backend.api_routes.common import router
 from backend.auth import get_current_user
+from backend.conditional_json import conditional_json
 from backend.crew import (
     DEFAULT_MAX_ITERATIONS,
     MAX_WORKERS,
@@ -57,7 +58,7 @@ from backend.run_guardrails import (
 )
 from backend.tools.builtin import _get_workspace_root
 from backend.worktrees import ReviewComment, WorktreeError, annotate_diff, list_worktrees
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -403,10 +404,16 @@ async def list_crew_runs(db: AsyncSession = Depends(get_db),
 
 
 @router.get("/crew/runs/{crew_id}")
-async def get_crew_run(crew_id: str, user=Depends(get_current_user)):
+async def get_crew_run(crew_id: str, request: Request = None,
+                       user=Depends(get_current_user)):
     """One crew: coordinator, workers with worktrees, merge, budget."""
     crew = await _crew_or_404(crew_id, user.id)
-    return crew.to_dict()
+    # P44-PERF: the Runs tab polls a running crew's detail every 5 s;
+    # the payload carries every worker's result + captured diff, and
+    # between worker transitions it does not change. Revalidate by
+    # ETag (P40 pattern): unchanged answers 304/0 B and the tab keeps
+    # its render (review-note drafts and focus untouched).
+    return conditional_json(request, crew.to_dict())
 
 
 # ---------------------------------------------------------------------------
