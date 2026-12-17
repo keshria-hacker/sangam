@@ -907,5 +907,10 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Phase 46 COMPLETE section at the end" in resume
     assert "## Phase 46 COMPLETE (2026-12-17)" in codex
     assert "Phase 46 COMPLETE (2026-12-17)" in changelog
-    assert "114 given links" in readme
+    # P47-REQ-L: given-links inventory 114 -> 116 (Open Ultron
+    # REQ-L + Diagram Design re-send link, REQ-A #36); dated
+    # Phase 46 clause keeps its then-true 114, current pointer
+    # is the Phase 47 in-progress clause.
+    assert "116 given links" in readme
+    assert "REQ-L Open Ultron" in readme
     assert "OLED `#000` (`style.css:5344`)" in docs_design
