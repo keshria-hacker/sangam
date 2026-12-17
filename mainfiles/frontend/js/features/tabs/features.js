@@ -32,6 +32,7 @@ export const FEATURES = [
   { id: 'work.calendar',    dest: 'work', title: 'Calendar', icon: 'fa-calendar-days', desc: 'Events, recurrence, reminders; iCal import, subscribe and export.', load: async () => (await import('../calendar/calendar.js')).renderCalendarPage },
   { id: 'work.email',       dest: 'work', title: 'Email',    icon: 'fa-envelope',      desc: 'Inbox with triage and reply drafts; sending always asks first.', load: async () => (await import('../email/email.js')).renderEmailPage },
   { id: 'work.automations', dest: 'work', title: 'Automations', icon: 'fa-clock', desc: 'Scheduled briefings, messages and backups — works without AI.', keywords: 'automation schedule cron trigger briefing backup', load: async () => (await import('../automations/ui.js')).renderAutomations },
+  { id: 'work.night',       dest: 'work', title: 'Night work',  icon: 'fa-moon', desc: 'Queue work for while you sleep, inside caps you set; morning report in the morning.', keywords: 'night overnight sleep queue morning report suggestions caps budget', load: async () => (await import('../night/night.js')).renderNightWork },
   { id: 'work.devqa',       dest: 'work',  title: 'Quality & checks', icon: 'fa-bug-slash',     desc: 'Starters, writing checks, security review and service health.', keywords: 'dev qa developer testing webhook folders', load: async () => (await import('../work/devqa.js')).renderDevQaPage },
 
   // --- Create ---

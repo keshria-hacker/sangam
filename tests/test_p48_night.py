@@ -411,7 +411,7 @@ def test_tools_registered_gated_and_live(tmp_path, monkeypatch):
     assert "queue_for_night" in DEFAULT_APPROVAL_TOOLS
     assert "queue_for_night" in CHAT_APPROVAL_TOOLS
     assert is_sensitive_tool("queue_for_night")  # tap-only in voice
-    assert TOOL_SURFACE["queue_for_night"] == "work.automations"
+    assert TOOL_SURFACE["queue_for_night"] == "work.night"  # P49-NIGHT surface
     assert {"queue_for_night", "night_report"} <= BUILTIN_TOOL_NAMES
     assert {"queue_for_night", "night_report"} <= set(CHAT_AGENT_TOOLS)
     assert {"queue_for_night", "night_report"} <= set(TOOL_RESULT_SCHEMAS)

@@ -115,7 +115,7 @@ def test_manifest_pins_registry_modes_and_frontend():
     features_js = (_ROOT / "mainfiles/frontend/js/features/tabs"
                    / "features.js").read_text(encoding="utf-8")
     feature_ids = set(re.findall(r"\{ id: '([a-z.]+)',\s+dest:", features_js))
-    assert len(feature_ids) == 29
+    assert len(feature_ids) == 30  # P49-NIGHT: +work.night
     assert feature_ids <= set(SURFACES)
 
     # Frontend alias mirror equals the backend manifest exactly.
@@ -239,7 +239,7 @@ def test_open_surface_handler_directive():
     one = asyncio.run(st.list_surface_actions_handler("poster"))
     assert one["surface_id"] == "create.poster"
     whole = asyncio.run(st.list_surface_actions_handler())
-    assert whole["ok"] is True and len(whole["surfaces"]) == 36
+    assert whole["ok"] is True and len(whole["surfaces"]) == 37  # P49-NIGHT
     assert "open_surface" in whole["core_actions"]
 
 

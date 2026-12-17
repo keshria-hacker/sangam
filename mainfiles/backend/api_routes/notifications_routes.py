@@ -394,3 +394,20 @@ async def night_settings_put(payload: _NightSettingsIn,
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     return {"ok": True, "settings": prefs}
+
+
+@router.get("/night/suggestions")
+async def night_suggestions(lookback_days: int = 21, limit: int = 6,
+                            db: AsyncSession = Depends(get_db),
+                            user=Depends(get_current_user)):
+    """P49-NIGHT idea mining: ranked suggestions from his open
+    tasks/goals/notes/chat marker lines. Read-only — nothing is
+    queued or spent until he confirms one via POST /night/queue
+    with an explicit budget cap he typed."""
+    from ..night import scheduler_enabled
+    from ..night_mining import mine_suggestions
+
+    result = await mine_suggestions(
+        db, user_id=user.id, lookback_days=lookback_days, limit=limit)
+    return {"ok": True, **result,
+            "scheduler_enabled": scheduler_enabled()}
