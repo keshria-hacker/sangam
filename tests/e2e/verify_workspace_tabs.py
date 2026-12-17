@@ -3218,12 +3218,12 @@ def verify_projects_recovery(page, url):
         root = page.locator('#projectsTest')
         picker = root.get_by_role('combobox', name='Project', exact=True)
         retry = root.get_by_role('button', name='Retry loading Projects')
-        expect(root.get_by_text('Project list is unavailable', exact=True)).to_be_visible()
+        expect(root.get_by_text('Could not load projects just now. Your saved projects are safe — try again.', exact=True)).to_be_visible()
         retry.press('Enter')
         expect(picker.get_by_role('option', name='Planning fixture')).to_have_count(1)
         expect(picker).to_be_focused()
         picker.select_option('one')
-        expect(root.get_by_text('Project details are unavailable', exact=True)).to_be_visible()
+        expect(root.get_by_text('Could not load projects just now. Your saved projects are safe — try again.', exact=True)).to_be_visible()
         retry.press('Enter')
         name = root.get_by_role('textbox', name='Name', exact=True)
         expect(name).to_have_value('Planning fixture')
@@ -10904,11 +10904,11 @@ def verify_library_recovery(page, url):
     expect(root).to_contain_text('Prompt templates')
     expect(root.locator('[data-preserved="yes"]')).to_have_count(1)
     root.locator('[data-libtab="extensions"]').click()
-    expect(root.get_by_role('alert')).to_contain_text('Could not load extensions:')
+    expect(root.get_by_role('alert')).to_contain_text('Could not load Extensions just now')
     expect(root.get_by_role('alert').locator('img')).to_have_count(0)
-    root.get_by_role('button', name='Retry loading extensions').click()
+    root.get_by_role('button', name='Try again').click()
     expect(root.locator('#libraryBody')).to_have_attribute('aria-busy', 'true')
-    expect(root.get_by_role('button', name='Retry loading extensions')).to_have_count(0)
+    expect(root.get_by_role('button', name='Try again')).to_have_count(0)
     assert page.evaluate('extensionLoads.length') == 2
     root.locator('[data-libtab="templates"]').click()
     root.locator('[data-copy-tpl]').first.evaluate('(el) => { el.dataset.preserved = "retry"; }')
@@ -16789,7 +16789,7 @@ def main():
             page.route('**/api/extensions', lambda route: route.fulfill(
                 status=503, content_type='application/json', body='{"detail":"Temporarily unavailable"}'))
             page.evaluate("tabs.openToolTab('library.mcp')")
-            expect(page.locator('#tabbody-tool-library')).to_contain_text('Could not load extensions:')
+            expect(page.locator('#tabbody-tool-library')).to_contain_text('Could not load Tool servers just now')
             print('PASS: API failure displays an error instead of indefinite loading')
             # The 503 fixture is only for the check above: leave it routed
             # and every later /extensions load (e.g. the responsive sweep's

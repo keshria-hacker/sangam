@@ -858,7 +858,9 @@ export async function renderImageTab(bodyEl) {
   bindOperation('#opsWatermark', 'edit', { requiresPrompt: true,
     fields: ({ prompt }) => ({ instruction: `add text "${String(prompt || '').replace(/"/g, '')}"` }) });
 
-  setTimeout(() => { if (promptEl.getClientRects().length) promptEl.focus(); }, 0);
+  // FIX2-SCREENS: auto-focus only with a fine pointer — on a phone
+  // it pops the keyboard over the screen the person just opened.
+  setTimeout(() => { if (matchMedia('(pointer:fine)').matches && promptEl.getClientRects().length) promptEl.focus(); }, 0);
 }
 
 // Back-compat: composer image button now opens the studio tab
