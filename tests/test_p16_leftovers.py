@@ -359,7 +359,7 @@ def test_edit_photo_tool_registered_ask_tier_with_undo():
     from backend.tools.undo import UNDO_SPECS, undo_descriptor
 
     names = registry.list_all()
-    assert len(names) == 65, names  # +P17 extract_web_page + everyday_tool
+    assert len(names) == 70, names  # +P17 extract_web_page + everyday_tool + P47 surface/settings x5
     assert "edit_photo" in names
     # Email still has NO send tool.
     assert not any("email" in n and "send" in n for n in names)

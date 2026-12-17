@@ -18,7 +18,7 @@ validators assume the shape). A shape-valid result proceeds to
 semantic validation unchanged. A validator exception fails open (log
 + proceed as valid) so a validator bug can never crash a turn.
 
-Scope (D-VC-11): the 64 builtin tools (21 + P8-CODE-1 git x4 +
+Scope (D-VC-11): the 70 builtin tools (P47: +5 surface/settings) (21 + P8-CODE-1 git x4 +
 P8-AGENT-2 ask_user/wait_timer/diary_write + P9-AGENT-LIVE feature x20
 + P10-AGENT feature x14 + P16-LEFTOVERS edit_photo
 + P17-EXTRACT extract_web_page) registered by
@@ -475,6 +475,32 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "ok": {"const": True}, "task": _TOOL_RESULT,
         "previous_status": {"type": "string"},
     }, ["ok", "task", "previous_status"]),
+    # P47-SURFACE-SETTINGS (tools/surface_tools.py return dicts).
+    "open_surface": _schema({
+        "ok": {"const": True}, "surface_id": {"type": "string"},
+        "title": {"type": "string"}, "message": {"type": "string"},
+        "visible_action": _TOOL_RESULT,
+    }, ["ok", "surface_id", "title", "visible_action"]),
+    "list_surface_actions": _schema({
+        "ok": {"const": True},
+        "surfaces": {"type": "array"}, "actions": {"type": "array"},
+        "surface_id": {"type": "string"},
+    }, ["ok"]),
+    "get_setting": _schema({
+        "ok": {"const": True}, "key": {"type": "string"},
+        "message": {"type": "string"},
+    }, ["ok", "key", "value"]),
+    "set_setting": _schema({
+        "ok": {"const": True}, "key": {"type": "string"},
+        "message": {"type": "string"},
+        "visible_action": _TOOL_RESULT, "undo_action": _TOOL_RESULT,
+    }, ["ok", "key", "value", "previous_value", "visible_action"]),
+    "switch_model": _schema({
+        "ok": {"const": True}, "model_id": {"type": "string"},
+        "model_name": {"type": "string"},
+        "message": {"type": "string"},
+        "visible_action": _TOOL_RESULT, "undo_action": _TOOL_RESULT,
+    }, ["ok", "model_id", "model_name", "visible_action"]),
 }
 
 

@@ -28,6 +28,7 @@ from ..config import settings
 from ..feature_flags import is_enabled
 from .calculator import arithmetic_tool
 from .feature_tools import FEATURE_TOOLS
+from .surface_tools import SURFACE_TOOLS
 from .charts import bar_chart_tool, line_chart_tool
 from .registry import registry
 from .schemas import ToolDefinition
@@ -506,6 +507,8 @@ def register_builtin_tools() -> None:
         diary_write_tool,
         # P9-AGENT-LIVE: every Sangam feature area, live via tools.
         *FEATURE_TOOLS,
+        # P47-SURFACE-SETTINGS: open/operate surfaces, settings, model.
+        *SURFACE_TOOLS,
     )
     present = set(registry.list_all())
     for tool in builtin_tools:

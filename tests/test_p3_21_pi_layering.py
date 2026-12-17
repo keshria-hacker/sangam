@@ -980,7 +980,7 @@ def test_tool_surface_minimalism_check():
     # P17-CAPABILITY: 63 -> 64 — everyday_tool, read-only bill split
     # + data format (allow-tier, stores nothing, passwords refused).
     names = set(default_registry.names())
-    assert len(names) == 65  # +P17 extract_web_page + everyday_tool
+    assert len(names) == 70  # +P17 extract_web_page + everyday_tool + P47 surface/settings x5
     assert set(CHAT_AGENT_TOOLS) <= names
     assert set(CODE_AGENT_TOOLS) <= names
     assert set(CHAT_AGENT_TOOLS) | set(CODE_AGENT_TOOLS) <= names

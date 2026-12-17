@@ -52,6 +52,12 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
                                "Turn it back off/on the same way."),
     "update_task_status": ("restore", None,
                            "Move the task back to its previous status."),
+    # P47: previous value is carried in the result; the card Undo
+    # button restores it in one click (undo_action).
+    "set_setting": ("restore", None,
+                    "Undo puts the previous setting value back."),
+    "switch_model": ("restore", None,
+                     "Undo switches back to the previous model."),
     # Cannot be undone — labelled, never silent.
     "delete_note": ("none", None, "Deleting cannot be undone."),
     "delete_artifact": ("none", None, "Deleting cannot be undone."),

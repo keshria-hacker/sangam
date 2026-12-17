@@ -217,7 +217,12 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "create_task", "update_task_status",
                     "edit_photo",  # P16-LEFTOVERS local photo edit
                     "extract_web_page",  # P17-EXTRACT read a web page
-                    "everyday_tool"]  # P17-CAPABILITY everyday tools
+                    "everyday_tool",  # P17-CAPABILITY everyday tools
+                    # P47-SURFACE-SETTINGS: agent mode can open and
+                    # operate surfaces + settings/model too — no
+                    # silent mode loss for the Jarvis core.
+                    "open_surface", "list_surface_actions",
+                    "get_setting", "set_setting", "switch_model"]
 
 
 @dataclass

@@ -578,7 +578,25 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
     False and the call never executes. Only signed-in chat is gated
     (no user = no tray to ask in; owner-scoped handlers refuse).
     """
-    if not user_id or tool_call.name not in CHAT_APPROVAL_TOOLS:
+    # P47-SURFACE-SETTINGS: ordinary settings run live with undo,
+    # but a sensitive key (LAN reach, privacy, spend cap, approval
+    # rules) waits for the same Allow. The key is resolved through
+    # the manifest aliases so "phone pairing" cannot slip past.
+    sensitive_setting = False
+    if tool_call.name == "set_setting":
+        try:
+            from backend.capability_manifest import (
+                SENSITIVE_SETTINGS,
+                resolve_setting_key,
+            )
+
+            resolved = resolve_setting_key(
+                str((tool_call.arguments or {}).get("key") or ""))
+            sensitive_setting = resolved in SENSITIVE_SETTINGS
+        except Exception:  # noqa: BLE001 — unknown key: handler refuses
+            sensitive_setting = False
+    if not user_id or (tool_call.name not in CHAT_APPROVAL_TOOLS
+                       and not sensitive_setting):
         return True
     try:
         from backend.permission_policy import load_tool_choice
