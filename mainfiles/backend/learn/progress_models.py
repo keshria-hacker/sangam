@@ -12,10 +12,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Float, Text
+from sqlalchemy import Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base
+from ..tolerant_types import TolerantFloat as Float  # FIX3-REL
 
 
 class LearnerProgress(Base):

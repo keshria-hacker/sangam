@@ -41,11 +41,12 @@ from pathlib import Path
 from typing import BinaryIO, Callable
 from urllib.parse import urlparse
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
 from .jsonutil import dumps_bounded_list, dumps_bounded_value
+from .tolerant_types import TolerantDateTime as DateTime  # FIX3-REL
 
 # ---------------------------------------------------------------- models
 

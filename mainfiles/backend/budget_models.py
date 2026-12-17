@@ -13,10 +13,12 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .tolerant_types import TolerantInteger as Integer  # FIX3-REL
+from .tolerant_types import TolerantFloat as Float  # FIX3-REL
 
 
 class AccountBudget(Base):

@@ -14,6 +14,7 @@
   Thinking toggle race. Tests: test_fix3_chat 16 failing-first,
   neighbours 103 passed. Record: `docs/planning/phase51/FIX3-CHAT.md`.
   Owner retest pending, no push.
+
 ## Fix-and-perfect round 3 — FIX3-WB white/black box (2026-12-18)
 - Unauthenticated sweep of all 2,701 API ops: 0 5xx; authenticated
   GET 1,019 ops: only the deliberate Ollama-unreachable 503×2;
@@ -26,6 +27,17 @@
   shrinks, Format keeps its label: 88px / 146px measured. Counts
   729/4/0, owner retest pending, no push. Record:
   `docs/planning/phase51/FIX3-WB.md`.
+## Fix-and-perfect round 3 — FIX3-RELIABILITY (2026-12-18)
+- Reliability hunt, no new features, counts 729/4/0: one corrupt
+  row no longer 500s its surface (112→0 list endpoints; tolerant
+  timestamp/numeric/boolean column reads, wrong-shape JSON
+  guards), secret scrub closed quoted-JSON/short-value/vendor/
+  signed-URL/cookie/PEM/seed-phrase gaps, lone-surrogate and
+  huge-number inputs are plain 422, empty provider stream is a
+  plain failed turn not a blank reply, run-events WebSocket
+  checks Origin, garbage DB file fails with a plain named error.
+  41 new tests. Owner retest pending, no push. Record:
+  `docs/planning/phase51/FIX3-RELIABILITY.md`.
 
 ## Fix-and-perfect round 2 (2026-12-18)
 - Chat/screens/perf/reliability defect hunts merged, no new

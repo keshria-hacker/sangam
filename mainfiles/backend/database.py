@@ -141,7 +141,27 @@ AsyncSessionLocal = _SessionFactoryProxy()
 
 
 class Base(DeclarativeBase):
-    pass
+    # FIX3-REL: annotation-inferred datetime/date columns get the
+    # tolerant read side too (explicit ``mapped_column(DateTime)``
+    # sites import the same type as ``DateTime``). One corrupt or
+    # legacy stored timestamp must never 500 a whole surface; see
+    # backend/tolerant_types.py. Schema/bind format unchanged.
+    from datetime import date as _date
+    from datetime import datetime as _datetime
+
+    from .tolerant_types import TolerantBoolean as _TolerantBoolean
+    from .tolerant_types import TolerantDate as _TolerantDate
+    from .tolerant_types import TolerantDateTime as _TolerantDateTime
+    from .tolerant_types import TolerantFloat as _TolerantFloat
+    from .tolerant_types import TolerantInteger as _TolerantInteger
+
+    type_annotation_map = {
+        _datetime: _TolerantDateTime,
+        _date: _TolerantDate,
+        int: _TolerantInteger,
+        float: _TolerantFloat,
+        bool: _TolerantBoolean,
+    }
 
 
 async def _add_missing_columns(conn: Any) -> None:
@@ -1029,6 +1049,15 @@ async def _create_all_if_needed(conn: Any) -> bool:
     return True
 
 
+def _safe_db_label() -> str:
+    """DB location for error messages, credentials stripped."""
+    url = str(settings.DATABASE_URL)
+    if "://" in url and "@" in url:
+        scheme, rest = url.split("://", 1)
+        return f"{scheme}://{rest.rsplit('@', 1)[-1]}"
+    return url
+
+
 async def init_db() -> None:
     """Create / upgrade tables on startup — the live schema path.
 
@@ -1040,11 +1069,27 @@ async def init_db() -> None:
     database needs its column here AND a new Alembic revision.
     """
     _register_models()
-    async with engine.begin() as conn:
-        await _create_all_if_needed(conn)
-        await _add_missing_columns(conn)
-        await _rebuild_provider_keys_pk(conn)
-        await ensure_perf_indexes(conn)
+    try:
+        async with engine.begin() as conn:
+            await _create_all_if_needed(conn)
+            await _add_missing_columns(conn)
+            await _rebuild_provider_keys_pk(conn)
+            await ensure_perf_indexes(conn)
+    except Exception as exc:
+        # FIX3-REL: a corrupt/non-database file at the DB path used
+        # to surface as a raw sqlite traceback at startup. Name the
+        # file and the safe recovery in plain words; never move or
+        # overwrite the user's data automatically.
+        if "not a database" in str(exc) or "file is encrypted" in str(exc) \
+                or "database disk image is malformed" in str(exc):
+            raise RuntimeError(
+                "Sangam's database file is damaged or is not a "
+                f"database: {_safe_db_label()}. Nothing was "
+                "changed. Restore it from a backup, or move the "
+                "file aside and start Sangam again to create a "
+                "fresh one (the moved file keeps your old data "
+                "for recovery).") from exc
+        raise
 
 
 async def reset_db() -> None:

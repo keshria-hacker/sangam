@@ -439,7 +439,9 @@ async def dataset_view(  # noqa: PLR0913, PLR0917 — FastAPI route: 4 query fil
             legs = json.loads(run.results_json) if run.results_json else []
         except (ValueError, TypeError, RecursionError):
             legs = []
-        for leg in legs:
+        for leg in legs if isinstance(legs, list) else []:
+            if not isinstance(leg, dict):
+                continue  # FIX3-REL: wrong-shape stored results row
             leg_model = str(leg.get("model") or "")
             if model and leg_model != model:
                 continue

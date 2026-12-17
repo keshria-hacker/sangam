@@ -87,8 +87,13 @@ class GatewayError(Exception):
         self.param = param
 
     def body(self) -> dict[str, Any]:
+        # FIX3-REL: defence in depth — provider errors are sanitised
+        # upstream, but a user-supplied model id / alias echoed here
+        # must never carry a secret-shaped string back out.
+        from .response_events import redact_secrets  # noqa: PLC0415
+
         return {"error": {
-            "message": self.message,
+            "message": redact_secrets(self.message),
             "type": self.type,
             "param": self.param,
             "code": self.code,

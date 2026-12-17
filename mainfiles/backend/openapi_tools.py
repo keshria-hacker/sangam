@@ -472,7 +472,11 @@ def sync_server_tools(server: Any) -> list[str]:
     except (ValueError, RecursionError):
         operations = []
     names: list[str] = []
-    for operation in operations:
+    for operation in operations if isinstance(operations, list) else []:
+        # FIX3-REL: wrong-shape stored operations (list of strings,
+        # missing operation_id) 500'd the whole tools catalogue.
+        if not isinstance(operation, dict) or not operation.get("operation_id"):
+            continue
         if not operation.get("enabled", True):
             continue
         name = tool_name(server.id, operation["operation_id"])
@@ -490,7 +494,8 @@ def sync_server_tools(server: Any) -> list[str]:
             if row is None or row.user_id != owner_id or not row.enabled:
                 return {"error": "Tool server is disabled or not yours."}
             ops = loads_or(row.operations_json, [])
-            op = next((o for o in ops if o["operation_id"] == _op_id), None)
+            op = next((o for o in ops if isinstance(o, dict)
+                       and o.get("operation_id") == _op_id), None)
             if op is None or not op.get("enabled", True):
                 return {"error": "Operation is disabled."}
             return await call_operation(row, op, kwargs)

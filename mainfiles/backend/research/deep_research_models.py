@@ -12,10 +12,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Integer, String, Text
+from sqlalchemy import String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base
+from ..tolerant_types import TolerantDateTime as DateTime  # FIX3-REL
+from ..tolerant_types import TolerantInteger as Integer  # FIX3-REL
 
 
 def _now() -> datetime:

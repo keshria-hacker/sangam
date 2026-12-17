@@ -279,7 +279,7 @@ _SECRET_PATTERNS = [
     re.compile(r"tgp_v1_[a-zA-Z0-9-_]{20,}"),
     re.compile(r"gsk_[a-zA-Z0-9-_]{20,}"),
     re.compile(r"sk-or-v1-[a-zA-Z0-9-_]{20,}"),
-    re.compile(r"Bearer\s+[a-zA-Z0-9\-_=]{20,}"),
+    re.compile(r"(?i)(bearer\s+)[^\s]+"),  # FIX3-REL parity: short bearer leaked
     # Vendor token prefixes (SG-0543: the 8-pattern set missed these).
     re.compile(r"gh[pousr]_[a-zA-Z0-9]{20,}"),
     re.compile(r"github_pat_[a-zA-Z0-9_]{20,}"),
@@ -291,6 +291,7 @@ _SECRET_PATTERNS = [
     # Basic, session/CSRF cookies, URL userinfo password — all rode
     # through verbatim before (see contracts mirror).
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.DOTALL),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s*[A-Za-z0-9+/=]{8,})+"),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"(?i)(basic\s+)[A-Za-z0-9+/=]{8,}"),
     re.compile(r"(?i)((?:sangam_session|sangam_csrf|session_id|sessionid|connect\.sid)\s*=)[^\s;,]+"),
@@ -299,8 +300,31 @@ _SECRET_PATTERNS = [
     # P33-AUTO-AGENT: labelled siblings (access_key/passcode/
     # verification_code/…) rode through this canonical set while
     # the workflow scrubber already knew them.
-    re.compile(r"(?i)(api[_-]?key|secret[_-]?key|secret|password|passwd|token|client_secret|access[_-]?key|secret[_-]?access[_-]?key|pass[_-]?code|passphrase|private[_-]?key|(?:verification|recovery|backup|security|pairing|access|mfa|two[_-]?factor)[_-]?code|(?:recovery|backup)[_-]?phrase|credential)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesssignature|secret|password|passwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code|(?:recovery|backup)[_\-]?phrase)\s*[:=]\s*['\"]?)[^\s,'\";]{4,}['\"]?"),
     # JWT-shaped tokens (three base64url segments, long middle segment).
+    # FIX3-REL: shapes the memory-defense list already knew but the
+    # canonical scrub missed, plus quoted-JSON assignments (provider
+    # error bodies are JSON: {"password": "..."} rode through whole),
+    # short labelled values, generic Cookie/Authorization-Token
+    # headers, signed-URL params, DSN userinfo, truncated PEM body.
+    re.compile(r"[sr]k_(?:live|test)_[A-Za-z0-9]{16,}"),
+    re.compile(r"whsec_[A-Za-z0-9]{16,}"),
+    re.compile(r"SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"ya29\.[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"GOCSPX-[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"npm_[A-Za-z0-9]{20,}"),
+    re.compile(r"pypi-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"dckr_pat_[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"shpat_[A-Fa-f0-9]{16,}"),
+    re.compile(r"ASIA[0-9A-Z]{16}"),
+    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_\-]{30,}"),
+    re.compile(r"hooks\.slack\.com/services/[A-Za-z0-9/\-]{10,}"),
+    re.compile(r"discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"(?i)((?:set-)?cookie\s*:\s*)[^\r\n]+"),
+    re.compile(r"(?i)(authorization\s*:\s*(?:token|apikey|api-key)\s+)[^\s]+"),
+    re.compile(r"(://)[A-Za-z0-9_\-]{20,}(@)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])(((?:seed|recovery|backup)[_\- ]?phrase|mnemonic)\s*[:=]\s*)[a-z]+(?: [a-z]+){2,23}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesssignature|secret|password|passwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth)[\"']?\s*[:=]\s*[\"'])[^\"']+([\"'])"),
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
     # P14-STRESS: share-link tokens ride in the URL path
     # (/notes/shared/<token>, /agents/shared/<token>), so request

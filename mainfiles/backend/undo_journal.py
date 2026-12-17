@@ -84,7 +84,9 @@ RETENTION_NOTE = (
 _SECRET_KEY_RE = re.compile(
     r"(secret|token|password|passwd|api[_-]?key|apikey|access[_-]?key|"
     r"authorization|credential|private[_-]?key|share[_-]?token|"
-    r"webhook|cookie|session[_-]?id|bearer)", re.IGNORECASE)
+    r"webhook|cookie|session[_-]?id|bearer|master[_-]?key|"
+    r"encryption[_-]?key|signing[_-]?key|accountkey|dsn|otp|totp|"
+    r"seed[_-]?phrase|mnemonic|signature)", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry
 # {"key": "theme"} and must survive journaling.
@@ -132,6 +134,14 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
         if re.match(r"^(sk-[A-Za-z0-9_-]{16,}|Bearer\s+\S{16,}|"
                     r"gh[pousr]_[A-Za-z0-9]{20,})$", value.strip()):
             return "[redacted — never journaled]"
+        # FIX3-REL: embedded labelled/quoted credentials inside a
+        # longer string (a header blob, a JSON config) were journaled
+        # verbatim; the canonical scrub knows those shapes now.
+        from .response_events import redact_secrets  # noqa: PLC0415
+
+        scrubbed = redact_secrets(value)
+        if scrubbed != value:
+            return scrubbed
     return value
 
 
