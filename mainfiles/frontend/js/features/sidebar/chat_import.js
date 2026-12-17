@@ -122,9 +122,16 @@ export function openChatImportDialog(trigger) {
     input.disabled = close.disabled = restore.disabled = true;
     status.textContent = 'Importing…';
     try {
+      // P50-AUTO: one intent per import file — a lost response
+      // replays instead of restoring the conversations twice.
+      if (!previewFile._sangamImportKey) {
+        previewFile._sangamImportKey = globalThis.crypto?.randomUUID?.()
+          || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      }
       const response = await apiFetch('/chats/import', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream' },
+        headers: { 'Content-Type': 'application/octet-stream',
+          'X-Idempotency-Key': previewFile._sangamImportKey },
         body: previewFile,
         signal: lifetime.signal,
       });

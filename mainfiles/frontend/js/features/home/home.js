@@ -13,6 +13,7 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getJobs } from '../../core/jobs.js';
 import { showTool, showToolSection, showToolSub } from '../tabs/tabs.js';
+import { getSetting } from '../../shared/settings_store.js';
 
 
 // ---------------------------------------------------------------------------
@@ -207,13 +208,22 @@ export async function renderHome(bodyEl) {
     recentState = 'loading';
     recentEl.innerHTML = '<div class="loading" role="status">Loading…</div>';
     let chats = null;
+    // P48-UI41: how many recent chats Home lists is the user's
+    // setting (3/5/8); anything unexpected falls back to 3.
+    const recentCount = [3, 5, 8].includes(Number(getSetting('homeRecentChats')))
+      ? Number(getSetting('homeRecentChats')) : 3;
     try {
-      const data = await (await apiFetch('/chats?limit=3')).json();
-      chats = Array.isArray(data) ? data : (data.chats || data.items || []);
+      const data = await (await apiFetch(`/chats?limit=${recentCount}`)).json();
+      // P47-UI40: malformed rows used to throw here and stick Home
+      // on "Loading…" forever.
+      const rows = Array.isArray(data) ? data
+        : (Array.isArray(data?.chats) ? data.chats
+          : Array.isArray(data?.items) ? data.items : []);
+      chats = rows.filter((c) => c && typeof c === 'object' && c.id != null);
     } catch { chats = null; }
     if (!recentEl.isConnected) return;
     const jobs = getJobs().slice(0, 3);
-    const chatRows = (chats || []).slice(0, 3).map((c) => `
+    const chatRows = (chats || []).slice(0, recentCount).map((c) => `
     <button type="button" class="home-row" data-chat="${escapeHtml(String(c.id))}">
       <i class="fa-regular fa-message" aria-hidden="true"></i>
       <span class="home-row-title">${escapeHtml(c.title || 'Untitled chat')}</span>
@@ -263,7 +273,8 @@ export async function renderHome(bodyEl) {
     let visible = null;
     try {
       const { suggestions } = await (await apiFetch('/suggestions')).json();
-      visible = (Array.isArray(suggestions) ? suggestions : []).filter((x) => !dismissed.has(x.id));
+      visible = (Array.isArray(suggestions) ? suggestions : [])
+        .filter((x) => x && typeof x === 'object' && x.id != null && !dismissed.has(x.id));
     } catch { visible = null; }
     if (!suggestionsEl.isConnected) return;
     if (visible === null) {

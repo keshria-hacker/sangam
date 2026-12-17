@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 43 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-43-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 49 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-49-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -33,7 +33,7 @@
 - Web search augmentation (DuckDuckGo out of the box, Tavily/Brave optional). DuckDuckGo tries the Lite POST first and falls back to the HTML endpoint (`html.duckduckgo.com/html/`, `result__a` + `uddg` redirect decoding) when Lite hangs, fails, or returns no parseable results, with a 10-minute per-process cooldown skipping Lite after a Lite failure; search errors chain the cause and name host + kind + status per endpoint attempted (never the query). The search client is proxy-safe (`trust_env=False` + explicit proxy — httpx 0.27.2 cannot parse `[::1]`/`[fd8b:…]` `no_proxy` entries) and honours the standard CA-bundle env vars (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`) as its TLS trust store; it sends browser navigation headers (no `br` — httpx cannot decode brotli) and retries DuckDuckGo's bot-check page (up to 3 attempts, backoff 1 s / 2 s) instead of reporting it as "no results" (OPT-6, 2026-12-08; measured live: research jobs that failed every run now complete with 8 sources / 8 learnings).
 - In-app API key management (no server restarts)
 - Conversation history with bucketed date grouping + rolling cross-session summaries
-- Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours, plus the response-quality cluster: citation grounding/accuracy, uncertainty communication, facts-vs-recommendations, minimal disclaimers, no-repetition, output consistency, format preservation, evidence status) — test-time only, no production output gate. Tool results are semantically validated (`tools/result_validation.py`: the original 12 builtin tools — calculator recompute, web-search relevance/completeness, file-result path match, write/edit size and replacement counts, code/bash return shapes, image URL/media shape, code-map shapes, chart title/rows), wired into the executor so an invalid result is an error, never a good result. Per-tool result shapes are validated first (`tools/result_schemas.py`: a JSON Schema per builtin tool's successful result, all 65 covered) — a shape failure is flagged with a warning and the raw result is used, never an error, never a crash (SG-0393). Tool necessity is judged by one labelled eval set (`response_intelligence/tool_necessity_eval.py`, 94 cases, test-time only): need accuracy, tool-selection accuracy and zero false positives on the no-tool slice; the chat provider path executes model tool calls through `ToolExecutor.execute_planned` (parallel within a group, sequential across `reads` dependencies), retries transient failures only for read-only tools (max 2), interrupts in-flight tools on cancellation, and appends a tailored fallback message when a tool's external integration is unavailable (`tools/fallbacks.py`: web_search, generate_image, code_map). Research curation ranks by credibility and recency as well as retrieved text; research reports carry an automatic Evidence status section for conflicting or thin evidence. Ordinary Chat searches the web automatically when the request needs current information (`response_intelligence/current_info.py`, 48-case labelled eval, test-time only: detection accuracy 48/48, 0 false positives on the no-search slice); the search is surfaced to the user as a `web_search_auto` SSE event plus a note on the reply, and the `webSearchEnabled` account setting opts out. Research ranking is explicit and inspectable (`research/deep_research.py`: relevance up to +0.15, credibility, recency, primary-source preference; `compare_sources` names the best source per dimension with per-source rank reasons; `research_eval.py` pairwise eval 13/13 plus comparison 13/13, test-time only). Research reports gain an integrated Synthesis section (`synthesize_learnings`, grouped by claim/topic with all sources cited, keyword-recombined so no paragraph copies a source sentence; `measure_copy` flags >= 8-word verbatim runs). Chat behaviour is deterministic where it can be: deictic follow-ups resolve against the most recent substantive prior user turn (`response_intelligence/reference_resolution.py`, 24-case labelled eval 24/24, test-time only), and a completed stream that yields no visible reply is classified before saving (`response_intelligence/refusal.py`: content_filter / reasoning-only / empty-length / empty-reply notices, provider refusal text preserved verbatim) instead of saving a blank reply
+- Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours, plus the response-quality cluster: citation grounding/accuracy, uncertainty communication, facts-vs-recommendations, minimal disclaimers, no-repetition, output consistency, format preservation, evidence status) — test-time only, no production output gate. Tool results are semantically validated (`tools/result_validation.py`: the original 12 builtin tools — calculator recompute, web-search relevance/completeness, file-result path match, write/edit size and replacement counts, code/bash return shapes, image URL/media shape, code-map shapes, chart title/rows), wired into the executor so an invalid result is an error, never a good result. Per-tool result shapes are validated first (`tools/result_schemas.py`: a JSON Schema per builtin tool's successful result, all 90 covered) — a shape failure is flagged with a warning and the raw result is used, never an error, never a crash (SG-0393). Tool necessity is judged by one labelled eval set (`response_intelligence/tool_necessity_eval.py`, 94 cases, test-time only): need accuracy, tool-selection accuracy and zero false positives on the no-tool slice; the chat provider path executes model tool calls through `ToolExecutor.execute_planned` (parallel within a group, sequential across `reads` dependencies), retries transient failures only for read-only tools (max 2), interrupts in-flight tools on cancellation, and appends a tailored fallback message when a tool's external integration is unavailable (`tools/fallbacks.py`: web_search, generate_image, code_map). Research curation ranks by credibility and recency as well as retrieved text; research reports carry an automatic Evidence status section for conflicting or thin evidence. Ordinary Chat searches the web automatically when the request needs current information (`response_intelligence/current_info.py`, 48-case labelled eval, test-time only: detection accuracy 48/48, 0 false positives on the no-search slice); the search is surfaced to the user as a `web_search_auto` SSE event plus a note on the reply, and the `webSearchEnabled` account setting opts out. Research ranking is explicit and inspectable (`research/deep_research.py`: relevance up to +0.15, credibility, recency, primary-source preference; `compare_sources` names the best source per dimension with per-source rank reasons; `research_eval.py` pairwise eval 13/13 plus comparison 13/13, test-time only). Research reports gain an integrated Synthesis section (`synthesize_learnings`, grouped by claim/topic with all sources cited, keyword-recombined so no paragraph copies a source sentence; `measure_copy` flags >= 8-word verbatim runs). Chat behaviour is deterministic where it can be: deictic follow-ups resolve against the most recent substantive prior user turn (`response_intelligence/reference_resolution.py`, 24-case labelled eval 24/24, test-time only), and a completed stream that yields no visible reply is classified before saving (`response_intelligence/refusal.py`: content_filter / reasoning-only / empty-length / empty-reply notices, provider refusal text preserved verbatim) instead of saving a blank reply
 - Paper / Ink theme system (light Paper default / dark Ink / system / high contrast / OLED black) — warm paper/chalk design tokens. Text contrast is WCAG AA (4.5:1 normal, 3:1 large/UI) in both themes, measured from computed styles: the light default accent is #8A4B12 (5.81:1 on chalk paper, computed from the token pair; earlier #96501A/#B8651B values are superseded), and small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself
 - Extensible Skills system + skill packs
 - Local authentication (scrypt password hashing, login lockout, forgot/reset flow)
@@ -174,7 +174,7 @@
 │   ├── history/                # SQLite database (sangam.db)
 │   ├── uploads/                # Uploaded file storage
 │   └── logs/                   # Rotating application logs (loguru)
-├── tests/                      # Unified test tree (642 `test_*.py` files: 636 top-level, 4 integration/, 1 manual/, 1 fixture project — count from `scripts/count_docs_numbers.py`)
+├── tests/                      # Unified test tree (655 `test_*.py` files: 649 top-level, 4 integration/, 1 manual/, 1 fixture project — count from `scripts/count_docs_numbers.py`)
 │   ├── conftest.py             # Shared fixtures
 │   ├── integration/            # HTTP-level API tests
 │   ├── e2e/                    # Playwright golden paths
@@ -236,7 +236,7 @@ Database columns that hold JSON (`*_json`, `settings_json`, `tags`) are normally
 
 There is one schema story. The live path is startup migration: `init_db` (`mainfiles/backend/database.py`) runs `Base.metadata.create_all` for fresh databases, then `_add_missing_columns` (ALTERs for columns added after a table already exists) and `_rebuild_provider_keys_pk` (composite `(provider_id, user_id)` PK) for existing databases. Every model change that affects an existing database needs its column in `_add_missing_columns` (or a rebuild) — `create_all` alone never alters an existing table.
 
-The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 68 revisions, single head `p32auto1a2b3` (Phase 32 P32-AUTO-AGENT idempotency claims; Phase 30 P30-AUTO-AGENT budget reservations; Phase 22 P22-AUTO-AGENT automation run-lease columns; Phase 19 P19-AUTO-AGENT automation idempotency indexes; Phase 17 P17-CAPABILITY habits table; Phase 15 P15-PERF email folder-count covering index; Phase 13 P13-PERF history/chat-list indexes + derived trigram `messages_fts` with sync triggers, mirrored from `database.ensure_perf_indexes`; the P15 opt-in files/email FTS derived tables exist only when `SANGAM_FILES_FTS`/`SANGAM_EMAIL_FTS` is on and are created/dropped by `ensure_perf_indexes`, never by a revision; Phase 8 P8-AGENT-2; Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 184-table metadata (measured 2026-12-16 at Phase 32 close by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, 162 at Phase 7 close, 180 at Phase 8 close — see §15); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
+The Alembic chain (`mainfiles/backend/alembic.ini`, `migrations/env.py`, `migrations/versions/`, 71 revisions, single head `p48night1a2b3` (Phase 48 P48-NIGHT night_items/night_reports + P48-UNDO undo_journal; Phase 47 P47-TELLING telling_events; Phase 32 P32-AUTO-AGENT idempotency claims; Phase 30 P30-AUTO-AGENT budget reservations; Phase 22 P22-AUTO-AGENT automation run-lease columns; Phase 19 P19-AUTO-AGENT automation idempotency indexes; Phase 17 P17-CAPABILITY habits table; Phase 15 P15-PERF email folder-count covering index; Phase 13 P13-PERF history/chat-list indexes + derived trigram `messages_fts` with sync triggers, mirrored from `database.ensure_perf_indexes`; the P15 opt-in files/email FTS derived tables exist only when `SANGAM_FILES_FTS`/`SANGAM_EMAIL_FTS` is on and are created/dropped by `ensure_perf_indexes`, never by a revision; Phase 8 P8-AGENT-2; Phase 7 P7-18 ledgers; Phase 5 P5-C added `engineering_pipelines.user_id`, nullable, legacy rows ownerless-readable)) is a verified mirror of the same schema, not a second live path: `alembic upgrade head` on an empty database must produce exactly the `create_all` schema — table/column sets, NOT NULL/PK flags, indexes and foreign keys — enforced by `tests/test_alembic_chain.py`. New schema changes must land in both places (model + startup handling, plus a new Alembic revision). `env.py` imports `backend.api` so its `target_metadata` is the full 188-table metadata (measured 2026-12-17 at Phase 48 close by `scripts/count_docs_numbers.py`; 133 at Phase 6 close, 162 at Phase 7 close, 180 at Phase 8 close — see §15); `alembic revision --autogenerate` against a fully upgraded database must be empty. Startup never runs Alembic, and no database is ever stamped automatically: for a database built by `create_all`, `alembic stamp head` is the documented way to adopt Alembic tracking. History: the chain was broken until stabilisation batch 1 (2026-12-06) — revision `d4e5f6a7b8c9` existed twice and the chain was forked with 3 heads; the arena revision was re-issued as `fa40fdcf16c8`, the chain linearized, and a catch-up revision (`ee0d4b2b6eb5`) closed the ~67-table gap to `create_all`. The rename was safe: no database had ever recorded a revision (the only database in the repo had an empty `alembic_version` table). Stabilisation batch 6 (2026-12-06) closed the last known gap of the same kind: `hook_approvals` and `phone_approval_tokens` were defined in `hook_monitor.py` / `phone_approval.py`, which `deep_routes.py` imported lazily inside handlers, so startup `create_all` never created them (80 tables, not 82) — both modules are now imported at the top of `deep_routes.py` and explicitly in `database.init_db`/`reset_db`, and revision `668a2ccbe121` creates the two tables in Alembic (including the `token_hash` unique index); the chain test's fresh-DB builder imports both modules too, so the 82-table set is the deterministic startup set.
 
 ### 3.3 CORS Configuration
 
@@ -515,22 +515,22 @@ Settings categories/sections — the same pinning as the feature-tab count).
 | Top-level destination | Opens | Contains |
 |-----------------------|-------|----------|
 | **Overview** | `home` | Recent chats/jobs, suggestions, setup banner — the front door (Phase 2C REF-10, OQ-1). Polish round (2026-12-09, D-POL-14 variant B): one combined empty state when recent work and attention are both empty, plus an Explore Sangam row (Knowledge / Library / Settings) filling the page bottom. |
-| **Work** | `work.*` | 11 sections (plain-language labels, Phase 8 P8-UI-1; ids unchanged): Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar (P7-8), Email (P7-9), Automations (P9-EXIST), Quality & checks. |
+| **Work** | `work.*` | 12 sections (plain-language labels, Phase 8 P8-UI-1; ids unchanged): Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar (P7-8), Email (P7-9), Automations (P9-EXIST), Quality & checks, Night work (P49-NIGHT). |
 | **Create** | `create.*` | 10 sub-views (P7-UI-2 de-nested Pipeline/Diagrams/Writing/Motion grouping; primary + More; P10-DESIGN added Poster): Documents, Image, Voice, Design, Poster, Media, Data, Diagrams, Writing, Motion. |
 | **Knowledge** | `knowledge.*` | 12 tabs, content first, utilities last (refine-other-tabs, D-TAB-2/3/4; P3-15 adds Learnings; P3-38 adds Watched folders): Graph, Memories, Learnings, Files, Research, Projects, Notebooks, Learn, Memory tools, Workspace pack, Crawl, Watched folders. |
 | **Library** | `library.*` | 5 tabs: Skills, Tool servers, Extensions, Prompts, Reference. |
 | **Chat** (pinned tab, not a destination) | `main` | Streaming chat with the composer, every provider, RAG, web search, voice, images, multi-model compare, Council mode, agent and team runs. |
 
-Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 33 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
+Settings is not a destination — it lives in the command palette ("Open Settings", `Ctrl+,`) and the profile popup (Preferences → General, Account Settings → Privacy & Data; sidebar minimal, D-SB-13/19) and opens `settings.*`: 12 categories × 34 custom sections (Provider API keys, Model catalog, Doctor, Usage, Budgets (P7-3), Security — tokens/2FA/Sangam key (P7-2/P7-4), Distribution (P7-14), Model Fit, Evaluation tasks, Telling you things (P47-TELLING), Push notifications, Backups, Privacy/Egress + Inspector ledgers (P7-18), …; P7-UI-2 decomposed Settings into grouped sections).
 
 One-router tab model (polish round, D-POL-6): every *feature* entry routes through `openToolTab` — palette, slash `/runs` `/agents` `/workflows`, home "Open Runs", inspector "Open Runs", palette "Open Runs". `showToolSection` is only for destination-*internal* sections (Settings categories, Knowledge Learn `study`, Usage). In-hub cross-links (e.g. Runs home "See X in Y", agents hub → Runs) stay `showToolSection` — destination-internal navigation.
 
-**Feature tabs — 29** (`features/tabs/features.js`, one registry; a feature tab
+**Feature tabs — 30** (`features/tabs/features.js`, one registry; a feature tab
 opened from inside a destination focuses that destination's section):
 
 | Destination | Feature tabs |
 |-------------|--------------|
-| Work (11) | Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Automations, Quality & checks |
+| Work (12) | Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Automations, Quality & checks, Night work |
 | Create (9) | Documents, Diagrams, Image, Voice, Design, Poster, Media, Multi-step media, Data |
 | Knowledge (3) | Files, Research, Projects |
 | Settings (1) | Models |
@@ -547,7 +547,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 157 modules total (verified by
+feature owns its own DOM, state, and logic. 162 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -569,7 +569,7 @@ below names the feature areas, not every file). (History: FIN-2 added the
 | `markdown.js` | Streaming-safe markdown → HTML (marked + highlight.js + KaTeX). `enhanceTables()` scopes single-row headers (`scope="col"`) and converts a first body column to `<th scope="row">` only when the table is conservatively label-like: single-row header, at least two columns and body rows, uniform grid, no spanning, non-empty non-numeric/date-like first column, non-numeric label header (all-or-nothing per table; single-row key-value, headerless and numeric-first-column tables stay unscoped). |
 | `toast.js` | Toast notifications |
 | `utils.js` | `escapeHtml`, `formatDate`, `debounce`, etc. |
-| `settings_schema.js` | Typed settings schema (12 categories, 174 settings); full labels/descriptions load lazily with the Settings page (Phase 43) |
+| `settings_schema.js` | Typed settings schema (12 categories, 175 settings); full labels/descriptions load lazily with the Settings page (Phase 43) |
 | `settings_core.js` | Generated eager slice of the schema (key/type/default/option values, `scripts/generate_settings_core.mjs`; do not edit by hand) so first load skips the full schema |
 | `settings_store.js` | Settings persistence (server-backed via `/api/user/settings`) |
 | `runlog.js` | Shared live execution log (agent steps, tool calls) |
@@ -1354,7 +1354,7 @@ Every export/download surface is non-overwriting by construction in exactly one 
 
 Project portability (D-EX-4/D-EX-5): project export v2 carries config + conversations + linked documents/notes/files/webpages + plan as text (exports exclude local file paths by design); import creates fresh ids, so round-trip equality is by content. Whole-DB bytes round-trip via the CLI — `cli.backup_zip` → `cli.restore_zip` into a clean data dir, verified by row/value + byte equality and `integrity_check`. HTTP `/api/system/backup` stays removed (404) — the deliberate Phase 5 decision: a whole-DB export to any authenticated user would bypass per-file ownership, and no admin role exists. Standalone user-owned artifacts not linked to a project round-trip via the CLI backup (whole DB), not via project export. The single-owner-legacy rules are untouched: legacy documents/notes/webpages still drop on import with counts, no migration, no nullable `user_id`.
 
-Versioned migration utilities (D-EX-7/D-EX-8) live in the pure module `mainfiles/backend/schema_migration.py`: `migrate_project_snapshot(data)` (v1→v2 carries project + conversations verbatim, defaults the five v2 sections `documents/notes/files/webpages/plan` to `[]`, stamps version 2; v2 passes through after a structural check; missing/unknown/non-integer version → `ValueError`, never guess forward) and `migrate_settings(raw)` (the version marker is the `settingsVersion` key inside the stored blob, absent = version 0; v0→v1 drops unknown keys and resets invalid values to schema defaults, stamping `settingsVersion: 1`; an unknown future version → `ValueError`). Both return a report `{from_version, to_version, dropped_keys, reset_keys, changed}`. Deep validation stays at the import boundary (`POST /projects/import` via `_IMPORT_SCHEMA`); migration is a shape upgrade. Frontend `settings_schema.js` is the source of truth for keys/defaults; the Python module carries a hand-written 174-entry `SETTINGS_TABLE` of the same schema, pinned by a drift test that parses the JS file (the backend must not depend on frontend file layout at import time). CLI: `python -m cli migrate-project <in.json> <out.json>`.
+Versioned migration utilities (D-EX-7/D-EX-8) live in the pure module `mainfiles/backend/schema_migration.py`: `migrate_project_snapshot(data)` (v1→v2 carries project + conversations verbatim, defaults the five v2 sections `documents/notes/files/webpages/plan` to `[]`, stamps version 2; v2 passes through after a structural check; missing/unknown/non-integer version → `ValueError`, never guess forward) and `migrate_settings(raw)` (the version marker is the `settingsVersion` key inside the stored blob, absent = version 0; v0→v1 drops unknown keys and resets invalid values to schema defaults, stamping `settingsVersion: 1`; an unknown future version → `ValueError`). Both return a report `{from_version, to_version, dropped_keys, reset_keys, changed}`. Deep validation stays at the import boundary (`POST /projects/import` via `_IMPORT_SCHEMA`); migration is a shape upgrade. Frontend `settings_schema.js` is the source of truth for keys/defaults; the Python module carries a hand-written 179-entry `SETTINGS_TABLE` of the same schema, pinned by a drift test that parses the JS file (the backend must not depend on frontend file layout at import time). CLI: `python -m cli migrate-project <in.json> <out.json>`.
 
 Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored legacy blob on read and persists the migrated form (a one-time upgrade write derived from the user's own values); the response gains additive `migrated: bool` + `migration: {from_version, to_version, dropped_keys, reset_keys}` (empty/None when nothing changed) and the frontend reads only `data.settings`. A corrupt (non-JSON) stored blob still returns `{}` as before; a blob whose version is newer than the build (or a non-integer marker) serves `{}` with a migration error and the stored blob is left untouched — never guess, never destroy. `PUT /user/settings` validates every known key against the schema — wrong-typed value, out-of-range number, unknown select option, or non-list/bad-entry multiselect → 422 listing the bad keys, and nothing is stored. Unknown keys on PUT are dropped (migration) and reported as `dropped_keys`, not a 422, so old clients sending retired keys are not bricked. Boundary (D-EX-12): SG-0171 closes only the config/settings upgrade path; SG-0172–SG-0175 are untouched. No DB/alembic migration — settings live in the `user_preferences` blob, so there is no schema change.
 
@@ -1364,13 +1364,16 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (636 `test_*.py` files after Phase 43 complete: 630 top-level; 630 (624) at Phase 42 complete; 624 (618) at Phase 41 complete; 618 (612) at Phase 40 complete; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
+The test suite is a single unified tree at `tests/` (686 `test_*.py` files after Phase 50 complete: 680 top-level; 679 (673) at Phase 49 complete; 671 (665) at Phase 48 complete; 663 (657) at Phase 47 complete; 655 (649) at Phase 46 complete; 648 (642) at Phase 45 complete; 642 (636) at Phase 44 complete; 636 (630) at Phase 43 complete; 630 (624) at Phase 42 complete; 624 (618) at Phase 41 complete; 618 (612) at Phase 40 complete; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`). P36-CREATIVE-EVERYDAY (2026-12-16) adds eight no-AI everyday text actions (newspaper bill, parking charge, cricket run rate, SMS segments, candle batch, bread hydration, slow motion, subnet) on the existing `POST /everyday/text` route and `everyday_tool` agent tool — no new route, tool or table; see `docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`.
-Latest milestone (Phase 43 close,
-2026-12-17): **8,576 passed-equivalent / 0 genuine / 112 skipped of 8,713 collected** (raw reconciled
-8,559 passed / 36 failed / 6 errors / 112 skipped — 25 known virtual-adapter LAN environment failures + 11 seam failures fixed and delta-verified + 6 disk-full split-run errors proven standalone; no single green full run
-claimed); smoke 155 PASS, tabs 406 PASS. The Phase 42 milestone was 8,563 passed-equivalent of 8,700; the Phase 41 milestone was 8,501 passed-equivalent of 8,640; the Phase 40 milestone was 8,429 passed-equivalent of 8,568 (whole-night A-to-Z + live tiny-local-model testing followed it; reports `docs/planning/phase40/P40-NIGHT-TESTING.md` and `P40-LOCAL-MODEL-LIVE-TEST.md`); the Phase 39 milestone was 8,344 passed-equivalent of 8,481; the Phase 38 milestone was 8,267 passed-equivalent of 8,404. The white-box/black-box verification + Q1–Q3 refinement that
+Latest milestone (Phase 50 close,
+2026-12-17): **9,150 passed-equivalent / 0 genuine / 112 skipped of 9,287 collected** (reconciled in
+24 round-robin sections over 680 top-level files + integration 42/42: raw 9,135 passed / 40 failed /
+112 skipped — 25 known virtual-adapter LAN environment failures, 15 shape/genuine seam failures fixed and
+delta-verified over the previously-failing non-LAN files; no
+single green full run claimed); smoke 155 PASS, tabs 406 PASS, fresh-DB
+desktop+mobile zero page errors. The Phase 49 milestone was 9,078 passed-equivalent of 9,215. The Phase 48 milestone was 9,002 passed-equivalent of 9,139. The Phase 47 milestone was 8,900 passed-equivalent of 9,037. The Phase 46 milestone was 8,796 passed-equivalent of 8,933. The Phase 45 milestone was 8,727 passed-equivalent of 8,864; the Phase 44 milestone was 8,634 passed-equivalent of 8,771; the Phase 43 milestone was 8,576 passed-equivalent of 8,713; the Phase 42 milestone was 8,563 passed-equivalent of 8,700; the Phase 41 milestone was 8,501 passed-equivalent of 8,640; the Phase 40 milestone was 8,429 passed-equivalent of 8,568 (whole-night A-to-Z + live tiny-local-model testing followed it; reports `docs/planning/phase40/P40-NIGHT-TESTING.md` and `P40-LOCAL-MODEL-LIVE-TEST.md`); the Phase 39 milestone was 8,344 passed-equivalent of 8,481; the Phase 38 milestone was 8,267 passed-equivalent of 8,404. The white-box/black-box verification + Q1–Q3 refinement that
 followed Phase 30, before Phase 31 (2026-12-16, `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`)
 is not a new full-suite milestone claim: its final regression was tabs 406 PASS
 + smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
@@ -1380,7 +1383,7 @@ classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 37 mile
 (8,202 passed-equivalent of 8,314), Phase 36 milestone
 (8,112 passed-equivalent of 8,249) and Phase 35 milestone
 (8,041 passed-equivalent of 8,178) are the prior records; the
-Phase 43 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+Phase 49 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -1421,7 +1424,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 157 frontend JS files (1 `app.js` + 3 `core/` + 113 `features/` + 33 `shared/` + 7
+all 162 frontend JS files (1 `app.js` + 3 `core/` + 118 `features/` + 33 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -2195,6 +2198,25 @@ WEB_SEARCH_MAX_RESULTS=5
 | GET | `/api/notifications` | Yes | Scheduled-task notification inbox, owner-scoped, newest first (`unread_only`, `limit` 1–200) (SG-0647) |
 | POST | `/api/notifications/{note_id}/read` | Yes | Mark one of the caller's notifications read (SG-0647) |
 | POST | `/api/notifications/reconcile` | Yes | Backfill notifications for the caller's terminal runs / pre-batch automations that have none; re-running is a no-op (SG-0647) |
+| GET | `/api/telling` | Yes | Proactive telling digest: needs-you + info, quiet-hours held count, one spoken sentence when voice session active or urgent enabled (P47-TELLING, REQ-C-V5) |
+| POST | `/api/telling/collect` | Yes | Next-open deterministic scan (approvals/reminders/calendar/budget/unread notifications) into the telling queue + one re-tell escalation, returns the digest (P47-TELLING) |
+| GET | `/api/telling/what-needs-me` | Yes | Plain-words approvals + failures + reminders + deadlines digest, no model (P47-TELLING) |
+| POST | `/api/telling/{event_id}/ack` | Yes | Acknowledge one telling, owner-scoped, idempotent (P47-TELLING) |
+| POST | `/api/telling/ack-all` | Yes | Acknowledge all pending tellings or one importance (P47-TELLING) |
+| POST | `/api/telling/spoken` | Yes | Mark tellings spoken so nothing is said twice (P47-TELLING) |
+| GET | `/api/telling/settings` | Yes | Telling prefs: quiet hours, per-source toggles, spoken-urgent (P47-TELLING) |
+| PUT | `/api/telling/settings` | Yes | Save telling prefs, validated (P47-TELLING) |
+| GET | `/api/undo` | Yes | Undo journal: owner's reversible actions, newest first, plain-words labels (P48-UNDO) |
+| POST | `/api/undo/last` | Yes | Undo the most recent journal entry, exactly once (P48-UNDO) |
+| POST | `/api/undo/{entry_id}` | Yes | Undo one journal entry: real restore/soft-delete snapshot, owner-scoped (P48-UNDO) |
+| POST | `/api/night/queue` | Yes | Queue a pinned task for tonight inside explicit budget caps (P48-NIGHT) |
+| GET | `/api/night/queue` | Yes | Tonight's queued/running/finished night items, owner-scoped (P48-NIGHT) |
+| POST | `/api/night/queue/{item_id}/cancel` | Yes | Cancel a queued night item (P48-NIGHT) |
+| POST | `/api/night/run-due` | Yes | Run due night items now (same runner as scheduler tick; caps re-checked) (P48-NIGHT) |
+| GET | `/api/night/report` | Yes | Morning report: done/failed/needs-you/still-queued + caps committed (P48-NIGHT) |
+| GET | `/api/night/suggestions` | Yes | Night idea suggestions mined from your own unfinished work — suggestion-only, no model/spend/write, redacted, no-repeat (P49-NIGHT) |
+| GET | `/api/night/settings` | Yes | Night envelope: enabled, max items, per-item/per-night caps (P48-NIGHT) |
+| PUT | `/api/night/settings` | Yes | Save night envelope, validated (P48-NIGHT) |
 | POST | `/api/compare` | Yes | Parallel model comparison (Phase 6.4c); P35 idempotency key + budget reservation, replay returns the stored result (blind: same letters/run id) |
 | POST | `/api/compare/stream` | Yes | Parallel model comparison (SSE); accepts a single model for a per-model retry leg (P1 continue-retry, SG-0388) while the non-streaming `/api/compare` still requires at least two |
 | POST | `/api/compare/synthesize` | Yes | Ensemble synthesis (P1 multi-model-eval, SG-0713): one model combines 2–4 supplied replies; a failed synthesis (provider failure or empty reply) is a 502 envelope, never a stitched fallback (stabilisation batch 7, D-STAB7-3) |
@@ -2243,6 +2265,10 @@ WEB_SEARCH_MAX_RESULTS=5
 | POST | `/api/voice/summarize` | Yes | Summarize a recording: staged STT + deterministic extractive summary of the transcript (SG-0683) |
 | POST | `/api/voice/summarize-text` | Yes | Summarize an existing transcript with the same extractive summarizer (SG-0683) |
 | POST | `/api/voice/detect-language` | Yes | Audio-language detection: engine-reported language first, local stopword detector over the transcript second, unknown when neither can say (SG-0684) |
+| GET | `/api/voice/manifest` | Yes | Voice-session tool manifest derived from the live chat registry (voice tools = chat tools, chart pair conditional in both) + honest capabilities: no wake word, no live speech-to-speech (P47-VOICE, SG-0676 stays Partial) |
+| POST | `/api/voice/instant-command` | Yes | Deterministic no-model command (open/time/note/remind/calculate/what-needs-me), works with nothing connected (P48-WAKE) |
+| GET | `/api/voice/egress` | Yes | Per-mode voice/chat egress table from live config: what leaves this computer, keys never shown (P48-WAKE) |
+| POST | `/api/voice/approval-decision` | Yes | Spoken yes/no decision for a pending approval, exactly once; sensitive tools (delete/publish/spend/send/activate/run code) and unclear speech decide nothing and require the on-screen card (P47-VOICE) |
 | POST | `/api/voice/ask` | Yes | Voice interaction with tools and web search: transcript -> shared ToolExecutor (read-only `web_search`/`calculate_arithmetic` only) -> answer spoken back via TTS (SG-0685) |
 | POST | `/api/image/generate` | Yes | Generate images owned by the signed-in account |
 | GET | `/api/image/status` | Yes | Image engine status |
@@ -2831,7 +2857,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | GET | `/api/tools/programmatic/catalog` | Yes | Programmatic catalog (Phase 7 P7-12) |
 | POST | `/api/tools/programmatic/run` | Yes | Programmatic run (Phase 7 P7-12) |
 | GET | `/api/tools/search` | Yes | Deferred tool search (Phase 7 P7-13) |
-| GET | `/api/workflows/catalog` | Yes | Typed node catalogue (46 entries: 45 builder steps + Subgraph, each with plain-language search keywords) the grouped, searchable canvas palette/forms render from. (Phase 7 P7-15, Phase 11 P11-PALETTE) |
+| GET | `/api/workflows/catalog` | Yes | Typed node catalogue (47 entries: 46 builder steps + Subgraph, each with plain-language search keywords) the grouped, searchable canvas palette/forms render from. (Phase 7 P7-15, Phase 11 P11-PALETTE) |
 | PUT | `/api/workflows/external/config` | Yes | Save (or clear, with an empty URL) the caller's graph server. (Phase 7 P7-15) |
 | GET | `/api/workflows/external/jobs/{prompt_id}` | Yes | Poll one queued prompt on the caller's graph server. (Phase 7 P7-15) |
 | GET | `/api/workflows/external/status` | Yes | Honest state of the user-run graph-server lane. (Phase 7 P7-15) |
@@ -3004,7 +3030,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 ```
 
 
-> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 184 tables.
+> The diagram above is the Phase-0 core subset (12 tables), kept for orientation — it is NOT the whole schema. The full inventory below is generated from the tree (`python scripts/count_docs_numbers.py --arch-13-3`, which greps `__tablename__` across `mainfiles/backend/`): 188 tables.
 
 | Table | Defined in |
 | --- | --- |
@@ -3107,6 +3133,8 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `messages` | `mainfiles/backend/models.py` |
 | `model_benchmarks` | `mainfiles/backend/model_fit.py` |
 | `model_skill_bindings` | `mainfiles/backend/models.py` |
+| `night_items` | `mainfiles/backend/night_models.py` |
+| `night_reports` | `mainfiles/backend/night_models.py` |
 | `note_link_index` | `mainfiles/backend/note_graph.py` |
 | `notebook_insights` | `mainfiles/backend/models.py` |
 | `notebook_notes` | `mainfiles/backend/models.py` |
@@ -3176,11 +3204,13 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `team_tasks` | `mainfiles/backend/team_mailbox.py` |
 | `team_verdicts` | `mainfiles/backend/team_pipeline.py` |
 | `telemetry_configs` | `mainfiles/backend/telemetry_export.py` |
+| `telling_events` | `mainfiles/backend/telling_models.py` |
 | `tool_call_journal` | `mainfiles/backend/run_guardrails.py` |
 | `tool_permissions` | `mainfiles/backend/models.py` |
 | `totp_credentials` | `mainfiles/backend/account_security.py` |
 | `totp_recovery_codes` | `mainfiles/backend/account_security.py` |
 | `trained_models` | `mainfiles/backend/eval_depth.py` |
+| `undo_journal` | `mainfiles/backend/undo_journal_models.py` |
 | `uploaded_files` | `mainfiles/backend/models.py` |
 | `usage_ledger` | `mainfiles/backend/budgets.py` |
 | `user_preferences` | `mainfiles/backend/models.py` |
@@ -3193,7 +3223,7 @@ Deliberate exceptions (decided elsewhere, pinned by the same suite — not failu
 | `workflow_versions` | `mainfiles/backend/workflows.py` |
 | `workflows` | `mainfiles/backend/models.py` |
 
-<!-- 184 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
+<!-- 188 tables. Regenerate: python scripts/count_docs_numbers.py --arch-13-3 -->
 
 
 ### 13.4 Startup Sequence
@@ -3283,7 +3313,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 43 to Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 49 to Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3510,7 +3540,86 @@ at 2,334 (P43-AUTO `idempotency_key` fields re-based the hash
 pin; cached 2,331,709 B).
 Milestone 8,576 passed-equivalent / 0 genuine / 112 skipped of
 8,713, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–43 local
-only (Phase 38 pushed `5152b7be` and pulled). (Historical
+only (Phase 38 pushed `5152b7be` and pulled).
+Phase 44 complete (2026-12-17; office/extract/auto/UI37/creative/
+perf/docs, seam `ec7db2e9`): **642 test
+files** (636 top-level), **174 schema settings**
+(`calendarDefaultView`), **157 frontend JS**, first-load
+441,144 B gz (13,856 B headroom), OpenAPI paths unchanged
+at 2,334 (P44-AUTO `idempotency_key` fields re-based the hash
+pin).
+Milestone 8,634 passed-equivalent / 0 genuine / 112 skipped of
+8,771, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–44 local
+only (Phase 38 pushed `5152b7be` and pulled).
+Phase 45 complete (2026-12-17; office/extract/auto/UI38/creative/
+perf/docs, seams `eaa56c58`/`1735f1fc`): **648 test files**
+(642 top-level), **175 schema settings**
+(`filesDefaultSort`), **157 frontend JS**, first-load
+441,473 B gz (13,527 B headroom), OpenAPI paths unchanged
+at 2,334, lazy 102 modules / 1,281 routes, coverage 86.39%
+last measured.
+Milestone 8,727 passed-equivalent / 0 genuine / 112 skipped of
+8,864, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–45 local
+only in this tree (Phase 38 pushed `5152b7be` and pulled;
+push till Phase 44 instructed 2026-12-17 and running separately, its result not claimed here).
+Phase 46 complete (2026-12-17; chat streaming/Thinking/composer,
+office/extract/auto/UI39/creative/perf/docs, Jarvis requirements
+REQ-A..REQ-K, seams `7b3274d3`/`174ccb5d`/`2c66f77c`/`799427d6`/
+`36ddbe20`): **655 test files** (649 top-level), **176 settings**
+(schema, `designPreviewWidth`), **157 frontend JS**, first-load
+444,427 B gz (10,573 B headroom under the 455,000 budget), OpenAPI
+paths unchanged at 2,334 (P46-AUTO `idempotency_key` fields
+re-based the hash pin, served 2,344,061 B), lazy 102 modules /
+1,281 routes, 178 icons, coverage 86.39% last measured.
+Milestone 8,796 passed-equivalent / 0 genuine / 112 skipped of
+8,933, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
+`805c5ee4` and pulled/retested, Phase 45–46 local only; chat not
+claimed fixed for the owner until his laptop retest.
+Phase 47 complete (2026-12-17; Jarvis core workflow/surface/telling/voice
+slices in code, REQ-L, UI40, office 471 functions/everyday/perf, seams
+`b2a775fa`/`cc81cfee`/`2a16090f`): **663 test files** (657 top-level),
+**177 settings** (schema, `messageActionsVisibility`), **160 frontend JS**,
+first-load 448,426 B gz (6,574 B headroom under the 455,000 budget), OpenAPI
+paths 2,352 (telling +8 routes, voice +2; served 2,359,608 B), lazy 102
+modules / 1,291 routes, 178 icons, 78 tools, 185 tables, Alembic 69
+(single head `p47tell1a2b3`), coverage 86.39% last measured.
+Milestone 8,900 passed-equivalent / 0 genuine / 112 skipped of
+9,037, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
+`805c5ee4` and pulled/retested, Phase 45–47 local only; chat not
+claimed fixed for the owner until his laptop retest, workflow/surface/
+telling/voice retest pending.
+Phase 48 complete (2026-12-17; undo journal/delegation/night/wake-instant/UI41/office 477 functions/perf, seams
+`f0ca8d17`/`eb991000`/`c3cd5132`): **671 test files** (665 top-level),
+**178 settings** (schema, `homeRecentChats`), **161 frontend JS**,
+first-load 450,075 B gz (4,925 B headroom under the 455,000 budget), OpenAPI
+paths 2,372 (undo +3, night +7, voice +2; served 2,378,564 B), lazy 102
+modules / 1,303 routes, 178 icons, 86 tools, 188 tables, Alembic 71
+(single head `p48night1a2b3`), coverage 86.39% last measured.
+Milestone 9,002 passed-equivalent / 0 genuine / 112 skipped of
+9,139, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
+`805c5ee4` and pulled/retested, Phase 45–48 local only; owner retest
+pending, wake word honestly not shipped.
+Phase 49 complete (2026-12-17; undo coverage/night mining+Night work/wake-detector-lab/UI42/office 488 functions/perf/docs, seam
+`7b0e9ab4`): **679 test files** (673 top-level),
+**179 settings** (schema, `copyMessageFormat`), **162 frontend JS**,
+first-load 452,642 B gz (2,358 B headroom under the 455,000 budget), OpenAPI
+paths 2,374 (night suggestions +1 eager route; served 2,380,618 B), lazy 102
+modules / 1,303 routes, 178 icons, 86 tools, 188 tables, Alembic 71
+(single head `p48night1a2b3`), coverage 86.39% last measured.
+Milestone 9,078 passed-equivalent / 0 genuine / 112 skipped of
+9,215, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
+`805c5ee4` and pulled/retested, Phase 45–49 local only; owner retest
+pending, wake word honestly not shipped.
+Phase 50 complete (2026-12-17; Jarvis night/telling tools 86→90/UI43 chat parity+messageActionLabels 180 settings/office GROUPBY-PIVOTBY 492 functions/perf conditional chat detail+exactly-once siblings/extract-search depth/workflow playground budget+exactly-once/docs): **686 test files** (680 top-level),
+**180 settings**, **162 frontend JS**,
+first-load 454,510 B gz (490 B headroom under the 455,000 budget), OpenAPI
+paths 2,374 (served 2,382,867 B), lazy 102
+modules / 1,303 routes, 178 icons, 90 tools, 188 tables, Alembic 71
+(single head `p48night1a2b3`), coverage 86.39% last measured.
+Milestone 9,150 passed-equivalent / 0 genuine / 112 skipped of
+9,287, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
+`805c5ee4` and pulled/retested, Phase 45–50 local only; owner retest
+pending, wake word honestly not shipped. (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
@@ -4105,3 +4214,90 @@ works on a real phone; laptop chat + mobile-quality retests
 pending. See RESUME Phase 43 COMPLETE section.
 
 Phase 44 close (2026-12-17): Phase 44 COMPLETE (2026-12-17): database+matrix spreadsheet functions both engines (413 functions, LibreOffice round-trip), renamed-place/food/acronym/compound search + DC/scholarly extraction honesty, agent create/import/duplicate/diary/share exactly-once + annotate/crew races closed, UI round 37 Calendar/Email/Automations honesty + calendar-default-view setting (174 settings), roti/chai/paneer/dung-cake/handloom/ration/cooler/dry-fruit no-AI tools, crew conditional poll + one-serialisation conditional answers + static gzip exactly-once, docs accuracy; milestone 8,634 passed-equivalent / 0 genuine / 112 skipped of 8,771 (raw 8,619 passed / 36 failed / 4 errors / 112 skipped reconciled in 24 sections + integration 42/42: 25 known virtual-adapter LAN environment failures, 9 seam failures fixed and delta-verified, 2 failures + 4 errors proven split-run artifacts standalone; no single green full run claimed), browser release tabs+smoke PASS, gates green (slop 0 FAIL/1 deliberate WARN, modules 157/157, icons/skills 46/reference 95). Shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 157 JS / 642 test files (636 top-level) / 29 tabs / 65 tools / 46 step types / 174 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 / first-load 441,144 B gz. Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled; Phase 39-44 local only, no push without fresh explicit instruction. QR pairing works on real phone; laptop chat + mobile-quality retests pending, chat/mobile not claimed fixed/perfect for him. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched.
+
+Phase 45 close (2026-12-17): engineering conversion spreadsheet
+functions both engines (454 functions, LibreOffice round-trip),
+renamed-place/food/acronym/compound search + details/table/
+longdesc/FAQ extraction honesty, notebook create/source/note
+exactly-once + default-transform budget reserve, UI round 38
+Library/Files/Code honesty + files-default-sort setting (175
+settings) + Files stale-row inert/focus-restore seam fixes,
+clay-pot/notebook-bundle/cycle-repair/milk-packet/invitation/
+seed-packet/vegetable-crate/soap no-AI tools, ops-poll/skill-run
+off event loop + calendar SQL prefilter, docs accuracy;
+milestone 8,727 passed-equivalent / 0 genuine / 112 skipped of
+8,864 (24 sections + integration 42/42 reconciled: raw section
+runs hit /dev/shm disk-full under parallel workers, every
+failing file re-run standalone — 25 known virtual-adapter LAN
+environment failures, 7 OpenAPI-pin seam failures fixed and
+delta-verified, rest proven disk-full artifacts; no single
+green full run claimed), tabs 406 + smoke 155. Shape 1,329
+routes / 111 modules / 184 tables / Alembic 68 / 157 JS / 648
+test files (642 top-level) / 29 tabs / 65 tools / 46 step types
+/ 175 settings / 49 tokens / 20 artwork / 68 variants / 179
+icons / 46 skills / lazy 102/1,281 / first-load 441,473 B gz.
+Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled; Phase
+39–45 local only in this tree (push till Phase 44 instructed 2026-12-17 and running separately, its result not claimed here).
+QR pairing works on a real phone; laptop chat
++ mobile-quality retests pending, chat/mobile not claimed
+fixed/perfect for him. See RESUME Phase 45 COMPLETE section.
+
+Phase 46 close (2026-12-17): chat experience priority #1 (real
+streaming, one expandable Thinking panel, calm composer, honest
+benchmark), spreadsheet SUMX/RANDARRAY/ARRAYTOTEXT/
+VALUETOTEXT/NUMBERVALUE both engines (461 functions),
+extraction/search depth, project/task/member exactly-once, UI
+round 39 + design-preview-width (176 settings), 8 everyday
+tools, reminder/trigger perf, docs accuracy, Jarvis
+requirements REQ-A..REQ-K (114 given links); milestone 8,796
+passed-equivalent / 0 genuine / 112 skipped of 8,933 (24
+round-robin sections + integration 42/42: raw 8,779/42/112, 25
+known virtual-adapter LAN failures, 17 seam failures fixed and
+delta-verified; no single green full run claimed), tabs 406 +
+smoke 155. Shape 1,329 routes / 111 modules / 184 tables /
+Alembic 68 / 157 JS / 655 test files (649 top-level) / 29 tabs /
+65 tools / 46 step types / 176 settings / 49 tokens / 20
+artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,281 /
+first-load 444,427 B gz. Counts 729/4/0. Phase 44 pushed
+`805c5ee4` and pulled/retested; Phase 45–46 local only. Chat
+not claimed fixed for him until his laptop retest. See RESUME
+Phase 46 COMPLETE section.
+
+Phase 47 close (2026-12-17): Jarvis core slices in code — workflow
+graph tools, capability manifest + surface/settings/model tools
+with visible execution, proactive telling engine, voice = chat
+(same registry/approval; wake word + SG-0676 honestly open),
+REQ-L Open Ultron (116 given links), UI round 40 + message-actions
+setting (177 settings), spreadsheet BESSELI/J/K/Y/DELTA/GESTEP/
+FREQUENCY/REPLACE/EXPAND/ENCODEURL both engines (471 functions),
+8 everyday tools, formula parse cache; milestone 8,900
+passed-equivalent / 0 genuine / 112 skipped of 9,037 (24
+round-robin sections + integration 42/42: raw 8,796/87/112, 25
+known virtual-adapter LAN failures, 62 seam failures fixed and
+delta-verified; no single green full run claimed), tabs 406 +
+smoke 155, real local model qwen2.5:0.5b streaming probe (cold
+TTFT 4.30s/64 chunks, warm 0.23s). Shape 1,339 routes / 111
+modules / 185 tables / Alembic 69 / 160 JS / 663 test files (657
+top-level) / 29 tabs / 78 tools / 46 step types / 177 settings /
+49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills /
+lazy 102/1,291 / first-load 448,426 B gz. Counts 729/4/0. Phase
+44 pushed `805c5ee4` and pulled/retested; Phase 45–47 local only.
+Chat not claimed fixed for him until his laptop retest;
+workflow/surface/telling/voice retest pending. See RESUME
+Phase 47 COMPLETE section.
+
+Phase 48 close (2026-12-17): undo journal (persistent journal with real restore, soft-delete and file snapshots; list_undoable/undo_action tools 78→80, +3 routes), delegation x4 (list_agents/delegate_to_agent/get_delegation/cancel_delegation, →84), night queue + morning report (queue_for_night/night_report, →86 tools, +7 routes, night_items/night_reports, Alembic p48night1a2b3, explicit per-item/per-night caps, exactly-once runner, quiet-hours hold; nothing auto-activates/publishes/sends, no vendor-quota claim), wake-word feasibility verdict honestly not shipped (disabled setting + push-to-talk, SG-0676 stays Partial) + instant no-model commands + per-mode egress table (+2 voice routes), UI round 41 chat parity (Thinking Expand choice no longer overwritten by auto-collapse — the P1 fix, homeRecentChats setting 178, telling conditional poll), office reference-inspection HYPERLINK/AREAS/ISFORMULA/FORMULATEXT/SHEET/SHEETS in both engines (477 functions; CELL/INFO stay #NAME?, no faked platform identity) + 8 everyday tools, perf startup one-scan column upgrade (201→2 statements) + telling read-only conditional poll; milestone 9,002
+passed-equivalent / 0 genuine / 112 skipped of 9,139 (24
+round-robin sections + integration 42/42: raw 8,892/93/112, 25
+known virtual-adapter LAN failures, 1 artifact standalone-green,
+62 shape pins + 5 genuine fixed and delta-verified; no single
+green full run claimed), tabs 406 + smoke 155, gates green.
+Shape 1,351 routes / 111 modules / 188 tables / Alembic 71 / 161 JS /
+671 test files (665 top-level) / 29 tabs / 86 tools / 46 step types /
+178 settings / 49 tokens / 20 artwork / 68 variants / 178 icons /
+46 skills / lazy 102/1,303 / first-load 450,075 B gz. Counts
+729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested; Phase
+45–48 local only, push offer pending his answer. Owner retest
+pending. See RESUME Phase 48 COMPLETE section.
+
+Phase 49 close (2026-12-17): undo coverage depth (calendar/automation/life/task/goal/project journal, conflict guards, bell-panel undo list), night idea mining (suggestion-only, no model/spend/write) + Night work surface (+1 route, tabs 30, surfaces 37), wake detector lab-proven (product wake word honestly not shipped, SG-0676 Partial), UI round 42 chat parity (LAN copy, draft never replaced, copyMessageFormat 179 settings), office DBCS/width family both engines (488 functions) + 8 everyday tools, perf init_db 210→11 + conditional chat-list + exactly-once creates, docs/search/extraction depth; milestone 9,078 passed-equivalent / 0 genuine / 112 skipped of 9,215 (24 round-robin sections + integration 42/42: raw 9,016/87/112, 25 known virtual-adapter LAN failures, 62 shape/genuine fixed and delta-verified; no single green full run claimed), tabs 406 + smoke 155, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files (673 top-level) / 30 tabs / 86 tools / 46 step types / 179 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 452,642 B gz. Counts 729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested; Phase 45–49 local only, push offer pending his answer. Owner retest pending. See RESUME Phase 49 COMPLETE section.

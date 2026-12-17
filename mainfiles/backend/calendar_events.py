@@ -54,6 +54,8 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import (
+    and_,
+    or_,
     select,
 )
 
@@ -559,8 +561,27 @@ def _occurrence(ev: CalendarEvent, start: datetime, duration: timedelta,
 
 async def list_occurrences(db, user_id: str, window_start: datetime,
                            window_end: datetime) -> list[dict]:
+    # P45-PERF: SQL prefilter, exact superset of expand_event's own
+    # test. It used to load EVERY event the owner ever made (full
+    # rows incl. descriptions) and expand each one — measured with
+    # 5,000 past one-offs + 20 in-window + 10 recurring: 5,030 rows
+    # loaded, ~130-260 ms, for 60 occurrences. A one-off can only
+    # overlap when starts_at < window_end and ends_at > window_start
+    # (expand_event's exact condition); anything carrying a
+    # recurrence rule (even a corrupt one, which expand_event then
+    # treats as a one-off and filters itself) is always loaded.
+    # Same occurrences out; 30 rows loaded, ~7 ms on that fixture.
     rows = (await db.execute(
-        select(CalendarEvent).where(CalendarEvent.user_id == user_id)
+        select(CalendarEvent).where(
+            CalendarEvent.user_id == user_id,
+            or_(
+                and_(CalendarEvent.recurrence_json.is_not(None),
+                     CalendarEvent.recurrence_json != ""),
+                and_(CalendarEvent.starts_at
+                     < window_end.replace(tzinfo=None),
+                     CalendarEvent.ends_at
+                     > window_start.replace(tzinfo=None)),
+            ))
     )).scalars().all()
     occurrences: list[dict] = []
     for ev in rows:
@@ -581,14 +602,43 @@ async def fire_due_reminders(db, *, user_id: str | None = None,
     ``calendar:{event}:{occurrence}:{offset}`` so re-ticks, restarts
     and overlapping loops never duplicate. The caller commits.
     """
-    from .notifications import record_notification  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
+    from .models import Notification  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
+    from .notifications import record_notification_with_created  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
 
     now = now or datetime.now(UTC)
-    query = select(CalendarEvent)
+    # P45-PERF: same prefilter idea for the every-minute reminder
+    # loop, which loaded every event of every account each tick.
+    # Only rows that can still fire are candidates: a reminder list
+    # that is not empty, and either a recurrence rule (expand_event
+    # decides) or a one-off that has not ended yet (an ended one-off
+    # is skipped below unconditionally). Corrupt JSON still loads
+    # and is filtered by _safe_reminders/expand_event as before, so
+    # firing behaviour is identical; checked_events now counts the
+    # candidate rows actually checked, not the whole table.
+    query = select(CalendarEvent).where(
+        CalendarEvent.reminder_minutes_json.is_not(None),
+        CalendarEvent.reminder_minutes_json != "",
+        CalendarEvent.reminder_minutes_json != "[]",
+        or_(
+            and_(CalendarEvent.recurrence_json.is_not(None),
+                 CalendarEvent.recurrence_json != ""),
+            CalendarEvent.ends_at > now.replace(tzinfo=None),
+        ))
     if user_id:
         query = query.where(CalendarEvent.user_id == user_id)
     rows = (await db.execute(query)).scalars().all()
-    fired = 0
+    # P46-PERF: a due reminder stays due until its event ends, so a
+    # "1 day before" reminder was re-checked every minute for 24 h:
+    # two SELECTs per due reminder per tick (its own existence check
+    # plus record_notification's), measured 401 SELECTs / ~330 ms
+    # per re-tick for 200 such events, firing nothing. Collect the
+    # due set first, ask once (chunked, under SQLite's variable
+    # limit) which dedup keys already exist, and record only the
+    # genuinely new ones — a duplicate never re-delivered before
+    # either, so behaviour is identical. Duplicate offsets in one
+    # event's list collapse to one candidate; the created flag
+    # keeps `fired` exact if a concurrent tick wins the race.
+    candidates: dict[str, dict] = {}
     for ev in rows:
         offsets = _safe_reminders(ev.reminder_minutes_json)
         if not offsets:
@@ -608,21 +658,31 @@ async def fire_due_reminders(db, *, user_id: str | None = None,
                 when = ("now" if offset == 0 else
                         f"in {offset} minute{'s' if offset != 1 else ''}")
                 dedup_key = f"calendar:{ev.id}:{occ['occurrence_start']}:{offset}"
-                from .models import Notification  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
-                already = (await db.execute(select(Notification.id).where(
-                    Notification.dedup_key == dedup_key))).first()
-                note = await record_notification(
-                    db, user_id=ev.user_id,
-                    dedup_key=dedup_key,
-                    kind="calendar_reminder",
-                    title=f"{ev.title} starts {when}",
-                    body=(f"{ev.title} · {occ['occurrence_start']} "
-                          f"({ev.timezone})"
-                          + (f" · {ev.location}" if ev.location else ""))[:2000],
-                    source_type="calendar", source_id=ev.id,
-                )
-                if note is not None and already is None:
-                    fired += 1
+                candidates.setdefault(dedup_key, {
+                    "user_id": ev.user_id,
+                    "dedup_key": dedup_key,
+                    "kind": "calendar_reminder",
+                    "title": f"{ev.title} starts {when}",
+                    "body": (f"{ev.title} · {occ['occurrence_start']} "
+                             f"({ev.timezone})"
+                             + (f" · {ev.location}" if ev.location else ""))[:2000],
+                    "source_type": "calendar", "source_id": ev.id,
+                })
+    existing: set[str] = set()
+    keys = list(candidates)
+    for i in range(0, len(keys), 500):
+        existing.update((await db.execute(
+            select(Notification.dedup_key).where(
+                Notification.dedup_key.in_(keys[i:i + 500]))
+        )).scalars().all())
+    fired = 0
+    for dedup_key, candidate in candidates.items():
+        if dedup_key in existing:
+            continue
+        _note, created = await record_notification_with_created(
+            db, **candidate)
+        if created:
+            fired += 1
     return {"fired": fired, "checked_events": len(rows)}
 
 

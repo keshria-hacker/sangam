@@ -15,6 +15,9 @@ import {
   speak, stopSpeaking as controllerStop, stopAllVoice,
   toggleRecording, onVoiceState, getSpeakingNode, wirePushToTalk, dictateIntoFocused,
 } from './controller.js';
+import {
+  initVoiceSession, isVoiceSessionActive, noteVoiceReply, stopVoiceSession,
+} from './session.js';
 
 
 let voiceEnabled = false;
@@ -31,7 +34,10 @@ export async function initVoice() {
   }
   // OPT-8: shared getter — one /features request for the whole startup.
   voiceEnabled = !!(await getFeatures()).voice;
-  if (!voiceEnabled) return false;
+  if (!voiceEnabled) {
+    document.getElementById('voiceSessionBtn')?.classList.add('hidden');
+    return false;
+  }
   try {
     voiceStatus = await (await apiFetch('/voice/status')).json();
   } catch {
@@ -45,8 +51,14 @@ export async function initVoice() {
   const serverIn = !!(voiceStatus && voiceStatus.stt_engine);
   const serverOut = !!(voiceStatus && voiceStatus.tts_engine);
   window.__sangamVoice = browserOut || serverOut;
+  // P47-VOICE: controller uses browser voice typing only when no
+  // server STT exists and the user turned it on; session button
+  // explains plainly when neither input lane is ready.
+  window.__sangamServerStt = serverIn;
+  window.__sangamVoiceInputReady = browserIn || serverIn;
   if (browserIn || serverIn) micBtn?.classList.remove('hidden');
   else micBtn?.classList.add('hidden');
+  initVoiceSession();
 
   // Cancel button discards the recording
   const cancelBtn = document.getElementById('dictCancelBtn');
@@ -71,15 +83,26 @@ function wireGlobalStops() {
   if (window.__sangamVoiceStops) return;
   window.__sangamVoiceStops = true;
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') stopAllVoice();
+    if (e.key === 'Escape') {
+      // P47-VOICE: Escape ends a voice session, not just speech.
+      if (isVoiceSessionActive()) stopVoiceSession();
+      stopAllVoice();
+    }
     // P16-REF2: dictate into the field you are in (Sangam only).
     if (e.ctrlKey && e.shiftKey && e.code === 'Space') {
       e.preventDefault();
       dictateIntoFocused();
     }
   });
-  document.addEventListener('sangam:before-send', () => stopAllVoice());
-  document.addEventListener('sangam:chat-switched', () => stopAllVoice());
+  document.addEventListener('sangam:before-send', () => {
+    // A spoken turn sends through chat: stop talking, keep session.
+    if (isVoiceSessionActive()) controllerStop();
+    else stopAllVoice();
+  });
+  document.addEventListener('sangam:chat-switched', () => {
+    if (isVoiceSessionActive()) controllerStop();
+    else stopAllVoice();
+  });
 }
 
 // --- Re-exports over the controller ---
@@ -97,7 +120,13 @@ export function stopSpeaking() {
 export function maybeAutoSpeak(text) {
   if (!voiceEnabled) return;
   try {
-    if (getSetting('voiceAutoSpeak')) speak(text);
+    // P47-VOICE: spoken by default inside a voice session,
+    // whatever the standing auto-speak setting says; the caption
+    // mirrors the reply. Outside a session the setting rules.
+    if (isVoiceSessionActive()) {
+      noteVoiceReply(text);
+      speak(text);
+    } else if (getSetting('voiceAutoSpeak')) speak(text);
   } catch { /* noop */ }
 }
 
@@ -143,12 +172,25 @@ export async function renderVoiceSettings(host) {
     </ul>
     <div class="memory-controls">${voicesHtml}</div>
     <div class="voice-settings-row">
-      <span class="switch-label">Read responses aloud automatically</span>
+      <span class="switch-label">Speak replies aloud by default</span>
       <label class="switch">
         <input type="checkbox" data-voice-autospeak aria-label="Read responses aloud automatically"${getSetting('voiceAutoSpeak') ? ' checked' : ''}>
         <span class="switch-track"><span class="switch-thumb"></span></span>
       </label>
     </div>
+    <p class="settings-hint">When on, typed-chat replies are read aloud too, through the voice engine above (browser read-aloud if no engine is installed). Voice conversation always speaks while it is on. You can also say or type “speak replies aloud”.</p>
+    <div class="voice-settings-row">
+      <span class="switch-label">Wake word</span>
+      <label class="switch">
+        <input type="checkbox" data-voice-wakeword disabled aria-label="Wake word (not available yet)">
+        <span class="switch-track"><span class="switch-thumb"></span></span>
+      </label>
+    </div>
+    <p class="settings-hint">Not available yet — Sangam is not always listening, and this switch cannot turn a wake word on. The “hey Sangam” detector is proven in the lab on sample audio (small on-device model, checked on this computer only, never recorded or sent), but it is not bundled, there is no always-on microphone capture outside a browser tab, and it has not been measured with your voice on your laptop. If it ever ships it will be off by default, with a mic-live indicator that cannot be hidden and one-tap mute. Until then use push-to-talk: hold the microphone button to talk, release to send.</p>
+    <p class="settings-hint">Voice conversation lives in the chat composer's More menu: speak, and Sangam answers aloud with captions, using the same tools as typed chat. Ctrl+Shift+Space dictates into the field you are in. The microphone is only on while you speak. Instant commands need no model: try “what needs me”, “note: buy milk”, “remind me to call home in 2 hours”, or “instant help”.</p>
+    <h4 class="sp-section-subtitle">What leaves this computer</h4>
+    <p class="settings-hint">For each chat and voice mode, exactly what is sent and to whom — built from your current engines and addresses, not a promise. “Conditional” means another program (your browser or a gateway) decides, so Sangam cannot promise.</p>
+    <div data-voice-egress><p class="settings-hint">Checking your current setup…</p></div>
     <h4 class="sp-section-subtitle">Engine</h4>
     <p class="settings-hint">Local speech engine (TTS + STT) running on this machine or your private network. Only local addresses are used — the engine itself is a separate service, not part of Sangam.</p>
     <div class="memory-controls">
@@ -220,6 +262,29 @@ export async function renderVoiceSettings(host) {
       btn.disabled = false;
     }
   });
+
+  // P48-WAKE egress table: rendered from /voice/egress so the
+  // words always match the live engine/address configuration.
+  const egressEl = host.querySelector('[data-voice-egress]');
+  if (egressEl) {
+    const LEAVES_LABEL = { stays: 'Stays here', local: 'Local network',
+      leaves: 'Leaves this computer', conditional: 'Depends' };
+    apiFetch('/voice/egress').then((res) => res.json()).then((data) => {
+      if (!egressEl.isConnected || !Array.isArray(data?.rows)) return;
+      egressEl.innerHTML = data.rows.map((row) => `
+        <div class="voice-egress-row">
+          <p><strong>${escapeHtml(row.mode)}</strong> — ${escapeHtml(LEAVES_LABEL[row.leaves] || row.leaves)}</p>
+          <p class="settings-hint">${escapeHtml(row.what)} To: ${escapeHtml(row.to)} ${escapeHtml(row.current || '')}</p>
+        </div>`).join('')
+        + `<p class="settings-hint">${escapeHtml(data.note || '')}</p>`;
+    }).catch(() => {
+      if (egressEl.isConnected) {
+        egressEl.innerHTML = '<p class="settings-hint">Could not check '
+          + 'the current setup — reopen Settings to try again. '
+          + 'Nothing about your setup was changed.</p>';
+      }
+    });
+  }
 
   host.querySelector('[data-voice-autospeak]')?.addEventListener('change', (e) => {
     setSetting('voiceAutoSpeak', e.target.checked);

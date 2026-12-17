@@ -1427,11 +1427,49 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0912,
 # notification lands when it finishes; the full record is in Runs.
 
 _delegated_tasks: set = set()
+# P48-DELEGATE: run_id -> live background task, so cancel actually
+# stops the work (the runs cancel route only marked the row; the
+# delegated loop kept spending). In-process, like the set above —
+# the single-process desktop shape. After a restart the registry
+# is empty and cancel falls back to closing the row honestly.
+_delegated_by_run: dict = {}
+
+
+def delegated_task_for(run_id: str | None):
+    """The live delegated task for a run id, or None."""
+    if not run_id:
+        return None
+    task = _delegated_by_run.get(run_id)
+    return task if task is not None and not task.done() else None
+
+
+async def cancel_delegated_run(run_id: str | None,
+                               wait_seconds: float = 10.0) -> bool:
+    """Cancel a live delegated run and wait (bounded) for its
+    terminal record. True when a live task was cancelled; False
+    when this process holds no live task for the run (already
+    finished, or started before a restart). The runner's own
+    finally block writes the cancelled record, settles the budget
+    hold and completes the idempotency claim — cancelling here
+    never fabricates that record."""
+    task = delegated_task_for(run_id)
+    if task is None:
+        return False
+    task.cancel()
+    try:
+        await asyncio.wait_for(asyncio.shield(task),
+                               timeout=max(0.1, wait_seconds))
+    except (TimeoutError, asyncio.CancelledError):
+        pass
+    return True
 
 
 class DelegateIn(BaseModel):
     task: str = Field(min_length=1, max_length=20000)
     model: str | None = None
+    # P48-DELEGATE: a per-delegation spend cap in USD. It can only
+    # tighten the agent's own cost_budget, never loosen it.
+    max_cost_usd: float | None = Field(default=None, gt=0, le=100)
     # P8-AGENT-1: why this matters (goal ancestry) + a checklist the
     # agent works through and reports against.
     goal: str | None = Field(default=None, max_length=1000)
@@ -1479,10 +1517,18 @@ def _agent_run_shape(agent) -> tuple[int, float]:
 async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR0913, PLR0915 — one delegated run, all inputs named
                          model_id: str, run_id: str | None,
                          budget_reservation_ids: tuple = (),
-                         claim_id: str | None = None) -> None:
+                         claim_id: str | None = None,
+                         max_cost_usd: float | None = None) -> None:
+    from ..auth import delegation_depth, tool_owner_id
     from ..database import AsyncSessionLocal
     from ..ledgers import record_agent_run_egress
     from ..run_guardrails import settle_budget_reservations, tightest_token_cap
+
+    # P48-DELEGATE: tools this agent calls run as the owner (so
+    # owner-scoped handlers work inside a delegation), at depth 1
+    # (so the agent cannot delegate further — see auth.py).
+    _owner_token = tool_owner_id.set(user_id)
+    _depth_token = delegation_depth.set(1)
 
     steps: list[dict] = []
     status, error = "done", None
@@ -1508,10 +1554,15 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
                 _max_steps, _cost_budget = _agent_run_shape(agent)
                 knowledge = await agent_knowledge_context(db, agent, user_id)
                 knowledge_block = format_agent_knowledge_context(knowledge)
+                # P48-DELEGATE: the per-delegation cap only ever
+                # tightens the agent's own cost budget (0 = no cap
+                # on either side).
+                _caps = [c for c in (_cost_budget, max_cost_usd)
+                         if c]
                 kwargs: dict = {
                     "require_approval": _policy_to_require_approval(
                         agent.approval_policy, tool_names),
-                    "max_cost_usd": _cost_budget,
+                    "max_cost_usd": min(_caps) if _caps else 0.0,
                     "on_usage_detail": lambda snap: latest_usage.update(snap),
                     "run_id": run_id,
                     "max_tokens": await tightest_token_cap(db, user_id, agent_id=agent.id),
@@ -1539,7 +1590,9 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
                     if step.kind == "error":
                         status, error = "error", step.content
     except asyncio.CancelledError:
-        status, error = "cancelled", "Delegated run stopped (server shutting down)"
+        # User cancel (P48) or server shutdown — either way the
+        # run was stopped before it finished; say only that.
+        status, error = "cancelled", "Delegated run stopped before it finished."
     except Exception as exc:  # noqa: BLE001 — terminal record must still land
         status, error = "error", str(exc)
     finally:
@@ -1566,10 +1619,17 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
         try:
             from ..database import AsyncSessionLocal as _ASL
             from ..notifications import record_notification
+            # P48-DELEGATE: outcome-specific kinds so the telling
+            # engine can tell him (done = quiet update, failed =
+            # needs-you); the old single "delegated_run" kind was
+            # not in the telling map, so Sangam never told him.
+            _kind = {"done": "delegated_run_completed",
+                     "cancelled": "delegated_run_cancelled"}.get(
+                         status, "delegated_run_failed")
             async with _ASL() as db:
                 await record_notification(
                     db, user_id=user_id,
-                    dedup_key=f"delegated:{run_id}", kind="delegated_run",
+                    dedup_key=f"delegated:{run_id}", kind=_kind,
                     title=(f"{agent_name} finished your task" if status == "done"
                            else f"{agent_name} could not finish your task"),
                     body=(error or task)[:200],
@@ -1578,6 +1638,9 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
                 await db.commit()
         except Exception:  # noqa: BLE001 — notification never breaks the run record
             pass
+        finally:
+            delegation_depth.reset(_depth_token)
+            tool_owner_id.reset(_owner_token)
 
 
 @router.post("/agents/{agent_id}/delegate", status_code=202)
@@ -1639,14 +1702,44 @@ async def delegate_task(agent_id: str, payload: DelegateIn,  # noqa: PLR0912, PL
         db, user_id=current_user.id)
     if not model_id:
         await release_run_idempotency(claim_id)
-        raise HTTPException(status_code=400, detail="No model available")
+        # P48-DELEGATE: plain refusal, never a fake start — and
+        # the next step in words a beginner can act on.
+        raise HTTPException(
+            status_code=400,
+            detail=("No model available, so the task was not "
+                    "started. Connect a model or start a local "
+                    "one in Settings > Models, then try again."))
     estimate = worst_case_estimate(
         "\n".join(p for p in (agent.system_prompt or "", task) if p),
         steps=max_steps, model_id=model_id)
+    from ..single_call_once import model_is_local_or_free
+
+    _local_free = model_is_local_or_free(model_id)
+    # P48-DELEGATE: the effective per-run cap (agent budget and
+    # per-delegation cap, tightest wins) refuses before anything
+    # starts when the worst case already exceeds it. A local/free
+    # model bills nobody and is never cap-refused (P38/P42 rule).
+    _caps = [c for c in (_cost_budget, payload.max_cost_usd) if c]
+    _effective_cap = min(_caps) if _caps else 0.0
+    if (_effective_cap and not _local_free
+            and estimate["estimated_cost_usd"] is not None
+            and estimate["estimated_cost_usd"] > _effective_cap):
+        await release_run_idempotency(claim_id)
+        raise HTTPException(
+            status_code=429,
+            detail=(f"This task could cost up to about "
+                    f"${estimate['estimated_cost_usd']:.2f}, over "
+                    f"the ${_effective_cap:.2f} cap for this "
+                    f"delegation, so it was not started. Raise "
+                    f"the cap or shorten the task."))
     # P30-AUTO-AGENT: reserve both scopes before the background
     # task starts; the runner settles with actual usage.
+    # P48-DELEGATE: a local/free model is never cap-refused, so
+    # it reserves nothing (the token axis otherwise refused the
+    # no-money fallback under a crossed cap).
     budget_reservation_ids: list[str] = []
-    for scope, scope_id in (("agent", agent.id), ("global", None)):
+    for scope, scope_id in (() if _local_free else
+                            (("agent", agent.id), ("global", None))):
         verdict = await reserve_budget(
             current_user.id, scope, scope_id,
             estimated_tokens=estimate["estimated_tokens"],
@@ -1687,7 +1780,7 @@ async def delegate_task(agent_id: str, payload: DelegateIn,  # noqa: PLR0912, PL
             agent_id=agent.id, user_id=current_user.id, task=full_task,
             model_id=model_id, run_id=run_id,
             budget_reservation_ids=tuple(budget_reservation_ids),
-            claim_id=claim_id))
+            claim_id=claim_id, max_cost_usd=payload.max_cost_usd))
     except HTTPException:
         raise
     except Exception as exc:
@@ -1709,8 +1802,16 @@ async def delegate_task(agent_id: str, payload: DelegateIn,  # noqa: PLR0912, PL
         raise
     _delegated_tasks.add(bg)
     bg.add_done_callback(_delegated_tasks.discard)
+    # P48-DELEGATE: register by run id so cancel_delegation (and
+    # the runs cancel route) stop the real work, not just the row.
+    if run_id:
+        _delegated_by_run[run_id] = bg
+        bg.add_done_callback(
+            lambda _t, _rid=run_id: _delegated_by_run.pop(_rid, None))
     return JSONResponse(status_code=202, content={
         "run_id": run_id, "status": "running", "agent_id": agent.id,
+        "agent_name": agent.name, "model": model_id,
+        "max_cost_usd": _effective_cap or None,
         "deduplicated": False,
         "message": f"{agent.name} is on it. You can close this tab — "
                    "the result will be in Runs and you'll get a notification."})

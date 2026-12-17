@@ -224,6 +224,38 @@ EXPLICIT_TOOL_KEYWORDS = {
         "list my automations", "show my automations", "my automations",
         "list my workflows", "show my workflows",
     ],
+    # P47-WORKFLOW-AGENT: deterministic pre-routing for obvious
+    # workflow prompts, so a weak/local model is offered exactly
+    # the workflow tools (plus the list companion for ids).
+    "create_workflow": [
+        "create a workflow", "make a workflow", "build a workflow",
+        "set up a workflow", "new workflow", "create workflow",
+        "make workflow", "workflow that", "automation workflow",
+        "step-by-step automation", "multi-step automation",
+    ],
+    "get_workflow": [
+        "show my workflow", "open my workflow", "read my workflow",
+    ],
+    "update_workflow": [
+        "edit my workflow", "update my workflow", "change my workflow",
+    ],
+    "set_workflow_enabled": [
+        "turn on my workflow", "turn off my workflow",
+        "enable my workflow", "disable my workflow",
+        "activate my workflow", "switch on my workflow",
+        "switch off my workflow",
+    ],
+    "delete_workflow": [
+        "delete my workflow", "remove my workflow",
+    ],
+    "run_workflow": [
+        "run my workflow", "run the workflow", "run workflow",
+        "execute my workflow", "start my workflow",
+    ],
+    "test_workflow_node": [
+        "test this step", "test the step", "test this node",
+        "test workflow step", "test one step",
+    ],
     "add_life_entry": [
         "add a reminder", "remind me to", "add an expense",
         "log an expense", "add to my shopping list",
@@ -236,6 +268,48 @@ EXPLICIT_TOOL_KEYWORDS = {
         "budget status", "how much have i spent", "my spending",
         "what is my budget", "show my budget",
     ],
+    # P47-TELLING: deterministic routing for the two-way digest, so a
+    # weak local model still lands on the right tool.
+    "what_needs_me": [
+        "what needs me", "what needs my attention", "anything need me",
+        "what happened while i was away", "what did i miss",
+        "what is waiting for me", "what's waiting for me",
+        "daily digest",
+    ],
+    # P48-NIGHT: queue tonight / read the morning report, routed
+    # deterministically so a weak local model lands on the tools.
+    "queue_for_night": [
+        "queue for tonight", "do it tonight", "do this tonight",
+        "work on it tonight", "while i sleep", "overnight",
+        "queue for the night", "tonight while",
+    ],
+    "night_report": [
+        "morning report", "night report", "overnight report",
+        "what did you do last night", "what happened last night",
+        "while i slept", "last night's work",
+    ],
+    # P50-JARVIS: night queue management + telling preferences,
+    # routed deterministically for weak/local models.
+    "list_night_queue": [
+        "what is queued tonight", "queued for tonight",
+        "night queue", "tonight's queue", "what will you do tonight",
+        "queued overnight", "show my night tasks",
+    ],
+    "cancel_night_item": [
+        "cancel tonight", "cancel the night task",
+        "cancel my night task", "cancel overnight",
+        "don't do it tonight", "stop tonight's",
+    ],
+    "get_telling_preferences": [
+        "telling preferences", "when will you tell me",
+        "quiet hours", "how do you tell me",
+    ],
+    "set_telling_preferences": [
+        "don't tell me after", "do not tell me after",
+        "stop telling me", "tell me only", "change quiet hours",
+        "set quiet hours", "turn off telling", "turn on telling",
+        "don't wake me", "do not wake me",
+    ],
     "list_models_status": [
         "which models can use tools", "which models can drive",
         "list my models", "which models do i have",
@@ -247,6 +321,29 @@ EXPLICIT_TOOL_KEYWORDS = {
     "list_agents_skills": [
         "list my agents", "show my agents", "list my skills",
         "my agents and skills",
+    ],
+    # P48-DELEGATE: delegation pre-routing for weak/local models.
+    # "list/show my agents" stays with list_agents_skills above
+    # (both may fire; the model picks) — these phrases are the
+    # delegation-shaped ones.
+    "list_agents": [
+        "which agents do i have", "who can i delegate to",
+        "my specialist agents",
+    ],
+    "delegate_to_agent": [
+        "delegate", "hand this to my", "hand it to my",
+        "ask my agent", "get my agent to", "have my agent",
+        "give this task to", "assign this to my",
+    ],
+    "get_delegation": [
+        "delegation status", "is my agent done",
+        "did my agent finish", "agent result",
+        "what did my agent say", "check the delegation",
+        "my delegations",
+    ],
+    "cancel_delegation": [
+        "cancel the delegation", "stop my agent",
+        "cancel that delegated", "stop the delegated",
     ],
     "speak_text": [
         "read this aloud", "read it aloud", "speak this",
@@ -281,6 +378,49 @@ EXPLICIT_TOOL_KEYWORDS = {
     ],
     "list_eval_tasks": [
         "list my eval", "my eval tasks", "show my evals",
+    ],
+    # P47-SURFACE-SETTINGS: explicit surface/settings/model phrases.
+    # Pure "open X" is pre-routed deterministically in the frontend;
+    # these keywords cover compound asks ("open image and create...")
+    # and settings/model asks so the tools are offered, not filtered.
+    "open_surface": [
+        "open the image", "open image", "open the poster",
+        "open poster", "open the voice", "open voice",
+        "open the design", "open design", "open documents",
+        "open the documents", "open automations", "open workflows",
+        "open settings", "open the code", "open code",
+        "show me the image tab", "go to settings",
+    ],
+    "list_surface_actions": [
+        "what can you open", "which surfaces", "list surfaces",
+        "what surfaces",
+    ],
+    "get_setting": [
+        "what is my theme", "what theme", "current setting",
+        "what is the text size", "is lan on", "is phone pairing on",
+    ],
+    "set_setting": [
+        "dark mode", "light mode", "make the text bigger",
+        "make text bigger", "make the text smaller",
+        "change the theme", "change theme", "turn on lan",
+        "turn off lan", "enable phone pairing",
+        "disable phone pairing", "reduce motion",
+        "change the setting", "change setting",
+    ],
+    "switch_model": [
+        "switch to the local model", "switch to local model",
+        "use the local model", "switch model", "change model",
+        "change the model", "switch to auto", "use auto model",
+    ],
+    # P48-UNDO: "undo that" must reach the journal even with a
+    # weak local model.
+    "undo_action": [
+        "undo that", "undo it", "undo the last", "undo last",
+        "take that back", "revert that", "undo",
+    ],
+    "list_undoable": [
+        "what can i undo", "what can be undone", "list undo",
+        "show undo history", "undo history",
     ],
 }
 
@@ -349,7 +489,7 @@ ARTIFACT_NOUNS = [
 # carry the decision; the mode stays a confidence signal, not a gate.
 CONTEXT_MODES = ("instructional", "coding", "analysis", "factual", "conversational", "creative")
 
-# The 63 tools registered by tools/builtin.py — the whole vocabulary
+# The 70 tools registered by tools/builtin.py (P47: +5 surface/settings) — the whole vocabulary
 # this module's heuristics know. D-AB-1 second amendment: the no-tool
 # branches offer [] for these, but pass through any enabled NON-builtin
 # tool (a custom/skill tool registered into the shared registry). The
@@ -393,6 +533,22 @@ BUILTIN_TOOL_NAMES = frozenset({
     "edit_photo",
     # P17-EXTRACT structured page read — same leak if omitted.
     "extract_web_page", "everyday_tool",
+    # P47-WORKFLOW-AGENT workflow graph tools.
+    "get_workflow", "create_workflow", "update_workflow",
+    "set_workflow_enabled", "delete_workflow", "run_workflow",
+    "test_workflow_node",
+    # P47-SURFACE-SETTINGS — same leak if omitted.
+    "open_surface", "list_surface_actions", "get_setting",
+    "set_setting", "switch_model",
+    "what_needs_me",  # P47-TELLING
+    "list_undoable", "undo_action",  # P48-UNDO
+    # P48-DELEGATE delegation tools.
+    "list_agents", "delegate_to_agent", "get_delegation",
+    "cancel_delegation",
+    "queue_for_night", "night_report",  # P48-NIGHT
+    # P50-JARVIS night queue + telling preferences.
+    "list_night_queue", "cancel_night_item",
+    "get_telling_preferences", "set_telling_preferences",
 })
 
 
@@ -499,6 +655,17 @@ def detect_capability_signals(
         (r"\b(?:update|edit|change)\b[^.]{0,40}"
          r"\b(?:document|spreadsheet|slides|artifact)\b",
          "explicit_update_artifact"),
+        # P47-WORKFLOW-AGENT verb + adjective + workflow.
+        (r"\b(?:create|make|build|set up)\b[^.]{0,40}\bworkflow\b",
+         "explicit_create_workflow"),
+        (r"\b(?:delete|remove)\b[^.]{0,40}\bworkflow\b",
+         "explicit_delete_workflow"),
+        (r"\b(?:turn|switch)\s+(?:on|off)\b[^.]{0,40}\bworkflow\b",
+         "explicit_set_workflow_enabled"),
+        (r"\b(?:update|edit|change)\b[^.]{0,40}\bworkflow\b",
+         "explicit_update_workflow"),
+        (r"\b(?:run|execute|start)\b[^.]{0,40}\bworkflow\b",
+         "explicit_run_workflow"),
     )
     for _pattern, _signal in _verb_noun:
         if re.search(_pattern, msg_lower):
@@ -825,7 +992,26 @@ def capability_decide(
                   "delete_life_entry", "list_projects",
                   "create_project", "list_goals_tasks", "create_goal",
                   "create_task", "update_task_status", "edit_photo",
-                  "extract_web_page"):
+                  "extract_web_page",
+                  # P47-WORKFLOW-AGENT workflow graph tools.
+                  "get_workflow", "create_workflow",
+                  "update_workflow", "set_workflow_enabled",
+                  "delete_workflow", "run_workflow",
+                  "test_workflow_node",
+                  # P47-SURFACE-SETTINGS explicit surface/settings/model.
+                  "open_surface", "list_surface_actions", "get_setting",
+                  "set_setting", "switch_model",
+                  # P48-UNDO explicit undo.
+                  "list_undoable", "undo_action",
+                  # P48-DELEGATE delegation tools.
+                  "list_agents", "delegate_to_agent",
+                  "get_delegation", "cancel_delegation",
+                  # P48-NIGHT explicit night queue/report.
+                  "queue_for_night", "night_report",
+                  # P50-JARVIS explicit night queue/telling prefs.
+                  "list_night_queue", "cancel_night_item",
+                  "get_telling_preferences",
+                  "set_telling_preferences"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)
@@ -853,6 +1039,13 @@ def capability_decide(
         "delete_note": "list_notes",
         "set_automation_enabled": "list_automations",
         "delete_automation": "list_automations",
+        # P47-WORKFLOW-AGENT: find the workflow id first.
+        "get_workflow": "list_automations",
+        "update_workflow": "list_automations",
+        "set_workflow_enabled": "list_automations",
+        "delete_workflow": "list_automations",
+        "run_workflow": "list_automations",
+        "test_workflow_node": "list_automations",
         "delete_life_entry": "list_life_entries",
         "update_task_status": "list_goals_tasks",
         "create_task": "list_goals_tasks",
@@ -860,6 +1053,20 @@ def capability_decide(
         "calendar_delete_event": "calendar_list_events",
         # P16-LEFTOVERS: find the photo's file id first.
         "edit_photo": "knowledge_search",
+        # P47: a setting change may need the current value; a model
+        # switch may need the model list.
+        "set_setting": "get_setting",
+        "switch_model": "list_models_status",
+        # P48-UNDO: undoing may need the list to pick an entry.
+        "undo_action": "list_undoable",
+        # P48-DELEGATE: delegate needs the agent list for names;
+        # cancel needs the delegation list for run ids.
+        "delegate_to_agent": "list_agents",
+        "cancel_delegation": "get_delegation",
+        # P50-JARVIS: cancel by title/id needs the queue list;
+        # a telling change may need the current rules.
+        "cancel_night_item": "list_night_queue",
+        "set_telling_preferences": "get_telling_preferences",
     }
     for _name in list(explicit_tool_names):
         _companion = _ID_COMPANIONS.get(_name)
@@ -867,6 +1074,27 @@ def capability_decide(
                 and _companion not in explicit_tool_names:
             explicit_tools.append(tools_by_name[_companion])
             explicit_tool_names.append(_companion)
+
+    # P47: "open image tab and create a cat" must offer BOTH the
+    # open and that surface's operate tools (capability manifest) —
+    # offering open_surface alone would make the create impossible,
+    # the exact mode-dependent loss REQ-C §2.2 calls a defect.
+    if "open_surface" in explicit_tool_names:
+        try:
+            from .capability_manifest import (
+                parse_open_intent,
+                surface_actions,
+            )
+
+            _intent = parse_open_intent(user_message)
+            if _intent:
+                for _name in surface_actions(_intent["surface_id"]):
+                    if _name in tools_by_name \
+                            and _name not in explicit_tool_names:
+                        explicit_tools.append(tools_by_name[_name])
+                        explicit_tool_names.append(_name)
+        except Exception:  # noqa: BLE001 — open alone still offered
+            pass
 
     if explicit_tools:
         # Determine capability type based on which tool was explicitly requested

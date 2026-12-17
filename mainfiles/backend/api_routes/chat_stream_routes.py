@@ -135,6 +135,13 @@ from ..project_access import project_context_revision, read_project_excerpt, rea
 # long-lived streaming connections during slow model generations.
 SSE_HEARTBEAT_INTERVAL = 15
 
+# P46-CHAT: tokens must reach the browser as they are generated —
+# no proxy/browser buffering of the event stream.
+SSE_HEADERS = {
+    "Cache-Control": "no-cache, no-transform",
+    "X-Accel-Buffering": "no",
+}
+
 # --- Wave-2 message-evidence persistence ---------------------------------
 # The stream loop below collects tool calls / citations / artifacts from
 # the canonical response events and stores them on the assistant Message
@@ -585,6 +592,10 @@ async def chat_stream(  # noqa: PLR0912
                 pass
             if saved_settings.get("audio_input") is True:
                 raise HTTPException(422, "Attach the original WAV to a new message to use it again.")
+            # P47-UI40: continuing a saved reply may only extend the
+            # exact stored text — never rewrite it under a Continue.
+            if payload.resume_prefix and payload.resume_prefix != (response.content or ""):
+                raise HTTPException(409, "The reply changed. Reopen the conversation to refresh it.")
 
     project = await db.scalar(select(Project).where(
         Project.id == chat.project_id, Project.user_id == current_user.id,
@@ -1330,7 +1341,7 @@ async def chat_stream(  # noqa: PLR0912
                     logger.warning("Clarification stream failed: %s", exc)
                     yield sse_event("Could not start the clarification prompt.", event="error")
                     return
-        return StreamingResponse(clarification_generator(), media_type="text/event-stream")
+        return StreamingResponse(clarification_generator(), media_type="text/event-stream", headers=SSE_HEADERS)
 
     is_project_chat = chat.project_id is not None
     if project and chat.use_saved_memory:
@@ -2005,6 +2016,13 @@ async def chat_stream(  # noqa: PLR0912
                 finish_reason = None
                 saw_reasoning = False
                 refusal_kind = None
+                # P46-CHAT: honest live status for the expandable
+                # Thinking panel — what Sangam is actually doing,
+                # never invented reasoning.
+                yield sse_event(json.dumps({
+                    "stage": "asking",
+                    "message": f"Asking {model_info.name or payload.model}…",
+                }), event="status")
                 async for event in llm.stream_response_events(
                     model_id=payload.model,
                     messages=provider_messages,
@@ -2413,7 +2431,9 @@ async def chat_stream(  # noqa: PLR0912
                     # P8-CHAT-1: regenerate keeps the outgoing reply as
                     # a version on the message (pager + restore in UI).
                     _old_reply = await stream_db.get(Message, payload.replace_response_id)
-                    if _old_reply is not None and (_old_reply.content or "").strip():
+                    # P47-UI40: a Continue keeps the old text as its
+                    # prefix, so it is not an earlier version to page.
+                    if not payload.resume_prefix and _old_reply is not None and (_old_reply.content or "").strip():
                         from ..chat_perfection import parse_generation as _parse_gen
                         from ..chat_perfection import push_version as _push_version
                         _kept = _push_version(
@@ -2422,6 +2442,13 @@ async def chat_stream(  # noqa: PLR0912
                             reason="regenerated")
                         generation["versions"] = _kept["versions"]
                         response_fields["generation_json"] = json.dumps(generation)
+                    elif payload.resume_prefix and _old_reply is not None:
+                        # Earlier regenerated versions survive a Continue.
+                        from ..chat_perfection import parse_generation as _parse_gen
+                        _versions = _parse_gen(_old_reply.generation_json).get("versions")
+                        if isinstance(_versions, list) and _versions:
+                            generation["versions"] = _versions
+                            response_fields["generation_json"] = json.dumps(generation)
                     reply = await stream_db.execute(
                         update(Message)
                         .where(Message.id == payload.replace_response_id,
@@ -2684,7 +2711,7 @@ async def chat_stream(  # noqa: PLR0912
         finally:
             concurrency.release(generation_slot)
 
-    return StreamingResponse(_guarded_stream(), media_type="text/event-stream")
+    return StreamingResponse(_guarded_stream(), media_type="text/event-stream", headers=SSE_HEADERS)
 
 
 router.add_api_route(
@@ -2871,5 +2898,5 @@ async def temporary_chat_stream(
 
     return StreamingResponse(
         event_generator(), media_type="text/event-stream",
-        headers={"Cache-Control": "no-store"},
+        headers={**SSE_HEADERS, "Cache-Control": "no-store"},
     )

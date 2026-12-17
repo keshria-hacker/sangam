@@ -58,9 +58,9 @@ Grounded in the tree at `2c18b3ed`:
   the static frontend on port **5500** (`scripts/serve_frontend.py`),
   then opens the browser with `webbrowser.open(...)`.
 - The frontend is plain static files (`mainfiles/frontend/`,
-  ~156 JS files, vendored libraries, zero CDN requests, PWA
+  162 JS files at Phase 49 close, vendored libraries, zero CDN requests, PWA
   `manifest.json` + `sw.js` already present). It talks to the backend
-  over HTTP `/api` (1,329 routes).
+  over HTTP `/api` (1,352 routes at Phase 49 close).
 - User data lives **inside the install/repo tree** by default:
   SQLite at `mainfiles/history/sangam.db` (default `DATABASE_URL` in
   `mainfiles/backend/config.py`), uploads under `mainfiles/uploads`,
@@ -179,7 +179,7 @@ the local server (or serving via its built-in HTTP server).
   fewer hidden-import surprises) but still need a window shell
   (pywebview/Tauri) on top. Keep Nuitka in mind only if PyInstaller
   proves unworkable for the backend.
-- **Native rewrite (Qt/WinUI/etc.):** rewriting 29 feature tabs of
+- **Native rewrite (Qt/WinUI/etc.):** rewriting 30 feature tabs of
   web UI natively is months of work to re-earn what exists. Rejected
   outright; no option above requires touching the frontend's
   architecture.

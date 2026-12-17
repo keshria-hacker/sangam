@@ -18,9 +18,10 @@ P7-8 calendar / P7-9 email precedent in ``builtin.py``):
   never a silent write. Another account's rows are invisible.
 - Reads are allow-tier; every write is ask-tier
   (``permission_policy.PERMISSION_MATRIX`` + ``DEFAULT_APPROVAL_TOOLS``)
-  and ``requires_confirmation``. There is deliberately no email-send,
-  no settings-write, no provider-key or gateway-key tool: secrets and
-  sending stay user-only actions.
+  and ``requires_confirmation``. There is deliberately no email-send
+  and no provider-key or gateway-key tool: secrets and sending stay
+  user-only actions. (P47 added an allowlisted settings/model write
+  in surface_tools.py — secrets still have no tool.)
 - Safe defaults: an automation created by the agent is a disabled
   draft until the user turns it on; an eval task is created
   unapproved (creating is never approval to spend); publishing is
@@ -242,9 +243,21 @@ async def create_note_handler(title: str = "", body: str = "",
         note = QuickNote(user_id=owner_id, title=clean_title,
                          body=clean_body, pinned=bool(pinned))
         db.add(note)
+        await db.flush()
+        # P48-UNDO: same transaction — undo deletes this note.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="create_note",
+            surface="create.documents",
+            label=f"Created note '{clean_title or 'Untitled'}'",
+            inverse_kind="note_delete", payload={"note_id": note.id})
         await db.commit()
         await db.refresh(note)
-        return {"ok": True, "note": note_out(note)}
+        result = {"ok": True, "note": note_out(note)}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 create_note_tool = ToolDefinition(
@@ -386,11 +399,25 @@ async def create_artifact_handler(title: str, content: str,
         content=content or "", created_at=now))
     async with AsyncSessionLocal() as db:
         db.add(artifact)
+        await db.flush()
+        # P48-UNDO: same transaction — undo removes the document.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="create_artifact",
+            surface="create.documents",
+            label=f"Created document '{artifact.title}'",
+            inverse_kind="artifact_delete",
+            payload={"artifact_id": artifact.id})
         await db.commit()
-    return {"ok": True,
-            "artifact": {"id": artifact.id, "title": artifact.title,
-                         "type": artifact.type, "version": 1},
-            "warnings": warnings}
+    result = {"ok": True,
+              "artifact": {"id": artifact.id,
+                           "title": artifact.title,
+                           "type": artifact.type, "version": 1},
+              "warnings": warnings}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
 
 
 create_artifact_tool = ToolDefinition(
@@ -503,13 +530,27 @@ async def create_automation_handler(name: str, trigger: str, task: str,
         trigger, None, tz_name=config_timezone(config))
     async with AsyncSessionLocal() as db:
         db.add(auto)
+        await db.flush()
+        # P49-UNDO: undo removes the draft; refused once it has
+        # been turned on or has run (journal guard).
+        from ..undo_journal import automation_snapshot, journal_add, state_fingerprint
+        entry = await journal_add(
+            db, owner_id, action="create_automation",
+            surface="work.automations",
+            label=f"Created automation draft '{auto.name}'",
+            inverse_kind="automation_delete",
+            payload={"automation_id": auto.id, "after_fingerprint":
+                     state_fingerprint(automation_snapshot(auto))})
         await db.commit()
-    return {"ok": True, "automation": _automation_out(auto),
+    result = {"ok": True, "automation": _automation_out(auto),
             "note": ("Saved as a draft (off) — automations created "
                      "by the agent never turn themselves on. The "
                      "user can turn it on in Work > Agents."
                      + (" (enabled=true was ignored.)" if enabled
                         else ""))}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
 
 
 create_automation_tool = ToolDefinition(
@@ -596,9 +637,20 @@ async def add_life_entry_handler(kind: str, title: str, note: str = "",
                           amount=clean_amount, currency=clean_currency,
                           due_at=due)
         db.add(entry)
+        await db.flush()
+        from ..undo_journal import journal_add, life_snapshot, state_fingerprint
+        journal_entry = await journal_add(
+            db, owner_id, action="add_life_entry", surface="home",
+            label=f"Added {entry.kind} entry '{entry.title}'",
+            inverse_kind="life_delete",
+            payload={"entry_id": entry.id, "after_fingerprint":
+                     state_fingerprint(life_snapshot(entry))})
         await db.commit()
         await db.refresh(entry)
-        return {"ok": True, "entry": entry_out(entry)}
+        result = {"ok": True, "entry": entry_out(entry)}
+        if journal_entry is not None:
+            result["undo_journal_id"] = journal_entry.id
+        return result
 
 
 add_life_entry_tool = ToolDefinition(
@@ -638,6 +690,438 @@ budget_status_tool = ToolDefinition(
     parameters={"type": "object", "properties": {},
                 "required": [], "additionalProperties": False},
     handler=budget_status_handler, capabilities=["budgets_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+async def what_needs_me_handler() -> dict[str, Any]:
+    """P47-TELLING: "Sangam, what needs me?" — approvals + failures +
+    reminders + deadlines in plain words, from the telling queue.
+    Deterministic (no model call); collecting fresh sources writes
+    only deduped telling-queue rows, never user content."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..telling import what_needs_me
+
+    async with AsyncSessionLocal() as db:
+        payload = await what_needs_me(db, user_id=owner_id)
+        await db.commit()
+    return payload
+
+
+async def queue_for_night_handler(title: str, task: str = "",
+                                  kind: str = "agent",
+                                  budget_usd_cap: float | None = None,
+                                  model: str = "",
+                                  run_after: str | None = None) -> dict[str, Any]:
+    """P48-NIGHT: pin a task for tonight. Ask-tier + chat-gated —
+    queueing is approving overnight work (and, for agent tasks, a
+    budget cap), so it waits for the user's Allow like scheduling.
+    Agent tasks need an explicit cap; nothing runs without one."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not all(isinstance(v, str) for v in (title, task, kind, model)):
+        return {"error": "title, task, kind and model must be text"}
+    from ..night import item_out, queue_item, scheduler_enabled
+
+    async with AsyncSessionLocal() as db:
+        try:
+            item, created = await queue_item(
+                db, user_id=owner_id, kind=kind.strip() or "agent",
+                title=title, task=task, model=model,
+                budget_usd_cap=budget_usd_cap, run_after=run_after)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        await db.commit()
+        out = item_out(item)
+    return {"ok": True, "created": created, "item": out,
+            "note": (f"Queued for the night of {out['night_date']} "
+                     f"inside a ${out['budget_usd_cap']:.2f} cap. "
+                     "Sangam will tell you the result in the "
+                     "morning report."
+                     if out["kind"] == "agent" else
+                     f"Queued for the night of {out['night_date']} "
+                     "(no model call, no spend). Sangam will tell "
+                     "you the result in the morning report.")
+            + ("" if scheduler_enabled() else
+               " The background scheduler is off, so it runs when "
+               "run-due is pressed while Sangam is open.")}
+
+
+queue_for_night_tool = ToolDefinition(
+    name="queue_for_night",
+    description="Queue a task for tonight: an agent task inside an explicit budget cap (required), or a no-spend briefing/backup/chat task. Use when the user says do it tonight / overnight / while I sleep. Requires user approval; Sangam reports back in the morning.",
+    parameters={"type": "object", "properties": {
+        "title": {"type": "string"},
+        "task": {"type": "string",
+                 "description": "What to do (agent), or the message to deliver (chat)"},
+        "kind": {"type": "string",
+                 "enum": ["agent", "briefing", "backup", "chat"],
+                 "default": "agent"},
+        "budget_usd_cap": {"type": "number",
+                           "description": "Explicit spending ceiling in USD; required for agent tasks"},
+        "model": {"type": "string",
+                  "description": "Optional provider::model id; empty = default model"},
+        "run_after": {"type": "string",
+                      "description": "Optional ISO start time; empty = tonight's quiet-hours start"}},
+        "required": ["title"], "additionalProperties": False},
+    handler=queue_for_night_handler, capabilities=["night_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def night_report_handler(night_date: str = "") -> dict[str, Any]:
+    """P48-NIGHT: "what did you do last night?" — the morning
+    report (done / failed / needs-you + caps), deterministic."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..night import morning_report
+
+    async with AsyncSessionLocal() as db:
+        payload = await morning_report(
+            db, user_id=owner_id,
+            night_date=night_date.strip() if isinstance(night_date, str) else "")
+        await db.commit()
+    return {"ok": True, "report": payload,
+            "summary": payload["summary"], "counts": payload["counts"]}
+
+
+night_report_tool = ToolDefinition(
+    name="night_report",
+    description="Read the morning report from night work: what was done, what failed, what needs the user, and the budget caps committed. Use when the user asks what happened overnight / last night / while they slept.",
+    parameters={"type": "object", "properties": {
+        "night_date": {"type": "string",
+                       "description": "Optional evening date YYYY-MM-DD; empty = most recent night"}},
+        "required": [], "additionalProperties": False},
+    handler=night_report_handler, capabilities=["night_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+# ---------------------------------------------------------------------------
+# P50-JARVIS: night queue management + telling preferences.
+# Queue/report existed; listing/cancelling tonight's work and reading/
+# changing how Sangam tells him did not — "what is queued tonight?",
+# "cancel tonight's report", "don't tell me after 10pm" were not
+# operable from a prompt (REQ-C audit, Phase 50 re-audit).
+# ---------------------------------------------------------------------------
+
+_NIGHT_STATUSES = ("queued", "running", "done", "failed",
+                   "needs_you", "cancelled", "interrupted")
+
+
+def _night_item_brief(item: dict[str, Any]) -> dict[str, Any]:
+    brief = dict(item)
+    for key in ("task", "detail"):
+        if isinstance(brief.get(key), str) and len(brief[key]) > 200:
+            brief[key] = brief[key][:200] + "…"
+    return brief
+
+
+async def list_night_queue_handler(night_date: str = "",
+                                   status: str = "",
+                                   limit: int = 50) -> dict[str, Any]:
+    """P50-JARVIS: "what is queued tonight?" — owner-scoped read of
+    the night queue (the Night work surface, from a prompt)."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(night_date, str) or not isinstance(status, str):
+        return {"error": "night_date and status must be text."}
+    wanted = status.strip().lower()
+    if wanted and wanted not in _NIGHT_STATUSES:
+        return {"error": "status must be one of "
+                         f"{', '.join(_NIGHT_STATUSES)}, or empty "
+                         "for all. Nothing was changed."}
+    from ..night import item_out, list_items, scheduler_enabled
+
+    async with AsyncSessionLocal() as db:
+        items = await list_items(
+            db, user_id=owner_id, night_date=night_date.strip(),
+            limit=_cap(limit, 50, 200))
+    out = [_night_item_brief(item_out(item)) for item in items
+           if not wanted or item.status == wanted]
+    queued = [i for i in out if i["status"] == "queued"]
+    summary = (
+        f"{len(queued)} night task(s) queued"
+        + (f" for {night_date.strip()}" if night_date.strip() else "")
+        + (f"; {len(out)} shown in total." if len(out) != len(queued)
+           else ".")
+        if out else "Nothing is in your night queue"
+        + (f" for {night_date.strip()}." if night_date.strip() else "."))
+    return {"ok": True, "items": out, "count": len(out),
+            "queued_count": len(queued), "summary": summary,
+            "scheduler_enabled": scheduler_enabled(),
+            "visible_action": {"kind": "open_surface",
+                               "surface_id": "work.night",
+                               "title": "Night work",
+                               "item_id": None, "focus": "queue"}}
+
+
+list_night_queue_tool = ToolDefinition(
+    name="list_night_queue",
+    description="List the user's night-work queue: what is queued for tonight, running, done or cancelled, with budget caps. Use when the user asks what is queued tonight / overnight, or before cancelling a night task. Read-only.",
+    parameters={"type": "object", "properties": {
+        "night_date": {"type": "string",
+                       "description": "Optional evening date YYYY-MM-DD; empty = all nights"},
+        "status": {"type": "string",
+                   "enum": ["", *_NIGHT_STATUSES],
+                   "description": "Optional status filter; empty = all"},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 200}},
+        "required": [], "additionalProperties": False},
+    handler=list_night_queue_handler, capabilities=["night_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+async def cancel_night_item_handler(item_id: str = "",
+                                    title: str = "") -> dict[str, Any]:
+    """P50-JARVIS: "cancel tonight's report" — stops queued night
+    work before it starts (and before any spend). Like cancelling a
+    delegation it is never chat-gated: stopping spend must not wait.
+    The cancel is journaled, so Undo re-queues it while its start
+    time is still ahead."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(item_id, str) or not isinstance(title, str):
+        return {"error": "item_id and title must be text."}
+    from ..night import cancel_item, item_out, list_items
+    from ..night_models import NightItem
+
+    async with AsyncSessionLocal() as db:
+        item = None
+        if item_id.strip():
+            found = await db.get(NightItem, item_id.strip())
+            if found is not None and found.user_id == owner_id:
+                item = found
+            if item is None:
+                return {"error": "That night task was not found in "
+                                 "your queue. Nothing was changed; "
+                                 "ask me to list the night queue."}
+        elif title.strip():
+            queued = [i for i in await list_items(db, user_id=owner_id)
+                      if i.status == "queued"]
+            needle = title.strip().lower()
+            exact = [i for i in queued if i.title.lower() == needle]
+            matches = exact or [i for i in queued
+                                if needle in i.title.lower()]
+            if not matches:
+                return {"error": f"No queued night task matches "
+                                 f"{title.strip()!r}. Nothing was "
+                                 "changed."}
+            if len(matches) > 1:
+                names = "; ".join(i.title for i in matches[:5])
+                return {"error": f"More than one queued night task "
+                                 f"matches {title.strip()!r}: {names}. "
+                                 "Which one should I cancel?"}
+            item = matches[0]
+        else:
+            return {"error": "Tell me which night task to cancel — "
+                             "its title, or ask me to list the "
+                             "night queue first."}
+        was_status = item.status
+        if was_status == "running":
+            return {"error": f"{item.title!r} is already running, so "
+                             "it cannot be cancelled from here. It "
+                             "will finish inside its cap and the "
+                             "morning report will say what happened."}
+        if was_status not in ("queued", "cancelled"):
+            return {"error": f"{item.title!r} already finished "
+                             f"({was_status}), so there is nothing "
+                             "to cancel."}
+        cancelled = await cancel_item(db, user_id=owner_id,
+                                      item_id=item.id)
+        await db.commit()
+        out = item_out(cancelled)
+    result: dict[str, Any] = {
+        "ok": True, "item": _night_item_brief(out),
+        "already_cancelled": was_status == "cancelled",
+        "summary": (f"{out['title']!r} was already cancelled."
+                    if was_status == "cancelled" else
+                    f"Cancelled {out['title']!r} for the night of "
+                    f"{out['night_date']} before it started. No "
+                    "spend will happen for it."),
+        "visible_action": {"kind": "open_surface",
+                           "surface_id": "work.night",
+                           "title": "Night work",
+                           "item_id": out["id"], "focus": "queue"}}
+    if was_status == "queued":
+        from ..undo_journal import journal_record
+
+        journal_id = await journal_record(
+            owner_id, action="cancel_night_item", surface="work.night",
+            label=f"Cancelled night task {out['title']}",
+            inverse_kind="night_requeue",
+            payload={"item_id": out["id"]})
+        if journal_id:
+            result["undo_journal_id"] = journal_id
+    return result
+
+
+cancel_night_item_tool = ToolDefinition(
+    name="cancel_night_item",
+    description="Cancel one queued night task before it starts, by item_id or by (part of) its title. Stopping queued work never waits for approval and spends nothing; undo re-queues it while its start time is still ahead. A running or finished task cannot be cancelled.",
+    parameters={"type": "object", "properties": {
+        "item_id": {"type": "string", "maxLength": 128},
+        "title": {"type": "string", "maxLength": 200}},
+        "required": [], "additionalProperties": False},
+    handler=cancel_night_item_handler, capabilities=["night_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+def _telling_summary(prefs: dict[str, Any]) -> str:
+    if not prefs.get("enabled"):
+        return "Telling is switched off — Sangam will not proactively tell you anything."
+    quiet = (f"Quiet hours {prefs['quiet_start']}–{prefs['quiet_end']} "
+             f"({prefs['timezone']})."
+             if prefs.get("quiet_start") else "No quiet hours.")
+    off = [name for name, on in (prefs.get("sources") or {}).items()
+           if not on]
+    sources = ("All telling sources are on." if not off
+               else f"Switched off: {', '.join(sorted(off))}.")
+    spoken = ("Urgent tellings may be spoken aloud."
+              if prefs.get("speak_urgent")
+              else "Urgent tellings are shown, not spoken.")
+    return f"Telling is on. {quiet} {sources} {spoken}"
+
+
+async def get_telling_preferences_handler() -> dict[str, Any]:
+    """P50-JARVIS: "when will you tell me things?" — the two-way
+    telling rules, read back in plain words. Read-only."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..telling import SOURCE_LABELS, load_prefs
+
+    async with AsyncSessionLocal() as db:
+        prefs, _blob = await load_prefs(db, owner_id)
+    return {"ok": True, "preferences": prefs,
+            "source_labels": dict(SOURCE_LABELS),
+            "summary": _telling_summary(prefs)}
+
+
+get_telling_preferences_tool = ToolDefinition(
+    name="get_telling_preferences",
+    description="Read how Sangam proactively tells the user things: on/off, quiet hours and timezone, which sources may tell (jobs, approvals, reminders, calendar, automations, budget, night report), and whether urgent tellings may be spoken. Read-only.",
+    parameters={"type": "object", "properties": {},
+                "required": [], "additionalProperties": False},
+    handler=get_telling_preferences_handler,
+    capabilities=["telling_read"], category="general",
+    safety_level="safe", read_only=True, requires_confirmation=False)
+
+
+async def set_telling_preferences_handler(
+        enabled: bool | None = None,
+        quiet_start: str | None = None,
+        quiet_end: str | None = None,
+        timezone: str = "",
+        speak_urgent: bool | None = None,
+        sources: dict[str, Any] | None = None) -> dict[str, Any]:
+    """P50-JARVIS: "don't tell me after 10pm" / "stop telling me
+    about budget" — partial change merged onto the current prefs,
+    validated by the same validator as the settings route, gated by
+    chat approval (silencing Sangam or letting it speak urgent
+    things aloud is the user's call), journaled for Undo."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    for name, value in (("enabled", enabled),
+                        ("speak_urgent", speak_urgent)):
+        if value is not None and not isinstance(value, bool):
+            return {"error": f"{name} must be true or false. "
+                             "Nothing was changed."}
+    if sources is not None and not isinstance(sources, dict):
+        return {"error": "sources must be an object of on/off "
+                         "switches. Nothing was changed."}
+    from ..telling import load_prefs, save_prefs, validate_prefs
+
+    async with AsyncSessionLocal() as db:
+        previous, _blob = await load_prefs(db, owner_id)
+    merged = {**previous,
+              "sources": dict(previous.get("sources") or {})}
+    if enabled is not None:
+        merged["enabled"] = enabled
+    if speak_urgent is not None:
+        merged["speak_urgent"] = speak_urgent
+    if isinstance(timezone, str) and timezone.strip():
+        merged["timezone"] = timezone.strip()
+    clear_quiet = any(
+        isinstance(v, str) and v.strip().lower() in ("off", "none", "no")
+        for v in (quiet_start, quiet_end))
+    if clear_quiet:
+        merged["quiet_start"] = None
+        merged["quiet_end"] = None
+    else:
+        if quiet_start is not None:
+            merged["quiet_start"] = quiet_start
+        if quiet_end is not None:
+            merged["quiet_end"] = quiet_end
+    if sources:
+        merged["sources"].update(sources)
+    try:
+        prefs = validate_prefs(merged)
+    except ValueError as exc:
+        return {"error": f"{exc} Nothing was changed."}
+    if prefs == previous:
+        return {"ok": True, "preferences": prefs,
+                "previous_preferences": previous, "changed": False,
+                "summary": "That is already how telling is set. "
+                           + _telling_summary(prefs)}
+    async with AsyncSessionLocal() as db:
+        try:
+            saved = await save_prefs(db, owner_id, prefs)
+        except ValueError as exc:
+            return {"error": str(exc)}
+    from ..undo_journal import journal_record
+
+    journal_id = await journal_record(
+        owner_id, action="set_telling_preferences", surface="settings",
+        label="Changed telling preferences",
+        inverse_kind="telling_restore",
+        payload={"previous": previous, "after": saved})
+    result: dict[str, Any] = {
+        "ok": True, "preferences": saved,
+        "previous_preferences": previous, "changed": True,
+        "summary": _telling_summary(saved),
+        "visible_action": {"kind": "telling_changed",
+                           "preferences": saved}}
+    if journal_id:
+        result["undo_journal_id"] = journal_id
+    return result
+
+
+set_telling_preferences_tool = ToolDefinition(
+    name="set_telling_preferences",
+    description="Change how Sangam proactively tells the user things: enabled on/off, quiet_start/quiet_end as HH:MM ('off' for no quiet hours; give both), timezone like Asia/Kolkata, speak_urgent, and per-source on/off switches (job, approval, reminder, calendar, automation, budget, night). Only the fields given change. Requires user approval; undo restores the previous telling rules.",
+    parameters={"type": "object", "properties": {
+        "enabled": {"type": "boolean"},
+        "quiet_start": {"type": "string", "maxLength": 8,
+                        "description": "HH:MM, or 'off' for no quiet hours"},
+        "quiet_end": {"type": "string", "maxLength": 8,
+                      "description": "HH:MM, or 'off' for no quiet hours"},
+        "timezone": {"type": "string", "maxLength": 64},
+        "speak_urgent": {"type": "boolean"},
+        "sources": {"type": "object",
+                    "additionalProperties": {"type": "boolean"},
+                    "description": "Per-source switches, e.g. {\"budget\": false}"}},
+        "required": [], "additionalProperties": False},
+    handler=set_telling_preferences_handler,
+    capabilities=["telling_write"], category="general",
+    safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+what_needs_me_tool = ToolDefinition(
+    name="what_needs_me",
+    description="Answer 'what needs me?': approvals waiting, failures, reminders due, calendar starting soon and finished work, in plain words. Use when the user asks what needs them, what happened, or for a status digest.",
+    parameters={"type": "object", "properties": {},
+                "required": [], "additionalProperties": False},
+    handler=what_needs_me_handler, capabilities=["telling_read"],
     category="general", safety_level="safe", read_only=True,
     requires_confirmation=False)
 
@@ -1236,6 +1720,8 @@ async def update_artifact_handler(artifact_id: str,
             .order_by(desc(ArtifactVersion.version)).limit(1))
         ).scalar_one_or_none()
         previous_version = latest.version if latest else 0
+        previous_title = artifact.title
+        previous_content = latest.content if latest else ""
         now = datetime.now(UTC)
         if (title or "").strip():
             artifact.title = title.strip()[:200]
@@ -1248,14 +1734,34 @@ async def update_artifact_handler(artifact_id: str,
             content=content if content is not None
             else (latest.content if latest else ""),
             created_at=now))
+        # P48-UNDO: journal the previous state; undo restores it
+        # as a new version (history never rewritten). A document
+        # too large to snapshot is honestly not journaled.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="update_artifact",
+            surface="create.documents",
+            label=f"Edited document '{artifact.title}'",
+            inverse_kind="artifact_restore",
+            payload={"mode": "version",
+                     "artifact": {"id": artifact.id,
+                                  "title": previous_title,
+                                  "type": artifact.type,
+                                  "language": artifact.language},
+                     "previous_content": previous_content})
         await db.commit()
-        return {"ok": True,
-                "artifact": {"id": artifact.id, "title": artifact.title,
-                             "type": artifact.type,
-                             "version": previous_version + 1},
-                "previous_version": previous_version,
-                "note": "Saved as a new version; the previous version "
-                        "is kept in history."}
+        result = {"ok": True,
+                  "artifact": {"id": artifact.id,
+                               "title": artifact.title,
+                               "type": artifact.type,
+                               "version": previous_version + 1},
+                  "previous_version": previous_version,
+                  "note": "Saved as a new version; the previous "
+                          "version is kept in history."}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 update_artifact_tool = ToolDefinition(
@@ -1278,21 +1784,52 @@ async def delete_artifact_handler(artifact_id: str) -> dict[str, Any]:
         return {"error": _OWNER_ERROR}
     from ..models import Artifact
 
+    from ..models import ArtifactVersion
+
     async with AsyncSessionLocal() as db:
         artifact = await db.get(Artifact, artifact_id)
         if artifact is None or artifact.user_id != owner_id:
             return {"error": "Artifact not found"}
         deleted = {"id": artifact.id, "title": artifact.title,
                    "type": artifact.type}
+        versions = (await db.execute(
+            select(ArtifactVersion)
+            .where(ArtifactVersion.artifact_id == artifact.id)
+            .order_by(ArtifactVersion.version))).scalars().all()
+        # P48-UNDO soft-delete: the full snapshot (every version)
+        # rides in the journal, same transaction, so undo brings
+        # the document back with its history and id. Over the
+        # payload cap it is honestly not journaled.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="delete_artifact",
+            surface="work.artifacts",
+            label=f"Deleted document '{artifact.title}'",
+            inverse_kind="artifact_restore",
+            payload={"mode": "recreate",
+                     "artifact": {"id": artifact.id,
+                                  "title": artifact.title,
+                                  "type": artifact.type,
+                                  "language": artifact.language},
+                     "versions": [
+                         {"id": v.id, "version": v.version,
+                          "content": v.content} for v in versions]})
         await db.delete(artifact)
         await db.commit()
-    return {"ok": True, "deleted": deleted,
-            "note": "Deleted. This cannot be undone."}
+    result = {"ok": True, "deleted": deleted,
+              "note": ("Deleted. Undo can bring it back."
+                       if entry is not None else
+                       "Deleted. It was too large to keep an undo "
+                       "copy, so this cannot be undone.")}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
 
 
 delete_artifact_tool = ToolDefinition(
     name="delete_artifact",
-    description="Delete one of the user's saved documents/spreadsheets/slides/diagrams/designs permanently. This cannot be undone. Requires user approval.",
+    description="Delete one of the user's saved documents/spreadsheets/slides/diagrams/designs. A snapshot is kept in the undo journal, so undo can bring it back with its history. Requires user approval.",
     parameters={"type": "object", "properties": {
         "artifact_id": {"type": "string"}},
         "required": ["artifact_id"], "additionalProperties": False},
@@ -1325,9 +1862,22 @@ async def update_note_handler(note_id: str, title: str | None = None,
         if pinned is not None:
             note.pinned = bool(pinned)
         note.updated_at = datetime.now(UTC)
+        # P48-UNDO: journal the previous text, same transaction.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="update_note",
+            surface="create.documents",
+            label=f"Edited note '{clean_title or 'Untitled'}'",
+            inverse_kind="note_restore",
+            payload={"note": {"id": note.id, **previous}})
         await db.commit()
         await db.refresh(note)
-        return {"ok": True, "note": note_out(note), "previous": previous}
+        result = {"ok": True, "note": note_out(note),
+                  "previous": previous}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 update_note_tool = ToolDefinition(
@@ -1353,15 +1903,33 @@ async def delete_note_handler(note_id: str) -> dict[str, Any]:
         if note is None or note.user_id != owner_id:
             return {"error": "Note not found"}
         deleted = {"id": note.id, "title": note.title}
+        # P48-UNDO soft-delete: snapshot in the journal (share
+        # secret excluded), same transaction; undo restores the
+        # note with its id, unshared.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="delete_note",
+            surface="create.documents",
+            label=f"Deleted note '{note.title or 'Untitled'}'",
+            inverse_kind="note_restore",
+            payload={"note": {"id": note.id, "title": note.title,
+                              "body": note.body,
+                              "pinned": bool(note.pinned)}})
         await db.delete(note)
         await db.commit()
-    return {"ok": True, "deleted": deleted,
-            "note": "Deleted. This cannot be undone."}
+    result = {"ok": True, "deleted": deleted,
+              "note": ("Deleted. Undo can bring it back."
+                       if entry is not None else
+                       "Deleted. This cannot be undone.")}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
 
 
 delete_note_tool = ToolDefinition(
     name="delete_note",
-    description="Delete one of the user's quick notes permanently. This cannot be undone. Requires user approval.",
+    description="Delete one of the user's quick notes. A snapshot is kept in the undo journal, so undo can bring it back. Requires user approval.",
     parameters={"type": "object", "properties": {
         "note_id": {"type": "string"}},
         "required": ["note_id"], "additionalProperties": False},
@@ -1382,6 +1950,7 @@ async def set_automation_enabled_handler(
         auto = await db.get(Automation, automation_id)
         if auto is None or auto.user_id != owner_id:
             return {"error": "Automation not found"}
+        previous_enabled = bool(auto.enabled)
         auto.enabled = bool(enabled)
         if auto.enabled:
             try:
@@ -1391,12 +1960,28 @@ async def set_automation_enabled_handler(
             auto.next_run = compute_next_run(
                 auto.trigger, auto.expires_at,
                 tz_name=config_timezone(config))
+        # P48-UNDO: previous on/off state, same transaction.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="set_automation_enabled",
+            surface="work.automations",
+            label=(f"Turned automation '{auto.name}' "
+                   f"{'on' if auto.enabled else 'off'}"),
+            inverse_kind="automation_restore",
+            payload={"automation_id": auto.id,
+                     "previous_enabled": previous_enabled,
+                     "after_enabled": bool(auto.enabled)})
         await db.commit()
         await db.refresh(auto)
-        return {"ok": True, "automation": _automation_out(auto),
-                "note": ("Automation is on; it will run on its schedule "
-                         "and may spend model budget."
-                         if auto.enabled else "Automation is off.")}
+        result = {"ok": True, "automation": _automation_out(auto),
+                  "previous_enabled": previous_enabled,
+                  "note": ("Automation is on; it will run on its "
+                           "schedule and may spend model budget."
+                           if auto.enabled else "Automation is off.")}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 set_automation_enabled_tool = ToolDefinition(
@@ -1424,20 +2009,1517 @@ async def delete_automation_handler(automation_id: str) -> dict[str, Any]:
         if auto is None or auto.user_id != owner_id:
             return {"error": "Automation not found"}
         deleted = {"id": auto.id, "name": auto.name}
+        # P49-UNDO: soft-delete snapshot (recreated off; run
+        # history is not kept).
+        from ..undo_journal import automation_snapshot, journal_add
+        entry = await journal_add(
+            db, owner_id, action="delete_automation",
+            surface="work.automations",
+            label=f"Deleted automation '{auto.name}'",
+            inverse_kind="automation_restore",
+            payload={"mode": "recreate", "automation_id": auto.id,
+                     "automation": automation_snapshot(auto)})
         await db.delete(auto)
         await db.commit()
-    return {"ok": True, "deleted": deleted,
-            "note": "Deleted. This cannot be undone."}
+    result = {"ok": True, "deleted": deleted,
+              "note": "Deleted. Undo can bring it back, turned off."}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
 
 
 delete_automation_tool = ToolDefinition(
     name="delete_automation",
-    description="Delete one of the user's automations permanently. This cannot be undone. Requires user approval.",
+    description="Delete one of the user's automations. Undo can bring it back turned off. Requires user approval.",
     parameters={"type": "object", "properties": {
         "automation_id": {"type": "string"}},
         "required": ["automation_id"], "additionalProperties": False},
     handler=delete_automation_handler, capabilities=["automations_write"],
     category="general", safety_level="destructive", read_only=False,
+    requires_confirmation=True)
+
+
+
+# ---------------------------------------------------------------------------
+# Workflows (P47-WORKFLOW-AGENT, REQ-C worst gap #1)
+#
+# The chat/agent assistant can now create, edit, run and test the
+# 46-step workflow graph from a prompt — before this batch it could
+# only draft a simple scheduled automation and list workflows.
+# Standing rules, enforced in the handlers (not prompt advice):
+# - Draft-first: create_workflow ALWAYS saves off (enabled=false),
+#   even when the model passes enabled=true. update_workflow never
+#   flips the on/off state. Only set_workflow_enabled activates,
+#   and it is ask-tier + chat-approval-gated, so an AI-drafted
+#   workflow never turns itself on.
+# - Approval: update / set-enabled / delete / run / test-node are
+#   ask-tier and chat-gated (providers.CHAT_APPROVAL_TOOLS) — they
+#   can change a live flow, activate, delete, spend or send.
+#   Create (a draft, off) and get run live with undo, like
+#   create_automation.
+# - Exactly-once + budget: a description draft (ai_assist model
+#   spend) and a keyed create/update/test go through
+#   single_call_once (budget reserve first, claim, replay); a run
+#   carries the workflow-run idempotency key and reserves the
+#   worst case when the graph has spend steps (llm/agent/skill/
+#   image/voice/sub-workflow). Local/free models are never
+#   cap-refused (the no-money path stays open).
+# - Undo: create deletes the draft; update snapshots the previous
+#   version and the result card's Undo restores it for real
+#   (tools/undo.py restore path); set-enabled says turn it back;
+#   delete/run/test honestly cannot be undone.
+# - Weak/local-model friendly: small strict schemas, the same
+#   shape-slip repair as canvas drafting
+#   (workflows.normalize_draft_definition), validate_definition
+#   decides, errors teach the retry. Webhook token/secret are
+#   never returned to the model.
+# ---------------------------------------------------------------------------
+
+_WF_SPEND_NODE_TYPES = frozenset({
+    "llm", "agent", "skill", "image_generate", "voice_speak",
+    "workflow"})
+_WF_DEFINITION_DESC = (
+    "Workflow graph: {\"nodes\": [{\"id\": \"start\", \"type\": "
+    "\"trigger\", \"config\": {\"kind\": \"manual\"}}, {\"id\": \"say\", "
+    "\"type\": \"text\", \"config\": {\"text\": \"Hello\"}}], \"edges\": "
+    "[{\"from\": \"start\", \"to\": \"say\"}]}. Step types include "
+    "trigger, text, transform, llm, agent, condition, switch, loop, "
+    "http_request, notify, calendar_create/list, note_create/search, "
+    "email_draft/list, task_create/list, knowledge_search, "
+    "image_generate, voice_speak, wait, set_data, data_transform, "
+    "date_time, file_read/write/list/append, human_input, workflow. "
+    "Templates: {{input.name}} and {{nodes.step_id}}.")
+
+
+def _wf_definition_of(wf: Any) -> dict[str, Any]:
+    from ..jsonutil import loads_or
+
+    definition = loads_or(wf.definition_json, {})
+    return definition if isinstance(definition, dict) else {}
+
+
+def _wf_out(wf: Any) -> dict[str, Any]:
+    definition = _wf_definition_of(wf)
+    nodes = [n for n in definition.get("nodes") or []
+             if isinstance(n, dict)]
+    return {
+        "id": wf.id, "name": wf.name, "trigger": wf.trigger,
+        "enabled": bool(wf.enabled), "version": wf.version or 1,
+        "node_count": len(nodes),
+        "steps": [{"id": n.get("id"), "type": n.get("type")}
+                  for n in nodes[:100]],
+        "next_run": wf.next_run.isoformat() if wf.next_run else None,
+    }
+
+
+def _wf_clean_key(key: Any) -> tuple[str | None, str | None]:
+    """(key, error): the shared client-key rule, as data."""
+    if key is not None and not isinstance(key, str):
+        return None, "idempotency_key must be text"
+    if key is not None and len(key) > 128:
+        return None, "idempotency_key is too long (max 128 characters)"
+    from ..run_guardrails import clean_client_idempotency_key
+
+    try:
+        return clean_client_idempotency_key(key), None
+    except ValueError as exc:
+        return None, str(exc)
+
+
+def _wf_spend_steps(definition: dict) -> list[dict]:
+    return [n for n in definition.get("nodes") or []
+            if isinstance(n, dict)
+            and n.get("type") in _WF_SPEND_NODE_TYPES]
+
+
+async def _wf_default_model(owner_id: str) -> str | None:
+    from ..llm import default_model_id
+
+    async with AsyncSessionLocal() as db:
+        return await default_model_id(db, user_id=owner_id)
+
+
+async def _wf_once(  # noqa: PLR0913 — all inputs named, helper precedent
+        owner_id: str, *, scope: str, label: str,
+                   key: str | None, produce,
+                   model_id: str | None = None,
+                   text: str = "") -> dict[str, Any]:
+    """Exactly-once + budget reserve for one tool effect.
+
+    Thin adapter over single_call_once.run_single_call_once (the
+    P38/P40 spend path): reserve first (a refusal burns no
+    intent), claim the key, replay the stored result on a twin.
+    HTTP-shaped refusals become plain error dicts the model can
+    relay; a replayed result keeps its deduplicated flag.
+    """
+    from fastapi import HTTPException
+    from fastapi.responses import JSONResponse
+
+    from ..single_call_once import run_single_call_once
+
+    try:
+        result = await run_single_call_once(
+            owner_id, scope=scope, label=label, kind="workflow",
+            key=key, produce=produce, text=text, model_id=model_id,
+            calls=1, output_tokens=2000)
+    except HTTPException as exc:
+        return {"error": str(exc.detail)}
+    if isinstance(result, JSONResponse):
+        try:
+            body = json.loads(bytes(result.body).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            body = {}
+        if isinstance(body, dict) and body.get("ok") is True:
+            return body
+        detail = (body.get("detail") if isinstance(body, dict)
+                  else None) or "That already ran, so it was not run again."
+        return {"error": str(detail), "deduplicated": True}
+    return result
+
+
+def _wf_validated(definition: Any) -> tuple[dict | None, str | None]:
+    """Repair shape slips, then validate_definition decides."""
+    from ..workflows import (
+        WorkflowError,
+        check_template_refs,
+        normalize_draft_definition,
+        validate_definition,
+    )
+
+    normalized = normalize_draft_definition(definition)
+    try:
+        validate_definition(normalized)
+    except WorkflowError as exc:
+        return None, (f"{exc}. Fix the definition and retry — "
+                      "nothing was saved.")
+    warnings = check_template_refs(normalized)
+    return normalized, ("; ".join(warnings) if warnings else None)
+
+
+async def _wf_save_draft(owner_id: str, name: str, definition: dict,
+                         trigger: str) -> dict[str, Any]:
+    """Insert one workflow, ALWAYS off. Returns the result dict."""
+    import secrets
+
+    from ..models import Workflow
+
+    wf = Workflow(
+        id=f"wf-{uuid.uuid4().hex[:12]}", user_id=owner_id,
+        name=name[:200], definition_json=json.dumps(definition),
+        trigger=trigger, webhook_token=secrets.token_urlsafe(24),
+        webhook_secret=secrets.token_urlsafe(24),
+        enabled=False, next_run=None,
+        created_at=datetime.now(UTC), updated_at=datetime.now(UTC))
+    async with AsyncSessionLocal() as db:
+        db.add(wf)
+        await db.flush()
+        # P48-UNDO: undo removes the draft (refused if since
+        # turned on — a live workflow is never deleted by undo).
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="create_workflow",
+            surface="work.workflows",
+            label=f"Created workflow draft '{wf.name}'",
+            inverse_kind="workflow_delete",
+            payload={"workflow_id": wf.id})
+        await db.commit()
+        await db.refresh(wf)
+        result = {"ok": True, "workflow": _wf_out(wf),
+                  "note": ("Saved as a draft (off) — workflows "
+                           "created by the agent never turn "
+                           "themselves on. Review it in Work > "
+                           "Workflows, test a step, then turn it "
+                           "on when ready.")}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
+
+
+async def get_workflow_handler(workflow_id: str) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(workflow_id, str) or not workflow_id.strip():
+        return {"error": "workflow_id must be text"}
+    from ..models import Workflow
+
+    async with AsyncSessionLocal() as db:
+        wf = await db.get(Workflow, workflow_id.strip())
+        if wf is None or wf.user_id != owner_id:
+            return {"error": "Workflow not found. Use "
+                             "list_automations to see your workflows."}
+        definition = _wf_definition_of(wf)
+        return {"ok": True, "workflow": _wf_out(wf),
+                "definition": definition}
+
+
+get_workflow_tool = ToolDefinition(
+    name="get_workflow",
+    description="Read one of the user's workflows by id: name, trigger, on/off state, steps and full definition. Use list_automations first to find the id.",
+    parameters={"type": "object", "properties": {
+        "workflow_id": {"type": "string"}},
+        "required": ["workflow_id"], "additionalProperties": False},
+    handler=get_workflow_handler, capabilities=["automations_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+async def create_workflow_handler(  # noqa: PLR0911,PLR0913,PLR0917 — tool args named
+        name: str = "", definition: Any = None,
+        description: str = "", trigger: str = "manual",
+        enabled: bool = False,
+        idempotency_key: str | None = None) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not all(isinstance(v, str)
+               for v in (name, description, trigger)):
+        return {"error": "name, description and trigger must be text"}
+    name, description, trigger = (name.strip(), description.strip(),
+                                  trigger.strip() or "manual")
+    key, key_error = _wf_clean_key(idempotency_key)
+    if key_error:
+        return {"error": key_error}
+    if definition is None and not description:
+        return {"error": "Give either a definition (the step graph) "
+                         "or a description to draft from."}
+    if definition is not None and description:
+        return {"error": "Give a definition OR a description, not both."}
+    from ..workflows import validate_workflow_trigger
+
+    trigger_error = validate_workflow_trigger(trigger)
+    if trigger_error:
+        return {"error": trigger_error}
+    ignored = (" (enabled=true was ignored.)" if enabled else "")
+
+    if description:
+        # Describe-it drafting reuses ai_assist (same repair +
+        # validation as the canvas) and saves the draft OFF. The
+        # model call is spend: budget reserve + exactly-once.
+        model = await _wf_default_model(owner_id)
+        if not model:
+            return {"error": "No model is connected yet, so I cannot "
+                             "draft from a description. Give a "
+                             "definition instead, or connect any "
+                             "model (a free local one works)."}
+
+        async def _produce() -> dict[str, Any]:
+            from ..single_call_once import PreEffectRefusal
+            from ..workflows import NoModelAvailable, WorkflowError, ai_assist
+
+            async with AsyncSessionLocal() as db:
+                try:
+                    draft = await ai_assist(
+                        "draft", description, None,
+                        db=db, user_id=owner_id)
+                except NoModelAvailable as exc:
+                    raise PreEffectRefusal(409, str(exc)) from exc
+                except WorkflowError as exc:
+                    return {"error": f"{exc} Nothing was saved."}
+            result = await _wf_save_draft(
+                owner_id, name or draft.get("name") or "AI draft",
+                draft["definition"], trigger)
+            result["note"] += ignored
+            result["drafted_from_description"] = True
+            return result
+
+        return await _wf_once(
+            owner_id, scope="tool-create-workflow-draft",
+            label="workflow draft", key=key, produce=_produce,
+            model_id=model, text=description)
+
+    validated, warning = _wf_validated(definition)
+    if validated is None:
+        return {"error": warning}
+
+    async def _produce() -> dict[str, Any]:
+        result = await _wf_save_draft(
+            owner_id, name or "Untitled workflow", validated, trigger)
+        result["note"] += ignored
+        if warning:
+            result["warnings"] = [warning]
+        return result
+
+    if key:
+        return await _wf_once(
+            owner_id, scope="tool-create-workflow",
+            label="workflow draft", key=key, produce=_produce)
+    return await _produce()
+
+
+create_workflow_tool = ToolDefinition(
+    name="create_workflow",
+    description="Create a workflow (step graph) as a draft that is OFF — it never turns itself on; the user reviews and activates it. Give a definition, OR a description and Sangam drafts the steps with the connected model. trigger: manual, a schedule like daily@08:00 / weekdays@09:00 / hourly / cron, or event:email|calendar|file|chat.",
+    parameters={"type": "object", "properties": {
+        "name": {"type": "string"},
+        "definition": {"type": "object",
+                       "description": _WF_DEFINITION_DESC},
+        "description": {"type": "string",
+                        "description": "Plain words: what the workflow should do, step by step. Used only when no definition is given."},
+        "trigger": {"type": "string", "default": "manual",
+                    "description": "manual (default), daily@08:00, weekdays@09:00, hourly, a cron expression, or event:email"},
+        "enabled": {"type": "boolean", "default": False,
+                    "description": "Ignored: agent-created workflows are always saved off as drafts"},
+        "idempotency_key": {"type": "string",
+                            "description": "Optional: one key per intent so a retry does not create a second draft or spend twice"}},
+        "required": [], "additionalProperties": False},
+    handler=create_workflow_handler, capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def _wf_snapshot(db: Any, wf: Any) -> str | None:
+    """Keep the previous definition (route precedent, cap 50).
+
+    Returns the snapshot version-row id so the result card's Undo
+    can restore exactly this state, or None when unavailable.
+    """
+    from ..workflow_models import WorkflowVersion
+
+    row = WorkflowVersion(
+        id=f"wfv-{uuid.uuid4().hex[:12]}",
+        workflow_id=wf.id, user_id=wf.user_id,
+        version=wf.version or 1, name=wf.name,
+        definition_json=wf.definition_json)
+    db.add(row)
+    await db.flush()
+    rows = (await db.execute(
+        select(WorkflowVersion).where(
+            WorkflowVersion.workflow_id == wf.id)
+        .order_by(desc(WorkflowVersion.created_at)))).scalars().all()
+    for old in rows[49:]:
+        await db.delete(old)
+    return row.id
+
+
+async def _wf_apply_update(owner_id: str, workflow_id: str,
+                           name: str | None, definition: dict | None,
+                           trigger: str | None) -> dict[str, Any]:
+    """Conditional update; never flips enabled. Snapshot on change."""
+    from sqlalchemy import update as sa_update
+
+    from ..automations import parse_schedule
+    from ..models import Workflow
+    from ..workflows import definition_diff
+
+    async with AsyncSessionLocal() as db:
+        wf = await db.get(Workflow, workflow_id)
+        if wf is None or wf.user_id != owner_id:
+            return {"error": "Workflow not found. Use "
+                             "list_automations to see your workflows."}
+        seen = (wf.name, wf.definition_json, wf.version or 1,
+                wf.trigger, bool(wf.enabled), wf.updated_at)
+        # P48-UNDO snapshot (webhook secrets never journaled).
+        previous_snapshot = {"id": wf.id, "name": wf.name,
+                             "definition_json": wf.definition_json,
+                             "version": wf.version or 1,
+                             "trigger": wf.trigger,
+                             "enabled": bool(wf.enabled)}
+        old_definition = _wf_definition_of(wf)
+        new_definition = definition if definition is not None \
+            else old_definition
+        changed = new_definition != old_definition
+        new_name = name if name else wf.name
+        new_trigger = trigger if trigger else wf.trigger
+        snapshot_id = await _wf_snapshot(db, wf) if changed else None
+        result = await db.execute(
+            sa_update(Workflow).where(
+                Workflow.id == workflow_id,
+                Workflow.user_id == owner_id,
+                Workflow.name == seen[0],
+                Workflow.definition_json == seen[1],
+                Workflow.version == seen[2],
+                Workflow.trigger == seen[3],
+                Workflow.enabled == seen[4],
+                Workflow.updated_at == seen[5])
+            .values(
+                name=new_name[:200],
+                definition_json=json.dumps(new_definition),
+                version=seen[2] + 1 if changed else seen[2],
+                trigger=new_trigger,
+                # enabled is deliberately untouched: editing never
+                # activates (or deactivates) a workflow.
+                next_run=(parse_schedule(new_trigger)
+                          if seen[4] and new_trigger != "manual"
+                          and not new_trigger.startswith("event:")
+                          else (wf.next_run if seen[4] else None)),
+                updated_at=datetime.now(UTC)))
+        if result.rowcount != 1:
+            await db.rollback()
+            return {"error": "This workflow changed while you were "
+                             "editing it — read it again with "
+                             "get_workflow and retry."}
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="update_workflow",
+            surface="work.workflows",
+            label=f"Edited workflow '{new_name[:200]}'",
+            inverse_kind="workflow_restore",
+            payload={"mode": "update",
+                     "workflow": previous_snapshot})
+        await db.commit()
+        await db.refresh(wf)
+        out = {"ok": True, "workflow": _wf_out(wf),
+               "previous_version": seen[2],
+               "diff": definition_diff(old_definition, new_definition),
+               "note": ("Updated. It is still "
+                        + ("on — the new steps run from now on."
+                           if seen[4] else
+                           "off (a draft) — editing never turns a "
+                           "workflow on."))}
+        if snapshot_id:
+            out["previous_version_id"] = snapshot_id
+        if entry is not None:
+            out["undo_journal_id"] = entry.id
+        return out
+
+
+async def update_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 — tool args named
+        workflow_id: str, name: str = "", definition: Any = None,
+        description: str = "", trigger: str = "",
+        idempotency_key: str | None = None) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not all(isinstance(v, str)
+               for v in (workflow_id, name, description, trigger)):
+        return {"error": "workflow_id, name, description and "
+                         "trigger must be text"}
+    workflow_id = workflow_id.strip()
+    name, description, trigger = (name.strip(), description.strip(),
+                                  trigger.strip())
+    if not workflow_id:
+        return {"error": "workflow_id is required"}
+    if definition is not None and description:
+        return {"error": "Give a definition OR a description, not both."}
+    if definition is None and not description and not name \
+            and not trigger:
+        return {"error": "Nothing to change: give a definition, a "
+                         "description of the change, a name, or a "
+                         "trigger."}
+    key, key_error = _wf_clean_key(idempotency_key)
+    if key_error:
+        return {"error": key_error}
+    if trigger:
+        from ..workflows import validate_workflow_trigger
+
+        trigger_error = validate_workflow_trigger(trigger)
+        if trigger_error:
+            return {"error": trigger_error}
+
+    if description:
+        # AI edit reuses ai_assist edit mode over the current
+        # definition; spend path: reserve + exactly-once. The
+        # edited graph is saved with the on/off state untouched.
+        model = await _wf_default_model(owner_id)
+        if not model:
+            return {"error": "No model is connected yet, so I cannot "
+                             "edit from a description. Give the new "
+                             "definition instead (get_workflow shows "
+                             "the current one)."}
+
+        async def _produce() -> dict[str, Any]:
+            from ..models import Workflow
+            from ..single_call_once import PreEffectRefusal
+            from ..workflows import NoModelAvailable, WorkflowError, ai_assist
+
+            async with AsyncSessionLocal() as db:
+                wf = await db.get(Workflow, workflow_id)
+                if wf is None or wf.user_id != owner_id:
+                    raise PreEffectRefusal(
+                        404, "Workflow not found. Use "
+                             "list_automations to see your workflows.")
+                current = _wf_definition_of(wf)
+                try:
+                    draft = await ai_assist(
+                        "edit", description, current,
+                        db=db, user_id=owner_id)
+                except NoModelAvailable as exc:
+                    raise PreEffectRefusal(409, str(exc)) from exc
+                except WorkflowError as exc:
+                    return {"error": f"{exc} Nothing was changed."}
+            result = await _wf_apply_update(
+                owner_id, workflow_id, name or None,
+                draft["definition"], trigger or None)
+            if result.get("ok"):
+                result["edited_from_description"] = True
+            return result
+
+        return await _wf_once(
+            owner_id, scope="tool-update-workflow-edit",
+            label="workflow edit", key=key, produce=_produce,
+            model_id=model, text=description)
+
+    validated = None
+    warning = None
+    if definition is not None:
+        validated, warning = _wf_validated(definition)
+        if validated is None:
+            return {"error": warning}
+
+    async def _produce() -> dict[str, Any]:
+        result = await _wf_apply_update(
+            owner_id, workflow_id, name or None, validated,
+            trigger or None)
+        if result.get("ok") and warning:
+            result["warnings"] = [warning]
+        return result
+
+    if key:
+        return await _wf_once(
+            owner_id, scope="tool-update-workflow",
+            label="workflow edit", key=key, produce=_produce)
+    return await _produce()
+
+
+update_workflow_tool = ToolDefinition(
+    name="update_workflow",
+    description="Edit one of the user's workflows: give the full new definition, OR a description of the change and Sangam edits the steps with the connected model. The on/off state never changes here. The previous version is kept and can be restored (Undo). Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "workflow_id": {"type": "string"},
+        "name": {"type": "string"},
+        "definition": {"type": "object",
+                       "description": _WF_DEFINITION_DESC},
+        "description": {"type": "string",
+                        "description": "Plain words: what to change. Used only when no definition is given."},
+        "trigger": {"type": "string",
+                    "description": "manual, daily@08:00, weekdays@09:00, hourly, a cron expression, or event:email"},
+        "idempotency_key": {"type": "string"}},
+        "required": ["workflow_id"], "additionalProperties": False},
+    handler=update_workflow_handler, capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def set_workflow_enabled_handler(
+        workflow_id: str, enabled: bool) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(workflow_id, str) or not workflow_id.strip():
+        return {"error": "workflow_id must be text"}
+    from ..automations import parse_schedule
+    from ..models import Workflow
+
+    async with AsyncSessionLocal() as db:
+        wf = await db.get(Workflow, workflow_id.strip())
+        if wf is None or wf.user_id != owner_id:
+            return {"error": "Workflow not found. Use "
+                             "list_automations to see your workflows."}
+        previous = bool(wf.enabled)
+        wf.enabled = bool(enabled)
+        wf.next_run = (parse_schedule(wf.trigger)
+                       if wf.enabled and wf.trigger != "manual"
+                       and not wf.trigger.startswith("event:")
+                       else None)
+        wf.updated_at = datetime.now(UTC)
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="set_workflow_enabled",
+            surface="work.workflows",
+            label=(f"Turned workflow '{wf.name}' "
+                   f"{'on' if wf.enabled else 'off'}"),
+            inverse_kind="workflow_restore",
+            payload={"mode": "enabled",
+                     "workflow": {"id": wf.id,
+                                  "enabled": previous}})
+        await db.commit()
+        await db.refresh(wf)
+        result = {"ok": True, "workflow": _wf_out(wf),
+                  "previous_enabled": previous,
+                  "note": ("Workflow is on; it will run on its "
+                           "trigger and may spend model budget."
+                           if wf.enabled else "Workflow is off.")}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
+
+
+set_workflow_enabled_tool = ToolDefinition(
+    name="set_workflow_enabled",
+    description="Turn one of the user's workflows on or off. Turning it on activates it: it runs on its trigger and may spend model budget. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "workflow_id": {"type": "string"},
+        "enabled": {"type": "boolean"}},
+        "required": ["workflow_id", "enabled"],
+        "additionalProperties": False},
+    handler=set_workflow_enabled_handler,
+    capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def delete_workflow_handler(workflow_id: str) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(workflow_id, str) or not workflow_id.strip():
+        return {"error": "workflow_id must be text"}
+    from ..models import Workflow
+
+    async with AsyncSessionLocal() as db:
+        wf = await db.get(Workflow, workflow_id.strip())
+        if wf is None or wf.user_id != owner_id:
+            return {"error": "Workflow not found. Use "
+                             "list_automations to see your workflows."}
+        deleted = {"id": wf.id, "name": wf.name}
+        # P48-UNDO soft-delete: definition snapshot in the
+        # journal (webhook secrets excluded; run history is not
+        # kept). Undo recreates it turned OFF.
+        from ..undo_journal import journal_add
+
+        entry = await journal_add(
+            db, owner_id, action="delete_workflow",
+            surface="work.workflows",
+            label=f"Deleted workflow '{wf.name}'",
+            inverse_kind="workflow_restore",
+            payload={"mode": "recreate",
+                     "workflow": {"id": wf.id, "name": wf.name,
+                                  "definition_json":
+                                      wf.definition_json,
+                                  "version": wf.version or 1,
+                                  "trigger": wf.trigger,
+                                  "enabled": bool(wf.enabled)}})
+        await db.delete(wf)
+        await db.commit()
+    result = {"ok": True, "deleted": deleted,
+              "note": ("Deleted. Undo can bring the workflow back "
+                       "(turned off; its run history is gone)."
+                       if entry is not None else
+                       "Deleted. This cannot be undone.")}
+    if entry is not None:
+        result["undo_journal_id"] = entry.id
+    return result
+
+
+delete_workflow_tool = ToolDefinition(
+    name="delete_workflow",
+    description="Delete one of the user's workflows, with its run history. A definition snapshot is kept in the undo journal, so undo can bring the workflow back turned off (run history is not kept). Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "workflow_id": {"type": "string"}},
+        "required": ["workflow_id"], "additionalProperties": False},
+    handler=delete_workflow_handler, capabilities=["automations_write"],
+    category="general", safety_level="destructive", read_only=False,
+    requires_confirmation=True)
+
+
+def _wf_run_out(run: Any, definition: dict,
+                deduplicated: bool = False) -> dict[str, Any]:
+    from ..jsonutil import loads_or
+    from ..workflows import run_summary
+
+    node_results = loads_or(run.node_results_json, {})
+    if not isinstance(node_results, dict):
+        node_results = {}
+    output = loads_or(run.output_json, {})
+    return {
+        "id": run.id, "workflow_id": run.workflow_id,
+        "status": run.status, "error": run.error,
+        "summary": run_summary(definition, node_results),
+        "steps": [{"node_id": nid,
+                   "status": (res or {}).get("status"),
+                   "error": (res or {}).get("error")}
+                  for nid, res in node_results.items()
+                  if isinstance(res, dict)],
+        "output": output if isinstance(output, dict) else {},
+        "deduplicated": deduplicated,
+    }
+
+
+async def run_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0915 — gate, claim, run, report
+        workflow_id: str, input: Any = None,
+        idempotency_key: str | None = None) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(workflow_id, str) or not workflow_id.strip():
+        return {"error": "workflow_id must be text"}
+    if input is None:
+        input = {}
+    if not isinstance(input, dict):
+        return {"error": "input must be an object, e.g. "
+                         "{\"name\": \"value\"}"}
+    key, key_error = _wf_clean_key(idempotency_key)
+    if key_error:
+        return {"error": key_error}
+    workflow_id = workflow_id.strip()
+
+    import asyncio
+
+    from sqlalchemy.exc import IntegrityError
+
+    from ..models import Workflow, WorkflowRun
+    from ..workflows import (
+        WorkflowError,
+        _daily_cap_refusal,
+        _existing_idempotent_run,
+        claim_workflow_run,
+        daily_cap_from_definition,
+        execute_workflow_run_background,
+        validate_definition,
+    )
+
+    async with AsyncSessionLocal() as db:
+        wf = await db.get(Workflow, workflow_id)
+        if wf is None or wf.user_id != owner_id:
+            return {"error": "Workflow not found. Use "
+                             "list_automations to see your workflows."}
+        definition = _wf_definition_of(wf)
+        wf_name = wf.name
+        # Idempotency first: a replay returns the existing run and
+        # neither executes nor spends again (route precedent).
+        if key:
+            existing = await _existing_idempotent_run(db, wf.id, key)
+            if existing is not None:
+                return {"ok": True,
+                        "run": _wf_run_out(existing, definition, True),
+                        "workflow": _wf_out(wf),
+                        "note": "This run already happened (same "
+                                "idempotency key), so it was not "
+                                "run again."}
+        try:
+            validate_definition(definition)
+            cap = daily_cap_from_definition(definition, wf_name)
+        except WorkflowError as exc:
+            return {"error": f"{exc} Nothing ran."}
+
+        # Budget reserve where the graph can spend: worst case for
+        # the spend steps, settled at zero after the run starts
+        # (usage is not reported back — the gate bounds the start,
+        # single_call_once precedent). Local/free never refused.
+        reservation_ids: tuple = ()
+
+        async def _settle() -> None:
+            if reservation_ids:
+                from ..run_guardrails import settle_budget_reservations
+
+                await settle_budget_reservations(
+                    reservation_ids, 0, 0.0)
+
+        spend = _wf_spend_steps(definition)
+        if spend:
+            from ..run_guardrails import (
+                reserve_budget,
+                worst_case_estimate,
+            )
+            from ..single_call_once import model_is_local_or_free
+
+            model = next(
+                ((n.get("config") or {}).get("model") for n in spend
+                 if isinstance(n.get("config"), dict)
+                 and (n.get("config") or {}).get("model")), None) \
+                or await _wf_default_model(owner_id)
+            if model and not model_is_local_or_free(model):
+                estimate = worst_case_estimate(
+                    json.dumps(definition, default=str)[:6000]
+                    + json.dumps(input, default=str)[:2000],
+                    steps=len(spend), model_id=model,
+                    output_tokens_per_step=2000)
+                verdict = await reserve_budget(
+                    owner_id, "global", None,
+                    estimated_tokens=estimate["estimated_tokens"],
+                    estimated_cost_usd=estimate["estimated_cost_usd"])
+                if not verdict.allowed:
+                    return {"error": verdict.reason
+                            + " Nothing ran."}
+                reservation_ids = tuple(verdict.reservation_ids)
+
+        run = WorkflowRun(
+            id=f"wfr-{uuid.uuid4().hex[:12]}", workflow_id=wf.id,
+            user_id=owner_id, status="running",
+            input_json=json.dumps(input), idempotency_key=key,
+            started_at=datetime.now(UTC))
+        try:
+            claimed = await claim_workflow_run(db, run, cap)
+            if claimed is None:
+                await _settle()
+                if key:
+                    existing = await _existing_idempotent_run(
+                        db, workflow_id, key)
+                    if existing is not None:
+                        return {"ok": True,
+                                "run": _wf_run_out(
+                                    existing, definition, True),
+                                "workflow": _wf_out(wf),
+                                "note": "This run already happened, "
+                                        "so it was not run again."}
+                refusal = await _daily_cap_refusal(
+                    db, workflow_id, wf_name, cap)
+                return {"error": str(refusal)}
+            run = claimed
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            await _settle()
+            if key:
+                existing = await _existing_idempotent_run(
+                    db, workflow_id, key)
+                if existing is not None:
+                    return {"ok": True,
+                            "run": _wf_run_out(
+                                existing, definition, True),
+                            "workflow": _wf_out(wf),
+                            "note": "This run already happened, so "
+                                    "it was not run again."}
+            return {"error": "The run could not be started. "
+                             "Nothing ran."}
+        run_id = run.id
+        workflow_out = _wf_out(wf)
+
+    # Background execution (route precedent: pollable, cancellable,
+    # checkpointed per step). Wait briefly so a fast workflow
+    # reports its real outcome in the result card; a slow one
+    # honestly reports "running" — never a fake success.
+    task = asyncio.create_task(
+        execute_workflow_run_background(run_id, owner_id))
+    terminal = {"succeeded", "succeeded_with_errors", "failed",
+                "awaiting_input", "paused", "cancelled",
+                "interrupted"}
+    waited = 0.0
+    run_out = None
+    while waited < 20.0:
+        async with AsyncSessionLocal() as db:
+            row = await db.get(WorkflowRun, run_id)
+            if row is not None:
+                run_out = _wf_run_out(row, definition)
+                if row.status in terminal:
+                    break
+        if task.done():
+            async with AsyncSessionLocal() as db:
+                row = await db.get(WorkflowRun, run_id)
+                if row is not None:
+                    run_out = _wf_run_out(row, definition)
+            break
+        await asyncio.sleep(0.1)
+        waited += 0.1
+    await _settle()
+    status = (run_out or {}).get("status") or "running"
+    note = {
+        "succeeded": "Workflow finished.",
+        "succeeded_with_errors": "Workflow finished with some "
+                                 "steps failing — see steps.",
+        "failed": "Workflow failed — see the step error. The run "
+                  "is kept in Work > Activity.",
+        "awaiting_input": "Workflow is waiting for your input in "
+                          "Work > Workflows.",
+        "paused": "Workflow paused; resume it in Work > Workflows.",
+    }.get(status, "Workflow is running in the background — watch "
+                  "it in Work > Activity.")
+    return {"ok": True, "run": run_out, "workflow": workflow_out,
+            "note": note}
+
+
+run_workflow_tool = ToolDefinition(
+    name="run_workflow",
+    description="Run one of the user's workflows now (even if it is off — running once does not turn it on). Steps may spend model budget or send/save things. Requires user approval. Pass an idempotency_key so a retry does not run it twice.",
+    parameters={"type": "object", "properties": {
+        "workflow_id": {"type": "string"},
+        "input": {"type": "object",
+                  "description": "Values for {{input.name}} templates, e.g. {\"name\": \"value\"}"},
+        "idempotency_key": {"type": "string"}},
+        "required": ["workflow_id"], "additionalProperties": False},
+    handler=run_workflow_handler, capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def test_workflow_node_handler(  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 — tool args named
+        workflow_id: str = "", node_id: str = "",
+        node: Any = None, input: Any = None,
+        node_outputs: Any = None,
+        idempotency_key: str | None = None) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not all(isinstance(v, str) for v in (workflow_id, node_id)):
+        return {"error": "workflow_id and node_id must be text"}
+    workflow_id, node_id = workflow_id.strip(), node_id.strip()
+    if input is None:
+        input = {}
+    if node_outputs is None:
+        node_outputs = {}
+    if not isinstance(input, dict) or not isinstance(node_outputs, dict):
+        return {"error": "input and node_outputs must be objects"}
+    key, key_error = _wf_clean_key(idempotency_key)
+    if key_error:
+        return {"error": key_error}
+
+    if node is None:
+        if not workflow_id or not node_id:
+            return {"error": "Give workflow_id + node_id (a saved "
+                             "step), or a node object to test."}
+        from ..models import Workflow
+
+        async with AsyncSessionLocal() as db:
+            wf = await db.get(Workflow, workflow_id)
+            if wf is None or wf.user_id != owner_id:
+                return {"error": "Workflow not found. Use "
+                                 "list_automations to see your "
+                                 "workflows."}
+            definition = _wf_definition_of(wf)
+        node = next((n for n in definition.get("nodes") or []
+                     if isinstance(n, dict) and n.get("id") == node_id),
+                    None)
+        if node is None:
+            return {"error": f"This workflow has no step "
+                             f"{node_id!r}. get_workflow lists "
+                             "its steps."}
+    if isinstance(node, str):
+        from .structured_fallback import _loads_tolerant
+
+        node = _loads_tolerant(node)
+    if not isinstance(node, dict):
+        return {"error": "node must be an object like "
+                         "{\"id\": \"say\", \"type\": \"text\", "
+                         "\"config\": {\"template\": \"Hello\"}}"}
+    # Same shape-slip repair as a full definition, one step wide.
+    from ..workflows import normalize_draft_definition
+
+    repaired = normalize_draft_definition(
+        {"nodes": [node], "edges": []})
+    if isinstance(repaired, dict) and repaired.get("nodes"):
+        node = repaired["nodes"][0]
+
+    # Validate before any spend path: a malformed step is a
+    # pre-effect refusal, never a recorded spend.
+    from ..workflows import WorkflowError as _WfError
+    from ..workflows import validate_definition as _validate
+
+    try:
+        _validate({"nodes": [node], "edges": []})
+    except _WfError as exc:
+        return {"error": f"{exc} Nothing ran."}
+
+    async def _produce() -> dict[str, Any]:
+        from ..workflows import WorkflowError, test_single_node
+
+        async with AsyncSessionLocal() as db:
+            try:
+                result = await test_single_node(
+                    node, input, node_outputs,
+                    db=db, user_id=owner_id)
+            except WorkflowError as exc:
+                return {"error": f"{exc} Nothing ran."}
+        return {"ok": True, "node_id": node.get("id"),
+                "node_type": node.get("type"), "result": result,
+                "note": "Test only — nothing was saved. The step "
+                        "itself ran for real, so a spend/send step "
+                        "may have spent or sent."}
+
+    # A spend step test is a spend: reserve + exactly-once when
+    # keyed. A pure/read step runs directly (still approval-gated
+    # in chat, because the gate cannot see the step type).
+    if node.get("type") in _WF_SPEND_NODE_TYPES:
+        model = (node.get("config") or {}).get("model") \
+            if isinstance(node.get("config"), dict) else None
+        model = model or await _wf_default_model(owner_id)
+        return await _wf_once(
+            owner_id, scope="tool-test-workflow-node",
+            label="workflow step test", key=key, produce=_produce,
+            model_id=model,
+            text=json.dumps(node, default=str)[:4000])
+    if key:
+        return await _wf_once(
+            owner_id, scope="tool-test-workflow-node",
+            label="workflow step test", key=key, produce=_produce)
+    return await _produce()
+
+
+test_workflow_node_tool = ToolDefinition(
+    name="test_workflow_node",
+    description="Test ONE workflow step with sample input; saves nothing. Give workflow_id + node_id for a saved step, or a node object. The step runs for real (a model/send step may spend or send). Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "workflow_id": {"type": "string"},
+        "node_id": {"type": "string"},
+        "node": {"type": "object",
+                 "description": "One step: {\"id\": \"say\", \"type\": \"text\", \"config\": {\"template\": \"Hello\"}}"},
+        "input": {"type": "object",
+                  "description": "Sample values for {{input.name}}"},
+        "node_outputs": {"type": "object",
+                         "description": "Sample earlier-step outputs for {{nodes.step_id}}"},
+        "idempotency_key": {"type": "string"}},
+        "required": [], "additionalProperties": False},
+    handler=test_workflow_node_handler,
+    capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+# ---------------------------------------------------------------------------
+# Delegation (P48-DELEGATE) — agents delegable from chat/voice.
+#
+# The HTTP delegate path (api_routes/agents_routes.delegate_task)
+# already had the hard parts: background run, durable run record,
+# exactly-once claim, budget reserve, notification. What was
+# missing was the first-class chat/voice flow (REQ-C build order
+# #2): these four tools are thin owner-scoped wrappers over that
+# same path, in the one registry chat and voice share — so "ask my
+# Researcher agent to…" works spoken or typed, visibly, with the
+# result returned here or told on completion. No second engine.
+# ---------------------------------------------------------------------------
+
+_DELEGATION_TERMINAL = frozenset(
+    {"done", "error", "cancelled", "denied", "interrupted"})
+
+
+def _agent_out(agent: Any) -> dict[str, Any]:
+    try:
+        tools = json.loads(agent.tool_names) if agent.tool_names else []
+    except (ValueError, TypeError):
+        tools = []
+    if not isinstance(tools, list):
+        tools = []
+    return {
+        "id": agent.id, "name": agent.name,
+        "description": (agent.description or "")[:300],
+        "model_id": agent.model_id,
+        "tools": [t for t in tools if isinstance(t, str)][:40],
+        "max_steps": agent.max_steps,
+        "cost_budget_usd": agent.cost_budget or None,
+        "approval_policy": agent.approval_policy or "default",
+    }
+
+
+async def list_agents_handler(limit: int = 20,
+                              query: str | None = None) -> dict[str, Any]:
+    """The user's saved specialist agents, for delegation."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if query is not None and not isinstance(query, str):
+        return {"error": "query must be text"}
+    from ..models import CustomAgent
+
+    async with AsyncSessionLocal() as db:
+        agents = (await db.execute(
+            select(CustomAgent).where(CustomAgent.user_id == owner_id)
+            .order_by(desc(CustomAgent.created_at))
+            .limit(_cap(limit, 20, 50)))).scalars().all()
+    out = [_agent_out(a) for a in agents]
+    if query and query.strip():
+        needle = query.strip().lower()
+        out = [a for a in out
+               if needle in a["name"].lower()
+               or needle in a["description"].lower()]
+    return {"ok": True, "agents": out, "count": len(out),
+            "note": ("Delegate with delegate_to_agent using the "
+                     "agent's name or id." if out else
+                     "No saved agents yet. Create one in "
+                     "Work > Agents, then delegate to it by name.")}
+
+
+list_agents_tool = ToolDefinition(
+    name="list_agents",
+    description="List the user's saved specialist agents (name, what each is for, its model and cost cap) so a task can be delegated to one by name. Read-only.",
+    parameters={"type": "object", "properties": {
+        "limit": {"type": "integer", "default": 20,
+                  "minimum": 1, "maximum": 50},
+        "query": {"type": "string",
+                  "description": "Only agents whose name or description matches"}},
+        "required": [], "additionalProperties": False},
+    handler=list_agents_handler, capabilities=["agents_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+def _delegation_out(run: Any, agent_name: str | None = None,
+                    deduplicated: bool = False) -> dict[str, Any]:
+    """One delegated run as plain data: status + the agent's
+    answer (last answer step, secret-scrubbed) + a short step
+    trail. Never invents a result for a run still going."""
+    from ..run_history import scrub_replay_value
+
+    try:
+        steps = json.loads(run.steps_json or "[]")
+    except (ValueError, TypeError, RecursionError):
+        steps = []
+    if not isinstance(steps, list):
+        steps = []
+    answer = None
+    trail = []
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        content = str(step.get("content") or "")
+        if step.get("kind") in ("answer", "done") and content.strip():
+            answer = content
+        trail.append({
+            "kind": step.get("kind"),
+            "tool": step.get("tool"),
+            "content": scrub_replay_value(content[:300]),
+        })
+    return {
+        "id": run.id, "agent_id": run.agent_id,
+        "agent_name": agent_name, "title": run.title,
+        "status": run.status, "model": run.model,
+        "result": (scrub_replay_value(answer[:8000])
+                   if answer else None),
+        "error": scrub_replay_value(run.error or "") or None,
+        "tokens": run.tokens or 0, "cost_usd": run.cost_usd or 0.0,
+        "steps": trail[-20:],
+        "deduplicated": deduplicated,
+        "created_at": (run.created_at.isoformat()
+                       if run.created_at else None),
+    }
+
+
+async def _delegation_row(owner_id: str, run_id: str):
+    """(run, agent_name) owner-scoped, delegated runs only."""
+    from ..models import AgentRun, CustomAgent
+
+    async with AsyncSessionLocal() as db:
+        run = await db.get(AgentRun, run_id)
+        if run is None or run.user_id != owner_id \
+                or run.kind != "delegated":
+            return None, None
+        agent_name = None
+        if run.agent_id:
+            agent = await db.get(CustomAgent, run.agent_id)
+            if agent is not None and agent.user_id == owner_id:
+                agent_name = agent.name
+        # Detach plain values before the session closes.
+        db.expunge(run)
+        return run, agent_name
+
+
+async def _wait_delegation(owner_id: str, run_id: str,
+                           wait_seconds: float):
+    """Poll the run row until terminal or the bounded wait ends
+    (run_workflow precedent: fast runs report their real outcome,
+    slow ones honestly report "running")."""
+    import asyncio
+
+    run, agent_name = await _delegation_row(owner_id, run_id)
+    waited = 0.0
+    while (run is not None and run.status not in _DELEGATION_TERMINAL
+           and waited < wait_seconds):
+        await asyncio.sleep(0.1)
+        waited += 0.1
+        run, agent_name = await _delegation_row(owner_id, run_id)
+    return run, agent_name
+
+
+def _clean_wait(value: Any, default: float) -> tuple[float | None, str | None]:
+    if value is None:
+        return default, None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None, "wait_seconds must be a number of seconds"
+    return max(0.0, min(float(value), 120.0)), None
+
+
+async def _resolve_agent(owner_id: str, ref: Any):
+    """(agent, error): by id, exact name, then unique partial
+    name — the ways a person (or a weak model) names a specialist.
+    Ambiguity is a plain question back, never a guess."""
+    if isinstance(ref, dict):  # weak-model shape: {"id":..}/{"name":..}
+        ref = ref.get("id") or ref.get("name") or ""
+    if not isinstance(ref, str) or not ref.strip():
+        return None, ("agent must be the agent's name or id. "
+                      "Use list_agents to see your agents.")
+    ref = ref.strip()
+    from ..models import CustomAgent
+
+    async with AsyncSessionLocal() as db:
+        agents = (await db.execute(
+            select(CustomAgent).where(CustomAgent.user_id == owner_id)
+            .order_by(desc(CustomAgent.created_at)).limit(200))
+        ).scalars().all()
+        for agent in agents:
+            db.expunge(agent)
+    if not agents:
+        return None, ("You have no saved agents yet, so there is "
+                      "nobody to delegate to. Create one in "
+                      "Work > Agents first.")
+    for agent in agents:
+        if agent.id == ref:
+            return agent, None
+    exact = [a for a in agents if a.name.lower() == ref.lower()]
+    if len(exact) == 1:
+        return exact[0], None
+    partial = [a for a in agents if ref.lower() in a.name.lower()]
+    if len(partial) == 1:
+        return partial[0], None
+    names = ", ".join(a.name for a in agents[:10])
+    if len(partial) > 1 or len(exact) > 1:
+        return None, (f"More than one agent matches '{ref}'. "
+                      f"Which one? Your agents: {names}.")
+    return None, (f"No agent called '{ref}'. "
+                  f"Your agents: {names}.")
+
+
+async def delegate_to_agent_handler(  # noqa: PLR0911,PLR0913 — tool args named
+        agent: Any = "", task: str = "", goal: str | None = None,
+        checklist: Any = None, model: str | None = None,
+        max_cost_usd: float | None = None,
+        idempotency_key: str | None = None,
+        wait_seconds: float | None = None) -> dict[str, Any]:
+    """Hand a task to a named specialist agent (chat + voice).
+
+    Approval-gated (spend). Exactly-once with an idempotency key,
+    budget-reserved before start (local/free never refused), the
+    run recorded visibly, the result returned when it finishes
+    inside the bounded wait — otherwise Sangam tells the user on
+    completion and get_delegation fetches it."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    from ..auth import delegation_depth
+
+    if delegation_depth.get() >= 1:
+        return {"error": ("A delegated agent cannot delegate "
+                          "further. Finish this task yourself "
+                          "and report back.")}
+    if not isinstance(task, str) or not task.strip():
+        return {"error": "task must be text saying what the agent should do"}
+    if len(task) > 20000:
+        return {"error": "task is too long (max 20000 characters)"}
+    if goal is not None and not isinstance(goal, str):
+        return {"error": "goal must be text"}
+    if model is not None and not isinstance(model, str):
+        return {"error": "model must be a model id (text)"}
+    if max_cost_usd is not None and (
+            isinstance(max_cost_usd, bool)
+            or not isinstance(max_cost_usd, (int, float))
+            or not (0 < float(max_cost_usd) <= 100)):
+        return {"error": ("max_cost_usd must be a number over 0 "
+                          "and at most 100 (US dollars)")}
+    if isinstance(checklist, str):  # weak-model shape slip
+        checklist = [checklist]
+    if checklist is not None and (
+            not isinstance(checklist, list)
+            or not all(isinstance(i, str) for i in checklist)):
+        return {"error": "checklist must be a list of text items"}
+    key, key_error = _wf_clean_key(idempotency_key)
+    if key_error:
+        return {"error": key_error}
+    wait, wait_error = _clean_wait(wait_seconds, 20.0)
+    if wait_error:
+        return {"error": wait_error}
+    resolved, resolve_error = await _resolve_agent(owner_id, agent)
+    if resolve_error:
+        return {"error": resolve_error}
+
+    from fastapi import HTTPException
+
+    from ..api_routes.agents_routes import DelegateIn, delegate_task
+
+    try:
+        async with AsyncSessionLocal() as db:
+            response = await delegate_task(
+                resolved.id,
+                DelegateIn(task=task.strip(), model=model or None,
+                           goal=goal, checklist=checklist,
+                           max_cost_usd=(float(max_cost_usd)
+                                         if max_cost_usd is not None
+                                         else None),
+                           idempotency_key=key),
+                db=db, current_user=SimpleNamespace(id=owner_id))
+    except HTTPException as exc:
+        # Budget refusal / no model / bad agent shape: plain words,
+        # nothing started, never a fake success.
+        return {"error": str(exc.detail)}
+    body = json.loads(bytes(response.body).decode("utf-8"))
+    run_id = body.get("run_id")
+    if not run_id:
+        return {"error": ("Sangam could not record this delegated "
+                          "run, so it was not started. Try again "
+                          "in a moment.")}
+    run, agent_name = await _wait_delegation(owner_id, run_id, wait)
+    if run is None:
+        return {"error": "Delegated run not found."}
+    delegation = _delegation_out(
+        run, agent_name or resolved.name,
+        deduplicated=bool(body.get("deduplicated")))
+    status = delegation["status"]
+    if body.get("deduplicated"):
+        note = ("That task was already handed over (same "
+                "idempotency key), so it was not started again.")
+    elif status == "done":
+        note = f"{resolved.name} finished. The result is above."
+    elif status in _DELEGATION_TERMINAL:
+        note = (f"{resolved.name} could not finish — see the "
+                f"error. The run is kept in Work > Activity.")
+    else:
+        note = (f"{resolved.name} is working on it in the "
+                f"background. Sangam will tell you when it is "
+                f"done; ask for the result any time "
+                f"(get_delegation, run {run_id}).")
+    return {"ok": True, "delegation": delegation,
+            "agent": _agent_out(resolved), "note": note}
+
+
+delegate_to_agent_tool = ToolDefinition(
+    name="delegate_to_agent",
+    description="Delegate a task to one of the user's saved specialist agents by name (or id) and get its result. Runs in the background with a visible run record; if it takes longer than wait_seconds, Sangam tells the user when it finishes and get_delegation fetches the result. May spend model budget (max_cost_usd caps this delegation; a local/free model is never refused). Requires user approval. Pass an idempotency_key so a retry does not delegate twice. Use list_agents first if unsure of the name.",
+    parameters={"type": "object", "properties": {
+        "agent": {"type": "string",
+                  "description": "Agent name or id, e.g. 'Researcher'"},
+        "task": {"type": "string",
+                 "description": "What the agent should do, in plain words"},
+        "goal": {"type": "string",
+                 "description": "Why this matters (optional)"},
+        "checklist": {"type": "array", "items": {"type": "string"},
+                      "description": "Items the agent works through and reports against"},
+        "model": {"type": "string",
+                  "description": "Model id override (optional; default is the agent's model)"},
+        "max_cost_usd": {"type": "number",
+                         "description": "Spend cap for this delegation in US dollars (optional; only tightens the agent's own cap)"},
+        "idempotency_key": {"type": "string"},
+        "wait_seconds": {"type": "number",
+                         "description": "How long to wait for the result before returning 'running' (default 20, max 120; 0 = return at once)"}},
+        "required": ["agent", "task"], "additionalProperties": False},
+    handler=delegate_to_agent_handler, capabilities=["agents_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True, cost_tier="llm")
+
+
+async def get_delegation_handler(
+        run_id: str | None = None, limit: int = 10,
+        wait_seconds: float | None = None) -> dict[str, Any]:
+    """One delegation's status/result, or the recent list."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    wait, wait_error = _clean_wait(wait_seconds, 0.0)
+    if wait_error:
+        return {"error": wait_error}
+    if run_id is not None and not isinstance(run_id, str):
+        return {"error": "run_id must be text"}
+    if run_id and run_id.strip():
+        run, agent_name = await _wait_delegation(
+            owner_id, run_id.strip(), wait)
+        if run is None:
+            return {"error": ("Delegated run not found. Use "
+                              "get_delegation with no run_id to "
+                              "see recent delegations.")}
+        delegation = _delegation_out(run, agent_name)
+        status = delegation["status"]
+        note = {
+            "done": "Finished. The result is above.",
+            "running": ("Still working. Sangam will tell you "
+                        "when it is done."),
+        }.get(status, f"Status: {status}. See the error above."
+              if delegation["error"] else f"Status: {status}.")
+        return {"ok": True, "delegation": delegation, "note": note}
+    from ..models import AgentRun, CustomAgent
+
+    async with AsyncSessionLocal() as db:
+        runs = (await db.execute(
+            select(AgentRun).where(
+                AgentRun.user_id == owner_id,
+                AgentRun.kind == "delegated")
+            .order_by(desc(AgentRun.created_at))
+            .limit(_cap(limit, 10, 50)))).scalars().all()
+        names = {}
+        agent_ids = {r.agent_id for r in runs if r.agent_id}
+        if agent_ids:
+            agents = (await db.execute(
+                select(CustomAgent).where(
+                    CustomAgent.user_id == owner_id,
+                    CustomAgent.id.in_(agent_ids)))).scalars().all()
+            names = {a.id: a.name for a in agents}
+        for run in runs:
+            db.expunge(run)
+    delegations = [_delegation_out(r, names.get(r.agent_id))
+                   for r in runs]
+    return {"ok": True, "delegations": delegations,
+            "count": len(delegations),
+            "note": ("Recent delegations, newest first."
+                     if delegations else
+                     "No delegations yet. Delegate with "
+                     "delegate_to_agent.")}
+
+
+get_delegation_tool = ToolDefinition(
+    name="get_delegation",
+    description="Check a delegated task: give run_id for its status and result (wait_seconds waits for it to finish), or no run_id for the recent delegations list. Read-only.",
+    parameters={"type": "object", "properties": {
+        "run_id": {"type": "string",
+                   "description": "Delegated run id from delegate_to_agent"},
+        "limit": {"type": "integer", "default": 10,
+                  "minimum": 1, "maximum": 50},
+        "wait_seconds": {"type": "number",
+                         "description": "Wait this long for it to finish (max 120)"}},
+        "required": [], "additionalProperties": False},
+    handler=get_delegation_handler, capabilities=["agents_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+async def cancel_delegation_handler(run_id: str = "") -> dict[str, Any]:
+    """Stop a delegated run for real (live task cancelled, not
+    just the row marked). Stopping spend is never chat-gated:
+    "stop it" must work at once, spoken or typed."""
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(run_id, str) or not run_id.strip():
+        return {"error": ("run_id must be text. Use get_delegation "
+                          "to see recent delegations.")}
+    run_id = run_id.strip()
+    run, agent_name = await _delegation_row(owner_id, run_id)
+    if run is None:
+        return {"error": ("Delegated run not found. Use "
+                          "get_delegation to see recent "
+                          "delegations.")}
+    if run.status in _DELEGATION_TERMINAL:
+        return {"error": (f"That delegation is already "
+                          f"{run.status}; there is nothing to stop.")}
+    from ..api_routes.agents_routes import cancel_delegated_run
+
+    stopped_live = await cancel_delegated_run(run_id)
+    run, agent_name = await _delegation_row(owner_id, run_id)
+    if run is not None and run.status not in _DELEGATION_TERMINAL:
+        # No live task in this process (restart) or it outlived
+        # the bounded wait: close the row honestly, conditional
+        # on it still being open (a finish that won keeps its
+        # status — the runs-cancel precedent).
+        from sqlalchemy import update
+
+        from ..models import AgentRun
+
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(
+                update(AgentRun)
+                .where(AgentRun.id == run_id,
+                       AgentRun.user_id == owner_id,
+                       AgentRun.kind == "delegated",
+                       AgentRun.status.in_(("running", "interrupted")))
+                .values(status="cancelled",
+                        error="Cancelled by user.")
+                .execution_options(synchronize_session=False))
+            await db.commit()
+            changed = result.rowcount == 1
+        run, agent_name = await _delegation_row(owner_id, run_id)
+        if not changed and run is not None \
+                and run.status in _DELEGATION_TERMINAL \
+                and run.status != "cancelled":
+            return {"error": (f"That delegation just finished "
+                              f"({run.status}) before it could "
+                              f"be stopped.")}
+    if run is None:
+        return {"error": "Delegated run not found."}
+    delegation = _delegation_out(run, agent_name)
+    return {"ok": True, "delegation": delegation,
+            "note": ("Stopped. Work already done stays in the "
+                     "run record (Work > Activity); nothing more "
+                     "will be spent on it."
+                     if delegation["status"] == "cancelled"
+                     else f"Status: {delegation['status']}.")}
+
+
+cancel_delegation_tool = ToolDefinition(
+    name="cancel_delegation",
+    description="Stop a delegated task that is still running. Work already done stays in the run record; nothing more is spent on it.",
+    parameters={"type": "object", "properties": {
+        "run_id": {"type": "string",
+                   "description": "Delegated run id from delegate_to_agent or get_delegation"}},
+        "required": ["run_id"], "additionalProperties": False},
+    handler=cancel_delegation_handler, capabilities=["agents_write"],
+    category="general", safety_level="caution", read_only=False,
     requires_confirmation=True)
 
 
@@ -1453,15 +3535,25 @@ async def delete_life_entry_handler(entry_id: str) -> dict[str, Any]:
             return {"error": "Life entry not found"}
         deleted = {"id": entry.id, "kind": entry.kind,
                    "title": entry.title}
+        from ..undo_journal import journal_add, life_snapshot
+        journal_entry = await journal_add(
+            db, owner_id, action="delete_life_entry",
+            surface="home",
+            label=f"Deleted {entry.kind} entry '{entry.title}'",
+            inverse_kind="life_restore",
+            payload={"entry": life_snapshot(entry)})
         await db.delete(entry)
         await db.commit()
-    return {"ok": True, "deleted": deleted,
-            "note": "Deleted. This cannot be undone."}
+    result = {"ok": True, "deleted": deleted,
+              "note": "Deleted. Undo can bring it back."}
+    if journal_entry is not None:
+        result["undo_journal_id"] = journal_entry.id
+    return result
 
 
 delete_life_entry_tool = ToolDefinition(
     name="delete_life_entry",
-    description="Delete one of the user's life entries (reminder, expense, shopping item...) permanently. This cannot be undone. Requires user approval.",
+    description="Delete one of the user's life entries (reminder, expense, shopping item...). Undo can bring it back. Requires user approval.",
     parameters={"type": "object", "properties": {
         "entry_id": {"type": "string"}},
         "required": ["entry_id"], "additionalProperties": False},
@@ -1520,9 +3612,20 @@ async def create_project_handler(name: str,
                           instructions=(instructions or "").strip()[:4000]
                           or None)
         db.add(project)
+        await db.flush()
+        from ..undo_journal import journal_add, project_fields, state_fingerprint
+        entry = await journal_add(
+            db, owner_id, action="create_project", surface="knowledge.projects",
+            label=f"Created project '{project.name}'",
+            inverse_kind="project_delete",
+            payload={"project_id": project.id, "after_fingerprint":
+                     state_fingerprint(project_fields(project))})
         await db.commit()
         await db.refresh(project)
-        return {"ok": True, "project": _project_out(project)}
+        result = {"ok": True, "project": _project_out(project)}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 create_project_tool = ToolDefinition(
@@ -1580,9 +3683,20 @@ async def create_goal_handler(title: str,
         goal = Goal(id=f"goal-{uuid.uuid4().hex[:12]}", user_id=owner_id, title=title.strip()[:200],
                     description=(description or "").strip()[:4000])
         db.add(goal)
+        await db.flush()
+        from ..undo_journal import goal_snapshot, journal_add, state_fingerprint
+        entry = await journal_add(
+            db, owner_id, action="create_goal", surface="home",
+            label=f"Created goal '{goal.title}'",
+            inverse_kind="goal_delete",
+            payload={"goal_id": goal.id, "after_fingerprint":
+                     state_fingerprint(goal_snapshot(goal))})
         await db.commit()
         await db.refresh(goal)
-        return {"ok": True, "goal": goal_out(goal)}
+        result = {"ok": True, "goal": goal_out(goal)}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 create_goal_tool = ToolDefinition(
@@ -1626,9 +3740,20 @@ async def create_task_handler(title: str, description: str = "",
                     goal_id=goal_id or None,
                     project_id=project_id or None, priority=priority)
         db.add(task)
+        await db.flush()
+        from ..undo_journal import journal_add, state_fingerprint, task_snapshot
+        entry = await journal_add(
+            db, owner_id, action="create_task", surface="home",
+            label=f"Created task '{task.title}'",
+            inverse_kind="task_delete",
+            payload={"task_id": task.id, "after_fingerprint":
+                     state_fingerprint(task_snapshot(task))})
         await db.commit()
         await db.refresh(task)
-        return {"ok": True, "task": task_out(task)}
+        result = {"ok": True, "task": task_out(task)}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 create_task_tool = ToolDefinition(
@@ -1661,10 +3786,23 @@ async def update_task_status_handler(task_id: str,
             return {"error": "Task not found"}
         previous_status = task.status
         set_task_status(task, status)
+        await db.flush()
+        from ..undo_journal import journal_add
+        entry = await journal_add(
+            db, owner_id, action="update_task_status",
+            surface="home",
+            label=f"Moved task '{task.title}' to {status}",
+            inverse_kind="task_restore",
+            payload={"mode": "status", "task_id": task.id,
+                     "previous_status": previous_status,
+                     "after_status": task.status})
         await db.commit()
         await db.refresh(task)
-        return {"ok": True, "task": task_out(task),
-                "previous_status": previous_status}
+        result = {"ok": True, "task": task_out(task),
+                  "previous_status": previous_status}
+        if entry is not None:
+            result["undo_journal_id"] = entry.id
+        return result
 
 
 update_task_status_tool = ToolDefinition(
@@ -2053,7 +4191,108 @@ everyday_tool_tool = ToolDefinition(
         "water and refills (cooler_water, like 'cooler tank "
         "40 litres, uses 5 litres an hour, run 12 hours'), "
         "dry fruit boxes (dry_fruit_boxes, like 'dry fruit "
-        "10 kg, 250 g a box'); "
+        "10 kg, 250 g a box'), clay pots from clay "
+        "(clay_pot_batch, like 'clay pots 100 kg clay, 4 kg "
+        "clay a pot'), a notebook bundle for students "
+        "(notebook_bundle, like 'notebooks 40 students, 6 "
+        "notebooks a student at ₹45 each'), a cycle repair "
+        "estimate (cycle_repair, like 'cycle repair parts "
+        "₹450, labour ₹200'), milk packets a day "
+        "(milk_packets, like 'milk packets 2 a day, 500 ml "
+        "a packet, ₹30 a packet, 30 days'), invitation "
+        "cards with envelopes (invitation_cards, like "
+        "'invitations 500 cards at ₹25 a card'), seed "
+        "packets at the entered sprout rate (seed_packets, "
+        "like 'seed packets 20 packets, 400 seeds a packet, "
+        "sprout 75 percent'), vegetable crates bought a "
+        "crate and sold a kilo (vegetable_crates, like "
+        "'vegetables 20 crates, 15 kg a crate, cost ₹600 a "
+        "crate, sell ₹60 per kg'), soap bars from base "
+        "(soap_bars, like 'soap 5 kg base, 100 g a bar'), "
+        "bamboo baskets from poles (bamboo_baskets, like "
+        "'bamboo baskets 20 poles, 2 baskets a pole'), a "
+        "scrap sale by weight (scrap_sale, like 'scrap paper "
+        "45 kg at ₹14 per kg'), steel utensils by weight "
+        "(steel_utensils, like 'steel utensils 12.5 kg at "
+        "₹450 per kg'), a kulfi batch from mix (kulfi_batch, "
+        "like 'kulfi 4.8 litres mix, 80 ml a kulfi'), "
+        "mushroom bags at the entered harvest "
+        "(mushroom_bags, like 'mushroom 40 bags, harvest 2 "
+        "kg a bag, sell ₹180 per kg'), a sapling plantation "
+        "with guards (saplings, like 'saplings "
+        "200 saplings at ₹40 each, guards ₹60 each'), "
+        "purifier service over a year (purifier_service, "
+        "like 'purifier service 4 visits a year at ₹800 a "
+        "visit'), umbrella stock less damaged pieces "
+        "(umbrella_stock, like 'umbrellas 50 umbrellas, "
+        "cost ₹220 each, sell ₹350 each'), mustard oil "
+        "pressed from seed (mustard_oil, like 'mustard "
+        "oil 100 kg seed, 0.35 litre a kg'), vermicompost "
+        "beds (vermicompost, like 'vermicompost 10 beds, "
+        "200 kg a bed'), beehive honey (beehive_honey, "
+        "like 'beehives 20 boxes, 12 kg honey a box'), "
+        "silk cocoons (silk_cocoons, like 'silk cocoons "
+        "50 trays, 8 kg a tray'), cold storage bags "
+        "(cold_storage, like 'cold storage 200 bags, 6 "
+        "months, rent ₹120 a bag a month'), paan leaves "
+        "(paan_leaves, like 'paan 40 bundles, 100 leaves "
+        "a bundle, sell ₹2 a leaf'), rice milling "
+        "(rice_milling, like 'rice milling 100 quintal "
+        "paddy, 67 kg rice per quintal'), gym members "
+        "(gym_members, like 'gym 120 members, fee ₹800 "
+        "a month'), jaggery from cane (jaggery_making, "
+        "like 'jaggery 10 tonne cane, 100 kg jaggery "
+        "per tonne'), cashew kernels from raw nuts "
+        "(cashew_kernels, like 'cashew 500 kg raw "
+        "nuts, 24 kg kernel per 100 kg'), rubber "
+        "tapping (rubber_tapping, like 'rubber 400 "
+        "trees, 0.4 kg latex a tree a month, 10 "
+        "months'), tea plucking (tea_plucking, like "
+        "'tea plucking 20 workers, 25 kg green leaf "
+        "a worker a day, 26 days'), a fish pond "
+        "(fish_pond, like 'fish pond 5000 "
+        "fingerlings, survived 4000 fish, 0.8 kg a "
+        "fish'), coir rope from fibre (coir_rope, "
+        "like 'coir rope 100 kg fibre, 12 metres "
+        "rope a kg'), turmeric drying "
+        "(turmeric_drying, like 'turmeric 20 quintal "
+        "fresh, 18 kg dry per quintal'), goat milk "
+        "(goat_milk, like 'goat milk 15 goats, 1.2 "
+        "litre a goat a day, 30 days'), onion storage "
+        "(onion_storage, like 'onion storage 50 "
+        "quintal stored, loss 12 kg per quintal'), "
+        "groundnut oil (groundnut_oil, like "
+        "'groundnut oil 20 quintal pods, 28 litre oil "
+        "per quintal'), arecanut harvest "
+        "(arecanut_harvest, like 'arecanut 200 trees, "
+        "8 kg dry nut a tree'), cardamom drying "
+        "(cardamom_drying, like 'cardamom 500 kg fresh "
+        "capsules, 20 kg dry per 100 kg'), cotton "
+        "ginning (cotton_ginning, like 'cotton ginning "
+        "100 quintal seed cotton, 34 kg lint per "
+        "quintal'), buffalo milk (buffalo_milk, like "
+        "'buffalo milk 10 buffaloes, 6 litre a buffalo "
+        "a day, 30 days'), vanilla curing "
+        "(vanilla_curing, like 'vanilla 200 kg green "
+        "pods, 18 kg cured per 100 kg'), saffron "
+        "harvest (saffron_harvest, like 'saffron 50000 "
+        "flowers, 6 gram per 1000 flowers'), black "
+        "pepper a vine (black_pepper, like 'black pepper "
+        "500 vines, 2.5 kg dry pepper a vine'), sesame "
+        "oil from seed (sesame_oil, like 'sesame oil 10 "
+        "quintal seed, 42 litre oil per quintal'), raisin "
+        "drying (raisin_drying, like 'raisins 1000 kg "
+        "fresh grapes, 25 kg raisin per 100 kg'), "
+        "tamarind pulp (tamarind_pulp, like 'tamarind 800 "
+        "kg pods, 55 kg pulp per 100 kg pods'), wool "
+        "shearing (wool_shearing, like 'wool 200 sheep, "
+        "1.8 kg wool a sheep'), a prawn pond (prawn_pond, "
+        "like 'prawn pond 3 ponds, 800 kg prawns a "
+        "pond'), drumstick harvest (drumstick, "
+        "like 'drumstick 300 trees, 18 kg pods a tree'), "
+        "tendu leaves (tendu_leaves, like 'tendu leaves "
+        "40 collectors, 25 bundles a collector a day, 20 "
+        "days'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -2188,7 +4427,50 @@ everyday_tool_tool = ToolDefinition(
                                  "paneer_batch", "dung_cakes",
                                  "handloom_sarees",
                                  "ration_kit", "cooler_water",
-                                 "dry_fruit_boxes"]},
+                                 "dry_fruit_boxes",
+                                 "clay_pot_batch",
+                                 "notebook_bundle",
+                                 "cycle_repair", "milk_packets",
+                                 "invitation_cards",
+                                 "seed_packets",
+                                 "vegetable_crates",
+                                 "soap_bars",
+                                 "bamboo_baskets",
+                                 "scrap_sale",
+                                 "steel_utensils",
+                                 "kulfi_batch",
+                                 "mushroom_bags",
+                                 "saplings",
+                                 "purifier_service",
+                                 "umbrella_stock",
+                                 "mustard_oil",
+                                 "vermicompost",
+                                 "beehive_honey",
+                                 "silk_cocoons",
+                                 "cold_storage",
+                                 "paan_leaves",
+                                 "rice_milling",
+                                 "gym_members",
+                                 "jaggery_making",
+                                 "cashew_kernels",
+                                 "rubber_tapping",
+                                 "tea_plucking", "fish_pond",
+                                 "coir_rope",
+                                 "turmeric_drying",
+                                 "goat_milk",
+                                 "onion_storage",
+                                 "groundnut_oil",
+                                 "arecanut_harvest",
+                                 "cardamom_drying",
+                                 "cotton_ginning",
+                                 "buffalo_milk",
+                                 "vanilla_curing",
+                                 "saffron_harvest", "black_pepper",
+                                 "sesame_oil", "raisin_drying",
+                                 "tamarind_pulp", "wool_shearing",
+                                 "prawn_pond",
+                                 "drumstick",
+                                 "tendu_leaves"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
@@ -2204,7 +4486,10 @@ FEATURE_TOOLS = [
     search_chats_tool, list_notes_tool, create_note_tool,
     list_artifacts_tool, create_artifact_tool, list_automations_tool,
     create_automation_tool, list_life_entries_tool, add_life_entry_tool,
-    budget_status_tool, list_models_status_tool,
+    budget_status_tool, what_needs_me_tool, queue_for_night_tool,
+    night_report_tool, list_night_queue_tool,
+    cancel_night_item_tool, get_telling_preferences_tool,
+    set_telling_preferences_tool, list_models_status_tool,
     list_connectors_status_tool, list_agents_skills_tool, speak_text_tool,
     publish_artifact_tool, list_eval_tasks_tool, create_eval_task_tool,
     # P10-AGENT: read/update/delete existing work + projects/goals/tasks.
@@ -2219,4 +4504,11 @@ FEATURE_TOOLS = [
     extract_web_page_tool,
     # P17-CAPABILITY: everyday split/format, read-only.
     everyday_tool_tool,
+    # P47-WORKFLOW-AGENT: workflow graph create/edit/run/test.
+    get_workflow_tool, create_workflow_tool, update_workflow_tool,
+    set_workflow_enabled_tool, delete_workflow_tool,
+    run_workflow_tool, test_workflow_node_tool,
+    # P48-DELEGATE: agents delegable from chat/voice.
+    list_agents_tool, delegate_to_agent_tool, get_delegation_tool,
+    cancel_delegation_tool,
 ]

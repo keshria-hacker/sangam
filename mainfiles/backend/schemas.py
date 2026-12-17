@@ -184,7 +184,11 @@ class ChatStreamRequest(BaseModel):
             raise ValueError("The final chat message must be from the user")
         if self.project_source and not self.chat_id:
             raise ValueError("A project source requires a saved project conversation")
-        if self.replace_response_id and (not self.chat_id or not self.regenerate or self.resume_prefix):
+        # P47-UI40: resume_prefix + replace_response_id is Continue on a
+        # saved length-truncated reply — the continuation replaces that
+        # reply in place instead of duplicating its prefix as a new
+        # message. The route verifies the prefix is the stored reply.
+        if self.replace_response_id and (not self.chat_id or not self.regenerate):
             raise ValueError("Replacing a response requires a saved chat and regeneration")
         if self.replace_response_id and self.retry_attempt_id:
             raise ValueError("A saved reply regeneration has its own failure details")
