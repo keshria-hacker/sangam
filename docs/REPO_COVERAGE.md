@@ -20,7 +20,9 @@ the single current record.
 
 ## Standing honest limits (unchanged, not claimed otherwise)
 
-- Live-model runs, live OCR/voice engines, real phone QR scans, real-LAN pairing,
-  Docker isolation and real-driver browser runs were never verified on this machine.
+- QR pairing works on the owner's real phone (first success 2026-12-16;
+  mobile-quality/latency and laptop chat retests still pending) and a very
+  mini local model was live-tested (Phase 40). Live online providers, live
+  OCR/voice engines and Docker isolation remain unexercised here.
 - Broad Ruff/MyPy/Bandit findings remain; targeted checks pass.
 - Playwright e2e requires a running backend test-mode server + browser.

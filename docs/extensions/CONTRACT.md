@@ -87,7 +87,11 @@ change needed):
   settings pipeline: `shared/settings_schema.js` (source of truth) +
   the `SETTINGS_TABLE` mirror in `backend/schema_migration.py` (the
   drift test `test_settings_table_matches_schema_js` pins them
-  key-for-key) + `PUT /user/settings` validation.
+  key-for-key) + `PUT /user/settings` validation. Since Phase 43 the
+  full schema loads lazily with the Settings page; first load uses the
+  generated eager slice `shared/settings_core.js`, so after adding a
+  setting run `node scripts/generate_settings_core.mjs` (never edit
+  `settings_core.js` by hand — a test pins the two identical).
 
 ## Theme tokens
 

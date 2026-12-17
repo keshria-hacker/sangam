@@ -36,6 +36,7 @@
 **Updated:** 2026-12-17 (Phase 42 close) — UI35 Learn/Image/Budgets honesty + `codeLinesWrap` (172 schema settings), Theme Studio 49 tokens, OLED `--bg-base` still `style.css:5339`; first-load 452,886 B gz.
 **Updated:** 2026-12-17 (Phase 43 P43-DOCS) — re-read against the Phase 42-close tree: OLED `--bg-base` still `style.css:5339` (light/dark `--bg-base` 150/220, `--surface-page` 130, all re-measured), Theme Studio 49 tokens, 172 schema settings; UI round 35 Learn/Image/Budgets honesty is recorded in root `DESIGN.md` (rounds 17–35 / 18–35 / 19–35, UI34 clause before UI35); first-load 452,886 B gz.
 **Updated:** 2026-12-17 (Phase 43 close) — UI36 Analytics/Setup/Workspace honesty + `analyticsDefaultRange` (173 schema settings), Theme Studio 49 tokens, OLED `--bg-base` still `style.css:5339`; first-load 440,908 B gz.
+**Updated:** 2026-12-17 (Phase 44 P44-DOCS) — re-read against the Phase 43-close tree: OLED `--bg-base` still `style.css:5339` (light/dark `--bg-base` 150/220, `--surface-page` 130, all re-measured), Theme Studio 49 tokens, 173 schema settings; UI round 36 Analytics/Setup/Workspace honesty is recorded in root `DESIGN.md` (rounds 17–36); first-load 440,908 B gz.
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens
