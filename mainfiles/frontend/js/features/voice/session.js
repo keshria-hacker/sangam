@@ -19,7 +19,7 @@
 import { showToast } from '../../shared/toast.js';
 import {
   cleanForSpeech, getDictState, isSpeaking, onVoiceState,
-  stopSpeaking, toggleRecording,
+  stopAllVoice, stopSpeaking, toggleRecording,
 } from './controller.js';
 
 let active = false;
@@ -86,7 +86,10 @@ export function stopVoiceSession() {
   active = false;
   window.__sangamVoiceSession = false;
   stopBargeMonitor();
-  stopSpeaking();
+  // FIX2-CHAT: ending the session also ends listening — before, the
+  // mic kept recording (caption bar hidden) and the transcript
+  // landed in the composer later, unasked.
+  stopAllVoice();
   syncSessionUi();
 }
 

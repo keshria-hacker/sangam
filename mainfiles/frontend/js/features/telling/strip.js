@@ -26,8 +26,15 @@ let lastSignature = '';
 let refreshInFlight = false;
 let tellingEtag = null; // P48-UI41: conditional 60 s poll (P40 pattern)
 
+const spokenThisSession = new Set();
 async function speakOnce(speak) {
   if (!speak?.text || !speak.event_ids?.length) return;
+  // FIX2-CHAT: if marking spoken failed after speaking, the next
+  // poll repeated the same sentence every minute. Remember ids
+  // for this session so a telling is spoken at most once here.
+  const fresh = speak.event_ids.filter((id) => !spokenThisSession.has(id));
+  if (!fresh.length) return;
+  fresh.forEach((id) => spokenThisSession.add(id));
   try {
     const { speak: speakText } = await import('../voice/controller.js');
     await speakText(speak.text);
@@ -136,8 +143,11 @@ export function initTellingStrip() {
     });
   }
 
+  let refreshQueued = false;
   async function refresh(collect) {
-    if (refreshInFlight) return;
+    // FIX2-CHAT: an ack during an in-flight poll was dropped, so
+    // "Got it" appeared to do nothing until the next minute poll.
+    if (refreshInFlight) { refreshQueued = true; return; }
     if (document.hidden && !collect) return;
     refreshInFlight = true;
     try {
@@ -152,14 +162,27 @@ export function initTellingStrip() {
         tellingEtag = res.headers.get('etag') || tellingEtag;
         data = await res.json();
       }
-      if (!data || data.enabled === false) { strip.hidden = true; return; }
+      if (!data || data.enabled === false) {
+        strip.hidden = true;
+        // FIX2-CHAT: forget the signature too — re-enabling with
+        // the same digest must show the strip again, not stay
+        // hidden behind the unchanged-signature shortcut.
+        lastSignature = '';
+        return;
+      }
       render(data);
       void speakOnce(data.speak);
     } catch { /* strip stays as-is; next poll retries */ } finally {
       refreshInFlight = false;
+      if (refreshQueued) { refreshQueued = false; void refresh(false); }
     }
   }
 
   void refresh(true); // next-open digest
   window.setInterval(() => { void refresh(false); }, POLL_MS);
+  // FIX2-CHAT: polls skip while hidden; refresh on return instead
+  // of showing a stale strip for up to another minute.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void refresh(false);
+  });
 }
