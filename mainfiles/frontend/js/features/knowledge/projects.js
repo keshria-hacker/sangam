@@ -10,6 +10,22 @@ import { orderedProjectSources, SOURCE_PRIORITY } from './project_sources.js';
 // Tasks view (hub.js) — keep in sync with backend/goal_models.py.
 const TASK_STATUSES = ['backlog', 'todo', 'in_progress', 'in_review', 'blocked', 'done', 'cancelled'];
 
+// P46-AUTO-AGENT: one idempotency key per create intent, kept
+// while the outcome is unknown (a lost response retries the same
+// intent instead of duplicating the project/task/member/glossary
+// version/pack chat) and rotated after a definitive answer.
+const intentKeys = new Map();
+function intentKey(scope) {
+  if (!intentKeys.has(scope)) {
+    intentKeys.set(scope, globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
+  return intentKeys.get(scope);
+}
+function settleIntentKey(scope, error) {
+  if (!error || (error.status && error.status !== 409)) intentKeys.delete(scope);
+}
+
 export async function renderProjectsWorkspace(body) {
   body.innerHTML = `
     <section class="library">
@@ -813,10 +829,16 @@ export async function renderProjectsWorkspace(body) {
       return { term: line.slice(0, idx).trim(), definition: line.slice(idx + 1).trim() };
     }).filter((t) => t.term && t.definition);
     glossaryStatus.textContent = 'Saving glossary…';
+    const scope = `glossary:${id}:${JSON.stringify(terms)}`;
     try {
-      const data = await (await apiPut(`/projects/${encodeURIComponent(id)}/glossary`, { terms })).json();
-      glossaryStatus.textContent = `Glossary saved (GLOSSARY.md v${data.version}). The next chat turn uses these terms.`;
+      const data = await (await apiPut(`/projects/${encodeURIComponent(id)}/glossary`,
+        { terms, idempotency_key: intentKey(scope) })).json();
+      settleIntentKey(scope);
+      glossaryStatus.textContent = data.deduplicated
+        ? `Glossary was already saved by the earlier request (GLOSSARY.md v${data.version}).`
+        : `Glossary saved (GLOSSARY.md v${data.version}). The next chat turn uses these terms.`;
     } catch (error) {
+      settleIntentKey(scope, error);
       glossaryStatus.textContent = `Could not save glossary: ${error?.message || String(error)}`;
     }
   });
@@ -1060,15 +1082,19 @@ export async function renderProjectsWorkspace(body) {
     const username = sharingAdd.querySelector('input').value.trim();
     const role = sharingAdd.querySelector('select').value;
     if (!username) return;
+    const scope = `member:${id}:${username}:${role}`;
     try {
-      await apiFetch(`/projects/${encodeURIComponent(id)}/members`, {
+      const data = await (await apiFetch(`/projects/${encodeURIComponent(id)}/members`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, role }),
-      });
+        body: JSON.stringify({ username, role, idempotency_key: intentKey(scope) }),
+      })).json();
+      settleIntentKey(scope);
       sharingAdd.reset();
-      sharingStatus.textContent = '';
+      sharingStatus.textContent = data.deduplicated
+        ? 'That account was already added by the earlier request.' : '';
       await loadSharing(id, currentRole);
     } catch (error) {
+      settleIntentKey(scope, error);
       sharingStatus.textContent = error.message;
     }
   });
@@ -1101,11 +1127,15 @@ export async function renderProjectsWorkspace(body) {
     editor.inert = members.inert = true;
     status.textContent = 'Importing project…';
     let imported;
+    const scope = `import:${file.name}:${file.size}:${file.lastModified}`;
     try {
       const response = await apiFetch('/projects/import', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: file,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Idempotency-Key': intentKey(scope) },
+        body: file,
       });
       imported = await response.json();
+      settleIntentKey(scope);
       if (!body.isConnected) return;
       importForm.reset();
       markImportDraft();
@@ -1116,9 +1146,12 @@ export async function renderProjectsWorkspace(body) {
       if (!members.hidden) {
         const sources = imported.sources === undefined ? '' : ` Restored ${imported.sources} saved sources.`;
         const planning = imported.plan_items ? ` Restored ${imported.plan_items} plan items.` : '';
-        status.textContent = `Imported ${imported.conversations} conversations and ${imported.messages} messages.${sources}${planning}`;
+        status.textContent = imported.deduplicated
+          ? 'This snapshot was already imported by the earlier request; showing that project.'
+          : `Imported ${imported.conversations} conversations and ${imported.messages} messages.${sources}${planning}`;
       }
     } catch (error) {
+      settleIntentKey(scope, error);
       status.textContent = imported ? 'Project imported. Reopen Projects to refresh the list.' : error.message;
     } finally {
       finishWrite();
@@ -1138,6 +1171,8 @@ export async function renderProjectsWorkspace(body) {
           default_model: defaultModel.value || null, memory: memory.value.trim() || null };
     const id = projects.value;
     if (id && settingsRevision) payload.expected_settings_revision = settingsRevision;
+    const scope = id ? null : `create:${JSON.stringify(payload)}`;
+    if (scope) payload.idempotency_key = intentKey(scope);
     save.disabled = projects.disabled = showArchived.disabled = name.disabled = instructions.disabled
       = defaultModel.disabled = allowTools.disabled = memory.disabled = summaryMemory.disabled = archiveRetention.disabled = true;
     const finishWrite = beginWrite();
@@ -1145,12 +1180,14 @@ export async function renderProjectsWorkspace(body) {
       const response = id ? await apiPut(`/projects/${encodeURIComponent(id)}`, payload)
         : await apiPost('/projects', payload);
       const project = await response.json();
+      if (scope) settleIntentKey(scope);
       if (!body.isConnected) return;
       selected = project.id;
       setEditor(project);
       await loadProjects(selected);
       await showProject(selected, true);
     } catch (error) {
+      if (scope) settleIntentKey(scope, error);
       status.textContent = error.message;
       if (id && error.status === 409) reloadSettings.hidden = false;
     } finally {
@@ -1276,12 +1313,17 @@ export async function renderProjectsWorkspace(body) {
     const finishWrite = beginWrite();
     const button = taskCreate.querySelector('button');
     button.disabled = true;
+    const scope = `task:${id}:${title}`;
     try {
-      await apiPost(`/projects/${encodeURIComponent(id)}/tasks`, { title });
+      const data = await (await apiPost(`/projects/${encodeURIComponent(id)}/tasks`,
+        { title, idempotency_key: intentKey(scope) })).json();
+      settleIntentKey(scope);
       taskCreate.reset();
       await loadProjectTasks(id);
-      taskStatus.textContent = 'Task added.';
+      taskStatus.textContent = data.deduplicated
+        ? 'That task was already added by the earlier request.' : 'Task added.';
     } catch (error) {
+      settleIntentKey(scope, error);
       taskStatus.textContent = error.message;
     } finally {
       finishWrite();
@@ -1657,17 +1699,24 @@ export async function renderProjectsWorkspace(body) {
     }
     button.disabled = true;
     packStatus.textContent = 'Packing project into a new chat…';
+    const packBody = {
+      format: packFormat.value,
+      model,
+      ...(packInclude.value.trim() ? { include: packInclude.value.trim() } : {}),
+      ...(packIgnore.value.trim() ? { ignore: packIgnore.value.trim() } : {}),
+      fail_on_secrets: packStrict,
+    };
+    const scope = `pack:${id}:${JSON.stringify(packBody)}`;
     try {
-      const data = await (await apiPost(`/projects/${encodeURIComponent(id)}/pack-to-chat`, {
-        format: packFormat.value,
-        model,
-        ...(packInclude.value.trim() ? { include: packInclude.value.trim() } : {}),
-        ...(packIgnore.value.trim() ? { ignore: packIgnore.value.trim() } : {}),
-        fail_on_secrets: packStrict,
-      })).json();
-      packStatus.textContent = `New chat created with the pack as context (${data.file_count} ${data.file_count === 1 ? 'file' : 'files'}, ${data.total_tokens.toLocaleString()} tokens${data.part_count > 1 ? `, ${data.part_count} parts` : ''}).`;
+      const data = await (await apiPost(`/projects/${encodeURIComponent(id)}/pack-to-chat`,
+        { ...packBody, idempotency_key: intentKey(scope) })).json();
+      settleIntentKey(scope);
+      packStatus.textContent = data.deduplicated
+        ? 'That pack chat was already created by the earlier request; opening it.'
+        : `New chat created with the pack as context (${data.file_count} ${data.file_count === 1 ? 'file' : 'files'}, ${data.total_tokens.toLocaleString()} tokens${data.part_count > 1 ? `, ${data.part_count} parts` : ''}).`;
       await openConversation(data.chat_id);
     } catch (error) {
+      settleIntentKey(scope, error);
       const secretMessage = packSecretMessage(error);
       if (secretMessage) {
         packStatus.textContent = secretMessage;

@@ -3,6 +3,21 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 
 const STATE_LABELS = { todo: 'To do', in_progress: 'In progress', done: 'Done' };
 
+// P46-AUTO-AGENT: one idempotency key per plan-item create
+// intent, kept while the outcome is unknown and rotated after
+// a definitive answer (edit/delete keep their revision CAS).
+const intentKeys = new Map();
+function intentKey(scope) {
+  if (!intentKeys.has(scope)) {
+    intentKeys.set(scope, globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
+  return intentKeys.get(scope);
+}
+function settleIntentKey(scope, error) {
+  if (!error || (error.status && error.status !== 409)) intentKeys.delete(scope);
+}
+
 export function createProjectPlan(section, onDraftChanged) {
   section.innerHTML = `
     <h3>Project plan</h3>
@@ -233,6 +248,8 @@ export function createProjectPlan(section, onDraftChanged) {
     const selection = projectSelection;
     const target = item.id ? `${path()}/${encodeURIComponent(item.id)}` : path();
     const payload = { ...values(), kind: item.kind };
+    const scope = !remove && !item.id
+      ? `plan:${projectId}:${JSON.stringify(payload)}` : null;
     busy = true;
     pendingWrites += 1;
     section.setAttribute('data-workspace-pending-action', '');
@@ -241,12 +258,14 @@ export function createProjectPlan(section, onDraftChanged) {
     try {
       if (remove) await apiFetch(`${target}?revision=${item.revision}`, { method: 'DELETE' });
       else if (item.id) await apiPut(target, { ...payload, revision: item.revision });
-      else await apiPost(target, payload);
+      else await apiPost(target, { ...payload, idempotency_key: intentKey(scope) });
+      if (scope) settleIntentKey(scope);
       if (!isCurrent(selection)) return;
       closeEditor();
       await loadPlan(remove ? 'Deleted from the project plan.' : 'Project plan saved.');
       if (isCurrent(selection)) (item.kind === 'task' ? addTask : addMilestone).focus();
     } catch (error) {
+      if (scope) settleIntentKey(scope, error);
       if (isCurrent(selection)) {
         status.textContent = error.message;
         if (error.status === 409 || (error.status === 404 && item.id)) {
