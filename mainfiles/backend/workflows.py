@@ -3673,6 +3673,150 @@ class NoModelAvailable(WorkflowError):
     """AI drafting asked for, but no model is connected (honest 409)."""
 
 
+def normalize_draft_definition(  # noqa: PLR0912,PLR0915 — one branch per shape slip
+        definition: Any) -> Any:
+    """Weaker-model shape-slip repair for a drafted definition.
+
+    P47-WORKFLOW-AGENT: extracted from ai_assist so the agent tools
+    (create_workflow / update_workflow) repair exactly the same
+    slips the canvas drafting path does — one repair, one truth.
+    Normalise only unambiguous forms; full validate_definition
+    still decides afterwards, and repair never invents a step.
+    Non-dict input passes through for validation to refuse plainly.
+    """
+    from .tools.structured_fallback import _loads_tolerant  # noqa: PLC0415
+
+    # P47-WORKFLOW-AGENT: the same unwraps ai_assist applied before
+    # this extraction (definition nested as a JSON string, or wrapped
+    # under definition/workflow/flow/automation), so a direct tool
+    # call gets them too. Unwrap only; validation still decides.
+    if isinstance(definition, str):
+        definition = _loads_tolerant(definition)
+    if isinstance(definition, dict) and "nodes" not in definition \
+            and "steps" not in definition:
+        for _wrap in ("definition", "workflow", "flow", "automation"):
+            if isinstance(definition.get(_wrap), (dict, str)):
+                definition = definition[_wrap]
+                if isinstance(definition, str):
+                    definition = _loads_tolerant(definition)
+                break
+    # P28-AUTO-AGENT weaker-model repair: nodes as an id-keyed
+    # object ({"t": {"type": ...}}) and edges as [from, to] pairs
+    # are shape slips, not new steps — normalise them, then the
+    # same full validation below decides. Still never saved,
+    # never activated.
+    if isinstance(definition, dict):
+        # P31-AUTO-AGENT shape slips: steps/connections for
+        # nodes/edges, name for a node's id, source/target (or
+        # from_node/to_node) for an edge's from/to. Normalise only
+        # when the canonical field is missing — full validation
+        # below still decides, and the draft is never saved or
+        # activated.
+        if "nodes" not in definition and isinstance(
+                definition.get("steps"), list):
+            definition = {
+                **definition, "nodes": definition["steps"]}
+        if "edges" not in definition and isinstance(
+                definition.get("connections"), list):
+            definition = {
+                **definition,
+                "edges": definition["connections"]}
+        _raw_nodes = definition.get("nodes")
+        if isinstance(_raw_nodes, list):
+            definition = {**definition, "nodes": [
+                {**node, "id": node["name"]}
+                if isinstance(node, dict) and "id" not in node
+                and isinstance(node.get("name"), str)
+                and node["name"].strip()
+                else node
+                for node in _raw_nodes]}
+        _nodes = definition.get("nodes")
+        if isinstance(_nodes, dict):
+            definition = {**definition, "nodes": [
+                {"id": str(nid), **node}
+                if isinstance(node, dict) and "id" not in node
+                else node
+                for nid, node in _nodes.items()]}
+        _edges = definition.get("edges")
+        if isinstance(_edges, list):
+            def _edge(edge):
+                if isinstance(edge, (list, tuple)) and len(edge) == 2 \
+                        and all(isinstance(x, (str, int, float))
+                                and not isinstance(x, bool)
+                                for x in edge):
+                    # P47: numeric pair endpoints ([1, 2]) match the
+                    # numeric node ids repaired below.
+                    def _pair_end(value):
+                        if isinstance(value, (int, float)):
+                            return str(int(value)) \
+                                if float(value).is_integer() \
+                                else str(value)
+                        return value
+
+                    return {"from": _pair_end(edge[0]),
+                            "to": _pair_end(edge[1])}
+                if isinstance(edge, dict) and not (
+                        "from" in edge and "to" in edge):
+                    _from = edge.get("source") or edge.get("from_node")
+                    _to = edge.get("target") or edge.get("to_node")
+                    if isinstance(_from, str) and isinstance(_to, str):
+                        repaired = {**edge, "from": _from, "to": _to}
+                        for _alias in ("source", "target",
+                                       "from_node", "to_node"):
+                            repaired.pop(_alias, None)
+                        return repaired
+                return edge
+
+            definition = {**definition,
+                                "edges": [_edge(e) for e in _edges]}
+        # P43-AUTO-AGENT weaker-model repair: numeric node ids and
+        # edge endpoints (steps numbered 1, 2, 3), cased/hyphenated
+        # step types ("Trigger", "http-fetch") and a config nested
+        # as a JSON string are shape slips, not new steps. Normalise
+        # only unambiguous forms — a type maps only when the
+        # normalised name is a real step type, a config only when it
+        # parses to an object — then full validation below decides.
+        # Still never saved, never activated.
+        _nodes = definition.get("nodes")
+        if isinstance(_nodes, list):
+            def _node(node):
+                if not isinstance(node, dict):
+                    return node
+                node = dict(node)
+                if isinstance(node.get("id"), (int, float)) \
+                        and not isinstance(node.get("id"), bool):
+                    node["id"] = str(int(node["id"])) \
+                        if float(node["id"]).is_integer() \
+                        else str(node["id"])
+                if isinstance(node.get("type"), str):
+                    _type = node["type"].strip().lower() \
+                        .replace("-", "_").replace(" ", "_")
+                    if _type in NODE_TYPES:
+                        node["type"] = _type
+                if isinstance(node.get("config"), str):
+                    _config = _loads_tolerant(node["config"])
+                    if isinstance(_config, dict):
+                        node["config"] = _config
+                return node
+
+            definition = {**definition,
+                                "nodes": [_node(n) for n in _nodes]}
+        _edges = definition.get("edges")
+        if isinstance(_edges, list):
+            def _endpoint(value):
+                if isinstance(value, (int, float)) \
+                        and not isinstance(value, bool):
+                    return str(int(value)) \
+                        if float(value).is_integer() else str(value)
+                return value
+
+            definition = {**definition, "edges": [
+                {**e, "from": _endpoint(e.get("from")),
+                 "to": _endpoint(e.get("to"))}
+                if isinstance(e, dict) else e for e in _edges]}
+        return definition
+
+
 async def ai_assist(mode: str, description: str,
                     definition: dict | None = None, *,
                     db: Any = None, user_id: str | None = None) -> dict:
@@ -3774,108 +3918,7 @@ async def ai_assist(mode: str, description: str,
         # A weaker model sometimes nests the definition as a JSON
         # string; unwrap it, then validate as usual.
         draft_definition = _loads_tolerant(draft_definition)
-    # P28-AUTO-AGENT weaker-model repair: nodes as an id-keyed
-    # object ({"t": {"type": ...}}) and edges as [from, to] pairs
-    # are shape slips, not new steps — normalise them, then the
-    # same full validation below decides. Still never saved,
-    # never activated.
-    if isinstance(draft_definition, dict):
-        # P31-AUTO-AGENT shape slips: steps/connections for
-        # nodes/edges, name for a node's id, source/target (or
-        # from_node/to_node) for an edge's from/to. Normalise only
-        # when the canonical field is missing — full validation
-        # below still decides, and the draft is never saved or
-        # activated.
-        if "nodes" not in draft_definition and isinstance(
-                draft_definition.get("steps"), list):
-            draft_definition = {
-                **draft_definition, "nodes": draft_definition["steps"]}
-        if "edges" not in draft_definition and isinstance(
-                draft_definition.get("connections"), list):
-            draft_definition = {
-                **draft_definition,
-                "edges": draft_definition["connections"]}
-        _raw_nodes = draft_definition.get("nodes")
-        if isinstance(_raw_nodes, list):
-            draft_definition = {**draft_definition, "nodes": [
-                {**node, "id": node["name"]}
-                if isinstance(node, dict) and "id" not in node
-                and isinstance(node.get("name"), str)
-                and node["name"].strip()
-                else node
-                for node in _raw_nodes]}
-        _nodes = draft_definition.get("nodes")
-        if isinstance(_nodes, dict):
-            draft_definition = {**draft_definition, "nodes": [
-                {"id": str(nid), **node}
-                if isinstance(node, dict) and "id" not in node
-                else node
-                for nid, node in _nodes.items()]}
-        _edges = draft_definition.get("edges")
-        if isinstance(_edges, list):
-            def _edge(edge):
-                if isinstance(edge, (list, tuple)) and len(edge) == 2 \
-                        and all(isinstance(x, str) for x in edge):
-                    return {"from": edge[0], "to": edge[1]}
-                if isinstance(edge, dict) and not (
-                        "from" in edge and "to" in edge):
-                    _from = edge.get("source") or edge.get("from_node")
-                    _to = edge.get("target") or edge.get("to_node")
-                    if isinstance(_from, str) and isinstance(_to, str):
-                        repaired = {**edge, "from": _from, "to": _to}
-                        for _alias in ("source", "target",
-                                       "from_node", "to_node"):
-                            repaired.pop(_alias, None)
-                        return repaired
-                return edge
-
-            draft_definition = {**draft_definition,
-                                "edges": [_edge(e) for e in _edges]}
-        # P43-AUTO-AGENT weaker-model repair: numeric node ids and
-        # edge endpoints (steps numbered 1, 2, 3), cased/hyphenated
-        # step types ("Trigger", "http-fetch") and a config nested
-        # as a JSON string are shape slips, not new steps. Normalise
-        # only unambiguous forms — a type maps only when the
-        # normalised name is a real step type, a config only when it
-        # parses to an object — then full validation below decides.
-        # Still never saved, never activated.
-        _nodes = draft_definition.get("nodes")
-        if isinstance(_nodes, list):
-            def _node(node):
-                if not isinstance(node, dict):
-                    return node
-                node = dict(node)
-                if isinstance(node.get("id"), (int, float)) \
-                        and not isinstance(node.get("id"), bool):
-                    node["id"] = str(int(node["id"])) \
-                        if float(node["id"]).is_integer() \
-                        else str(node["id"])
-                if isinstance(node.get("type"), str):
-                    _type = node["type"].strip().lower() \
-                        .replace("-", "_").replace(" ", "_")
-                    if _type in NODE_TYPES:
-                        node["type"] = _type
-                if isinstance(node.get("config"), str):
-                    _config = _loads_tolerant(node["config"])
-                    if isinstance(_config, dict):
-                        node["config"] = _config
-                return node
-
-            draft_definition = {**draft_definition,
-                                "nodes": [_node(n) for n in _nodes]}
-        _edges = draft_definition.get("edges")
-        if isinstance(_edges, list):
-            def _endpoint(value):
-                if isinstance(value, (int, float)) \
-                        and not isinstance(value, bool):
-                    return str(int(value)) \
-                        if float(value).is_integer() else str(value)
-                return value
-
-            draft_definition = {**draft_definition, "edges": [
-                {**e, "from": _endpoint(e.get("from")),
-                 "to": _endpoint(e.get("to"))}
-                if isinstance(e, dict) else e for e in _edges]}
+    draft_definition = normalize_draft_definition(draft_definition)
     # The draft must pass the same validation as a hand-built flow
     # before it ever reaches the canvas.
     validate_definition(draft_definition)

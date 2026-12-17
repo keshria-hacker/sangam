@@ -183,6 +183,14 @@ EVAL_CASES: list[EvalCase] = [
     _case("Create a goal to learn Hindi", "likely", {"create_goal"}, {"create_goal"}),
     _case("Add a task to book the train", "likely", {"create_task"}, {"create_task", "list_goals_tasks"}),
     _case("Mark that task as done", "likely", {"update_task_status"}, {"update_task_status", "list_goals_tasks"}),
+    # P47-WORKFLOW-AGENT: workflow graph prompts pre-route to the
+    # workflow tools (id-taking ones with the list companion).
+    _case("Make a workflow that summarises my calendar every morning", "likely", {"create_workflow"}, {"create_workflow"}),
+    _case("Run my morning workflow", "likely", {"run_workflow"}, {"run_workflow", "list_automations"}),
+    _case("Turn on my morning workflow", "likely", {"set_workflow_enabled"}, {"set_workflow_enabled", "list_automations"}),
+    _case("Delete my old workflow", "likely", {"delete_workflow"}, {"delete_workflow", "list_automations"}),
+    _case("Edit my workflow to add a notification step", "likely", {"update_workflow"}, {"update_workflow", "list_automations"}),
+    _case("Test this step with sample input", "likely", {"test_workflow_node"}, {"test_workflow_node", "list_automations"}),
 ]
 
 

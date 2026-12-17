@@ -41,6 +41,7 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
     "create_goal": ("delete", "goal.id", None),
     "create_task": ("delete", "task.id", None),
     "edit_photo": ("delete", "media_id", None),
+    "create_workflow": ("delete", "workflow.id", None),  # P47 draft
     # Previous state is kept: undo restores it.
     "update_artifact": ("restore", None,
                         "The previous version is kept in history."),
@@ -52,6 +53,13 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
                                "Turn it back off/on the same way."),
     "update_task_status": ("restore", None,
                            "Move the task back to its previous status."),
+    # P47-WORKFLOW-AGENT: real restore — the previous definition
+    # was snapshotted; Undo POSTs the version-restore route.
+    "update_workflow": ("restore",
+                        "workflow.id+previous_version_id",
+                        "The previous version is kept in history."),
+    "set_workflow_enabled": ("restore", None,
+                             "Turn it back off/on the same way."),
     # Cannot be undone — labelled, never silent.
     "delete_note": ("none", None, "Deleting cannot be undone."),
     "delete_artifact": ("none", None, "Deleting cannot be undone."),
@@ -87,6 +95,15 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
                          "unapproved and has not run."),
     "diary_write": ("none", None,
                     "Diary entries stay in the agent diary."),
+    # P47-WORKFLOW-AGENT honest cannot-undo labels.
+    "delete_workflow": ("none", None, "Deleting cannot be undone."),
+    "run_workflow": ("none", None,
+                     "The run already happened and may have spent "
+                     "budget or saved/sent things; see its record "
+                     "in Work > Activity."),
+    "test_workflow_node": ("none", None,
+                           "The step test already ran for real; "
+                           "nothing was saved."),
 }
 
 # Delete routes per tool (owner-scoped HTTP API, same paths the
@@ -103,6 +120,15 @@ _DELETE_PATHS = {
     "create_goal": "/goals/{id}",
     "create_task": "/tasks/{id}",
     "edit_photo": "/media/{id}",
+    "create_workflow": "/workflows/{id}",  # P47-WORKFLOW-AGENT
+}
+
+# Restore routes per tool (P47-WORKFLOW-AGENT): POST routes that put
+# the previous state back for real. Locator is "id.path+version.path"
+# into the result dict. Restore tools without an entry keep the
+# plain-language note only.
+_RESTORE_PATHS = {
+    "update_workflow": "/workflows/{id}/versions/{version_id}/restore",
 }
 
 
@@ -149,5 +175,19 @@ def undo_descriptor(tool_name: str,
         return {"kind": "none",
                 "reason": "Undo is not available for this result."}
     if kind == "restore":
+        template = _RESTORE_PATHS.get(tool_name)
+        if template and locator and "+" in locator:
+            id_path, version_path = locator.split("+", 1)
+            created_id = _dig(result, id_path)
+            version_id = _dig(result, version_path)
+            if (isinstance(created_id, str) and created_id.strip()
+                    and isinstance(version_id, str)
+                    and version_id.strip()):
+                return {"kind": "restore",
+                        "path": template.format(
+                            id=quote(created_id, safe=""),
+                            version_id=quote(version_id, safe="")),
+                        "method": "POST", "label": "Undo",
+                        "reason": reason or ""}
         return {"kind": "restore", "reason": reason or ""}
     return {"kind": "none", "reason": reason or "This cannot be undone."}

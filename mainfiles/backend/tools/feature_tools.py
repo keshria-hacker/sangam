@@ -1441,6 +1441,946 @@ delete_automation_tool = ToolDefinition(
     requires_confirmation=True)
 
 
+
+# ---------------------------------------------------------------------------
+# Workflows (P47-WORKFLOW-AGENT, REQ-C worst gap #1)
+#
+# The chat/agent assistant can now create, edit, run and test the
+# 46-step workflow graph from a prompt — before this batch it could
+# only draft a simple scheduled automation and list workflows.
+# Standing rules, enforced in the handlers (not prompt advice):
+# - Draft-first: create_workflow ALWAYS saves off (enabled=false),
+#   even when the model passes enabled=true. update_workflow never
+#   flips the on/off state. Only set_workflow_enabled activates,
+#   and it is ask-tier + chat-approval-gated, so an AI-drafted
+#   workflow never turns itself on.
+# - Approval: update / set-enabled / delete / run / test-node are
+#   ask-tier and chat-gated (providers.CHAT_APPROVAL_TOOLS) — they
+#   can change a live flow, activate, delete, spend or send.
+#   Create (a draft, off) and get run live with undo, like
+#   create_automation.
+# - Exactly-once + budget: a description draft (ai_assist model
+#   spend) and a keyed create/update/test go through
+#   single_call_once (budget reserve first, claim, replay); a run
+#   carries the workflow-run idempotency key and reserves the
+#   worst case when the graph has spend steps (llm/agent/skill/
+#   image/voice/sub-workflow). Local/free models are never
+#   cap-refused (the no-money path stays open).
+# - Undo: create deletes the draft; update snapshots the previous
+#   version and the result card's Undo restores it for real
+#   (tools/undo.py restore path); set-enabled says turn it back;
+#   delete/run/test honestly cannot be undone.
+# - Weak/local-model friendly: small strict schemas, the same
+#   shape-slip repair as canvas drafting
+#   (workflows.normalize_draft_definition), validate_definition
+#   decides, errors teach the retry. Webhook token/secret are
+#   never returned to the model.
+# ---------------------------------------------------------------------------
+
+_WF_SPEND_NODE_TYPES = frozenset({
+    "llm", "agent", "skill", "image_generate", "voice_speak",
+    "workflow"})
+_WF_DEFINITION_DESC = (
+    "Workflow graph: {\"nodes\": [{\"id\": \"start\", \"type\": "
+    "\"trigger\", \"config\": {\"kind\": \"manual\"}}, {\"id\": \"say\", "
+    "\"type\": \"text\", \"config\": {\"text\": \"Hello\"}}], \"edges\": "
+    "[{\"from\": \"start\", \"to\": \"say\"}]}. Step types include "
+    "trigger, text, transform, llm, agent, condition, switch, loop, "
+    "http_request, notify, calendar_create/list, note_create/search, "
+    "email_draft/list, task_create/list, knowledge_search, "
+    "image_generate, voice_speak, wait, set_data, data_transform, "
+    "date_time, file_read/write/list/append, human_input, workflow. "
+    "Templates: {{input.name}} and {{nodes.step_id}}.")
+
+
+def _wf_definition_of(wf: Any) -> dict[str, Any]:
+    from ..jsonutil import loads_or
+
+    definition = loads_or(wf.definition_json, {})
+    return definition if isinstance(definition, dict) else {}
+
+
+def _wf_out(wf: Any) -> dict[str, Any]:
+    definition = _wf_definition_of(wf)
+    nodes = [n for n in definition.get("nodes") or []
+             if isinstance(n, dict)]
+    return {
+        "id": wf.id, "name": wf.name, "trigger": wf.trigger,
+        "enabled": bool(wf.enabled), "version": wf.version or 1,
+        "node_count": len(nodes),
+        "steps": [{"id": n.get("id"), "type": n.get("type")}
+                  for n in nodes[:100]],
+        "next_run": wf.next_run.isoformat() if wf.next_run else None,
+    }
+
+
+def _wf_clean_key(key: Any) -> tuple[str | None, str | None]:
+    """(key, error): the shared client-key rule, as data."""
+    if key is not None and not isinstance(key, str):
+        return None, "idempotency_key must be text"
+    if key is not None and len(key) > 128:
+        return None, "idempotency_key is too long (max 128 characters)"
+    from ..run_guardrails import clean_client_idempotency_key
+
+    try:
+        return clean_client_idempotency_key(key), None
+    except ValueError as exc:
+        return None, str(exc)
+
+
+def _wf_spend_steps(definition: dict) -> list[dict]:
+    return [n for n in definition.get("nodes") or []
+            if isinstance(n, dict)
+            and n.get("type") in _WF_SPEND_NODE_TYPES]
+
+
+async def _wf_default_model(owner_id: str) -> str | None:
+    from ..llm import default_model_id
+
+    async with AsyncSessionLocal() as db:
+        return await default_model_id(db, user_id=owner_id)
+
+
+async def _wf_once(  # noqa: PLR0913 — all inputs named, helper precedent
+        owner_id: str, *, scope: str, label: str,
+                   key: str | None, produce,
+                   model_id: str | None = None,
+                   text: str = "") -> dict[str, Any]:
+    """Exactly-once + budget reserve for one tool effect.
+
+    Thin adapter over single_call_once.run_single_call_once (the
+    P38/P40 spend path): reserve first (a refusal burns no
+    intent), claim the key, replay the stored result on a twin.
+    HTTP-shaped refusals become plain error dicts the model can
+    relay; a replayed result keeps its deduplicated flag.
+    """
+    from fastapi import HTTPException
+    from fastapi.responses import JSONResponse
+
+    from ..single_call_once import run_single_call_once
+
+    try:
+        result = await run_single_call_once(
+            owner_id, scope=scope, label=label, kind="workflow",
+            key=key, produce=produce, text=text, model_id=model_id,
+            calls=1, output_tokens=2000)
+    except HTTPException as exc:
+        return {"error": str(exc.detail)}
+    if isinstance(result, JSONResponse):
+        try:
+            body = json.loads(bytes(result.body).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            body = {}
+        if isinstance(body, dict) and body.get("ok") is True:
+            return body
+        detail = (body.get("detail") if isinstance(body, dict)
+                  else None) or "That already ran, so it was not run again."
+        return {"error": str(detail), "deduplicated": True}
+    return result
+
+
+def _wf_validated(definition: Any) -> tuple[dict | None, str | None]:
+    """Repair shape slips, then validate_definition decides."""
+    from ..workflows import (
+        WorkflowError,
+        check_template_refs,
+        normalize_draft_definition,
+        validate_definition,
+    )
+
+    normalized = normalize_draft_definition(definition)
+    try:
+        validate_definition(normalized)
+    except WorkflowError as exc:
+        return None, (f"{exc}. Fix the definition and retry — "
+                      "nothing was saved.")
+    warnings = check_template_refs(normalized)
+    return normalized, ("; ".join(warnings) if warnings else None)
+
+
+async def _wf_save_draft(owner_id: str, name: str, definition: dict,
+                         trigger: str) -> dict[str, Any]:
+    """Insert one workflow, ALWAYS off. Returns the result dict."""
+    import secrets
+
+    from ..models import Workflow
+
+    wf = Workflow(
+        id=f"wf-{uuid.uuid4().hex[:12]}", user_id=owner_id,
+        name=name[:200], definition_json=json.dumps(definition),
+        trigger=trigger, webhook_token=secrets.token_urlsafe(24),
+        webhook_secret=secrets.token_urlsafe(24),
+        enabled=False, next_run=None,
+        created_at=datetime.now(UTC), updated_at=datetime.now(UTC))
+    async with AsyncSessionLocal() as db:
+        db.add(wf)
+        await db.commit()
+        await db.refresh(wf)
+        return {"ok": True, "workflow": _wf_out(wf),
+                "note": ("Saved as a draft (off) — workflows created "
+                         "by the agent never turn themselves on. "
+                         "Review it in Work > Workflows, test a "
+                         "step, then turn it on when ready.")}
+
+
+async def get_workflow_handler(workflow_id: str) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(workflow_id, str) or not workflow_id.strip():
+        return {"error": "workflow_id must be text"}
+    from ..models import Workflow
+
+    async with AsyncSessionLocal() as db:
+        wf = await db.get(Workflow, workflow_id.strip())
+        if wf is None or wf.user_id != owner_id:
+            return {"error": "Workflow not found. Use "
+                             "list_automations to see your workflows."}
+        definition = _wf_definition_of(wf)
+        return {"ok": True, "workflow": _wf_out(wf),
+                "definition": definition}
+
+
+get_workflow_tool = ToolDefinition(
+    name="get_workflow",
+    description="Read one of the user's workflows by id: name, trigger, on/off state, steps and full definition. Use list_automations first to find the id.",
+    parameters={"type": "object", "properties": {
+        "workflow_id": {"type": "string"}},
+        "required": ["workflow_id"], "additionalProperties": False},
+    handler=get_workflow_handler, capabilities=["automations_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+async def create_workflow_handler(  # noqa: PLR0911,PLR0913,PLR0917 — tool args named
+        name: str = "", definition: Any = None,
+        description: str = "", trigger: str = "manual",
+        enabled: bool = False,
+        idempotency_key: str | None = None) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not all(isinstance(v, str)
+               for v in (name, description, trigger)):
+        return {"error": "name, description and trigger must be text"}
+    name, description, trigger = (name.strip(), description.strip(),
+                                  trigger.strip() or "manual")
+    key, key_error = _wf_clean_key(idempotency_key)
+    if key_error:
+        return {"error": key_error}
+    if definition is None and not description:
+        return {"error": "Give either a definition (the step graph) "
+                         "or a description to draft from."}
+    if definition is not None and description:
+        return {"error": "Give a definition OR a description, not both."}
+    from ..workflows import validate_workflow_trigger
+
+    trigger_error = validate_workflow_trigger(trigger)
+    if trigger_error:
+        return {"error": trigger_error}
+    ignored = (" (enabled=true was ignored.)" if enabled else "")
+
+    if description:
+        # Describe-it drafting reuses ai_assist (same repair +
+        # validation as the canvas) and saves the draft OFF. The
+        # model call is spend: budget reserve + exactly-once.
+        model = await _wf_default_model(owner_id)
+        if not model:
+            return {"error": "No model is connected yet, so I cannot "
+                             "draft from a description. Give a "
+                             "definition instead, or connect any "
+                             "model (a free local one works)."}
+
+        async def _produce() -> dict[str, Any]:
+            from ..single_call_once import PreEffectRefusal
+            from ..workflows import NoModelAvailable, WorkflowError, ai_assist
+
+            async with AsyncSessionLocal() as db:
+                try:
+                    draft = await ai_assist(
+                        "draft", description, None,
+                        db=db, user_id=owner_id)
+                except NoModelAvailable as exc:
+                    raise PreEffectRefusal(409, str(exc)) from exc
+                except WorkflowError as exc:
+                    return {"error": f"{exc} Nothing was saved."}
+            result = await _wf_save_draft(
+                owner_id, name or draft.get("name") or "AI draft",
+                draft["definition"], trigger)
+            result["note"] += ignored
+            result["drafted_from_description"] = True
+            return result
+
+        return await _wf_once(
+            owner_id, scope="tool-create-workflow-draft",
+            label="workflow draft", key=key, produce=_produce,
+            model_id=model, text=description)
+
+    validated, warning = _wf_validated(definition)
+    if validated is None:
+        return {"error": warning}
+
+    async def _produce() -> dict[str, Any]:
+        result = await _wf_save_draft(
+            owner_id, name or "Untitled workflow", validated, trigger)
+        result["note"] += ignored
+        if warning:
+            result["warnings"] = [warning]
+        return result
+
+    if key:
+        return await _wf_once(
+            owner_id, scope="tool-create-workflow",
+            label="workflow draft", key=key, produce=_produce)
+    return await _produce()
+
+
+create_workflow_tool = ToolDefinition(
+    name="create_workflow",
+    description="Create a workflow (step graph) as a draft that is OFF — it never turns itself on; the user reviews and activates it. Give a definition, OR a description and Sangam drafts the steps with the connected model. trigger: manual, a schedule like daily@08:00 / weekdays@09:00 / hourly / cron, or event:email|calendar|file|chat.",
+    parameters={"type": "object", "properties": {
+        "name": {"type": "string"},
+        "definition": {"type": "object",
+                       "description": _WF_DEFINITION_DESC},
+        "description": {"type": "string",
+                        "description": "Plain words: what the workflow should do, step by step. Used only when no definition is given."},
+        "trigger": {"type": "string", "default": "manual",
+                    "description": "manual (default), daily@08:00, weekdays@09:00, hourly, a cron expression, or event:email"},
+        "enabled": {"type": "boolean", "default": False,
+                    "description": "Ignored: agent-created workflows are always saved off as drafts"},
+        "idempotency_key": {"type": "string",
+                            "description": "Optional: one key per intent so a retry does not create a second draft or spend twice"}},
+        "required": [], "additionalProperties": False},
+    handler=create_workflow_handler, capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def _wf_snapshot(db: Any, wf: Any) -> str | None:
+    """Keep the previous definition (route precedent, cap 50).
+
+    Returns the snapshot version-row id so the result card's Undo
+    can restore exactly this state, or None when unavailable.
+    """
+    from ..workflow_models import WorkflowVersion
+
+    row = WorkflowVersion(
+        id=f"wfv-{uuid.uuid4().hex[:12]}",
+        workflow_id=wf.id, user_id=wf.user_id,
+        version=wf.version or 1, name=wf.name,
+        definition_json=wf.definition_json)
+    db.add(row)
+    await db.flush()
+    rows = (await db.execute(
+        select(WorkflowVersion).where(
+            WorkflowVersion.workflow_id == wf.id)
+        .order_by(desc(WorkflowVersion.created_at)))).scalars().all()
+    for old in rows[49:]:
+        await db.delete(old)
+    return row.id
+
+
+async def _wf_apply_update(owner_id: str, workflow_id: str,
+                           name: str | None, definition: dict | None,
+                           trigger: str | None) -> dict[str, Any]:
+    """Conditional update; never flips enabled. Snapshot on change."""
+    from sqlalchemy import update as sa_update
+
+    from ..automations import parse_schedule
+    from ..models import Workflow
+    from ..workflows import definition_diff
+
+    async with AsyncSessionLocal() as db:
+        wf = await db.get(Workflow, workflow_id)
+        if wf is None or wf.user_id != owner_id:
+            return {"error": "Workflow not found. Use "
+                             "list_automations to see your workflows."}
+        seen = (wf.name, wf.definition_json, wf.version or 1,
+                wf.trigger, bool(wf.enabled), wf.updated_at)
+        old_definition = _wf_definition_of(wf)
+        new_definition = definition if definition is not None \
+            else old_definition
+        changed = new_definition != old_definition
+        new_name = name if name else wf.name
+        new_trigger = trigger if trigger else wf.trigger
+        snapshot_id = await _wf_snapshot(db, wf) if changed else None
+        result = await db.execute(
+            sa_update(Workflow).where(
+                Workflow.id == workflow_id,
+                Workflow.user_id == owner_id,
+                Workflow.name == seen[0],
+                Workflow.definition_json == seen[1],
+                Workflow.version == seen[2],
+                Workflow.trigger == seen[3],
+                Workflow.enabled == seen[4],
+                Workflow.updated_at == seen[5])
+            .values(
+                name=new_name[:200],
+                definition_json=json.dumps(new_definition),
+                version=seen[2] + 1 if changed else seen[2],
+                trigger=new_trigger,
+                # enabled is deliberately untouched: editing never
+                # activates (or deactivates) a workflow.
+                next_run=(parse_schedule(new_trigger)
+                          if seen[4] and new_trigger != "manual"
+                          and not new_trigger.startswith("event:")
+                          else (wf.next_run if seen[4] else None)),
+                updated_at=datetime.now(UTC)))
+        if result.rowcount != 1:
+            await db.rollback()
+            return {"error": "This workflow changed while you were "
+                             "editing it — read it again with "
+                             "get_workflow and retry."}
+        await db.commit()
+        await db.refresh(wf)
+        out = {"ok": True, "workflow": _wf_out(wf),
+               "previous_version": seen[2],
+               "diff": definition_diff(old_definition, new_definition),
+               "note": ("Updated. It is still "
+                        + ("on — the new steps run from now on."
+                           if seen[4] else
+                           "off (a draft) — editing never turns a "
+                           "workflow on."))}
+        if snapshot_id:
+            out["previous_version_id"] = snapshot_id
+        return out
+
+
+async def update_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 — tool args named
+        workflow_id: str, name: str = "", definition: Any = None,
+        description: str = "", trigger: str = "",
+        idempotency_key: str | None = None) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not all(isinstance(v, str)
+               for v in (workflow_id, name, description, trigger)):
+        return {"error": "workflow_id, name, description and "
+                         "trigger must be text"}
+    workflow_id = workflow_id.strip()
+    name, description, trigger = (name.strip(), description.strip(),
+                                  trigger.strip())
+    if not workflow_id:
+        return {"error": "workflow_id is required"}
+    if definition is not None and description:
+        return {"error": "Give a definition OR a description, not both."}
+    if definition is None and not description and not name \
+            and not trigger:
+        return {"error": "Nothing to change: give a definition, a "
+                         "description of the change, a name, or a "
+                         "trigger."}
+    key, key_error = _wf_clean_key(idempotency_key)
+    if key_error:
+        return {"error": key_error}
+    if trigger:
+        from ..workflows import validate_workflow_trigger
+
+        trigger_error = validate_workflow_trigger(trigger)
+        if trigger_error:
+            return {"error": trigger_error}
+
+    if description:
+        # AI edit reuses ai_assist edit mode over the current
+        # definition; spend path: reserve + exactly-once. The
+        # edited graph is saved with the on/off state untouched.
+        model = await _wf_default_model(owner_id)
+        if not model:
+            return {"error": "No model is connected yet, so I cannot "
+                             "edit from a description. Give the new "
+                             "definition instead (get_workflow shows "
+                             "the current one)."}
+
+        async def _produce() -> dict[str, Any]:
+            from ..models import Workflow
+            from ..single_call_once import PreEffectRefusal
+            from ..workflows import NoModelAvailable, WorkflowError, ai_assist
+
+            async with AsyncSessionLocal() as db:
+                wf = await db.get(Workflow, workflow_id)
+                if wf is None or wf.user_id != owner_id:
+                    raise PreEffectRefusal(
+                        404, "Workflow not found. Use "
+                             "list_automations to see your workflows.")
+                current = _wf_definition_of(wf)
+                try:
+                    draft = await ai_assist(
+                        "edit", description, current,
+                        db=db, user_id=owner_id)
+                except NoModelAvailable as exc:
+                    raise PreEffectRefusal(409, str(exc)) from exc
+                except WorkflowError as exc:
+                    return {"error": f"{exc} Nothing was changed."}
+            result = await _wf_apply_update(
+                owner_id, workflow_id, name or None,
+                draft["definition"], trigger or None)
+            if result.get("ok"):
+                result["edited_from_description"] = True
+            return result
+
+        return await _wf_once(
+            owner_id, scope="tool-update-workflow-edit",
+            label="workflow edit", key=key, produce=_produce,
+            model_id=model, text=description)
+
+    validated = None
+    warning = None
+    if definition is not None:
+        validated, warning = _wf_validated(definition)
+        if validated is None:
+            return {"error": warning}
+
+    async def _produce() -> dict[str, Any]:
+        result = await _wf_apply_update(
+            owner_id, workflow_id, name or None, validated,
+            trigger or None)
+        if result.get("ok") and warning:
+            result["warnings"] = [warning]
+        return result
+
+    if key:
+        return await _wf_once(
+            owner_id, scope="tool-update-workflow",
+            label="workflow edit", key=key, produce=_produce)
+    return await _produce()
+
+
+update_workflow_tool = ToolDefinition(
+    name="update_workflow",
+    description="Edit one of the user's workflows: give the full new definition, OR a description of the change and Sangam edits the steps with the connected model. The on/off state never changes here. The previous version is kept and can be restored (Undo). Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "workflow_id": {"type": "string"},
+        "name": {"type": "string"},
+        "definition": {"type": "object",
+                       "description": _WF_DEFINITION_DESC},
+        "description": {"type": "string",
+                        "description": "Plain words: what to change. Used only when no definition is given."},
+        "trigger": {"type": "string",
+                    "description": "manual, daily@08:00, weekdays@09:00, hourly, a cron expression, or event:email"},
+        "idempotency_key": {"type": "string"}},
+        "required": ["workflow_id"], "additionalProperties": False},
+    handler=update_workflow_handler, capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def set_workflow_enabled_handler(
+        workflow_id: str, enabled: bool) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(workflow_id, str) or not workflow_id.strip():
+        return {"error": "workflow_id must be text"}
+    from ..automations import parse_schedule
+    from ..models import Workflow
+
+    async with AsyncSessionLocal() as db:
+        wf = await db.get(Workflow, workflow_id.strip())
+        if wf is None or wf.user_id != owner_id:
+            return {"error": "Workflow not found. Use "
+                             "list_automations to see your workflows."}
+        previous = bool(wf.enabled)
+        wf.enabled = bool(enabled)
+        wf.next_run = (parse_schedule(wf.trigger)
+                       if wf.enabled and wf.trigger != "manual"
+                       and not wf.trigger.startswith("event:")
+                       else None)
+        wf.updated_at = datetime.now(UTC)
+        await db.commit()
+        await db.refresh(wf)
+        return {"ok": True, "workflow": _wf_out(wf),
+                "previous_enabled": previous,
+                "note": ("Workflow is on; it will run on its "
+                         "trigger and may spend model budget."
+                         if wf.enabled else "Workflow is off.")}
+
+
+set_workflow_enabled_tool = ToolDefinition(
+    name="set_workflow_enabled",
+    description="Turn one of the user's workflows on or off. Turning it on activates it: it runs on its trigger and may spend model budget. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "workflow_id": {"type": "string"},
+        "enabled": {"type": "boolean"}},
+        "required": ["workflow_id", "enabled"],
+        "additionalProperties": False},
+    handler=set_workflow_enabled_handler,
+    capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def delete_workflow_handler(workflow_id: str) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(workflow_id, str) or not workflow_id.strip():
+        return {"error": "workflow_id must be text"}
+    from ..models import Workflow
+
+    async with AsyncSessionLocal() as db:
+        wf = await db.get(Workflow, workflow_id.strip())
+        if wf is None or wf.user_id != owner_id:
+            return {"error": "Workflow not found. Use "
+                             "list_automations to see your workflows."}
+        deleted = {"id": wf.id, "name": wf.name}
+        await db.delete(wf)
+        await db.commit()
+    return {"ok": True, "deleted": deleted,
+            "note": "Deleted. This cannot be undone."}
+
+
+delete_workflow_tool = ToolDefinition(
+    name="delete_workflow",
+    description="Delete one of the user's workflows permanently, with its run history. This cannot be undone. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "workflow_id": {"type": "string"}},
+        "required": ["workflow_id"], "additionalProperties": False},
+    handler=delete_workflow_handler, capabilities=["automations_write"],
+    category="general", safety_level="destructive", read_only=False,
+    requires_confirmation=True)
+
+
+def _wf_run_out(run: Any, definition: dict,
+                deduplicated: bool = False) -> dict[str, Any]:
+    from ..jsonutil import loads_or
+    from ..workflows import run_summary
+
+    node_results = loads_or(run.node_results_json, {})
+    if not isinstance(node_results, dict):
+        node_results = {}
+    output = loads_or(run.output_json, {})
+    return {
+        "id": run.id, "workflow_id": run.workflow_id,
+        "status": run.status, "error": run.error,
+        "summary": run_summary(definition, node_results),
+        "steps": [{"node_id": nid,
+                   "status": (res or {}).get("status"),
+                   "error": (res or {}).get("error")}
+                  for nid, res in node_results.items()
+                  if isinstance(res, dict)],
+        "output": output if isinstance(output, dict) else {},
+        "deduplicated": deduplicated,
+    }
+
+
+async def run_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0915 — gate, claim, run, report
+        workflow_id: str, input: Any = None,
+        idempotency_key: str | None = None) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(workflow_id, str) or not workflow_id.strip():
+        return {"error": "workflow_id must be text"}
+    if input is None:
+        input = {}
+    if not isinstance(input, dict):
+        return {"error": "input must be an object, e.g. "
+                         "{\"name\": \"value\"}"}
+    key, key_error = _wf_clean_key(idempotency_key)
+    if key_error:
+        return {"error": key_error}
+    workflow_id = workflow_id.strip()
+
+    import asyncio
+
+    from sqlalchemy.exc import IntegrityError
+
+    from ..models import Workflow, WorkflowRun
+    from ..workflows import (
+        WorkflowError,
+        _daily_cap_refusal,
+        _existing_idempotent_run,
+        claim_workflow_run,
+        daily_cap_from_definition,
+        execute_workflow_run_background,
+        validate_definition,
+    )
+
+    async with AsyncSessionLocal() as db:
+        wf = await db.get(Workflow, workflow_id)
+        if wf is None or wf.user_id != owner_id:
+            return {"error": "Workflow not found. Use "
+                             "list_automations to see your workflows."}
+        definition = _wf_definition_of(wf)
+        wf_name = wf.name
+        # Idempotency first: a replay returns the existing run and
+        # neither executes nor spends again (route precedent).
+        if key:
+            existing = await _existing_idempotent_run(db, wf.id, key)
+            if existing is not None:
+                return {"ok": True,
+                        "run": _wf_run_out(existing, definition, True),
+                        "workflow": _wf_out(wf),
+                        "note": "This run already happened (same "
+                                "idempotency key), so it was not "
+                                "run again."}
+        try:
+            validate_definition(definition)
+            cap = daily_cap_from_definition(definition, wf_name)
+        except WorkflowError as exc:
+            return {"error": f"{exc} Nothing ran."}
+
+        # Budget reserve where the graph can spend: worst case for
+        # the spend steps, settled at zero after the run starts
+        # (usage is not reported back — the gate bounds the start,
+        # single_call_once precedent). Local/free never refused.
+        reservation_ids: tuple = ()
+
+        async def _settle() -> None:
+            if reservation_ids:
+                from ..run_guardrails import settle_budget_reservations
+
+                await settle_budget_reservations(
+                    reservation_ids, 0, 0.0)
+
+        spend = _wf_spend_steps(definition)
+        if spend:
+            from ..run_guardrails import (
+                reserve_budget,
+                worst_case_estimate,
+            )
+            from ..single_call_once import model_is_local_or_free
+
+            model = next(
+                ((n.get("config") or {}).get("model") for n in spend
+                 if isinstance(n.get("config"), dict)
+                 and (n.get("config") or {}).get("model")), None) \
+                or await _wf_default_model(owner_id)
+            if model and not model_is_local_or_free(model):
+                estimate = worst_case_estimate(
+                    json.dumps(definition, default=str)[:6000]
+                    + json.dumps(input, default=str)[:2000],
+                    steps=len(spend), model_id=model,
+                    output_tokens_per_step=2000)
+                verdict = await reserve_budget(
+                    owner_id, "global", None,
+                    estimated_tokens=estimate["estimated_tokens"],
+                    estimated_cost_usd=estimate["estimated_cost_usd"])
+                if not verdict.allowed:
+                    return {"error": verdict.reason
+                            + " Nothing ran."}
+                reservation_ids = tuple(verdict.reservation_ids)
+
+        run = WorkflowRun(
+            id=f"wfr-{uuid.uuid4().hex[:12]}", workflow_id=wf.id,
+            user_id=owner_id, status="running",
+            input_json=json.dumps(input), idempotency_key=key,
+            started_at=datetime.now(UTC))
+        try:
+            claimed = await claim_workflow_run(db, run, cap)
+            if claimed is None:
+                await _settle()
+                if key:
+                    existing = await _existing_idempotent_run(
+                        db, workflow_id, key)
+                    if existing is not None:
+                        return {"ok": True,
+                                "run": _wf_run_out(
+                                    existing, definition, True),
+                                "workflow": _wf_out(wf),
+                                "note": "This run already happened, "
+                                        "so it was not run again."}
+                refusal = await _daily_cap_refusal(
+                    db, workflow_id, wf_name, cap)
+                return {"error": str(refusal)}
+            run = claimed
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            await _settle()
+            if key:
+                existing = await _existing_idempotent_run(
+                    db, workflow_id, key)
+                if existing is not None:
+                    return {"ok": True,
+                            "run": _wf_run_out(
+                                existing, definition, True),
+                            "workflow": _wf_out(wf),
+                            "note": "This run already happened, so "
+                                    "it was not run again."}
+            return {"error": "The run could not be started. "
+                             "Nothing ran."}
+        run_id = run.id
+        workflow_out = _wf_out(wf)
+
+    # Background execution (route precedent: pollable, cancellable,
+    # checkpointed per step). Wait briefly so a fast workflow
+    # reports its real outcome in the result card; a slow one
+    # honestly reports "running" — never a fake success.
+    task = asyncio.create_task(
+        execute_workflow_run_background(run_id, owner_id))
+    terminal = {"succeeded", "succeeded_with_errors", "failed",
+                "awaiting_input", "paused", "cancelled",
+                "interrupted"}
+    waited = 0.0
+    run_out = None
+    while waited < 20.0:
+        async with AsyncSessionLocal() as db:
+            row = await db.get(WorkflowRun, run_id)
+            if row is not None:
+                run_out = _wf_run_out(row, definition)
+                if row.status in terminal:
+                    break
+        if task.done():
+            async with AsyncSessionLocal() as db:
+                row = await db.get(WorkflowRun, run_id)
+                if row is not None:
+                    run_out = _wf_run_out(row, definition)
+            break
+        await asyncio.sleep(0.1)
+        waited += 0.1
+    await _settle()
+    status = (run_out or {}).get("status") or "running"
+    note = {
+        "succeeded": "Workflow finished.",
+        "succeeded_with_errors": "Workflow finished with some "
+                                 "steps failing — see steps.",
+        "failed": "Workflow failed — see the step error. The run "
+                  "is kept in Work > Activity.",
+        "awaiting_input": "Workflow is waiting for your input in "
+                          "Work > Workflows.",
+        "paused": "Workflow paused; resume it in Work > Workflows.",
+    }.get(status, "Workflow is running in the background — watch "
+                  "it in Work > Activity.")
+    return {"ok": True, "run": run_out, "workflow": workflow_out,
+            "note": note}
+
+
+run_workflow_tool = ToolDefinition(
+    name="run_workflow",
+    description="Run one of the user's workflows now (even if it is off — running once does not turn it on). Steps may spend model budget or send/save things. Requires user approval. Pass an idempotency_key so a retry does not run it twice.",
+    parameters={"type": "object", "properties": {
+        "workflow_id": {"type": "string"},
+        "input": {"type": "object",
+                  "description": "Values for {{input.name}} templates, e.g. {\"name\": \"value\"}"},
+        "idempotency_key": {"type": "string"}},
+        "required": ["workflow_id"], "additionalProperties": False},
+    handler=run_workflow_handler, capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def test_workflow_node_handler(  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 — tool args named
+        workflow_id: str = "", node_id: str = "",
+        node: Any = None, input: Any = None,
+        node_outputs: Any = None,
+        idempotency_key: str | None = None) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not all(isinstance(v, str) for v in (workflow_id, node_id)):
+        return {"error": "workflow_id and node_id must be text"}
+    workflow_id, node_id = workflow_id.strip(), node_id.strip()
+    if input is None:
+        input = {}
+    if node_outputs is None:
+        node_outputs = {}
+    if not isinstance(input, dict) or not isinstance(node_outputs, dict):
+        return {"error": "input and node_outputs must be objects"}
+    key, key_error = _wf_clean_key(idempotency_key)
+    if key_error:
+        return {"error": key_error}
+
+    if node is None:
+        if not workflow_id or not node_id:
+            return {"error": "Give workflow_id + node_id (a saved "
+                             "step), or a node object to test."}
+        from ..models import Workflow
+
+        async with AsyncSessionLocal() as db:
+            wf = await db.get(Workflow, workflow_id)
+            if wf is None or wf.user_id != owner_id:
+                return {"error": "Workflow not found. Use "
+                                 "list_automations to see your "
+                                 "workflows."}
+            definition = _wf_definition_of(wf)
+        node = next((n for n in definition.get("nodes") or []
+                     if isinstance(n, dict) and n.get("id") == node_id),
+                    None)
+        if node is None:
+            return {"error": f"This workflow has no step "
+                             f"{node_id!r}. get_workflow lists "
+                             "its steps."}
+    if isinstance(node, str):
+        from .structured_fallback import _loads_tolerant
+
+        node = _loads_tolerant(node)
+    if not isinstance(node, dict):
+        return {"error": "node must be an object like "
+                         "{\"id\": \"say\", \"type\": \"text\", "
+                         "\"config\": {\"template\": \"Hello\"}}"}
+    # Same shape-slip repair as a full definition, one step wide.
+    from ..workflows import normalize_draft_definition
+
+    repaired = normalize_draft_definition(
+        {"nodes": [node], "edges": []})
+    if isinstance(repaired, dict) and repaired.get("nodes"):
+        node = repaired["nodes"][0]
+
+    # Validate before any spend path: a malformed step is a
+    # pre-effect refusal, never a recorded spend.
+    from ..workflows import WorkflowError as _WfError
+    from ..workflows import validate_definition as _validate
+
+    try:
+        _validate({"nodes": [node], "edges": []})
+    except _WfError as exc:
+        return {"error": f"{exc} Nothing ran."}
+
+    async def _produce() -> dict[str, Any]:
+        from ..workflows import WorkflowError, test_single_node
+
+        async with AsyncSessionLocal() as db:
+            try:
+                result = await test_single_node(
+                    node, input, node_outputs,
+                    db=db, user_id=owner_id)
+            except WorkflowError as exc:
+                return {"error": f"{exc} Nothing ran."}
+        return {"ok": True, "node_id": node.get("id"),
+                "node_type": node.get("type"), "result": result,
+                "note": "Test only — nothing was saved. The step "
+                        "itself ran for real, so a spend/send step "
+                        "may have spent or sent."}
+
+    # A spend step test is a spend: reserve + exactly-once when
+    # keyed. A pure/read step runs directly (still approval-gated
+    # in chat, because the gate cannot see the step type).
+    if node.get("type") in _WF_SPEND_NODE_TYPES:
+        model = (node.get("config") or {}).get("model") \
+            if isinstance(node.get("config"), dict) else None
+        model = model or await _wf_default_model(owner_id)
+        return await _wf_once(
+            owner_id, scope="tool-test-workflow-node",
+            label="workflow step test", key=key, produce=_produce,
+            model_id=model,
+            text=json.dumps(node, default=str)[:4000])
+    if key:
+        return await _wf_once(
+            owner_id, scope="tool-test-workflow-node",
+            label="workflow step test", key=key, produce=_produce)
+    return await _produce()
+
+
+test_workflow_node_tool = ToolDefinition(
+    name="test_workflow_node",
+    description="Test ONE workflow step with sample input; saves nothing. Give workflow_id + node_id for a saved step, or a node object. The step runs for real (a model/send step may spend or send). Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "workflow_id": {"type": "string"},
+        "node_id": {"type": "string"},
+        "node": {"type": "object",
+                 "description": "One step: {\"id\": \"say\", \"type\": \"text\", \"config\": {\"template\": \"Hello\"}}"},
+        "input": {"type": "object",
+                  "description": "Sample values for {{input.name}}"},
+        "node_outputs": {"type": "object",
+                         "description": "Sample earlier-step outputs for {{nodes.step_id}}"},
+        "idempotency_key": {"type": "string"}},
+        "required": [], "additionalProperties": False},
+    handler=test_workflow_node_handler,
+    capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
 async def delete_life_entry_handler(entry_id: str) -> dict[str, Any]:
     owner_id = _owner()
     if not owner_id:
@@ -2268,4 +3208,8 @@ FEATURE_TOOLS = [
     extract_web_page_tool,
     # P17-CAPABILITY: everyday split/format, read-only.
     everyday_tool_tool,
+    # P47-WORKFLOW-AGENT: workflow graph create/edit/run/test.
+    get_workflow_tool, create_workflow_tool, update_workflow_tool,
+    set_workflow_enabled_tool, delete_workflow_tool,
+    run_workflow_tool, test_workflow_node_tool,
 ]
