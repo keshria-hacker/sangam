@@ -11,8 +11,20 @@ from pydantic import Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.single_call_once import (
+    KeyedIn,
+    PreEffectRefusal,
+    rollback_on_error,
+    run_create_once,
+)
+
 from .common import router
 from ..project_access import _owned_project, lock_owned_project
+
+
+class PlanItemCreate(ProjectPlanIn, KeyedIn):
+    """P46-AUTO-AGENT: create carries the intent key; edit and
+    snapshot import keep the plain ProjectPlanIn shape."""
 
 
 class PlanItemEdit(ProjectPlanIn):
@@ -74,22 +86,47 @@ async def get_project_plan(project_id: ProjectPlanId, response: Response,
 
 
 @router.post("/projects/{project_id}/plan", status_code=201)
-async def create_plan_item(project_id: ProjectPlanId, payload: ProjectPlanIn,
+async def create_plan_item(project_id: ProjectPlanId, payload: PlanItemCreate,
                            db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    await lock_owned_project(db, project_id, user.id)
-    count = await db.scalar(select(func.count()).select_from(ProjectPlanItem).where(
-        ProjectPlanItem.project_id == project_id,
-    ))
-    if count >= MAX_PROJECT_PLAN_ITEMS:
-        raise HTTPException(status_code=422, detail=f"This project already has {MAX_PROJECT_PLAN_ITEMS} plan items.")
-    await _validate_milestone(db, project_id, payload)
-    item = ProjectPlanItem(project_id=project_id, **payload.model_dump(),
-                           completed_at=datetime.now(UTC) if payload.state == "done" else None)
-    db.add(item)
-    await db.flush()
-    result = _item_out(item)
-    await db.commit()
-    return result
+    """P46-AUTO-AGENT: one claimed intent per plan-item create —
+    a retry used to duplicate the item (and eat the 500 cap).
+    Cap/milestone refusals are pre-effect and burn no intent;
+    exact title/checkpoint ride shown_once, the stored replay
+    is secret-scrubbed. Edit/delete keep their revision CAS."""
+    shown_once: dict = {}
+
+    async def _produce():
+        try:
+            await lock_owned_project(db, project_id, user.id)
+        except HTTPException as exc:
+            raise PreEffectRefusal(exc.status_code, exc.detail) from exc
+        count = await db.scalar(
+            select(func.count()).select_from(ProjectPlanItem).where(
+                ProjectPlanItem.project_id == project_id,
+            ))
+        if count >= MAX_PROJECT_PLAN_ITEMS:
+            raise PreEffectRefusal(
+                422, f"This project already has {MAX_PROJECT_PLAN_ITEMS} plan items.")
+        try:
+            await _validate_milestone(db, project_id, payload)
+        except HTTPException as exc:
+            raise PreEffectRefusal(exc.status_code, exc.detail) from exc
+        item = ProjectPlanItem(
+            project_id=project_id,
+            **payload.model_dump(exclude={"idempotency_key"}),
+            completed_at=datetime.now(UTC) if payload.state == "done" else None)
+        db.add(item)
+        await db.flush()
+        result = _item_out(item)
+        await db.commit()
+        shown_once.update(result)
+        return result
+
+    return await run_create_once(
+        user.id, scope=f"project-plan-create:{project_id}",
+        label="project plan item", kind="project",
+        key=payload.idempotency_key, produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
 
 
 @router.put("/projects/{project_id}/plan/{item_id}")

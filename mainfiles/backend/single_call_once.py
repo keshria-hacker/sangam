@@ -52,14 +52,11 @@ from pydantic import BaseModel, Field, field_validator
 # core /api/models traffic, so a top-level guardrails import would
 # pull the 85 KB module into first paint. Import it at call time
 # instead — only the spend paths below (and key validation) need it.
-from .run_history import (
-    RunOutcome,
-    append_step,
-    begin_run,
-    close_run,
-    load_replay_run,
-    scrub_replay_value,
-)
+# P46 seam: run_history stays deferred too. projects_routes (eager
+# shared, core /api/projects traffic) now imports this module for
+# KeyedIn/run_create_once, so a top-level run_history import would
+# pull the heavy module into first paint (P41 deferral pin). The
+# spend/record paths import it at call time, like run_guardrails.
 
 _STORED_CHUNK = 1800
 # The run record caps steps_json at 50,000 chars; leave room for the
@@ -155,6 +152,8 @@ def scrubbed(out: dict) -> dict:
     Scrub the parsed structure, never the JSON text: the labelled-
     secret pattern would eat a closing quote and corrupt it (P37).
     """
+    from .run_history import scrub_replay_value  # noqa: PLC0415
+
     value = scrub_replay_value(out)
     return value if isinstance(value, dict) else out
 
@@ -171,6 +170,8 @@ def _stored_steps(tool: str, payload: dict, summary) -> list[dict]:
             text = json.dumps(
                 {**scrubbed(summary or {}),
                  "_replay_summary_only": True}, default=str)
+    from .run_history import append_step  # noqa: PLC0415
+
     steps: list[dict] = []
     for start in range(0, len(text), _STORED_CHUNK):
         append_step(steps, {"kind": "tool_result", "tool": tool,
@@ -180,6 +181,11 @@ def _stored_steps(tool: str, payload: dict, summary) -> list[dict]:
 
 async def _replay(user_id: str, claim: dict, tool: str, label: str):
     """Answer a replayed intent from the original record."""
+    from .run_history import (  # noqa: PLC0415
+        load_replay_run,
+        scrub_replay_value,
+    )
+
     run = await load_replay_run(user_id, claim.get("resource_id"))
     chunks = [s.get("content") or "" for s in (run or {}).get("steps", [])
               if s.get("tool") == tool]
@@ -235,6 +241,18 @@ async def run_single_call_once(  # noqa: PLR0912, PLR0913, PLR0915 — claim + r
     model spend to gate (local op, subscription quota, extract
     save): the claim still applies, no reservation is taken.
     """
+    from .run_history import (  # noqa: PLC0415 — deferred, see top
+        RunOutcome,
+        begin_run,
+        close_run,
+        scrub_replay_value,
+    )
+    from .run_history import (  # noqa: PLC0415 — deferred, see top
+        RunOutcome,
+        begin_run,
+        close_run,
+        scrub_replay_value,
+    )
     from .run_guardrails import (  # noqa: PLC0415 — deferred, see top
         claim_run_idempotency,
         complete_run_idempotency,
@@ -324,6 +342,25 @@ async def run_single_call_once(  # noqa: PLR0912, PLR0913, PLR0915 — claim + r
                 resource_id=minted_run_id, outcome=status,
                 detail=error or "")
     return {**out, "deduplicated": False, "record_id": minted_run_id}
+
+
+def rollback_on_error(db, produce):
+    """P46-AUTO-AGENT: wrap a produce that may hold a write lock
+    (e.g. lock_owned_project's UPDATE) when it refuses. Without
+    the rollback the request transaction keeps SQLite's write
+    lock while the helper records the refusal / releases the
+    claim on another session — that write blocks until the busy
+    timeout and the claim stays ``running``, so every same-key
+    retry answers 409 forever. Success paths commit inside
+    produce and are untouched."""
+    async def _wrapped():
+        try:
+            return await produce()
+        except BaseException:
+            await db.rollback()
+            raise
+
+    return _wrapped
 
 
 async def run_create_once(  # noqa: PLR0913 — all inputs named, helper precedent

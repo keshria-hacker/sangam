@@ -72,8 +72,10 @@ def test_destructive_deletes_confirm_and_report():
 
 
 def test_timers_and_qr_names_usable():
-    chat = _read("js/features/chat/chat.js")
-    assert 'es.setAttribute("aria-hidden", "true")' in chat
+    # P46-CHAT: the elapsed span lives in the message_view template;
+    # the ticking seconds stay aria-hidden there.
+    view = _read("js/features/chat/message_view.js")
+    assert '<span class="think-elapsed" aria-hidden="true"></span>' in view
     index = _read("index.html")
     assert 'id="dictTimer" role="timer"' in index
     devices = _read("js/features/settings/devices.js")

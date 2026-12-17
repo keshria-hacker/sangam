@@ -953,6 +953,486 @@ function toBool(value) {
   throw new CellError('#VALUE!');
 }
 
+
+// P47-OFFICE: Bessel functions of integer order,
+// mirroring backend/spreadsheet.py exactly — series
+// for moderate x, Hankel asymptotic expansion for
+// x >= 15 with order <= x/2. Overflow and an
+// order/argument pair past the iteration cap are an
+// honest #NUM!.
+const EULER_GAMMA = 0.5772156649015329;
+const BESSEL_CAP = 200000;
+function besselLgamma(x0) {
+  const coeff = [0.99999999999980993, 676.5203681218851,
+    -1259.1392167224028, 771.32342877765313,
+    -176.61502916214059, 12.507343278686905,
+    -0.13857109526572012, 9.9843695780195716e-6,
+    1.5056327351493116e-7];
+  if (x0 < 0.5) {
+    return Math.log(Math.PI)
+      - Math.log(Math.abs(Math.sin(Math.PI * x0)))
+      - besselLgamma(1 - x0);
+  }
+  const x = x0 - 1;
+  let total = coeff[0];
+  for (let i = 1; i < 9; i += 1) total += coeff[i] / (x + i);
+  const t = x + 7.5;
+  return 0.5 * Math.log(2 * Math.PI)
+    + (x + 0.5) * Math.log(t) - t + Math.log(total);
+}
+function besselSeriesJi(kind, x, n) {
+  if (x === 0) return n === 0 ? 1 : 0;
+  let term = Math.exp(n * Math.log(x / 2)
+    - besselLgamma(n + 1));
+  if (!Number.isFinite(term)) throw new CellError('#NUM!');
+  let total = term;
+  const quarter = (x / 2) * (x / 2);
+  for (let k = 1; k <= BESSEL_CAP; k += 1) {
+    term *= (kind === 'J' ? -quarter : quarter) / (k * (k + n));
+    total += term;
+    if (k > x
+        && Math.abs(term) <= 1e-17 * Math.max(1, Math.abs(total))) {
+      return total;
+    }
+  }
+  throw new CellError('#NUM!');
+}
+function besselAsymptotic(kind, x, n) {
+  const terms = [1];
+  let term = 1;
+  for (let k = 1; k <= 200; k += 1) {
+    const nxt = term * (4 * n * n - (2 * k - 1) ** 2)
+      / (8 * k * x);
+    if (Math.abs(nxt) >= Math.abs(term)) break;
+    terms.push(nxt);
+    term = nxt;
+    if (Math.abs(term) < 1e-18) break;
+  }
+  if (kind === 'I') {
+    const total = terms.reduce(
+      (sum, t, k) => sum + (k % 2 === 0 ? t : -t), 0);
+    const result = Math.exp(x) / Math.sqrt(2 * Math.PI * x)
+      * total;
+    if (!Number.isFinite(result)) {
+      throw new CellError('#NUM!');
+    }
+    return result;
+  }
+  if (kind === 'K') {
+    return Math.sqrt(Math.PI / (2 * x)) * Math.exp(-x)
+      * terms.reduce((a, b) => a + b, 0);
+  }
+  let even = 0;
+  let odd = 0;
+  terms.forEach((t, k) => {
+    const signed = Math.floor(k / 2) % 2 === 0 ? t : -t;
+    if (k % 2 === 0) even += signed;
+    else odd += signed;
+  });
+  const angle = x - (n / 2 + 0.25) * Math.PI;
+  const scale = Math.sqrt(2 / (Math.PI * x));
+  return kind === 'J'
+    ? scale * (even * Math.cos(angle) - odd * Math.sin(angle))
+    : scale * (even * Math.sin(angle) + odd * Math.cos(angle));
+}
+function besselSeriesKy(kind, x, n) {
+  if (n > 100000) throw new CellError('#NUM!');
+  const logHalf = Math.log(x / 2);
+  const quarter = (x / 2) * (x / 2);
+  let first = 0;
+  if (n > 0) {
+    const q = kind === 'Y' ? quarter : -quarter;
+    let u = 1;
+    let totalU = 1;
+    for (let k = 1; k < n; k += 1) {
+      u *= q / (k * (n - k));
+      totalU += u;
+    }
+    const magnitude = Math.exp(besselLgamma(n) - n * logHalf);
+    if (!Number.isFinite(magnitude)) {
+      throw new CellError('#NUM!');
+    }
+    first = magnitude * totalU / (kind === 'Y' ? Math.PI : 2);
+    if (kind === 'Y') first = -first;
+  }
+  const q = kind === 'Y' ? -quarter : quarter;
+  let harmonicK = 0;
+  let harmonicNk = 0;
+  for (let i = 1; i <= n; i += 1) harmonicNk += 1 / i;
+  let term = 1;
+  let total = 0;
+  let done = false;
+  for (let k = 0; k < BESSEL_CAP; k += 1) {
+    const piece = (harmonicK + harmonicNk - 2 * EULER_GAMMA)
+      * term;
+    total += piece;
+    const next = k + 1;
+    harmonicK += 1 / next;
+    harmonicNk += 1 / (n + next);
+    term *= q / (next * (n + next));
+    if (next > x && Math.abs(piece)
+        <= 1e-17 * Math.max(1, Math.abs(total))) {
+      done = true;
+      break;
+    }
+  }
+  if (!done) throw new CellError('#NUM!');
+  const factor = Math.exp(n * logHalf - besselLgamma(n + 1));
+  if (!Number.isFinite(factor)) throw new CellError('#NUM!');
+  if (kind === 'Y') {
+    return first + (2 / Math.PI) * logHalf
+      * besselSeriesJi('J', x, n) - factor * total / Math.PI;
+  }
+  const sign = n % 2 ? -1 : 1;
+  return first - sign * logHalf * besselSeriesJi('I', x, n)
+    + sign * factor * total / 2;
+}
+function besselValue(kind, x, n) {
+  let result;
+  if (kind === 'J' || kind === 'I') {
+    const ax = Math.abs(x);
+    result = ax >= 15 && n <= ax / 2
+      ? besselAsymptotic(kind, ax, n)
+      : besselSeriesJi(kind, ax, n);
+    if (x < 0 && n % 2 === 1) result = -result;
+  } else if (x >= 15 && n <= x / 2) {
+    result = besselAsymptotic(kind, x, n);
+  } else {
+    result = besselSeriesKy(kind, x, n);
+  }
+  if (!Number.isFinite(result)) throw new CellError('#NUM!');
+  return result;
+}
+
+// P45-OFFICE: engineering conversions, mirroring
+// backend/spreadsheet.py exactly. Base values are
+// two's complement at a fixed width (binary 10
+// bits, octal 30, hex 40). CONVERT factors are the
+// exact definitions (LibreOffice carries slightly
+// stale constants for a few units and wrong ones
+// for flb/MTON); pond/acre are LibreOffice
+// spellings. A metric prefix scales by its
+// multiplier to the unit's power (km2/km3);
+// power null refuses prefixes.
+const BASE_WIDTHS = { BIN: [2, 10], OCT: [8, 30],
+  HEX: [16, 40] };
+const BASE_CONVERSIONS = {
+  BIN2DEC: ['BIN', 'DEC'], BIN2HEX: ['BIN', 'HEX'],
+  BIN2OCT: ['BIN', 'OCT'], DEC2BIN: ['DEC', 'BIN'],
+  DEC2HEX: ['DEC', 'HEX'], DEC2OCT: ['DEC', 'OCT'],
+  HEX2BIN: ['HEX', 'BIN'], HEX2DEC: ['HEX', 'DEC'],
+  HEX2OCT: ['HEX', 'OCT'], OCT2BIN: ['OCT', 'BIN'],
+  OCT2DEC: ['OCT', 'DEC'], OCT2HEX: ['OCT', 'HEX'],
+};
+const CONVERT_UNITS = {
+  "g": ["mass", 1, 1],
+  "sg": ["mass", 14593.902937206361, null],
+  "lbm": ["mass", 453.59237, null],
+  "u": ["mass", 1.6605390666e-24, 1],
+  "ozm": ["mass", 28.349523125, null],
+  "grain": ["mass", 0.06479891, null],
+  "cwt": ["mass", 45359.237, null],
+  "shweight": ["mass", 45359.237, null],
+  "uk_cwt": ["mass", 50802.34544, null],
+  "lcwt": ["mass", 50802.34544, null],
+  "hweight": ["mass", 50802.34544, null],
+  "stone": ["mass", 6350.29318, null],
+  "ton": ["mass", 907184.74, null],
+  "uk_ton": ["mass", 1016046.9088, null],
+  "LTON": ["mass", 1016046.9088, null],
+  "brton": ["mass", 1016046.9088, null],
+  "m": ["distance", 1, 1],
+  "mi": ["distance", 1609.344, null],
+  "Nmi": ["distance", 1852, null],
+  "in": ["distance", 0.0254, null],
+  "ft": ["distance", 0.3048, null],
+  "yd": ["distance", 0.9144, null],
+  "ang": ["distance", 1e-10, 1],
+  "ell": ["distance", 1.143, null],
+  "ly": ["distance", 9460528000000000.0, 1],
+  "parsec": ["distance", 3.08567785708313e+16, 1],
+  "pc": ["distance", 3.08567785708313e+16, 1],
+  "Picapt": ["distance", 0.000352777777777778, null],
+  "Pica": ["distance", 0.000352777777777778, null],
+  "pica": ["distance", 0.00423333333333333, null],
+  "survey_mi": ["distance", 1609.34721869444, null],
+  "yr": ["time", 31557600, null],
+  "day": ["time", 86400, null],
+  "d": ["time", 86400, null],
+  "hr": ["time", 3600, null],
+  "mn": ["time", 60, null],
+  "min": ["time", 60, null],
+  "sec": ["time", 1, 1],
+  "s": ["time", 1, 1],
+  "Pa": ["pressure", 1, 1],
+  "p": ["pressure", 1, 1],
+  "atm": ["pressure", 101325, 1],
+  "at": ["pressure", 101325, 1],
+  "mmHg": ["pressure", 133.322387415, 1],
+  "psi": ["pressure", 6894.757293168361, null],
+  "Torr": ["pressure", 133.32236842105263, null],
+  "N": ["force", 1, 1],
+  "dyn": ["force", 1e-05, 1],
+  "dy": ["force", 1e-05, 1],
+  "lbf": ["force", 4.4482216152605, null],
+  "pond": ["force", 0.00980665, 1],
+  "J": ["energy", 1, 1],
+  "e": ["energy", 1e-07, 1],
+  "c": ["energy", 4.184, 1],
+  "cal": ["energy", 4.1868, 1],
+  "eV": ["energy", 1.602176634e-19, 1],
+  "ev": ["energy", 1.602176634e-19, 1],
+  "HPh": ["energy", 2684519.537696173, null],
+  "hh": ["energy", 2684519.537696173, null],
+  "Wh": ["energy", 3600, 1],
+  "wh": ["energy", 3600, 1],
+  "flb": ["energy", 1.3558179483314003, null],
+  "BTU": ["energy", 1055.05585262, null],
+  "btu": ["energy", 1055.05585262, null],
+  "HP": ["power", 745.6998715822702, null],
+  "h": ["power", 745.6998715822702, null],
+  "PS": ["power", 735.49875, null],
+  "W": ["power", 1, 1],
+  "w": ["power", 1, 1],
+  "T": ["magnetism", 1, 1],
+  "ga": ["magnetism", 0.0001, 1],
+  "C": ["temperature", 1, null],
+  "cel": ["temperature", 1, null],
+  "F": ["temperature", 1, null],
+  "fah": ["temperature", 1, null],
+  "K": ["temperature", 1, 1],
+  "kel": ["temperature", 1, 1],
+  "Rank": ["temperature", 1, null],
+  "Reau": ["temperature", 1, null],
+  "tsp": ["volume", 0.00492892159375, null],
+  "tspm": ["volume", 0.005, null],
+  "tbs": ["volume", 0.01478676478125, null],
+  "oz": ["volume", 0.0295735295625, null],
+  "cup": ["volume", 0.2365882365, null],
+  "pt": ["volume", 0.473176473, null],
+  "us_pt": ["volume", 0.473176473, null],
+  "uk_pt": ["volume", 0.56826125, null],
+  "qt": ["volume", 0.946352946, null],
+  "uk_qt": ["volume", 1.1365225, null],
+  "gal": ["volume", 3.785411784, null],
+  "uk_gal": ["volume", 4.54609, null],
+  "l": ["volume", 1, 1],
+  "L": ["volume", 1, 1],
+  "lt": ["volume", 1, 1],
+  "ang3": ["volume", 1e-27, 3],
+  "ang^3": ["volume", 1e-27, 3],
+  "barrel": ["volume", 158.987294928, null],
+  "bushel": ["volume", 35.23907016688, null],
+  "ft3": ["volume", 28.316846592, null],
+  "ft^3": ["volume", 28.316846592, null],
+  "in3": ["volume", 0.016387064, null],
+  "in^3": ["volume", 0.016387064, null],
+  "ly3": ["volume", 8.467322986064371e+50, null],
+  "ly^3": ["volume", 8.467322986064371e+50, null],
+  "m3": ["volume", 1000, 3],
+  "m^3": ["volume", 1000, 3],
+  "mi3": ["volume", 4168181825440.58, null],
+  "mi^3": ["volume", 4168181825440.58, null],
+  "yd3": ["volume", 764.554857984, null],
+  "yd^3": ["volume", 764.554857984, null],
+  "Nmi3": ["volume", 6352182208000, null],
+  "Nmi^3": ["volume", 6352182208000, null],
+  "Picapt3": ["volume", 4.3903956618655686e-08, null],
+  "Picapt^3": ["volume", 4.3903956618655686e-08, null],
+  "Pica3": ["volume", 4.3903956618655686e-08, null],
+  "Pica^3": ["volume", 4.3903956618655686e-08, null],
+  "GRT": ["volume", 2831.6846592, null],
+  "regton": ["volume", 2831.6846592, null],
+  "MTON": ["volume", 1132.67386368, null],
+  "uk_acre": ["area", 4046.8564224, null],
+  "us_acre": ["area", 4046.87260987425, null],
+  "acre": ["area", 4046.8564224, null],
+  "ang2": ["area", 1e-20, 2],
+  "ang^2": ["area", 1e-20, 2],
+  "ar": ["area", 100, 1],
+  "ft2": ["area", 0.09290304, null],
+  "ft^2": ["area", 0.09290304, null],
+  "ha": ["area", 10000, null],
+  "in2": ["area", 0.00064516, null],
+  "in^2": ["area", 0.00064516, null],
+  "ly2": ["area", 8.9501590038784e+31, null],
+  "ly^2": ["area", 8.9501590038784e+31, null],
+  "m2": ["area", 1, 2],
+  "m^2": ["area", 1, 2],
+  "Morgen": ["area", 2500, null],
+  "mi2": ["area", 2589988.110336, null],
+  "mi^2": ["area", 2589988.110336, null],
+  "Nmi2": ["area", 3429904, null],
+  "Nmi^2": ["area", 3429904, null],
+  "Picapt2": ["area", 1.2445216049382715e-07, null],
+  "Picapt^2": ["area", 1.2445216049382715e-07, null],
+  "Pica2": ["area", 1.2445216049382715e-07, null],
+  "Pica^2": ["area", 1.2445216049382715e-07, null],
+  "yd2": ["area", 0.83612736, null],
+  "yd^2": ["area", 0.83612736, null],
+  "bit": ["information", 1, 1],
+  "byte": ["information", 8, 1],
+  "admkn": ["speed", 0.5144444, null],
+  "kn": ["speed", 0.5144444444444445, null],
+  "m/h": ["speed", 0.0002777777777777778, 1],
+  "m/hr": ["speed", 0.0002777777777777778, 1],
+  "m/s": ["speed", 1, 1],
+  "m/sec": ["speed", 1, 1],
+  "mph": ["speed", 0.44704, null],
+};
+const CONVERT_PREFIXES = {
+  Y: 1e24, Z: 1e21, E: 1e18, P: 1e15, T: 1e12,
+  G: 1e9, M: 1e6, k: 1e3, h: 1e2, da: 1e1, e: 1e1,
+  d: 1e-1, c: 1e-2, m: 1e-3, u: 1e-6, n: 1e-9,
+  p: 1e-12, f: 1e-15, a: 1e-18, z: 1e-21, y: 1e-24,
+};
+const CONVERT_BINARY_PREFIXES = {
+  Yi: 2 ** 80, Zi: 2 ** 70, Ei: 2 ** 60, Pi: 2 ** 50,
+  Ti: 2 ** 40, Gi: 2 ** 30, Mi: 2 ** 20, ki: 2 ** 10,
+};
+function convertUnit(text) {
+  // [group, factor, base name]; unknown is #N/A.
+  // Exact spellings win first ("min" a minute, "c"
+  // a calorie, "h" horsepower).
+  if (Object.hasOwn(CONVERT_UNITS, text)) {
+    const [group, factor] = CONVERT_UNITS[text];
+    return [group, factor, text];
+  }
+  for (const [prefixes, binary] of [
+    [CONVERT_BINARY_PREFIXES, true],
+    [CONVERT_PREFIXES, false]]) {
+    const ordered = Object.keys(prefixes)
+      .sort((x, y) => y.length - x.length);
+    for (const prefix of ordered) {
+      if (!text.startsWith(prefix)) continue;
+      const rest = text.slice(prefix.length);
+      if (!Object.hasOwn(CONVERT_UNITS, rest)) continue;
+      const [group, factor, power] = CONVERT_UNITS[rest];
+      if (power === null) continue;
+      if (binary && group !== 'information') continue;
+      return [group, factor * prefixes[prefix] ** power,
+        rest];
+    }
+  }
+  throw new CellError('#N/A');
+}
+function convertTemperature(number, fromUnit, toUnit) {
+  const [, fromFactor, fromBase] = fromUnit;
+  const [, toFactor, toBase] = toUnit;
+  let celsius;
+  if (fromBase === 'C' || fromBase === 'cel') {
+    celsius = number;
+  } else if (fromBase === 'F' || fromBase === 'fah') {
+    celsius = (number - 32) * 5 / 9;
+  } else if (fromBase === 'K' || fromBase === 'kel') {
+    celsius = number * fromFactor - 273.15;
+  } else if (fromBase === 'Rank') {
+    celsius = number * 5 / 9 - 273.15;
+  } else {
+    celsius = number * 1.25;
+  }
+  if (toBase === 'C' || toBase === 'cel') return celsius;
+  if (toBase === 'F' || toBase === 'fah') {
+    return celsius * 9 / 5 + 32;
+  }
+  if (toBase === 'K' || toBase === 'kel') {
+    return (celsius + 273.15) / toFactor;
+  }
+  if (toBase === 'Rank') return (celsius + 273.15) * 9 / 5;
+  return celsius / 1.25;
+}
+// Complex numbers ride as text ("3+4i", "3+4j").
+// Parsing is strict: no spaces, suffix i or j only.
+const COMPLEX_NUM = '(?:\\d+\\.?\\d*|\\.\\d+)'
+  + '(?:[eE][+-]?\\d+)?';
+const COMPLEX_RE = new RegExp(
+  `^([+-]?${COMPLEX_NUM})?`
+  + `([+-](?:${COMPLEX_NUM})?[ij])?$`);
+const COMPLEX_IMAG_RE = new RegExp(
+  `^([+-]?(?:${COMPLEX_NUM})?)([ij])$`);
+function parseComplex(value) {
+  if (value === null || value === undefined
+      || value === MISSING) return [0, 0, null];
+  if (typeof value === 'boolean') {
+    return [value ? 1 : 0, 0, null];
+  }
+  if (typeof value === 'number') return [value, 0, null];
+  if (typeof value !== 'string' || !value) {
+    throw new CellError('#NUM!');
+  }
+  let match = COMPLEX_IMAG_RE.exec(value);
+  if (match) {
+    const coeff = match[1];
+    const imag = coeff === '' || coeff === '+' ? 1
+      : coeff === '-' ? -1 : Number(coeff);
+    return [0, imag, match[2]];
+  }
+  match = COMPLEX_RE.exec(value);
+  if (!match || (match[1] === undefined
+      && match[2] === undefined)) {
+    throw new CellError('#NUM!');
+  }
+  const real = match[1] ? Number(match[1]) : 0;
+  if (!match[2]) return [real, 0, null];
+  const coeff = match[2].slice(0, -1);
+  const imag = coeff === '+' ? 1
+    : coeff === '-' ? -1 : Number(coeff);
+  return [real, imag, match[2].slice(-1)];
+}
+function complexNumberText(value) {
+  // 15 significant digits, plain between 1e-4 and
+  // 1e15, scientific outside; built from
+  // toExponential(14) like the Python .14e form.
+  if (value === 0) return '0';
+  const sign = value < 0 ? '-' : '';
+  const [mantissa, expText] = Math.abs(value)
+    .toExponential(14).split('e');
+  const exponent = Number(expText);
+  const digits = mantissa.replace('.', '')
+    .replace(/0+$/, '') || '0';
+  if (exponent >= -4 && exponent < 15) {
+    let plain;
+    if (exponent >= digits.length - 1) {
+      plain = digits
+        + '0'.repeat(exponent - digits.length + 1);
+    } else if (exponent >= 0) {
+      plain = `${digits.slice(0, exponent + 1)}.`
+        + digits.slice(exponent + 1);
+    } else {
+      plain = `0.${'0'.repeat(-exponent - 1)}${digits}`;
+    }
+    return sign + plain;
+  }
+  const head = digits[0]
+    + (digits.length > 1 ? `.${digits.slice(1)}` : '');
+  return `${sign}${head}e${exponent >= 0 ? '+' : '-'}`
+    + String(Math.abs(exponent)).padStart(2, '0');
+}
+function complexText(real, imag, suffix) {
+  if (imag === 0) return complexNumberText(real);
+  if (real === 0) {
+    if (imag === 1) return suffix;
+    if (imag === -1) return `-${suffix}`;
+    return complexNumberText(imag) + suffix;
+  }
+  const coeff = Math.abs(imag) === 1 ? ''
+    : complexNumberText(Math.abs(imag));
+  return complexNumberText(real)
+    + (imag > 0 ? '+' : '-') + coeff + suffix;
+}
+function complexResult(real, imag, suffix) {
+  if (!Number.isFinite(real) || !Number.isFinite(imag)) {
+    throw new CellError('#NUM!');
+  }
+  return complexText(real, imag, suffix);
+}
+function complexDivide(a, b, c, d) {
+  if (c === 0 && d === 0) throw new CellError('#NUM!');
+  const scale = c * c + d * d;
+  return [(a * c + b * d) / scale,
+    (b * c - a * d) / scale];
+}
+
 // P30-OFFICE daily-driver formula parity, mirroring
 // backend/spreadsheet.py: wildcards, criteria, lookups.
 function compareValues(op, left, right) {
@@ -1953,11 +2433,9 @@ class Evaluator {
     // A LAMBDA written there, a LET-bound lambda, or a
     // defined name holding one. Anything else is #CALC!;
     // an unknown name stays #NAME? from the name read.
-    const value = this.node(node, sheetIdx);
-    if (!(value instanceof LambdaValue)) {
-      throw new CellError('#CALC!');
-    }
-    return value;
+    // P50-OFFICE: an eta-reduced name (SUM, ...) reads
+    // as a lambda here too, as in Excel.
+    return this.aggregator(node, sheetIdx, '#CALC!')[0];
   }
   helperScalar(value) {
     if (value === MISSING) return 0;
@@ -2099,7 +2577,11 @@ class Evaluator {
         // P43-OFFICE: ROW/COLUMN of a range spills.
         'ROW', 'COLUMN',
         // P44-OFFICE: matrix results spill.
-        'MMULT', 'MINVERSE', 'MUNIT']
+        'MMULT', 'MINVERSE', 'MUNIT',
+        // P47-OFFICE: FREQUENCY and EXPAND spill.
+        'FREQUENCY', 'EXPAND',
+        // P50-OFFICE: aggregation results spill.
+        'GROUPBY', 'PIVOTBY', 'TRIMRANGE']
         .includes(node.name)) return true;
       if (node.name === 'LET' && node.args.length) {
         return this.couldSpill(node.args[node.args.length - 1]);
@@ -2353,6 +2835,7 @@ class Evaluator {
     }
     if (Array.isArray(anchor)) {
       this.cache.set(key, anchor[0]);
+      if (anchor[0] instanceof CellError) throw anchor[0];
       return anchor[0];
     }
     this.visiting.add(key);
@@ -2364,6 +2847,7 @@ class Evaluator {
         throw new CellError('#CALC!');
       }
       if (value === MISSING) value = 0;
+      if (value instanceof CellError) throw value;
       if (Array.isArray(value)) {
         if (value.length === 1) {
           value = value[0] === MISSING ? 0 : value[0];
@@ -2377,6 +2861,7 @@ class Evaluator {
           [value] = shaped;
         }
       }
+      if (value instanceof CellError) throw value;
       this.cache.set(key, value);
       return value;
     } catch (err) {
@@ -6301,6 +6786,1573 @@ class Evaluator {
     return guard(name.startsWith('DSTDEV')
       ? Math.sqrt(variance) : variance);
   }
+  p45Call(name, args, sheetIdx) {
+    // P45-OFFICE: the engineering conversions
+    // recorded in P44 — base conversions, CONVERT,
+    // COMPLEX and the IM* family, mirroring Python
+    // _p45_call exactly, including where Excel wins
+    // over LibreOffice (#NUM!/#N/A codes, exact
+    // CONVERT factors, a complex coefficient of 1
+    // omitted). IMQUOTIENT/IMCOTH calculate in
+    // Sangam only (#NAME? in Excel/LibreOffice).
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    if (Object.hasOwn(BASE_CONVERSIONS, name)) {
+      const [src, dst] = BASE_CONVERSIONS[name];
+      arity(1, dst !== 'DEC' ? 2 : 1);
+      let places = null;
+      if (args.length === 2) {
+        const rawPlaces = scalar(1);
+        if (rawPlaces !== MISSING) {
+          if (typeof rawPlaces === 'boolean') {
+            throw new CellError('#NUM!');
+          }
+          places = Math.trunc(toNumber(rawPlaces));
+          if (places < 1 || places > 10) {
+            throw new CellError('#NUM!');
+          }
+        }
+      }
+      let value;
+      if (src === 'DEC') {
+        value = Math.trunc(toNumber(scalar(0)));
+      } else {
+        const raw = scalar(0);
+        let text;
+        if (typeof raw === 'boolean') {
+          text = raw ? '1' : '0';
+        } else if (typeof raw === 'number') {
+          if (raw < 0 || Math.trunc(raw) !== raw) {
+            throw new CellError('#NUM!');
+          }
+          text = String(raw);
+        } else if (typeof raw === 'string') {
+          text = raw;
+        } else if (raw === null || raw === undefined
+            || raw === MISSING) {
+          text = '';
+        } else {
+          throw new CellError('#NUM!');
+        }
+        const [base, width] = BASE_WIDTHS[src];
+        const digits = '0123456789ABCDEF'.slice(0, base);
+        if (text.length > 10
+            || ![...text.toUpperCase()]
+              .every((ch) => digits.includes(ch))) {
+          throw new CellError('#NUM!');
+        }
+        const unsigned = text
+          ? parseInt(text, base) : 0;
+        value = unsigned >= 2 ** (width - 1)
+          ? unsigned - 2 ** width : unsigned;
+      }
+      if (dst === 'DEC') return value;
+      const [base, width] = BASE_WIDTHS[dst];
+      const low = -(2 ** (width - 1));
+      const high = 2 ** (width - 1) - 1;
+      if (value < low || value > high) {
+        throw new CellError('#NUM!');
+      }
+      if (value < 0) {
+        // Full 10-character two's complement; places
+        // validated above but ignored (verified).
+        return (value + 2 ** width).toString(base)
+          .toUpperCase().padStart(10, '0');
+      }
+      let out = value.toString(base).toUpperCase();
+      if (places !== null) {
+        if (places < out.length) {
+          throw new CellError('#NUM!');
+        }
+        out = out.padStart(places, '0');
+      }
+      return out;
+    }
+    if (name === 'CONVERT') {
+      arity(3);
+      const number = toNumber(scalar(0));
+      const units = [1, 2].map((i) => {
+        const raw = scalar(i);
+        if (typeof raw !== 'string') {
+          throw new CellError('#N/A');
+        }
+        return convertUnit(raw);
+      });
+      const [[fromGroup, fromFactor],
+        [toGroup, toFactor]] = units;
+      if (fromGroup !== toGroup) {
+        throw new CellError('#N/A');
+      }
+      if (fromGroup === 'temperature') {
+        return guard(convertTemperature(
+          number, units[0], units[1]));
+      }
+      return guard(number * fromFactor / toFactor);
+    }
+    if (name === 'COMPLEX') {
+      arity(2, 3);
+      const real = toNumber(scalar(0));
+      const imag = toNumber(scalar(1));
+      let suffix = 'i';
+      if (args.length === 3) {
+        const raw = scalar(2);
+        if (raw !== MISSING) {
+          if (raw !== 'i' && raw !== 'j') {
+            throw new CellError('#VALUE!');
+          }
+          suffix = raw;
+        }
+      }
+      return complexText(real, imag, suffix);
+    }
+    const complexArg = (i) => parseComplex(scalar(i));
+    if (name === 'IMSUM' || name === 'IMPRODUCT') {
+      if (!args.length) throw new CellError('#VALUE!');
+      const parts = args.map((_, i) => complexArg(i));
+      const suffix = (parts.find((p) => p[2]) || [])[2]
+        || 'i';
+      let real;
+      let imag;
+      if (name === 'IMSUM') {
+        real = parts.reduce((sum, p) => sum + p[0], 0);
+        imag = parts.reduce((sum, p) => sum + p[1], 0);
+      } else {
+        real = 1;
+        imag = 0;
+        for (const [r, i] of parts) {
+          [real, imag] = [real * r - imag * i,
+            real * i + imag * r];
+        }
+      }
+      return complexResult(real, imag, suffix);
+    }
+    if (['IMSUB', 'IMDIV', 'IMQUOTIENT'].includes(name)) {
+      arity(2);
+      const [a, b, suffixA] = complexArg(0);
+      const [c, d, suffixB] = complexArg(1);
+      const suffix = suffixA || suffixB || 'i';
+      if (name === 'IMSUB') {
+        return complexResult(a - c, b - d, suffix);
+      }
+      return complexResult(
+        ...complexDivide(a, b, c, d), suffix);
+    }
+    if (name === 'IMPOWER') {
+      arity(2);
+      const [a, b, suffix0] = complexArg(0);
+      const suffix = suffix0 || 'i';
+      const power = toNumber(scalar(1));
+      if (a === 0 && b === 0) {
+        if (power <= 0) throw new CellError('#NUM!');
+        return complexResult(0, 0, suffix);
+      }
+      const radius = Math.hypot(a, b) ** power;
+      const angle = power * Math.atan2(b, a);
+      return complexResult(
+        radius * Math.cos(angle),
+        radius * Math.sin(angle), suffix);
+    }
+    arity(1);
+    const [a, b, suffix0] = complexArg(0);
+    const suffix = suffix0 || 'i';
+    if (name === 'IMABS') return guard(Math.hypot(a, b));
+    if (name === 'IMREAL') return guard(a);
+    if (name === 'IMAGINARY') return guard(b);
+    if (name === 'IMARGUMENT') {
+      if (a === 0 && b === 0) {
+        throw new CellError('#NUM!');
+      }
+      return Math.atan2(b, a);
+    }
+    if (name === 'IMCONJUGATE') {
+      return complexResult(a, -b, suffix);
+    }
+    if (name === 'IMEXP') {
+      const scale = Math.exp(a);
+      return complexResult(
+        scale * Math.cos(b), scale * Math.sin(b),
+        suffix);
+    }
+    if (['IMLN', 'IMLOG10', 'IMLOG2'].includes(name)) {
+      if (a === 0 && b === 0) {
+        throw new CellError('#NUM!');
+      }
+      const radius = Math.hypot(a, b);
+      const angle = Math.atan2(b, a);
+      if (name === 'IMLN') {
+        return complexResult(
+          Math.log(radius), angle, suffix);
+      }
+      if (name === 'IMLOG10') {
+        return complexResult(
+          Math.log10(radius), angle / Math.log(10),
+          suffix);
+      }
+      return complexResult(
+        Math.log2(radius), angle / Math.log(2), suffix);
+    }
+    if (name === 'IMSQRT') {
+      const radius = Math.hypot(a, b);
+      const real = Math.sqrt((radius + a) / 2);
+      let imag = Math.sqrt((radius - a) / 2);
+      if (b < 0) imag = -imag;
+      return complexResult(real, imag, suffix);
+    }
+    const pair = (kind) => {
+      if (kind === 'sin') {
+        return [Math.sin(a) * Math.cosh(b),
+          Math.cos(a) * Math.sinh(b)];
+      }
+      if (kind === 'cos') {
+        return [Math.cos(a) * Math.cosh(b),
+          -Math.sin(a) * Math.sinh(b)];
+      }
+      if (kind === 'sinh') {
+        return [Math.sinh(a) * Math.cos(b),
+          Math.cosh(a) * Math.sin(b)];
+      }
+      return [Math.cosh(a) * Math.cos(b),
+        Math.sinh(a) * Math.sin(b)];
+    };
+    const shapes = {
+      IMSIN: ['sin', null], IMCOS: ['cos', null],
+      IMSINH: ['sinh', null], IMCOSH: ['cosh', null],
+      IMTAN: ['sin', 'cos'], IMCOT: ['cos', 'sin'],
+      IMSEC: [null, 'cos'], IMCSC: [null, 'sin'],
+      IMSECH: [null, 'cosh'], IMCSCH: [null, 'sinh'],
+      IMCOTH: ['cosh', 'sinh'],
+    };
+    const [top, bottom] = shapes[name];
+    if (bottom === null) {
+      const [real, imag] = pair(top);
+      return complexResult(real, imag, suffix);
+    }
+    const [numR, numI] = top === null ? [1, 0] : pair(top);
+    const [denR, denI] = pair(bottom);
+    return complexResult(
+      ...complexDivide(numR, numI, denR, denI), suffix);
+  }
+  p46Call(name, args, sheetIdx) {
+    // P46-OFFICE: the recorded tail — SUMX2MY2/
+    // SUMX2PY2/SUMXMY2, RANDARRAY and ARRAYTOTEXT/
+    // VALUETOTEXT/NUMBERVALUE, mirroring Python
+    // _p46_call exactly, including where Excel wins
+    // over LibreOffice (NUMBERVALUE empty text is
+    // 0, only a separator's first character counts,
+    // omitted separators are "." and ","). SUMX*
+    // ride bare in files; NUMBERVALUE rides _xlfn.
+    // in XLSX and bare in ODS; RANDARRAY
+    // (_xlfn._xlws.) and ARRAYTOTEXT/VALUETOTEXT
+    // (_xlfn.) are preserved under those spellings
+    // in ODS, where LibreOffice 24.2 reads them
+    // #NAME? and the export note names them.
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    if (['SUMX2MY2', 'SUMX2PY2', 'SUMXMY2'].includes(name)) {
+      arity(2);
+      const grids = args.map((a) => this.grid(a, sheetIdx));
+      const rows = grids[0].length;
+      const cols = grids[0][0].length;
+      if (grids[1].length !== rows
+          || grids[1][0].length !== cols) {
+        throw new CellError('#VALUE!');
+      }
+      const element = (value) => (value instanceof Date
+        ? aNumber(value) : toNumber(value));
+      let total = 0;
+      for (let r = 0; r < rows; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          const x = element(grids[0][r][c]);
+          const y = element(grids[1][r][c]);
+          if (name === 'SUMX2MY2') total += x * x - y * y;
+          else if (name === 'SUMX2PY2') total += x * x + y * y;
+          else total += (x - y) * (x - y);
+        }
+      }
+      return guard(total);
+    }
+    if (name === 'RANDARRAY') {
+      // Volatile, honestly, like RAND (P37-OFFICE).
+      arity(0, 5);
+      const dimension = (i) => {
+        if (i >= args.length) return 1;
+        const raw = scalar(i);
+        if (raw === MISSING) return 1;
+        if (raw === null || raw === undefined) {
+          throw new CellError('#CALC!');
+        }
+        return Math.trunc(toNumber(raw));
+      };
+      const rows = dimension(0);
+      const cols = dimension(1);
+      if (rows < 1 || cols < 1) {
+        throw new CellError('#CALC!');
+      }
+      if (rows * cols > MAX_RANGE_CELLS) {
+        throw new CellError('#VALUE!');
+      }
+      const bound = (i, fallback) => {
+        if (i >= args.length) return fallback;
+        const raw = scalar(i);
+        if (raw === MISSING || raw === null
+            || raw === undefined) return fallback;
+        return toNumber(raw);
+      };
+      const low = bound(2, 0);
+      const high = bound(3, 1);
+      let whole = false;
+      if (args.length === 5) {
+        const raw = scalar(4);
+        if (raw !== MISSING && raw !== null
+            && raw !== undefined) whole = toBool(raw);
+      }
+      if (low > high) throw new CellError('#VALUE!');
+      if (whole && (Math.trunc(low) !== low
+          || Math.trunc(high) !== high)) {
+        throw new CellError('#VALUE!');
+      }
+      const values = Array.from(
+        { length: rows * cols }, () => (whole
+          ? low + Math.floor(
+            Math.random() * (high - low + 1))
+          : guard(low + Math.random() * (high - low))));
+      return makeArray(values, rows, cols);
+    }
+    if (name === 'ARRAYTOTEXT' || name === 'VALUETOTEXT') {
+      arity(1, 2);
+      let fmt = 0;
+      if (args.length === 2) {
+        const raw = scalar(1);
+        if (raw !== MISSING && raw !== null
+            && raw !== undefined) {
+          fmt = Math.trunc(toNumber(raw));
+        }
+        if (fmt !== 0 && fmt !== 1) {
+          throw new CellError('#VALUE!');
+        }
+      }
+      const render = (value) => {
+        // Errors render as their code text, as in
+        // Excel — they never propagate here.
+        if (value instanceof CellError) return value.code;
+        if (value instanceof LambdaValue) {
+          throw new CellError('#CALC!');
+        }
+        if (value === OMITTED) {
+          throw new CellError('#VALUE!');
+        }
+        if (value === null || value === undefined
+            || value === MISSING) return '';
+        if (typeof value === 'boolean') {
+          return value ? 'TRUE' : 'FALSE';
+        }
+        if (value instanceof Date) {
+          return complexNumberText(aNumber(value));
+        }
+        if (typeof value === 'number') {
+          return complexNumberText(value);
+        }
+        const text = String(value);
+        return fmt === 1
+          ? `"${text.replaceAll('"', '""')}"` : text;
+      };
+      // Tolerant evaluation: error cells ride as
+      // elements so they can render as text.
+      this.tolerant += 1;
+      let value;
+      try {
+        try {
+          value = this.node(args[0], sheetIdx);
+        } catch (err) {
+          if (!(err instanceof CellError)) throw err;
+          value = err;
+        }
+      } finally {
+        this.tolerant -= 1;
+      }
+      if (name === 'VALUETOTEXT') {
+        if (Array.isArray(value)) {
+          const rendered = value.map(render);
+          return value.rows !== undefined
+            ? makeArray(rendered, value.rows, value.cols)
+            : makeArray(rendered, 1, rendered.length);
+        }
+        return guard(render(value));
+      }
+      let grid;
+      if (Array.isArray(value) && value.rows !== undefined) {
+        grid = gridOf(value);
+      } else if (Array.isArray(value)) {
+        grid = [[...value]];
+      } else if (value === null || value === undefined
+          || value === MISSING) {
+        // A lone blank is #VALUE! in Excel
+        // (ARRAYTOTEXT("") is {""} strict).
+        throw new CellError('#VALUE!');
+      } else {
+        grid = [[value]];
+      }
+      if (fmt === 0) {
+        return guard(grid.flat().map(render).join(', '));
+      }
+      return guard(`{${grid.map(
+        (row) => row.map(render).join(',')).join(';')}}`);
+    }
+    // NUMBERVALUE
+    arity(1, 3);
+    const separators = [];
+    [[1, '.'], [2, ',']].forEach(([i, fallback]) => {
+      if (i >= args.length) {
+        separators.push(fallback);
+        return;
+      }
+      const raw = scalar(i);
+      if (raw === MISSING || raw === null
+          || raw === undefined) {
+        separators.push(fallback);
+      } else if (typeof raw === 'string' && raw) {
+        // Only the first character counts (Excel;
+        // LibreOffice Err:502).
+        separators.push(raw[0]);
+      } else {
+        throw new CellError('#VALUE!');
+      }
+    });
+    const [decimalSep, groupSep] = separators;
+    if (decimalSep === groupSep) {
+      throw new CellError('#VALUE!');
+    }
+    const parse = (value) => {
+      if (value instanceof CellError) throw value;
+      if (value instanceof LambdaValue) {
+        throw new CellError('#CALC!');
+      }
+      if (value === OMITTED) throw new CellError('#VALUE!');
+      if (value === null || value === undefined
+          || value === MISSING) return 0;
+      if (typeof value === 'boolean'
+          || typeof value === 'number'
+          || value instanceof Date) {
+        // A non-text value passes through (TRUE
+        // verified in LibreOffice).
+        return value;
+      }
+      let text = String(value).replaceAll(' ', '');
+      if (!text) return 0;
+      let percent = 0;
+      while (text.endsWith('%')) {
+        percent += 1;
+        text = text.slice(0, -1);
+      }
+      if (!text) return 0;
+      let sign = 1;
+      if (text[0] === '+' || text[0] === '-') {
+        sign = text[0] === '-' ? -1 : 1;
+        text = text.slice(1);
+      }
+      let exponent = 0;
+      if (!'eE'.includes(decimalSep)
+          && !'eE'.includes(groupSep)) {
+        const at = text.search(/[eE]/);
+        if (at >= 0) {
+          const expText = text.slice(at + 1);
+          if (!/^[+-]?\d+$/.test(expText)) {
+            throw new CellError('#VALUE!');
+          }
+          exponent = Number(expText);
+          text = text.slice(0, at);
+        }
+      }
+      if (text.split(decimalSep).length > 2) {
+        throw new CellError('#VALUE!');
+      }
+      const [wholeRaw, fraction = ''] = text.split(decimalSep);
+      if (fraction.includes(groupSep)) {
+        throw new CellError('#VALUE!');
+      }
+      const whole = wholeRaw.replaceAll(groupSep, '');
+      if (!whole && !fraction) {
+        throw new CellError('#VALUE!');
+      }
+      if ((whole && !/^\d+$/.test(whole))
+          || (fraction && !/^\d+$/.test(fraction))) {
+        throw new CellError('#VALUE!');
+      }
+      const number = Number(
+        `${whole || '0'}.${fraction || '0'}e${exponent}`);
+      return guard(sign * number / 100 ** percent);
+    };
+    const value = this.node(args[0], sheetIdx);
+    if (Array.isArray(value)) {
+      const parsed = value.map(parse);
+      return value.rows !== undefined
+        ? makeArray(parsed, value.rows, value.cols)
+        : makeArray(parsed, 1, parsed.length);
+    }
+    return parse(value);
+  }
+  p47Call(name, args, sheetIdx) {
+    // P47-OFFICE: BESSELI/J/K/Y, DELTA, GESTEP,
+    // FREQUENCY, REPLACE, EXPAND and ENCODEURL,
+    // mirroring Python _p47_call exactly. The first
+    // eight are pre-2007 and ride bare in files
+    // (LibreOffice calculates them, verified);
+    // EXPAND rides _xlfn._xlws., preserved in ODS
+    // where LibreOffice 24.2 reads it #NAME?
+    // (verified); ENCODEURL rides _xlfn. in XLSX
+    // and COM.MICROSOFT. in ODS, calculating in
+    // LibreOffice both ways (verified). Bessel
+    // values are the accurate series values;
+    // LibreOffice/Excel BESSELK differs by about
+    // 1e-8 relative (their approximation).
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => {
+      const value = scalar(i);
+      return value instanceof Date
+        ? aNumber(value) : toNumber(value);
+    };
+    if (['BESSELI', 'BESSELJ', 'BESSELK', 'BESSELY']
+      .includes(name)) {
+      arity(2);
+      const x = num(0);
+      const order = Math.trunc(num(1));
+      if (order < 0) throw new CellError('#NUM!');
+      const kind = name.slice(-1);
+      if ((kind === 'K' || kind === 'Y') && x <= 0) {
+        throw new CellError('#NUM!');
+      }
+      return guard(besselValue(kind, x, order));
+    }
+    if (name === 'DELTA' || name === 'GESTEP') {
+      arity(1, 2);
+      const value = num(0);
+      const other = args.length === 2 ? num(1) : 0;
+      if (name === 'DELTA') return value === other ? 1 : 0;
+      return value >= other ? 1 : 0;
+    }
+    if (name === 'FREQUENCY') {
+      arity(2);
+      const readings = (arg) => {
+        // A range/array reads element by element
+        // (text and blanks ignored, booleans count);
+        // a scalar must be a number (verified).
+        const value = this.node(arg, sheetIdx);
+        if (Array.isArray(value)) {
+          const out = [];
+          for (const item of value) {
+            if (item instanceof CellError) throw item;
+            if (typeof item === 'boolean') {
+              out.push(item ? 1 : 0);
+            } else if (typeof item === 'number') {
+              out.push(item);
+            } else if (item instanceof Date) {
+              out.push(aNumber(item));
+            }
+          }
+          return out;
+        }
+        if (typeof value === 'boolean') {
+          return [value ? 1 : 0];
+        }
+        if (typeof value === 'number') return [value];
+        if (value instanceof Date) return [aNumber(value)];
+        throw new CellError('#VALUE!');
+      };
+      const data = readings(args[0]);
+      const bins = readings(args[1]).sort((a, b) => a - b);
+      const counts = [];
+      let counted = 0;
+      for (const edge of bins) {
+        const upto = data.filter((v) => v <= edge).length;
+        counts.push(upto - counted);
+        counted = upto;
+      }
+      counts.push(data.length - counted);
+      return makeArray(counts, counts.length, 1);
+    }
+    if (name === 'REPLACE') {
+      arity(4);
+      const text = valueToText(scalar(0));
+      const start = Math.trunc(num(1));
+      const count = Math.trunc(num(2));
+      if (start < 1 || count < 0) {
+        throw new CellError('#VALUE!');
+      }
+      const inserted = valueToText(scalar(3));
+      return guard(text.slice(0, start - 1) + inserted
+        + text.slice(start - 1 + count));
+    }
+    if (name === 'EXPAND') {
+      arity(2, 4);
+      const grid = this.grid(args[0], sheetIdx);
+      const curRows = grid.length;
+      const curCols = curRows ? grid[0].length : 0;
+      const dimension = (i, current) => {
+        if (i >= args.length) return current;
+        const raw = scalar(i);
+        if (raw === MISSING) return current;
+        return Math.trunc(toNumber(raw));
+      };
+      const rows = dimension(1, curRows);
+      const cols = dimension(2, curCols);
+      if (rows < curRows || cols < curCols
+          || rows * cols > MAX_RANGE_CELLS) {
+        throw new CellError('#VALUE!');
+      }
+      let pad = new CellError('#N/A');
+      if (args.length === 4) {
+        let raw;
+        try {
+          raw = this.node(args[3], sheetIdx);
+        } catch (err) {
+          if (!(err instanceof CellError)) throw err;
+          raw = err;
+        }
+        if (Array.isArray(raw)) {
+          if (raw.length !== 1) {
+            throw new CellError('#VALUE!');
+          }
+          [raw] = raw;
+        }
+        if (raw instanceof LambdaValue) {
+          throw new CellError('#CALC!');
+        }
+        if (raw !== MISSING) pad = raw;
+      }
+      const out = [];
+      for (let r = 0; r < rows; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          out.push(r < curRows && c < curCols
+            ? grid[r][c] : pad);
+        }
+      }
+      return makeArray(out, rows, cols);
+    }
+    // ENCODEURL
+    arity(1);
+    const encode = (value) => {
+      if (value instanceof CellError) throw value;
+      const text = valueToText(value);
+      const safe = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+        + 'abcdefghijklmnopqrstuvwxyz0123456789-_.~';
+      let out = '';
+      for (const byte of new TextEncoder().encode(text)) {
+        const ch = String.fromCharCode(byte);
+        out += safe.includes(ch)
+          ? ch
+          : `%${byte.toString(16).toUpperCase()
+            .padStart(2, '0')}`;
+      }
+      return guard(out);
+    };
+    const value = this.node(args[0], sheetIdx);
+    if (Array.isArray(value)) {
+      const encoded = value.map(encode);
+      return value.rows !== undefined
+        ? makeArray(encoded, value.rows, value.cols)
+        : makeArray(encoded, 1, encoded.length);
+    }
+    return encode(value);
+  }
+  p48Call(name, args, sheetIdx) {
+    // P48-OFFICE: the reference-inspection family,
+    // mirroring Python _p48_call exactly. HYPERLINK
+    // and AREAS ride bare in files; ISFORMULA,
+    // FORMULATEXT, SHEET and SHEETS ride _xlfn. in
+    // XLSX (bare reads #NAME? in LibreOffice,
+    // verified), bare in ODS except FORMULATEXT,
+    // whose native ODS spelling is FORMULA
+    // (verified both ways). CELL/INFO stay #NAME?:
+    // their platform/format answers would need a
+    // faked Excel identity.
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const bounds = () => {
+      try {
+        return this.refBounds(args[0], sheetIdx);
+      } catch (err) {
+        if (err instanceof CellError
+            && (err.code === '#VALUE!'
+              || err.code === '#NAME?')) return null;
+        throw err;
+      }
+    };
+    if (name === 'HYPERLINK') {
+      arity(1, 2);
+      const link = valueToText(this.scalar(args[0], sheetIdx));
+      if (args.length === 2) {
+        return guard(valueToText(
+          this.scalar(args[1], sheetIdx)));
+      }
+      return guard(link);
+    }
+    if (name === 'ISFORMULA' || name === 'FORMULATEXT') {
+      arity(1);
+      const found = bounds();
+      if (found === null) {
+        if (name === 'ISFORMULA') return false;
+        throw new CellError('#N/A');
+      }
+      const { idx, r1, c1, r2, c2 } = found;
+      if (r1 !== r2 || c1 !== c2) {
+        if (name === 'ISFORMULA') return false;
+        throw new CellError('#VALUE!');
+      }
+      const cell = this.wb.sheets[idx].cells[makeRef(r1, c1)];
+      const raw = cell ? cell.v : '';
+      if (typeof raw !== 'string' || !raw.startsWith('=')) {
+        if (name === 'ISFORMULA') return false;
+        throw new CellError('#N/A');
+      }
+      return name === 'ISFORMULA' ? true : guard(raw);
+    }
+    if (name === 'SHEET' || name === 'SHEETS') {
+      arity(0, 1);
+      if (!args.length) {
+        return name === 'SHEET'
+          ? sheetIdx + 1 : this.wb.sheets.length;
+      }
+      const found = bounds();
+      if (found !== null) {
+        return name === 'SHEET' ? found.idx + 1 : 1;
+      }
+      if (name === 'SHEET') {
+        const value = this.scalar(args[0], sheetIdx);
+        if (typeof value === 'string') {
+          const at = this.wb.sheets.findIndex(
+            (sheet) => sheet.name.toLowerCase()
+              === value.toLowerCase());
+          if (at >= 0) return at + 1;
+          throw new CellError('#N/A');
+        }
+      }
+      throw new CellError('#VALUE!');
+    }
+    // AREAS: one reference, one area; union
+    // references do not parse yet.
+    arity(1);
+    if (bounds() === null) throw new CellError('#VALUE!');
+    return 1;
+  }
+  p49Call(name, args, sheetIdx) {
+    // P49-OFFICE: the DBCS/width text family,
+    // mirroring Python _p49_call exactly. The byte
+    // nine and ASC/JIS ride bare in files; BAHTTEXT
+    // rides _xlfn. in XLSX and COM.MICROSOFT. in ODS
+    // (bare reads #NAME? in LibreOffice, verified);
+    // PHONETIC is preserved in ODS, where LibreOffice
+    // reads it #NAME? (verified) and the export note
+    // names it. CELL/INFO stay #NAME? (P48 record).
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    // LibreOffice's byte-width table, extracted
+    // whole-BMP by probe: width 2 exactly on these
+    // ranges, astral characters count 4, else 1.
+    const wide = [[0x1100, 0x11FF], [0x2E80, 0x2FDF],
+      [0x2FF0, 0x31EF], [0x3200, 0x4DBF],
+      [0x4E00, 0xA4CF], [0xAC00, 0xD7AF],
+      [0xE000, 0xFAFF], [0xFE30, 0xFE4F],
+      [0xFF00, 0xFFEF]];
+    const width = (char) => {
+      const code = char.codePointAt(0);
+      if (code > 0xFFFF) return 4;
+      return wide.some(([lo, hi]) => lo <= code
+        && code <= hi) ? 2 : 1;
+    };
+    const byteLen = (text) => [...text].reduce(
+      (sum, char) => sum + width(char), 0);
+    const byteSlice = (text, start, end) => {
+      // Bytes [start, end); a character only half
+      // inside reads as one space (verified).
+      let out = '';
+      let offset = 0;
+      for (const char of text) {
+        const size = width(char);
+        if (offset >= start && offset + size <= end) {
+          out += char;
+        } else if (offset < end
+          && offset + size > start) {
+          out += ' ';
+        }
+        offset += size;
+      }
+      return out;
+    };
+    if (name === 'LENB') {
+      arity(1);
+      return byteLen(valueToText(scalar(0)));
+    }
+    if (name === 'LEFTB' || name === 'RIGHTB') {
+      arity(1, 2);
+      const text = valueToText(scalar(0));
+      const count = args.length === 2
+        ? Math.trunc(num(1)) : 1;
+      if (count < 0) throw new CellError('#VALUE!');
+      if (name === 'LEFTB') {
+        return guard(byteSlice(text, 0, count));
+      }
+      return guard(byteSlice(
+        text, byteLen(text) - count, byteLen(text)));
+    }
+    if (name === 'MIDB') {
+      arity(3);
+      const text = valueToText(scalar(0));
+      const start = Math.trunc(num(1));
+      const count = Math.trunc(num(2));
+      if (start < 1 || count < 0) {
+        throw new CellError('#VALUE!');
+      }
+      return guard(byteSlice(
+        text, start - 1, start - 1 + count));
+    }
+    if (name === 'FINDB' || name === 'SEARCHB') {
+      arity(2, 3);
+      const needle = valueToText(scalar(0));
+      const haystack = valueToText(scalar(1));
+      const start = args.length === 3
+        ? Math.trunc(num(2)) : 1;
+      if (start < 1 || start > byteLen(haystack) + 1) {
+        throw new CellError('#VALUE!');
+      }
+      if (!needle) {
+        // Excel FIND/SEARCH of "" is the start
+        // position; LibreOffice FINDB("") is #VALUE!
+        // (verified) — Excel kept.
+        return start;
+      }
+      const chars = [...haystack];
+      let offset = 0;
+      for (let index = 0; index < chars.length;
+        index += 1) {
+        if (offset >= start - 1) {
+          const rest = chars.slice(index).join('');
+          const hit = name === 'FINDB'
+            ? rest.startsWith(needle)
+            : new RegExp(
+              `^(?:${wildcardRegex(needle)})`, 'is')
+              .test(rest);
+          if (hit) return offset + 1;
+        }
+        offset += width(chars[index]);
+      }
+      throw new CellError('#VALUE!');
+    }
+    if (name === 'REPLACEB') {
+      arity(4);
+      const text = valueToText(scalar(0));
+      const start = Math.trunc(num(1));
+      const count = Math.trunc(num(2));
+      if (start < 1 || count < 0) {
+        throw new CellError('#VALUE!');
+      }
+      const fresh = valueToText(scalar(3));
+      // A start past the end appends, as REPLACE
+      // does here; LibreOffice REPLACEB errors there
+      // (verified) — Excel kept.
+      return guard(byteSlice(text, 0, start - 1) + fresh
+        + byteSlice(text, start - 1 + count,
+          byteLen(text)));
+    }
+    // Half-width katakana FF61-FF9F and their
+    // full-width forms, in codepoint order.
+    const half = '｡｢｣､･ｦｧｨｩｪｫｬｭｮｯｰ'
+      + 'ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄ'
+      + 'ﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖ'
+      + 'ﾗﾘﾙﾚﾛﾜﾝﾞﾟ';
+    const full = '。「」、・ヲァィゥェォャュョッー'
+      + 'アイウエオカキクケコサシスセソタチツテト'
+      + 'ナニヌネノハヒフヘホマミムメモヤユヨ'
+      + 'ラリルレロワン゛゜';
+    const toFull = new Map([...half].map(
+      (char, i) => [char, [...full][i]]));
+    const toHalf = new Map([...toFull].map(
+      ([k, v]) => [v, k]));
+    // Voiced kana have no single half-width form:
+    // ASC writes the base plus ﾞ/ﾟ (verified).
+    const voiced = {
+      'ガ': 'ｶﾞ', 'ギ': 'ｷﾞ', 'グ': 'ｸﾞ', 'ゲ': 'ｹﾞ',
+      'ゴ': 'ｺﾞ', 'ザ': 'ｻﾞ', 'ジ': 'ｼﾞ', 'ズ': 'ｽﾞ',
+      'ゼ': 'ｾﾞ', 'ゾ': 'ｿﾞ', 'ダ': 'ﾀﾞ', 'ヂ': 'ﾁﾞ',
+      'ヅ': 'ﾂﾞ', 'デ': 'ﾃﾞ', 'ド': 'ﾄﾞ', 'バ': 'ﾊﾞ',
+      'ビ': 'ﾋﾞ', 'ブ': 'ﾌﾞ', 'ベ': 'ﾍﾞ', 'ボ': 'ﾎﾞ',
+      'パ': 'ﾊﾟ', 'ピ': 'ﾋﾟ', 'プ': 'ﾌﾟ', 'ペ': 'ﾍﾟ',
+      'ポ': 'ﾎﾟ', 'ヴ': 'ｳﾞ', 'ヷ': 'ﾜﾞ', 'ヸ': 'ヰﾞ',
+      'ヹ': 'ヱﾞ', 'ヺ': 'ｦﾞ' };
+    // JIS composes base + ﾞ/ﾟ back, except ウ + ﾞ
+    // which stays ウ゛ (verified); ヲ/ワ compose to
+    // ヺ/ヷ (verified).
+    const compose = new Map(Object.entries(voiced)
+      .filter(([k, v]) => [...v].length === 2
+        && toFull.has([...v][0]) && k !== 'ヴ')
+      .map(([k, v]) => [
+        toFull.get([...v][0]) + [...v][1], k]));
+    if (name === 'ASC') {
+      arity(1);
+      let out = '';
+      for (const char of valueToText(scalar(0))) {
+        const code = char.codePointAt(0);
+        if (code >= 0xFF01 && code <= 0xFF5E) {
+          out += String.fromCodePoint(code - 0xFEE0);
+        } else if (char === '￥') {
+          out += '\\';
+        } else if (voiced[char]) {
+          out += voiced[char];
+        } else {
+          out += toHalf.get(char) || char;
+        }
+      }
+      return guard(out);
+    }
+    if (name === 'JIS') {
+      arity(1);
+      const out = [];
+      for (const char of valueToText(scalar(0))) {
+        const code = char.codePointAt(0);
+        if ((char === 'ﾞ' || char === 'ﾟ') && out.length) {
+          const joined = compose.get(
+            out[out.length - 1] + char);
+          if (joined !== undefined) {
+            out[out.length - 1] = joined;
+          } else {
+            // ウ + ﾞ stays ウ゛, never ヴ (verified).
+            out.push(toFull.get(char));
+          }
+        } else if (toFull.has(char)) {
+          out.push(toFull.get(char));
+        } else if (char === '\\') {
+          out.push('￥');
+        } else if (code >= 0x21 && code <= 0x7E) {
+          out.push(String.fromCodePoint(code + 0xFEE0));
+        } else {
+          out.push(char);
+        }
+      }
+      return guard(out.join(''));
+    }
+    if (name === 'PHONETIC') {
+      arity(1);
+      let value = this.node(args[0], sheetIdx);
+      if (Array.isArray(value)) {
+        // A range reads its top-left cell.
+        value = value.length ? value[0] : null;
+      }
+      return guard(valueToText(value));
+    }
+    // BAHTTEXT
+    arity(1);
+    const value = num(0);
+    // Round to whole satang half-up on the entered
+    // decimal text, so 1.005 is 101 satang exactly
+    // as LibreOffice answers (verified), never a
+    // float artefact.
+    const parts = String(Math.abs(value)).match(
+      /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/);
+    const digitsText = parts[1] + (parts[2] || '');
+    const shift = Number(parts[3] || 0)
+      - (parts[2] || '').length + 2;
+    let satang;
+    if (shift >= 0) {
+      satang = BigInt(digitsText) * 10n ** BigInt(shift);
+    } else {
+      const divisor = 10n ** BigInt(-shift);
+      satang = BigInt(digitsText) / divisor;
+      if ((BigInt(digitsText) % divisor) * 2n >= divisor) {
+        satang += 1n;
+      }
+    }
+    const digits = ['ศูนย์', 'หนึ่ง', 'สอง', 'สาม',
+      'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'];
+    const places = ['', 'สิบ', 'ร้อย', 'พัน', 'หมื่น',
+      'แสน'];
+    const groupWords = (group) => {
+      // One six-digit group; เอ็ด only when the tens
+      // digit is present (101 is หนึ่งร้อยหนึ่ง, 11 is
+      // สิบเอ็ด — both verified).
+      let out = '';
+      for (let place = 5; place >= 0; place -= 1) {
+        const digit = Math.floor(group / 10 ** place) % 10;
+        if (!digit) continue;
+        if (place === 1 && digit === 1) {
+          out += 'สิบ';
+        } else if (place === 1 && digit === 2) {
+          out += 'ยี่สิบ';
+        } else if (place === 0 && digit === 1
+          && Math.floor(group / 10) % 10) {
+          out += 'เอ็ด';
+        } else {
+          out += digits[digit] + places[place];
+        }
+      }
+      return out;
+    };
+    const bahtWords = (amount) => {
+      if (!amount) return digits[0];
+      const out = [];
+      let rest = amount;
+      let level = 0;
+      while (rest > 0n) {
+        const group = Number(rest % 1000000n);
+        if (group) {
+          out.push(groupWords(group)
+            + 'ล้าน'.repeat(level));
+        }
+        rest /= 1000000n;
+        level += 1;
+      }
+      return out.reverse().join('');
+    };
+    const baht = satang / 100n;
+    const sat = Number(satang % 100n);
+    let shown;
+    if (sat && baht > 0n) {
+      shown = `${bahtWords(baht)}บาท`
+        + `${groupWords(sat)}สตางค์`;
+    } else if (sat) {
+      shown = `${groupWords(sat)}สตางค์`;
+    } else {
+      shown = `${bahtWords(baht)}บาทถ้วน`;
+    }
+    // The minus word rides even when the amount
+    // rounds to zero (verified: -0.004).
+    return guard((value < 0 ? 'ลบ' : '') + shown);
+  }
+  aggregator(node, sheetIdx, error = '#VALUE!') {
+    // P50-OFFICE: [lambda, eta name or null] for an
+    // aggregator argument — a LAMBDA, a LET/defined-name
+    // lambda (those win), or an eta-reduced function
+    // name (SUM, PERCENTOF, ...). Mirrors Python.
+    if (node.k === 'name' && node.sheet === null) {
+      let upper = node.name.toUpperCase();
+      for (const prefix of ['_XLFN._XLWS.', '_XLFN.',
+        'COM.MICROSOFT.']) {
+        if (upper.startsWith(prefix)) {
+          upper = upper.slice(prefix.length);
+          break;
+        }
+      }
+      let value;
+      try {
+        value = this.node(node, sheetIdx);
+      } catch (err) {
+        if (err instanceof CellError
+            && err.code === '#NAME?'
+            && KNOWN_FUNCTIONS.has(upper)
+            && !['LET', 'LAMBDA', 'ISOMITTED']
+              .includes(upper)) {
+          const params = [['_eta_a', false]];
+          const callArgs = [
+            { k: 'name', sheet: null, name: '_eta_a' }];
+          if (upper === 'PERCENTOF') {
+            params.push(['_eta_b', false]);
+            callArgs.push(
+              { k: 'name', sheet: null, name: '_eta_b' });
+          }
+          return [new LambdaValue(params,
+            { k: 'call', name: upper, args: callArgs,
+              sheet: null }, [], sheetIdx), upper];
+        }
+        throw err;
+      }
+      if (value instanceof LambdaValue) return [value, null];
+      throw new CellError(error);
+    }
+    const value = this.node(node, sheetIdx);
+    if (value instanceof LambdaValue) return [value, null];
+    throw new CellError(error);
+  }
+  aggregators(node, sheetIdx) {
+    // One aggregator, or an HSTACK vector of them. A
+    // VSTACK vector is refused plainly (mirrors Python).
+    if (node.k === 'call' && node.name === 'HSTACK'
+        && !node.sheet) {
+      if (!node.args.length) {
+        throw new CellError('#VALUE!');
+      }
+      return node.args.map(
+        (arg) => this.aggregator(arg, sheetIdx));
+    }
+    if (node.k === 'call' && node.name === 'VSTACK'
+        && !node.sheet) {
+      throw new CellError('#VALUE!');
+    }
+    return [this.aggregator(node, sheetIdx)];
+  }
+  p50Call(name, args, sheetIdx) {
+    // P50-OFFICE: GROUPBY/PIVOTBY/PERCENTOF/TRIMRANGE,
+    // mirroring Python _p50_call exactly. All four ride
+    // _xlfn. in XLSX and ODS (LibreOffice 24.2 preserves
+    // the spelling, reads #NAME? — verified); semantics
+    // follow Microsoft's documented behaviour.
+    // CELL/INFO stay #NAME? (P48 record).
+    const opt = (index, fallback = null) => (
+      index >= args.length || args[index].k === 'missing'
+        ? fallback : this.scalar(args[index], sheetIdx));
+    const optInt = (index, fallback = null) => {
+      const value = opt(index, null);
+      return value === null ? fallback
+        : Math.trunc(toNumber(value));
+    };
+    if (name === 'PERCENTOF') {
+      if (args.length !== 2) throw new CellError('#VALUE!');
+      const sumOf = (list) => this.flat(list, sheetIdx)
+        .map(aggNumber).filter((v) => v !== null)
+        .reduce((a, b) => a + b, 0);
+      const subset = sumOf(args.slice(0, 1));
+      const total = sumOf(args.slice(1));
+      if (total === 0) throw new CellError('#DIV/0!');
+      return guard(subset / total);
+    }
+    if (name === 'TRIMRANGE') {
+      if (args.length < 1 || args.length > 3) {
+        throw new CellError('#VALUE!');
+      }
+      const grid = this.grid(args[0], sheetIdx);
+      const trimRows = optInt(1, 3);
+      const trimCols = optInt(2, 3);
+      if (![0, 1, 2, 3].includes(trimRows)
+          || ![0, 1, 2, 3].includes(trimCols)) {
+        throw new CellError('#VALUE!');
+      }
+      const blank = (v) => v === null || v === undefined
+        || v === '';
+      const filledRows = grid.map((row, r) => r)
+        .filter((r) => grid[r].some((v) => !blank(v)));
+      const width = grid.length ? grid[0].length : 0;
+      const filledCols = Array.from({ length: width },
+        (_, c) => c).filter((c) => grid.some(
+        (row) => !blank(row[c])));
+      if (!filledRows.length || !filledCols.length) {
+        if (trimRows === 0 && trimCols === 0) {
+          return arrayFromGrid(grid);
+        }
+        throw new CellError('#CALC!');
+      }
+      const r1 = [1, 3].includes(trimRows)
+        ? filledRows[0] : 0;
+      const r2 = [2, 3].includes(trimRows)
+        ? filledRows[filledRows.length - 1]
+        : grid.length - 1;
+      const c1 = [1, 3].includes(trimCols)
+        ? filledCols[0] : 0;
+      const c2 = [2, 3].includes(trimCols)
+        ? filledCols[filledCols.length - 1] : width - 1;
+      return arrayFromGrid(grid.slice(r1, r2 + 1)
+        .map((row) => row.slice(c1, c2 + 1)));
+    }
+    const pivot = name === 'PIVOTBY';
+    let rowGrid; let colGrid = null; let valGrid;
+    let fnNode; let base;
+    if (pivot) {
+      if (args.length < 4 || args.length > 11) {
+        throw new CellError('#VALUE!');
+      }
+      rowGrid = this.grid(args[0], sheetIdx);
+      colGrid = this.grid(args[1], sheetIdx);
+      valGrid = this.grid(args[2], sheetIdx);
+      fnNode = args[3]; base = 4;
+    } else {
+      if (args.length < 3 || args.length > 8) {
+        throw new CellError('#VALUE!');
+      }
+      rowGrid = this.grid(args[0], sheetIdx);
+      valGrid = this.grid(args[1], sheetIdx);
+      fnNode = args[2]; base = 3;
+    }
+    const grids = pivot
+      ? [rowGrid, valGrid, colGrid] : [rowGrid, valGrid];
+    if (!rowGrid.length
+        || grids.some((g) => g.length !== rowGrid.length)) {
+      throw new CellError('#VALUE!');
+    }
+    const aggregators = this.aggregators(fnNode, sheetIdx);
+    const valCols = valGrid[0].length;
+    let aggCols;
+    if (aggregators.length === 1) {
+      aggCols = Array.from({ length: valCols },
+        (_, c) => [aggregators[0], c]);
+    } else if (valCols === 1) {
+      aggCols = aggregators.map((fn) => [fn, 0]);
+    } else if (aggregators.length === valCols) {
+      aggCols = aggregators.map((fn, c) => [fn, c]);
+    } else {
+      throw new CellError('#VALUE!');
+    }
+    const fieldHeaders = optInt(base, null);
+    if (fieldHeaders !== null
+        && ![0, 1, 2, 3].includes(fieldHeaders)) {
+      throw new CellError('#VALUE!');
+    }
+    const autoHeaders = fieldHeaders === null;
+    const headersPresent = [1, 3].includes(fieldHeaders)
+      || (autoHeaders && valGrid.length > 1
+        && typeof valGrid[0][0] === 'string'
+        && valGrid[0][0] !== ''
+        && typeof valGrid[1][0] === 'number');
+    const rowFields = rowGrid[0].length;
+    const colFields = pivot ? colGrid[0].length : 0;
+    const showHeaders = [2, 3].includes(fieldHeaders)
+      || (autoHeaders && headersPresent
+        && (rowFields > 1 || colFields > 1));
+    let sourceHeaders = null;
+    if (headersPresent) {
+      sourceHeaders = [[...rowGrid[0]],
+        pivot ? [...colGrid[0]] : [], [...valGrid[0]]];
+      rowGrid = rowGrid.slice(1);
+      valGrid = valGrid.slice(1);
+      if (pivot) colGrid = colGrid.slice(1);
+      if (!rowGrid.length) throw new CellError('#CALC!');
+    }
+    const valueHeader = (aggIndex) => {
+      const [[, eta], valCol] = aggCols[aggIndex];
+      if (fieldHeaders === 2) {
+        return eta && aggCols.length > 1
+          ? eta : `Value ${valCol + 1}`;
+      }
+      if (eta && aggCols.length > 1) return eta;
+      if (sourceHeaders) return sourceHeaders[2][valCol];
+      return `Value ${valCol + 1}`;
+    };
+    const fieldHeader = (kind, index) => {
+      if (fieldHeaders === 2 || !sourceHeaders) {
+        const label = kind === 'row'
+          ? 'Row Field' : 'Column Field';
+        return `${label} ${index + 1}`;
+      }
+      return sourceHeaders[kind === 'row' ? 0 : 1][index];
+    };
+    const filterIndex = base + (pivot ? 5 : 3);
+    let kept = rowGrid.map((_, i) => i);
+    if (filterIndex < args.length
+        && args[filterIndex].k !== 'missing') {
+      const maskGrid = this.grid(
+        args[filterIndex], sheetIdx);
+      if (maskGrid[0].length !== 1) {
+        throw new CellError('#VALUE!');
+      }
+      let mask = maskGrid.map((row) => row[0]);
+      if (headersPresent
+          && mask.length === rowGrid.length + 1) {
+        mask = mask.slice(1);
+      }
+      if (mask.length !== rowGrid.length) {
+        throw new CellError('#VALUE!');
+      }
+      kept = kept.filter((i) => mask[i] !== null
+        && mask[i] !== undefined && toBool(mask[i]));
+      if (!kept.length) throw new CellError('#CALC!');
+    }
+    const groupKey = (row) => JSON.stringify(
+      row.map((v) => sortKey(v)));
+    const groupsOf = (grid) => {
+      const order = [];
+      const byKey = new Map();
+      for (const i of kept) {
+        const key = groupKey(grid[i]);
+        if (!byKey.has(key)) {
+          byKey.set(key, [grid[i].map(
+            (v) => (v === null || v === '' ? null : v)),
+            []]);
+          order.push(key);
+        }
+        byKey.get(key)[1].push(i);
+      }
+      return order.map((key) => byKey.get(key));
+    };
+    const aggregate = (aggIndex, rows, totalRows) => {
+      const [[fn], valCol] = aggCols[aggIndex];
+      const subset = makeArray(
+        rows.map((i) => valGrid[i][valCol]),
+        rows.length, 1);
+      let value;
+      if (fn.params.length >= 2) {
+        const totalset = makeArray(
+          totalRows.map((i) => valGrid[i][valCol]),
+          totalRows.length, 1);
+        value = this.applyLambdaValues(
+          fn, [subset, totalset]);
+      } else if (fn.params.length === 1) {
+        value = this.applyLambdaValues(fn, [subset]);
+      } else {
+        throw new CellError('#VALUE!');
+      }
+      return this.helperScalar(value);
+    };
+    const sortSpecs = (index, fields) => {
+      if (index >= args.length
+          || args[index].k === 'missing') return null;
+      const grid = this.grid(args[index], sheetIdx);
+      const specs = grid.flat().map((value) => {
+        const number = Math.trunc(toNumber(value));
+        if (number === 0
+            || Math.abs(number) > fields + valCols) {
+          throw new CellError('#VALUE!');
+        }
+        return number;
+      });
+      if (specs.length > 1) {
+        if (specs.some((s) => Math.abs(s) > fields)) {
+          throw new CellError('#VALUE!');
+        }
+        return specs.map((s) => [Math.abs(s) - 1,
+          s > 0 ? 1 : -1]);
+      }
+      const number = specs[0];
+      if (Math.abs(number) <= fields) {
+        return [[Math.abs(number) - 1,
+          number > 0 ? 1 : -1]];
+      }
+      return ['values',
+        Math.min(Math.abs(number) - fields - 1,
+          aggCols.length - 1),
+        number > 0 ? 1 : -1];
+    };
+    const orderGroups = (groups, specs, fields,
+      flatValues = false) => {
+      if (specs === null) {
+        specs = Array.from({ length: fields },
+          (_, i) => [i, 1]);
+      }
+      if (specs[0] === 'values') {
+        const [, aggIndex, direction] = specs;
+        const aggOf = (rows) => sortKey(
+          aggregate(aggIndex, rows, kept));
+        const keyOf = (key) => key.map((v) => sortKey(v));
+        const compareKeys = (a, b) => {
+          for (let i = 0; i < a.length; i += 1) {
+            const diff = compareSortKeys(a[i], b[i]);
+            if (diff) return diff;
+          }
+          return 0;
+        };
+        if (flatValues) {
+          const filled = groups.filter(
+            (g) => aggOf(g[1])[0] !== 3);
+          const blanks = groups.filter(
+            (g) => aggOf(g[1])[0] === 3);
+          filled.sort((a, b) => compareKeys(
+            keyOf(a[0]), keyOf(b[0])));
+          filled.sort((a, b) => compareSortKeys(
+            aggOf(a[1]), aggOf(b[1]))
+            * (direction === -1 ? -1 : 1));
+          blanks.sort((a, b) => compareKeys(
+            keyOf(a[0]), keyOf(b[0])));
+          return [...filled, ...blanks];
+        }
+        const orderLevel = (items, level) => {
+          if (level === fields) return items;
+          const buckets = [];
+          const seen = new Map();
+          for (const item of items) {
+            const prefix = groupKey(
+              item[0].slice(0, level + 1));
+            if (!seen.has(prefix)) {
+              seen.set(prefix, []);
+              buckets.push(seen.get(prefix));
+            }
+            seen.get(prefix).push(item);
+          }
+          const bucketRows = (bucket) => bucket.flatMap(
+            ([, rows]) => rows);
+          const bucketKey = (bucket) => keyOf(
+            bucket[0][0].slice(0, level + 1));
+          const filled = buckets.filter(
+            (b) => aggOf(bucketRows(b))[0] !== 3);
+          const blanks = buckets.filter(
+            (b) => aggOf(bucketRows(b))[0] === 3);
+          filled.sort((a, b) => compareKeys(
+            bucketKey(a), bucketKey(b)));
+          filled.sort((a, b) => compareSortKeys(
+            aggOf(bucketRows(a)), aggOf(bucketRows(b)))
+            * (direction === -1 ? -1 : 1));
+          blanks.sort((a, b) => compareKeys(
+            bucketKey(a), bucketKey(b)));
+          return [...filled, ...blanks].flatMap(
+            (bucket) => orderLevel(bucket, level + 1));
+        };
+        return orderLevel(groups, 0);
+      }
+      const full = [...specs, ...Array.from(
+        { length: fields }, (_, i) => i)
+        .filter((i) => !specs.some(([c]) => c === i))
+        .map((i) => [i, 1])];
+      let ordered = [...groups];
+      for (const [column, direction]
+        of [...full].reverse()) {
+        const filled = ordered.filter(
+          (g) => sortKey(g[0][column])[0] !== 3);
+        const blanks = ordered.filter(
+          (g) => sortKey(g[0][column])[0] === 3);
+        filled.sort((a, b) => compareSortKeys(
+          sortKey(a[0][column]), sortKey(b[0][column]))
+          * (direction === -1 ? -1 : 1));
+        ordered = [...filled, ...blanks];
+      }
+      return ordered;
+    };
+    const totalDepth = (index, fields) => {
+      const value = optInt(index, null);
+      if (value === null) return fields >= 2 ? 2 : 1;
+      if (value === 0) return 0;
+      const capped = Math.min(Math.abs(value),
+        Math.max(1, fields));
+      return value > 0 ? capped : -capped;
+    };
+    const entries = (groups, depth, fields,
+      subtotals = true) => {
+      let levels = Math.abs(depth);
+      if (!subtotals) levels = Math.min(levels, 1);
+      const out = [];
+      const label = (prefix, level) => {
+        if (level === 0) {
+          const head = levels === 1
+            ? 'Total' : 'Grand Total';
+          return [head, ...Array(fields - 1).fill(null)];
+        }
+        return [...prefix,
+          ...Array(fields - level).fill(null)];
+      };
+      const walk = (items, level) => {
+        const rows = items.flatMap(([, groupRows]) => groupRows);
+        const isTotal = levels >= 1 && level <= levels - 1;
+        if (depth < 0 && isTotal) {
+          out.push([label(items[0][0].slice(0, level),
+            level), rows, true]);
+        }
+        if (level === fields) {
+          for (const [key, groupRows] of items) {
+            out.push([[...key], groupRows, false]);
+          }
+        } else {
+          const buckets = [];
+          const seen = new Map();
+          for (const item of items) {
+            const prefix = groupKey(
+              item[0].slice(0, level + 1));
+            if (!seen.has(prefix)) {
+              seen.set(prefix, []);
+              buckets.push(seen.get(prefix));
+            }
+            seen.get(prefix).push(item);
+          }
+          for (const bucket of buckets) {
+            walk(bucket, level + 1);
+          }
+        }
+        if (depth > 0 && isTotal) {
+          out.push([label(items[0][0].slice(0, level),
+            level), rows, true]);
+        }
+      };
+      walk(groups, 0);
+      return out;
+    };
+    if (!pivot) {
+      const relationship = optInt(base + 4, 0);
+      if (![0, 1].includes(relationship)) {
+        throw new CellError('#VALUE!');
+      }
+      const groups = orderGroups(groupsOf(rowGrid),
+        sortSpecs(base + 2, rowFields), rowFields,
+        relationship === 1);
+      const depth = totalDepth(base + 1, rowFields);
+      const out = [];
+      if (showHeaders) {
+        out.push([...Array.from({ length: rowFields },
+          (_, i) => fieldHeader('row', i)),
+          ...aggCols.map((_, a) => valueHeader(a))]);
+      }
+      for (const [labelCells, rows] of entries(
+        groups, depth, rowFields, relationship === 0)) {
+        out.push([...labelCells, ...aggCols.map(
+          (_, a) => aggregate(a, rows, kept))]);
+      }
+      return arrayFromGrid(out);
+    }
+    const relativeTo = optInt(base + 6, 0);
+    if (![0, 1, 2, 3, 4].includes(relativeTo)) {
+      throw new CellError('#VALUE!');
+    }
+    const rowGroups = orderGroups(groupsOf(rowGrid),
+      sortSpecs(base + 2, rowFields), rowFields);
+    const colGroups = orderGroups(groupsOf(colGrid),
+      sortSpecs(base + 4, colFields), colFields);
+    const rowEntries = entries(rowGroups,
+      totalDepth(base + 1, rowFields), rowFields);
+    const colEntries = entries(colGroups,
+      totalDepth(base + 3, colFields), colFields);
+    const out = [];
+    for (let level = 0; level < colFields; level += 1) {
+      const header = Array.from({ length: rowFields },
+        (_, i) => (level === 0 && showHeaders
+          ? fieldHeader('row', i) : null));
+      for (const [labelCells] of colEntries) {
+        header.push(...Array(aggCols.length)
+          .fill(labelCells[level]));
+      }
+      out.push(header);
+    }
+    if (aggCols.length > 1) {
+      out.push([...Array(rowFields).fill(null),
+        ...colEntries.flatMap(() => aggCols.map(
+          (_, a) => valueHeader(a)))]);
+    }
+    for (const [rowLabel, rowRows] of rowEntries) {
+      const line = [...rowLabel];
+      const rowSet = new Set(rowRows);
+      for (const [colLabel, colRows] of colEntries) {
+        const both = colRows.filter((i) => rowSet.has(i));
+        for (let a = 0; a < aggCols.length; a += 1) {
+          if (!both.length) {
+            line.push(null);
+            continue;
+          }
+          let totalRows;
+          if (relativeTo === 0) totalRows = colRows;
+          else if (relativeTo === 1) totalRows = rowRows;
+          else if (relativeTo === 2) totalRows = kept;
+          else if (relativeTo === 3) {
+            totalRows = colFields > 1
+              ? kept.filter((i) => groupKey(
+                colGrid[i].slice(0, colFields - 1))
+                === groupKey(
+                  colLabel.slice(0, colFields - 1)))
+              : kept;
+          } else {
+            totalRows = rowFields > 1
+              ? kept.filter((i) => groupKey(
+                rowGrid[i].slice(0, rowFields - 1))
+                === groupKey(
+                  rowLabel.slice(0, rowFields - 1)))
+              : kept;
+          }
+          line.push(aggregate(a, both, totalRows));
+        }
+      }
+      out.push(line);
+    }
+    return arrayFromGrid(out);
+  }
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -6573,6 +8625,47 @@ class Evaluator {
       'DVAR', 'DVARP', 'MMULT', 'MINVERSE', 'MDETERM',
       'MUNIT'].includes(name)) {
       return this.p44Call(name, args, sheetIdx);
+    }
+    if (['BIN2DEC', 'BIN2HEX', 'BIN2OCT', 'DEC2BIN',
+      'DEC2HEX', 'DEC2OCT', 'HEX2BIN', 'HEX2DEC',
+      'HEX2OCT', 'OCT2BIN', 'OCT2DEC', 'OCT2HEX',
+      'CONVERT', 'COMPLEX', 'IMABS', 'IMAGINARY',
+      'IMREAL', 'IMARGUMENT', 'IMCONJUGATE', 'IMEXP',
+      'IMLN', 'IMLOG10', 'IMLOG2', 'IMPOWER',
+      'IMPRODUCT', 'IMDIV', 'IMQUOTIENT', 'IMSUB',
+      'IMSUM', 'IMSIN', 'IMCOS', 'IMTAN', 'IMSINH',
+      'IMCOSH', 'IMSEC', 'IMCSC', 'IMCOT', 'IMSECH',
+      'IMCSCH', 'IMCOTH', 'IMSQRT'].includes(name)) {
+      // P45-OFFICE: engineering conversions.
+      return this.p45Call(name, args, sheetIdx);
+    }
+    if (['SUMX2MY2', 'SUMX2PY2', 'SUMXMY2', 'RANDARRAY',
+      'ARRAYTOTEXT', 'VALUETOTEXT', 'NUMBERVALUE']
+        .includes(name)) {
+      // P46-OFFICE: the recorded tail.
+      return this.p46Call(name, args, sheetIdx);
+    }
+    if (['BESSELI', 'BESSELJ', 'BESSELK', 'BESSELY',
+      'DELTA', 'GESTEP', 'FREQUENCY', 'REPLACE',
+      'EXPAND', 'ENCODEURL'].includes(name)) {
+      // P47-OFFICE: the next recorded family.
+      return this.p47Call(name, args, sheetIdx);
+    }
+    if (['HYPERLINK', 'ISFORMULA', 'FORMULATEXT',
+      'SHEET', 'SHEETS', 'AREAS'].includes(name)) {
+      // P48-OFFICE: reference inspection.
+      return this.p48Call(name, args, sheetIdx);
+    }
+    if (['LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
+      'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
+      'BAHTTEXT'].includes(name)) {
+      // P49-OFFICE: DBCS/width text.
+      return this.p49Call(name, args, sheetIdx);
+    }
+    if (['GROUPBY', 'PIVOTBY', 'PERCENTOF', 'TRIMRANGE']
+      .includes(name)) {
+      // P50-OFFICE: aggregation family.
+      return this.p50Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -7586,7 +9679,13 @@ class Evaluator {
       if (name === 'COUNTA') {
         return this.flat(args, sheetIdx).filter((v) => v !== null && v !== '').length;
       }
-      const nums = this.flat(args, sheetIdx).map(aggNumber).filter((v) => v !== null);
+      const flat = this.flat(args, sheetIdx);
+      if (name !== 'COUNT') {
+        for (const item of flat) {
+          if (item instanceof CellError) throw item;
+        }
+      }
+      const nums = flat.map(aggNumber).filter((v) => v !== null);
       if (name === 'SUM') return guard(nums.reduce((a, b) => a + b, 0));
       if (name === 'COUNT') return nums.length;
       if (!nums.length) throw new CellError(name === 'AVERAGE' ? '#DIV/0!' : '#VALUE!');
@@ -7764,7 +9863,10 @@ export function evaluateWorkbook(wb) {
       }
     }
     for (const [ref, value] of ev.spillOverlay[idx]) {
-      if (!(ref in values)) values[ref] = value;
+      if (!(ref in values)) {
+        values[ref] = value instanceof CellError
+          ? value.code : value;
+      }
     }
     return values;
   });
@@ -9010,7 +11112,37 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   'DAVERAGE', 'DCOUNT', 'DCOUNTA', 'DGET', 'DMAX',
   'DMIN', 'DPRODUCT', 'DSTDEV', 'DSTDEVP', 'DSUM',
   'DVAR', 'DVARP', 'MMULT', 'MINVERSE', 'MDETERM',
-  'MUNIT']);
+  'MUNIT',
+  // P45-OFFICE: engineering conversions (see
+  // p45Call). IMQUOTIENT/IMCOTH calculate in
+  // Sangam only; the rest ride bare in files.
+  'BIN2DEC', 'BIN2HEX', 'BIN2OCT', 'DEC2BIN',
+  'DEC2HEX', 'DEC2OCT', 'HEX2BIN', 'HEX2DEC',
+  'HEX2OCT', 'OCT2BIN', 'OCT2DEC', 'OCT2HEX',
+  'CONVERT', 'COMPLEX', 'IMABS', 'IMAGINARY',
+  'IMREAL', 'IMARGUMENT', 'IMCONJUGATE', 'IMEXP',
+  'IMLN', 'IMLOG10', 'IMLOG2', 'IMPOWER',
+  'IMPRODUCT', 'IMDIV', 'IMQUOTIENT', 'IMSUB',
+  'IMSUM', 'IMSIN', 'IMCOS', 'IMTAN', 'IMSINH',
+  'IMCOSH', 'IMSEC', 'IMCSC', 'IMCOT', 'IMSECH',
+  'IMCSCH', 'IMCOTH', 'IMSQRT',
+  // P46-OFFICE: the recorded tail (see p46Call).
+  'SUMX2MY2', 'SUMX2PY2', 'SUMXMY2', 'RANDARRAY',
+  'ARRAYTOTEXT', 'VALUETOTEXT', 'NUMBERVALUE',
+  // P47-OFFICE: the next recorded family (see
+  // p47Call).
+  'BESSELI', 'BESSELJ', 'BESSELK', 'BESSELY',
+  'DELTA', 'GESTEP', 'FREQUENCY', 'REPLACE',
+  'EXPAND', 'ENCODEURL',
+  // P48-OFFICE: reference inspection (see p48Call).
+  'HYPERLINK', 'ISFORMULA', 'FORMULATEXT',
+  'SHEET', 'SHEETS', 'AREAS',
+  // P49-OFFICE: DBCS/width text (see p49Call).
+  'LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
+  'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
+  'BAHTTEXT',
+  // P50-OFFICE: aggregation family (see p50Call).
+  'GROUPBY', 'PIVOTBY', 'PERCENTOF', 'TRIMRANGE']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -9119,7 +11251,37 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'DAVERAGE', 'DCOUNT', 'DCOUNTA', 'DGET', 'DMAX',
   'DMIN', 'DPRODUCT', 'DSTDEV', 'DSTDEVP', 'DSUM',
   'DVAR', 'DVARP', 'MMULT', 'MINVERSE', 'MDETERM',
-  'MUNIT']);
+  'MUNIT',
+  // P45-OFFICE: engineering conversions (see
+  // p45Call). IMQUOTIENT/IMCOTH calculate in
+  // Sangam only; the rest ride bare in files.
+  'BIN2DEC', 'BIN2HEX', 'BIN2OCT', 'DEC2BIN',
+  'DEC2HEX', 'DEC2OCT', 'HEX2BIN', 'HEX2DEC',
+  'HEX2OCT', 'OCT2BIN', 'OCT2DEC', 'OCT2HEX',
+  'CONVERT', 'COMPLEX', 'IMABS', 'IMAGINARY',
+  'IMREAL', 'IMARGUMENT', 'IMCONJUGATE', 'IMEXP',
+  'IMLN', 'IMLOG10', 'IMLOG2', 'IMPOWER',
+  'IMPRODUCT', 'IMDIV', 'IMQUOTIENT', 'IMSUB',
+  'IMSUM', 'IMSIN', 'IMCOS', 'IMTAN', 'IMSINH',
+  'IMCOSH', 'IMSEC', 'IMCSC', 'IMCOT', 'IMSECH',
+  'IMCSCH', 'IMCOTH', 'IMSQRT',
+  // P46-OFFICE: the recorded tail (see p46Call).
+  'SUMX2MY2', 'SUMX2PY2', 'SUMXMY2', 'RANDARRAY',
+  'ARRAYTOTEXT', 'VALUETOTEXT', 'NUMBERVALUE',
+  // P47-OFFICE: the next recorded family (see
+  // p47Call).
+  'BESSELI', 'BESSELJ', 'BESSELK', 'BESSELY',
+  'DELTA', 'GESTEP', 'FREQUENCY', 'REPLACE',
+  'EXPAND', 'ENCODEURL',
+  // P48-OFFICE: reference inspection (see p48Call).
+  'HYPERLINK', 'ISFORMULA', 'FORMULATEXT',
+  'SHEET', 'SHEETS', 'AREAS',
+  // P49-OFFICE: DBCS/width text (see p49Call).
+  'LEFTB', 'RIGHTB', 'MIDB', 'LENB', 'FINDB',
+  'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
+  'BAHTTEXT',
+  // P50-OFFICE: aggregation family (see p50Call).
+  'GROUPBY', 'PIVOTBY', 'PERCENTOF', 'TRIMRANGE']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */

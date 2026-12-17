@@ -203,9 +203,21 @@ async def delete_automation(automation_id: str, db: AsyncSession = Depends(get_d
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
         raise HTTPException(status_code=404, detail="Automation not found")
+    from ..undo_journal import automation_snapshot, journal_add
+    entry = await journal_add(
+        db, user.id, action="delete_automation",
+        surface="work.automations",
+        label=f"Deleted automation '{auto.name}'",
+        inverse_kind="automation_restore",
+        payload={"mode": "recreate", "automation_id": auto.id,
+                 "automation": automation_snapshot(auto)},
+        actor="user")
     await db.delete(auto)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.get("/automations/{automation_id}/briefings")
@@ -244,7 +256,12 @@ class RunNowIn(BaseModel):
 
 
 def _deduplicated_run_now(claim: dict, row: AutomationRun | None) -> dict:
-    """The original run's answer for a replayed run-now intent."""
+    """The original run's answer for a replayed run-now intent.
+
+    P50-AUTO: detail/diff are secret-scrubbed — a provider error
+    echoing a labelled secret rode back raw on the failure and
+    on every replay."""
+    from backend.run_history import scrub_replay_value
     if row is not None:
         status, detail = row.status, row.detail or ""
         changed, invoked = bool(row.changed), bool(row.model_invoked)
@@ -267,7 +284,9 @@ def _deduplicated_run_now(claim: dict, row: AutomationRun | None) -> dict:
                         "already_running") and not (
         status == "capped" and "not a valid" in detail)
     out = {"ok": ok, "status": status, "changed": changed,
-           "model_invoked": invoked, "diff": diff, "detail": detail,
+           "model_invoked": invoked,
+           "diff": scrub_replay_value(diff),
+           "detail": scrub_replay_value(detail),
            "run_id": run_id, "deduplicated": True}
     if not ok:
         out["error"] = detail
@@ -317,13 +336,16 @@ async def run_automation_now(automation_id: str,
         # server error" toast. Return the same recorded-failure shape
         # the deduplicated replay returns (ok/error/detail), so the
         # user sees the real reason and history keeps the record.
+        from backend.run_history import scrub_replay_value
+
+        safe_detail = scrub_replay_value(str(exc))
         await complete_run_idempotency(
             claim["id"] if claim else None, "failed",
             resource_id=getattr(exc, "run_id", None),
-            outcome="failed", detail=str(exc))
+            outcome="failed", detail=safe_detail)
         return {"ok": False, "status": "failed", "changed": False,
                 "model_invoked": False, "diff": "",
-                "detail": str(exc), "error": str(exc),
+                "detail": safe_detail, "error": safe_detail,
                 "run_id": getattr(exc, "run_id", None),
                 "deduplicated": False}
     if result.get("status") == "already_running":
@@ -336,7 +358,13 @@ async def run_automation_now(automation_id: str,
             resource_id=result.get("run_id"),
             outcome=result.get("status") or "",
             detail=result.get("detail") or "")
-    return {**result, "deduplicated": False}
+    from backend.run_history import scrub_replay_value
+
+    safe = {**result}
+    for field in ("detail", "diff", "error"):
+        if isinstance(safe.get(field), str):
+            safe[field] = scrub_replay_value(safe[field])
+    return {**safe, "deduplicated": False}
 
 
 @router.get("/automations/{automation_id}/runs")

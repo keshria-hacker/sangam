@@ -610,7 +610,13 @@ def worst_case_estimate(prompt_text: str, *, steps: int = 1,
         try:
             from .providers.pricing import model_prices  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
 
-            prices = model_prices(model_id)
+            # P48-DELEGATE: Sangam model ids are "provider::model";
+            # the price table keys the litellm id after "::".
+            # Without this every :: model's estimate was honestly
+            # unknown — and per-run caps could never refuse early.
+            prices = model_prices(
+                model_id.split("::", 1)[1]
+                if "::" in model_id else model_id)
         except Exception:  # noqa: BLE001 — pricing is best-effort
             prices = None
         if prices is not None:
@@ -1814,5 +1820,16 @@ async def start_run_trigger_scheduler(app=None) -> None:
                     logger.info("Automations fired: %s",
                                 [(r["automation_id"], r["status"])
                                  for r in autos])
+                # P48-NIGHT: due overnight-queue items run in the
+                # same opt-in loop (caps + exactly-once claim in
+                # backend.night); finished nights get their morning
+                # report told, held until quiet hours end.
+                from .night import run_due as run_due_night_items
+
+                night = await run_due_night_items(db)
+                if night["ran"] or night["reports_told"]:
+                    logger.info("Night queue tick: %s",
+                                [(r["id"], r["status"])
+                                 for r in night["ran"]])
         except Exception:  # noqa: BLE001 — the scheduler never crashes the app
             logger.warning("run-trigger tick failed", exc_info=True)

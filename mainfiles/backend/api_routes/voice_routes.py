@@ -15,6 +15,23 @@ tools only, answer spoken back via TTS). Real-time two-way conversation
 (SG-0676) is NOT here: it needs a live real-time voice engine, which does
 not exist in this environment — see D-VOICE2-5.
 
+P47-VOICE: the voice conversation is the chat pipeline spoken aloud
+(same registry/tools/approval gate — see ``backend.voice.session``).
+``GET /voice/manifest`` reports that parity honestly, and
+``POST /voice/approval-decision`` lets a clear spoken yes/no decide an
+ordinary pending approval while sensitive ones still need a tap on
+the on-screen card. Wake word and live speech-to-speech are recorded
+as not available, never faked (SG-0676 stays Partial).
+
+P48-WAKE: ``POST /voice/instant-command`` runs deterministic
+no-model commands (open surface, time/date, what needs me, note,
+reminder, calculate, spoken-replies on/off, stop, honest wake-word
+answer) for typed and spoken turns alike — deliberately not gated
+by FEATURE_VOICE, because the no-model floor must work when voice
+is off too (the /voice prefix is this module's lazy-route prefix). ``GET /voice/egress`` serves the per-mode egress table
+(what leaves this computer, built from live engine/provider
+configuration). Wake word remains not available, never faked.
+
 P3-9: a local speech engine (VoiceStudio local-API shape — the engine is
 a separate local service, never vendored) can be configured per account
 via the ``voiceEngineBaseUrl`` setting (existing per-account settings
@@ -450,6 +467,170 @@ async def detect_recording_language(
             return await run_in_threadpool(detect_audio_language, data, filename)
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+class InstantCommandIn(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/voice/instant-command")
+async def instant_command(
+    payload: InstantCommandIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Run one deterministic no-model command (P48-WAKE, REQ-L-05).
+
+    ``handled: false`` means the text is not an instant command
+    and the caller should send it through the normal chat
+    pipeline. No model is called either way; note/reminder
+    writes are owner-scoped and committed here.
+    """
+    from ..instant_commands import run_instant_command
+
+    result = await run_instant_command(
+        db, user_id=user.id, text=payload.text)
+    if result.get("handled"):
+        await db.commit()
+    return result
+
+
+@router.get("/voice/egress")
+async def voice_egress(user=Depends(get_current_user)):
+    """Per-mode egress table (P48-WAKE, REQ-L-07).
+
+    What leaves this computer in each chat/voice mode, built
+    from the live voice-engine resolution and configured
+    endpoints — never a static promise. Authenticated because
+    it names configured hosts; keys never appear.
+    """
+    from ..voice.egress import egress_table
+
+    return egress_table()
+
+
+@router.get("/voice/manifest")
+async def voice_manifest(user=Depends(get_current_user)):
+    """P47-VOICE: voice-session tool manifest + honest capabilities.
+
+    Derived from the live registry the chat pipeline offers tools
+    from, so voice and text cannot drift apart silently. The
+    parity pin (tests/test_p47_voice.py) compares this against the
+    chat set and the chat approval gate.
+    """
+    _require_voice()
+    from ..tools.builtin import register_builtin_tools
+    from ..tools.registry import registry as tool_registry
+    from ..voice.session import session_capabilities, voice_tool_manifest
+
+    register_builtin_tools()  # idempotent; registry is the chat source
+    manifest = voice_tool_manifest(
+        [t.name for t in tool_registry.get_enabled()])
+    from ..voice.egress import egress_table
+
+    return {**manifest, "capabilities": session_capabilities(),
+            "engines": voice_status(), "egress": egress_table()}
+
+
+class VoiceApprovalIn(BaseModel):
+    approval_id: str = Field(min_length=1, max_length=128)
+    transcript: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/voice/approval-decision")
+async def voice_approval_decision(
+    payload: VoiceApprovalIn,
+    db: AsyncSession = Depends(get_db),
+    user=Depends(get_current_user),
+):
+    """Decide a pending approval by a clear spoken yes/no (P47-VOICE).
+
+    The tool is read from the pending approval itself (tray or
+    durable inbox, owner-scoped) — never trusted from the client.
+    Sensitive tools (delete/publish/spend/send/activate/run code)
+    and unclear speech decide nothing: the response says plainly
+    that the on-screen card is needed, and the approval stays
+    pending. Decisions apply exactly once, through the same
+    primitives the card's Allow/Deny use.
+    """
+    _require_voice()
+    from ..voice.session import is_sensitive_tool, parse_spoken_decision
+
+    decision = parse_spoken_decision(payload.transcript)
+
+    # Tray first (chat-gated calls park here), then durable inbox.
+    from backend.agent_runtime.approval import CHANNEL
+
+    tray_item = CHANNEL.get(payload.approval_id)
+    if tray_item is not None and tray_item.owner_id == user.id:
+        tool, source = tray_item.tool, "tray"
+        if tray_item.status != "pending":
+            raise HTTPException(
+                status_code=409,
+                detail="Approval already decided; decisions apply once")
+    else:
+        from ..hooks import AgentApproval
+        from ..models import AgentRun
+
+        row = await db.get(AgentApproval, payload.approval_id)
+        run = await db.get(AgentRun, row.run_id) if row and row.run_id else None
+        if not row or not run or run.user_id != user.id:
+            raise HTTPException(status_code=404, detail="Approval not found")
+        if row.status != "pending":
+            raise HTTPException(
+                status_code=409,
+                detail=f"Approval already {row.status}; decisions apply once")
+        tool, source = row.tool, "inbox"
+
+    base = {"id": payload.approval_id, "tool": tool, "source": source,
+            "heard": payload.transcript.strip()[:200]}
+    if decision is None:
+        return {**base, "applied": False, "decision": None,
+                "requires_on_screen": True,
+                "message": "I did not hear a clear yes or no, so "
+                           "nothing was decided. Say yes or no, or "
+                           "tap Allow or Deny on the card."}
+    if is_sensitive_tool(tool):
+        return {**base, "applied": False,
+                "decision": "allow" if decision else "deny",
+                "requires_on_screen": True,
+                "message": "This one needs your tap on the card — "
+                           "voice alone cannot decide it. Nothing "
+                           "was decided yet."}
+    if source == "tray":
+        result = CHANNEL.decide(payload.approval_id, decision,
+                                source="chat", reason="voice decision",
+                                owner_id=user.id, filter_owner=True)
+        if not result.get("ok"):
+            raise HTTPException(status_code=409, detail=result.get("error")
+                                or "Approval already decided")
+        live = True
+    else:
+        from ..code_agent import resolve_approval
+        from ..hooks import transition_approval_row
+
+        claimed = await transition_approval_row(
+            db, payload.approval_id,
+            "approved" if decision else "denied", "voice decision")
+        if not claimed:
+            raise HTTPException(
+                status_code=409,
+                detail="Approval already decided; decisions apply once")
+        live = resolve_approval(payload.approval_id, decision,
+                                reason="voice decision", owner_id=user.id)
+    try:
+        from ..run_events import publish_run_event
+
+        publish_run_event(user.id, "approvals_changed",
+                          approval_id=payload.approval_id,
+                          decision="approved" if decision else "denied")
+    except Exception:  # noqa: BLE001 — strip poll is the fallback
+        pass
+    return {**base, "applied": True,
+            "decision": "allow" if decision else "deny",
+            "status": "approved" if decision else "denied",
+            "requires_on_screen": False, "live_run_woken": live,
+            "message": "Allowed." if decision else "Denied."}
 
 
 # Voice->tool allowlist (SG-0685, D-VOICE2-4): read-only tools only, so a

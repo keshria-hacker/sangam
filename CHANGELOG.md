@@ -1,5 +1,472 @@
 # Sangam changelog
 
+## Phase 50 (2026-12-17) — P50-DOCS
+- Docs accuracy vs the measured Phase 49 tree (1,352 routes /
+  111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files
+  (673 top-level) / 30 tabs / 86 tools / 46 step types / 179
+  settings / 49 tokens / 20 artwork / 68 variants / 178 icons /
+  46 skills / 37 surfaces; first-load 452,642 B gz carried from
+  Phase 49 close, not re-measured): README current pointers
+  corrected (30 feature tabs incl. Night work, 86 tools, 1,352
+  routes, Phase 45–49 local only), ARCHITECTURE tool-schema
+  coverage 65 → 86 and §12.1 shape paragraphs reordered
+  47 → 48 → 49, root DESIGN icon count 179 → 178, runbook and
+  desktop-app-requirement tab/JS/route pointers rolled, and a
+  Phase 49 status addendum added to every REQ-A…REQ-L audit
+  (dated bodies kept; landed-in-code vs gated/open stated per
+  doc, wake word honestly not shipped). Drift pin extended;
+  counts 729/4/0; owner retest pending, no push, packaging gate
+  stands. Record: `docs/planning/phase50/P50-DOCS.md`.
+## Phase 50 (2026-12-17) — P50-OFFICE-EVERYDAY
+- Spreadsheet: the modern aggregation family recorded
+  since P46 — GROUPBY/PIVOTBY (group, aggregate, sort,
+  filter, headers, grand/subtotals, relative_to),
+  PERCENTOF and TRIMRANGE, with eta-reduced
+  aggregators (SUM, PERCENTOF, ...) also reading as
+  lambdas in BYROW/BYCOL/MAP. All four ride `_xlfn.`
+  in XLSX and ODS, eta `_xlfn.SUM` included;
+  LibreOffice 24.2.7.2 preserves the spellings both
+  directions and reads them #NAME? (verified), so the
+  ODS export note names them and Excel/Sangam
+  calculate them. 4 functions, KNOWN_FUNCTIONS
+  488→492, both engines, 60-formula parity 0 diffs;
+  CELL/INFO stay #NAME? (no faked platform identity).
+- Eight no-AI everyday tools on existing surfaces:
+  black pepper a vine, sesame oil from seed, raisin
+  drying, tamarind pulp, wool shearing, prawn pond,
+  drumstick pods a tree, tendu leaf bundles — exact
+  Decimal/paise, plain refusals, a missing price
+  never fakes a margin, no live rate claimed.
+  Record: `docs/planning/phase50/P50-OFFICE.md`.
+  Counts 729/4/0.
+## Phase 50 (2026-12-17) — P50-JARVIS
+- Jarvis depth re-audit (86 tools / 37 surfaces / 30 tabs; Have 9 /
+  Partial 14 / Missing 6 of 29 feature sections — navigation,
+  settings, undo-from-chat already existed from P47–P49 and were
+  not re-done) + four tools closing the highest-value gaps with
+  existing backends (86 → 90 tools, no new routes/tables):
+  `list_night_queue` / `cancel_night_item` (cancel by id or unique
+  title, plain refusals, never chat-gated — stopping queued spend
+  does not wait — journaled re-queue undo while the start is still
+  ahead) and `get_telling_preferences` /
+  `set_telling_preferences` (quiet hours/sources/speak-urgent/on-off
+  by prompt, partial merge, same validator as Settings, chat
+  approval + voice tap-only, journaled restore undo). Full wiring:
+  manifest, permission matrix, agent mode, routing phrases, result
+  schemas, undo specs, tool audit, activity/result cards; count
+  pins 86 → 90. Tests: new `test_p50_jarvis` 4 passed, neighbours
+  119 passed, fixed-pin + embedding batch 25 passed with
+  `--cached-embeddings` (6 failures without it were the missing
+  local embedding archive, not this change). Audit table + honest
+  leftovers (security/engineering/studio/extensions/templates/
+  reference still Missing; night spend caps still settings-only)
+  in `docs/planning/phase50/P50-JARVIS.md`. Counts 729/4/0; owner
+  retest pending, local only.
+## Phase 50 (2026-12-17) — P50-UI43-CHAT
+- UI round 43 + chat parity: collapsed Thinking no longer
+  re-renders unseen reasoning markdown every stream frame
+  (paints once on open), More menus behave like menus (one
+  open, outside press closes, arrows move), empty replies
+  never fake-copy/fake-save, feedback cannot double-toggle
+  and always exposes aria-pressed, message edit is IME-safe
+  with caret at end, auto-scroll-off still marks new reply
+  text below, and load-older / routing-check / custom-action /
+  lazy-panel failures say so instead of silence. New setting
+  `messageActionLabels` (180: icon and word / icon only).
+  Message-edit and clarify choices join the 44px mobile
+  floor. First-load 454,046 B gz (< 455,000). Counts 729/4/0.
+  Record: `docs/planning/phase50/P50-UI43.md`. Chat still not
+  claimed fixed for Abhishek until his laptop/phone retest;
+  no push.
+## Phase 50 (2026-12-17) — P50-PERF
+- Conditional chat-detail reload: reopening a chat re-shipped the
+  whole 200-message page every time (measured 468,036 B seeded,
+  no ETag); `GET /chats/{id}` (latest + older pages) now answers
+  through a strong body ETag, so an unchanged reopen is 304/0 B
+  and any change — including in-place feedback/label edits that
+  `history_revision` cannot see — answers in full in the same
+  response. Frontend keeps the last 2 opened chats account-scoped.
+  Exactly-once siblings closed: artifact duplicate, artifact
+  from-data and chat branch now honour one intent key per tap
+  (refusals burn no intent, unkeyed legacy unchanged; diagram
+  copy + branch send pending keys). Stress: 10x same-key
+  duplicates mint one copy; huge inputs stay plain 422s;
+  `limit=100000` clamps to the 200 page. First-load
+  452,642 -> 452,999 B gz (budget 455,000 not raised). 8 new
+  tests passed, neighbours 58 passed. Counts 729/4/0; owner
+  phone retest pending. Detail: `docs/planning/phase50/P50-PERF.md`.
+## Phase 50 (2026-12-17) — P50-AUTO
+- Workflow canvas spend routes gated: playground step and
+  test-node executed llm/agent/skill/image/voice/sub-workflow
+  steps with no idempotency key and no budget reserve (the
+  agent tool was gated, the HTTP siblings were not). Spend
+  steps now reserve the worst case before the claim — corrupt
+  caps fail closed keyed and unkeyed, local/free models never
+  cap-refused — and keyed retries replay secret-scrubbed
+  instead of spending again; pure steps keep legacy shape.
+- Remaining create siblings exactly-once: artifact duplicate/
+  from-data/regenerate/import-external/import-sheet, chat
+  branch/import, diagram brand create claim one intent each
+  (header key where the body is the file); refusals burn no
+  intent, exact titles ride shown-once, stored replays are
+  secret-scrubbed, unkeyed callers unchanged. Regenerate also
+  CAS-claims the artifact row (no duplicate version numbers).
+- Notebook last-writer-wins closed: note update honours
+  expected title/content under the mutation lock (4-way
+  same-expected saves land one), notebook update honours
+  expected_updated_at, source context honours
+  expected_context_mode — stale saves answer a plain 409.
+- Automation run-now failure/replay text secret-scrubbed (a
+  labelled secret in a provider error rode back raw).
+  Counts 729/4/0; owner laptop/phone retest pending, no push.
+  Record: `docs/planning/phase50/P50-AUTO.md`.
+
+## Phase 49 COMPLETE (2026-12-17)
+- Phase 49 COMPLETE (2026-12-17): undo coverage depth (calendar/automation/life/task/goal/project journal with conflict guards, user-click delete journaling, retention honesty, bell-panel undo list), night idea mining (suggestion-only, no model/spend/write, redacted, no-repeat) + Night work UI surface (queue/caps/morning report/cancel, honest empty states; +1 route GET /night/suggestions, tabs 29→30, Work sections 11→12, surfaces 37), wake detector lab-proven (sherpa-onnx proven in scratch, product wake word honestly still gated/not shipped, SG-0676 stays Partial), UI round 42 chat parity (copy works on LAN phone, typed draft never replaced, dead regenerate/continue explain, malformed content, audio cap, jump-button new-below, copyMessageFormat setting 179), office DBCS/width text family in both engines (488 functions; CELL/INFO stay #NAME?, no faked platform identity) + 8 everyday tools, perf startup init_db 210→11 statements + conditional chat-list reload (304/0B) + chat/artifact exactly-once creates, docs accuracy + search/extraction depth; milestone 9,078 passed-equivalent / 0 genuine / 112 skipped of 9,215 (24 round-robin sections over 673 top-level files + integration 42/42 reconciled: raw 9,016 passed / 87 failed / 112 skipped — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 62 shape/genuine failures fixed and delta-verified 225 passed / 0 failed / 1 skipped over the 22 previously-failing non-LAN files; no single green full run claimed), browser tabs 406 PASS + smoke 155 PASS, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files (673 top-level) / 30 tabs / 86 tools / 46 step types / 179 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 452,642 B gz (budget 455,000). Counts 729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested on his laptop; Phase 45–49 local only, push offer pending his answer, no further push without fresh explicit instruction. Owner retest pending (chat/undo/night/UI42 landed in code only, not claimed fixed for him); QR pairing works on real phone, mobile-quality retest pending. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched.
+- Batches undo `9546918c`, night `279612a8`, wake `82d97c33`, ui42 `145c4421`, office/everyday `272f1986`/`e4b739e7`/`63fd9743`, perf `df6f3606`, docs `7b196272`; merges `6be7459a`/`83cf0f7c`/`7b63b4b0`/`092d843d`/`58c4680f`/`19ae678c`/`04648b91`; seam `7b0e9ab4`.
+
+## Phase 50 (2026-12-17) — P50-EXTRACT
+- Search folding depth: 220 renamed-place pairs and 94 food/ingredient transliterations, 58 new Indian everyday acronyms (education/oil/fertiliser/cooperative/regulatory/defence/rail/security/medical/space/research bodies; NIC/SAC/RITES rival readings stay out) plus 8 dropped-PSU-"Limited" edits (IOCL/BPCL/HPCL/BSNL/MTNL/RVNL/HAL/MRPL, no duplicate entries), 153 joined/spaced compounds, all with single-term prefilter parity, BM25/coverage pins and citation folding (normalized, never exact; a dropped "Limited" after an organisation word folds, a bare "limited edition" still differs); extraction honesty depth: structured reservation/order/invoice/ticket/permit shells with substantive facts stated labelled (id+status-only private shells and name-only shells still refuse, status as a word never a schema.org address), grant amount, thesis degree, artwork medium/size/date/place, finance rate/fees/amount/term, plain-words service hours, exercise/diet/medical-test facts and drug strength stated, author/help/search/manifest link metadata stated and never fetched, address labelled block+inline, embeds labelled not-loaded with type, divergent formaction buttons/submit inputs stated and never submitted (plain submit button still chrome), form encoding/target and control title help stated, menu command items stated, empty shells still refuse and no JS rendering faked; 110 labelled-entry chunk families and TODO/FIXME/XXX/HACK/NOTE, #issue, [reference], section-sign, decimal-section, A1. appendix and (1) entry shapes (the P49 leftovers, clean lists only). Failing-first 15 failed / 2 passed; new file 17 passed; neighbours (P49 docs-extract + P24–P46 extract-RAG + rag + document) 598 passed / 0 failed; real-Chroma prefilter probe 77/77. Counts 729/4/0 unchanged; no route/tool/table/setting/Alembic/JS change; this batch adds one test file (Phase 50 consolidation shape 680/674, Phase 49 close stays 679/673). Phase 50 not claimed complete; owner retest pending, wake word honestly not shipped, no push/packaging, language held, flagged untouched. Record `docs/planning/phase50/P50-EXTRACT.md`.
+
+## Phase 49 (2026-12-17) — P49-UNDO
+- Undo coverage depth: calendar create/edit/delete, automation
+  create/delete, life entry add/delete, task create/status,
+  goal/project create now journal with real restore (soft-delete
+  snapshots, same id back, automation recreated off); user-click
+  deletes for calendar/automation/life/goal/task journal too
+  (goal undo relinks the tasks its delete unlinked).
+  Conflict-guarded: changed since / already gone / recreated /
+  live automation / attached tasks refuse in plain words instead
+  of overwriting newer work. Retention (newest 500 per account)
+  stated in API, list_undoable and the new plain-words "Things
+  you can undo" list in the notifications bell panel; pruning
+  never drops an in-flight undo. Audit + honest leftovers in
+  `docs/planning/phase49/P49-UNDO.md`. Counts 729/4/0; not
+  live-proven on his laptop/phone, owner retest pending.
+## Phase 49 (2026-12-17) — P49-NIGHT (branch `p49-night`, local, not pushed)
+- Night idea mining + Night work UI (REQ-I-04/05/06 slice): deterministic local mining (no model call, no spend, no writes) suggests night-queue candidates from open tasks/goals, note marker lines and the user's own chat marker lines, ranked with plain reasons, secrets redacted, mined text quoted as data, no-repeat against queued/done/cancelled titles; a suggestion never queues or chooses a spend — he confirms with his own explicit cap through the unchanged P48 envelope. New lazy Work › Night work surface (queue list, caps, morning report, cancel, honest empty states, desktop+mobile); +1 route (`GET /night/suggestions`), +1 JS module, feature tabs 29→30, tools/tables/settings unchanged. Counts 729/4/0; owner laptop/phone retest pending, no real overnight run yet. Record: `docs/planning/phase49/P49-NIGHT.md`.
+## Phase 49 (2026-12-17) — P49-WAKE
+- sherpa-onnx keyword spotting evaluated with real evidence in a scratch venv (engine 2.0.4, ~49 MB installed; gigaspeech 3.3M model archive 17,626,723 B, int8 runtime ~5.5 MB, Apache-2.0 stated with GigaSpeech dataset caveat recorded; test keywords detected at RTF ~0.03 int8 in the build VM; zero false "hey Sangam" accepts on looped negative speech/silence/noise/tone at thresholds 0.25 and 0.10). Detector core shipped (`backend/voice/wake.py`: readiness + fail-closed consent gate + `WakeDetector`, optional lazy engine, nothing bundled, no audio retained/sent), proven through the shipped wrapper against the real engine/model in scratch. Product wake word still honestly NOT shipped: no always-on capture outside a browser tab, no human "hey Sangam" measurement on the owner's laptop, owner always-on-mic decision pending — settings switch stays disabled with precise reasons and consent/indicator/mute copy; SG-0676 stays Partial, counts 729/4/0. Instant depth: honest "are you listening / mic status", "wake word status", and "set a timer for N" (real, undoable). Detail: `docs/planning/phase49/P49-WAKE.md`.
+## Phase 49 (2026-12-17) — P49-UI42-CHAT
+- UI round 42 + chat parity: Copy works on a phone paired over
+  plain-HTTP LAN (no secure-context `navigator.clipboard` there —
+  message/selection/code/table/LaTeX/paragraph/rewrite/link copy
+  all failed; one shared clipboard helper with fallback now
+  serves every chat copy site), a typed draft is never silently
+  replaced by a suggestion card, follow-up chip, floating quick
+  action or custom reply action, dead Regenerate/Continue clicks
+  say why, malformed message content no longer crashes the
+  render, audio attachments cap at 10 and empty files are named
+  up front, and the jump-to-latest button says when new reply
+  text arrived below. New setting `copyMessageFormat` (179:
+  Markdown as written / plain text as shown). First-load
+  452,009 B gz (< 455,000). Counts 729/4/0. Record:
+  `docs/planning/phase49/P49-UI42.md`. Chat still not claimed
+  fixed for Abhishek until his laptop/phone retest; no push.
+## Phase 49 (2026-12-17) — P49-OFFICE-EVERYDAY
+- Spreadsheet: the DBCS/width text family recorded in
+  P48 — LEFTB/RIGHTB/MIDB/LENB/FINDB/SEARCHB/
+  REPLACEB, ASC and JIS (pre-2007, bare in XLSX and
+  ODS, verified calculating in LibreOffice 24.2.7.2;
+  byte-width table extracted whole-BMP by probe),
+  BAHTTEXT (Thai baht words; bare reads #NAME? in
+  LibreOffice, `_xlfn.` in XLSX and COM.MICROSOFT.
+  in ODS calculate there, verified) and PHONETIC
+  (cell text itself, Excel's no-stored-reading
+  answer; preserved in files, LibreOffice reads it
+  #NAME? and the ODS export note names it) — 11
+  functions, KNOWN_FUNCTIONS 477→488, both engines,
+  60-formula parity 0 differences. CELL/INFO stay
+  #NAME? (no faked platform identity). Eight no-AI
+  everyday tools (onion storage, groundnut oil,
+  arecanut, cardamom drying, cotton ginning,
+  buffalo milk, vanilla curing, saffron) on existing
+  surfaces, exact Decimal/paise, Chromium probe
+  13/13. Counts 729/4/0. Detail:
+  `docs/planning/phase49/P49-OFFICE.md`.
+## Phase 49 (2026-12-17) — P49-PERF-MOBILE
+- Startup: existing-database `init_db` 210 → 11 statements
+  (one sqlite_master scan replaces create_all checkfirst's 184
+  PRAGMAs, the CREATE IF NOT EXISTS set and the FTS opt-out
+  DROP churn; anything missing still runs the exact old DDL —
+  interleaved medians ~115–195 ms → ~15–60 ms on the throttled
+  VM, statement count is the exact claim).
+- Mobile: sidebar chat-list reload revalidates by ETag
+  (unchanged → 304/0 B instead of the whole 100-row body,
+  pagination cursor rides both answers).
+- Exactly-once siblings closed: chat create and artifact
+  create (diagram saves ride it) accept an idempotency key —
+  double-tap/lost response replays instead of duplicating;
+  refusals burn no intent; unkeyed callers unchanged. Frontend
+  intent keys use the secure-context fallback for the LAN phone.
+- Stress: 10 simultaneous same-key creates mint one row;
+  150-chat history stays a bounded 100-row page. First-load
+  450,075 → 450,292 B gz (budget 455,000 not raised). Counts
+  729/4/0. Detail: `docs/planning/phase49/P49-PERF.md`.
+## Phase 49 (2026-12-17) — P49-DOCS-EXTRACT
+- Docs accuracy vs measured Phase 48 tree (5 stale groups fixed, drift-pinned): ARCHITECTURE dated Phase 47 paragraph corrected back to 177 settings / 160 JS (Phase 48 consolidation had rolled them to 178/161), `docs/DESIGN.md` OLED body line 5384 → 5388 (measured; light/dark 150/220, surface-page 130) with Phase 47/48 Updated lines re-ordered and a P49 re-read line added, RESUME superseded pointer moved from Phase 45 to the Phase 48 COMPLETE section with measured Phase 48 shape, requirements index audit-date note added (REQ-C 65 tools / 1,329 routes dated Phase 45; 86 / 1,351 at Phase 48; build order already refreshed in Phase 48, not redone).
+- Search/extraction depth: 180 renamed-place pairs and 77 food transliterations, 87 Indian everyday acronyms (transport/metro/electricity/research/defence bodies; SAIL/BEST/DEAL/DARE/BRO rival readings stay out; NIMHANS one-word Neurosciences now accepted), 120 joined/spaced compounds (bhel puri deliberately not claimed — BHEL rival), all with single-term prefilter parity, BM25/coverage pins and citation folding (normalized, never exact); noscript fallback beside article text stated labelled with JavaScript notices filtered (empty shells still refuse, no JS rendering faked), figure table beside image kept, inline open dialog labelled; 139 labelled-entry chunk families and bank-statement 1/1/2026 / Jan 1st 2026 / 2026 Jan 01 / Thu, 01 Jan 2026 entry shapes. Failing-first 9 failed / 2 passed; new file 11 passed; neighbours (docs drift + P24–P46 extract-RAG + rag + document) 584 passed / 0 failed; real-Chroma prefilter probe 32/32. Counts 729/4/0 unchanged; no route/tool/table/setting/Alembic/JS change; this batch adds one test file (Phase 49 consolidation shape 672/666, Phase 48 close stays 671/665). Phase 49 not claimed complete; owner retest pending, wake word honestly not shipped, no push/packaging, language held, flagged untouched. Record `docs/planning/phase49/P49-DOCS.md`.
+
+## Phase 48 COMPLETE (2026-12-17)
+- Phase 48 COMPLETE (2026-12-17): undo journal (persistent journal with real restore, soft-delete and file snapshots; list_undoable/undo_action tools 78→80, +3 routes), delegation x4 (list_agents/delegate_to_agent/get_delegation/cancel_delegation, →84), night queue + morning report (queue_for_night/night_report, →86 tools, +7 routes, night_items/night_reports, Alembic p48night1a2b3, explicit per-item/per-night caps, exactly-once runner, quiet-hours hold; nothing auto-activates/publishes/sends, no vendor-quota claim), wake-word feasibility verdict honestly not shipped (disabled setting + push-to-talk, SG-0676 stays Partial) + instant no-model commands + per-mode egress table (+2 voice routes), UI round 41 chat parity (Thinking Expand choice no longer overwritten by auto-collapse — the P1 fix, homeRecentChats setting 178, telling conditional poll), office reference-inspection HYPERLINK/AREAS/ISFORMULA/FORMULATEXT/SHEET/SHEETS in both engines (477 functions; CELL/INFO stay #NAME?, no faked platform identity) + 8 everyday tools, perf startup one-scan column upgrade (201→2 statements) + telling read-only conditional poll; milestone 9,002 passed-equivalent / 0 genuine / 112 skipped of 9,139 (24 round-robin sections over 665 top-level files + integration 42/42 reconciled: raw 8,892 passed / 93 failed / 112 skipped — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 1 split-run artifact standalone-green, 62 shape pins + 5 genuine fixed and delta-verified 260 passed / 0 failed / 1 skipped over the 24 previously-failing non-LAN files; no single green full run claimed), browser tabs 406 PASS + smoke 155 PASS, gates green. Shape 1,351 routes / 111 modules / 188 tables / Alembic 71 / 161 JS / 671 test files (665 top-level) / 29 tabs / 86 tools / 46 step types / 178 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 450,075 B gz (budget 455,000). Counts 729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested on his laptop; Phase 45–48 local only, push offer pending his answer, no further push without fresh explicit instruction. Owner retest pending (chat not claimed fixed for him, undo/delegation/night/instant-commands/UI41 landed in code only); QR pairing works on real phone, mobile-quality retest pending. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched.
+- Batches undo `e9c5f1f0`, delegate `73031a8b`, night `03f6a25a`, wake `cee17a8c`, ui41 `9f361680`, office/everyday `9918fdeb`/`62234953`/`42cec423`, perf `f8534626`; merges `fccad5f2`/`548da8de`/`2f34a659`/`5e500c80`/`890aa835`/`189688c4`; seams `f0ca8d17`/`eb991000`/`c3cd5132`.
+
+## Phase 47 COMPLETE (2026-12-17)
+- Phase 47 COMPLETE (2026-12-17): Jarvis core slices landed in code — workflow graph tools for the agent (get/create/update/enable/delete/run/test-node, tools 65→72), capability manifest + open_surface/list_surface_actions/get_setting/set_setting/switch_model with deterministic pre-routing, visible execution and Open/Undo cards (→77), proactive telling engine (telling_events queue, quiet hours, collectors, what_needs_me, digest/strip, spoken-once; →78 tools, +8 routes, Alembic p47tell1a2b3), voice = chat (same registry/tools/approval gate, captions, barge-in, dictation anywhere, spoken approval with sensitive tap-only; /voice/ask labelled small utility; +2 routes; wake word and SG-0676 honestly still open), REQ-L Open Ultron extraction (116 given links), UI round 40 chat parity + mobile latency (177 settings), spreadsheet BESSELI/J/K/Y, DELTA, GESTEP, FREQUENCY, REPLACE, EXPAND, ENCODEURL both engines (471 functions), 8 everyday tools, formula parse cache (~28% large-sheet recalc measured); milestone 8,900 passed-equivalent / 0 genuine / 112 skipped of 9,037 (24 round-robin sections over 657 top-level files + integration 42/42 reconciled: raw 8,796 passed / 87 failed / 112 skipped — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 62 seam failures fixed and delta-verified; no single green full run claimed), browser tabs 406 PASS + smoke 155 PASS fresh-DB desktop+mobile zero page errors, real local model qwen2.5:0.5b streaming probe (cold TTFT 4.30s, 64 incremental chunks over 7.51s; warm TTFT 0.23s), gates green (slop 0 FAIL/1 deliberate WARN, modules 160/160, icons clean, skills 46, reference 95, ruff tests clean). Shape 1,339 routes / 111 modules / 185 tables / Alembic 69 / 160 JS / 663 test files (657 top-level) / 29 tabs / 78 tools / 46 step types / 177 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,291 / first-load 448,426 B gz (budget 455,000). Counts 729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested on his laptop (chat answered; experience defects found there drove Phase 46); Phase 45–47 local only, no further push without fresh explicit instruction. Chat not claimed fixed for him until his laptop retest, and workflow/surface/telling/voice are landed in code with his retest pending; QR pairing works on real phone, mobile-quality retest pending. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched.
+- Batches workflow `7d965214`/`4d4de689`, surface `3b9d24f8`/`95671a00`, telling `1218b0e8`/`07410d9f`/`cd87ccad`, voice `fe08577b`/`d2c12fc6`/`a6bc5fac`, req-l `81cef2b6`, ui40 `2c46aebe`/`0c9408c7`/`de2e8985`, office/perf `2641988d`/`adea8c6b`/`70190c48`/`d764a6f4`; merges `f9034fa2`/`ab4e62d0`/`639640c9`/`93541843`/`1a16b6b2`/`788a6a3f`/`dedc070b`; seams `b2a775fa`/`cc81cfee`/`2a16090f` + browser harness pins.
+
+## Phase 46 COMPLETE (2026-12-17)
+- Chat experience priority #1 (real token streaming on every provider path — the 64 KiB httpx buffering root cause fixed, one expandable Thinking/activity panel showing actual work, no double animation, calm one-box composer with Mode/Tools/Tune behind More, 820px column, honest ChatGPT/Claude/Muse benchmark), spreadsheet SUMX trio/RANDARRAY/ARRAYTOTEXT/VALUETOTEXT/NUMBERVALUE both engines (461 functions), renamed-place/food/acronym/compound search + structured/metadata extraction honesty, project/task/member/plan/pack/glossary/handoff/grill exactly-once, UI round 39 Design/Poster/Data honesty + design-preview-width setting (176 settings), bamboo/scrap/steel-utensil/kulfi/mushroom/sapling/purifier/umbrella no-AI tools, reminder dedup + trigger fingerprints off event loop, docs accuracy, and the Jarvis requirements programme (REQ-A..REQ-K, 114 given links verified).
+- Milestone 8,796 passed-equivalent / 0 genuine / 112 skipped of 8,933 (24 round-robin sections over 649 top-level files + integration 42/42 reconciled: raw 8,779 passed / 42 failed / 112 skipped — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 17 seam failures fixed and delta-verified; no single green full run claimed), browser tabs 406 PASS + smoke 155 PASS fresh-DB desktop+mobile zero page errors, gates green (slop 0 FAIL/1 deliberate WARN, arch exit 0, modules 157/157, icons clean, skills 46, reference 95, ruff tests clean).
+- Shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 157 JS / 655 test files (649 top-level) / 29 tabs / 65 tools / 46 step types / 176 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,281 / first-load 444,427 B gz (budget 455,000). Counts 729/4/0. Phase 44 pushed `805c5ee4` and pulled/retested on his laptop (chat answered; experience defects found there drove this phase); Phase 45–46 local only, no further push without fresh explicit instruction. Chat not claimed fixed for him until his laptop retest; QR pairing works on real phone, mobile-quality retest pending. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched.
+
+## Phase 46 (2026-12-17) — P46-CHAT
+- Chat streaming fixed at the root: provider replies were
+  buffered whole (`aiter_bytes(chunk_size=65536)` — httpx holds
+  bytes until 64 KiB/EOF) and arrived all at once; now tokens
+  stream as generated on every provider path incl. local/Ollama
+  and Auto fallback, structured-fallback prose streams with a
+  directive holdback, SSE declares no-buffering, frontend paints
+  per animation frame. Measured with qwen2.5:0.5b: before, all
+  deltas in one instant; after, first token then deltas spread
+  over generation; Chromium DOM grew in 11 samples, 0 page
+  errors.
+- One expandable Thinking/activity panel (Claude/ChatGPT
+  pattern): single pulsing dot, no typing dots, live honest
+  steps (model, routing, fallback, search, tools) plus provider
+  reasoning when given — never invented; expand/collapse
+  remembered; settles to "Done — Xs".
+- Calm chat: counters out of the header into the composer's
+  More ("Usage this hour"), ghost toolbar, tighter column
+  (820 px) and rhythm, failure link only after a real failure,
+  one-box composer (88 px) with quiet model picker and
+  Mode/Tools/Tune behind More, avatar photo URL fixed with
+  initials fallback. Honest ChatGPT/Claude/Muse benchmark and
+  Jarvis two-way requirement recorded in
+  `docs/planning/phase46/P46-CHAT.md`. Counts 729/4/0.
+## Phase 46 (2026-12-17)
+- Spreadsheet: the recorded tail — SUMX2MY2/
+  SUMX2PY2/SUMXMY2, NUMBERVALUE (explicit decimal/
+  group separators; Excel wins on empty text,
+  separator first character and omitted separators),
+  ARRAYTOTEXT/VALUETOTEXT (concise/strict, errors
+  as code text) and volatile RANDARRAY — 7
+  functions, KNOWN_FUNCTIONS 454→461, both engines;
+  SUMX*/NUMBERVALUE LibreOffice-verified both
+  directions, the other three preserved through
+  LibreOffice conversion (it reads them #NAME?).
+  Detail: `docs/planning/phase46/P46-OFFICE.md`.
+## Phase 46 (2026-12-17)
+- P46-EXTRACT-RAG: search folds eighty-six renamed places
+  (Roma/Munchen/Kobenhavn/Salonika/Elisabethville/
+  Singapura/Hankow/Pusan/Jodhpore/Haora/Dorjiling/
+  Mogadiscio…), thirty-five food transliterations
+  (suji/moong/tanduri/khakhra/hummous…), eighty-six Indian
+  acronyms (CPCB/NGT/CSIR/GSI/IIIT/DGCA/NCLAT/CBI/PMGSY/
+  BCCI…) and 123 joined compounds (schoolbus/timetable/
+  storeroom/doorbell/pavbhaji/dalmakhani/garammasala…),
+  prefilter-spelled both ways (real-Chroma probe 46/46).
+  Extraction states recipe fat/video, movie/TV/book/course/
+  event/product/software/dataset/video/audio/music/game/
+  service/organisation/person/review/claim fields as
+  published (links stated, never fetched; family/body/
+  gender/tax facts stay unstated), FAQ/QA author/date/
+  upvotes provenance, ItemList published positions/order,
+  HowTo section/tip/direction/supply cost, open-dialog and
+  download filename/language/type honesty, and DC/
+  scholarly metadata identity (PMID/PMCID, DC audience/
+  provenance/coverage, PRISM/EPrints spellings, official
+  address, expiration). Labelled-entry (100 labels) and
+  bank-statement (2026.01.01/01-01-2026/weekday/ordinal)
+  chunks repeat their heading; citations fold the new
+  spellings normalized, never exact. Counts 729/4/0
+  unchanged; detail:
+  docs/planning/phase46/P46-EXTRACT-RAG.md.
+## Phase 46 (2026-12-17)
+- Automation/agent: project create, snapshot import (key in
+  the `X-Idempotency-Key` header), task, member grant,
+  plan-item create and pack-to-chat exactly-once (one claimed
+  intent, pre-effect refusals, exact text shown once, stored
+  replays secret-scrubbed); glossary save, handoff and grill
+  finish no longer append duplicate versions per retry, and
+  concurrent saves serialise into unique sequential versions
+  on one artifact; a produce that refuses while holding the
+  project write lock now rolls back instead of deadlocking
+  the claim release for 60 s and wedging the intent at
+  `running`; membership/task writes lock the project row
+  against deletion races. No model spend lives in this
+  family, so no budget reservation is taken. Detail:
+  `docs/planning/phase46/P46-AUTO-AGENT.md`.
+## Phase 46 (2026-12-17)
+- UI round 39 (Design/Poster/Data unseen-state honesty):
+  failed guide checks, preview refreshes, saved-poster and
+  picture refreshes keep what is shown, labelled "may be out
+  of date", instead of wiping to fake-empty/fake-clean;
+  malformed guide/poster/data/stats rows render plainly;
+  poster save/open/download and data run/insert never claim
+  success on an empty answer; a picture decoded after the
+  page changed no longer lands on the new poster; Load cannot
+  race a starting data run; edited brief/operations label the
+  shown preview/results as the earlier words'. New setting
+  "Design preview opens at" (176 settings). Mobile:
+  Design/Poster/Data controls, Data checkbox labels and
+  Poster/Design summaries floored at 44px on coarse pointers.
+  Detail: `docs/planning/phase46/P46-UI39.md`.
+## Phase 46 (2026-12-17)
+- Creative/everyday no-AI: bamboo baskets from poles, a
+  scrap (raddi) sale by weight (paper/plastic/iron), steel
+  utensils bought by weight, a kulfi batch from mix,
+  mushroom bags at the entered harvest, saplings with
+  guards at the entered survive rate, purifier service
+  over a year and umbrella stock less damaged pieces —
+  eight new everyday tools on the existing text/agent/UI
+  surfaces, exact Decimal/paise, plain refusals, no live
+  rate invented (9 new tests, neighbours 167 passed,
+  Chromium probe 12/12). Detail:
+  `docs/planning/phase46/P46-CREATIVE.md`.
+## Phase 46 (2026-12-17)
+- Performance/stress: calendar reminder re-ticks no longer run
+  two SELECTs per due reminder every minute (200 due events:
+  401 SELECTs/~330 ms per re-tick -> 2 SELECTs/~15 ms, batched
+  dedup lookup, fired count exact); the file event-trigger
+  fingerprint walk (320-403 ms, 0 event-loop ticks on a
+  5,000-file tree) runs in a thread instead of freezing chat
+  and phone polls every 30 s tick; email trigger fingerprint
+  4 -> 2 queries without loading message bodies, calendar
+  fingerprint selects only the columns it reads. First-load
+  unchanged 441,347 B gz. Detail:
+  `docs/planning/phase46/P46-PERF.md`.
+
+## Phase 45 (2026-12-17)
+- Seam-2 fix: Files keyboard focus is preserved across a
+  reload — the inert freeze no longer drops focus to the page
+  body; the same file's row (or the labelled stale row on
+  failure, Retry when the pager is disabled under focus)
+  regains focus once the new view lands, without stealing
+  focus moved elsewhere during the load (tabs 406 PASS,
+  smoke 155 PASS). Detail: `docs/planning/phase45/P45-SEAM.md`
+  addendum.
+- Seam fixes: OpenAPI pins re-based to the Phase 45 spec
+  (notebook idempotency_key schema, +5,560 B served; paths
+  2,334 / tables 184 unchanged, structural diff vs Phase 44
+  verified); Files stale rows are frozen (inert) and dimmed
+  while a new view loads, so actions no longer land on the
+  old view during a scope/search reload (smoke Files cluster
+  green again, 154 PASS; tabs stream-render p95 10.3 ms
+  quiet). Detail: `docs/planning/phase45/P45-SEAM.md`.
+- Spreadsheet: the engineering conversions — the
+  12 base conversions (BIN2DEC…OCT2HEX, two's
+  complement, places rules), CONVERT (full unit
+  table with metric/binary prefixes and affine
+  temperature), COMPLEX and the IM* complex family
+  (IMABS…IMSQRT, IMDIV included; IMQUOTIENT/IMCOTH
+  calculate in Sangam only) — 41 functions,
+  KNOWN_FUNCTIONS 413→454, both engines,
+  LibreOffice-verified both directions. Detail:
+  `docs/planning/phase45/P45-OFFICE.md`.
+- Search/extraction: renamed places continued (old Indian
+  spellings Surrat/Dvaraka/Beekaneer/Oodypore/Jessulmer/
+  Umritsar/Loodianah/Umballa/Paniput/Mirut/Allygurh/
+  Goruckpore/Jhansee/Indoore/Bhopaul/Rutlam/Boorhanpoor/
+  Reewah/Gya/Bhaugulpore/Durbhunga/Pooree/Sumbulpore/
+  Dibrooghur/Madura/Velore/Sikandarabad/Nelloor/Goontoor/
+  Kurnul/Cottayam/Dhulia/Bhir, Cabool/Candahar, Athina/
+  Milano/Napoli/Venezia/Firenze/Torino/Genova/Lisboa/
+  Sevilla/Cordova/Wien/Geneve/Bruxelles/Antwerpen/Brugge/
+  Helsingfors/Christiania/Moskva/Pressburg/Bucuresti/
+  Beograd/Agram/Laibach/Titograd/Leopoldville/Tananarive/
+  Habana/Chuquisaca), food transliterations, Indian
+  everyday acronyms (IRDAI/TRAI/NPCI/GSTN/CBDT/CBIC/CAG/
+  NITI/BARC/CTET/KVS/NVS/NIOS/IGNOU/NSDL/CDSL/HUDCO/IRFC/
+  NTPC/IOCL/HPCL/BPCL/NALCO/MTNL/BSNL/PGIMER/NIMHANS/ICMR/
+  IISER/IISC/CIBIL/PMKISAN/PMJJBY/PMSBY/PMUY/PMFBY/NRLM/
+  JJM/DMRC/MMRDA/CIDCO/MHADA/DDA/RERA/PFRDA/IBBI/NCLT/NHB/
+  RVNL) and joined/spaced compounds folding; details
+  collapsed/expanded honesty, table summary, image
+  longdesc stated as a link never fetched, FAQ suggested
+  answers labelled suggested, structured recipe/how-to/
+  movie/product/review fields, labelled-entry/bank-
+  statement chunk context; citation folding normalized,
+  never exact. Detail:
+  `docs/planning/phase45/P45-EXTRACT-RAG.md`.
+- Automation/agent: notebook create, source add, saved-
+  transform, note, from-chat, save-as-note, extract-section
+  and transform-library seed exactly-once (one claimed intent,
+  pre-effect refusals, exact text shown once, stored replays
+  secret-scrubbed); the best-effort default-transform model
+  spend inside source add is worst-case budget-reserved — a
+  corrupt/hard-stopped cap skips the spend while the source
+  still lands, and a local model is never cap-refused;
+  URL-source dedupe, library seed and extract-section
+  serialise instead of racing (extract of an already-extracted
+  section refuses plainly), and note-index rebuilds no longer
+  interleave. Detail:
+  `docs/planning/phase45/P45-AUTO-AGENT.md`.
+- UI round 38 (Library/Files/Code unseen-state honesty):
+  failed prompt search, catalogue search, files browse and
+  code tree/debt/workspace reloads keep shown content labelled
+  "may be out of date" instead of wiping to fake-empty;
+  malformed prompt/catalogue/file/debt/tree rows render plainly;
+  prompt Cancel and debt Resolve ask before discarding typed
+  words; model-help buttons disable together (no double-spend),
+  git commit/PR buttons cannot double-submit, human-editor
+  Open/Save/Run cannot race. New setting "Files open sorted by"
+  (175 settings). Mobile: small buttons, Library/Files/Code
+  controls, Code checkbox labels and Files summaries floored at
+  44px on coarse pointers. Detail:
+  `docs/planning/phase45/P45-UI38.md`.
+- 8 new no-AI everyday tools (clay pots, notebook bundle,
+  cycle repair, milk packets, invitation cards, seed
+  packets, vegetable crates, soap bars) — exact Decimal/paise
+  arithmetic on user-entered rates, plain refusals
+  (including no live milk/vegetable price, no fair-repair
+  judgement and no known sprout rate), agent exposure for
+  all eight (password maker still excluded).
+  Detail: `docs/planning/phase45/P45-CREATIVE-EVERYDAY.md`.
+- Performance/stress: the 15 s ops poll no longer sleeps
+  100 ms on the event loop (CPU measured once, then
+  non-blocking since-last-poll average; snapshot in a thread —
+  host_resources median 100.8 → 0.1 ms); an approved skill
+  script no longer freezes the whole app for its runtime
+  (subprocess off the event loop, same 60 s timeout/capture —
+  0 → ~50 event-loop ticks during a 0.5 s script); calendar
+  listing and the every-minute reminder loop SQL-prefilter
+  instead of loading every event ever made (5,030 → 30 rows,
+  ~130-260 → 9-16 ms on the fixture, identical occurrences,
+  reminder exactly-once preserved). Detail:
+  `docs/planning/phase45/P45-PERF-STRESS.md`.
+- Docs accuracy (P45-DOCS) vs the Phase 44-close tree:
+  ARCHITECTURE §12.1/§15 latest milestone Phase 43 → 44,
+  catalogue row 46 → 47 entries, coverage/evidence/UI/
+  runbook/frozen-audit/repo-coverage pointers, notices
+  through Phase 44 + Phase 44 batches row, register
+  Phase 18–44, root DESIGN UI37 rounds 17–37, docs/DESIGN
+  re-read. Detail: `docs/planning/phase45/P45-DOCS.md`.
+- Phase 45 COMPLETE (2026-12-17): engineering conversion
+  formula parity in both engines (454 functions,
+  LibreOffice round-trip), extraction/search depth,
+  notebook exactly-once + budget reserve, UI round 38 +
+  files-default-sort setting (175 settings) + Files
+  stale-row inert/focus-restore seam fixes, 8 everyday
+  tools, ops-poll/skill-run off event loop + calendar
+  SQL prefilter, docs accuracy. Milestone 8,727
+  passed-equivalent / 0 genuine / 112 skipped of 8,864
+  reconciled in 24 sections + integration 42/42 (no
+  single green full run claimed); tabs 406 + smoke 155
+  PASS. Shape 1,329 routes / 111 modules / 184 tables /
+  Alembic 68 / 157 JS / 648 test files (642 top-level) /
+  29 tabs / 65 tools / 46 step types / 175 settings /
+  49 tokens / 20 artwork / 68 variants / 179 icons /
+  46 skills / lazy 102/1,281 / first-load 441,473 B gz
+  (re-measured at Phase 46 P46-DOCS; the 441,347 B
+  figure predated the seam CSS). Counts 729/4/0. Phase
+  38 pushed `5152b7be` and pulled; Phase 39–45 local
+  only in this tree; push till Phase 44 instructed 2026-12-17 and running separately, its result not claimed here.
+  QR pairing works on a real phone; laptop chat +
+  mobile-quality retests pending, neither claimed
+  fixed/perfect. Detail: RESUME.md Phase 45 COMPLETE
+  section.
+
 ## Phase 44 (2026-12-17)
 - Spreadsheet: the database family (DAVERAGE/DCOUNT/
   DCOUNTA/DGET/DMAX/DMIN/DPRODUCT/DSTDEV/DSTDEVP/

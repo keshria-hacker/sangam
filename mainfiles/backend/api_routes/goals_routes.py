@@ -346,9 +346,23 @@ async def delete_goal(
     )).scalars().all()
     for task in tasks:
         task.goal_id = None
+    # P49-UNDO: snapshot + the exact tasks this delete unlinked,
+    # so undo brings the goal back and relinks them (only ones
+    # still unlinked).
+    from ..undo_journal import goal_snapshot, journal_add
+    entry = await journal_add(
+        db, user.id, action="delete_goal", surface="home",
+        label=f"Deleted goal '{row.title}'",
+        inverse_kind="goal_restore",
+        payload={"goal": goal_snapshot(row),
+                 "relink_task_ids": [t.id for t in tasks]},
+        actor="user")
     await db.delete(row)
     await db.commit()
-    return {"ok": True, "detached_tasks": len(tasks)}
+    out = {"ok": True, "detached_tasks": len(tasks)}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 @router.delete("/tasks/{task_id}")
@@ -357,6 +371,16 @@ async def delete_task(
     user=Depends(get_current_user),
 ):
     row = await _get_task(db, user.id, task_id)
+    from ..undo_journal import journal_add, task_snapshot
+    entry = await journal_add(
+        db, user.id, action="delete_task", surface="home",
+        label=f"Deleted task '{row.title}'",
+        inverse_kind="task_restore",
+        payload={"mode": "recreate", "task": task_snapshot(row)},
+        actor="user")
     await db.delete(row)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out

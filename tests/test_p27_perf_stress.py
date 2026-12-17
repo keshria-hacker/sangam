@@ -93,7 +93,7 @@ def test_no_route_shadowed_in_served_order():
     from backend.lazy_routes import ensure_all
 
     ensure_all()
-    assert len(router.routes) == 1260  # +2 P29 design-guide routes
+    assert len(router.routes) == 1283  # +2 P29 design-guide routes  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     for route in routes:
         concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
@@ -113,7 +113,7 @@ def test_openapi_contains_lazy_routes_and_tables_registered():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2334  # +4 P29 design-guide paths
+    assert len(spec["paths"]) == 2374  # +4 P29 design-guide paths
     for path in ("/api/devqa/node-catalogue", "/api/eval-suites",
                  "/api/ledgers/egress/summary", "/api/presets",
                  "/api/agent/runtime/drivers",
@@ -131,7 +131,7 @@ def test_openapi_contains_lazy_routes_and_tables_registered():
     for _mod in ("automation_integration_models", "durable_task_models"):
         assert database_source.count(f"        {_mod},") == 1
     assert database_source.count("        hunt_models,") == 1
-    assert len(Base.metadata.tables) == 184  # P32: +run_idempotency_claims
+    assert len(Base.metadata.tables) == 188  # P32: +run_idempotency_claims
     for table in ("automation_integrations", "durable_tasks",
                   "hunt_campaigns"):
         assert table in Base.metadata.tables

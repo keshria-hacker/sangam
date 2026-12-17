@@ -89,7 +89,7 @@ chaos, and plain buttons ("Brighter", "Pixel art") before jargon.
 ## Icons
 
 Sangam has one icon family: the vendored Font Awesome subset
-(179 named icons on first load, full sheet lazy-loaded for message
+(178 named icons on first load, full sheet lazy-loaded for message
 HTML and custom CSS). New icons join that family — never a second
 set, an emoji, or a one-off drawing that shouts beside its
 neighbours. Before adding or changing a glyph, look at the row it
@@ -159,12 +159,12 @@ move, Enter to edit, Escape to close) with focus restored after
 re-renders (UI round 15); keep dialogs truly modal — Tab stays
 inside, focus returns on close (UI round 16); when a form needs
 something first, mark and focus the exact field instead of only
-showing a message (UI rounds 17–36); a submit that spends or
+showing a message (UI rounds 17–43); a submit that spends or
 changes something fires once and always re-enables, including
 email/calendar/routing/distribution double-send paths (UI rounds
-18–36); unseen states tell the truth — no silent returns, stuck
+18–39); unseen states tell the truth — no silent returns, stuck
 loaders, or uncapped lists without a showing-note, and a capped
-list says how many it is showing (UI rounds 19–36, incl. approvals/
+list says how many it is showing (UI rounds 19–43, incl. approvals/
 group/podcast/settings-security/life/devices/theme, setup/profile/
 personalization/eval-suites/quality-loop and watched folders/everyday/
 library/actions-filters; home/doctor/notifications/inspector/
@@ -209,7 +209,34 @@ together, a 0 budget cap is a cap never no-cap, saved-but-
 refresh-failed says saved; Analytics/Setup/Workspace
 UI36 — a failed refresh keeps and labels what is shown, never
 fake-empty, malformed rows never crash the screen, retry fires
-once, Apply really disables while applying); one calm
+once, Apply really disables while applying; Calendar/Email/
+Automations UI37 — unseen states stay honest and the calendar
+opening view is the user's choice; Library/Files/Code UI38 —
+unseen states stay honest, Files stale rows go inert with focus
+restored, and the Files opening sort is the user's choice;
+Design/Poster/Data UI39 — unseen states stay honest and the
+Design preview opening width is the user's choice;
+Chat/Models/Inspector/Home UI40 — a length-truncated reply says
+so and offers Continue in place, the duration chip counts
+thinking not writing, Stop looks stopped at once, and unseen
+states stay honest; Chat/Sidebar/Notifications/Home UI41 — the
+Thinking auto-collapse never overwrites the user's expand choice
+or the Show thinking setting, an empty message edit keeps the
+editor and says why, malformed chat/notification rows never
+blank the surface, inline rename fires once and Escape really
+cancels, and the telling strip's minute poll revalidates
+instead of re-shipping its body; Chat UI42 — Copy works on a
+phone over plain-HTTP LAN (no secure-context clipboard), a typed
+draft is never silently replaced by a suggestion, follow-up,
+quick or custom action, dead Regenerate/Continue clicks say why,
+malformed message rows never crash the render, empty/over-cap
+audio attachments are named, and the jump-to-latest button says
+when new reply text arrived below; Chat UI43 — collapsed Thinking
+never re-renders unseen reasoning, one More menu open at a time
+(outside press closes, arrows move), empty replies never fake-copy
+or fake-save, feedback cannot double-toggle, message edit is
+IME-safe, auto-scroll-off still marks new text below, and
+load-older/routing/custom-action/panel failures say so); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
@@ -222,14 +249,27 @@ hiding never removes a destination (Pages and Ctrl+P still reach
 it); letter spacing, exact chat width and space between messages
 (`messageSpacing`, UI34) and wrapping long code lines
 (`codeLinesWrap`, UI35) and the usage screen opening range
-(`analyticsDefaultRange`, UI36) are plain Appearance/Chat
+(`analyticsDefaultRange`, UI36) and the calendar opening view
+(`calendarDefaultView`, UI37) and the Files opening sort
+(`filesDefaultSort`, UI38) and the Design preview opening
+width (`designPreviewWidth`, UI39) and message action rows
+(`messageActionsVisibility`, UI40 — latest message only by
+default, earlier rows on hover/focus, always on touch, Always
+one setting away) and how many recent chats Home lists
+(`homeRecentChats`, UI41) and what Copy puts on the clipboard
+(`copyMessageFormat`, UI42 — Markdown as written, or plain text
+as shown) and message action labels (`messageActionLabels`, UI43
+— icon and word by default, icon only for a tighter row) are
+plain Appearance/Chat
 settings, and the details/inspector panel width is the user's
 (240–560px, UI33; phones still stack it full-width); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 
 Do not: add sidebar destinations; copy another product's look, name,
 or branding; use gradients/glow/glass as decoration; hide actions
-behind hover or roving toolbars; fake progress; auto-send, auto-
+behind hover or roving toolbars (the one recorded exception is
+UI40 message rows: latest always shown, earlier on hover/focus,
+always on touch, user-settable to Always); fake progress; auto-send, auto-
 publish, or auto-activate anything; or ship a screen that only works
 with a model, a key, or a strong laptop.
 

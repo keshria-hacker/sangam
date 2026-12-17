@@ -4,7 +4,7 @@
  * Supports streaming incremental rendering and final enhanced render pass.
  */
 
-import { escapeHtml } from './utils.js';
+import { copyTextToClipboard, escapeHtml } from './utils.js';
 import { showToast } from './toast.js';
 import { downloadCsv, downloadText } from './downloads.js';
 
@@ -993,7 +993,7 @@ export function enhanceCodeBlocks(container) {
 
       copyBtn.addEventListener('click', async () => {
         try {
-          await navigator.clipboard.writeText(source);
+          await copyTextToClipboard(source);
           copyBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>';
           copyBtn.setAttribute('aria-label', 'Copied!');
 
@@ -1156,7 +1156,7 @@ function enhanceTables(container) {
     const rows = () => Array.from(table.rows, (row) => Array.from(row.cells, (cell) => cell.textContent.trim()));
     controls.append(makeButton('Copy table', async () => {
       try {
-        await navigator.clipboard.writeText(rows().map((cells) => cells.join('\t')).join('\n'));
+        await copyTextToClipboard(rows().map((cells) => cells.join('\t')).join('\n'));
         showToast({ type: 'success', title: 'Table copied' });
       } catch {
         showToast({ type: 'error', title: 'Could not copy the table' });
@@ -1215,7 +1215,7 @@ function enhanceMath(container) {
     if (!renderEquation(math, source, display)) pending.push([math, source, display]);
     const copy = makeButton('Copy LaTeX', async () => {
       try {
-        await navigator.clipboard.writeText(source);
+        await copyTextToClipboard(source);
         showToast({ type: 'success', title: 'LaTeX copied' });
       } catch {
         showToast({ type: 'error', title: 'Could not copy LaTeX' });

@@ -568,6 +568,24 @@ CHAT_APPROVAL_TOOLS = frozenset({
     # updates run live with undo; email still has no send tool.
     "delete_note", "delete_artifact", "delete_automation",
     "delete_life_entry", "set_automation_enabled",
+    # P47-WORKFLOW-AGENT: editing a possibly-live flow, activating,
+    # deleting, running and step-testing (spend/send) wait for
+    # Allow. Creating a draft (off) and reading run live.
+    "update_workflow", "set_workflow_enabled", "delete_workflow",
+    "run_workflow", "test_workflow_node",
+    # P48-UNDO: undo deletes/restores saved work — Allow first.
+    "undo_action",
+    # P48-DELEGATE: delegating spends model budget — Allow first.
+    # Cancelling is deliberately absent: stopping spend never waits.
+    "delegate_to_agent",
+    # P48-NIGHT: queueing overnight work inside a budget cap is
+    # schedule + spend — waits for Allow.
+    "queue_for_night",
+    # P50-JARVIS: changing telling rules (silencing Sangam, or
+    # letting it speak urgent things) waits for Allow.
+    # Cancelling a night task is deliberately absent: stopping
+    # queued spend never waits (cancel_delegation precedent).
+    "set_telling_preferences",
 })
 
 
@@ -578,7 +596,25 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
     False and the call never executes. Only signed-in chat is gated
     (no user = no tray to ask in; owner-scoped handlers refuse).
     """
-    if not user_id or tool_call.name not in CHAT_APPROVAL_TOOLS:
+    # P47-SURFACE-SETTINGS: ordinary settings run live with undo,
+    # but a sensitive key (LAN reach, privacy, spend cap, approval
+    # rules) waits for the same Allow. The key is resolved through
+    # the manifest aliases so "phone pairing" cannot slip past.
+    sensitive_setting = False
+    if tool_call.name == "set_setting":
+        try:
+            from backend.capability_manifest import (
+                SENSITIVE_SETTINGS,
+                resolve_setting_key,
+            )
+
+            resolved = resolve_setting_key(
+                str((tool_call.arguments or {}).get("key") or ""))
+            sensitive_setting = resolved in SENSITIVE_SETTINGS
+        except Exception:  # noqa: BLE001 — unknown key: handler refuses
+            sensitive_setting = False
+    if not user_id or (tool_call.name not in CHAT_APPROVAL_TOOLS
+                       and not sensitive_setting):
         return True
     try:
         from backend.permission_policy import load_tool_choice
@@ -723,6 +759,9 @@ async def stream_response_events(
     )
     yield builder.message_start()
     collected_text = ""
+    # P46-CHAT: prose already streamed on the structured-fallback
+    # path (directive tail held back — see streamable_prefix).
+    fallback_emitted = ""
     collected_reasoning = ""
     tool_round = 0
     fallback_repair_used = False  # P10-AGENT: one bounded repair round
@@ -823,6 +862,18 @@ async def stream_response_events(
                     collected_text += chunk.text
                     if not fallback_tools:
                         for e in builder.text_delta(chunk.text): yield e
+                    else:
+                        # P46-CHAT: stream prose live; hold back only
+                        # a possible directive tail.
+                        from backend.tools.structured_fallback import (
+                            streamable_prefix,
+                        )
+
+                        piece = streamable_prefix(
+                            collected_text, fallback_emitted)
+                        if piece:
+                            fallback_emitted += piece
+                            for e in builder.text_delta(piece): yield e
                 if chunk.reasoning:
                     collected_reasoning += chunk.reasoning
                     for e in builder.reasoning_delta(chunk.reasoning): yield e
@@ -893,9 +944,14 @@ async def stream_response_events(
                              for entry in fallback_tools}
             directives, cleaned = parse_tool_directives(
                 collected_text, offered_names)
+            # P46-CHAT: prose before the directive already streamed;
+            # emit only the part of the cleaned text not yet shown.
+            remainder = (cleaned[len(fallback_emitted):]
+                         if cleaned.startswith(fallback_emitted) else "")
             if directives:
-                if cleaned:
-                    for e in builder.text_delta(cleaned): yield e
+                if remainder:
+                    for e in builder.text_delta(remainder): yield e
+                fallback_emitted = cleaned
                 accumulated_tool_calls = {
                     index: {
                         "id": f"fallback-{tool_round}-{index}",
@@ -916,7 +972,8 @@ async def stream_response_events(
                 # not be read even after syntactic repair. Give it ONE
                 # bounded repair round with the exact format restated,
                 # instead of a dead end. The malformed block was never
-                # shown to the user (fallback text is withheld).
+                # shown to the user (the directive tail is held back;
+                # P46-CHAT prose before it already streamed).
                 fallback_repair_used = True
                 if usage:
                     yield builder.usage(usage)
@@ -933,14 +990,18 @@ async def stream_response_events(
                         "the argument names listed.]")},
                 ]
                 collected_text = ""
+                fallback_emitted = ""
                 tool_round += 1
                 continue
             else:
                 visible = cleaned or (
                     "I couldn't do that action with this model."
                     if attempted_directive(collected_text) else "")
-                if visible:
-                    for e in builder.text_delta(visible): yield e
+                tail = (visible[len(fallback_emitted):]
+                        if visible.startswith(fallback_emitted) else visible)
+                if tail:
+                    for e in builder.text_delta(tail): yield e
+                fallback_emitted = visible
                 collected_text = visible
         if usage:
             yield builder.usage(usage)
@@ -1097,6 +1158,7 @@ async def stream_response_events(
                     pass
             current_messages = [*current_messages, assistant_message, *tool_results_for_model]
             collected_text = ""
+            fallback_emitted = ""
             tool_round += 1
             continue
         if builder._text_open:

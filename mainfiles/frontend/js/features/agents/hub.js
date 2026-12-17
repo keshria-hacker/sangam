@@ -2170,15 +2170,26 @@ async function renderTasksView(container) {
     if (!title || !projectId) return;
     const button = createForm.querySelector('button[type="submit"]');
     button.disabled = true;
+    // P46 milestone seam: same per-intent idempotency key the
+    // Projects workspace sends, so a lost response retries the
+    // same intent instead of duplicating the task.
+    const scope = `task:${projectId}:${title}`;
+    if (!createForm._intentKeys) createForm._intentKeys = new Map();
+    if (!createForm._intentKeys.has(scope)) {
+      createForm._intentKeys.set(scope, globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    }
     try {
       await apiFetch(`/projects/${encodeURIComponent(projectId)}/tasks`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title }),
+        body: JSON.stringify({ title, idempotency_key: createForm._intentKeys.get(scope) }),
       });
+      createForm._intentKeys.delete(scope);
       titleInput.value = '';
       showToast({ type: 'success', title: 'Task added' });
       await loadTasks();
     } catch (err) {
+      if (!err?.status || err.status !== 409) createForm._intentKeys.delete(scope);
       showToast({ type: 'error', title: 'Could not add task', message: err?.message });
     } finally {
       button.disabled = false;
