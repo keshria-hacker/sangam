@@ -20,8 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from .. import llm
-from ..contracts import PaginationParams
 from ..auth import get_current_user
+from ..conditional_json import conditional_json
+from ..contracts import PaginationParams
 from ..database import get_db
 from ..jsonutil import loads_or
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
@@ -229,82 +230,102 @@ async def new_chat_uses_saved_memory(db: AsyncSession, user_id: str, request=Non
 
 
 @router.post("/chats", response_model=ChatDetailOut)
-async def create_chat(request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):
+async def create_chat(request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user)):  # noqa: PLR0915 — validation + defaults + exactly-once wrapper
     """Create a new chat."""
     body = await json_body(request)
-    title = body.get("title", "New chat")
-    if not isinstance(title, str):
-        raise HTTPException(status_code=422, detail="Title must be text.")
-    model_id = body.get("model")
-    project_id = body.get("project_id")
-    project = None
-    if project_id is not None:
-        if not isinstance(project_id, str) or len(project_id) != 12:
-            raise HTTPException(status_code=422, detail="Choose a valid project.")
-        await lock_owned_project(db, project_id, current_user.id)
-        project = await _owned_project(db, project_id, current_user.id)
-        if project.archived_at is not None:
-            raise HTTPException(status_code=409, detail="Restore this project before starting a conversation.")
-        model_id = model_id or project.default_model
-
-    # P8-PREF-1 defaults inheritance: chat choice > folder default >
-    # your default > instance default (DEFAULT_MODEL). Folder also
-    # supplies instructions when the chat has none of its own.
-    group_name = body.get("group_name")
-    group_name = group_name.strip()[:80] if isinstance(group_name, str) and group_name.strip() else None
-    folder_instructions = None
+    # P49-PERF: exactly-once sibling (project create landed P46;
+    # chat/artifact were the named leftovers). A double-tap on the
+    # phone or a lost response used to mint duplicate empty chats.
+    # Unkeyed callers keep the legacy behaviour exactly.
+    from ..run_guardrails import clean_client_idempotency_key  # noqa: PLC0415, TID252 — deferred: eager route module, cold-start
+    from ..single_call_once import PreEffectRefusal, rollback_on_error, run_create_once  # noqa: PLC0415, TID252
+    raw_key = body.get("idempotency_key")
+    if raw_key is not None and not isinstance(raw_key, str):
+        raise HTTPException(status_code=422,
+                            detail="Idempotency key must be text.")
     try:
-        import json as _json
-        import os as _os
+        key = clean_client_idempotency_key(raw_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        from ..models import UserPreference as _UP
-        from ..personalization import parse_folder_defaults, resolve_chat_defaults
-        _pref = await db.get(_UP, current_user.id)
-        _blob = _json.loads(_pref.settings_json) if _pref and _pref.settings_json else {}
-        _blob = _blob if isinstance(_blob, dict) else {}
-        _folder = parse_folder_defaults(_blob.get("folderDefaults")).get(group_name or "")
-        _resolved = resolve_chat_defaults(
-            requested_model=model_id if isinstance(model_id, str) else None,
-            folder=_folder,
-            user_default=str(_blob.get("defaultModel") or ""),
-            instance_default=_os.environ.get("SANGAM_DEFAULT_MODEL", ""))
-        model_id = _resolved["model"] or model_id
-        folder_instructions = _resolved["instructions"] or None
-    except Exception:  # noqa: BLE001 — defaults never break creation
-        pass
-    if not isinstance(model_id, str) or not model_id:
-        raise HTTPException(status_code=400, detail="Model is required")
+    async def _produce():
+        title = body.get("title", "New chat")
+        if not isinstance(title, str):
+            raise PreEffectRefusal(422,"Title must be text.")
+        model_id = body.get("model")
+        project_id = body.get("project_id")
+        project = None
+        if project_id is not None:
+            if not isinstance(project_id, str) or len(project_id) != 12:
+                raise PreEffectRefusal(422,"Choose a valid project.")
+            await lock_owned_project(db, project_id, current_user.id)
+            project = await _owned_project(db, project_id, current_user.id)
+            if project.archived_at is not None:
+                raise PreEffectRefusal(409,"Restore this project before starting a conversation.")
+            model_id = model_id or project.default_model
 
-    model_info = get_catalog_model(model_id) or llm._resolve_model(model_id)
-    if not model_info:
-        raise HTTPException(status_code=400, detail=f"Unknown model: {model_id}")
+        # P8-PREF-1 defaults inheritance: chat choice > folder default >
+        # your default > instance default (DEFAULT_MODEL). Folder also
+        # supplies instructions when the chat has none of its own.
+        group_name = body.get("group_name")
+        group_name = group_name.strip()[:80] if isinstance(group_name, str) and group_name.strip() else None
+        folder_instructions = None
+        try:
+            import json as _json
+            import os as _os
 
-    use_saved_memory = body.get("disable_saved_memory") is not True and await new_chat_uses_saved_memory(
-        db, current_user.id, request
-    )
-    chat = Chat(title=title[:60], model=model_id, project_id=project_id,
-                owner_id=current_user.id, use_saved_memory=use_saved_memory,
-                group_name=group_name, instructions=folder_instructions)
-    db.add(chat)
-    await db.flush()
-    await db.commit()
-    await db.refresh(chat)
+            from ..models import UserPreference as _UP
+            from ..personalization import parse_folder_defaults, resolve_chat_defaults
+            _pref = await db.get(_UP, current_user.id)
+            _blob = _json.loads(_pref.settings_json) if _pref and _pref.settings_json else {}
+            _blob = _blob if isinstance(_blob, dict) else {}
+            _folder = parse_folder_defaults(_blob.get("folderDefaults")).get(group_name or "")
+            _resolved = resolve_chat_defaults(
+                requested_model=model_id if isinstance(model_id, str) else None,
+                folder=_folder,
+                user_default=str(_blob.get("defaultModel") or ""),
+                instance_default=_os.environ.get("SANGAM_DEFAULT_MODEL", ""))
+            model_id = _resolved["model"] or model_id
+            folder_instructions = _resolved["instructions"] or None
+        except Exception:  # noqa: BLE001 — defaults never break creation
+            pass
+        if not isinstance(model_id, str) or not model_id:
+            raise PreEffectRefusal(400,"Model is required")
 
-    return ChatDetailOut(
-        id=chat.id,
-        title=chat.title,
-        model=chat.model,
-        chat_id=chat.id,
-        created_at=chat.created_at,
-        updated_at=chat.updated_at,
-        use_saved_memory=chat.use_saved_memory,
-        message_count=0,
-        project_id=chat.project_id,
-        project_allows_model_tools=project.allow_model_tools if project else True,
-        project_uses_memory=bool(project and (project.memory or project.use_conversation_memory)),
-        project_context_revision=project_context_revision(project),
-    )
+        model_info = get_catalog_model(model_id) or llm._resolve_model(model_id)
+        if not model_info:
+            raise PreEffectRefusal(400,f"Unknown model: {model_id}")
 
+        use_saved_memory = body.get("disable_saved_memory") is not True and await new_chat_uses_saved_memory(
+            db, current_user.id, request
+        )
+        chat = Chat(title=title[:60], model=model_id, project_id=project_id,
+                    owner_id=current_user.id, use_saved_memory=use_saved_memory,
+                    group_name=group_name, instructions=folder_instructions)
+        db.add(chat)
+        await db.flush()
+        await db.commit()
+        await db.refresh(chat)
+
+        return ChatDetailOut(
+            id=chat.id,
+            title=chat.title,
+            model=chat.model,
+            chat_id=chat.id,
+            created_at=chat.created_at,
+            updated_at=chat.updated_at,
+            use_saved_memory=chat.use_saved_memory,
+            message_count=0,
+            project_id=chat.project_id,
+            project_allows_model_tools=project.allow_model_tools if project else True,
+            project_uses_memory=bool(project and (project.memory or project.use_conversation_memory)),
+            project_context_revision=project_context_revision(project),
+        ).model_dump(mode="json")
+
+    return await run_create_once(
+        current_user.id, scope="chat-create", label="chat",
+        kind="chat", key=key, status_code=200,
+        produce=rollback_on_error(db, _produce))
 
 
 def _legacy_datetime(value) -> datetime:
@@ -332,7 +353,8 @@ def _legacy_datetime(value) -> datetime:
         return datetime(1970, 1, 1)
 
 @router.get("/chats", response_model=list[ChatOut])
-async def list_chats(
+async def list_chats(  # noqa: PLR0913, PLR0917 — FastAPI route: request + filters + deps
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
     q: str = Query(default="", max_length=200),
@@ -395,12 +417,20 @@ async def list_chats(
         query = query.where(or_(Chat.updated_at < stamp_value, and_(Chat.updated_at == stamp_value, Chat.id > chat_id)))
     limit = 100
     rows = (await db.execute(query.order_by(Chat.updated_at.desc(), Chat.id).limit(limit + 1))).all()
+    cursor = None
     if len(rows) > limit:
         boundary_id, stamp = rows[limit - 1][0], rows[limit - 1][-1]
         if stamp:
-            response.headers["X-Sangam-History-Cursor"] = f"{stamp}~{quote(boundary_id, safe='')}"
+            cursor = f"{stamp}~{quote(boundary_id, safe='')}"
+            response.headers["X-Sangam-History-Cursor"] = cursor
 
-    return [
+    # P49-PERF/MOBILE: the sidebar reloads this list on every open,
+    # rename, archive and delete — on the phone each unchanged
+    # reload shipped the whole 100-row body (summaries included).
+    # Same conditional pattern as the polls: unchanged -> 304/0 B,
+    # cursor header rides both answers. Direct callers (request
+    # None in tests) keep the plain list.
+    items = [
         ChatOut(
             id=row[0],
             title=row[1] or "Untitled chat",
@@ -415,6 +445,10 @@ async def list_chats(
         )
         for row in rows[:limit]
     ]
+    return conditional_json(
+        request, [item.model_dump(mode="json") for item in items],
+        extra_headers=({"X-Sangam-History-Cursor": cursor}
+                       if cursor else None))
 
 
 class _TranscriptConversation(BaseModel):

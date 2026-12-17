@@ -255,6 +255,7 @@ export async function renderDiagramsSection(bodyEl) {
   // saved diagram. Before this, every Save created another
   // indistinguishable "My diagram" and none could be reopened here.
   let openedId = null;
+  let pendingSaveKey = null; // P49-PERF: create intent, cleared on success
   let openedTitle = '';
   let openedVersion = null;
   let savedBrand = JSON.stringify(['', '']);
@@ -448,8 +449,11 @@ export async function renderDiagramsSection(bodyEl) {
         })).json();
         openedVersion = data.version || openedVersion;
       } else {
+        pendingSaveKey = pendingSaveKey || globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         const data = await post('/artifacts',
-          { title: name, type: 'diagram', content: snapshot });
+          { title: name, type: 'diagram', content: snapshot,
+            idempotency_key: pendingSaveKey });
+        pendingSaveKey = null;
         openedId = data.id;
         openedVersion = data.version || 1;
       }

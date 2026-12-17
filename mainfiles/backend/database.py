@@ -692,10 +692,19 @@ async def _ensure_one_fts(conn: Any, key: str) -> None:
     _env, _default, fts, source, columns = _FTS_SPECS[key]
     triggers = _fts_triggers(fts)
     if not _fts_enabled(key):
+        # P49-PERF: one scan, drop only what exists. The old shape
+        # issued 4 DROP IF EXISTS per opted-out surface on every
+        # startup (8 DDL statements for files+email, forever).
         try:
+            existing = {row[0] for row in (await conn.execute(text(
+                "SELECT name FROM sqlite_master WHERE name IN "
+                f"('{fts}', '{triggers[0]}', '{triggers[1]}', "
+                f"'{triggers[2]}')"))).fetchall()}
             for trigger in triggers:
-                await conn.execute(text(f"DROP TRIGGER IF EXISTS {trigger}"))
-            await conn.execute(text(f"DROP TABLE IF EXISTS {fts}"))
+                if trigger in existing:
+                    await conn.execute(text(f"DROP TRIGGER {trigger}"))
+            if fts in existing:
+                await conn.execute(text(f"DROP TABLE {fts}"))
         except Exception:
             pass
         _set_fts_ready(key, False)
@@ -715,17 +724,20 @@ async def _ensure_one_fts(conn: Any, key: str) -> None:
                 f"CREATE VIRTUAL TABLE {fts} USING fts5("
                 f"{cols}, content='{source}', content_rowid='rowid', "
                 "tokenize='trigram')"))
-        await conn.execute(text(
+        if triggers[0] not in existing:
+            await conn.execute(text(
             f"CREATE TRIGGER IF NOT EXISTS {triggers[0]} "
             f"AFTER INSERT ON {source} BEGIN "
             f"INSERT INTO {fts}(rowid, {cols}) "
             f"VALUES (new.rowid, {new_vals}); END"))
-        await conn.execute(text(
+        if triggers[1] not in existing:
+            await conn.execute(text(
             f"CREATE TRIGGER IF NOT EXISTS {triggers[1]} "
             f"AFTER DELETE ON {source} BEGIN "
             f"INSERT INTO {fts}({fts}, rowid, {cols}) "
             f"VALUES ('delete', old.rowid, {old_vals}); END"))
-        await conn.execute(text(
+        if triggers[2] not in existing:
+            await conn.execute(text(
             f"CREATE TRIGGER IF NOT EXISTS {triggers[2]} "
             f"AFTER UPDATE OF {cols} ON {source} BEGIN "
             f"INSERT INTO {fts}({fts}, rowid, {cols}) "
@@ -796,7 +808,7 @@ async def apply_fts_settings() -> dict:
     return {key: fts_status(key) for key in _FTS_SETTINGS_KEYS}
 
 
-async def ensure_perf_indexes(conn: Any) -> None:
+async def ensure_perf_indexes(conn: Any) -> None:  # noqa: PLR0912 — one branch per index surface
     """Idempotently bring the perf indexes to their current shape.
 
     Runs inside the init_db transaction on every startup: upgrades a
@@ -823,17 +835,38 @@ async def ensure_perf_indexes(conn: Any) -> None:
         return
     if cols and cols != ["chat_id", "created_at", "id"]:
         await conn.execute(text("DROP INDEX ix_messages_chat_history"))
-    await conn.execute(CreateIndex(message_history_index, if_not_exists=True))
-    await conn.execute(CreateIndex(chat_list_index, if_not_exists=True))
+        cols = []
+    # P49-PERF: one sqlite_master scan decides every CREATE below.
+    # The old shape issued 5 CREATE ... IF NOT EXISTS (2 perf + email
+    # + 2 workflow-unique, each in its own savepoint) on every
+    # startup even when all already existed. A name absent from the
+    # scan still runs its exact old DDL (incl. the savepoint guard
+    # for legacy duplicate workflow rows), so upgrade behaviour is
+    # unchanged; a mocked connection falls back to the old shape.
+    try:
+        _existing = {row[0] for row in (await conn.execute(text(
+            "SELECT name FROM sqlite_master WHERE type IN "
+            "('table', 'index')"))).fetchall()}
+        if not all(isinstance(name, str) for name in _existing):
+            _existing = set()
+    except Exception:
+        _existing = set()
+    if not cols:
+        await conn.execute(
+            CreateIndex(message_history_index, if_not_exists=True))
+    if chat_list_index.name not in _existing:
+        await conn.execute(CreateIndex(chat_list_index, if_not_exists=True))
     # P15-PERF: folder counts (count + unread per folder) as a
     # covering-index GROUP BY instead of scanning every mail row in
     # Python: seeded 20,000 emails 77 -> ~5 ms CPU for 0.35 MB disk.
     # Guarded: partial test databases may not have email_messages.
     try:
-        has_email = (await conn.execute(text(
-            "SELECT 1 FROM sqlite_master WHERE type='table' "
-            "AND name='email_messages'"))).fetchone()
-        if has_email:
+        has_email = "email_messages" in _existing or (
+            not _existing and (await conn.execute(text(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='email_messages'"))).fetchone())
+        if has_email and \
+                "ix_email_messages_user_folder_seen" not in _existing:
             await conn.execute(text(
                 "CREATE INDEX IF NOT EXISTS "
                 "ix_email_messages_user_folder_seen "
@@ -847,24 +880,28 @@ async def ensure_perf_indexes(conn: Any) -> None:
     # eligible rows keeps starting (check-then-insert remains the
     # fallback there) instead of failing startup on history it
     # cannot rewrite.
-    for _ddl in (
-        "CREATE UNIQUE INDEX IF NOT EXISTS "
-        "ix_workflow_runs_idempotency_unique "
+    for _name, _ddl in (
+        ("ix_workflow_runs_idempotency_unique",
+         "CREATE UNIQUE INDEX IF NOT EXISTS "
+         "ix_workflow_runs_idempotency_unique "
         "ON workflow_runs (workflow_id, idempotency_key) "
         "WHERE idempotency_key IS NOT NULL "
         "AND idempotency_key <> '' "
         "AND idempotency_key NOT LIKE 'sangam-resume-scope:%' "
         "AND status IN ('pending', 'running', 'paused', "
         "'awaiting_input', 'succeeded', 'succeeded_with_errors', "
-        "'failed')",
-        "CREATE UNIQUE INDEX IF NOT EXISTS "
-        "ix_workflow_runs_live_resume_unique "
+        "'failed')"),
+        ("ix_workflow_runs_live_resume_unique",
+         "CREATE UNIQUE INDEX IF NOT EXISTS "
+         "ix_workflow_runs_live_resume_unique "
         "ON workflow_runs (replay_of) "
         "WHERE replay_of IS NOT NULL "
         "AND idempotency_key LIKE 'sangam-resume-scope:%' "
         "AND status IN ('pending', 'running', 'paused', "
-        "'awaiting_input')",
+        "'awaiting_input')"),
     ):
+        if _name in _existing:
+            continue
         try:
             async with conn.begin_nested():
                 await conn.execute(text(_ddl))
@@ -953,6 +990,42 @@ def _register_models() -> None:
     from .research import deep_research_models as _deep_research  # noqa: F401, PLC0415
 
 
+async def _create_all_if_needed(conn: Any) -> bool:
+    """P49-PERF: ``create_all`` checkfirst cost one PRAGMA per table
+    (184 statements on every startup of an existing database, the
+    largest startup slice left after P48). One sqlite_master scan
+    now decides: when every metadata table and every named index
+    already exists, create_all would create nothing, so it is
+    skipped. Anything missing (fresh database, new table/index in
+    an upgrade) runs the exact old create_all, which creates the
+    missing pieces and nothing else. A scan failure (mocked
+    connection) also falls back to create_all. Returns True when
+    create_all ran."""
+    from sqlalchemy import text  # noqa: PLC0415 — database.py precedent
+
+    try:
+        rows = (await conn.execute(text(
+            "SELECT type, name FROM sqlite_master WHERE type IN "
+            "('table', 'index')"))).fetchall()
+        tables = {row[1] for row in rows if row[0] == "table"}
+        indexes = {row[1] for row in rows if row[0] == "index"}
+        if not all(isinstance(name, str) for name in tables | indexes):
+            raise TypeError(  # noqa: TRY301 — scan-shape guard, caught below
+                "unexpected sqlite_master shape")
+    except Exception:
+        await conn.run_sync(Base.metadata.create_all)
+        return True
+    want_tables = set(Base.metadata.tables)
+    want_indexes = {
+        index.name
+        for table in Base.metadata.tables.values()
+        for index in table.indexes if index.name}
+    if want_tables <= tables and want_indexes <= indexes:
+        return False
+    await conn.run_sync(Base.metadata.create_all)
+    return True
+
+
 async def init_db() -> None:
     """Create / upgrade tables on startup — the live schema path.
 
@@ -965,7 +1038,7 @@ async def init_db() -> None:
     """
     _register_models()
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        await _create_all_if_needed(conn)
         await _add_missing_columns(conn)
         await _rebuild_provider_keys_pk(conn)
         await ensure_perf_indexes(conn)

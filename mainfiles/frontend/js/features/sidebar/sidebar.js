@@ -34,6 +34,7 @@ let historyListStatus = 'idle';
 let historyListRequest;
 let historyListOwner;
 let historyListCursor;
+let historyListEtag = null; // P49-PERF: unchanged reloads answer 304
 let historySearch = { query: '', status: 'idle', chats: [] };
 let historySearchRequest;
 let historySearchTimer;
@@ -250,6 +251,7 @@ export async function loadChatList() {
       historyListStatus = 'idle';
       historyListCursor = null;
       historySearch = { query: '', status: 'idle', chats: [] };
+      historyListEtag = null;
       setChats([]);
       elements.chatHistory?.replaceChildren();
     }, { once: true });
@@ -260,7 +262,21 @@ export async function loadChatList() {
     renderChatHistory(elements.searchChats?.value || '');
   }
   try {
-    const res = await apiFetch('/chats', { signal });
+    const res = await apiFetch('/chats', {
+      signal,
+      headers: historyListEtag ? { 'X-Sangam-If-None-Match': historyListEtag } : {},
+    });
+    if (res.status === 304) {
+      // P49-PERF: list unchanged — keep the render, refresh cursor.
+      if (signal.aborted) return;
+      historyListStatus = 'ready';
+      historyRetried = false;
+      historyListCursor = res.headers.get('X-Sangam-History-Cursor');
+      renderChatHistory(elements.searchChats?.value || '');
+      if (elements.searchChats?.value.trim() || archivedView || Object.keys(historyFilters).length) searchHistory();
+      return;
+    }
+    historyListEtag = res.headers.get('ETag');
     const chats = await res.json();
     if (!Array.isArray(chats)) throw new Error('Invalid chat list response');
     if (signal.aborted) return;
