@@ -210,12 +210,12 @@ def test_type_scale_is_declared():
 
 def test_reading_width_and_spacing_scale_are_declared():
     css = CSS.read_text(encoding="utf-8")
-    assert "--chat-max-w:760px" in css
+    assert "--chat-max-w:820px" in css  # P46-CHAT tighter column (was 760)
     assert ".chat-column{max-width:var(--chat-max-w)" in css
     # SG-0031 (D-P0X-2): the spacing scale is the 2px grid --space-N = N×2px
     # (old --space-1/2/3 = 4/8/12px are now --space-2/4/6).
     assert "--space-2:4px" in css and "--space-4:8px" in css and "--space-6:12px" in css
-    assert ".messages{display:flex; flex-direction:column; gap:var(--space-12)" in css
+    assert ".messages{display:flex; flex-direction:column; gap:var(--space-9)" in css  # P46-CHAT tighter rhythm
     assert ".msg-actions{display:flex; align-items:center; gap:var(--space-1); margin-top:var(--space-5)" in css
 
 

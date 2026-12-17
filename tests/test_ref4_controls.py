@@ -399,6 +399,8 @@ def test_show_thinking_setting_and_tune_share_one_store(page):
     assert page.evaluate("localStorage.getItem('sangam:thinking-display')") == "hide"
     assert _get_setting(page, "showThinking") == "hide"
     _go_chat(page)
+    # P46-CHAT calm composer: Tune lives behind More.
+    page.locator("#composerMoreBtn").click()
     page.locator("#tuneBtn").click()
     page.wait_for_timeout(600)
     assert page.locator("#tuneThinking").input_value() == "hide"
@@ -512,6 +514,8 @@ def test_tune_divergence_indicator_and_reset(page):
     _set_setting(page, "defaultTemperature", 1.2)
     _set_setting(page, "defaultMaxTokens", "2048")
     _go_chat(page)
+    # P46-CHAT calm composer: Tune lives behind More.
+    page.locator("#composerMoreBtn").click()
     page.locator("#tuneBtn").click()
     page.wait_for_timeout(600)
     divergence = page.locator("[data-tune-divergence]")

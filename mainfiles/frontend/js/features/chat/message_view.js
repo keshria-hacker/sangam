@@ -316,7 +316,7 @@ export function ensureThinkingPanel(node, opts = {}) {
       <summary class="msg-phase-status connecting" aria-live="polite">
         <span class="thinking-dot" aria-hidden="true"></span>
         <span class="thinking-label">Connecting…</span>
-        <span class="think-elapsed"></span>
+        <span class="think-elapsed" aria-hidden="true"></span>
         <i class="fa-solid fa-chevron-down thinking-chevron" aria-hidden="true"></i>
       </summary>
       <div class="msg-thinking-body">

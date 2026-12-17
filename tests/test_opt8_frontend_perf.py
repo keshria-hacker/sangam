@@ -113,8 +113,11 @@ def test_serve_frontend_gzips_text_assets():
         # (P39-CHATFIX calm composer/model box + background-everywhere
         # CSS and P39-MOBILE phone touch-target/layout CSS, both
         # intentional behaviour) — first-load total re-measured
-        # 453,796 B gz, still inside the 455,000 B budget).
-        assert len(body) < 80_000, f"style.css gzipped to {len(body)} B"
+        # 453,796 B gz, still inside the 455,000 B budget; 81,300 B
+        # measured 2026-12-17 at the Phase 46 milestone after P46-CHAT
+        # Thinking/composer + P46-UI39 design CSS — first-load total
+        # 444,347 B gz, still inside the 455,000 B budget).
+        assert len(body) < 82_500, f"style.css gzipped to {len(body)} B"
 
 
 def test_serve_frontend_gzips_mermaid_below_1mb():

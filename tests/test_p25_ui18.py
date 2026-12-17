@@ -41,7 +41,7 @@ def test_data_analysis_load_and_run_fire_once():
     da = _read("js/features/create/data_analysis.js")
     # Load + Run/Confirm share in-flight guards: no duplicate
     # datasets, no second run orphaning the first run's polling.
-    assert "if (loading) return;" in da
+    assert "if (loading || runActive || starting) return;" in da  # stronger guard
     assert "if (starting) return;" in da
     assert "markInvalid($('#daCsv'))" in da
 
