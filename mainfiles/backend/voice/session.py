@@ -60,6 +60,7 @@ _SENSITIVE_EXPLICIT = frozenset({
     # P48-DELEGATE: delegation spends — tap Allow, never voice-only.
     # cancel_delegation stays voice-approvable: "stop it" spoken.
     "delegate_to_agent",
+    "queue_for_night",  # P48-NIGHT schedule+spend, tap-only
 })
 _SENSITIVE_PREFIXES = ("delete_", "publish_", "send_")
 

@@ -274,7 +274,19 @@ EXPLICIT_TOOL_KEYWORDS = {
         "what needs me", "what needs my attention", "anything need me",
         "what happened while i was away", "what did i miss",
         "what is waiting for me", "what's waiting for me",
-        "morning report", "daily digest",
+        "daily digest",
+    ],
+    # P48-NIGHT: queue tonight / read the morning report, routed
+    # deterministically so a weak local model lands on the tools.
+    "queue_for_night": [
+        "queue for tonight", "do it tonight", "do this tonight",
+        "work on it tonight", "while i sleep", "overnight",
+        "queue for the night", "tonight while",
+    ],
+    "night_report": [
+        "morning report", "night report", "overnight report",
+        "what did you do last night", "what happened last night",
+        "while i slept", "last night's work",
     ],
     "list_models_status": [
         "which models can use tools", "which models can drive",
@@ -511,6 +523,7 @@ BUILTIN_TOOL_NAMES = frozenset({
     # P48-DELEGATE delegation tools.
     "list_agents", "delegate_to_agent", "get_delegation",
     "cancel_delegation",
+    "queue_for_night", "night_report",  # P48-NIGHT
 })
 
 
@@ -967,7 +980,9 @@ def capability_decide(
                   "list_undoable", "undo_action",
                   # P48-DELEGATE delegation tools.
                   "list_agents", "delegate_to_agent",
-                  "get_delegation", "cancel_delegation"):
+                  "get_delegation", "cancel_delegation",
+                  # P48-NIGHT explicit night queue/report.
+                  "queue_for_night", "night_report"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)

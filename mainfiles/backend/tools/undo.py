@@ -51,6 +51,9 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
     "create_task": ("delete", "task.id", None),
     "edit_photo": ("delete", "media_id", None),
     "create_workflow": ("delete", "workflow.id", None),  # P47 draft
+    # P48-NIGHT: undo cancels the queued night task (POST cancel).
+    "queue_for_night": ("restore", "item.id",
+                        "Cancel it any time before it starts."),
     # Previous state is kept: undo restores it.
     "update_artifact": ("restore", None,
                         "The previous version is kept in history."),
@@ -167,6 +170,7 @@ _RESTORE_PATHS = {
     "update_workflow": "/workflows/{id}/versions/{version_id}/restore",
     # P48-DELEGATE: single-id restore — POST cancels the run.
     "delegate_to_agent": "/runs/{id}/cancel",
+    "queue_for_night": "/night/queue/{id}/cancel",  # P48-NIGHT
 }
 
 # Tools whose restore exists only through the journal (P48-UNDO):
@@ -237,6 +241,7 @@ def undo_descriptor(tool_name: str,
         template = _RESTORE_PATHS.get(tool_name)
         if template and locator and "+" not in locator:
             # P48-DELEGATE single-id restore (delegate -> cancel).
+            # P48-NIGHT: single-id restore (cancel the queued item).
             created_id = _dig(result, locator)
             if isinstance(created_id, str) and created_id.strip():
                 return {"kind": "restore",

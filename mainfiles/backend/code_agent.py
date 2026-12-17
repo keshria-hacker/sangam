@@ -205,6 +205,7 @@ CHAT_AGENT_TOOLS = ["web_search", "read_file", "list_files", "execute_code",
                     "list_automations", "create_automation",
                     "list_life_entries", "add_life_entry", "budget_status",
                     "what_needs_me",  # P47-TELLING
+                    "queue_for_night", "night_report",  # P48-NIGHT
                     "list_models_status", "list_connectors_status",
                     "list_agents_skills", "speak_text", "publish_artifact",
                     "list_eval_tasks", "create_eval_task",

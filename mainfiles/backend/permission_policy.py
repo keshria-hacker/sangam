@@ -126,7 +126,9 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      # P48-UNDO: undoing deletes/restores saved work — ask.
      "undo_action",
      # P48-DELEGATE: delegating spends; cancelling stops work.
-     "delegate_to_agent", "cancel_delegation"}
+     "delegate_to_agent", "cancel_delegation",
+     # P48-NIGHT: queueing overnight work/spend asks.
+     "queue_for_night"}
 )
 
 
@@ -170,6 +172,7 @@ PERMISSION_MATRIX: dict[str, str] = {
     "budget_status": "allow",
     "what_needs_me": "allow",  # P47-TELLING digest read
     "list_undoable": "allow",  # P48-UNDO journal read
+    "night_report": "allow",  # P48-NIGHT morning report read
     "list_models_status": "allow",
     "list_connectors_status": "allow",
     "list_agents_skills": "allow",
@@ -243,6 +246,8 @@ PERMISSION_MATRIX: dict[str, str] = {
     # chat-gated — "stop it" must work at once).
     "delegate_to_agent": "ask",
     "cancel_delegation": "ask",
+    # P48-NIGHT: schedule + spend approval for tonight.
+    "queue_for_night": "ask",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

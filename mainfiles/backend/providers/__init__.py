@@ -578,6 +578,9 @@ CHAT_APPROVAL_TOOLS = frozenset({
     # P48-DELEGATE: delegating spends model budget — Allow first.
     # Cancelling is deliberately absent: stopping spend never waits.
     "delegate_to_agent",
+    # P48-NIGHT: queueing overnight work inside a budget cap is
+    # schedule + spend — waits for Allow.
+    "queue_for_night",
 })
 
 

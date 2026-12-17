@@ -160,6 +160,8 @@ TOOL_SURFACE: dict[str, str] = {
     # P48-UNDO: the persistent undo journal, chat-wide.
     "list_undoable": "core",
     "undo_action": "core",
+    "queue_for_night": "work.automations",  # P48-NIGHT
+    "night_report": "core",  # P48-NIGHT morning report
     # Core chat helpers
     "web_search": "knowledge.research",
     "extract_web_page": "knowledge.files",

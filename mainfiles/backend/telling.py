@@ -56,7 +56,8 @@ from .telling_models import TellingEvent
 
 logger = logging.getLogger(__name__)
 
-SOURCES = ("job", "approval", "reminder", "calendar", "automation", "budget")
+SOURCES = ("job", "approval", "reminder", "calendar", "automation", "budget",
+           "night")  # P48-NIGHT morning report
 SOURCE_LABELS = {
     "job": "Jobs finishing or failing",
     "approval": "Approvals waiting for you",
@@ -64,6 +65,7 @@ SOURCE_LABELS = {
     "calendar": "Calendar starting soon",
     "automation": "Automation results",
     "budget": "Budget warnings",
+    "night": "Morning report from night work",  # P48-NIGHT
 }
 IMPORTANCE = ("info", "needs-you", "urgent")
 _RANK = {name: i for i, name in enumerate(IMPORTANCE)}

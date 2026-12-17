@@ -894,6 +894,7 @@ def _register_models() -> None:
         model_fit_models,  # P39-PERF: benchmark table (was via model_fit)
         models,
         note_graph_models,  # P40-PERF: tables (was via note_graph)
+        night_models,  # P48-NIGHT: overnight queue + morning report tables
         notify_models,  # P40-PERF: tables (was via notify_channels)
         phone_approval_models,  # P40-PERF: tables (was via phone_approval)
         polish_models,  # P39-PERF: polish tables (was via polish_cluster)

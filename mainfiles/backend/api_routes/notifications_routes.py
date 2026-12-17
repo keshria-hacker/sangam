@@ -254,3 +254,132 @@ async def undo_one(entry_id: str, db: AsyncSession = Depends(get_db),
         await apply_restored_setting_effects(user.id,
                                              result["setting_key"])
     return result
+# P48-NIGHT: overnight queue + morning report (REQ-I). Same eager
+# router as telling: queue pinned tasks for tonight inside explicit
+# caps, run due items, read the morning report. Queueing here is the
+# user himself approving the envelope for that item.
+# ---------------------------------------------------------------------------
+
+from ..night_models import NightItem as _NightItem  # noqa: E402,F401 — table registration
+
+
+class _NightQueueIn(_BaseModel):
+    kind: str = "agent"
+    title: str
+    task: str = ""
+    model: str = ""
+    budget_usd_cap: float | None = None
+    run_after: str | None = None
+    dedupe_key: str = ""
+
+
+class _NightRunDueIn(_BaseModel):
+    force: bool = False
+
+
+class _NightSettingsIn(_BaseModel):
+    settings: dict
+
+
+@router.post("/night/queue")
+async def night_queue(payload: _NightQueueIn,
+                      db: AsyncSession = Depends(get_db),
+                      user=Depends(get_current_user)):
+    """Queue one task for tonight. Agent tasks need an explicit
+    budget cap; deterministic kinds (briefing/backup/chat) spend
+    nothing. Nothing runs until its time, inside the caps."""
+    from ..night import item_out, queue_item, scheduler_enabled
+
+    try:
+        item, created = await queue_item(
+            db, user_id=user.id, kind=payload.kind, title=payload.title,
+            task=payload.task, model=payload.model,
+            budget_usd_cap=payload.budget_usd_cap,
+            run_after=payload.run_after, dedupe_key=payload.dedupe_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    await db.commit()
+    return {"ok": True, "created": created, "item": item_out(item),
+            "scheduler_enabled": scheduler_enabled(),
+            "note": ("Queued for tonight inside your caps."
+                     if scheduler_enabled() else
+                     "Queued. The background scheduler is off "
+                     "(SANGAM_RUN_TRIGGERS is not 1), so it runs when "
+                     "you press run-due while Sangam is open.")}
+
+
+@router.get("/night/queue")
+async def night_queue_list(night_date: str = "", limit: int = 50,
+                           db: AsyncSession = Depends(get_db),
+                           user=Depends(get_current_user)):
+    from ..night import item_out, list_items, scheduler_enabled
+
+    items = await list_items(db, user_id=user.id, night_date=night_date,
+                             limit=limit)
+    return {"items": [item_out(i) for i in items],
+            "scheduler_enabled": scheduler_enabled()}
+
+
+@router.post("/night/queue/{item_id}/cancel")
+async def night_queue_cancel(item_id: str,
+                             db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    from ..night import cancel_item, item_out
+
+    item = await cancel_item(db, user_id=user.id, item_id=item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Night task not found")
+    await db.commit()
+    return {"ok": True, "item": item_out(item)}
+
+
+@router.post("/night/run-due")
+async def night_run_due(payload: _NightRunDueIn | None = None,
+                        db: AsyncSession = Depends(get_db),
+                        user=Depends(get_current_user)):
+    """Run the caller's due night tasks now (the scheduler tick does
+    the same when enabled). ``force`` = he is present and wants due
+    items started outside quiet hours; caps still apply."""
+    from ..night import run_due
+
+    result = await run_due(db, user_id=user.id,
+                           force=bool(payload and payload.force))
+    return {"ok": True, **result}
+
+
+@router.get("/night/report")
+async def night_report(night_date: str = "",
+                       db: AsyncSession = Depends(get_db),
+                       user=Depends(get_current_user)):
+    """The morning report: done / failed / needs-you for one night
+    (default the most recent night with tasks)."""
+    from ..night import morning_report
+
+    payload = await morning_report(db, user_id=user.id,
+                                   night_date=night_date)
+    await db.commit()
+    return {"ok": True, "report": payload}
+
+
+@router.get("/night/settings")
+async def night_settings(db: AsyncSession = Depends(get_db),
+                         user=Depends(get_current_user)):
+    from ..night import load_prefs, scheduler_enabled
+
+    prefs, _blob = await load_prefs(db, user.id)
+    return {"settings": prefs, "scheduler_enabled": scheduler_enabled()}
+
+
+@router.put("/night/settings")
+async def night_settings_put(payload: _NightSettingsIn,
+                             db: AsyncSession = Depends(get_db),
+                             user=Depends(get_current_user)):
+    """Night envelope caps: on/off, max tasks a night, per-item and
+    per-night budget ceilings."""
+    from ..night import save_prefs
+
+    try:
+        prefs = await save_prefs(db, user.id, payload.settings)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {"ok": True, "settings": prefs}
