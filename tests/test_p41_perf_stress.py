@@ -78,9 +78,9 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app
-assert len(router.routes) == 37, len(router.routes)
+assert len(router.routes) == 56, len(router.routes)
 assert len(public_router.routes) == 0, len(public_router.routes)
-assert len(Base.metadata.tables) == 184, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 188, len(Base.metadata.tables)
 for table in ("workflow_versions", "watched_folders", "watched_files",
               "crew_runs", "calendar_events", "calendar_subscriptions",
               "durable_tasks", "mcp_servers", "decision_records"):
@@ -156,7 +156,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     spec = app.openapi()
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
-    assert len(spec["paths"]) == 2334
+    assert len(spec["paths"]) == 2374  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     # Re-based at the Phase 41 seam: P41-AUTO-AGENT added
     # idempotency_key fields to trigger/integration/memory/
     # notebook/budget/writing schemas; paths unchanged at
@@ -168,9 +168,23 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # media-graph/engineering schemas; paths 2,334 / tables 184
     # unchanged. P42-PERF alone was byte-identical to the
     # Phase 41 hash, so no perf drift hides in the new hash.
+    # Re-based at the Phase 45 seam: P45-AUTO-AGENT added
+    # idempotency_key fields to notebook create/source/note/
+    # from-chat/extract-section/saved-transform schemas (plus
+    # optional KeyedIn bodies on save-as-note/seed); paths
+    # 2,334 / tables 184 unchanged, verified by structural
+    # diff vs the Phase 44-close spec (only those fields,
+    # bodies and endpoint descriptions moved).
+    # Re-based at the Phase 46 seam: P46-AUTO-AGENT added
+    # idempotency_key fields to project create/task/member/
+    # plan-item/pack-to-chat/glossary/handoff schemas (plus an
+    # optional body on grill finish and an X-Idempotency-Key
+    # header on project import); paths 2,334 / tables 184
+    # unchanged (backend diff vs Phase 45 close shows only
+    # those schema fields moving the spec).
     assert hashlib.sha256(blob).hexdigest() == (
-        "d5c1c55fff5a8b7e1597791de9529aa3e7505892f7ce4383e8039a6ee322c65e")
-    assert len(Base.metadata.tables) == 184
+        "296e6cee227be5e4e1399a5c32c66082fba65f9d7fdf4df6239931ef358e6e51")
+    assert len(Base.metadata.tables) == 188
 
 
 def test_eager_kill_switch_registers_everything():
@@ -182,9 +196,9 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1260, len(router.routes)
+assert len(router.routes) == 1283, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
-assert len(Base.metadata.tables) == 184
+assert len(Base.metadata.tables) == 188
 print("kill-switch-ok")
 """
     result = subprocess.run(

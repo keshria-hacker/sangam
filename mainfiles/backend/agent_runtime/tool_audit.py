@@ -114,12 +114,38 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
                        "P9-AGENT-LIVE life entry write, ask-tier"),
     "budget_status": ("other", "keep",
                       "P9-AGENT-LIVE spend/budget read, no keys"),
+    "what_needs_me": ("other", "keep",
+                      "P47-TELLING approvals/failures/reminders/deadlines digest"),
+    "queue_for_night": ("other", "keep",
+                        "P48-NIGHT overnight queue write, ask-tier + chat gate, explicit cap"),
+    "night_report": ("other", "keep",
+                     "P48-NIGHT morning report read, owner-scoped"),
+    "list_night_queue": ("other", "keep",
+                         "P50-JARVIS night queue read, owner-scoped"),
+    "cancel_night_item": ("other", "keep",
+                          "P50-JARVIS cancel queued night work, "
+                          "journaled re-queue undo"),
+    "get_telling_preferences": ("other", "keep",
+                                "P50-JARVIS telling rules read"),
+    "set_telling_preferences": ("other", "keep",
+                                "P50-JARVIS telling rules write, "
+                                "ask-tier + chat gate, journaled"),
     "list_models_status": ("other", "keep",
                            "P9-AGENT-LIVE models + can-drive-tools note, no keys"),
     "list_connectors_status": ("other", "keep",
                                "P9-AGENT-LIVE connector status read"),
     "list_agents_skills": ("other", "keep",
                            "P9-AGENT-LIVE agents/skills list"),
+    "list_agents": ("other", "keep",
+                    "P48-DELEGATE agents list for delegation"),
+    "delegate_to_agent": ("other", "keep",
+                          "P48-DELEGATE delegate to a named agent, "
+                          "ask-tier + chat gate, idempotent, "
+                          "budget-reserved, telling on completion"),
+    "get_delegation": ("other", "keep",
+                       "P48-DELEGATE delegation status/result read"),
+    "cancel_delegation": ("other", "keep",
+                          "P48-DELEGATE stop a delegated run for real"),
     "speak_text": ("other", "keep",
                    "P9-AGENT-LIVE voice TTS to saved audio, ask-tier"),
     "publish_artifact": ("other", "keep",
@@ -164,9 +190,48 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
     "extract_web_page": ("other", "keep",
                          "P17-EXTRACT structured web page read, "
                          "read-only, SSRF-pinned + robots-respecting"),
+    # P47-WORKFLOW-AGENT workflow graph tools.
+    "get_workflow": ("other", "keep",
+                     "P47 workflow read, owner-scoped"),
+    "create_workflow": ("other", "keep",
+                        "P47 workflow draft (off), ask-tier"),
+    "update_workflow": ("other", "keep",
+                        "P47 workflow edit, ask-tier + chat gate, "
+                        "previous version restorable"),
+    "set_workflow_enabled": ("other", "keep",
+                             "P47 workflow activate/deactivate, "
+                             "ask-tier + chat gate"),
+    "delete_workflow": ("other", "keep",
+                        "P47 workflow delete, ask-tier + chat gate"),
+    "run_workflow": ("other", "keep",
+                     "P47 workflow run, ask-tier + chat gate, "
+                     "idempotent + budget-reserved"),
+    "test_workflow_node": ("other", "keep",
+                           "P47 workflow step test, ask-tier + "
+                           "chat gate, saves nothing"),
     "everyday_tool": ("other", "keep",
                       "P17-CAPABILITY bill split + data format, "
                       "read-only pure compute; passwords refused"),
+    "open_surface": ("other", "keep",
+                     "P47 Jarvis core: assistant opens a surface "
+                     "visibly; no server state change"),
+    "list_surface_actions": ("other", "keep",
+                             "P47 capability-manifest discovery "
+                             "for weak models, read-only"),
+    "get_setting": ("other", "keep",
+                    "P47 allowlisted setting read, owner-scoped; "
+                    "secrets/prompts excluded"),
+    "set_setting": ("other", "keep",
+                    "P47 allowlisted setting write, ask-tier, "
+                    "sensitive keys gate in chat, undo = previous"),
+    "switch_model": ("other", "keep",
+                     "P47 plain-words model switch, ask-tier, "
+                     "undo = previous default; no download/key"),
+    "list_undoable": ("other", "keep",
+                      "P48 undo-journal read, owner-scoped"),
+    "undo_action": ("other", "keep",
+                    "P48 exactly-once journal undo, ask-tier + "
+                    "chat gate"),
     # Flagged: candidates for removal/merge, kept working for now.
     "execute_code": ("bash", "flag",
                      "overlaps run_bash — both execute arbitrary code; "

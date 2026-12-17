@@ -54,7 +54,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -88,7 +88,13 @@ from ..note_graph import (
     structural_expand_labelled,
 )
 from ..rag_visibility import rag_visible_to
-from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
+from backend.single_call_once import (
+    CrossLoopLock,
+    KeyedIn,
+    PreEffectRefusal,
+    model_is_local_or_free,
+    run_create_once,
+)
 from .common import router, visible_chat_scope
 
 __all__ = [
@@ -110,7 +116,25 @@ __all__ = [
 ]
 
 
+# P45-AUTO-AGENT: serialise the check-then-write notebook
+# mutations different intents can still race (URL-source dedupe,
+# transform-library seed by name, extract-section splitting the
+# same section twice). In-process, like the P44 agent lock
+# (single-process desktop shape); same-intent twins are claimed
+# durably by run_create_once before produce. The note-index
+# rebuild gets its own lock: concurrent note creates used to
+# interleave delete+insert rebuilds and duplicate/lose index
+# rows. Lock order is always mutation -> index, never reverse.
+_NOTEBOOK_MUTATION_LOCK = CrossLoopLock()
+_NOTE_INDEX_LOCK = CrossLoopLock()
+
+
 async def _rebuild_note_index(db: AsyncSession, notebook_id: str) -> None:
+    async with _NOTE_INDEX_LOCK:
+        await _rebuild_note_index_locked(db, notebook_id)
+
+
+async def _rebuild_note_index_locked(db: AsyncSession, notebook_id: str) -> None:
     """Rebuild the notebook's link index from current note contents.
 
     Whole-notebook rebuild (not per-note): a new note titled X also
@@ -341,7 +365,16 @@ async def _run_default_transforms(
 ) -> list[dict]:
     """Run apply_default saved transforms over a new source.
     Best-effort: no model configured -> skipped (no error, no fake
-    output). Successful outputs become insight rows on the source."""
+    output). Successful outputs become insight rows on the source.
+
+    P45-AUTO-AGENT: this was a model spend with no budget gate —
+    a hard-stopped (or corrupt-cap) account still spent on every
+    source add. The worst case for all defaults is reserved
+    before the first call; a refusal skips the transforms only
+    (the source row is a non-AI create and still lands, like the
+    no-model skip). A local/free model is never cap-refused.
+    With no model resolved there is no real spend to gate
+    (complete_text returns None), so the seam still runs."""
     defaults = (await db.execute(
         select(NotebookSavedTransform).where(
             NotebookSavedTransform.notebook_id == notebook.id,
@@ -352,25 +385,54 @@ async def _run_default_transforms(
     full_text, _note = await _full_source_text(db, source, q="")
     if not full_text:
         return []
+    from backend.llm import default_model_id  # noqa: PLC0415
+
+    model_id = await default_model_id(db, user_id=notebook.user_id)
+    reservation_ids: tuple = ()
+    if model_id is not None and not model_is_local_or_free(model_id):
+        from backend.run_guardrails import (  # noqa: PLC0415 — deferred
+            reserve_budget,
+            worst_case_estimate,
+        )
+
+        estimate = worst_case_estimate(
+            "\n".join(t.prompt for t in defaults) + full_text[:12000],
+            steps=len(defaults), model_id=model_id,
+            output_tokens_per_step=2000)
+        verdict = await reserve_budget(
+            notebook.user_id, "global", None,
+            estimated_tokens=estimate["estimated_tokens"],
+            estimated_cost_usd=estimate["estimated_cost_usd"])
+        if not verdict.allowed:
+            return []
+        reservation_ids = tuple(verdict.reservation_ids)
     made = []
-    for transform in defaults:
-        try:
-            output = await extract_llm.complete_text(
-                db,
-                [{"role": "user",
-                  "content": f"{transform.prompt}\n\n--- SOURCE ---\n{full_text[:12000]}"}],
-                max_tokens=2000,
-                user_id=notebook.user_id,
+    try:
+        for transform in defaults:
+            try:
+                output = await extract_llm.complete_text(
+                    db,
+                    [{"role": "user",
+                      "content": f"{transform.prompt}\n\n--- SOURCE ---\n{full_text[:12000]}"}],
+                    max_tokens=2000,
+                    user_id=notebook.user_id,
+                )
+            except Exception:  # noqa: BLE001 — one bad transform skips
+                continue
+            if output and output.strip():
+                row = NotebookInsight(
+                    id=_new_id("nbi"), notebook_id=notebook.id,
+                    user_id=notebook.user_id, source_id=source.id,
+                    transform_name=transform.name, content=output)
+                db.add(row)
+                made.append(_insight_out(row))
+    finally:
+        if reservation_ids:
+            from backend.run_guardrails import (  # noqa: PLC0415 — deferred
+                settle_budget_reservations,
             )
-        except Exception:  # noqa: BLE001 — one bad transform skips
-            continue
-        if output and output.strip():
-            row = NotebookInsight(
-                id=_new_id("nbi"), notebook_id=notebook.id,
-                user_id=notebook.user_id, source_id=source.id,
-                transform_name=transform.name, content=output)
-            db.add(row)
-            made.append(_insight_out(row))
+
+            await settle_budget_reservations(reservation_ids, 0, 0.0)
     return made
 
 
@@ -491,7 +553,7 @@ async def _context_entries(
 
 # ---------------------------------------------------------------- notebooks
 
-class NotebookIn(BaseModel):
+class NotebookIn(KeyedIn):
     name: str = Field(min_length=1, max_length=200)
     description: str = ""
 
@@ -499,6 +561,10 @@ class NotebookIn(BaseModel):
 class NotebookUpdateIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
+    # P50-AUTO CAS: when given, the save only lands if the row
+    # still carries this updated_at; a concurrent save wins and
+    # this one answers a plain 409 instead of overwriting it.
+    expected_updated_at: str | None = None
 
 
 @router.post("/notebooks", status_code=201)
@@ -506,12 +572,27 @@ async def create_notebook(
     payload: NotebookIn, db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
-    row = Notebook(id=_new_id("nb"), user_id=user.id, name=payload.name,
-                   description=payload.description or "")
-    db.add(row)
-    await db.commit()
-    await db.refresh(row)
-    return _nb_out(row)
+    """P45-AUTO-AGENT: one claimed intent per create — a
+    double-click or lost response used to duplicate the notebook.
+    Exact name/description ride shown_once; the stored replay is
+    secret-scrubbed. No model spend, so no budget reservation."""
+    shown_once: dict = {}
+
+    async def _produce():
+        row = Notebook(id=_new_id("nb"), user_id=user.id,
+                       name=payload.name,
+                       description=payload.description or "")
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+        out = _nb_out(row)
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope="notebook-create", label="notebook",
+        kind="notebook", key=payload.idempotency_key,
+        produce=_produce, shown_once=shown_once)
 
 
 @router.get("/notebooks")
@@ -538,11 +619,36 @@ async def update_notebook(
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     row = await _get_notebook(db, user.id, nb_id)
+    values = {"updated_at": _now()}
     if payload.name is not None:
-        row.name = payload.name
+        values["name"] = payload.name
     if payload.description is not None:
-        row.description = payload.description
-    row.updated_at = _now()
+        values["description"] = payload.description
+    stmt = update(Notebook).where(
+        Notebook.id == nb_id, Notebook.user_id == user.id)
+    if payload.expected_updated_at is not None:
+        try:
+            expected = datetime.fromisoformat(
+                payload.expected_updated_at.replace("Z", "+00:00"))
+        except ValueError:
+            raise HTTPException(
+                status_code=422,
+                detail="expected_updated_at must be an ISO "
+                       "timestamp.") from None
+        if row.updated_at is not None \
+                and row.updated_at.tzinfo is None \
+                and expected.tzinfo is not None:
+            expected = expected.astimezone(UTC).replace(tzinfo=None)
+        stmt = stmt.where(Notebook.updated_at == expected)
+    result = await db.execute(
+        stmt.values(**values)
+        .execution_options(synchronize_session=False))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This notebook changed while you were saving "
+                   "— reload it and save again.")
     await db.commit()
     await db.refresh(row)
     return _nb_out(row)
@@ -567,7 +673,7 @@ async def delete_notebook(
 
 # ------------------------------------------------------------------ sources
 
-class SourceIn(BaseModel):
+class SourceIn(KeyedIn):
     kind: Literal["file", "url", "note", "chat"]
     ref: str = Field(min_length=1, max_length=512)
     context_mode: Literal["excluded", "summary", "full"] = "full"
@@ -579,6 +685,15 @@ async def add_notebook_source(
     nb_id: str, payload: SourceIn,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
+    """P45-AUTO-AGENT: one claimed intent per add — a retry used
+    to duplicate the source row and re-spend the apply_default
+    transforms. Refusals (missing file/chat/note, bad URL) are
+    pre-effect and burn no intent. The URL dedupe check-then-
+    insert runs inside the mutation lock, so concurrent adds of
+    the same URL from different intents still land one row; the
+    default-transform spend itself is budget-reserved in
+    _run_default_transforms (a refusal skips the spend, never
+    the source)."""
     notebook = await _get_notebook(db, user.id, nb_id)
     # kind=file: ref must be an existing knowledge file_id.
     if payload.kind == "file" and await db.scalar(select(UploadedFile.id).where(
@@ -595,45 +710,77 @@ async def add_notebook_source(
         note = await db.get(NotebookNote, payload.ref)
         if note is None or note.notebook_id != notebook.id:
             raise HTTPException(status_code=404, detail="Note not found in this notebook")
-    # kind=url: ref is the URL string itself. Dedupe within the
-    # notebook: the same normalized URL returns its existing row.
-    if payload.kind == "url":
-        if not (payload.ref.startswith("http://") or payload.ref.startswith("https://")):
-            raise HTTPException(status_code=422, detail="URL sources need an http(s) URL as ref")
-        target = normalize_url(payload.ref)
-        existing_rows = (await db.execute(
-            select(NotebookSource).where(
-                NotebookSource.notebook_id == notebook.id,
-                NotebookSource.kind == "url")
-        )).scalars().all()
-        for row in existing_rows:
-            if normalize_url(row.ref) == target:
-                return _source_out(row)
-    row = NotebookSource(
-        id=_new_id("nbs"), notebook_id=notebook.id, user_id=user.id,
-        kind=payload.kind, ref=payload.ref, context_mode=payload.context_mode,
-        summary_text=payload.summary_text or "")
-    db.add(row)
-    await db.flush()
-    # URL ingest-on-add (skipped for excluded sources: nothing to
-    # retrieve, and no network call on a row the user hid). A failed
-    # fetch records failed status — it never blocks the 201.
-    if payload.kind == "url" and payload.context_mode != "excluded":
-        file_id, status, error = await _ingest_url_for_source(db, user.id, payload.ref)
-        row.file_id = file_id
-        row.ingest_status = status
-        row.ingest_error = error
-    else:
-        row.ingest_status = "skipped" if payload.kind == "url" else "n/a"
-    await db.commit()
-    await db.refresh(row)
-    # apply_default saved transforms run over the new source
-    # (best-effort; skipped with no model configured).
-    if payload.context_mode != "excluded":
-        insights = await _run_default_transforms(db, notebook, row)
-        if insights:
+    if payload.kind == "url" and not (
+            payload.ref.startswith("http://")
+            or payload.ref.startswith("https://")):
+        raise HTTPException(status_code=422, detail="URL sources need an http(s) URL as ref")
+    # Captured as a plain string: the produce rollback
+    # expires ORM objects, and touching user.id after it
+    # would lazy-load outside the greenlet.
+    user_id = user.id
+    shown_once: dict = {}
+
+    async def _produce():
+        async with _NOTEBOOK_MUTATION_LOCK:
+            # Fresh snapshot: this session read the notebook
+            # before the claim, and a stale read transaction
+            # would hide a concurrent winner's commit from the
+            # dedupe check below.
+            await db.rollback()
+            notebook_row = await db.get(Notebook, nb_id)
+            if notebook_row is None or notebook_row.user_id != user_id:
+                raise PreEffectRefusal(404, "Notebook not found")
+            # kind=url: dedupe within the notebook — the same
+            # normalized URL returns its existing row.
+            if payload.kind == "url":
+                target = normalize_url(payload.ref)
+                existing_rows = (await db.execute(
+                    select(NotebookSource).where(
+                        NotebookSource.notebook_id == notebook_row.id,
+                        NotebookSource.kind == "url")
+                )).scalars().all()
+                for existing in existing_rows:
+                    if normalize_url(existing.ref) == target:
+                        out = _source_out(existing)
+                        shown_once.update(out)
+                        return out
+            row = NotebookSource(
+                id=_new_id("nbs"), notebook_id=notebook_row.id,
+                user_id=user_id, kind=payload.kind, ref=payload.ref,
+                context_mode=payload.context_mode,
+                summary_text=payload.summary_text or "")
+            db.add(row)
+            await db.flush()
+            # URL ingest-on-add (skipped for excluded sources:
+            # nothing to retrieve, and no network call on a row
+            # the user hid). A failed fetch records failed
+            # status — it never blocks the 201.
+            if payload.kind == "url" and payload.context_mode != "excluded":
+                file_id, status, error = await _ingest_url_for_source(
+                    db, user_id, payload.ref)
+                row.file_id = file_id
+                row.ingest_status = status
+                row.ingest_error = error
+            else:
+                row.ingest_status = "skipped" if payload.kind == "url" else "n/a"
             await db.commit()
-    return _source_out(row)
+            await db.refresh(row)
+            # apply_default saved transforms run over the new
+            # source (best-effort; budget-reserved, skipped with
+            # no model configured or on a budget refusal).
+            if payload.context_mode != "excluded":
+                insights = await _run_default_transforms(
+                    db, notebook_row, row)
+                if insights:
+                    await db.commit()
+            out = _source_out(row)
+            shown_once.update(out)
+            return out
+
+    return await run_create_once(
+        user_id, scope=f"notebook-source-{nb_id}", label="source",
+        kind="notebook", key=payload.idempotency_key,
+        produce=_produce, shown_once=shown_once)
 
 
 @router.get("/notebooks/{nb_id}/sources")
@@ -650,6 +797,9 @@ async def list_notebook_sources(
 
 class SourceContextIn(BaseModel):
     context_mode: Literal["excluded", "summary", "full"]
+    # P50-AUTO CAS: only land if the mode is still this value.
+    expected_context_mode: Literal[
+        "excluded", "summary", "full"] | None = None
 
 
 @router.put("/notebooks/{nb_id}/sources/{source_id}/context")
@@ -659,7 +809,23 @@ async def set_source_context(
 ):
     await _get_notebook(db, user.id, nb_id)
     row = await _get_source(db, user.id, nb_id, source_id)
-    row.context_mode = payload.context_mode
+    stmt = update(NotebookSource).where(
+        NotebookSource.id == source_id,
+        NotebookSource.user_id == user.id,
+        NotebookSource.notebook_id == nb_id)
+    if payload.expected_context_mode is not None:
+        stmt = stmt.where(
+            NotebookSource.context_mode
+            == payload.expected_context_mode)
+    result = await db.execute(
+        stmt.values(context_mode=payload.context_mode)
+        .execution_options(synchronize_session=False))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This source changed while you were saving "
+                   "— reload it and save again.")
     await db.commit()
     await db.refresh(row)
     return _source_out(row)
@@ -768,7 +934,7 @@ async def _structural_entries(
 
 # ------------------------------------------------- saved transforms + insights
 
-class SavedTransformIn(BaseModel):
+class SavedTransformIn(KeyedIn):
     name: str = Field(min_length=1, max_length=200)
     prompt: str = Field(min_length=1)
     apply_default: bool = False
@@ -780,16 +946,31 @@ async def create_saved_transform(
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     """Save a reusable prompt transformation for this notebook.
-    ``apply_default`` transforms run over each new source on add."""
+    ``apply_default`` transforms run over each new source on add.
+
+    P45-AUTO-AGENT: one claimed intent per create (a duplicated
+    apply_default row would spend twice on every source add);
+    the exact prompt rides shown_once, replay scrubbed."""
     notebook = await _get_notebook(db, user.id, nb_id)
-    row = NotebookSavedTransform(
-        id=_new_id("nbt"), notebook_id=notebook.id, user_id=user.id,
-        name=payload.name, prompt=payload.prompt,
-        apply_default=payload.apply_default)
-    db.add(row)
-    await db.commit()
-    await db.refresh(row)
-    return _saved_transform_out(row)
+    shown_once: dict = {}
+
+    async def _produce():
+        row = NotebookSavedTransform(
+            id=_new_id("nbt"), notebook_id=notebook.id, user_id=user.id,
+            name=payload.name, prompt=payload.prompt,
+            apply_default=payload.apply_default)
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+        out = _saved_transform_out(row)
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope=f"notebook-saved-transform-{nb_id}",
+        label="saved transform", kind="notebook",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once)
 
 
 @router.get("/notebooks/{nb_id}/saved-transforms")
@@ -819,30 +1000,46 @@ async def list_notebook_insights(
 
 @router.post("/notebooks/{nb_id}/insights/{insight_id}/save-as-note", status_code=201)
 async def save_insight_as_note(
-    nb_id: str, insight_id: str,
+    nb_id: str, insight_id: str, payload: KeyedIn | None = None,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     """Promote an insight row into a note (insight-to-note
     save-as-note). The note keeps its provenance: the insight's
-    transform name is recorded in the title prefix."""
+    transform name is recorded in the title prefix.
+
+    P45-AUTO-AGENT: one claimed intent per promotion (body
+    optional, legacy no-body callers unchanged); a missing
+    insight refuses pre-effect and burns no intent."""
     notebook = await _get_notebook(db, user.id, nb_id)
     insight = await db.get(NotebookInsight, insight_id)
     if insight is None or insight.notebook_id != notebook.id:
         raise HTTPException(status_code=404, detail="Insight not found")
-    title = (f"[{insight.transform_name}] Insight" if insight.transform_name
-             else "Insight")
-    row = NotebookNote(id=_new_id("nbn"), notebook_id=notebook.id,
-                       user_id=user.id, title=title, content=insight.content or "")
-    db.add(row)
-    await db.commit()
-    await db.refresh(row)
-    await _rebuild_note_index(db, notebook.id)
-    return _note_out(row, with_links=True)
+    shown_once: dict = {}
+
+    async def _produce():
+        title = (f"[{insight.transform_name}] Insight"
+                 if insight.transform_name else "Insight")
+        row = NotebookNote(id=_new_id("nbn"), notebook_id=notebook.id,
+                           user_id=user.id, title=title,
+                           content=insight.content or "")
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+        await _rebuild_note_index(db, notebook.id)
+        out = _note_out(row, with_links=True)
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope=f"notebook-save-as-note-{insight_id}",
+        label="note", kind="notebook",
+        key=payload.idempotency_key if payload else None,
+        produce=_produce, shown_once=shown_once)
 
 
 # -------------------------------------------------------------------- notes
 
-class NoteIn(BaseModel):
+class NoteIn(KeyedIn):
     title: str = Field(min_length=1, max_length=200)
     content: str = ""
 
@@ -852,14 +1049,27 @@ async def create_notebook_note(
     nb_id: str, payload: NoteIn,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
+    """P45-AUTO-AGENT: one claimed intent per note create; the
+    exact title/content ride shown_once, replay scrubbed."""
     notebook = await _get_notebook(db, user.id, nb_id)
-    row = NotebookNote(id=_new_id("nbn"), notebook_id=notebook.id, user_id=user.id,
-                       title=payload.title, content=payload.content or "")
-    db.add(row)
-    await db.commit()
-    await db.refresh(row)
-    await _rebuild_note_index(db, notebook.id)
-    return _note_out(row, with_links=True)
+    shown_once: dict = {}
+
+    async def _produce():
+        row = NotebookNote(id=_new_id("nbn"), notebook_id=notebook.id,
+                           user_id=user.id, title=payload.title,
+                           content=payload.content or "")
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+        await _rebuild_note_index(db, notebook.id)
+        out = _note_out(row, with_links=True)
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope=f"notebook-note-{nb_id}", label="note",
+        kind="notebook", key=payload.idempotency_key,
+        produce=_produce, shown_once=shown_once)
 
 
 @router.get("/notebooks/{nb_id}/notes")
@@ -1074,7 +1284,7 @@ async def rewrite_notebook_note(  # noqa: PLR0915 — claim + apply + preview in
         output_tokens=4000)
 
 
-class FromChatIn(BaseModel):
+class FromChatIn(KeyedIn):
     chat_id: str = Field(min_length=1, max_length=64)
     message_id: str | None = None
 
@@ -1086,7 +1296,11 @@ async def note_from_chat(
 ):
     """Save a chat message as a note. message_id picks one message;
     without it, the chat's latest message is used. 404 when the chat
-    or the message is not found."""
+    or the message is not found.
+
+    P45-AUTO-AGENT: one claimed intent per save; the 404s are
+    pre-effect and burn no intent, and the exact message text
+    rides shown_once so the stored replay stays scrubbed."""
     notebook = await _get_notebook(db, user.id, nb_id)
     chat = await db.scalar(select(Chat).where(Chat.id == payload.chat_id, visible_chat_scope(user.id)))
     if chat is None:
@@ -1103,15 +1317,27 @@ async def note_from_chat(
         if not rows:
             raise HTTPException(status_code=404, detail="Chat has no messages")
         message = rows[0]
-    row = NotebookNote(
-        id=_new_id("nbn"), notebook_id=notebook.id, user_id=user.id,
-        title=chat.title or "Chat note", content=message.content or "",
-        source_chat_id=chat.id, source_message_id=message.id)
-    db.add(row)
-    await db.commit()
-    await db.refresh(row)
-    await _rebuild_note_index(db, notebook.id)
-    return _note_out(row, with_links=True)
+    shown_once: dict = {}
+
+    async def _produce():
+        row = NotebookNote(
+            id=_new_id("nbn"), notebook_id=notebook.id, user_id=user.id,
+            title=chat.title or "Chat note",
+            content=message.content or "",
+            source_chat_id=chat.id, source_message_id=message.id)
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+        await _rebuild_note_index(db, notebook.id)
+        out = _note_out(row, with_links=True)
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        user.id, scope=f"notebook-note-from-chat-{nb_id}",
+        label="note", kind="notebook",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once)
 
 
 @router.get("/notebooks/{nb_id}/notes/{note_id}/backlinks")
@@ -1216,6 +1442,12 @@ class NoteUpdateIn(BaseModel):
     # |actual| <= max_documents, blocks <= max_blocks, else 409 and
     # nothing is written. Blocks = content paragraphs + 1 per
     # rewritten backlink note.
+    # P50-AUTO CAS: when given, the save only lands if the
+    # note still carries this title/content; a concurrent save
+    # wins and this one answers a plain 409 (no silent
+    # last-writer-wins overwrite of newer work).
+    expected_title: str | None = None
+    expected_content: str | None = None
     declared_touch_note_ids: list[str] | None = None
     max_documents: int | None = Field(default=None, ge=1)
     max_blocks: int | None = Field(default=None, ge=0)
@@ -1239,51 +1471,78 @@ async def update_notebook_note(  # noqa: PLR0913 — FastAPI route: path + body 
     does not fit the declared budget (exact-match touch set, see
     ``check_touch_budget``). All writes commit once, so a failure
     before commit leaves zero notes changed (D-P318-6)."""
-    notebook = await _get_notebook(db, user.id, nb_id)
-    target = await _get_note(db, user.id, nb_id, note_id)
-    rows = (await db.execute(
-        select(NotebookNote).where(NotebookNote.notebook_id == notebook.id)
-        .order_by(NotebookNote.created_at, NotebookNote.id)
-    )).scalars().all()
-    by_id = {r.id: r for r in rows}
-    note_dicts = [{"id": r.id, "title": r.title, "content": r.content or ""}
-                  for r in rows]
-    rename_result = None
-    dangling_before: list[dict] = []
-    if payload.title is not None and payload.title != target.title:
-        rename_result = rename_note_propagate(note_dicts, target.id,
-                                             payload.title)
-        if "error" in rename_result:
-            raise HTTPException(status_code=404, detail=rename_result["error"])
-        dangling_before = find_unrewritten_references(note_dicts, target.title)
-    if preview:
-        return _rename_preview_payload(rename_result, rows, target.title,
-                                       dangling_before)
-    _enforce_guarded_write(payload, target.id, rename_result)
-    updates_applied = 0
-    if rename_result:
-        for upd in rename_result["updates"]:
-            by_id[upd["note_id"]].content = upd["new_content"]
-            updates_applied += 1
-        target.title = payload.title
-    if payload.content is not None:
-        target.content = payload.content
-    await db.commit()
-    await db.refresh(target)
-    await _rebuild_note_index(db, notebook.id)
-    dangling_after: list[dict] = []
-    if rename_result:
-        updated_dicts = [
-            {"id": r.id, "title": (payload.title if r.id == target.id else r.title),
-             "content": (by_id[r.id].content or "")} for r in rows]
-        dangling_after = find_unrewritten_references(
-            updated_dicts, rename_result["renamed"]["old_title"])
-    return {"note": _note_out(target, with_links=True),
-            "links_rewritten_in": updates_applied,
-            "dangling_after_rename": dangling_after}
+    # P50-AUTO: serialise under the mutation lock with a fresh
+    # snapshot, so the expected-title/content check and the
+    # write (incl. rename propagation) are one critical section
+    # — 4 concurrent same-expected saves land exactly one.
+    user_id = user.id
+    async with _NOTEBOOK_MUTATION_LOCK:
+        await db.rollback()
+        notebook = await _get_notebook(db, user_id, nb_id)
+        target = await _get_note(db, user_id, nb_id, note_id)
+        if (payload.expected_title is not None
+                and payload.expected_title != target.title) or (
+                payload.expected_content is not None
+                and payload.expected_content != (target.content or "")):
+            raise HTTPException(
+                status_code=409,
+                detail="This note changed while you were saving — "
+                       "reload it and save again.")
+        rows = (await db.execute(
+            select(NotebookNote).where(NotebookNote.notebook_id == notebook.id)
+            .order_by(NotebookNote.created_at, NotebookNote.id)
+        )).scalars().all()
+        by_id = {r.id: r for r in rows}
+        note_dicts = [{"id": r.id, "title": r.title, "content": r.content or ""}
+                      for r in rows]
+        rename_result = None
+        dangling_before: list[dict] = []
+        if payload.title is not None and payload.title != target.title:
+            rename_result = rename_note_propagate(note_dicts, target.id,
+                                                 payload.title)
+            if "error" in rename_result:
+                raise HTTPException(status_code=404, detail=rename_result["error"])
+            dangling_before = find_unrewritten_references(note_dicts, target.title)
+        if preview:
+            return _rename_preview_payload(rename_result, rows, target.title,
+                                           dangling_before)
+        _enforce_guarded_write(payload, target.id, rename_result)
+        updates_applied = 0
+        if rename_result:
+            for upd in rename_result["updates"]:
+                by_id[upd["note_id"]].content = upd["new_content"]
+                updates_applied += 1
+            target.title = payload.title
+        if payload.content is not None:
+            target.content = payload.content
+        await db.commit()
+        await db.refresh(target)
+        await _rebuild_note_index(db, notebook.id)
+        dangling_after: list[dict] = []
+        if rename_result:
+            updated_dicts = [
+                {"id": r.id, "title": (payload.title if r.id == target.id else r.title),
+                 "content": (by_id[r.id].content or "")} for r in rows]
+            dangling_after = find_unrewritten_references(
+                updated_dicts, rename_result["renamed"]["old_title"])
+        return {"note": _note_out(target, with_links=True),
+                "links_rewritten_in": updates_applied,
+                "dangling_after_rename": dangling_after}
 
 
-class ExtractSectionIn(BaseModel):
+def _already_extracted(result: dict, new_title: str) -> bool:
+    """P45-AUTO-AGENT: a successful extract leaves the header
+    with a [[NewTitle]] stub, so re-extracting the same section
+    would otherwise split the stub into another note forever.
+    The conditional transition refuses that state plainly."""
+    body = result["new_note_content"]
+    prefix = f"# {new_title}\n\n"
+    if body.startswith(prefix):
+        body = body[len(prefix):]
+    return body.strip() == f"[[{new_title}]]"
+
+
+class ExtractSectionIn(KeyedIn):
     header_title: str = Field(min_length=1)
     new_title: str = Field(min_length=1, max_length=200)
     # P3-18 (D-P318-5): preview returns the computed result without
@@ -1300,14 +1559,31 @@ async def extract_note_section(
     """Extract a section into a new note (iwe's extract op): the new
     note gets the section subtree; the source keeps the header with a
     [[NewTitle]] link in place of the body. Missing or ambiguous
-    header -> 422, never a partial rewrite."""
-    notebook = await _get_notebook(db, user.id, nb_id)
+    header -> 422, never a partial rewrite.
+
+    P45-AUTO-AGENT: one claimed intent per extract, and the
+    split is conditional — produce re-reads the source inside
+    the mutation lock, so concurrent extracts of the same
+    section from different intents split it exactly once and
+    the losers get the plain 422 (their intents are released,
+    not burned). Preview writes nothing and burns no intent.
+    The header check deliberately runs inside produce, not
+    before the claim: a successful extract removes the section,
+    so a pre-claim check would 422 the replay of the very
+    intent that succeeded."""
+    await _get_notebook(db, user.id, nb_id)
     target = await _get_note(db, user.id, nb_id, note_id)
-    result = extract_section(target.content or "", payload.header_title,
-                             payload.new_title)
-    if "error" in result:
-        raise HTTPException(status_code=422, detail=result["error"])
     if payload.preview:
+        result = extract_section(target.content or "",
+                                 payload.header_title,
+                                 payload.new_title)
+        if "error" in result:
+            raise HTTPException(status_code=422, detail=result["error"])
+        if _already_extracted(result, payload.new_title):
+            raise HTTPException(
+                status_code=422,
+                detail="That section was already extracted into "
+                       f"[[{payload.new_title}]].")
         return JSONResponse(status_code=200, content={
             "preview": True,
             "new_note_title": result["new_note_title"],
@@ -1315,16 +1591,53 @@ async def extract_note_section(
             "updated_source_content": result["updated_source_content"],
             "blocks_moved": count_content_blocks(
                 result["new_note_content"])})
-    target.content = result["updated_source_content"]
-    row = NotebookNote(id=_new_id("nbn"), notebook_id=notebook.id,
-                       user_id=user.id, title=payload.new_title,
-                       content=result["new_note_content"])
-    db.add(row)
-    await db.commit()
-    await db.refresh(row)
-    await _rebuild_note_index(db, notebook.id)
-    return {"source": _note_out(target, with_links=True),
-            "note": _note_out(row, with_links=True)}
+    # Captured as a plain string: the produce rollback
+    # expires ORM objects, and touching user.id after it
+    # would lazy-load outside the greenlet.
+    user_id = user.id
+    shown_once: dict = {}
+
+    async def _produce():
+        async with _NOTEBOOK_MUTATION_LOCK:
+            # Fresh snapshot + re-read: refresh() inside the
+            # pre-claim read transaction cannot see a concurrent
+            # winner's commit, so every twin used to split the
+            # section again.
+            await db.rollback()
+            fresh = await db.get(NotebookNote, note_id)
+            if fresh is None or fresh.user_id != user_id \
+                    or fresh.notebook_id != nb_id:
+                raise PreEffectRefusal(404, "Notebook note not found")
+            result = extract_section(fresh.content or "",
+                                     payload.header_title,
+                                     payload.new_title)
+            if "error" in result:
+                raise PreEffectRefusal(422, result["error"])
+            if _already_extracted(result, payload.new_title):
+                raise PreEffectRefusal(
+                    422, "That section was already extracted into "
+                         f"[[{payload.new_title}]].")
+            fresh.content = result["updated_source_content"]
+            row = NotebookNote(id=_new_id("nbn"),
+                               notebook_id=nb_id,
+                               user_id=user_id,
+                               title=payload.new_title,
+                               content=result["new_note_content"])
+            db.add(row)
+            await db.commit()
+            await db.refresh(row)
+            await db.refresh(fresh)
+            await _rebuild_note_index(db, nb_id)
+            out = {"source": _note_out(fresh, with_links=True),
+                   "note": _note_out(row, with_links=True)}
+            shown_once.update(out)
+            return out
+
+    return await run_create_once(
+        user_id, scope=f"notebook-extract-{note_id}",
+        label="extract", kind="notebook",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once)
 
 
 @router.get("/notebooks/{nb_id}/notes/{note_id}/expand")
@@ -1567,38 +1880,68 @@ async def list_transform_library(
 
 @router.post("/notebooks/{nb_id}/transform-library/seed", status_code=201)
 async def seed_transform_library(
-    nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
+    nb_id: str, payload: KeyedIn | None = None,
+    db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     """Seed the missing built-in transforms as saved transforms for
     this notebook. Idempotent by name: re-seeding creates nothing and
-    returns the same rows with ``created: []``."""
-    notebook = await _get_notebook(db, user.id, nb_id)
-    existing = (await db.execute(
-        select(NotebookSavedTransform).where(
-            NotebookSavedTransform.notebook_id == notebook.id)
-    )).scalars().all()
-    by_name = {row.name: row for row in existing}
-    created: list[NotebookSavedTransform] = []
-    for item in BUILTIN_TRANSFORMS:
-        if item["name"] in by_name:
-            continue
-        row = NotebookSavedTransform(
-            id=_new_id("nbt"), notebook_id=notebook.id, user_id=user.id,
-            name=item["name"], prompt=item["prompt"], apply_default=False)
-        db.add(row)
-        created.append(row)
-    if created:
-        await db.commit()
-        for row in created:
-            await db.refresh(row)
-    rows = (await db.execute(
-        select(NotebookSavedTransform).where(
-            NotebookSavedTransform.notebook_id == notebook.id,
-            NotebookSavedTransform.name.in_([i["name"] for i in BUILTIN_TRANSFORMS]))
-        .order_by(NotebookSavedTransform.created_at, NotebookSavedTransform.id)
-    )).scalars().all()
-    return {"saved_transforms": [_saved_transform_out(r) for r in rows],
-            "created": [_saved_transform_out(r) for r in created]}
+    returns the same rows with ``created: []``.
+
+    P45-AUTO-AGENT: the by-name check-then-insert runs inside
+    the mutation lock (concurrent seeds from different intents
+    used to duplicate every built-in), and one claimed intent
+    replays its original created list. Body optional."""
+    await _get_notebook(db, user.id, nb_id)
+    # Captured as a plain string: the produce rollback
+    # expires ORM objects, and touching user.id after it
+    # would lazy-load outside the greenlet.
+    user_id = user.id
+    shown_once: dict = {}
+
+    async def _produce():
+        async with _NOTEBOOK_MUTATION_LOCK:
+            await db.rollback()  # fresh snapshot, see source add
+            notebook_row = await db.get(Notebook, nb_id)
+            if notebook_row is None or notebook_row.user_id != user_id:
+                raise PreEffectRefusal(404, "Notebook not found")
+            existing = (await db.execute(
+                select(NotebookSavedTransform).where(
+                    NotebookSavedTransform.notebook_id == nb_id)
+            )).scalars().all()
+            by_name = {row.name: row for row in existing}
+            created: list[NotebookSavedTransform] = []
+            for item in BUILTIN_TRANSFORMS:
+                if item["name"] in by_name:
+                    continue
+                row = NotebookSavedTransform(
+                    id=_new_id("nbt"), notebook_id=nb_id,
+                    user_id=user_id, name=item["name"],
+                    prompt=item["prompt"], apply_default=False)
+                db.add(row)
+                created.append(row)
+            if created:
+                await db.commit()
+                for row in created:
+                    await db.refresh(row)
+            rows = (await db.execute(
+                select(NotebookSavedTransform).where(
+                    NotebookSavedTransform.notebook_id == nb_id,
+                    NotebookSavedTransform.name.in_(
+                        [i["name"] for i in BUILTIN_TRANSFORMS]))
+                .order_by(NotebookSavedTransform.created_at,
+                          NotebookSavedTransform.id)
+            )).scalars().all()
+            out = {"saved_transforms":
+                   [_saved_transform_out(r) for r in rows],
+                   "created": [_saved_transform_out(r) for r in created]}
+            shown_once.update(out)
+            return out
+
+    return await run_create_once(
+        user_id, scope=f"notebook-seed-{nb_id}",
+        label="transform library seed", kind="notebook",
+        key=payload.idempotency_key if payload else None,
+        produce=_produce, shown_once=shown_once)
 
 
 class RunSavedTransformIn(KeyedIn):

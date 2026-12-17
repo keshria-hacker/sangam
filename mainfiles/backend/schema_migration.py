@@ -281,6 +281,25 @@ SETTINGS_TABLE: dict[str, dict] = {
     # P44-UI37: calendar opening view (mirrors settings_schema.js).
     "calendarDefaultView": {"type": "select", "default": "month",
                             "options": ["month", "week", "agenda"]},
+    # P45-UI38: files opening sort (mirrors settings_schema.js).
+    "filesDefaultSort": {"type": "select", "default": "newest",
+                         "options": ["newest", "oldest", "name", "name_desc",
+                                     "largest", "smallest"]},
+    # P46-UI39: design preview opening width (mirrors settings_schema.js).
+    "designPreviewWidth": {"type": "select", "default": "fit",
+                           "options": ["fit", "390", "768", "1280"]},
+    # P48-UI41: Home recent-chat count (mirrors settings_schema.js).
+    "homeRecentChats": {"type": "select", "default": "3",
+                        "options": ["3", "5", "8"]},
+    # P47-UI40: message action rows (mirrors settings_schema.js).
+    "messageActionsVisibility": {"type": "select", "default": "latest",
+                                 "options": ["latest", "always", "hover"]},
+    # P49-UI42: copy message format (mirrors settings_schema.js).
+    "copyMessageFormat": {"type": "select", "default": "markdown",
+                          "options": ["markdown", "plain"]},
+    # P50-UI43: message action labels (mirrors settings_schema.js).
+    "messageActionLabels": {"type": "select", "default": "words",
+                            "options": ["words", "icons"]},
 }
 
 
@@ -711,6 +730,8 @@ INTERNAL_SETTINGS_KEYS = frozenset({
     "messageActions",     # declarative extensions
     "inletFilters",       # declarative extensions
     "teaching_profile",   # learn/teaching_profile
+    "telling",            # P47-TELLING proactive telling prefs (backend.telling)
+    "night",              # P48-NIGHT night queue caps (backend.night)
 })
 
 

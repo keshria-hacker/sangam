@@ -5,7 +5,7 @@
 import { getApiBaseUrl, apiFetch, apiPost, streamChatCompletion, parseSSE, ApiError } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { copyTextToClipboard, debounce, escapeHtml, formatTime, nowTime, formatBytes, extOf, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearStreamCache } from '../../shared/markdown.js';
 import { createResponseController } from './response_controller.js';
 import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraftRecoveryPreference,
@@ -19,7 +19,7 @@ import {
 } from '../../core/state.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { FILE_ICON_MAP } from '../../shared/constants.js';
-import { getSetting } from '../../shared/settings_store.js';
+import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { applyI18n, t } from '../../shared/i18n.js';
 import {
   CHAT_CONTEXT_SAFETY_MARGIN, canAdjustTemperature, getAgentPlanFirst, getMode, getModelToolSelection, getModelToolsSkipped,
@@ -36,6 +36,7 @@ import {
   loadChatImage,
   getProviderInfo,
   setThinkingPhase,
+  addThinkingStatus,
   showReasoningInNode,
   showToolCallInNode,
   showCitationInNode,
@@ -63,6 +64,8 @@ const MAX_CHAT_PROMPT_LENGTH = 100_000;
 // spending and ledger-appending again; rotated after a definitive
 // answer, so a deliberate re-ask really deliberates.
 let councilIntent = null;
+let detailCache = []; // P50-PERF: last 2 chats + ETag
+let branchIntent = null;
 const tokenEncoder = new TextEncoder();
 const historyTokenEstimates = new WeakMap();
 const CHAT_AUDIO_CLIPBOARD_NAMES = new Map([
@@ -408,9 +411,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
 
     try {
-      const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}`, { signal: load.controller.signal });
-      const chat = await res.json();
+      const account = getSettingsAccount()?.signal;
+      const cached = detailCache.find((e) => e.id === chatId && e.account === account);
+      const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}`, {
+        signal: load.controller.signal,
+        headers: cached ? { 'X-Sangam-If-None-Match': cached.etag } : {},
+      });
+      const chat = res.status === 304 && cached ? cached.chat : await res.json();
       if (getChatHistoryLoad() !== load) return;
+      if (res.status !== 304 && res.headers.get('etag') && Array.isArray(chat.messages)) {
+        detailCache = [{ id: chatId, account, etag: res.headers.get('etag'),
+          chat: { ...chat, messages: chat.messages.slice() } },
+          ...detailCache.filter((e) => e.id !== chatId)].slice(0, 2);
+      }
       activeProjectId = chat.project_id;
       projectAllowsModelTools = chat.project_allows_model_tools !== false;
       projectUsesMemory = chat.project_uses_memory === true;
@@ -835,6 +848,20 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     dialog.showModal();
   }
 
+  // P49-UI42: a typed draft is never silently replaced. Suggestion
+  // cards, follow-up chips and floating quick actions used to
+  // overwrite the composer (and a follow-up chip then sent itself,
+  // taking the draft with it). Returns true when the replacement
+  // must not happen; the draft stays and the user is told plainly.
+  function draftBlocksReplacement(nextText) {
+    const input = elements.messageInput;
+    if (!input?.value.trim() || input.value === nextText) return false;
+    showToast({ type: 'info', title: 'Your draft was kept',
+      message: 'Send or clear your draft first, then pick this.' });
+    input.focus();
+    return true;
+  }
+
   function quoteMessage(message) {
     const input = elements.messageInput;
     if (!input || !getMessages().includes(message)) return;
@@ -858,7 +885,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const url = new URL(window.location.pathname, window.location.origin);
     url.hash = `chat=${chatId}&message=${message.id}`;
     try {
-      await navigator.clipboard.writeText(url.href);
+      await copyTextToClipboard(url.href);
       showToast({ type: 'success', title: 'Message link copied', message: 'Opening the link requires access to this Sangam backend.' });
     } catch {
       showToast({ type: 'error', title: 'Could not copy the message link' });
@@ -1049,6 +1076,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     return enabled;
   }
 
+  // P50-UI43: message-row prefs, CSS-applied.
+  function syncMessageActionPrefs(container) {
+    container.dataset.messageActions =
+      ['always', 'hover'].includes(getSetting('messageActionsVisibility'))
+        ? getSetting('messageActionsVisibility') : 'latest';
+    container.dataset.messageActionLabels =
+      getSetting('messageActionLabels') === 'icons' ? 'icons' : 'words';
+  }
+
   /**
    * Set unified send/stop button visual state.
    * - idle:       accent bg, ▲ send-arrow (sendBtn visible, stopBtn hidden)
@@ -1060,11 +1096,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function setSendButtonState(generating) {
     const { sendBtn, stopBtn } = elements;
     elements.messages?.toggleAttribute('data-generating', generating);
+    // P47-UI40: append-path sends never re-render the list, so keep
+    // the quiet-actions mode synced here too.
+    if (elements.messages) syncMessageActionPrefs(elements.messages);
     if (elements.retryBtn) elements.retryBtn.disabled = generating;
     syncReplyMediaControl(getWorkspaceModel());
     updateSendAvailability();
     if (!sendBtn || !stopBtn) return;
     stopBtn.disabled = false;
+    stopBtn.setAttribute('aria-label', 'Stop generating');
+    stopBtn.title = 'Stop generating';
 
     if (generating) {
       sendStarting = false;
@@ -1208,7 +1249,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // Keep the previously-first message where it was on screen.
       if (scrollEl) scrollEl.scrollTop = oldTop + (scrollEl.scrollHeight - oldHeight);
     } catch (error) {
-      // Leave the button in place so the user can retry.
+      // P50-UI43: failed load-older says so; button stays for retry.
+      if (getActiveChatId() === chatId && getChatHistoryLoad() === history) {
+        showToast({ type: 'error', title: 'Could not load older messages',
+          message: error?.message || 'Try again in a moment.' });
+      }
     } finally {
       historyLoadingOlder = false;
       renderLoadOlderButton();
@@ -1220,6 +1265,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const messages = getMessages();
     const container = elements.messages;
     if (!container) return;
+    // P47-UI40: quiet message actions (setting-governed, CSS-applied).
+    syncMessageActionPrefs(container);
 
     const history = document.createDocumentFragment();
     for (const message of messages) history.append(buildMessageNode(message));
@@ -1920,9 +1967,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   async function handleFileSelection(fileList) {
     const accepted = [];
     let rejected = 0;
+    let emptyFiles = 0;
     let blockedImages = 0;
     let extraImages = 0;
     let extraFiles = 0;
+    let extraAudio = 0;
+    let audioCount = getAttachedFiles().filter((file) => file.isAudio).length;
     let mediaCount = getAttachedFiles().filter((file) => file.isImage || file.mediaId).length;
     let fileCount = getAttachedFiles().filter((file) => !file.isImage && !file.isAudio && !file.mediaId).length;
     const model = getWorkspaceModel();
@@ -1933,6 +1983,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const ext = extOf(name);
       const isImage = CHAT_IMAGE_EXTENSIONS.has(ext);
       const isAudio = CHAT_AUDIO_EXTENSIONS.has(ext);
+      if (!file.size) { emptyFiles++; return; }
+      if (isAudio && audioCount >= MAX_CHAT_FILES) { extraAudio++; return; }
+      if (isAudio) audioCount++;
       if (isImage && !supportsComposerImages(model)) { blockedImages++; return; }
       if (isImage && !acceptsChatImageExtension(ext, model)) { rejected++; return; }
       if (isImage && mediaCount >= 10) { extraImages++; return; }
@@ -1950,6 +2003,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (blockedImages) showToast({ type: 'info', title: 'Choose a model that accepts Chat images' });
     if (extraImages) showToast({ type: 'info', title: 'Up to 10 media attachments per message' });
     if (extraFiles) showToast({ type: 'info', title: 'Up to 10 files per message' });
+    if (extraAudio) showToast({ type: 'info', title: 'Up to 10 audio attachments per message' });
+    if (emptyFiles) showToast({ type: 'error', title: 'Empty file skipped', message: `${emptyFiles} file(s) had nothing in them.` });
 
     if (!accepted.length) return;
     const pending = accepted.map(({ file, name, ext, isImage, isAudio }) => {
@@ -2539,14 +2594,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
   async function copyReplyText(text) {
-    if (getSetting('copyFormattedText') === true && window.ClipboardItem) {
+    if (getSetting('copyFormattedText') === true && window.ClipboardItem
+        && navigator.clipboard?.write) {
       const html = renderMarkdown(text);
       await navigator.clipboard.write([new ClipboardItem({
         'text/html': new Blob([html], { type: 'text/html' }),
         'text/plain': new Blob([text], { type: 'text/plain' }),
       })]);
     } else {
-      await navigator.clipboard.writeText(text);
+      await copyTextToClipboard(text);
     }
   }
   function initPreferenceBehaviours(signal) {
@@ -2586,7 +2642,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         btn.type = 'button'; btn.textContent = String(action.label).slice(0, 40);
         btn.addEventListener('mousedown', (e) => {
           e.preventDefault();
-          elements.messageInput.value = String(action.prompt).replaceAll('{{CONTENT}}', text);
+          const next = String(action.prompt).replaceAll('{{CONTENT}}', text);
+          if (draftBlocksReplacement(next)) { bar.remove(); return; }
+          elements.messageInput.value = next;
           autoResizeTextarea(); elements.messageInput.focus(); bar.remove();
         });
         bar.appendChild(btn);
@@ -2640,6 +2698,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         chip.textContent = text;
         chip.title = data.source === 'model' ? 'Suggested follow-up' : 'Suggested follow-up (from the reply itself)';
         chip.addEventListener('click', () => {
+          // Queueing while generating keeps the draft; inserting or
+          // sending would replace it, so those paths ask first.
+          const queueing = getIsGenerating()
+            && getSetting('insertFollowUpToInput') !== true;
+          if (!queueing && draftBlocksReplacement(text)) return;
           if (getSetting('keepFollowUpPrompts') !== true) box.hidden = true;
           if (getSetting('insertFollowUpToInput') === true) {
             elements.messageInput.value = text;
@@ -2743,6 +2806,74 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       elements.messageInput?.focus({ preventScroll: true });
       return;
     }
+    // P47-SURFACE-SETTINGS deterministic pre-routing (REQ-C §7):
+    // "open image tab" is done by Sangam itself, visibly, before any
+    // model call — it works with a weak model or no model at all.
+    // A compound ask ("open image tab and create a cat") opens
+    // first, then the model does the rest of the same message.
+    // P48-WAKE instant commands ride the same pre-routing: time,
+    // what needs me, note/reminder, calculate, spoken replies,
+    // stop/undo — no model, no key, no net. Typed and spoken
+    // turns share this send, so both get them. The exchange is
+    // shown in the transcript (local only, not saved to chat
+    // history; a saved note/reminder itself persists) and spoken
+    // when a voice session or spoken-by-default is on.
+    if (text && files.length === 0 && !source
+        && elements.messageInput?.value === draft) {
+      try {
+        const instant = await import('./instant_commands.js');
+        if (instant.isInstantCandidate(text)
+            && elements.messageInput?.value === draft) {
+          const done = await instant.tryInstantCommand(text);
+          if (done && elements.messageInput?.value === draft) {
+            elements.messageInput.value = '';
+            elements.messageInput.dispatchEvent(
+              new Event('input', { bubbles: true }));
+            autoResizeTextarea();
+            const userMsg = { role: 'user', content: text,
+              created_at: new Date().toISOString() };
+            const replyMsg = { role: 'assistant',
+              content: `${done.message}\n\n— Instant command, `
+                + 'no model used.',
+              created_at: new Date().toISOString() };
+            setMessages([...getMessages(), userMsg, replyMsg]);
+            elements.messages?.appendChild(buildMessageNode(userMsg));
+            elements.messages?.appendChild(buildMessageNode(replyMsg));
+            scrollToBottom(true);
+            import('../voice/voice.js')
+              .then((m) => m.maybeAutoSpeak(done.message))
+              .catch(() => {});
+            return;
+          }
+        }
+      } catch { /* instant path must never block sending */ }
+    }
+    if (text && files.length === 0 && !source) {
+      try {
+        const surfaceActions = await import('./surface_actions.js');
+        if (elements.messageInput?.value === draft) {
+          const intent = surfaceActions.parseOpenIntent(text);
+          if (intent?.pure) {
+            elements.messageInput.value = '';
+            elements.messageInput.dispatchEvent(
+              new Event('input', { bubbles: true }));
+            autoResizeTextarea();
+            await surfaceActions.executeVisibleAction({
+              kind: 'open_surface', surface_id: intent.surfaceId,
+              title: surfaceActions.SURFACE_TITLES[intent.surfaceId],
+            });
+            return;
+          }
+          if (intent && !getIsGenerating()) {
+            await surfaceActions.executeVisibleAction({
+              kind: 'open_surface', surface_id: intent.surfaceId,
+              title: surfaceActions.SURFACE_TITLES[intent.surfaceId],
+            });
+            if (elements.messageInput?.value !== draft) return;
+          }
+        }
+      } catch { /* pre-routing must never block sending */ }
+    }
     if (getIsGenerating()) {
       // P7-1: queue the follow-up; it sends in order when the reply
       // finishes. Attachments cannot queue (their uploads belong to
@@ -2842,7 +2973,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // Routing: check if a rule matches this message (backend evaluation).
     // P7-1: temporary chat uses the chosen model as-is.
     try {
-      if (temporaryMode) throw new Error('temporary');
+      if (temporaryMode) throw Object.assign(new Error('temporary'), { temporarySkip: true });
       const { evaluateRoutes } = await import('../routing/routes.js');
       if (!isCurrentSend()) return;
       const routedModel = requireImageInput || replyMedia ? null : await evaluateRoutes(text);
@@ -2878,7 +3009,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           showToast({ type: 'info', title: 'Routed', message: `Using ${match.name} (routing rule)` });
         }
       }
-    } catch {}
+    } catch (error) {
+      // P50-UI43: routing-check failure is announced, not silent.
+      if (!error?.temporarySkip && isCurrentSend()) {
+        showToast({ type: 'info', title: 'Routing check could not run',
+          message: `Sending with ${initialModel.name} as chosen.` });
+      }
+    }
 
     if (!isCurrentSend()) return;
     if (requireImageInput && !supportsComposerImages()) return;
@@ -2949,6 +3086,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       let chatId = originChatId;
       if (!chatId) {
         const created = await (await apiPost('/chats', {
+          // P49-PERF: one intent key — a lost response retried by
+          // the send path replays this chat, never duplicates it.
+          idempotency_key: globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`,
           title: userMsg.content.slice(0, 60) || 'New chat', model: originModelId,
           ...(getSetting('newChatUsesSavedMemory') === false ? { disable_saved_memory: true } : {}),
         })).json();
@@ -3237,9 +3377,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       return false;
     }
 
+    const branchScope = `${sourceId}:${message.id}:${content || ''}:${model.id}`;
+    if (branchIntent?.scope !== branchScope) {
+      branchIntent = { scope: branchScope,
+        key: globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
     const branch = await (await apiPost(`/chats/${encodeURIComponent(sourceId)}/branches`, {
-      message_id: message.id, content, model: model.id,
+      message_id: message.id, content, model: model.id, idempotency_key: branchIntent.key,
     })).json();
+    branchIntent = null;
     const sidebar = await import('../sidebar/sidebar.js');
     sidebar.loadChatList();
     if (getChatHistoryLoad() !== history || getMessages() !== messages || getActiveTabId() !== tabId) {
@@ -3327,10 +3473,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       showToast({ type: 'info', title: 'Temporary chat', message: 'Send a new message instead — temporary replies are not saved.' });
       return;
     }
-    if (getChatHistoryLoad().status !== 'ready' || needsLatestHistory() || getIsGenerating() || !getLastUserText()) return;
+    if (getIsGenerating()) {
+      showToast({ type: 'info', title: 'Wait for this reply to finish',
+        message: 'Regenerate works once the current reply is done.' });
+      return;
+    }
+    if (getChatHistoryLoad().status !== 'ready' || needsLatestHistory() || !getLastUserText()) return;
     const messages = getMessages();
     const latest = messages.at(-1);
-    if (response && response !== latest) return;
+    if (response && response !== latest) {
+      showToast({ type: 'info', title: 'Only the latest reply can be regenerated',
+        message: 'Use Branch from here on this message to retry from this point.' });
+      return;
+    }
     if (latest?.generation?.audio_input) {
       showToast({ type: 'info', title: 'Attach the original WAV to a new message to use it again' });
       return;
@@ -3395,12 +3550,46 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   function continueResponse(response) {
     const interrupted = interruptedReplies.get(response);
-    if (!interrupted || interrupted.audioDraft !== undefined
-        || getMessages().at(-1) !== response || response.content.length > 100_000) return;
+    if (getIsGenerating()) {
+      showToast({ type: 'info', title: 'Wait for this reply to finish',
+        message: 'Continue works once the current reply is done.' });
+      return;
+    }
+    if (getMessages().at(-1) !== response
+        || (typeof response.content === 'string' && response.content.length > 100_000)) {
+      showToast({ type: 'info', title: 'Only the latest reply can be continued',
+        message: 'Use Branch from here on this message to carry on from this point.' });
+      return;
+    }
     const pending = pendingForChat(getActiveChatId())
       || rearmRestoredPendingDraft(getActiveChatId());
-    return runGeneration({ ...interrupted, resumeResponse: response,
-      pendingDraftId: pending?.id });
+    if (interrupted) {
+      if (interrupted.audioDraft !== undefined) return;
+      return runGeneration({ ...interrupted, resumeResponse: response,
+        pendingDraftId: pending?.id });
+    }
+    // P47-UI40: a saved reply cut at the length limit continues in
+    // place — resumeResponse carries the prefix, replaceResponse
+    // makes the server replace that reply instead of duplicating it.
+    if (response.generation?.truncated !== true || temporaryMode
+        || getChatHistoryLoad().status !== 'ready' || needsLatestHistory()
+        || getIsGenerating() || !getLastUserText()) return;
+    const model = response.model
+      ? getModels().find((item) => item.id === response.model) : getWorkspaceModel();
+    if (!model) {
+      showToast({ type: 'info', title: 'Original model unavailable', message: 'Reconnect it or choose Branch with another model.' });
+      return;
+    }
+    const prompt = getMessages().findLast((message) => message.role === 'user');
+    return runGeneration({
+      content: getLastUserText(), ...promptOptions(prompt), regenerate: true, model,
+      resumeResponse: response,
+      replaceResponse: response.id && getActiveChatId() ? response : null,
+      ...(typeof response.generation?.web_search === 'boolean'
+        ? { webSearch: response.generation.web_search } : {}),
+      ...(response.generation?.allow_tools === false ? { allowTools: false } : {}),
+      pendingDraftId: pending?.id,
+    });
   }
 
   /**
@@ -3484,28 +3673,30 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       <div class="msg-avatar" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))" aria-hidden="true"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></div>
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span>${model.name.toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}</div>
-        <article class="assistant-response" data-test-id="assistant-response" aria-busy="true"><div class="typing-indicator" aria-hidden="true"><span></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
+        <article class="assistant-response" data-test-id="assistant-response" aria-busy="true"></article>
       </div>`;
     messagesEl?.appendChild(typingNode);
     scrollToBottom(true);
 
     var _thinkStartTime = Date.now();
+    var sawFirstToken = false;
     var _thinkTimer = null;
     function startElapsedTimer() {
       if (_thinkTimer) clearInterval(_thinkTimer);
       _thinkTimer = setInterval(function() {
         var elapsed = Math.floor((Date.now() - _thinkStartTime) / 1000);
-        var phaseEl = typingNode.querySelector(".msg-phase-status");
-        if (phaseEl) {
-          var es = phaseEl.querySelector(".msg-thinking-elapsed");
-          if (!es) { es = document.createElement("span"); es.className = "msg-thinking-elapsed"; es.setAttribute("aria-hidden", "true"); phaseEl.appendChild(es); }
-          es.textContent = elapsed + "s";
+        var es = typingNode.querySelector(".msg-thinking .think-elapsed");
+        if (es) es.textContent = elapsed > 0 ? "· " + elapsed + "s" : "";
+        if (elapsed === 8 && !sawFirstToken) {
+          addThinkingStatus(typingNode,
+            "Still waiting for the model — a local model can take a while to load, and a busy online model can queue.");
         }
       }, 1000);
     }
 
-    // PHASE: Connecting
-    setThinkingPhase(typingNode, 'connecting');
+    // PHASE: Connecting — one expandable Thinking panel.
+    setThinkingPhase(typingNode, 'connecting', null, { thinkingState: { getThinkingDisplay } });
+    addThinkingStatus(typingNode, `Preparing your message for ${model.name}…`);
     startElapsedTimer();
 
     const promptMessages = previousReply ? getMessages().slice(0, -1) : getMessages();
@@ -3574,13 +3765,26 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     };
 
     let collected = '';
+    let streamRenderFrame = null;
+    const paintStream = () => {
+      streamRenderFrame = null;
+      if (isStale()) return;
+      const responseEl = typingNode.querySelector('.assistant-response');
+      if (responseEl) {
+        const startedAt = streamMetrics?.startRender(responseEl);
+        updateStreamMarkdown(responseEl, collected, true);
+        streamMetrics?.finishRender(startedAt, responseEl);
+      }
+      autoscroll?.scrollToBottomIfNearBottom();
+      autoscroll?.noteNewContent();
+    };
     let generation = null;
     let replySaved = false;
     let historyConflict = false;
     let askedForClarification = false;
    let reasoningContent = '';
-   let sawFirstToken = false;
    let hasStartedWriting = false;
+   let firstTokenAt = null;
    let newChatId = null;
    let newChatMemory;
    let streamError = null;
@@ -3656,8 +3860,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             sawFirstToken = true;
             const metaEl = typingNode.querySelector('.msg-meta');
             if (metaEl) metaEl.insertAdjacentHTML('beforeend', `<span class="msg-time">${nowTime()}</span>`);
-            const indicator = typingNode.querySelector('.typing-indicator');
-            if (indicator) indicator.outerHTML = '';
             // Remove aria-busy when first token arrives
             const responseEl = typingNode.querySelector('.assistant-response');
             if (responseEl) responseEl.removeAttribute('aria-busy');
@@ -3666,19 +3868,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // PHASE: Writing — first visible content token arrived
           if (!hasStartedWriting) {
             hasStartedWriting = true;
+            firstTokenAt = Date.now();
             setThinkingPhase(typingNode, 'writing');
           }
 
           collected += text;
           if (!typingNode.parentElement) messagesEl?.appendChild(typingNode);
-          const responseEl = typingNode.querySelector('.assistant-response');
-          if (responseEl) {
-            // Use streaming markdown renderer for visually stable incremental updates
-            const startedAt = streamMetrics?.startRender(responseEl);
-            updateStreamMarkdown(responseEl, collected, true);
-            streamMetrics?.finishRender(startedAt, responseEl);
+          // P46-CHAT: paint at most once per animation frame. Tokens
+          // still appear as they arrive (a frame is ~16ms), but a
+          // fast local model no longer forces a full markdown
+          // re-render per token on a weak laptop.
+          if (streamRenderFrame === null) {
+            streamRenderFrame = requestAnimationFrame(paintStream);
           }
-          autoscroll?.scrollToBottomIfNearBottom();
         },
         reasoningDelta: (text) => {
           reasoningContent += text;
@@ -3694,6 +3896,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             status: 'starting',
           };
           showToolCallInNode(typingNode, tool);
+          addThinkingStatus(typingNode,
+            `Using a tool: ${String(tool.name).replaceAll('_', ' ')}…`);
           toolCalls.push(tool);
         },
         toolInputDelta: ({ toolId, content, replace }) => {
@@ -3717,6 +3921,25 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (tc.error && event.metadata?.retryable === true) tc.retryable = true;
           if (!saved) toolCalls.push(tc);
           showToolCallInNode(typingNode, tc);
+          // P47-SURFACE-SETTINGS visible execution: a live result
+          // carrying a visible_action directive is executed in front
+          // of the user now (open the surface, apply the setting /
+          // model). History replay never reaches this handler, so
+          // reopening a chat never re-opens surfaces. A create that
+          // finishes while its surface is already open highlights
+          // the new work there ("open image tab and create...").
+          if (!tc.error && tc.data && typeof tc.data === 'object') {
+            const action = tc.data.visible_action;
+            if (action && typeof action === 'object') {
+              import('./surface_actions.js')
+                .then((m) => m.executeVisibleAction(action))
+                .catch(() => {});
+            } else if (getActiveTabId() !== 'main') {
+              import('./surface_actions.js')
+                .then((m) => m.highlightCreateResult(tc.name, tc.data))
+                .catch(() => {});
+            }
+          }
         },
         citation: (event) => {
           const citation = readStreamCitation(event);
@@ -3741,8 +3964,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // indicator — no provider generation happened for this turn.
           const options = event.metadata?.options || [];
           const promptText = event.content || 'Which did you mean?';
-          const indicatorEl = typingNode.querySelector('.typing-indicator');
-          if (indicatorEl) indicatorEl.outerHTML = '';
           const responseEl = typingNode.querySelector('.assistant-response');
           if (responseEl) responseEl.removeAttribute('aria-busy');
           setThinkingPhase(typingNode, 'done');
@@ -3791,6 +4012,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
       for await (const { event, data } of parseSSE(stream)) {
         if (isStale()) break;
+        if (event === 'status') {
+          try {
+            const status = JSON.parse(data);
+            if (status && typeof status.message === 'string') {
+              addThinkingStatus(typingNode, status.message);
+            }
+          } catch { /* Ignore a malformed optional status. */ }
+          continue;
+        }
         if (event === 'failed_turn') {
           try {
             const attempt = JSON.parse(data);
@@ -3858,6 +4088,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             const parsed = JSON.parse(data);
             if (parsed && typeof parsed.to_model === 'string' && parsed.to_model) {
               pendingProviderFallback = parsed;
+              addThinkingStatus(typingNode,
+                `That model did not answer — switching to ${parsed.to_model}…`);
             }
           } catch { /* Ignore a malformed optional fallback notice. */ }
           continue;
@@ -3868,6 +4100,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             if (parsed && typeof parsed.model === 'string' && parsed.model
               && parsed.model !== parsed.requested_model) {
               pendingRoutingDecision = parsed;
+              addThinkingStatus(typingNode,
+                `Auto chose ${parsed.model}${parsed.reason ? ` — ${parsed.reason}` : ''}`);
             }
           } catch { /* Ignore a malformed optional routing notice. */ }
           continue;
@@ -3976,13 +4210,21 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
     try {
       if (aborted || streamError) responseController?.flush();
+      // P46 milestone seam: a stream that finishes inside one frame
+      // still paints (and counts) its reply before metrics report.
+      if (streamRenderFrame !== null) {
+        cancelAnimationFrame(streamRenderFrame);
+        paintStream();
+      }
       if (!isStale()) streamMetrics?.report(responseController, aborted);
       // SG-0554: retire the controller now the stream is done — a
       // superseded or aborted controller must not emit into a dead view
       // or hold buffered text past its lifetime. destroy() is idempotent
       // and leaves the sequence/terminal getters readable for the report.
       responseController?.destroy();
-      if (!isStale() && replySaved && retryAttemptId && retryAttemptId === failedTurnView?.attempt.id) showFailedTurn(null);
+      // P46-CHAT: a successful reply clears the failure link — it
+      // must never float over a chat whose last reply worked.
+      if (!isStale() && replySaved && !streamError) showFailedTurn(null);
       const streamInterrupted = ['missing_response_event', 'incomplete_response'].includes(streamError?.code);
       if (replyMedia && aborted && !replySaved) collected = '';
       const canRecoverPrefix = !replyMedia && streamInterrupted && !replySaved && !replaceResponse && Boolean(collected.trim());
@@ -4147,7 +4389,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         // (never registered) and silently saved nothing.
         if (interrupted) snapshotInterruptedState();
         if (!interrupted) {
-          setThinkingPhase(typingNode, 'done', elapsedSec);
+          // P47-UI40: the chip counts thinking, not writing —
+          // "Thought for Xs" is time to the first visible token;
+          // without reasoning it stays an honest total "Done — Xs".
+          const thinkSeconds = firstTokenAt
+            ? Math.max(0, (firstTokenAt - genStartedAt) / 1000) : elapsedMs / 1000;
+          const chipSeconds = reasoningContent
+            ? (thinkSeconds >= 10 ? String(Math.round(thinkSeconds)) : thinkSeconds.toFixed(1))
+            : elapsedSec;
+          setThinkingPhase(typingNode, 'done', chipSeconds);
           await new Promise((r) => setTimeout(r, 600));
         }
         if (getChatHistoryLoad() === history && getMessages().at(-1) === finalMsg) {
@@ -4651,7 +4901,18 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    */
   function stopGeneration() {
     const ac = getAbortController();
-    if (ac && !elements.stopBtn?.disabled) ac.abort();
+    if (!ac || elements.stopBtn?.disabled) return;
+    // P47-UI40: stopping must look stopped at once — a hung provider
+    // unwinds slowly, and an unchanged Stop button reads as dead.
+    if (elements.stopBtn) {
+      elements.stopBtn.disabled = true;
+      elements.stopBtn.setAttribute('aria-label', 'Stopping…');
+      elements.stopBtn.title = 'Stopping…';
+    }
+    const label = elements.messages?.querySelector(
+      '.msg.assistant:last-of-type .thinking-label');
+    if (label) label.textContent = 'Stopping…';
+    ac.abort();
   }
 
   /**
@@ -5029,6 +5290,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       handleFileSelection(files);
     }, { signal });
     elements.messageInput?.addEventListener('keydown', (e) => {
+      // P47-UI40: Escape stops a running reply from the composer
+      // (ChatGPT/Claude parity); it never clears typed words.
+      if (e.key === 'Escape' && getIsGenerating()) {
+        e.preventDefault();
+        stopGeneration();
+        return;
+      }
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
       const preference = getSetting('composerSendKey');
       const sends = e.ctrlKey || e.metaKey || (preference === 'enter' && !e.shiftKey)
@@ -5083,6 +5351,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // so the user attaches first and then sends. All other cards send.
     elements.suggestionCards.forEach((card) => {
       card.addEventListener('click', () => {
+        if (draftBlocksReplacement(card.dataset.prompt || '')) return;
         if (card.dataset.needsFile === 'true' && getAttachedFiles().length === 0) {
           elements.messageInput.value = card.dataset.prompt || '';
           autoResizeTextarea();

@@ -45,7 +45,7 @@ def test_phone_artwork_capped_at_768():
 def test_approval_poll_is_fallback_not_heartbeat():
     strip = _read("js/features/approvals/strip.js")
     assert "const POLL_MS = 15000" in strip
-    assert "if (!document.hidden) void loadPlanPill" in strip
+    assert "if (!document.hidden && pillEl) void loadPlanPill(pillEl)" in strip  # P46-PERF guard
 
 
 def test_mobile_touch_and_form_floor():

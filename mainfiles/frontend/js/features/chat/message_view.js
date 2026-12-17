@@ -5,7 +5,7 @@ Pure rendering: builds assistant/user message nodes and the in-stream
 status widgets (thinking phase, reasoning, tool calls, citations,
 artifacts). No streaming or event logic lives here — that is chat.js.
 */
-import { escapeHtml, formatTime, webLink } from '../../shared/utils.js';
+import { copyTextToClipboard, escapeHtml, formatTime, webLink } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl } from '../../shared/http.js';
 import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
@@ -282,80 +282,175 @@ export function getProviderInfo(model) {
 }
 
 
-export function setThinkingPhase(node, phase, elapsedSec = null) {
-  let statusEl = node.querySelector('.msg-phase-status');
-  if (!statusEl) {
-    statusEl = document.createElement('div');
-    statusEl.className = 'msg-phase-status';
-    const body = node.querySelector('.msg-body');
-    // .typing-indicator is inside <article class="assistant-response">, so use that as reference
-    const ref = body.querySelector('.msg-content') || body.querySelector('article.assistant-response');
-    if (ref) {
-      body.insertBefore(statusEl, ref);
-    } else {
-      body.appendChild(statusEl);
+/**
+ * P46-CHAT: one expandable Thinking/activity panel (the Claude /
+ * ChatGPT pattern Abhishek asked for). The summary is the single
+ * calm animation — one pulsing dot while waiting, still while
+ * writing — never dots plus a label (the old double animation).
+ * Expanding shows what Sangam is actually doing: live status steps
+ * (routing, model, tools, sources) and the provider's reasoning
+ * when it gives one. When a provider gives no reasoning, the steps
+ * say so plainly; reasoning is never invented. The expand/collapse
+ * choice is remembered across replies.
+ */
+const THINKING_OPEN_KEY = 'sangam-thinking-open';
+
+function thinkingRememberedOpen() {
+  try {
+    const value = localStorage.getItem(THINKING_OPEN_KEY);
+    return value === null ? null : value === '1';
+  } catch { return null; }
+}
+
+// P48-UI41: the remembered manual choice must not make the Show
+// thinking setting dead. Changing the setting clears the memory,
+// so Expand/Collapse in Settings is live again from the next reply.
+if (typeof document !== 'undefined') {
+  document.addEventListener('sangam:settings-changed', (event) => {
+    if (event.detail?.key !== 'showThinking') return;
+    try { localStorage.removeItem(THINKING_OPEN_KEY); } catch { /* private mode */ }
+  });
+}
+
+export function ensureThinkingPanel(node, opts = {}) {
+  let section = node.querySelector('.msg-thinking');
+  if (section) return section;
+  const { getThinkingDisplay } = opts.thinkingState || {};
+  const displayPref = getThinkingDisplay ? getThinkingDisplay() : 'collapse';
+  const remembered = thinkingRememberedOpen();
+  const open = remembered !== null ? remembered : displayPref === 'expand';
+  section = document.createElement('div');
+  section.className = 'msg-reasoning msg-thinking';
+  section.dataset.thinkStart = String(Date.now());
+  section.innerHTML = `<details${open ? ' open' : ''}>
+      <summary class="msg-phase-status connecting" aria-live="polite">
+        <span class="thinking-dot" aria-hidden="true"></span>
+        <span class="thinking-label">Connecting…</span>
+        <span class="think-elapsed" aria-hidden="true"></span>
+        <i class="fa-solid fa-chevron-down thinking-chevron" aria-hidden="true"></i>
+      </summary>
+      <div class="msg-thinking-body">
+        <ul class="msg-thinking-steps"></ul>
+        <div class="msg-reasoning-content" hidden></div>
+      </div>
+    </details>`;
+  const details = section.querySelector('details');
+  // P49 seam: the toggle event fires asynchronously, so a reply that
+  // finishes right after the user expands Thinking could auto-collapse
+  // before the choice was recorded. Record it synchronously on the
+  // summary click (Enter/Space fire click too); details.open still
+  // holds the pre-toggle state here.
+  section.querySelector('summary').addEventListener('click', () => {
+    section.dataset.userToggled = '1';
+    try {
+      localStorage.setItem(THINKING_OPEN_KEY, details.open ? '0' : '1');
+    } catch { /* private mode: choice lasts this reply only */ }
+  });
+  details.addEventListener('toggle', () => {
+    // P48-UI41: the done-phase auto-collapse below is Sangam's own
+    // doing, not the user's choice — recording it overwrote the
+    // Expand setting with remembered=0 after the first reply.
+    if (section.dataset.programmaticToggle) {
+      delete section.dataset.programmaticToggle;
+      return;
+    }
+    section.dataset.userToggled = '1';
+    try {
+      localStorage.setItem(THINKING_OPEN_KEY, details.open ? '1' : '0');
+    } catch { /* private mode: choice lasts this reply only */ }
+    // P50-UI43: paint reasoning deferred while collapsed.
+    if (details.open) renderPendingReasoning(section);
+  });
+  const body = node.querySelector('.msg-body');
+  const ref = body?.querySelector('.msg-content')
+    || body?.querySelector('article.assistant-response');
+  if (body && ref) body.insertBefore(section, ref);
+  else if (body) body.appendChild(section);
+  else node.appendChild(section);
+  return section;
+}
+
+/** Append one honest activity step ("Asking qwen2.5…", "Searching
+ * your files") to the Thinking panel. Consecutive duplicates and
+ * empty lines are dropped; the list is capped so a long agent run
+ * stays readable. */
+export function addThinkingStatus(node, text) {
+  const line = String(text || '').trim();
+  if (!line) return;
+  const section = ensureThinkingPanel(node);
+  const list = section.querySelector('.msg-thinking-steps');
+  if (!list || list.lastElementChild?.textContent === line) return;
+  const item = document.createElement('li');
+  item.textContent = line;
+  list.appendChild(item);
+  while (list.children.length > 30) list.firstElementChild.remove();
+}
+
+export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
+  const section = ensureThinkingPanel(node, opts);
+  const summary = section.querySelector('.msg-phase-status');
+  const label = section.querySelector('.thinking-label');
+  const labels = {
+    connecting: 'Connecting…',
+    thinking: 'Thinking…',
+    writing: 'Writing…',
+    done: 'Done',
+  };
+  let text = labels[phase] || labels.connecting;
+  if (phase === 'done' && elapsedSec !== null) {
+    text = section.pendingReasoning
+      || section.querySelector('.msg-reasoning-content:not([hidden])')
+      ? `Thought for ${elapsedSec}s` : `Done — ${elapsedSec}s`;
+  }
+  if (label) label.textContent = text;
+  if (summary) summary.className = `msg-phase-status ${phase}`;
+  section.dataset.phase = phase;
+  if (phase === 'done') {
+    // Claude-style: settle into a quiet "Thought for Xs" line the
+    // user can reopen — unless they opened it themselves or chose
+    // to keep Thinking expanded.
+    const details = section.querySelector('details');
+    if (details && details.open && !section.dataset.userToggled
+        && thinkingRememberedOpen() !== true) {
+      section.dataset.programmaticToggle = '1';
+      details.open = false;
     }
   }
-
-  const phases = {
-    connecting: { text: 'Connecting…', icon: 'fa-solid fa-plug-circle-bolt' },
-    thinking:   { text: 'Thinking…',   icon: 'fa-solid fa-brain' },
-    writing:    { text: 'Writing…',    icon: 'fa-solid fa-pen-to-square' },
-    done:       { text: 'Done',        icon: 'fa-solid fa-check' },
-  };
-
-  const p = phases[phase] || phases.connecting;
-  let displayText = p.text;
-  if (phase === 'done' && elapsedSec !== null) {
-    displayText = `Done — ${elapsedSec}s`;
-  }
-  statusEl.className = `msg-phase-status ${phase}`;
-  statusEl.innerHTML = `<i class="${p.icon}" aria-hidden="true"></i><span>${displayText}</span>`;
-  statusEl.setAttribute('aria-live', 'polite');
 }
 
 /**
- * Show or update the reasoning/thinking section inside an assistant message node.
- * Reasoning content is rendered as a collapsible <details> block above the
- * content area. It is ephemeral — not stored in message history.
- * Supports markdown rendering within reasoning blocks (§31).
+ * Show or update the provider reasoning inside the Thinking panel.
+ * Reasoning is ephemeral — not stored in message history. The
+ * showThinking preference hides the reasoning text only; the honest
+ * activity steps stay available either way.
  */
+// P50-UI43: collapsed Thinking defers the reasoning render.
+function renderPendingReasoning(section) {
+  const contentEl = section.querySelector('.msg-reasoning-content');
+  const text = section.pendingReasoning || '';
+  if (!contentEl || section.renderedReasoning === text) return;
+  section.renderedReasoning = text;
+  contentEl.hidden = !text;
+  contentEl.innerHTML = renderMarkdown(text);
+  if (text.includes('```')) {
+    import('../../shared/markdown.js').then((mod) => {
+      if (section.renderedReasoning === text) mod.enhanceCodeBlocks(contentEl);
+    }).catch(() => {});
+  }
+}
+
 export function showReasoningInNode(node, text, opts = {}) {
   const { getThinkingDisplay } = opts.thinkingState || {};
   const displayPref = getThinkingDisplay ? getThinkingDisplay() : 'collapse';
-  if (displayPref === 'hide') return;
-  let section = node.querySelector('.msg-reasoning');
-  if (!section) {
-    section = document.createElement('div');
-    section.className = 'msg-reasoning';
-    section.dataset.thinkStart = String(Date.now());
-    section.innerHTML = `<details${displayPref === 'expand' ? ' open' : ''}>
-      <summary><i class="fa-solid fa-brain" aria-hidden="true"></i> Thinking <span class="think-elapsed"></span></summary>
-      <div class="msg-reasoning-content"></div>
-    </details>`;
-    const body = node.querySelector('.msg-body');
-    // .typing-indicator is inside <article class="assistant-response">, so use that as reference
-    const ref = body.querySelector('.msg-content') || body.querySelector('article.assistant-response');
-    if (ref) {
-      body.insertBefore(section, ref);
-    } else {
-      body.appendChild(section);
-    }
-  }
+  const section = ensureThinkingPanel(node, opts);
   const elapsedEl = section.querySelector('.think-elapsed');
   if (elapsedEl && section.dataset.thinkStart) {
     const secs = Math.floor((Date.now() - Number(section.dataset.thinkStart)) / 1000);
     elapsedEl.textContent = secs > 0 ? `· ${secs}s` : '';
   }
-  const contentEl = section.querySelector('.msg-reasoning-content');
-  if (contentEl) {
-    // Render markdown for reasoning content
-    contentEl.innerHTML = renderMarkdown(text || '');
-    // Apply syntax highlighting if hljs is available
-    import('../../shared/markdown.js').then(mod => {
-      mod.enhanceCodeBlocks(contentEl);
-    }).catch(() => {});
-  }
+  section.pendingReasoning = text || '';
+  if (displayPref === 'hide') return;
+  if (section.querySelector('details')?.open) renderPendingReasoning(section);
 }
 
 
@@ -406,14 +501,27 @@ const TOOL_ACTIVITY = {
   create_note: ['Saving your note', 'create.documents'],
   list_artifacts: ['Looking at your saved work', 'work.artifacts'],
   create_artifact: ['Creating it for you', 'create.documents'],
-  list_automations: ['Checking your automations', 'work.agents'],
-  create_automation: ['Setting up your automation draft', 'work.agents'],
+  list_automations: ['Checking your automations', 'work.automations'],
+  create_automation: ['Setting up your automation draft', 'work.automations'],
+  // P47-WORKFLOW-AGENT: workflow graph activity, plain words.
+  get_workflow: ['Opening your workflow', 'work.workflows'],
+  create_workflow: ['Setting up your workflow draft', 'work.workflows'],
+  update_workflow: ['Updating your workflow', 'work.workflows'],
+  set_workflow_enabled: ['Changing your workflow', 'work.workflows'],
+  delete_workflow: ['Deleting your workflow', 'work.workflows'],
+  run_workflow: ['Running your workflow', 'work.workflows'],
+  test_workflow_node: ['Testing that step', 'work.workflows'],
   list_life_entries: ['Checking your life entries', 'home'],
   add_life_entry: ['Adding that for you', 'home'],
   budget_status: ['Checking your budget', 'settings'],
   list_models_status: ['Checking your models', 'settings.models'],
   list_connectors_status: ['Checking your connectors', 'library.mcp'],
   list_agents_skills: ['Checking your agents and skills', 'work.agents'],
+  // P48-DELEGATE: delegation activity, plain words.
+  list_agents: ['Checking your agents', 'work.agents'],
+  delegate_to_agent: ['Handing this to your agent', 'work.agents'],
+  get_delegation: ['Checking on your agent', 'work.activity'],
+  cancel_delegation: ['Stopping your agent', 'work.activity'],
   speak_text: ['Reading it aloud', 'create.voice'],
   publish_artifact: ['Publishing your page', 'work.artifacts'],
   list_eval_tasks: ['Checking your eval tasks', 'work.devqa'],
@@ -430,8 +538,8 @@ const TOOL_ACTIVITY = {
   delete_artifact: ['Deleting your saved work', 'work.artifacts'],
   update_note: ['Updating your note', 'create.documents'],
   delete_note: ['Deleting your note', 'create.documents'],
-  set_automation_enabled: ['Changing your automation', 'work.agents'],
-  delete_automation: ['Deleting your automation', 'work.agents'],
+  set_automation_enabled: ['Changing your automation', 'work.automations'],
+  delete_automation: ['Deleting your automation', 'work.automations'],
   delete_life_entry: ['Deleting that entry', 'home'],
   list_projects: ['Looking at your projects', 'knowledge.projects'],
   create_project: ['Creating your project', 'knowledge.projects'],
@@ -441,6 +549,20 @@ const TOOL_ACTIVITY = {
   update_task_status: ['Updating your task', 'home'],
   edit_photo: ['Editing your photo', 'create.image'],
   extract_web_page: ['Reading that web page', 'knowledge.files'],
+  // P47-SURFACE-SETTINGS: the assistant opens/operates Sangam itself.
+  open_surface: ['Opening it for you', null],
+  list_surface_actions: ['Checking what I can open and do', null],
+  get_setting: ['Checking your setting', 'settings'],
+  set_setting: ['Changing your setting', 'settings'],
+  switch_model: ['Switching your model', 'settings.models'],
+  what_needs_me: ['Checking what needs you', null],  // P47-TELLING (merged)
+  queue_for_night: ['Queueing it for tonight', 'work.night'],  // P49-NIGHT
+  night_report: ['Reading your morning report', 'work.night'],  // P49-NIGHT
+  // P50-JARVIS: night queue management + telling preferences.
+  list_night_queue: ['Checking tonight\'s queue', 'work.night'],
+  cancel_night_item: ['Cancelling that night task', 'work.night'],
+  get_telling_preferences: ['Checking how I tell you things', null],
+  set_telling_preferences: ['Changing how I tell you things', null],
 };
 
 export function toolActivityLabel(name) {
@@ -468,18 +590,34 @@ export function toolResultCard(toolCall) {
     // why there is no Undo button instead of silently omitting it.
     const undo = data.undo && typeof data.undo === 'object' ? data.undo : null;
     let undoNote = null;
+    let undoMethod = 'DELETE';
     if (undo?.kind === 'delete' && typeof undo.path === 'string') {
       undoPath = undo.path;
     } else if (undo?.kind === 'none') {
       undoPath = null;
       undoNote = `Can't undo — ${undo.reason || 'this cannot be undone.'}`;
+    } else if (undo?.kind === 'restore' && typeof undo.path === 'string') {
+      // P47-WORKFLOW-AGENT: a restore with a route is a real Undo
+      // button (POST puts the previous state back), not just a note.
+      undoPath = undo.path;
+      undoMethod = undo.method === 'POST' ? 'POST' : 'DELETE';
     } else if (undo?.kind === 'restore') {
       undoPath = null;
-      undoNote = undo.reason || 'The previous state is kept.';
+      // P47: when a one-click undo_action rides along, the button
+      // says it; the note would only repeat it.
+      undoNote = data.undo_action ? null
+        : (undo.reason || 'The previous state is kept.');
     }
     return {
       title: String(title || 'Done').slice(0, 160),
-      undoPath, openFeature, undoNote,
+      undoPath, undoMethod, openFeature, undoNote,
+      // P47: one-click restore for setting/model changes, and the
+      // exact surface an Open button should show.
+      undoAction: data.undo_action && typeof data.undo_action === 'object'
+        ? data.undo_action : null,
+      openSurface: data.visible_action?.kind === 'open_surface'
+        ? data.visible_action.surface_id : null,
+      openItemId: data.visible_action?.item_id || null,
     };
   };
   switch (toolCall.name) {
@@ -500,6 +638,18 @@ export function toolResultCard(toolCall) {
     case 'create_automation':
       return card(`${data.automation?.name || 'Automation'} (draft, off)`,
         data.automation?.id ? `/automations/${encodeURIComponent(data.automation.id)}` : null);
+    case 'queue_for_night':
+      // P48-NIGHT: undo cancels via the server descriptor; Open
+      // P49-NIGHT: Open goes to Night work (queue/caps/report).
+      return card(`Tonight: ${data.item?.title || 'night task'} (queued)`);
+    case 'night_report':
+      return card(data.summary || 'Morning report');
+    // P50-JARVIS result cards (Open -> Night work / plain summary).
+    case 'list_night_queue':
+    case 'cancel_night_item':
+    case 'get_telling_preferences':
+    case 'set_telling_preferences':
+      return card(data.summary || 'Done');
     case 'add_life_entry':
       return card(data.entry?.title || 'Life entry',
         data.entry?.id ? `/life/entries/${encodeURIComponent(data.entry.id)}` : null);
@@ -531,6 +681,31 @@ export function toolResultCard(toolCall) {
       return card(data.note?.title || 'Note updated');
     case 'set_automation_enabled':
       return card(`${data.automation?.name || 'Automation'} is ${data.automation?.enabled ? 'on' : 'off'}`);
+    // P47-WORKFLOW-AGENT result cards.
+    case 'create_workflow':
+      return card(`${data.workflow?.name || 'Workflow'} (draft, off)`,
+        data.workflow?.id ? `/workflows/${encodeURIComponent(data.workflow.id)}` : null);
+    case 'update_workflow':
+      return card(`${data.workflow?.name || 'Workflow'} updated (${data.workflow?.enabled ? 'on' : 'draft, off'})`);
+    case 'set_workflow_enabled':
+      return card(`${data.workflow?.name || 'Workflow'} is ${data.workflow?.enabled ? 'on' : 'off'}`);
+    case 'delete_workflow':
+      return card(`Deleted ${data.deleted?.name || 'workflow'}`);
+    case 'run_workflow':
+      return card(`${data.workflow?.name || 'Workflow'} run — ${data.run?.status || 'started'}`);
+    case 'test_workflow_node':
+      return card(`Step test — ${data.result?.status || 'done'}`);
+    case 'get_workflow':
+      return card(data.workflow?.name || 'Workflow');
+    // P48-DELEGATE result cards (Undo on delegate stops the run).
+    case 'delegate_to_agent':
+      return card(`${data.agent?.name || 'Agent'} — ${data.delegation?.status || 'started'}`);
+    case 'cancel_delegation':
+      return card(`${data.delegation?.agent_name || 'Agent'} — ${data.delegation?.status || 'stopped'}`);
+    case 'get_delegation':
+      return data.delegation
+        ? card(`${data.delegation.agent_name || 'Agent'} — ${data.delegation.status || 'checked'}`)
+        : card(`${data.count ?? 0} recent delegation${data.count === 1 ? '' : 's'}`);
     case 'create_project':
       return card(data.project?.name || 'Project');
     case 'create_goal':
@@ -539,6 +714,17 @@ export function toolResultCard(toolCall) {
       return card(data.task?.title || 'Task');
     case 'update_task_status':
       return card(`${data.task?.title || 'Task'} — ${data.task?.status || 'updated'}`);
+    // P47-SURFACE-SETTINGS result cards.
+    case 'open_surface':
+      return card(`Opened ${data.title || 'surface'}`, null,
+        data.surface_id || null);
+    case 'set_setting':
+      return card(data.message || 'Setting changed', null, 'settings');
+    case 'switch_model':
+      return card(data.message || 'Model switched', null,
+        'settings.models');
+    case 'get_setting':
+      return card(data.message || 'Setting checked', null, 'settings');
     default:
       // Any other mutating result with a server undo descriptor still
       // gets an honest card (Undo, or why there is none).
@@ -561,16 +747,42 @@ function renderToolResultCard(toolEl, toolCall) {
   title.className = 'tool-result-title';
   title.textContent = toolCall.undone ? `${model.title} — undone` : model.title;
   cardEl.appendChild(title);
-  if (model.openFeature) {
+  if (model.openFeature || model.openSurface) {
     const openBtn = document.createElement('button');
     openBtn.type = 'button';
     openBtn.className = 'btn-secondary btn-sm tool-result-open';
     openBtn.textContent = 'Open';
     openBtn.addEventListener('click', async () => {
-      const { openToolTab } = await import('../tabs/tabs.js');
-      openToolTab(model.openFeature);
+      const { openSurfaceVisibly } = await import('./surface_actions.js');
+      await openSurfaceVisibly(model.openSurface || model.openFeature,
+        { itemId: model.openItemId || null });
     });
     cardEl.appendChild(openBtn);
+  }
+  if (model.undoAction && !toolCall.undone) {
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'btn-secondary btn-sm tool-result-undo';
+    undoBtn.textContent = 'Undo';
+    undoBtn.addEventListener('click', async () => {
+      if (undoBtn.disabled) return;
+      undoBtn.disabled = true;
+      try {
+        const { undoVisibleAction } = await import('./surface_actions.js');
+        if (!await undoVisibleAction(model.undoAction)) {
+          throw new Error('That change could not be put back.');
+        }
+        toolCall.undone = true;
+        undoBtn.textContent = 'Undone';
+        title.textContent = `${model.title} — undone`;
+        showToast({ type: 'success', title: 'Undone' });
+      } catch (error) {
+        undoBtn.disabled = false;
+        showToast({ type: 'error', title: 'Could not undo',
+                    message: error?.message || String(error) });
+      }
+    });
+    cardEl.appendChild(undoBtn);
   }
   if (model.undoPath && !toolCall.undone) {
     const undoBtn = document.createElement('button');
@@ -581,7 +793,8 @@ function renderToolResultCard(toolEl, toolCall) {
       if (undoBtn.disabled) return;
       undoBtn.disabled = true;
       try {
-        await apiDelete(model.undoPath);
+        if (model.undoMethod === 'POST') await apiPost(model.undoPath, {});
+        else await apiDelete(model.undoPath);
         toolCall.undone = true;
         undoBtn.textContent = 'Undone';
         title.textContent = `${model.title} — undone`;
@@ -873,11 +1086,7 @@ function openCitationParagraphs(citation, trigger) {
     copy.className = 'btn-secondary btn-sm';
     copy.textContent = `Copy paragraph ${i + 1}`;
     copy.addEventListener('click', () => {
-      if (!navigator.clipboard) {
-        showToast({ type: 'error', title: `Paragraph ${i + 1} could not be copied`, message: 'Select it and copy it manually.' });
-        return;
-      }
-      navigator.clipboard.writeText(paragraph).then(() =>
+      copyTextToClipboard(paragraph).then(() =>
         showToast({ type: 'success', title: `Paragraph ${i + 1} copied` }))
         .catch(() => showToast({ type: 'error', title: `Paragraph ${i + 1} could not be copied`, message: 'Select it and copy it manually.' }));
     });
@@ -1377,10 +1586,24 @@ function labelMarkup(labels) {
     `<span>${escapeHtml(String(tag))}</span>`).join('')}</div>` : '';
 }
 
-function wireCopyMessage(button, message) {
+function wireCopyMessage(button, message, node) {
   button?.addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(message.content || '');
+      // P49-UI42: Copy format setting — Markdown keeps the raw
+      // reply; Plain text copies what is on screen (no ** or #),
+      // for pasting into email/notes. User messages are already
+      // plain unless markdown rendering is on for them.
+      let text = typeof message.content === 'string' ? message.content : '';
+      if (getSetting('copyMessageFormat') === 'plain') {
+        const rendered = node?.querySelector('article.assistant-response, .msg-content');
+        if (rendered?.innerText?.trim()) text = rendered.innerText.trim();
+      }
+      // P50-UI43: an empty reply copied '' and claimed success.
+      if (!text.trim()) {
+        showToast({ type: 'info', title: 'Nothing to copy' });
+        return;
+      }
+      await copyTextToClipboard(text);
       showToast({ type: 'success', title: 'Message copied' });
     } catch {
       showToast({ type: 'error', title: 'Could not copy the message' });
@@ -1418,7 +1641,7 @@ function wireCopySelection(node) {
     const selected = getMessageSelection();
     if (selected?.content.closest('.msg') !== node) return;
     try {
-      await navigator.clipboard.writeText(selected.text);
+      await copyTextToClipboard(selected.text);
       showToast({ type: 'success', title: 'Selection copied' });
     } catch {
       showToast({ type: 'error', title: 'Could not copy the selected text' });
@@ -1431,17 +1654,30 @@ function wireCopySelection(node) {
 // in the More menu so the reply row stays calm. An action fills the
 // composer (review first) or sends straight away, per its valve.
 let customActionsCache = { at: 0, actions: [] };
+let customActionsFlight = null;
+let customActionsToastAt = 0;
 async function loadCustomActions() {
   if (Date.now() - customActionsCache.at < 30_000) return customActionsCache.actions;
-  try {
-    const data = await (await apiFetch('/ext/actions-filters')).json();
-    const actions = (Array.isArray(data?.actions) ? data.actions : [])
-      .filter((a) => a && a.enabled !== false && a.label && a.prompt);
-    customActionsCache = { at: Date.now(), actions };
-  } catch {
-    customActionsCache = { at: Date.now(), actions: [] };
-  }
-  return customActionsCache.actions;
+  // P50-UI43: one shared fetch; failure announced, retried soon.
+  customActionsFlight ??= (async () => {
+    try {
+      const data = await (await apiFetch('/ext/actions-filters')).json();
+      const actions = (Array.isArray(data?.actions) ? data.actions : [])
+        .filter((a) => a && a.enabled !== false && a.label && a.prompt);
+      customActionsCache = { at: Date.now(), actions };
+    } catch {
+      customActionsCache = { at: Date.now() - 25_000, actions: [] };
+      if (Date.now() - customActionsToastAt > 30_000) {
+        customActionsToastAt = Date.now();
+        showToast({ type: 'error', title: 'Your custom actions could not be loaded',
+          message: 'They are missing from the More menu for now. Try again in a moment.' });
+      }
+    } finally {
+      customActionsFlight = null;
+    }
+    return customActionsCache.actions;
+  })();
+  return customActionsFlight;
 }
 
 function wireCustomActions(node, msg) {
@@ -1458,7 +1694,15 @@ function wireCustomActions(node, msg) {
       btn.addEventListener('click', () => {
         const input = document.getElementById('messageInput');
         if (!input) return;
-        input.value = String(action.prompt).replaceAll('{{CONTENT}}', msg.content);
+        // P49-UI42: never silently replace a typed draft.
+        const next = String(action.prompt).replaceAll('{{CONTENT}}', msg.content);
+        if (input.value.trim() && input.value !== next) {
+          showToast({ type: 'info', title: 'Your draft was kept',
+            message: 'Send or clear your draft first, then use this action.' });
+          input.focus();
+          return;
+        }
+        input.value = next;
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.focus();
         if (action.send) document.getElementById('sendBtn')?.click();
@@ -1468,13 +1712,27 @@ function wireCustomActions(node, msg) {
   });
 }
 
+// P50-UI43: one More menu open; outside press closes it.
+let openMessageMenu = null;
+function closeOtherMessageMenus(except) {
+  if (openMessageMenu && openMessageMenu.node !== except) openMessageMenu.close();
+}
+document.addEventListener('pointerdown', (event) => {
+  if (openMessageMenu && !openMessageMenu.node.contains(event.target)) {
+    openMessageMenu.close();
+  }
+});
+
 function wireMessageActions(node) {
   const trigger = node.querySelector('.msg-more-btn');
   const menu = node.querySelector('.msg-more-menu');
   if (!trigger || !menu) return null;
   const setOpen = (open) => {
+    if (open) closeOtherMessageMenus(node);
     menu.classList.toggle('hidden', !open);
     trigger.setAttribute('aria-expanded', String(open));
+    if (open) openMessageMenu = { node, close: () => setOpen(false) };
+    else if (openMessageMenu?.node === node) openMessageMenu = null;
   };
   const dismiss = () => {
     const restoreFocus = menu.contains(document.activeElement);
@@ -1483,6 +1741,17 @@ function wireMessageActions(node) {
   };
   trigger.addEventListener('click', () => setOpen(menu.classList.contains('hidden')));
   menu.addEventListener('click', dismiss);
+  menu.addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = [...menu.querySelectorAll('button:not([disabled]):not(.hidden)')];
+    if (!items.length) return;
+    event.preventDefault();
+    const at = items.indexOf(document.activeElement);
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? items.length - 1
+        : (at + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[next].focus();
+  });
   node.querySelector('.msg-actions').addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || menu.classList.contains('hidden')) return;
     event.preventDefault();
@@ -1492,11 +1761,36 @@ function wireMessageActions(node) {
   return trigger;
 }
 
+/** P46-CHAT: user avatar — photo when set and loadable, otherwise
+ * initials (never a broken-image icon; the old markup put a literal
+ * ${...} in the img src, so the photo could never load). */
+export function userAvatarHtml() {
+  const name = String(getSetting('displayName') || '').trim();
+  const initials = name
+    ? name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
+    : '';
+  const fallback = initials
+    ? `<span class="msg-avatar-initials">${escapeHtml(initials)}</span>`
+    : '<i class="fa-solid fa-user" aria-hidden="true"></i>';
+  const choice = getSetting('profileAvatar');
+  if (choice === 'photo') {
+    const src = escapeHtml(`${getApiBaseUrl()}/user/profile/avatar`);
+    return `<img class="msg-avatar-photo" src="${src}" alt="" `
+      + `onerror="this.outerHTML=this.dataset.fallback" `
+      + `data-fallback="${escapeHtml(fallback)}">`;
+  }
+  if (choice) return escapeHtml(choice);
+  return fallback;
+}
+
 function buildMessageNode(msg, {
   getMessages, subscribeMessages, getSelectedModel, getActiveChatId, getIsGenerating, regenerate, continueResponse,
   editMessage, branchMessage, branchWithModel,
   quoteMessage, openMessageLabels, copyMessageLink, exportMessage, resolveMessageModel, getProjectId, saveProjectReply,
 }) {
+  // P49-UI42: a malformed history row (null/non-string content)
+  // crashed the whole render on msg.content.length below.
+  if (typeof msg.content !== 'string') msg = { ...msg, content: '' };
   const isUser = msg.role === 'user';
   const shareAction = getProjectId?.()
     ? `<button type="button" class="msg-action-btn share-msg-btn${msg.id ? '' : ' hidden'}">Share message</button>`
@@ -1507,7 +1801,8 @@ function buildMessageNode(msg, {
       // P26-PERF: share dialog module loads on first Share click.
       import('../sidebar/chat_sharing.js')
         .then((m) => m.openShareDialog(chatId, moreButton, { messageId: msg.id }))
-        .catch(() => {});
+        .catch(() => showToast({ type: 'error', title: 'Could not open that panel',
+          message: 'Share could not load. Try again in a moment.' }));
     }
   };
   const chatId = getActiveChatId?.();
@@ -1525,17 +1820,17 @@ function buildMessageNode(msg, {
     node.setAttribute('role', 'article');
     node.setAttribute('aria-label', `Your message, ${formatTime(msg.created_at)}`);
     node.innerHTML = `
-      <div class="msg-avatar" aria-hidden="true">${getSetting('profileAvatar') === 'photo' ? '<img class="msg-avatar-photo" src="${escapeHtml(getApiBaseUrl())}/user/profile/avatar" alt="">' : getSetting('profileAvatar') ? escapeHtml(getSetting('profileAvatar')) : '<i class="fa-solid fa-user" aria-hidden="true"></i>'}</div>
+      <div class="msg-avatar" aria-hidden="true">${userAvatarHtml()}</div>
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author" data-test-id="msg-author">${escapeHtml(getSetting('displayUsername') === true && getSetting('displayName') ? getSetting('displayName') : 'You')}</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
         <div class="msg-content">${getSetting('renderUserMarkdown') === true ? renderMarkdown(msg.content) : escapeHtml(msg.content)}</div>
         ${mediaHtml(msg, { chatId, messageId: msg.id })}
         <div class="msg-actions always-visible" role="group" aria-label="Message actions">
-          <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> Edit</button>
-          <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+          <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> <span class="msg-action-label">Edit</span></button>
+          <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
           <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
           ${hasMoreActions ? `
-          <button type="button" class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
+          <button type="button" class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> <span class="msg-action-label">More</span></button>
           <div class="msg-more-menu hidden" data-test-id="msg-more-menu" role="group" aria-label="More message actions">
             ${branchMessage ? `<button type="button" class="msg-action-btn branch-msg-btn${msg.id ? '' : ' hidden'}"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branch from here</button>` : ''}
             ${quoteMessage ? '<button type="button" class="msg-action-btn quote-msg-btn">Quote in draft</button>' : ''}
@@ -1549,7 +1844,7 @@ function buildMessageNode(msg, {
       </div>`;
     const moreBtn = wireMessageActions(node);
     wireBranchButton(node, msg, branchMessage);
-    wireCopyMessage(node.querySelector('.copy-msg-btn'), msg);
+    wireCopyMessage(node.querySelector('.copy-msg-btn'), msg, node);
     wireCopySelection(node);
     node.querySelector('.quote-msg-btn')?.addEventListener('click', () => quoteMessage(msg));
     node.querySelector('.labels-msg-btn')?.addEventListener('click', () => openMessageLabels(msg, moreBtn));
@@ -1599,6 +1894,7 @@ function buildMessageNode(msg, {
         adiv.innerHTML = '<button class="msg-edit-save">Save</button><button class="msg-edit-cancel">Cancel</button>';
         ta.after(adiv);
         ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
         let saving = false;
 
         async function doSave() {
@@ -1608,7 +1904,15 @@ function buildMessageNode(msg, {
             return;
           }
           const text = ta.value.trim();
-          if (!text || text === origText || !getMessages().includes(msg)) {
+          // P48-UI41: an empty save silently cancelled the edit
+          // and restored the original — the user's clearing looked
+          // accepted, then undone. Keep the editor and say why.
+          if (!text) {
+            showToast({ type: 'info', title: 'Message cannot be empty', message: 'Write something, or Cancel to keep the original.' });
+            ta.focus();
+            return;
+          }
+          if (text === origText || !getMessages().includes(msg)) {
             doCancel();
             return;
           }
@@ -1634,7 +1938,8 @@ function buildMessageNode(msg, {
           if (saving) return;
           var rst = document.createElement("div");
           rst.className = "msg-content";
-          rst.innerHTML = escapeHtml(origText);
+          rst.innerHTML = getSetting('renderUserMarkdown') === true
+            ? renderMarkdown(origText) : escapeHtml(origText);
           ta.replaceWith(rst);
           editBtn.classList.remove("hidden");
           adiv.remove();
@@ -1643,6 +1948,8 @@ function buildMessageNode(msg, {
         adiv.querySelector(".msg-edit-save").addEventListener("click", doSave);
         adiv.querySelector(".msg-edit-cancel").addEventListener("click", doCancel);
         ta.addEventListener("keydown", function(e) {
+          // P50-UI43: IME composition keys are not Save/Cancel.
+          if (e.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSave(); }
           if (e.key === "Escape") { e.preventDefault(); doCancel(); }
         });
@@ -1716,7 +2023,7 @@ function buildMessageNode(msg, {
         <span class="msg-author" data-test-id="msg-author">${escapeHtml(model?.name || msg.model || "Assistant")}</span>
         ${(model?.name || msg.model || '').toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}
         <span class="msg-time">${formatTime(msg.created_at)}</span>
-        ${msg.response_time != null ? `<span class="msg-response-time">${msg.response_time.toFixed(1)}s</span>` : ""}
+        ${Number.isFinite(msg.response_time) ? `<span class="msg-response-time">${msg.response_time.toFixed(1)}s</span>` : ""}
       </div>
       ${stateStripHtml}
       <article class="assistant-response" data-test-id="assistant-response">${msg.content ? (getSetting('renderAssistantMarkdown') === false ? escapeHtml(msg.content) : renderMarkdown(msg.content)) : ""}</article>
@@ -1727,11 +2034,12 @@ function buildMessageNode(msg, {
       ${mediaHtml(msg, { chatId, messageId: msg.id })}
       ${labelMarkup(msg.labels)}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
-        <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy</button>
+        <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
         <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
         ${msg.interrupted ? `<span class="msg-stopped" data-test-id="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
-        ${msg.interrupted && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
-        <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> Regenerate</button>
+        ${!msg.interrupted && msg.generation?.truncated === true ? '<span class="msg-stopped" data-test-id="msg-truncated">Stopped at the length limit — this reply may be incomplete</span>' : ''}
+        ${(msg.interrupted || msg.generation?.truncated === true) && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
+        <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> <span class="msg-action-label">Regenerate</span></button>
         ${Array.isArray(msg.generation?.versions) && msg.generation.versions.length ? `<span class="msg-version-pager" data-test-id="msg-version-pager" role="group" aria-label="Earlier versions of this reply">
           <button type="button" class="msg-action-btn version-prev-btn" aria-label="View earlier version">‹</button>
           <span class="msg-version-label">Version ${msg.generation.versions.length + 1} of ${msg.generation.versions.length + 1}</span>
@@ -1739,8 +2047,8 @@ function buildMessageNode(msg, {
           <button type="button" class="msg-action-btn version-restore-btn" hidden>Use this version</button>
         </span>` : ''}
         ${msg.generation?.edited_at ? '<span class="msg-edited" data-test-id="msg-edited">Edited</span>' : ''}
-        <button class="msg-action-btn save-msg-btn" aria-label="Save as Markdown file"><i class="fa-regular fa-bookmark" aria-hidden="true"></i> Save</button>
-        <button class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> More</button>
+        <button class="msg-action-btn save-msg-btn" aria-label="Save as Markdown file"><i class="fa-regular fa-bookmark" aria-hidden="true"></i> <span class="msg-action-label">Save</span></button>
+        <button class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> <span class="msg-action-label">More</span></button>
         <div class="msg-more-menu hidden" data-test-id="msg-more-menu" role="group" aria-label="More message actions">
         <button type="button" class="msg-action-btn save-artifact-btn">Save as document</button>
         ${getProjectId?.() && msg.content?.trim() ? `<button type="button" class="msg-action-btn save-project-reply-btn${msg.id ? '' : ' hidden'}">Save reply to project</button>` : ''}
@@ -1762,8 +2070,8 @@ function buildMessageNode(msg, {
         <button class="msg-action-btn quality-msg-btn" aria-label="Check this message's writing quality"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Check writing</button>
         <button class="msg-action-btn humanize-msg-btn" aria-label="Rewrite this message in plainer, more natural phrasing"><i class="fa-solid fa-pen" aria-hidden="true"></i> Natural rewrite</button>
         ${window.__sangamVoice ? '<button class="msg-action-btn speak-msg-btn" aria-label="Read aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Speak</button>' : ''}
-        ${msg.id ? `<button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs up" data-value="up"${msg.feedback === 'up' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
-        <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs down" data-value="down"${msg.feedback === 'down' ? ' aria-pressed="true"' : ''}><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>` : ''}
+        ${msg.id ? `<button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs up" data-value="up" aria-pressed="${msg.feedback === 'up'}"><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
+        <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs down" data-value="down" aria-pressed="${msg.feedback === 'down'}"><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>` : ''}
         </div>
       </div>
     </div>`; // Copy button
@@ -1780,7 +2088,7 @@ function buildMessageNode(msg, {
   wireChatAttachments(node, msg, chatId);
   const moreBtn = wireMessageActions(node);
   wireBranchButton(node, msg, branchMessage);
-  wireCopyMessage(node.querySelector('.copy-msg-btn'), msg);
+  wireCopyMessage(node.querySelector('.copy-msg-btn'), msg, node);
   wireCopySelection(node);
 
   // Regenerate button
@@ -1793,38 +2101,33 @@ function buildMessageNode(msg, {
     // through the same path a reopen uses.
     document.dispatchEvent(new CustomEvent('sangam:reload-active-chat'));
   };
-  node.querySelector('.edit-reply-btn')?.addEventListener('click', async () => {
-    const { openEditAssistant } = await import('./chat_panels.js');
-    openEditAssistant({ chatId, message: msg, onSaved: refreshAfterPanel });
-  });
-  node.querySelector('.side-chat-btn')?.addEventListener('click', async () => {
-    const { openSideChat } = await import('./chat_panels.js');
-    openSideChat({ chatId, messageId: msg.id,
-                   modelId: getSelectedModel?.()?.id || msg.model,
-                   onKept: refreshAfterPanel });
-  });
-  node.querySelector('.rewrite-btn')?.addEventListener('click', async () => {
-    const { openRewrite } = await import('./chat_panels.js');
-    openRewrite({ chatId, message: msg,
-                  modelId: getSelectedModel?.()?.id || msg.model,
-                  onSaved: refreshAfterPanel });
-  });
-  node.querySelector('.overview-btn')?.addEventListener('click', async () => {
-    const { openOverview } = await import('./chat_panels.js');
-    openOverview({ chatId, onChanged: refreshAfterPanel });
-  });
-  node.querySelector('.bg-command-btn')?.addEventListener('click', async () => {
-    const { openBackgroundCommand } = await import('./chat_panels.js');
-    openBackgroundCommand({ chatId,
-      modelId: getSelectedModel?.()?.id || msg.model,
-      onDone: refreshAfterPanel });
-  });
-  node.querySelector('.multi-ask-btn')?.addEventListener('click', async () => {
-    const { openMultiAsk } = await import('./chat_panels.js');
-    const prompt = (getMessages?.() || []).filter((m) => m.role === 'user').at(-1);
-    openMultiAsk({ chatId, initialPrompt: prompt?.content || '',
-                   onKept: refreshAfterPanel });
-  });
+  // P50-UI43: lazy panel failures say so, never silent.
+  const openPanel = async (load, open) => {
+    try { open(await load()); } catch {
+      showToast({ type: 'error', title: 'Could not open that panel',
+        message: 'Try again in a moment.' });
+    }
+  };
+  const panels = () => import('./chat_panels.js');
+  node.querySelector('.edit-reply-btn')?.addEventListener('click', () => openPanel(panels,
+    (m) => m.openEditAssistant({ chatId, message: msg, onSaved: refreshAfterPanel })));
+  node.querySelector('.side-chat-btn')?.addEventListener('click', () => openPanel(panels,
+    (m) => m.openSideChat({ chatId, messageId: msg.id,
+      modelId: getSelectedModel?.()?.id || msg.model, onKept: refreshAfterPanel })));
+  node.querySelector('.rewrite-btn')?.addEventListener('click', () => openPanel(panels,
+    (m) => m.openRewrite({ chatId, message: msg,
+      modelId: getSelectedModel?.()?.id || msg.model, onSaved: refreshAfterPanel })));
+  node.querySelector('.overview-btn')?.addEventListener('click', () => openPanel(panels,
+    (m) => m.openOverview({ chatId, onChanged: refreshAfterPanel })));
+  node.querySelector('.bg-command-btn')?.addEventListener('click', () => openPanel(panels,
+    (m) => m.openBackgroundCommand({ chatId,
+      modelId: getSelectedModel?.()?.id || msg.model, onDone: refreshAfterPanel })));
+  node.querySelector('.multi-ask-btn')?.addEventListener('click', () => openPanel(panels,
+    (m) => {
+      const prompt = (getMessages?.() || []).filter((x) => x.role === 'user').at(-1);
+      m.openMultiAsk({ chatId, initialPrompt: prompt?.content || '',
+        onKept: refreshAfterPanel });
+    }));
   const versions = Array.isArray(msg.generation?.versions) ? msg.generation.versions : [];
   if (versions.length) {
     let viewing = versions.length; // index of current; < length = a version
@@ -1840,7 +2143,7 @@ function buildMessageNode(msg, {
       next.disabled = viewing === versions.length;
       restore.hidden = viewing === versions.length;
       if (viewing === versions.length) article.innerHTML = currentHtml;
-      else article.innerHTML = renderMarkdown(versions[viewing].content);
+      else article.innerHTML = renderMarkdown(typeof versions[viewing]?.content === 'string' ? versions[viewing].content : '');
       finalizeMarkdownRender(article);
     };
     prev.addEventListener('click', () => { viewing = Math.max(0, viewing - 1); show(); });
@@ -1886,7 +2189,11 @@ function buildMessageNode(msg, {
   const saveArtifact = node.querySelector('.save-artifact-btn');
   let savedArtifactId;
   saveArtifact.addEventListener('click', async () => {
-    if (saveArtifact.disabled || !msg.content?.trim()) return;
+    if (saveArtifact.disabled) return;
+    if (!msg.content?.trim()) {
+      showToast({ type: 'info', title: 'Nothing to save' });
+      return;
+    }
     saveArtifact.disabled = true;
     let finish;
     try {
@@ -1920,6 +2227,10 @@ function buildMessageNode(msg, {
   });
   saveBtn?.addEventListener('click', async () => {
     if (saveBtn.disabled) return;
+    if (!msg.content?.trim()) {
+      showToast({ type: 'info', title: 'Nothing to save' });
+      return;
+    }
     saveBtn.disabled = true;
     const finish = startChatAction(saveBtn);
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 16);
@@ -1990,19 +2301,28 @@ function buildMessageNode(msg, {
   // Inspector, where its tool calls, sources, and artifacts are shown
   // next to chat — no tab hop to review evidence.
   const inspectBtn = node.querySelector('.inspect-msg-btn');
-  inspectBtn?.addEventListener('click', async () => {
-    const { inspectMessage } = await import('../inspector/inspector.js');
-    inspectMessage(msg, { origin: moreBtn, subscribeMessages, chatId });
-  });
+  inspectBtn?.addEventListener('click', () => openPanel(
+    () => import('../inspector/inspector.js'),
+    (m) => m.inspectMessage(msg, { origin: moreBtn, subscribeMessages, chatId })));
 
   // Speak button (voice feature) — toggles to Stop while speaking
   const speakBtn = node.querySelector('.speak-msg-btn');
   if (speakBtn) {
     const baseHtml = speakBtn.innerHTML;
     speakBtn.addEventListener('click', async () => {
-      const m = await import('../voice/voice.js');
       const article = node.querySelector('article.assistant-response');
-      m.speakText(article ? article.innerText : (msg.content || ''), node);
+      const text = article ? article.innerText : (msg.content || '');
+      if (!text.trim()) {
+        showToast({ type: 'info', title: 'Nothing to read aloud' });
+        return;
+      }
+      try {
+        const m = await import('../voice/voice.js');
+        m.speakText(text, node);
+      } catch {
+        showToast({ type: 'error', title: 'Could not read this aloud',
+          message: 'Voice could not load. Try again in a moment.' });
+      }
     });
     // Reflect controller state on this button
     import('../voice/voice.js').then((m) => {
@@ -2038,6 +2358,10 @@ function buildMessageNode(msg, {
   const checkBtn = node.querySelector('.quality-msg-btn');
   checkBtn?.addEventListener('click', async () => {
     if (checkBtn.disabled) return;
+    if (!msg.content?.trim()) {
+      showToast({ type: 'info', title: 'Nothing to check' });
+      return;
+    }
     checkBtn.disabled = true;
     const panel = qualityPanel();
     panel.innerHTML = '<p>Checking writing…</p>';
@@ -2067,6 +2391,10 @@ function buildMessageNode(msg, {
   const rewriteBtn = node.querySelector('.humanize-msg-btn');
   rewriteBtn?.addEventListener('click', async () => {
     if (rewriteBtn.disabled) return;
+    if (!msg.content?.trim()) {
+      showToast({ type: 'info', title: 'Nothing to rewrite' });
+      return;
+    }
     rewriteBtn.disabled = true;
     const panel = qualityPanel();
     panel.innerHTML = '<p>Rewriting for readability…</p>';
@@ -2094,7 +2422,7 @@ function buildMessageNode(msg, {
       const rewriteArticle = panel.querySelector('.assistant-response');
       if (rewriteArticle) finalizeMarkdownRender(rewriteArticle);
       panel.querySelector('.quality-copy-btn')?.addEventListener('click', () => {
-        navigator.clipboard.writeText(data.rewritten || '').then(() => {
+        copyTextToClipboard(data.rewritten || '').then(() => {
           showToast({ type: 'success', title: 'Rewrite copied' });
         }).catch(() => showToast({ type: 'error', title: 'Rewrite could not be copied' }));
       });
@@ -2107,8 +2435,13 @@ function buildMessageNode(msg, {
 
   // Feedback buttons (thumbs up/down) — persisted via the messages API.
   // Clicking the active thumb again clears the feedback (toggle-off undo).
+  let feedbackSaving = false;
   node.querySelectorAll('.feedback-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      // P50-UI43: guard the toggle against double-click races.
+      if (feedbackSaving) return;
+      feedbackSaving = true;
+      node.querySelectorAll('.feedback-btn').forEach((b) => { b.disabled = true; });
       const value = btn.dataset.value;                 // "up" | "down"
       const wasActive = btn.classList.contains('feedback-active');
       // Server clears feedback when the same value is re-sent (toggle-off undo),
@@ -2116,7 +2449,7 @@ function buildMessageNode(msg, {
       // Optimistic UI: flip active state immediately, revert on failure.
       node.querySelectorAll('.feedback-btn').forEach((b) => {
         b.classList.remove('feedback-active');
-        b.removeAttribute('aria-pressed');
+        b.setAttribute('aria-pressed', 'false');
       });
       if (!wasActive) {
         btn.classList.add('feedback-active');
@@ -2136,7 +2469,7 @@ function buildMessageNode(msg, {
         // Revert optimistic update on failure.
         node.querySelectorAll('.feedback-btn').forEach((b) => {
           b.classList.remove('feedback-active');
-          b.removeAttribute('aria-pressed');
+          b.setAttribute('aria-pressed', 'false');
         });
         const saved = msg.feedback;
         if (saved) {
@@ -2145,6 +2478,9 @@ function buildMessageNode(msg, {
           activeBtn?.setAttribute('aria-pressed', 'true');
         }
         showToast({ type: 'error', title: 'Could not save feedback', message: err.message || 'Please try again.' });
+      } finally {
+        feedbackSaving = false;
+        node.querySelectorAll('.feedback-btn').forEach((b) => { b.disabled = false; });
       }
     });
   });

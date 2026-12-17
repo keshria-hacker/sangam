@@ -989,7 +989,12 @@ export async function renderPosterSection(bodyEl) {
   imageFileInput.addEventListener('change', async () => {
     const file = imageFileInput.files?.[0];
     imageFileInput.value = '';
-    if (!file || opBusy) return;
+    if (!file) return;
+    if (opBusy) {
+      showToast({ type: 'info', title: 'Wait for the current poster step to finish',
+        message: 'That picture was not added. Pick it again in a moment.' });
+      return;
+    }
     const epoch = designEpoch;
     setOpBusy(true);
     try {
@@ -1006,12 +1011,19 @@ export async function renderPosterSection(bodyEl) {
         return;
       }
       const img = new Image();
-      img.onload = () => addImageLayer(
-        { kind: 'file', file_id: uploaded.file_id },
-        file.name.replace(/\.[^.]+$/, ''), img.naturalWidth, img.naturalHeight);
-      img.onerror = () => addImageLayer(
-        { kind: 'file', file_id: uploaded.file_id },
-        file.name.replace(/\.[^.]+$/, ''), 0, 0);
+      // P46-UI39: re-check the page when decoding finishes — New,
+      // Open or a layout during decode must not receive the layer.
+      const land = (w, h) => {
+        if (epoch !== designEpoch) {
+          showToast({ type: 'info', title: 'Picture uploaded to your files',
+            message: 'It was not added to this poster because the page changed while it loaded. Add it from "Add a picture from your files".' });
+          return;
+        }
+        addImageLayer({ kind: 'file', file_id: uploaded.file_id },
+          file.name.replace(/\.[^.]+$/, ''), w, h);
+      };
+      img.onload = () => land(img.naturalWidth, img.naturalHeight);
+      img.onerror = () => land(0, 0);
       img.src = `${getApiBaseUrl()}/files/${encodeURIComponent(uploaded.file_id)}/view`;
     } catch (err) {
       showToast({ type: 'error', title: 'Could not add that picture',
@@ -1025,8 +1037,11 @@ export async function renderPosterSection(bodyEl) {
     const box = $('[data-poster-files]');
     try {
       const data = await (await apiGet('/files')).json();
-      const pictures = (data.files || []).filter(
-        (f) => IMAGE_EXTENSIONS.has((f.extension || '').toLowerCase()));
+      if (!Array.isArray(data.files)) throw new Error('bad files answer');
+      const pictures = data.files.filter((f) => f && typeof f === 'object'
+        && f.id != null
+        && IMAGE_EXTENSIONS.has(String(f.extension || '').toLowerCase()))
+        .map((f) => ({ ...f, filename: String(f.filename || '(unnamed picture)') }));
       if (!bodyEl.isConnected) return;
       box.innerHTML = pictures.length ? `
         <div class="poster-artwork-grid">
@@ -1051,6 +1066,18 @@ export async function renderPosterSection(bodyEl) {
     } catch {
       if (bodyEl.isConnected) {
         const hadFocus = box.contains(document.activeElement);
+        // P46-UI39: a failed refresh keeps the pictures already
+        // shown, labelled — wiping them read as "no pictures".
+        if (box.querySelector('[data-poster-file]')) {
+          box.querySelector('[data-poster-files-stale]')?.remove();
+          const note = document.createElement('p');
+          note.className = 'settings-hint';
+          note.setAttribute('data-poster-files-stale', '');
+          note.setAttribute('role', 'alert');
+          note.textContent = 'Your pictures could not be refreshed just now — the ones below may be out of date.';
+          box.prepend(note);
+          return;
+        }
         box.innerHTML = `<p class="settings-hint" role="alert">Your pictures could not be loaded just now.</p>
           <button type="button" class="btn-secondary btn-sm" data-poster-files-retry>Try again</button>`;
         const retry = box.querySelector('[data-poster-files-retry]');
@@ -1386,30 +1413,48 @@ export async function renderPosterSection(bodyEl) {
     const select = $('[data-poster-open-list]');
     const retry = $('[data-poster-open-retry]');
     const note = $('[data-poster-open-note]');
+    const chosenBefore = select.value;
     try {
       const data = await (await apiGet('/artifacts?type=poster&limit=50')).json();
       if (!bodyEl.isConnected) return;
-      const posters = data.artifacts || [];
+      if (!Array.isArray(data.artifacts)) throw new Error('bad posters answer');
+      const posters = data.artifacts.filter((p) => p && typeof p === 'object' && p.id != null)
+        .map((p) => ({ ...p, title: String(p.title || 'Untitled poster') }));
       select.innerHTML = posters.length
         ? posters.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)}</option>`).join('')
         : '<option value="">No saved posters yet</option>';
       select.disabled = !posters.length;
       select.removeAttribute('aria-busy');
-      if (artifactId) select.value = artifactId;
+      // Keep the poster the user had picked; only fall back to the
+      // open one when that pick is gone.
+      if (chosenBefore && posters.some((p) => String(p.id) === chosenBefore)) {
+        select.value = chosenBefore;
+      } else if (artifactId) select.value = artifactId;
       const openBtn = $('[data-poster-open]');
       if (openBtn && !opBusy) openBtn.disabled = !posters.length;
       retry?.classList.add('hidden');
       // The 50 cap was silent: older posters looked deleted.
+      if (note) note.removeAttribute('data-poster-saved-stale');
       if (note) note.textContent = posters.length >= 50
         ? 'Showing your newest 50 saved posters.'
         : '';
     } catch {
       if (bodyEl.isConnected) {
-        select.innerHTML = '<option value="">Saved posters could not be loaded</option>';
+        // P46-UI39: a failed refresh keeps the saved posters already
+        // listed, labelled — wiping them read as "all deleted".
+        const shown = [...select.options].some((o) => o.value);
+        if (!shown) {
+          select.innerHTML = '<option value="">Saved posters could not be loaded</option>';
+          const openBtn = $('[data-poster-open]');
+          if (openBtn) openBtn.disabled = true;
+        }
         select.removeAttribute('aria-busy');
-        const openBtn = $('[data-poster-open]');
-        if (openBtn) openBtn.disabled = true;
-        if (note) note.textContent = 'Your saved posters are still there — this list just could not load.';
+        if (note) {
+          note.setAttribute('data-poster-saved-stale', '');
+          note.textContent = shown
+            ? 'The saved-poster list could not be refreshed — the posters shown may be out of date.'
+            : 'Your saved posters are still there — this list just could not load.';
+        }
         retry?.classList.remove('hidden');
       }
     }
@@ -1448,11 +1493,13 @@ export async function renderPosterSection(bodyEl) {
           title: snapshotTitle.trim() || 'Untitled poster', content,
           expected_version: version,
         })).json();
+        if (data?.version == null) throw new Error('The save did not return a version, so Sangam cannot mark this poster saved. Your page here is untouched — try Save again.');
         version = data.version;
       } else {
         const data = await (await apiPost('/artifacts', {
           title: snapshotTitle.trim() || 'Untitled poster', type: 'poster', content,
         })).json();
+        if (!data?.id) throw new Error('The save did not return a poster id, so Sangam cannot mark this poster saved. Check the Open list before saving again, so you do not make a copy.');
         artifactId = data.id;
         version = data.version;
       }
@@ -1488,6 +1535,7 @@ export async function renderPosterSection(bodyEl) {
     setOpBusy(true);
     try {
       const data = await (await apiFetch(`/artifacts/${encodeURIComponent(id)}`)).json();
+      if (!data?.id) throw new Error('That saved poster did not come back properly. Your page here is untouched.');
       const parsed = JSON.parse(data.content);
       if (!isUsableDesign(parsed)) {
         throw new Error('That saved poster is damaged and cannot be opened. Your page here is untouched.');
@@ -1588,6 +1636,7 @@ export async function renderPosterSection(bodyEl) {
       const response = await apiPost(
         `/posters/export-${kind === 'svg' ? 'svg' : 'png'}`, payload);
       const blob = await response.blob();
+      if (blob.size === 0) throw new Error('The download came back empty, so nothing was saved to your device. Try again.');
       const name = `${(snapshotTitle.trim() || 'poster').replace(/[^\w-]+/g, '-').toLowerCase()}.${kind}`;
       downloadBlob(blob, name);
       announce(`${kind.toUpperCase()} downloaded.`);

@@ -212,8 +212,17 @@ export function renderDesignTab(bodyEl) {
     guideStatus.hidden = !message;
     guideStatus.textContent = message;
   }
+  // P46-UI39: a malformed findings answer (non-list, null rows,
+  // non-string words) renders plainly instead of crashing the tab.
+  function normalizeGuideFindings(findings) {
+    if (!Array.isArray(findings)) return [];
+    return findings.filter((f) => f && typeof f === 'object')
+      .map((f) => ({ severity: String(f.severity || ''),
+        message: String(f.message || 'A guide problem with no words given.'),
+        fix: f.fix ? String(f.fix) : '' }));
+  }
   function renderGuideFindings(findings) {
-    guideFindings.innerHTML = (findings || []).map((f) =>
+    guideFindings.innerHTML = normalizeGuideFindings(findings).map((f) =>
       `<li>${escapeHtml(f.severity === 'error' ? 'Must fix: ' : 'Worth fixing: ')}${escapeHtml(f.message)}${f.fix ? ` ${escapeHtml(f.fix)}` : ''}</li>`).join('');
   }
   async function runGuide(save) {
@@ -229,23 +238,26 @@ export function renderDesignTab(bodyEl) {
         body: JSON.stringify({ markdown, save }), signal: lifetime.signal,
       });
       const body = await res.json();
-      renderGuideFindings(body.findings);
-      const stats = body.stats || {};
+      renderGuideFindings(body?.findings);
+      const stats = (body?.stats && typeof body.stats === 'object') ? body.stats : {};
       const changedDuring = guideEl.value.trim() !== markdown;
       if (save) {
-        savedGuideId = body.contract?.id || null;
+        savedGuideId = (typeof body.contract?.id === 'string' && body.contract.id) || null;
         savedGuideText = markdown;
         guideExport.classList.toggle('hidden', !savedGuideId);
-        showGuideStatus(`Saved “${body.contract?.name || 'design system'}” with ${stats.token_count ?? 0} tokens.`
+        showGuideStatus(`Saved “${typeof body.contract?.name === 'string' && body.contract.name ? body.contract.name : 'design system'}” with ${Number(stats.token_count) || 0} tokens.`
           + (changedDuring ? ' That is the earlier words — your newer edits are not saved yet.' : ' Download its tokens below, or keep editing — your words stay here.'));
       } else {
-        showGuideStatus(`Found ${stats.token_count ?? 0} tokens (${stats.color_count ?? 0} colours) in ${stats.section_count ?? 0} sections. Nothing is saved yet.`
+        showGuideStatus(`Found ${Number(stats.token_count) || 0} tokens (${Number(stats.color_count) || 0} colours) in ${Number(stats.section_count) || 0} sections. Nothing is saved yet.`
           + (changedDuring ? ' That check was for the earlier words, not your newer edits.' : ''));
       }
     } catch (err) {
       if (lifetime.signal.aborted) return;
-      renderGuideFindings([]);
-      showGuideStatus(String(err?.message || err));
+      // P46-UI39: a failed check keeps the findings already shown,
+      // labelled — wiping them read as "no problems found".
+      const shown = guideFindings.children.length;
+      showGuideStatus(String(err?.message || err)
+        + (shown ? ' The findings below are from the last good check and may be out of date.' : ''));
     } finally { guideBusy = false; syncGuideBusy(); }
   }
   bodyEl.querySelector('#dsGuideCheck').addEventListener('click', () => runGuide(false));
@@ -253,7 +265,8 @@ export function renderDesignTab(bodyEl) {
   bodyEl.querySelector('#dsGuideFile').addEventListener('change', async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file || guideBusy) return;
+    if (!file) return;
+    if (guideBusy) { showGuideStatus('Wait for the current guide check or save to finish, then pick the file again — it was not loaded.'); return; }
     if (file.size > 262144) { showGuideStatus('That file is larger than 256 KB. A design guide should be one small Markdown file.'); return; }
     const typed = guideEl.value;
     let text;
@@ -310,7 +323,21 @@ export function renderDesignTab(bodyEl) {
   let refreshTimer;
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
     (Boolean(briefEl.value.trim()) && briefEl.value.trim() !== completedBrief) || Boolean(refineEl.value.trim()) || Boolean(guideEl.value.trim()));
-  briefEl.addEventListener('input', syncDraft);
+  let briefStaleShown = false;
+  briefEl.addEventListener('input', () => {
+    syncDraft();
+    // P46-UI39: editing the brief after a generate leaves the old
+    // preview on screen unlabelled — name it as the earlier brief's.
+    const hasPreview = frame.hasAttribute('srcdoc')
+      || (frame.src && !frame.src.endsWith('about:blank'));
+    if (completedBrief && briefEl.value.trim() !== completedBrief && hasPreview) {
+      briefStaleShown = true;
+      showPreviewStatus('The preview is for the earlier brief. Press Generate to build the words now in the brief box.');
+    } else if (briefStaleShown && briefEl.value.trim() === completedBrief) {
+      briefStaleShown = false;
+      showPreviewStatus('');
+    }
+  });
   refineEl.addEventListener('input', syncDraft);
   guideEl.addEventListener('input', syncDraft);
 
@@ -330,6 +357,13 @@ export function renderDesignTab(bodyEl) {
     syncPreviewScroll();
   }
   previewWidth.addEventListener('change', applyPreviewWidth);
+  // P46-UI39: opening preview width is the user's setting; the
+  // select on the screen still changes it for that visit.
+  const savedPreviewWidth = getSetting('designPreviewWidth');
+  if (['390', '768', '1280'].includes(savedPreviewWidth)) {
+    previewWidth.value = savedPreviewWidth;
+  }
+  applyPreviewWidth();
 
   const designPath = (id) => `/designs/${id}/index.html`;
   function showPreviewStatus(message) {
@@ -386,11 +420,19 @@ export function renderDesignTab(bodyEl) {
       syncPreviewEmpty();
     } catch (error) {
       if (signal.aborted || !frame.isConnected) return;
-      openBtn.disabled = true;
-      downloadBtn.disabled = !(error instanceof RangeError);
-      if (error instanceof RangeError) showPreviewStatus(error.message);
+      // P46-UI39: a failed refresh keeps the shown preview usable
+      // and labelled — disabling Open/Download stranded a preview
+      // that was still on screen, and unlabelled it read as current.
+      const hasPreview = frame.hasAttribute('srcdoc')
+        || (frame.src && !frame.src.endsWith('about:blank'));
+      openBtn.disabled = !hasPreview;
+      downloadBtn.disabled = !(hasPreview || error instanceof RangeError);
+      previewWidth.disabled = !hasPreview;
+      if (error instanceof RangeError) showPreviewStatus(error.message
+        + (hasPreview ? ' The preview still shows the previous design and may be out of date.' : ''));
       else if (error.status === 404) showPreviewStatus('Design not found. It may belong to another account — sign in with the owning account or start a new design.');
-      else showPreviewStatus('Could not check the preview. Use Refresh preview to try again.');
+      else showPreviewStatus('Could not check the preview. Use Refresh preview to try again.'
+        + (hasPreview ? ' The preview still shows the previous design and may be out of date.' : ''));
     } finally {
       if (previewRequest === controller) previewRequest = null;
     }
@@ -527,7 +569,8 @@ export function renderDesignTab(bodyEl) {
     syncDraft();
     clearLog(logEl);
     clearPreview();
-    previewWidth.value = '';
+    previewWidth.value = ['390', '768', '1280'].includes(getSetting('designPreviewWidth'))
+      ? getSetting('designPreviewWidth') : '';
     applyPreviewWidth();
     previewWidth.disabled = true;
     refreshBtn.disabled = openBtn.disabled = downloadBtn.disabled = true;

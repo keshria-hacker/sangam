@@ -74,7 +74,7 @@ SKIP_DIRS = {"__pycache__", ".venv", "node_modules", ".git", "dist", "build", ".
 # both. Files skipped by these rules are counted in ``stats``, never
 # silently dropped.
 MINIFIED_STEM_SUFFIX = ".min"
-MAX_INDEXED_FILE_BYTES = 1_048_576  # 1 MiB
+MAX_INDEXED_FILE_BYTES = 2_097_152  # 2 MiB (P47: spreadsheet.py 787,798 B)
 MAX_INDEXED_LINE_CHARS = 100_000
 
 MODULE_CALLER = "<module>"

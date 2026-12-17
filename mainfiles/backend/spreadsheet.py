@@ -1455,6 +1455,533 @@ def _guard(value):
     return value
 
 
+# P47-OFFICE: Bessel functions of integer order.
+# Series for moderate x, Hankel asymptotic expansion
+# for x >= 15 with order <= x/2; both engines take
+# identical steps so Python/JS parity holds. The
+# values are the accurate ones — LibreOffice/Excel
+# BESSELK is off by about 1e-8 relative (verified
+# against the series definition). Overflow and an
+# order/argument pair past the iteration cap are an
+# honest #NUM!, never a hang or a faked value.
+_EULER_GAMMA = 0.5772156649015329
+_BESSEL_CAP = 200_000
+
+
+def _bessel_series_ji(kind, x, n):
+    """J_n(x) or I_n(x) by the power series, x >= 0."""
+    if x == 0:
+        return 1.0 if n == 0 else 0.0
+    try:
+        term = math.exp(n * math.log(x / 2)
+                        - math.lgamma(n + 1))
+    except OverflowError:
+        raise _CellError("#NUM!") from None
+    total = term
+    quarter = (x / 2) * (x / 2)
+    k = 0
+    while k < _BESSEL_CAP:
+        k += 1
+        term *= (-quarter if kind == "J" else quarter) \
+            / (k * (k + n))
+        total += term
+        if k > x and abs(term) <= 1e-17 * max(1.0,
+                                              abs(total)):
+            return total
+    raise _CellError("#NUM!")
+
+
+def _bessel_asymptotic(kind, x, n):
+    """Hankel expansion, x >= 15 and n <= x/2."""
+    # t_k = a_k / x^k with a_0 = 1 and
+    # a_k = a_{k-1} (4n^2 - (2k-1)^2) / (8k); terms
+    # are added only while they shrink.
+    terms = [1.0]
+    term = 1.0
+    for k in range(1, 201):
+        nxt = term * (4 * n * n - (2 * k - 1) ** 2) \
+            / (8 * k * x)
+        if abs(nxt) >= abs(term):
+            break
+        terms.append(nxt)
+        term = nxt
+        if abs(term) < 1e-18:
+            break
+    if kind == "I":
+        total = sum(t if k % 2 == 0 else -t
+                    for k, t in enumerate(terms))
+        try:
+            return math.exp(x) / math.sqrt(
+                2 * math.pi * x) * total
+        except OverflowError:
+            raise _CellError("#NUM!") from None
+    if kind == "K":
+        return math.sqrt(math.pi / (2 * x)) \
+            * math.exp(-x) * sum(terms)
+    even = sum(t if (k // 2) % 2 == 0 else -t
+               for k, t in enumerate(terms) if k % 2 == 0)
+    odd = sum(t if (k // 2) % 2 == 0 else -t
+              for k, t in enumerate(terms) if k % 2 == 1)
+    angle = x - (n / 2 + 0.25) * math.pi
+    scale = math.sqrt(2 / (math.pi * x))
+    if kind == "J":
+        return scale * (even * math.cos(angle)
+                        - odd * math.sin(angle))
+    return scale * (even * math.sin(angle)
+                    + odd * math.cos(angle))
+
+
+def _bessel_series_ky(kind, x, n):
+    """Y_n(x) or K_n(x) by the logarithmic series, x > 0."""
+    if n > 100_000:
+        raise _CellError("#NUM!")
+    log_half = math.log(x / 2)
+    quarter = (x / 2) * (x / 2)
+    first = 0.0
+    if n > 0:
+        # (1/pi or 1/2) (x/2)^-n sum_{k<n} (n-k-1)!/k!
+        # q^k, q = +x^2/4 for Y and -x^2/4 for K,
+        # normalised by (n-1)! so nothing overflows
+        # before the exponential factor is applied.
+        q = quarter if kind == "Y" else -quarter
+        u = 1.0
+        total_u = 1.0
+        for k in range(1, n):
+            u *= q / (k * (n - k))
+            total_u += u
+        try:
+            magnitude = math.exp(math.lgamma(n)
+                                 - n * log_half)
+        except OverflowError:
+            raise _CellError("#NUM!") from None
+        first = magnitude * total_u / (
+            math.pi if kind == "Y" else 2)
+        if kind == "Y":
+            first = -first
+    # Psi series: sum (psi(k+1) + psi(n+k+1)) q^k /
+    # (k! (n+k)!), q = -x^2/4 for Y and +x^2/4 for K,
+    # normalised by 1/n! the same way.
+    q = -quarter if kind == "Y" else quarter
+    harmonic_k = 0.0
+    harmonic_nk = sum(1.0 / i for i in range(1, n + 1))
+    term = 1.0
+    total = 0.0
+    k = 0
+    while k < _BESSEL_CAP:
+        piece = (harmonic_k + harmonic_nk
+                 - 2 * _EULER_GAMMA) * term
+        total += piece
+        k += 1
+        harmonic_k += 1.0 / k
+        harmonic_nk += 1.0 / (n + k)
+        term *= q / (k * (n + k))
+        if k > x and abs(piece) <= 1e-17 * max(
+                1.0, abs(total)):
+            break
+    else:
+        raise _CellError("#NUM!")
+    try:
+        factor = math.exp(n * log_half
+                          - math.lgamma(n + 1))
+    except OverflowError:
+        raise _CellError("#NUM!") from None
+    if kind == "Y":
+        return first + (2 / math.pi) * log_half \
+            * _bessel_series_ji("J", x, n) \
+            - factor * total / math.pi
+    sign = -1 if n % 2 else 1
+    return first - sign * log_half \
+        * _bessel_series_ji("I", x, n) \
+        + sign * factor * total / 2
+
+
+def _bessel(kind, x, n):
+    if kind in ("J", "I"):
+        ax = abs(x)
+        if ax >= 15 and n <= ax / 2:
+            result = _bessel_asymptotic(kind, ax, n)
+        else:
+            result = _bessel_series_ji(kind, ax, n)
+        if x < 0 and n % 2 == 1:
+            result = -result
+    elif x >= 15 and n <= x / 2:
+        result = _bessel_asymptotic(kind, x, n)
+    else:
+        result = _bessel_series_ky(kind, x, n)
+    if not math.isfinite(result):
+        raise _CellError("#NUM!")
+    return result
+
+
+# P45-OFFICE: engineering conversions. Base values are
+# two's complement at a fixed width (binary 10 bits,
+# octal 30, hex 40), so a full-width value with its
+# top bit set is negative and a negative answer is
+# always 10 characters.
+_BASE_WIDTHS = {"BIN": (2, 10), "OCT": (8, 30),
+                "HEX": (16, 40)}
+_BASE_CONVERSIONS = {
+    "BIN2DEC": ("BIN", "DEC"), "BIN2HEX": ("BIN", "HEX"),
+    "BIN2OCT": ("BIN", "OCT"), "DEC2BIN": ("DEC", "BIN"),
+    "DEC2HEX": ("DEC", "HEX"), "DEC2OCT": ("DEC", "OCT"),
+    "HEX2BIN": ("HEX", "BIN"), "HEX2DEC": ("HEX", "DEC"),
+    "HEX2OCT": ("HEX", "OCT"), "OCT2BIN": ("OCT", "BIN"),
+    "OCT2DEC": ("OCT", "DEC"), "OCT2HEX": ("OCT", "HEX"),
+}
+
+# CONVERT units: name -> (group, factor to the group
+# base, prefix power or None). A metric prefix scales
+# by its multiplier to the power (km2 is a square
+# kilometre, km3 a cubic one); None refuses prefixes.
+# Factors are the exact definitions; LibreOffice
+# 24.2.7.2 carries slightly stale constants for a
+# few units (lbm, slug, atm, psi, BTU, eV, ly/pc
+# neighbours) and wrong ones for flb (the
+# foot-poundal) and MTON — Excel/exact wins, the
+# deviations are recorded in the P45 record. pond
+# and acre are LibreOffice spellings Excel does not
+# document; they calculate here and in LibreOffice.
+_CONVERT_UNITS = {
+    # mass, base gram
+    "g": ("mass", 1, 1), "sg": ("mass", 14593.902937206362, None),
+    "lbm": ("mass", 453.59237, None),
+    "u": ("mass", 1.66053906660e-24, 1),
+    "ozm": ("mass", 28.349523125, None),
+    "grain": ("mass", 0.06479891, None),
+    "cwt": ("mass", 45359.237, None),
+    "shweight": ("mass", 45359.237, None),
+    "uk_cwt": ("mass", 50802.34544, None),
+    "lcwt": ("mass", 50802.34544, None),
+    "hweight": ("mass", 50802.34544, None),
+    "stone": ("mass", 6350.29318, None),
+    "ton": ("mass", 907184.74, None),
+    "uk_ton": ("mass", 1016046.9088, None),
+    "LTON": ("mass", 1016046.9088, None),
+    "brton": ("mass", 1016046.9088, None),
+    # distance, base metre
+    "m": ("distance", 1, 1), "mi": ("distance", 1609.344, None),
+    "Nmi": ("distance", 1852, None),
+    "in": ("distance", 0.0254, None),
+    "ft": ("distance", 0.3048, None),
+    "yd": ("distance", 0.9144, None),
+    "ang": ("distance", 1e-10, 1),
+    "ell": ("distance", 1.143, None),
+    "ly": ("distance", 9.460528e15, 1),
+    "parsec": ("distance", 3.08567785708313e16, 1),
+    "pc": ("distance", 3.08567785708313e16, 1),
+    "Picapt": ("distance", 0.000352777777777778, None),
+    "Pica": ("distance", 0.000352777777777778, None),
+    "pica": ("distance", 0.00423333333333333, None),
+    "survey_mi": ("distance", 1609.34721869444, None),
+    # time, base second
+    "yr": ("time", 31557600, None),
+    "day": ("time", 86400, None), "d": ("time", 86400, None),
+    "hr": ("time", 3600, None),
+    "mn": ("time", 60, None), "min": ("time", 60, None),
+    "sec": ("time", 1, 1), "s": ("time", 1, 1),
+    # pressure, base pascal
+    "Pa": ("pressure", 1, 1), "p": ("pressure", 1, 1),
+    "atm": ("pressure", 101325, 1),
+    "at": ("pressure", 101325, 1),
+    "mmHg": ("pressure", 133.322387415, 1),
+    "psi": ("pressure", 6894.757293168361, None),
+    "Torr": ("pressure", 133.32236842105263, None),
+    # force, base newton
+    "N": ("force", 1, 1), "dyn": ("force", 1e-5, 1),
+    "dy": ("force", 1e-5, 1),
+    "lbf": ("force", 4.4482216152605, None),
+    "pond": ("force", 0.00980665, 1),
+    # energy, base joule
+    "J": ("energy", 1, 1), "e": ("energy", 1e-7, 1),
+    "c": ("energy", 4.184, 1), "cal": ("energy", 4.1868, 1),
+    "eV": ("energy", 1.602176634e-19, 1),
+    "ev": ("energy", 1.602176634e-19, 1),
+    "HPh": ("energy", 2684519.537696173, None),
+    "hh": ("energy", 2684519.537696173, None),
+    "Wh": ("energy", 3600, 1), "wh": ("energy", 3600, 1),
+    "flb": ("energy", 1.3558179483314003, None),
+    "BTU": ("energy", 1055.05585262, None),
+    "btu": ("energy", 1055.05585262, None),
+    # power, base watt
+    "HP": ("power", 745.6998715822702, None),
+    "h": ("power", 745.6998715822702, None),
+    "PS": ("power", 735.49875, None),
+    "W": ("power", 1, 1), "w": ("power", 1, 1),
+    # magnetism, base tesla
+    "T": ("magnetism", 1, 1), "ga": ("magnetism", 0.0001, 1),
+    # temperature is affine; factor is unused except
+    # for a prefixed kelvin (kK verified).
+    "C": ("temperature", 1, None),
+    "cel": ("temperature", 1, None),
+    "F": ("temperature", 1, None),
+    "fah": ("temperature", 1, None),
+    "K": ("temperature", 1, 1),
+    "kel": ("temperature", 1, 1),
+    "Rank": ("temperature", 1, None),
+    "Reau": ("temperature", 1, None),
+    # volume, base litre
+    "tsp": ("volume", 0.00492892159375, None),
+    "tspm": ("volume", 0.005, None),
+    "tbs": ("volume", 0.01478676478125, None),
+    "oz": ("volume", 0.0295735295625, None),
+    "cup": ("volume", 0.2365882365, None),
+    "pt": ("volume", 0.473176473, None),
+    "us_pt": ("volume", 0.473176473, None),
+    "uk_pt": ("volume", 0.56826125, None),
+    "qt": ("volume", 0.946352946, None),
+    "uk_qt": ("volume", 1.1365225, None),
+    "gal": ("volume", 3.785411784, None),
+    "uk_gal": ("volume", 4.54609, None),
+    "l": ("volume", 1, 1), "L": ("volume", 1, 1),
+    "lt": ("volume", 1, 1),
+    "ang3": ("volume", 1e-27, 3),
+    "ang^3": ("volume", 1e-27, 3),
+    "barrel": ("volume", 158.987294928, None),
+    "bushel": ("volume", 35.23907016688, None),
+    "ft3": ("volume", 28.316846592, None),
+    "ft^3": ("volume", 28.316846592, None),
+    "in3": ("volume", 0.016387064, None),
+    "in^3": ("volume", 0.016387064, None),
+    "ly3": ("volume", 8.467322986064371e50, None),
+    "ly^3": ("volume", 8.467322986064371e50, None),
+    "m3": ("volume", 1000, 3), "m^3": ("volume", 1000, 3),
+    "mi3": ("volume", 4168181825440.58, None),
+    "mi^3": ("volume", 4168181825440.58, None),
+    "yd3": ("volume", 764.554857984, None),
+    "yd^3": ("volume", 764.554857984, None),
+    "Nmi3": ("volume", 6352182208000, None),
+    "Nmi^3": ("volume", 6352182208000, None),
+    "Picapt3": ("volume", 4.3903956618655686e-08, None),
+    "Picapt^3": ("volume", 4.3903956618655686e-08, None),
+    "Pica3": ("volume", 4.3903956618655686e-08, None),
+    "Pica^3": ("volume", 4.3903956618655686e-08, None),
+    "GRT": ("volume", 2831.6846592, None),
+    "regton": ("volume", 2831.6846592, None),
+    "MTON": ("volume", 1132.67386368, None),
+    # area, base square metre
+    "uk_acre": ("area", 4046.8564224, None),
+    "us_acre": ("area", 4046.87260987425, None),
+    "acre": ("area", 4046.8564224, None),
+    "ang2": ("area", 1e-20, 2), "ang^2": ("area", 1e-20, 2),
+    "ar": ("area", 100, 1),
+    "ft2": ("area", 0.09290304, None),
+    "ft^2": ("area", 0.09290304, None),
+    "ha": ("area", 10000, None),
+    "in2": ("area", 0.00064516, None),
+    "in^2": ("area", 0.00064516, None),
+    "ly2": ("area", 8.9501590038784e31, None),
+    "ly^2": ("area", 8.9501590038784e31, None),
+    "m2": ("area", 1, 2), "m^2": ("area", 1, 2),
+    "Morgen": ("area", 2500, None),
+    "mi2": ("area", 2589988.110336, None),
+    "mi^2": ("area", 2589988.110336, None),
+    "Nmi2": ("area", 3429904, None),
+    "Nmi^2": ("area", 3429904, None),
+    "Picapt2": ("area", 1.2445216049382715e-07, None),
+    "Picapt^2": ("area", 1.2445216049382715e-07, None),
+    "Pica2": ("area", 1.2445216049382715e-07, None),
+    "Pica^2": ("area", 1.2445216049382715e-07, None),
+    "yd2": ("area", 0.83612736, None),
+    "yd^2": ("area", 0.83612736, None),
+    # information, base bit
+    "bit": ("information", 1, 1),
+    "byte": ("information", 8, 1),
+    # speed, base metre per second
+    "admkn": ("speed", 0.5144444, None),
+    "kn": ("speed", 0.5144444444444445, None),
+    "m/h": ("speed", 1 / 3600, 1),
+    "m/hr": ("speed", 1 / 3600, 1),
+    "m/s": ("speed", 1, 1), "m/sec": ("speed", 1, 1),
+    "mph": ("speed", 0.44704, None),
+}
+_CONVERT_PREFIXES = {
+    "Y": 1e24, "Z": 1e21, "E": 1e18, "P": 1e15,
+    "T": 1e12, "G": 1e9, "M": 1e6, "k": 1e3, "h": 1e2,
+    "da": 1e1, "e": 1e1, "d": 1e-1, "c": 1e-2,
+    "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12,
+    "f": 1e-15, "a": 1e-18, "z": 1e-21, "y": 1e-24,
+}
+_CONVERT_BINARY_PREFIXES = {
+    "Yi": 2 ** 80, "Zi": 2 ** 70, "Ei": 2 ** 60,
+    "Pi": 2 ** 50, "Ti": 2 ** 40, "Gi": 2 ** 30,
+    "Mi": 2 ** 20, "ki": 2 ** 10,
+}
+
+
+def _convert_unit(text):
+    """(group, factor, base name) for a CONVERT unit,
+    prefixes included; unknown is #N/A (Excel;
+    LibreOffice Err:502, verified). Exact spellings
+    win first, so "min" is a minute, "c" a calorie
+    and "h" horsepower, while "ms"/"cm"/"hm" read
+    their prefixes."""
+    if text in _CONVERT_UNITS:
+        group, factor, _power = _CONVERT_UNITS[text]
+        return group, factor, text
+    for prefixes, binary in (
+            (_CONVERT_BINARY_PREFIXES, True),
+            (_CONVERT_PREFIXES, False)):
+        for prefix in sorted(prefixes, key=len,
+                             reverse=True):
+            if not text.startswith(prefix):
+                continue
+            rest = text[len(prefix):]
+            if rest not in _CONVERT_UNITS:
+                continue
+            group, factor, power = _CONVERT_UNITS[rest]
+            if power is None:
+                continue
+            if binary and group != "information":
+                continue
+            return group, factor * prefixes[prefix] ** power, \
+                rest
+    raise _CellError("#N/A")
+
+
+def _convert_temperature(number, from_unit, to_unit):
+    """Temperature through Celsius; only the kelvin
+    takes a prefix (kK, verified)."""
+    _group, from_factor, from_base = from_unit
+    _group, to_factor, to_base = to_unit
+    if from_base in ("C", "cel"):
+        celsius = number
+    elif from_base in ("F", "fah"):
+        celsius = (number - 32) * 5 / 9
+    elif from_base in ("K", "kel"):
+        celsius = number * from_factor - 273.15
+    elif from_base == "Rank":
+        celsius = number * 5 / 9 - 273.15
+    else:  # Reau
+        celsius = number * 1.25
+    if to_base in ("C", "cel"):
+        return celsius
+    if to_base in ("F", "fah"):
+        return celsius * 9 / 5 + 32
+    if to_base in ("K", "kel"):
+        return (celsius + 273.15) / to_factor
+    if to_base == "Rank":
+        return (celsius + 273.15) * 9 / 5
+    return celsius / 1.25
+
+
+# Complex numbers ride as text ("3+4i", "3+4j"), the
+# Excel way. Parsing is strict: no spaces, suffix i
+# or j only, scientific notation in either part.
+_COMPLEX_NUM = r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
+_COMPLEX_RE = re.compile(
+    rf"^(?P<real>[+-]?{_COMPLEX_NUM})?"
+    rf"(?P<imag>[+-](?:{_COMPLEX_NUM})?[ij])?$")
+_COMPLEX_IMAG_RE = re.compile(
+    rf"^(?P<coeff>[+-]?(?:{_COMPLEX_NUM})?)(?P<suffix>[ij])$")
+
+
+def _parse_complex(value):
+    """(real, imag, suffix or None) for an IM*
+    argument; anything else is #NUM! (Excel;
+    LibreOffice Err:502, verified)."""
+    if value is None or value is _MISSING:
+        return 0.0, 0.0, None
+    if isinstance(value, bool):
+        return (1.0 if value else 0.0), 0.0, None
+    if isinstance(value, (int, float)):
+        return float(value), 0.0, None
+    if not isinstance(value, str) or not value:
+        raise _CellError("#NUM!")
+    match = _COMPLEX_IMAG_RE.match(value)
+    if match:
+        coeff = match.group("coeff")
+        imag = 1.0 if coeff in ("", "+") else \
+            -1.0 if coeff == "-" else float(coeff)
+        return 0.0, imag, match.group("suffix")
+    match = _COMPLEX_RE.match(value)
+    if not match or (match.group("real") is None
+                     and match.group("imag") is None):
+        raise _CellError("#NUM!")
+    real = float(match.group("real")) \
+        if match.group("real") else 0.0
+    imag_text = match.group("imag")
+    if not imag_text:
+        return real, 0.0, None
+    coeff = imag_text[:-1]
+    imag = 1.0 if coeff == "+" else \
+        -1.0 if coeff == "-" else float(coeff)
+    return real, imag, imag_text[-1]
+
+
+def _complex_number_text(value):
+    """15 significant digits, plain between 1e-4 and
+    1e15 and scientific outside — the COMPLEX
+    spelling verified against LibreOffice. Built
+    from the .14e form so the JS mirror, built from
+    toExponential(14), answers character for
+    character alike."""
+    if value == 0:
+        return "0"
+    sign = "-" if value < 0 else ""
+    mantissa, exponent = format(abs(value), ".14e") \
+        .split("e")
+    exponent = int(exponent)
+    digits = mantissa.replace(".", "").rstrip("0") or "0"
+    if -4 <= exponent < 15:
+        if exponent >= len(digits) - 1:
+            plain = digits + "0" * (
+                exponent - len(digits) + 1)
+        elif exponent >= 0:
+            plain = digits[:exponent + 1] + "." \
+                + digits[exponent + 1:]
+        else:
+            plain = "0." + "0" * (-exponent - 1) + digits
+        return sign + plain
+    head = digits[0] + ("." + digits[1:]
+                        if len(digits) > 1 else "")
+    return (f"{sign}{head}e"
+            f"{'+' if exponent >= 0 else '-'}"
+            f"{abs(exponent):02d}")
+
+
+def _complex_text(real, imag, suffix):
+    if imag == 0:
+        return _complex_number_text(real)
+    if real == 0:
+        if imag == 1:
+            return suffix
+        if imag == -1:
+            return "-" + suffix
+        return _complex_number_text(imag) + suffix
+    coeff = "" if abs(imag) == 1 else \
+        _complex_number_text(abs(imag))
+    return (_complex_number_text(real)
+            + ("+" if imag > 0 else "-") + coeff + suffix)
+
+
+def _complex_result(real, imag, suffix):
+    if not (math.isfinite(real) and math.isfinite(imag)):
+        raise _CellError("#NUM!")
+    return _complex_text(real, imag, suffix)
+
+
+def _complex_divide(a, b, c, d):
+    if c == 0 and d == 0:
+        raise _CellError("#NUM!")
+    scale = c * c + d * d
+    return (a * c + b * d) / scale, (b * c - a * d) / scale
+
+
+def _sinh(value):
+    try:
+        return math.sinh(value)
+    except OverflowError:
+        return math.inf if value > 0 else -math.inf
+
+
+def _cosh(value):
+    try:
+        return math.cosh(value)
+    except OverflowError:
+        return math.inf
+
+
+
 # P30-OFFICE: daily-driver formula parity. Excel/LibreOffice
 # wildcard patterns (* any run, ? one character, ~ escapes the
 # next character) drive SEARCH, COUNTIF-style criteria and exact
@@ -2501,6 +3028,16 @@ class _Evaluator:
         # exactly as Excel does. Only AGGREGATE sets
         # this, and only around its own argument.
         self._tolerant = 0
+        # P47-PERF: this evaluation's own parse cache.
+        # The spill scan parses every formula once and
+        # evaluation reuses the same tree; the global
+        # LRU (4,096) thrashes to 0 hits when a sheet
+        # holds more distinct formulas than that
+        # (measured: 5,999 formulas, 11,998 misses),
+        # so every formula was parsed twice. This
+        # cache is bounded by the workbook and freed
+        # with the evaluator — no global growth.
+        self._parse_cache: dict[str, object] = {}
         # P43-OFFICE: (sheet, ref) -> does the cell's
         # formula contain a SUBTOTAL/AGGREGATE call
         # (the nested-subtotal test, parsed once).
@@ -2555,7 +3092,7 @@ class _Evaluator:
         outer_env, self._let_env = self._let_env, []
         try:
             return self.node(
-                _parse_formula("=" + entry["ref"]), context)
+                self._parse("=" + entry["ref"]), context)
         finally:
             self._let_env = outer_env
             self._visiting_names.discard(key)
@@ -2667,9 +3204,10 @@ class _Evaluator:
         holding one (sheet-qualified included). Anything else
         is #CALC!, as calling a non-lambda is; an unknown name
         stays #NAME? from the name read itself."""
-        value = self.node(node, sheet_idx)
-        if not isinstance(value, _Lambda):
-            raise _CellError("#CALC!")
+        # P50-OFFICE: an eta-reduced name (SUM, ...)
+        # reads as a lambda here too, as in Excel.
+        value, _eta = self._aggregator(
+            node, sheet_idx, error="#CALC!")
         return value
 
     @staticmethod
@@ -2809,6 +3347,16 @@ class _Evaluator:
             raise _CellError("#NAME?")
         return self._apply_lambda(value, args, sheet_idx)
 
+    def _parse(self, raw: str):
+        """Parse through this evaluation's cache
+        (P47-PERF); errors are not cached, as with
+        the global cache."""
+        node = self._parse_cache.get(raw)
+        if node is None:
+            node = _parse_formula(raw)
+            self._parse_cache[raw] = node
+        return node
+
     # ---- P32-OFFICE visual spill ----
     def _could_spill(self, node) -> bool:  # noqa: PLR0911 — one return per node kind
         """Could this formula's value be a multi-cell array?
@@ -2847,7 +3395,14 @@ class _Evaluator:
                         "ROW", "COLUMN",
                         # P44-OFFICE: matrix results
                         # spill their array.
-                        "MMULT", "MINVERSE", "MUNIT"):
+                        "MMULT", "MINVERSE", "MUNIT",
+                        # P47-OFFICE: FREQUENCY and
+                        # EXPAND spill their array.
+                        "FREQUENCY", "EXPAND",
+                        # P50-OFFICE: aggregation
+                        # results spill their array.
+                        "GROUPBY", "PIVOTBY",
+                        "TRIMRANGE"):
                 return True
             if name == "LET" and args:
                 return self._could_spill(args[-1])
@@ -2880,7 +3435,7 @@ class _Evaluator:
                 if not raw.startswith("="):
                     continue
                 try:
-                    node = _parse_formula(raw)
+                    node = self._parse(raw)
                 except _CellError:
                     continue
                 if self._could_spill(node):
@@ -2912,7 +3467,7 @@ class _Evaluator:
         outer = self.current
         self.current = (row, col)
         try:
-            value = _guard(self.node(_parse_formula(raw), idx))
+            value = _guard(self.node(self._parse(raw), idx))
         except (_CellError, RecursionError):
             return None
         finally:
@@ -3036,19 +3591,24 @@ class _Evaluator:
             self.cache[key] = exc
             raise exc
         if isinstance(anchor, _Array):
+            if isinstance(anchor[0], _CellError):
+                self.cache[key] = anchor[0]
+                raise anchor[0]
             self.cache[key] = anchor[0]
             return anchor[0]
         self.visiting.add(key)
         outer = self.current
         self.current = (row, col)
         try:
-            value = _guard(self.node(_parse_formula(raw), sheet_idx))
+            value = _guard(self.node(self._parse(raw), sheet_idx))
             if isinstance(value, _Lambda) or value is _OMITTED:
                 # A lambda nobody called (P33-OFFICE): Excel
                 # shows #CALC!, never a made-up value.
                 raise _CellError("#CALC!")  # noqa: TRY301
             if value is _MISSING:
                 value = 0
+            if isinstance(value, _CellError):
+                raise value
             if isinstance(value, list):
                 if len(value) == 1:
                     value = 0 if value[0] is _MISSING else value[0]
@@ -3063,6 +3623,8 @@ class _Evaluator:
                     if landed == "#SPILL!":
                         raise _CellError("#SPILL!")  # noqa: TRY301
                     value = shaped[0]
+            if isinstance(value, _CellError):
+                raise value
         except _CellError as exc:
             self.cache[key] = exc
             raise
@@ -3293,7 +3855,7 @@ class _Evaluator:
             outer = self.current
             self.current = (row, col)
             try:
-                value = self.node(_parse_formula(raw), idx)
+                value = self.node(self._parse(raw), idx)
             finally:
                 self.visiting.discard(key)
                 self.current = outer
@@ -3761,7 +4323,13 @@ class _Evaluator:
             if name == "COUNTA":
                 return sum(1 for v in self.flat(args, sheet_idx)
                            if v is not None and v != "")
-            nums = self.numbers(args, sheet_idx)
+            flat = self.flat(args, sheet_idx)
+            if name != "COUNT":
+                for item in flat:
+                    if isinstance(item, _CellError):
+                        raise item
+            nums = [n for v in flat
+                    if (n := _agg_number(v)) is not None]
             if name == "SUM":
                 return _guard(sum(nums))
             if name == "COUNT":
@@ -3968,7 +4536,7 @@ class _Evaluator:
             self._visiting_names.add(key)
             try:
                 return self._ref_bounds(
-                    _parse_formula("=" + entry["ref"]), context)
+                    self._parse("=" + entry["ref"]), context)
             finally:
                 self._visiting_names.discard(key)
         if node[0] == "call" and node[1] == "OFFSET":
@@ -7342,7 +7910,7 @@ class _Evaluator:
             found = False
             if raw.startswith("="):
                 try:
-                    stack = [_parse_formula(raw)]
+                    stack = [self._parse(raw)]
                 except _CellError:
                     stack = []
                 while stack and not found:
@@ -7864,7 +8432,7 @@ class _Evaluator:
                 raise _CellError("#VALUE!")
             delta = record_row - (db_bounds[1] + 1)
             value = self.node(
-                shifted(_parse_formula(raw), delta), idx)
+                shifted(self._parse(raw), delta), idx)
             if isinstance(value, list):
                 if len(value) != 1:
                     raise _CellError("#VALUE!")
@@ -7949,6 +8517,1624 @@ class _Evaluator:
         return _guard(math.sqrt(variance)
                       if name.startswith("DSTDEV")
                       else variance)
+
+    def _p45_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P45-OFFICE: the engineering conversions
+        # recorded in P44 — BIN2DEC/HEX2DEC/OCT2DEC and
+        # kin, CONVERT, COMPLEX and the IM* complex
+        # family. Semantics verified against
+        # LibreOffice 24.2.7.2; where Excel and
+        # LibreOffice differ, Excel wins: invalid
+        # digits, out-of-range values and bad places
+        # are #NUM! (LibreOffice Err:502), an unknown
+        # or incompatible CONVERT unit is #N/A
+        # (Err:502), CONVERT factors are the exact
+        # definitions (LibreOffice carries slightly
+        # stale constants for a few units, and its
+        # flb/MTON factors are wrong), and a complex
+        # coefficient of 1 is omitted (LibreOffice
+        # writes 2+1i from IMSQRT/IMPOWER). IMDIV is
+        # Excel's quotient; IMQUOTIENT and IMCOTH are
+        # not Excel/LibreOffice functions (#NAME?
+        # there, verified) and calculate in Sangam
+        # only. Everything else is pre-2007 and rides
+        # bare in XLSX and ODS (verified, the
+        # IMSINH/IMCOSH/IMTAN/IMCOT/IMSEC/IMCSC/
+        # IMSECH/IMCSCH group included: bare
+        # calculates in LibreOffice, _xlfn. reads
+        # #NAME? there).
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def scalar(i):
+            return self.scalar(args[i], sheet_idx)
+
+        # ---- base conversions ----
+        if name in _BASE_CONVERSIONS:
+            src, dst = _BASE_CONVERSIONS[name]
+            arity(1, 2 if dst != "DEC" else 1)
+            places = None
+            if len(args) == 2:
+                raw_places = scalar(1)
+                if raw_places is not _MISSING:
+                    if isinstance(raw_places, bool):
+                        raise _CellError("#NUM!")
+                    places = int(_to_number(raw_places))
+                    if not 1 <= places <= 10:
+                        raise _CellError("#NUM!")
+            if src == "DEC":
+                value = int(_to_number(scalar(0)))
+            else:
+                raw = scalar(0)
+                if isinstance(raw, bool):
+                    text = "1" if raw else "0"
+                elif isinstance(raw, (int, float)):
+                    if raw < 0 or int(raw) != raw:
+                        raise _CellError("#NUM!")
+                    text = str(int(raw))
+                elif isinstance(raw, str):
+                    text = raw
+                elif raw is None or raw is _MISSING:
+                    text = ""
+                else:
+                    raise _CellError("#NUM!")
+                base, width = _BASE_WIDTHS[src]
+                digits = "0123456789ABCDEF"[:base]
+                if len(text) > 10 or any(
+                        char not in digits
+                        for char in text.upper()):
+                    raise _CellError("#NUM!")
+                unsigned = int(text, base) if text else 0
+                # A full-width value whose top bit is set
+                # is negative (two's complement).
+                value = unsigned - (1 << width) \
+                    if unsigned >= (1 << (width - 1)) \
+                    else unsigned
+            if dst == "DEC":
+                return value
+            base, width = _BASE_WIDTHS[dst]
+            low, high = -(1 << (width - 1)), \
+                (1 << (width - 1)) - 1
+            if not low <= value <= high:
+                raise _CellError("#NUM!")
+            digits = "0123456789ABCDEF"
+            if value < 0:
+                # Negative answers are always the full
+                # 10-character two's complement; places
+                # is validated above but ignored here
+                # (verified).
+                rest = value + (1 << width)
+                out = ""
+                for _ in range(10):
+                    out = digits[rest % base] + out
+                    rest //= base
+                return out
+            out = digits[0] if value == 0 else ""
+            rest = value
+            while rest:
+                out = digits[rest % base] + out
+                rest //= base
+            if places is not None:
+                if places < len(out):
+                    raise _CellError("#NUM!")
+                out = out.rjust(places, "0")
+            return out
+
+        # ---- CONVERT ----
+        if name == "CONVERT":
+            arity(3)
+            number = _to_number(scalar(0))
+            units = []
+            for i in (1, 2):
+                raw = scalar(i)
+                if not isinstance(raw, str):
+                    raise _CellError("#N/A")
+                units.append(_convert_unit(raw))
+            (from_group, from_factor, _from_base), \
+                (to_group, to_factor, _to_base) = units
+            if from_group != to_group:
+                raise _CellError("#N/A")
+            if from_group == "temperature":
+                return _guard(_convert_temperature(
+                    number, units[0], units[1]))
+            return _guard(number * from_factor / to_factor)
+
+        # ---- COMPLEX and the IM* family ----
+        if name == "COMPLEX":
+            arity(2, 3)
+            real = _to_number(scalar(0))
+            imag = _to_number(scalar(1))
+            suffix = "i"
+            if len(args) == 3:
+                raw = scalar(2)
+                if raw is not _MISSING:
+                    if raw not in ("i", "j"):
+                        raise _CellError("#VALUE!")
+                    suffix = raw
+            return _complex_text(real, imag, suffix)
+
+        def complex_arg(i):
+            return _parse_complex(scalar(i))
+
+        if name in ("IMSUM", "IMPRODUCT"):
+            if not args:
+                raise _CellError("#VALUE!")
+            parts = [complex_arg(i)
+                     for i in range(len(args))]
+            suffix = next(
+                (s for _r, _i, s in parts if s), "i")
+            if name == "IMSUM":
+                real = sum(r for r, _i, _s in parts)
+                imag = sum(i for _r, i, _s in parts)
+            else:
+                real, imag = 1.0, 0.0
+                for r, i, _s in parts:
+                    real, imag = real * r - imag * i, \
+                        real * i + imag * r
+            return _complex_result(real, imag, suffix)
+
+        if name in ("IMSUB", "IMDIV", "IMQUOTIENT"):
+            arity(2)
+            (a, b, suffix_a), (c, d, suffix_b) = \
+                complex_arg(0), complex_arg(1)
+            suffix = suffix_a or suffix_b or "i"
+            if name == "IMSUB":
+                return _complex_result(
+                    a - c, b - d, suffix)
+            return _complex_result(
+                *_complex_divide(a, b, c, d), suffix)
+
+        if name == "IMPOWER":
+            arity(2)
+            a, b, suffix = complex_arg(0)
+            power = _to_number(scalar(1))
+            if a == 0 and b == 0:
+                if power <= 0:
+                    raise _CellError("#NUM!")
+                return _complex_result(0, 0, suffix or "i")
+            radius = math.hypot(a, b) ** power
+            angle = power * math.atan2(b, a)
+            return _complex_result(
+                radius * math.cos(angle),
+                radius * math.sin(angle), suffix or "i")
+
+        arity(1)
+        a, b, suffix = complex_arg(0)
+        suffix = suffix or "i"
+        if name == "IMABS":
+            return _guard(math.hypot(a, b))
+        if name == "IMREAL":
+            return _guard(a)
+        if name == "IMAGINARY":
+            return _guard(b)
+        if name == "IMARGUMENT":
+            if a == 0 and b == 0:
+                raise _CellError("#NUM!")
+            return math.atan2(b, a)
+        if name == "IMCONJUGATE":
+            return _complex_result(a, -b, suffix)
+        if name == "IMEXP":
+            scale = math.exp(a) if a < 710 else math.inf
+            return _complex_result(
+                scale * math.cos(b), scale * math.sin(b),
+                suffix)
+        if name in ("IMLN", "IMLOG10", "IMLOG2"):
+            if a == 0 and b == 0:
+                raise _CellError("#NUM!")
+            radius = math.hypot(a, b)
+            angle = math.atan2(b, a)
+            if name == "IMLN":
+                return _complex_result(
+                    math.log(radius), angle, suffix)
+            if name == "IMLOG10":
+                return _complex_result(
+                    math.log10(radius),
+                    angle / math.log(10), suffix)
+            return _complex_result(
+                math.log2(radius), angle / math.log(2),
+                suffix)
+        if name == "IMSQRT":
+            radius = math.hypot(a, b)
+            real = math.sqrt((radius + a) / 2)
+            imag = math.sqrt((radius - a) / 2)
+            if b < 0:
+                imag = -imag
+            return _complex_result(real, imag, suffix)
+        # Trig and hyperbolic family, via sin/cos and
+        # sinh/cosh pairs so both engines take the
+        # same steps.
+        def pair(kind):
+            if kind == "sin":
+                return (math.sin(a) * _cosh(b),
+                        math.cos(a) * _sinh(b))
+            if kind == "cos":
+                return (math.cos(a) * _cosh(b),
+                        -math.sin(a) * _sinh(b))
+            if kind == "sinh":
+                return (_sinh(a) * math.cos(b),
+                        _cosh(a) * math.sin(b))
+            return (_cosh(a) * math.cos(b),
+                    _sinh(a) * math.sin(b))
+
+        shapes = {
+            "IMSIN": ("sin", None), "IMCOS": ("cos", None),
+            "IMSINH": ("sinh", None),
+            "IMCOSH": ("cosh", None),
+            "IMTAN": ("sin", "cos"),
+            "IMCOT": ("cos", "sin"),
+            "IMSEC": (None, "cos"),
+            "IMCSC": (None, "sin"),
+            "IMSECH": (None, "cosh"),
+            "IMCSCH": (None, "sinh"),
+            "IMCOTH": ("cosh", "sinh"),
+        }
+        top, bottom = shapes[name]
+        if bottom is None:
+            real, imag = pair(top)
+            return _complex_result(real, imag, suffix)
+        num_r, num_i = (1.0, 0.0) if top is None \
+            else pair(top)
+        den_r, den_i = pair(bottom)
+        return _complex_result(
+            *_complex_divide(num_r, num_i, den_r, den_i),
+            suffix)
+
+    def _p46_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P46-OFFICE: the recorded tail — SUMX2MY2/
+        # SUMX2PY2/SUMXMY2, RANDARRAY and ARRAYTOTEXT/
+        # VALUETOTEXT/NUMBERVALUE. SUMX* are pre-2007
+        # and ride bare in XLSX and ODS (verified in
+        # LibreOffice 24.2.7.2 both directions).
+        # NUMBERVALUE is Excel 2013: _xlfn. in XLSX
+        # (bare reads #NAME? in LibreOffice, verified),
+        # bare in ODS where LibreOffice calculates it
+        # natively (verified; its ODS->XLSX conversion
+        # writes _xlfn.NUMBERVALUE). RANDARRAY rides
+        # _xlfn._xlws. and ARRAYTOTEXT/VALUETOTEXT
+        # _xlfn. in XLSX, preserved under the same
+        # spellings in ODS: LibreOffice 24.2 cannot
+        # calculate those three in either format or
+        # spelling (verified #NAME?), so their
+        # semantics follow Excel's documented
+        # behaviour and the ODS export note names
+        # them. Where Excel and LibreOffice differ on
+        # NUMBERVALUE, Excel wins: an empty text is 0
+        # (LibreOffice #VALUE!), only the first
+        # character of a separator argument counts
+        # (LibreOffice Err:502), and omitted
+        # separators are the English "." and ","
+        # (LibreOffice reads its locale, which under
+        # a POSIX locale rejects "1,000.5" outright).
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def scalar(i):
+            return self.scalar(args[i], sheet_idx)
+
+        # ---- SUMX2MY2 / SUMX2PY2 / SUMXMY2 ----
+        if name in ("SUMX2MY2", "SUMX2PY2", "SUMXMY2"):
+            arity(2)
+            grids = [self._grid(arg, sheet_idx)
+                     for arg in args]
+            shape = (len(grids[0]), len(grids[0][0]))
+            if (len(grids[1]), len(grids[1][0])) != shape:
+                raise _CellError("#VALUE!")
+
+            def element(value):
+                # Verified: an empty cell is 0, TRUE is
+                # 1, numeric text counts, plain text is
+                # #VALUE! (unlike SUMPRODUCT's 0), and
+                # an error cell propagates.
+                if isinstance(value, date):
+                    return _a_number(value)
+                return _to_number(value)
+
+            total = 0
+            for r in range(shape[0]):
+                for c in range(shape[1]):
+                    x = element(grids[0][r][c])
+                    y = element(grids[1][r][c])
+                    if name == "SUMX2MY2":
+                        total += x * x - y * y
+                    elif name == "SUMX2PY2":
+                        total += x * x + y * y
+                    else:
+                        total += (x - y) * (x - y)
+            return _guard(total)
+
+        # ---- RANDARRAY ----
+        if name == "RANDARRAY":
+            # Volatile, honestly, like RAND (P37-OFFICE):
+            # a fresh draw on every recalculation.
+            arity(0, 5)
+
+            def dimension(i):
+                if i >= len(args):
+                    return 1
+                raw = scalar(i)
+                if raw is _MISSING:
+                    return 1
+                if raw is None:
+                    # A blank cell reference is #CALC!
+                    # in Excel, unlike an omitted
+                    # argument.
+                    raise _CellError("#CALC!")
+                return int(_to_number(raw))
+
+            rows, cols = dimension(0), dimension(1)
+            if rows < 1 or cols < 1:
+                raise _CellError("#CALC!")
+            if rows * cols > MAX_RANGE_CELLS:
+                raise _CellError("#VALUE!")
+
+            def bound(i, default):
+                if i >= len(args):
+                    return default
+                raw = scalar(i)
+                if raw is _MISSING or raw is None:
+                    return default
+                return _to_number(raw)
+
+            low, high = bound(2, 0), bound(3, 1)
+            whole = False
+            if len(args) == 5:
+                raw = scalar(4)
+                if raw is not _MISSING and raw is not None:
+                    whole = _to_bool(raw)
+            if low > high:
+                raise _CellError("#VALUE!")
+            if whole and (int(low) != low
+                          or int(high) != high):
+                raise _CellError("#VALUE!")
+            if whole:
+                values = [random.randint(int(low), int(high))
+                          for _ in range(rows * cols)]
+            else:
+                values = [_guard(low + random.random()
+                                  * (high - low))
+                          for _ in range(rows * cols)]
+            return _Array(values, rows, cols)
+
+        # ---- ARRAYTOTEXT / VALUETOTEXT ----
+        if name in ("ARRAYTOTEXT", "VALUETOTEXT"):
+            arity(1, 2)
+            fmt = 0
+            if len(args) == 2:
+                raw = scalar(1)
+                if raw is not _MISSING and raw is not None:
+                    fmt = int(_to_number(raw))
+                if fmt not in (0, 1):
+                    raise _CellError("#VALUE!")
+
+            def render(value):  # noqa: PLR0911 — one return per value kind
+                # Errors render as their code text, as
+                # in Excel — they never propagate here.
+                if isinstance(value, _CellError):
+                    return value.code
+                if isinstance(value, _Lambda):
+                    raise _CellError("#CALC!")
+                if value is _OMITTED:
+                    raise _CellError("#VALUE!")
+                if value is None or value is _MISSING:
+                    return ""
+                if isinstance(value, bool):
+                    return "TRUE" if value else "FALSE"
+                if isinstance(value, date):
+                    # General format shows the serial.
+                    return _complex_number_text(
+                        _a_number(value))
+                if isinstance(value, (int, float)):
+                    return _complex_number_text(value)
+                text = str(value)
+                if fmt == 1:
+                    return '"' + text.replace(
+                        '"', '""') + '"'
+                return text
+
+            # Tolerant evaluation: error cells ride as
+            # elements so they can render as text.
+            self._tolerant += 1
+            try:
+                try:
+                    value = self.node(args[0], sheet_idx)
+                except _CellError as exc:
+                    value = exc
+            finally:
+                self._tolerant -= 1
+            if name == "VALUETOTEXT":
+                if isinstance(value, list):
+                    rendered = [render(v) for v in value]
+                    if isinstance(value, _Array):
+                        return _Array(rendered, value.rows,
+                                      value.cols)
+                    return _Array(rendered, 1, len(rendered))
+                return _guard(render(value))
+            if isinstance(value, _Array):
+                grid = value.grid()
+            elif isinstance(value, list):
+                grid = [list(value)]
+            elif value is None or value is _MISSING:
+                # A lone blank is #VALUE! in Excel
+                # (ARRAYTOTEXT("") is {""} strict).
+                raise _CellError("#VALUE!")
+            else:
+                grid = [[value]]
+            if fmt == 0:
+                return _guard(", ".join(
+                    render(v) for row in grid for v in row))
+            return _guard("{" + ";".join(
+                ",".join(render(v) for v in row)
+                for row in grid) + "}")
+
+        # ---- NUMBERVALUE ----
+        arity(1, 3)
+        separators = []
+        for i, default in ((1, "."), (2, ",")):
+            if i >= len(args):
+                separators.append(default)
+                continue
+            raw = scalar(i)
+            if raw is _MISSING or raw is None:
+                separators.append(default)
+            elif isinstance(raw, str) and raw:
+                # Only the first character counts
+                # (Excel; LibreOffice Err:502).
+                separators.append(raw[0])
+            else:
+                raise _CellError("#VALUE!")
+        decimal_sep, group_sep = separators
+        if decimal_sep == group_sep:
+            raise _CellError("#VALUE!")
+
+        def parse(value):  # noqa: PLR0912 — one branch per text shape
+            if isinstance(value, _CellError):
+                raise value
+            if isinstance(value, _Lambda):
+                raise _CellError("#CALC!")
+            if value is _OMITTED:
+                raise _CellError("#VALUE!")
+            if value is None or value is _MISSING:
+                return 0
+            if isinstance(value, (bool, int, float, date)):
+                # A non-text value passes through
+                # (TRUE verified in LibreOffice).
+                return value
+            text = str(value).replace(" ", "")
+            if not text:
+                # Empty text is 0 in Excel
+                # (LibreOffice #VALUE!).
+                return 0
+            percent = 0
+            while text.endswith("%"):
+                percent += 1
+                text = text[:-1]
+            if not text:
+                return 0
+            sign = 1
+            if text[0] in "+-":
+                sign = -1 if text[0] == "-" else 1
+                text = text[1:]
+            exponent = 0
+            if decimal_sep not in "eE" \
+                    and group_sep not in "eE":
+                for marker in ("e", "E"):
+                    if marker in text:
+                        text, _sep, exp_text = \
+                            text.partition(marker)
+                        if not re.fullmatch(
+                                r"[+-]?\d+", exp_text):
+                            raise _CellError("#VALUE!")
+                        exponent = int(exp_text)
+                        break
+            if text.count(decimal_sep) > 1:
+                raise _CellError("#VALUE!")
+            whole, _sep, fraction = text.partition(
+                decimal_sep)
+            if group_sep in fraction:
+                raise _CellError("#VALUE!")
+            whole = whole.replace(group_sep, "")
+            if not whole and not fraction:
+                raise _CellError("#VALUE!")
+            if not whole.isdigit() and whole:
+                raise _CellError("#VALUE!")
+            if not fraction.isdigit() and fraction:
+                raise _CellError("#VALUE!")
+            number = float(
+                f"{whole or '0'}.{fraction or '0'}"
+                f"e{exponent}")
+            return _guard(sign * number / 100 ** percent)
+
+        value = self.node(args[0], sheet_idx)
+        if isinstance(value, list):
+            parsed = [parse(v) for v in value]
+            if isinstance(value, _Array):
+                return _Array(parsed, value.rows,
+                              value.cols)
+            return _Array(parsed, 1, len(parsed))
+        return parse(value)
+
+    def _p47_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P47-OFFICE: the next recorded #NAME? family —
+        # BESSELI/J/K/Y, DELTA, GESTEP, FREQUENCY and
+        # REPLACE are pre-2007 and ride bare in XLSX and
+        # ODS (verified calculating in LibreOffice
+        # 24.2.7.2 both formats). EXPAND (Excel 365)
+        # rides _xlfn._xlws. and ENCODEURL (Excel 2013)
+        # _xlfn. in XLSX. EXPAND is preserved under
+        # that spelling in ODS, where LibreOffice 24.2
+        # reads it #NAME? (verified) and the export
+        # note names it; ENCODEURL rides
+        # COM.MICROSOFT. in ODS and LibreOffice
+        # calculates it in both formats (verified).
+        # Bessel K/Y at x <= 0 and a negative order are
+        # #NUM! in Excel (LibreOffice Err:502, verified).
+        # Sangam's Bessel values are the accurate series
+        # values; LibreOffice/Excel BESSELK differs by
+        # about 1e-8 relative (their approximation).
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def scalar(i):
+            return self.scalar(args[i], sheet_idx)
+
+        def num(i):
+            value = scalar(i)
+            if isinstance(value, date):
+                return _a_number(value)
+            return _to_number(value)
+
+        # ---- BESSELI / BESSELJ / BESSELK / BESSELY ----
+        if name in ("BESSELI", "BESSELJ", "BESSELK",
+                    "BESSELY"):
+            arity(2)
+            x = float(num(0))
+            order = int(num(1))
+            if order < 0:
+                raise _CellError("#NUM!")
+            kind = name[-1]
+            if kind in ("K", "Y") and x <= 0:
+                raise _CellError("#NUM!")
+            return _guard(_bessel(kind, x, order))
+
+        # ---- DELTA / GESTEP ----
+        if name in ("DELTA", "GESTEP"):
+            arity(1, 2)
+            value = num(0)
+            other = num(1) if len(args) == 2 else 0
+            if name == "DELTA":
+                return 1 if value == other else 0
+            return 1 if value >= other else 0
+
+        # ---- FREQUENCY ----
+        if name == "FREQUENCY":
+            arity(2)
+
+            def readings(arg):
+                # A range/array reads element by element:
+                # numbers and booleans count, text and
+                # blanks are ignored (verified). A scalar
+                # must be a number: scalar text or a blank
+                # reference is #VALUE! (verified).
+                value = self.node(arg, sheet_idx)
+                if isinstance(value, list):
+                    out = []
+                    for item in value:
+                        if isinstance(item, _CellError):
+                            raise item
+                        if isinstance(item, bool):
+                            out.append(1 if item else 0)
+                        elif isinstance(item, (int, float)):
+                            out.append(item)
+                        elif isinstance(item, date):
+                            out.append(_a_number(item))
+                    return out
+                if isinstance(value, bool):
+                    return [1 if value else 0]
+                if isinstance(value, (int, float)):
+                    return [value]
+                if isinstance(value, date):
+                    return [_a_number(value)]
+                raise _CellError("#VALUE!")
+
+            data = readings(args[0])
+            bins = sorted(readings(args[1]))
+            counts = []
+            counted = 0
+            for edge in bins:
+                upto = sum(1 for v in data if v <= edge)
+                counts.append(upto - counted)
+                counted = upto
+            counts.append(len(data) - counted)
+            return _Array(counts, len(counts), 1)
+
+        # ---- REPLACE ----
+        if name == "REPLACE":
+            arity(4)
+            text = _to_text(scalar(0))
+            start = int(num(1))
+            count = int(num(2))
+            if start < 1 or count < 0:
+                raise _CellError("#VALUE!")
+            new = _to_text(scalar(3))
+            return _guard(text[:start - 1] + new
+                          + text[start - 1 + count:])
+
+        # ---- EXPAND ----
+        if name == "EXPAND":
+            arity(2, 4)
+            grid = self._grid(args[0], sheet_idx)
+            cur_rows = len(grid)
+            cur_cols = len(grid[0]) if grid else 0
+
+            def dimension(i, current):
+                if i >= len(args):
+                    return current
+                raw = scalar(i)
+                if raw is _MISSING:
+                    return current
+                return int(_to_number(raw))
+
+            rows = dimension(1, cur_rows)
+            cols = dimension(2, cur_cols)
+            if rows < cur_rows or cols < cur_cols:
+                raise _CellError("#VALUE!")
+            if rows * cols > MAX_RANGE_CELLS:
+                raise _CellError("#VALUE!")
+            pad = _CellError("#N/A")
+            if len(args) == 4:
+                try:
+                    raw = self.node(args[3], sheet_idx)
+                except _CellError as exc:
+                    raw = exc
+                if isinstance(raw, list):
+                    if len(raw) != 1:
+                        raise _CellError("#VALUE!")
+                    raw = raw[0]
+                if isinstance(raw, _Lambda):
+                    raise _CellError("#CALC!")
+                if raw is not _MISSING:
+                    pad = raw
+            out = []
+            for r in range(rows):
+                for c in range(cols):
+                    if r < cur_rows and c < cur_cols:
+                        out.append(grid[r][c])
+                    else:
+                        out.append(pad)
+            return _Array(out, rows, cols)
+
+        # ---- ENCODEURL ----
+        arity(1)
+
+        def encode(value):
+            if isinstance(value, _CellError):
+                raise value
+            text = _to_text(value)
+            safe = ("ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                    "abcdefghijklmnopqrstuvwxyz"
+                    "0123456789-_.~")
+            return _guard("".join(
+                chr(byte) if chr(byte) in safe
+                else f"%{byte:02X}"
+                for byte in text.encode("utf-8")))
+
+        value = self.node(args[0], sheet_idx)
+        if isinstance(value, list):
+            encoded = [encode(v) for v in value]
+            if isinstance(value, _Array):
+                return _Array(encoded, value.rows,
+                              value.cols)
+            return _Array(encoded, 1, len(encoded))
+        return encode(value)
+
+    def _p48_call(self, name, args, sheet_idx):  # noqa: PLR0911,PLR0912 — one branch per function shape
+        # P48-OFFICE: the reference-inspection family —
+        # HYPERLINK and AREAS are pre-2007 and ride bare
+        # in XLSX and ODS (verified calculating in
+        # LibreOffice 24.2.7.2 both formats);
+        # ISFORMULA, FORMULATEXT, SHEET and SHEETS are
+        # Excel 2013 and ride _xlfn. in XLSX (bare
+        # reads #NAME? in LibreOffice, verified), bare
+        # in ODS except FORMULATEXT, whose native ODS
+        # spelling is FORMULA (verified by conversion
+        # both ways). CELL/INFO stay #NAME?: INFO's
+        # system/release and CELL's filename/format
+        # answers would need Sangam to fake an Excel
+        # platform identity or invent format codes.
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def bounds():
+            # The reference the argument points at, or
+            # None when it is not a reference at all (a
+            # plain value, an unknown name). A reference
+            # outside the sheet stays #REF!.
+            try:
+                return self._ref_bounds(args[0], sheet_idx)
+            except _CellError as exc:
+                if exc.code in ("#VALUE!", "#NAME?"):
+                    return None
+                raise
+
+        # ---- HYPERLINK ----
+        if name == "HYPERLINK":
+            arity(1, 2)
+            link = _to_text(self.scalar(args[0], sheet_idx))
+            if len(args) == 2:
+                return _guard(_to_text(
+                    self.scalar(args[1], sheet_idx)))
+            return _guard(link)
+
+        # ---- ISFORMULA / FORMULATEXT ----
+        if name in ("ISFORMULA", "FORMULATEXT"):
+            arity(1)
+            found = bounds()
+            if found is None:
+                # A plain value holds no formula
+                # (verified): ISFORMULA is FALSE,
+                # FORMULATEXT is #N/A.
+                if name == "ISFORMULA":
+                    return False
+                raise _CellError("#N/A")
+            idx, r1, c1, r2, c2 = found
+            if r1 != r2 or c1 != c2:
+                # A range is not one formula cell:
+                # ISFORMULA is FALSE, FORMULATEXT is
+                # #VALUE! (both verified).
+                if name == "ISFORMULA":
+                    return False
+                raise _CellError("#VALUE!")
+            cell = self.wb["sheets"][idx]["cells"].get(
+                make_ref(r1, c1))
+            raw = cell.get("v", "") if cell else ""
+            if not isinstance(raw, str) \
+                    or not raw.startswith("="):
+                if name == "ISFORMULA":
+                    return False
+                raise _CellError("#N/A")
+            return True if name == "ISFORMULA" else _guard(raw)
+
+        # ---- SHEET / SHEETS ----
+        if name in ("SHEET", "SHEETS"):
+            arity(0, 1)
+            if not args:
+                return sheet_idx + 1 if name == "SHEET" \
+                    else len(self.wb["sheets"])
+            found = bounds()
+            if found is not None:
+                # SHEETS of a reference counts the sheets
+                # it spans — one here, as 3-D references
+                # do not parse yet (verified).
+                return found[0] + 1 if name == "SHEET" else 1
+            if name == "SHEET":
+                # A sheet name as text reads that sheet
+                # (verified); an unknown name is #N/A
+                # (LibreOffice Err:502, verified).
+                value = self.scalar(args[0], sheet_idx)
+                if isinstance(value, str) \
+                        and value.lower() in self.by_name:
+                    return self.by_name[value.lower()] + 1
+                if isinstance(value, str):
+                    raise _CellError("#N/A")
+            raise _CellError("#VALUE!")
+
+        # ---- AREAS ----
+        arity(1)
+        if bounds() is None:
+            raise _CellError("#VALUE!")
+        # One reference, one area: union references
+        # (A1:B2,D1:E2) do not parse yet, so AREAS
+        # cannot count more until they do.
+        return 1
+
+    def _p49_call(self, name, args, sheet_idx):  # noqa: PLR0911,PLR0912,PLR0915 — one branch per function shape
+        # P49-OFFICE: the DBCS/width text family recorded
+        # in P48. LEFTB/RIGHTB/MIDB/LENB/FINDB/SEARCHB/
+        # REPLACEB, ASC and JIS are pre-2007 and ride
+        # bare in XLSX and ODS (verified calculating in
+        # LibreOffice 24.2.7.2). BAHTTEXT bare reads
+        # #NAME? there; _xlfn. in XLSX and
+        # COM.MICROSOFT. in ODS calculate (verified).
+        # PHONETIC reads #NAME? there in every spelling
+        # (verified); Sangam stores no furigana reading,
+        # so it returns the cell text itself, Excel's
+        # answer when no reading is stored, and the ODS
+        # export note names it. CELL/INFO stay #NAME?
+        # (P48 record: no faked platform identity).
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def scalar(i):
+            return self.scalar(args[i], sheet_idx)
+
+        def num(i):
+            return _to_number(scalar(i))
+
+        # LibreOffice's byte-width table, extracted
+        # whole-BMP by probe (LENB of every codepoint):
+        # width 2 exactly on these ranges, astral
+        # characters count 4, everything else 1.
+        wide = ((0x1100, 0x11FF), (0x2E80, 0x2FDF),
+                (0x2FF0, 0x31EF), (0x3200, 0x4DBF),
+                (0x4E00, 0xA4CF), (0xAC00, 0xD7AF),
+                (0xE000, 0xFAFF), (0xFE30, 0xFE4F),
+                (0xFF00, 0xFFEF))
+
+        def width(char):
+            code = ord(char)
+            if code > 0xFFFF:
+                return 4
+            return 2 if any(lo <= code <= hi
+                            for lo, hi in wide) else 1
+
+        def byte_len(text):
+            return sum(width(char) for char in text)
+
+        def byte_slice(text, start, end):
+            # Bytes [start, end); a character only half
+            # inside reads as one space (verified).
+            out, offset = [], 0
+            for char in text:
+                size = width(char)
+                if offset >= start and offset + size <= end:
+                    out.append(char)
+                elif offset < end and offset + size > start:
+                    out.append(" ")
+                offset += size
+            return "".join(out)
+
+        # ---- LENB / LEFTB / RIGHTB / MIDB ----
+        if name == "LENB":
+            arity(1)
+            return byte_len(_to_text(scalar(0)))
+        if name in ("LEFTB", "RIGHTB"):
+            arity(1, 2)
+            text = _to_text(scalar(0))
+            count = int(num(1)) if len(args) == 2 else 1
+            if count < 0:
+                raise _CellError("#VALUE!")
+            if name == "LEFTB":
+                return _guard(byte_slice(text, 0, count))
+            return _guard(byte_slice(
+                text, byte_len(text) - count,
+                byte_len(text)))
+        if name == "MIDB":
+            arity(3)
+            text = _to_text(scalar(0))
+            start, count = int(num(1)), int(num(2))
+            if start < 1 or count < 0:
+                raise _CellError("#VALUE!")
+            return _guard(byte_slice(
+                text, start - 1, start - 1 + count))
+
+        # ---- FINDB / SEARCHB ----
+        if name in ("FINDB", "SEARCHB"):
+            arity(2, 3)
+            needle = _to_text(scalar(0))
+            haystack = _to_text(scalar(1))
+            start = int(num(2)) if len(args) == 3 else 1
+            if start < 1 or start > byte_len(haystack) + 1:
+                raise _CellError("#VALUE!")
+            if not needle:
+                # Excel FIND/SEARCH of "" is the start
+                # position; LibreOffice FINDB("") is
+                # #VALUE! (verified) — Excel kept.
+                return start
+            offset = 0
+            for index, char in enumerate(haystack):
+                if offset >= start - 1:
+                    if name == "FINDB":
+                        hit = haystack.startswith(
+                            needle, index)
+                    else:
+                        hit = re.match(
+                            _wildcard_regex(needle),
+                            haystack[index:],
+                            re.IGNORECASE | re.DOTALL)
+                    if hit:
+                        return offset + 1
+                offset += width(char)
+            raise _CellError("#VALUE!")
+
+        # ---- REPLACEB ----
+        if name == "REPLACEB":
+            arity(4)
+            text = _to_text(scalar(0))
+            start, count = int(num(1)), int(num(2))
+            if start < 1 or count < 0:
+                raise _CellError("#VALUE!")
+            new = _to_text(scalar(3))
+            # A start past the end appends, as REPLACE
+            # does here; LibreOffice REPLACEB errors
+            # there (verified) — Excel kept.
+            return _guard(
+                byte_slice(text, 0, start - 1) + new
+                + byte_slice(text, start - 1 + count,
+                             byte_len(text)))
+
+        # Half-width katakana FF61-FF9F and their
+        # full-width forms, in codepoint order.
+        half = ("｡｢｣､･ｦｧｨｩｪｫｬｭｮｯｰ"
+                "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄ"
+                "ﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖ"
+                "ﾗﾘﾙﾚﾛﾜﾝﾞﾟ")
+        full = ("。「」、・ヲァィゥェォャュョッー"
+                "アイウエオカキクケコサシスセソタチツテト"
+                "ナニヌネノハヒフヘホマミムメモヤユヨ"
+                "ラリルレロワン゛゜")
+        to_full = dict(zip(half, full, strict=True))
+        to_half = {v: k for k, v in to_full.items()}
+        # Voiced kana have no single half-width form:
+        # ASC writes the base plus ﾞ/ﾟ (verified).
+        voiced = {
+            "ガ": "ｶﾞ", "ギ": "ｷﾞ", "グ": "ｸﾞ", "ゲ": "ｹﾞ",
+            "ゴ": "ｺﾞ", "ザ": "ｻﾞ", "ジ": "ｼﾞ", "ズ": "ｽﾞ",
+            "ゼ": "ｾﾞ", "ゾ": "ｿﾞ", "ダ": "ﾀﾞ", "ヂ": "ﾁﾞ",
+            "ヅ": "ﾂﾞ", "デ": "ﾃﾞ", "ド": "ﾄﾞ", "バ": "ﾊﾞ",
+            "ビ": "ﾋﾞ", "ブ": "ﾌﾞ", "ベ": "ﾍﾞ", "ボ": "ﾎﾞ",
+            "パ": "ﾊﾟ", "ピ": "ﾋﾟ", "プ": "ﾌﾟ", "ペ": "ﾍﾟ",
+            "ポ": "ﾎﾟ", "ヴ": "ｳﾞ", "ヷ": "ﾜﾞ", "ヸ": "ヰﾞ",
+            "ヹ": "ヱﾞ", "ヺ": "ｦﾞ"}
+        # JIS composes base + ﾞ/ﾟ back, except ウ + ﾞ
+        # which stays ウ゛ (verified); ヲ/ワ compose to
+        # ヺ/ヷ (verified).
+        compose = {to_full[v[0]] + v[1]: k
+                   for k, v in voiced.items()
+                   if len(v) == 2 and v[0] in half
+                   and k != "ヴ"}
+
+        # ---- ASC ----
+        if name == "ASC":
+            arity(1)
+            out = []
+            for char in _to_text(scalar(0)):
+                code = ord(char)
+                if 0xFF01 <= code <= 0xFF5E:
+                    out.append(chr(code - 0xFEE0))
+                elif char == "￥":
+                    out.append("\\")
+                elif char in voiced:
+                    out.append(voiced[char])
+                else:
+                    out.append(to_half.get(char, char))
+            return _guard("".join(out))
+
+        # ---- JIS ----
+        if name == "JIS":
+            arity(1)
+            out = []
+            for char in _to_text(scalar(0)):
+                code = ord(char)
+                if char in ("ﾞ", "ﾟ") and out:
+                    joined = compose.get(out[-1] + char)
+                    if joined is not None:
+                        out[-1] = joined
+                        continue
+                    # ウ + ﾞ stays ウ゛, never ヴ (verified).
+                    out.append(to_full[char])
+                elif char in to_full:
+                    out.append(to_full[char])
+                elif char == "\\":
+                    out.append("￥")
+                elif 0x21 <= code <= 0x7E:
+                    out.append(chr(code + 0xFEE0))
+                else:
+                    out.append(char)
+            return _guard("".join(out))
+
+        # ---- PHONETIC ----
+        if name == "PHONETIC":
+            arity(1)
+            value = self.node(args[0], sheet_idx)
+            if isinstance(value, list):
+                # A range reads its top-left cell.
+                value = value[0] if value else None
+            return _guard(_to_text(value))
+
+        # ---- BAHTTEXT ----
+        arity(1)
+        value = num(0)
+        # Round to whole satang half-up on the entered
+        # decimal text, so 1.005 is 101 satang exactly
+        # as LibreOffice answers (verified), never a
+        # float artefact.
+        from decimal import ROUND_HALF_UP, Decimal  # noqa: PLC0415
+        satang = int((Decimal(repr(abs(value))) * 100)
+                     .quantize(Decimal("1"),
+                               rounding=ROUND_HALF_UP))
+        digits = ("ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่",
+                  "ห้า", "หก", "เจ็ด", "แปด", "เก้า")
+        places = ("", "สิบ", "ร้อย", "พัน", "หมื่น",
+                  "แสน")
+
+        def group_words(group):
+            # One six-digit group; เอ็ด only when the
+            # tens digit is present (101 is หนึ่งร้อยหนึ่ง,
+            # 11 is สิบเอ็ด — both verified).
+            out = []
+            for place in range(5, -1, -1):
+                digit = group // 10 ** place % 10
+                if not digit:
+                    continue
+                if place == 1 and digit == 1:
+                    out.append("สิบ")
+                elif place == 1 and digit == 2:
+                    out.append("ยี่สิบ")
+                elif place == 0 and digit == 1 \
+                        and group // 10 % 10:
+                    out.append("เอ็ด")
+                else:
+                    out.append(digits[digit]
+                               + places[place])
+            return "".join(out)
+
+        def baht_words(amount):
+            if not amount:
+                return digits[0]
+            out, level = [], 0
+            while amount:
+                group = amount % 1_000_000
+                if group:
+                    out.append(group_words(group)
+                               + "ล้าน" * level)
+                amount //= 1_000_000
+                level += 1
+            return "".join(reversed(out))
+
+        baht, sat = divmod(satang, 100)
+        if sat and baht:
+            shown = (baht_words(baht) + "บาท"
+                     + group_words(sat) + "สตางค์")
+        elif sat:
+            shown = group_words(sat) + "สตางค์"
+        else:
+            shown = baht_words(baht) + "บาทถ้วน"
+        # The minus word rides even when the amount
+        # rounds to zero (verified: -0.004).
+        return _guard(("ลบ" if value < 0 else "") + shown)
+
+    # ---- P50-OFFICE aggregation family ----
+    def _aggregator(self, node, sheet_idx, error="#VALUE!"):
+        """(lambda, eta name or None) for an aggregator
+        argument (P50-OFFICE): a LAMBDA, a LET/defined-name
+        lambda (those win, as everywhere), or an
+        eta-reduced function name (SUM, PERCENTOF, ...).
+        An unknown bare name stays #NAME?; anything else
+        that is not a lambda is the caller's error."""
+        if node[0] == "name" and node[1] is None:
+            upper = node[2].upper()
+            for prefix in ("_XLFN._XLWS.", "_XLFN.",
+                           "COM.MICROSOFT."):
+                if upper.startswith(prefix):
+                    upper = upper[len(prefix):]
+                    break
+            try:
+                value = self.node(node, sheet_idx)
+            except _CellError as exc:
+                if exc.code == "#NAME?" and upper in \
+                        KNOWN_FUNCTIONS and upper not in (
+                        "LET", "LAMBDA", "ISOMITTED"):
+                    params = [("_eta_a", False)]
+                    call_args = [("name", None, "_eta_a")]
+                    if upper == "PERCENTOF":
+                        params.append(("_eta_b", False))
+                        call_args.append(
+                            ("name", None, "_eta_b"))
+                    return _Lambda(
+                        params,
+                        ("call", upper, call_args, None),
+                        [], sheet_idx), upper
+                raise
+            if isinstance(value, _Lambda):
+                return value, None
+            raise _CellError(error)
+        value = self.node(node, sheet_idx)
+        if isinstance(value, _Lambda):
+            return value, None
+        raise _CellError(error)
+
+    def _aggregators(self, node, sheet_idx):
+        """The function argument of GROUPBY/PIVOTBY: one
+        aggregator, or an HSTACK vector of them (P50).
+        A VSTACK vector (row-wise layout) is refused
+        plainly rather than guessed."""
+        if node[0] == "call" and node[1] == "HSTACK" \
+                and node[3] is None:
+            if not node[2]:
+                raise _CellError("#VALUE!")
+            return [self._aggregator(arg, sheet_idx)
+                    for arg in node[2]]
+        if node[0] == "call" and node[1] == "VSTACK" \
+                and node[3] is None:
+            raise _CellError("#VALUE!")
+        return [self._aggregator(node, sheet_idx)]
+
+    def _p50_call(self, name, args, sheet_idx):  # noqa: PLR0911,PLR0912,PLR0915 — one branch per function shape
+        # P50-OFFICE: GROUPBY/PIVOTBY/PERCENTOF/TRIMRANGE,
+        # the modern aggregation family recorded since
+        # P46. All four ride _xlfn. in XLSX and ODS
+        # (LibreOffice 24.2 preserves the spelling, reads
+        # #NAME? — verified); semantics follow Microsoft's
+        # documented behaviour. CELL/INFO stay #NAME?.
+        def opt(index, default=None):
+            if index >= len(args) \
+                    or args[index][0] == "missing":
+                return default
+            return self.scalar(args[index], sheet_idx)
+
+        def opt_int(index, default=None):
+            value = opt(index, None)
+            return default if value is None else int(
+                _to_number(value))
+
+        if name == "PERCENTOF":
+            if len(args) != 2:
+                raise _CellError("#VALUE!")
+            subset = sum(self.numbers(args[:1], sheet_idx))
+            total = sum(self.numbers(args[1:], sheet_idx))
+            if total == 0:
+                raise _CellError("#DIV/0!")
+            return _guard(subset / total)
+
+        if name == "TRIMRANGE":
+            if not 1 <= len(args) <= 3:
+                raise _CellError("#VALUE!")
+            grid = self._grid(args[0], sheet_idx)
+            trim_rows = opt_int(1, 3)
+            trim_cols = opt_int(2, 3)
+            if trim_rows not in (0, 1, 2, 3) \
+                    or trim_cols not in (0, 1, 2, 3):
+                raise _CellError("#VALUE!")
+
+            def blank(value):
+                return value is None or value == ""
+
+            filled_rows = [r for r, row in enumerate(grid)
+                           if any(not blank(v) for v in row)]
+            filled_cols = [
+                c for c in range(len(grid[0]) if grid else 0)
+                if any(not blank(grid[r][c])
+                       for r in range(len(grid)))]
+            if not filled_rows or not filled_cols:
+                if trim_rows == 0 and trim_cols == 0:
+                    return _array_from_grid(grid)
+                raise _CellError("#CALC!")
+            r1 = filled_rows[0] if trim_rows in (1, 3) else 0
+            r2 = filled_rows[-1] if trim_rows in (2, 3) \
+                else len(grid) - 1
+            c1 = filled_cols[0] if trim_cols in (1, 3) else 0
+            c2 = filled_cols[-1] if trim_cols in (2, 3) \
+                else len(grid[0]) - 1
+            return _array_from_grid(
+                [row[c1:c2 + 1] for row in grid[r1:r2 + 1]])
+
+        # ---- GROUPBY / PIVOTBY shared preparation ----
+        pivot = name == "PIVOTBY"
+        if pivot:
+            if not 4 <= len(args) <= 11:
+                raise _CellError("#VALUE!")
+            row_grid = self._grid(args[0], sheet_idx)
+            col_grid = self._grid(args[1], sheet_idx)
+            val_grid = self._grid(args[2], sheet_idx)
+            fn_node, base = args[3], 4
+        else:
+            if not 3 <= len(args) <= 8:
+                raise _CellError("#VALUE!")
+            row_grid = self._grid(args[0], sheet_idx)
+            col_grid = None
+            val_grid = self._grid(args[1], sheet_idx)
+            fn_node, base = args[2], 3
+        grids = [row_grid, val_grid] + (
+            [col_grid] if pivot else [])
+        if any(len(g) != len(row_grid) for g in grids) \
+                or not row_grid:
+            raise _CellError("#VALUE!")
+        aggregators = self._aggregators(fn_node, sheet_idx)
+        val_cols = len(val_grid[0])
+        if len(aggregators) == 1:
+            agg_cols = [(aggregators[0], c)
+                        for c in range(val_cols)]
+        elif val_cols == 1:
+            agg_cols = [(fn, 0) for fn in aggregators]
+        elif len(aggregators) == val_cols:
+            agg_cols = [(fn, c) for c, fn in
+                        enumerate(aggregators)]
+        else:
+            raise _CellError("#VALUE!")
+
+        field_headers = opt_int(base, None)
+        if field_headers is not None \
+                and field_headers not in (0, 1, 2, 3):
+            raise _CellError("#VALUE!")
+        auto_headers = field_headers is None
+        headers_present = field_headers in (1, 3) or (
+            auto_headers and len(val_grid) > 1
+            and isinstance(val_grid[0][0], str)
+            and val_grid[0][0] != ""
+            and isinstance(val_grid[1][0], (int, float))
+            and not isinstance(val_grid[1][0], bool))
+        row_fields = len(row_grid[0])
+        col_fields = len(col_grid[0]) if pivot else 0
+        show_headers = field_headers in (2, 3) or (
+            auto_headers and headers_present
+            and (row_fields > 1 or col_fields > 1))
+        source_headers = None
+        if headers_present:
+            source_headers = (
+                list(row_grid[0]),
+                list(col_grid[0]) if pivot else [],
+                list(val_grid[0]))
+            row_grid = row_grid[1:]
+            val_grid = val_grid[1:]
+            if pivot:
+                col_grid = col_grid[1:]
+            if not row_grid:
+                raise _CellError("#CALC!")
+
+        def value_header(agg_index):
+            (fn, eta), val_col = agg_cols[agg_index]
+            if field_headers == 2:
+                return eta if eta and len(agg_cols) > 1 \
+                    else f"Value {val_col + 1}"
+            if eta and len(agg_cols) > 1:
+                return eta
+            if source_headers:
+                return source_headers[2][val_col]
+            return f"Value {val_col + 1}"
+
+        def field_header(kind, index):
+            if field_headers == 2 or not source_headers:
+                label = "Row Field" if kind == "row" \
+                    else "Column Field"
+                return f"{label} {index + 1}"
+            return source_headers[
+                0 if kind == "row" else 1][index]
+
+        # Filter, after headers: its length may count the
+        # header row or only the data rows.
+        filter_index = base + (5 if pivot else 3)
+        kept = list(range(len(row_grid)))
+        if filter_index < len(args) \
+                and args[filter_index][0] != "missing":
+            mask_grid = self._grid(
+                args[filter_index], sheet_idx)
+            if len(mask_grid[0]) != 1:
+                raise _CellError("#VALUE!")
+            mask = [row[0] for row in mask_grid]
+            if headers_present \
+                    and len(mask) == len(row_grid) + 1:
+                mask = mask[1:]
+            if len(mask) != len(row_grid):
+                raise _CellError("#VALUE!")
+            kept = [i for i in kept
+                    if mask[i] is not None
+                    and _to_bool(mask[i])]
+            if not kept:
+                raise _CellError("#CALC!")
+
+        def group_key(row):
+            return tuple(self._sort_key(v) for v in row)
+
+        def groups_of(grid):
+            """[(display key, [row indices])] in first-seen
+            order; blank reads as one group, text groups
+            case-insensitively like SORT."""
+            order, by_key = [], {}
+            for i in kept:
+                key = group_key(grid[i])
+                if key not in by_key:
+                    by_key[key] = (
+                        [None if v is None or v == "" else v
+                         for v in grid[i]], [])
+                    order.append(key)
+                by_key[key][1].append(i)
+            return [by_key[key] for key in order]
+
+        def aggregate(agg_index, rows, total_rows):
+            (fn, _eta), val_col = agg_cols[agg_index]
+            subset = _Array(
+                [val_grid[i][val_col] for i in rows],
+                len(rows), 1)
+            if len(fn.params) >= 2:
+                totalset = _Array(
+                    [val_grid[i][val_col]
+                     for i in total_rows],
+                    len(total_rows), 1)
+                value = self._apply_lambda_values(
+                    fn, [subset, totalset])
+            elif len(fn.params) == 1:
+                value = self._apply_lambda_values(
+                    fn, [subset])
+            else:
+                raise _CellError("#VALUE!")
+            return self._helper_scalar(value)
+
+        def sort_specs(index, fields):
+            """[(column, direction)] or ('values', agg,
+            direction); None means the default field order."""
+            if index >= len(args) \
+                    or args[index][0] == "missing":
+                return None
+            grid = self._grid(args[index], sheet_idx)
+            flat = [v for row in grid for v in row]
+            specs = []
+            for value in flat:
+                number = int(_to_number(value))
+                if number == 0 or abs(number) > \
+                        fields + val_cols:
+                    raise _CellError("#VALUE!")
+                specs.append(number)
+            if len(specs) > 1:
+                if any(abs(s) > fields for s in specs):
+                    raise _CellError("#VALUE!")
+                return [(abs(s) - 1, 1 if s > 0 else -1)
+                        for s in specs]
+            number = specs[0]
+            if abs(number) <= fields:
+                return [(abs(number) - 1,
+                         1 if number > 0 else -1)]
+            agg_index = min(abs(number) - fields - 1,
+                            len(agg_cols) - 1)
+            return ("values", agg_index,
+                    1 if number > 0 else -1)
+
+        def order_groups(groups, specs, fields,
+                         flat_values=False):
+            """Groups in output order. Field sorts are
+            lexicographic (unspecified fields ascending);
+            a values sort orders siblings inside each
+            parent by their subtree aggregate, keeping the
+            hierarchy together (flat when asked)."""
+            if specs is None:
+                specs = [(i, 1) for i in range(fields)]
+            if isinstance(specs, tuple):
+                _tag, agg_index, direction = specs
+
+                def agg_of(rows):
+                    value = aggregate(
+                        agg_index, rows, kept)
+                    return self._sort_key(value)
+
+                # Recursive sibling ordering.
+                def order_level(items, level):
+                    if level == fields:
+                        return items
+                    buckets, seen = [], {}
+                    for item in items:
+                        prefix = group_key(
+                            item[0][:level + 1])
+                        if prefix not in seen:
+                            seen[prefix] = []
+                            buckets.append(seen[prefix])
+                        seen[prefix].append(item)
+
+                    def bucket_rows(bucket):
+                        return [i for _k, rows in bucket
+                                for i in rows]
+
+                    def bucket_key(bucket):
+                        return [self._sort_key(v) for v in
+                                bucket[0][0][:level + 1]]
+
+                    filled = [b for b in buckets
+                              if agg_of(bucket_rows(b))[0]
+                              != 3]
+                    blanks = [b for b in buckets
+                              if agg_of(bucket_rows(b))[0]
+                              == 3]
+                    filled.sort(key=bucket_key)
+                    filled.sort(
+                        key=lambda b: agg_of(
+                            bucket_rows(b)),
+                        reverse=direction == -1)
+                    blanks.sort(key=bucket_key)
+                    out = []
+                    for bucket in filled + blanks:
+                        out.extend(
+                            order_level(bucket, level + 1))
+                    return out
+
+                if flat_values:
+                    filled = [g for g in groups
+                              if agg_of(g[1])[0] != 3]
+                    blanks = [g for g in groups
+                              if agg_of(g[1])[0] == 3]
+                    filled.sort(
+                        key=lambda g: [self._sort_key(v)
+                                       for v in g[0]])
+                    filled.sort(
+                        key=lambda g: agg_of(g[1]),
+                        reverse=direction == -1)
+                    blanks.sort(
+                        key=lambda g: [self._sort_key(v)
+                                       for v in g[0]])
+                    return filled + blanks
+                return order_level(groups, 0)
+            full = list(specs) + [
+                (i, 1) for i in range(fields)
+                if i not in {c for c, _d in specs}]
+            ordered = list(groups)
+            for column, direction in reversed(full):
+                filled = [g for g in ordered
+                          if self._sort_key(
+                              g[0][column])[0] != 3]
+                blanks = [g for g in ordered
+                          if self._sort_key(
+                              g[0][column])[0] == 3]
+                filled.sort(
+                    key=lambda g: self._sort_key(
+                        g[0][column]),
+                    reverse=direction == -1)
+                ordered = filled + blanks
+            return ordered
+
+        def total_depth(index, fields):
+            value = opt_int(index, None)
+            if value is None:
+                return 2 if fields >= 2 else 1
+            if value == 0:
+                return 0
+            capped = min(abs(value), max(1, fields))
+            return capped if value > 0 else -capped
+
+        def entries(groups, depth, fields,
+                    subtotals=True):
+            """[(label cells, rows, is_total)] with grand
+            and subtotal rows placed by the depth sign."""
+            levels = abs(depth)
+            if not subtotals:
+                levels = min(levels, 1)
+            out = []
+
+            def label(prefix, level):
+                if level == 0:
+                    head = "Total" if levels == 1 \
+                        else "Grand Total"
+                    return [head] + [None] * (fields - 1)
+                return list(prefix) + [None] * (
+                    fields - level)
+
+            def walk(items, level):
+                rows = [i for _k, group_rows in items
+                        for i in group_rows]
+                is_total_level = levels >= 1 \
+                    and level <= levels - 1
+                if depth < 0 and is_total_level:
+                    out.append((label(
+                        items[0][0][:level], level),
+                        rows, True))
+                if level == fields:
+                    for key, group_rows in items:
+                        out.append(
+                            (list(key), group_rows, False))
+                else:
+                    buckets, seen = [], {}
+                    for item in items:
+                        prefix = group_key(
+                            item[0][:level + 1])
+                        if prefix not in seen:
+                            seen[prefix] = []
+                            buckets.append(seen[prefix])
+                        seen[prefix].append(item)
+                    for bucket in buckets:
+                        walk(bucket, level + 1)
+                if depth > 0 and is_total_level:
+                    out.append((label(
+                        items[0][0][:level], level),
+                        rows, True))
+
+            walk(groups, 0)
+            return out
+
+        if not pivot:
+            relationship = opt_int(base + 4, 0)
+            if relationship not in (0, 1):
+                raise _CellError("#VALUE!")
+            groups = order_groups(
+                groups_of(row_grid),
+                sort_specs(base + 2, row_fields),
+                row_fields,
+                flat_values=relationship == 1)
+            depth = total_depth(base + 1, row_fields)
+            out = []
+            if show_headers:
+                out.append(
+                    [field_header("row", i)
+                     for i in range(row_fields)]
+                    + [value_header(a)
+                       for a in range(len(agg_cols))])
+            for label_cells, rows, _is_total in entries(
+                    groups, depth, row_fields,
+                    subtotals=relationship == 0):
+                out.append(label_cells + [
+                    aggregate(a, rows, kept)
+                    for a in range(len(agg_cols))])
+            return _array_from_grid(out)
+
+        # ---- PIVOTBY ----
+        relative_to = opt_int(base + 6, 0)
+        if relative_to not in (0, 1, 2, 3, 4):
+            raise _CellError("#VALUE!")
+        row_groups = order_groups(
+            groups_of(row_grid),
+            sort_specs(base + 2, row_fields), row_fields)
+        col_groups = order_groups(
+            groups_of(col_grid),
+            sort_specs(base + 4, col_fields), col_fields)
+        row_entries = entries(
+            row_groups, total_depth(base + 1, row_fields),
+            row_fields)
+        col_entries = entries(
+            col_groups, total_depth(base + 3, col_fields),
+            col_fields)
+        out = []
+        for level in range(col_fields):
+            header = []
+            for i in range(row_fields):
+                header.append(
+                    field_header("row", i)
+                    if level == 0 and show_headers else None)
+            for label_cells, _rows, _total in col_entries:
+                header.extend(
+                    [label_cells[level]]
+                    * len(agg_cols))
+            out.append(header)
+        if len(agg_cols) > 1:
+            out.append([None] * row_fields + [
+                value_header(a)
+                for _entry in col_entries
+                for a in range(len(agg_cols))])
+        elif show_headers:
+            # The values header rides under the column
+            # labels only when headers are shown.
+            pass
+        for row_label, row_rows, _rt in row_entries:
+            line = list(row_label)
+            row_set = set(row_rows)
+            for col_label, col_rows, _ct in col_entries:
+                both = [i for i in col_rows
+                        if i in row_set]
+                for a in range(len(agg_cols)):
+                    if not both:
+                        line.append(None)
+                        continue
+                    if relative_to == 0:
+                        total_rows = col_rows
+                    elif relative_to == 1:
+                        total_rows = row_rows
+                    elif relative_to == 2:
+                        total_rows = kept
+                    elif relative_to == 3:
+                        parent = [
+                            i for i in kept
+                            if group_key(
+                                col_grid[i][:max(
+                                    0, col_fields - 1)])
+                            == group_key(
+                                col_label[:max(
+                                    0, col_fields - 1)])
+                            ] if col_fields > 1 else kept
+                        total_rows = parent
+                    else:
+                        parent = [
+                            i for i in kept
+                            if group_key(
+                                row_grid[i][:max(
+                                    0, row_fields - 1)])
+                            == group_key(
+                                row_label[:max(
+                                    0, row_fields - 1)])
+                            ] if row_fields > 1 else kept
+                        total_rows = parent
+                    line.append(aggregate(
+                        a, both, total_rows))
+            out.append(line)
+        return _array_from_grid(out)
 
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
@@ -8238,6 +10424,59 @@ class _Evaluator:
                 "DSTDEVP", "DSUM", "DVAR", "DVARP",
                 "MMULT", "MINVERSE", "MDETERM", "MUNIT"):
             return self._p44_call(name, args, sheet_idx)
+        if name in (
+                # P45-OFFICE: the engineering
+                # conversions recorded in P44 — see
+                # _p45_call.
+                "BIN2DEC", "BIN2HEX", "BIN2OCT",
+                "DEC2BIN", "DEC2HEX", "DEC2OCT",
+                "HEX2BIN", "HEX2DEC", "HEX2OCT",
+                "OCT2BIN", "OCT2DEC", "OCT2HEX",
+                "CONVERT", "COMPLEX", "IMABS",
+                "IMAGINARY", "IMREAL", "IMARGUMENT",
+                "IMCONJUGATE", "IMEXP", "IMLN",
+                "IMLOG10", "IMLOG2", "IMPOWER",
+                "IMPRODUCT", "IMDIV", "IMQUOTIENT",
+                "IMSUB", "IMSUM", "IMSIN", "IMCOS",
+                "IMTAN", "IMSINH", "IMCOSH", "IMSEC",
+                "IMCSC", "IMCOT", "IMSECH", "IMCSCH",
+                "IMCOTH", "IMSQRT"):
+            return self._p45_call(name, args, sheet_idx)
+        if name in (
+                # P46-OFFICE: the recorded tail — see
+                # _p46_call.
+                "SUMX2MY2", "SUMX2PY2", "SUMXMY2",
+                "RANDARRAY", "ARRAYTOTEXT",
+                "VALUETOTEXT", "NUMBERVALUE"):
+            return self._p46_call(name, args, sheet_idx)
+        if name in (
+                # P47-OFFICE: Bessel/DELTA/GESTEP/
+                # FREQUENCY/REPLACE/EXPAND/ENCODEURL —
+                # see _p47_call.
+                "BESSELI", "BESSELJ", "BESSELK",
+                "BESSELY", "DELTA", "GESTEP",
+                "FREQUENCY", "REPLACE", "EXPAND",
+                "ENCODEURL"):
+            return self._p47_call(name, args, sheet_idx)
+        if name in (
+                # P48-OFFICE: reference inspection —
+                # see _p48_call.
+                "HYPERLINK", "ISFORMULA", "FORMULATEXT",
+                "SHEET", "SHEETS", "AREAS"):
+            return self._p48_call(name, args, sheet_idx)
+        if name in (
+                # P49-OFFICE: DBCS/width text — see
+                # _p49_call.
+                "LEFTB", "RIGHTB", "MIDB", "LENB",
+                "FINDB", "SEARCHB", "REPLACEB", "ASC",
+                "JIS", "PHONETIC", "BAHTTEXT"):
+            return self._p49_call(name, args, sheet_idx)
+        if name in (
+                # P50-OFFICE: aggregation family — see
+                # _p50_call.
+                "GROUPBY", "PIVOTBY", "PERCENTOF",
+                "TRIMRANGE"):
+            return self._p50_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -9112,7 +11351,9 @@ def evaluate_workbook(wb: dict) -> list[dict]:
             except RecursionError:
                 values[ref] = "#VALUE!"
         for ref, value in ev._spill_overlay[idx].items():
-            values.setdefault(ref, value)
+            values.setdefault(
+                ref, value.code
+                if isinstance(value, _CellError) else value)
         out.append(values)
     return out
 
@@ -10786,6 +13027,76 @@ KNOWN_FUNCTIONS = frozenset({
     "DMIN", "DPRODUCT", "DSTDEV", "DSTDEVP", "DSUM",
     "DVAR", "DVARP", "MMULT", "MINVERSE", "MDETERM",
     "MUNIT",
+    # P45-OFFICE: the engineering conversions
+    # recorded in P44 — base conversions, CONVERT,
+    # COMPLEX and the IM* family, IMDIV included.
+    # IMQUOTIENT/IMCOTH are not Excel/LibreOffice
+    # functions (#NAME? there, verified) and
+    # calculate in Sangam only; the rest are
+    # pre-2007 and ride bare in XLSX and ODS
+    # (verified).
+    "BIN2DEC", "BIN2HEX", "BIN2OCT", "DEC2BIN",
+    "DEC2HEX", "DEC2OCT", "HEX2BIN", "HEX2DEC",
+    "HEX2OCT", "OCT2BIN", "OCT2DEC", "OCT2HEX",
+    "CONVERT", "COMPLEX", "IMABS", "IMAGINARY",
+    "IMREAL", "IMARGUMENT", "IMCONJUGATE", "IMEXP",
+    "IMLN", "IMLOG10", "IMLOG2", "IMPOWER",
+    "IMPRODUCT", "IMDIV", "IMQUOTIENT", "IMSUB",
+    "IMSUM", "IMSIN", "IMCOS", "IMTAN", "IMSINH",
+    "IMCOSH", "IMSEC", "IMCSC", "IMCOT", "IMSECH",
+    "IMCSCH", "IMCOTH", "IMSQRT",
+    # P46-OFFICE: the recorded tail. SUMX* ride bare
+    # in XLSX and ODS (verified); NUMBERVALUE rides
+    # _xlfn. in XLSX and bare in ODS (verified);
+    # RANDARRAY (_xlfn._xlws.) and ARRAYTOTEXT/
+    # VALUETOTEXT (_xlfn.) are preserved under those
+    # spellings in ODS, where LibreOffice 24.2 reads
+    # them #NAME? (verified) and the export note
+    # names them.
+    "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "RANDARRAY",
+    "ARRAYTOTEXT", "VALUETOTEXT", "NUMBERVALUE",
+    # P47-OFFICE: the next recorded family. BESSEL*/
+    # DELTA/GESTEP/FREQUENCY/REPLACE are pre-2007 and
+    # ride bare in XLSX and ODS (verified);
+    # ENCODEURL rides _xlfn. in XLSX and
+    # COM.MICROSOFT. in ODS (LibreOffice calculates
+    # both, verified); EXPAND rides _xlfn._xlws.,
+    # preserved in ODS where LibreOffice 24.2 reads
+    # it #NAME? (verified) and the export note
+    # names it.
+    "BESSELI", "BESSELJ", "BESSELK", "BESSELY",
+    "DELTA", "GESTEP", "FREQUENCY", "REPLACE",
+    "EXPAND", "ENCODEURL",
+    # P48-OFFICE: the reference-inspection family.
+    # HYPERLINK/AREAS are pre-2007 and ride bare in
+    # XLSX and ODS (verified); ISFORMULA/FORMULATEXT/
+    # SHEET/SHEETS are Excel 2013 — _xlfn. in XLSX
+    # (bare reads #NAME? in LibreOffice, verified),
+    # bare in ODS except FORMULATEXT, whose native
+    # ODS spelling is FORMULA (verified both ways).
+    # CELL/INFO stay #NAME?: their platform/format
+    # answers would need a faked Excel identity.
+    "HYPERLINK", "ISFORMULA", "FORMULATEXT",
+    "SHEET", "SHEETS", "AREAS",
+    # P49-OFFICE: the DBCS/width text family. The
+    # byte nine and ASC/JIS are pre-2007 and ride
+    # bare in XLSX and ODS (verified); BAHTTEXT
+    # rides _xlfn. in XLSX and COM.MICROSOFT. in
+    # ODS (bare reads #NAME? in LibreOffice,
+    # verified); PHONETIC rides bare and is
+    # preserved in ODS, where LibreOffice reads it
+    # #NAME? (verified) and the export note names
+    # it. CELL/INFO stay #NAME? (P48 record).
+    "LEFTB", "RIGHTB", "MIDB", "LENB", "FINDB",
+    "SEARCHB", "REPLACEB", "ASC", "JIS", "PHONETIC",
+    "BAHTTEXT",
+    # P50-OFFICE: the modern aggregation family. All
+    # four ride _xlfn. in XLSX and ODS (LibreOffice
+    # 24.2 preserves the spelling, reads #NAME? —
+    # verified, eta _xlfn.SUM included); semantics
+    # follow Microsoft's documented behaviour.
+    # CELL/INFO stay #NAME? (P48 record).
+    "GROUPBY", "PIVOTBY", "PERCENTOF", "TRIMRANGE",
 })
 
 
@@ -10900,6 +13211,55 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "DMIN", "DPRODUCT", "DSTDEV", "DSTDEVP", "DSUM",
     "DVAR", "DVARP", "MMULT", "MINVERSE", "MDETERM",
     "MUNIT",
+    # P45-OFFICE: the engineering conversions
+    # recorded in P44 — base conversions, CONVERT,
+    # COMPLEX and the IM* family, IMDIV included.
+    # IMQUOTIENT/IMCOTH are not Excel/LibreOffice
+    # functions (#NAME? there, verified) and
+    # calculate in Sangam only; the rest are
+    # pre-2007 and ride bare in XLSX and ODS
+    # (verified).
+    "BIN2DEC", "BIN2HEX", "BIN2OCT", "DEC2BIN",
+    "DEC2HEX", "DEC2OCT", "HEX2BIN", "HEX2DEC",
+    "HEX2OCT", "OCT2BIN", "OCT2DEC", "OCT2HEX",
+    "CONVERT", "COMPLEX", "IMABS", "IMAGINARY",
+    "IMREAL", "IMARGUMENT", "IMCONJUGATE", "IMEXP",
+    "IMLN", "IMLOG10", "IMLOG2", "IMPOWER",
+    "IMPRODUCT", "IMDIV", "IMQUOTIENT", "IMSUB",
+    "IMSUM", "IMSIN", "IMCOS", "IMTAN", "IMSINH",
+    "IMCOSH", "IMSEC", "IMCSC", "IMCOT", "IMSECH",
+    "IMCSCH", "IMCOTH", "IMSQRT",
+    # P46-OFFICE: dispatch in _everyday_call via
+    # _p46_call; rides this set so an existing
+    # defined name with its spelling keeps winning,
+    # as before.
+    "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "RANDARRAY",
+    "ARRAYTOTEXT", "VALUETOTEXT", "NUMBERVALUE",
+    # P47-OFFICE: dispatch in _everyday_call via
+    # _p47_call; rides this set so an existing
+    # defined name with its spelling keeps winning,
+    # as before.
+    "BESSELI", "BESSELJ", "BESSELK", "BESSELY",
+    "DELTA", "GESTEP", "FREQUENCY", "REPLACE",
+    "EXPAND", "ENCODEURL",
+    # P48-OFFICE: dispatch in _everyday_call via
+    # _p48_call; rides this set so an existing
+    # defined name with its spelling keeps winning,
+    # as before.
+    "HYPERLINK", "ISFORMULA", "FORMULATEXT",
+    "SHEET", "SHEETS", "AREAS",
+    # P49-OFFICE: dispatch in _everyday_call via
+    # _p49_call; rides this set so an existing
+    # defined name with its spelling keeps winning,
+    # as before.
+    "LEFTB", "RIGHTB", "MIDB", "LENB", "FINDB",
+    "SEARCHB", "REPLACEB", "ASC", "JIS", "PHONETIC",
+    "BAHTTEXT",
+    # P50-OFFICE: dispatch in _everyday_call via
+    # _p50_call; rides this set so an existing
+    # defined name with its spelling keeps winning,
+    # as before.
+    "GROUPBY", "PIVOTBY", "PERCENTOF", "TRIMRANGE",
 })
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
@@ -12436,7 +14796,9 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
                 r"REDUCE|SCAN|BYROW|BYCOL|MAKEARRAY|XMATCH|"
                 r"TEXTBEFORE|TEXTAFTER|CHOOSECOLS|CHOOSEROWS|"
                 r"WRAPROWS|WRAPCOLS|TEXTSPLIT|REGEXTEST|"
-                r"REGEXEXTRACT|REGEXREPLACE)\s*\(",
+                r"REGEXEXTRACT|REGEXREPLACE|RANDARRAY|"
+                r"ARRAYTOTEXT|VALUETOTEXT|EXPAND|PHONETIC|"
+                r"GROUPBY|PIVOTBY|PERCENTOF|TRIMRANGE)\s*\(",
                 text)})
         if found:
             joined = " and ".join(found)
@@ -12927,6 +15289,37 @@ _XLFN_FUNCTIONS = frozenset({
     # reads #NAME? in LibreOffice, with _xlfn. it
     # calculates (verified).
     "AGGREGATE",
+    # P46-OFFICE: NUMBERVALUE is Excel 2013 and
+    # ARRAYTOTEXT/VALUETOTEXT are Excel 2021 —
+    # _xlfn. in XLSX (verified: bare NUMBERVALUE
+    # reads #NAME? in LibreOffice, _xlfn. calculates;
+    # LibreOffice cannot calculate ARRAYTOTEXT/
+    # VALUETOTEXT in any spelling yet). SUMX* are
+    # pre-2007 and ride bare; RANDARRAY rides
+    # _xlfn._xlws. below.
+    "NUMBERVALUE", "ARRAYTOTEXT", "VALUETOTEXT",
+    # P47-OFFICE: ENCODEURL is Excel 2013 — _xlfn.
+    # in XLSX, where LibreOffice calculates it
+    # (verified; bare reads #NAME?).
+    # EXPAND rides _xlfn._xlws. below; the Bessel/
+    # DELTA/GESTEP/FREQUENCY/REPLACE rest are
+    # pre-2007 and ride bare.
+    "ENCODEURL",
+    # P48-OFFICE: ISFORMULA/FORMULATEXT/SHEET/SHEETS
+    # are Excel 2013 — _xlfn. in XLSX, where
+    # LibreOffice calculates them (verified; bare
+    # reads #NAME?). HYPERLINK/AREAS are pre-2007
+    # and ride bare.
+    "ISFORMULA", "FORMULATEXT", "SHEET", "SHEETS",
+    # P49-OFFICE: BAHTTEXT bare reads #NAME? in
+    # LibreOffice, with _xlfn. it calculates
+    # (verified); the byte/width nine and PHONETIC
+    # ride bare.
+    "BAHTTEXT",
+    # P50-OFFICE: the aggregation family rides
+    # _xlfn. in XLSX (LibreOffice 24.2 preserves it,
+    # reads #NAME? — verified).
+    "GROUPBY", "PIVOTBY", "PERCENTOF", "TRIMRANGE",
     # P44-OFFICE: MUNIT is Excel 2013 — bare it
     # reads #NAME? in LibreOffice, with _xlfn. it
     # calculates (verified); the database/matrix
@@ -12950,6 +15343,12 @@ def _name_exportable(ref: str) -> bool:
 _XLWS_FUNCTIONS = frozenset({
     "SORT", "SORTBY", "UNIQUE", "FILTER", "SEQUENCE", "TAKE",
     "DROP", "HSTACK", "VSTACK", "TOCOL", "TOROW",
+    # P46-OFFICE: RANDARRAY is a dynamic-array
+    # function and rides the same namespace.
+    "RANDARRAY",
+    # P47-OFFICE: EXPAND is a dynamic-array
+    # function and rides the same namespace.
+    "EXPAND",
 })
 
 
@@ -13047,6 +15446,14 @@ def _xlsx_formula(raw: str) -> str:  # noqa: PLR0915 — binder, value and body 
             elif nxt == ("op", "(") and upper in _XLWS_FUNCTIONS:
                 out.append(f"_xlfn._xlws.{upper}")
             elif nxt == ("op", "(") and upper in _XLFN_FUNCTIONS:
+                out.append(f"_xlfn.{upper}")
+            elif nxt != ("op", "(") and upper in KNOWN_FUNCTIONS \
+                    and prev in (("op", "("), ("op", ",")):
+                # P50-OFFICE: an eta-reduced aggregator
+                # in argument position (GROUPBY(...,SUM),
+                # BYROW(...,SUM)) is stored _xlfn.SUM,
+                # as Excel writes it and LibreOffice
+                # preserves it (verified).
                 out.append(f"_xlfn.{upper}")
             else:
                 out.append(text)
@@ -15549,6 +17956,22 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
         elif kind == "ident" and text.upper() in ("TRUE", "FALSE") \
                 and (i + 1 >= len(tokens) or tokens[i + 1] != ("op", "(")):
             out.append(f"{text.upper()}()")  # ODF spells these as calls
+        elif kind == "ident" and i > 0 \
+                and tokens[i - 1] in (("op", "("), ("op", ",")) \
+                and (i + 1 >= len(tokens)
+                     or tokens[i + 1] != ("op", "(")) \
+                and text.upper().removeprefix("_XLFN.") \
+                .removeprefix("_XLWS.") in KNOWN_FUNCTIONS:
+            # P50-OFFICE: an eta-reduced aggregator in
+            # argument position rides _xlfn. in ODS too
+            # (LibreOffice preserves it, verified).
+            upper = text.upper()
+            for prefix in ("_XLFN._XLWS.", "_XLFN.",
+                           "COM.MICROSOFT."):
+                if upper.startswith(prefix):
+                    upper = upper[len(prefix):]
+                    break
+            out.append(f"_xlfn.{upper}")
         elif kind == "ident" and i + 1 < len(tokens) \
                 and tokens[i + 1] == ("op", "("):
             # P30-OFFICE ODS spellings, verified against real
@@ -15634,7 +18057,20 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                          # LibreOffice calculates it
                          # (verified by conversion; bare
                          # reads #NAME? there).
-                         "AGGREGATE"):
+                         "AGGREGATE",
+                         # P47-OFFICE: ENCODEURL rides
+                         # COM.MICROSOFT. in ODS and
+                         # LibreOffice calculates it
+                         # (verified; bare and _xlfn.
+                         # read #NAME? there, while
+                         # _xlfn. in XLSX calculates).
+                         "ENCODEURL",
+                         # P49-OFFICE: BAHTTEXT rides
+                         # COM.MICROSOFT. in ODS and
+                         # LibreOffice calculates it
+                         # (verified by conversion;
+                         # bare reads #NAME? there).
+                         "BAHTTEXT"):
                 # CEILING/FLOOR join the COM.MICROSOFT.
                 # spelling (P36-OFFICE, verified): the bare
                 # ODF functions have different negative
@@ -15653,6 +18089,11 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                 # F.INV left tail); import maps
                 # LEGACY.* back.
                 out.append(f"LEGACY.{upper}")
+            elif upper == "FORMULATEXT":
+                # P48-OFFICE: LibreOffice's native ODS
+                # spelling (verified by conversion both
+                # ways); import maps FORMULA back.
+                out.append("FORMULA")
             elif upper == "SKEW.P":
                 # LibreOffice's native ODS spelling
                 # (P39-OFFICE, verified by conversion);
@@ -15675,7 +18116,21 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                            # verified), so _xlfn. stays.
                            "TEXTSPLIT", "REGEXTEST",
                            "REGEXEXTRACT",
-                           "REGEXREPLACE"):
+                           "REGEXREPLACE",
+                           # P46-OFFICE: preserved under
+                           # _xlfn. in ODS, #NAME? in
+                           # LibreOffice 24.2 (verified);
+                           # the export note names them.
+                           # NUMBERVALUE is native there
+                           # and rides bare (verified).
+                           "ARRAYTOTEXT",
+                           "VALUETOTEXT",
+                           # P50-OFFICE: preserved under
+                           # _xlfn. in ODS, #NAME? in
+                           # LibreOffice 24.2 (verified);
+                           # the export note names them.
+                           "GROUPBY", "PIVOTBY",
+                           "PERCENTOF", "TRIMRANGE"):
                 # LibreOffice 24.2 preserves _xlfn.LET/LAMBDA
                 # but cannot calculate them yet (the export
                 # note names them); Sangam/Excel read them
