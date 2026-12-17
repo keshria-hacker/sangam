@@ -1,5 +1,14 @@
 # Sangam changelog
 
+## Phase 43 (2026-12-17)
+- 8 new no-AI everyday tools (samosa batch, kite batch,
+  leaf plates, broom batch, cotton wicks, jute bags,
+  metro card, filter candle) — exact Decimal/paise
+  arithmetic on user-entered rates, plain refusals
+  (including no live metro fare), agent exposure for all
+  eight (password maker still excluded). Detail:
+  `docs/planning/phase43/P43-CREATIVE-EVERYDAY.md`.
+
 ## Phase 42 (2026-12-17)
 - Spreadsheet: bond-coupon family (PRICE/YIELD,
   COUP*, DURATION/MDURATION, ACCRINT/ACCRINTM,
