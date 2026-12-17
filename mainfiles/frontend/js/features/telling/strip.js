@@ -24,6 +24,7 @@ const POLL_MS = 60000; // calm: telling must never feel like nagging
 let wired = false;
 let lastSignature = '';
 let refreshInFlight = false;
+let tellingEtag = null; // P48-UI41: conditional 60 s poll (P40 pattern)
 
 async function speakOnce(speak) {
   if (!speak?.text || !speak.event_ids?.length) return;
@@ -138,9 +139,17 @@ export function initTellingStrip() {
     if (document.hidden && !collect) return;
     refreshInFlight = true;
     try {
-      const data = collect
-        ? await apiPost('/telling/collect', {})
-        : await (await apiFetch('/telling')).json();
+      let data;
+      if (collect) {
+        data = await apiPost('/telling/collect', {});
+      } else {
+        const res = await apiFetch('/telling', {
+          headers: tellingEtag ? { 'X-Sangam-If-None-Match': tellingEtag } : {},
+        });
+        if (res.status === 304) return; // unchanged: keep the strip
+        tellingEtag = res.headers.get('etag') || tellingEtag;
+        data = await res.json();
+      }
       if (!data || data.enabled === false) { strip.hidden = true; return; }
       render(data);
       void speakOnce(data.speak);

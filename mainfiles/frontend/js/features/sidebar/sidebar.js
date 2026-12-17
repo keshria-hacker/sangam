@@ -47,6 +47,16 @@ let sidebarWidth = 280;
 let sidebarOpen = true; // desktop preference, persisted; mobile drawer is transient
 let releaseDrawerFocus;
 
+// P48-UI41: a malformed row (null, id-less, a non-list payload)
+// crashed renderChatHistory after the container was cleared — a
+// blank sidebar with the good chats hidden. Normalise at every
+// ingress (list, search, load-older); good rows always render.
+function normalizeChatRows(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows.filter((chat) => chat && typeof chat === 'object'
+    && typeof chat.id === 'string' && chat.id);
+}
+
 // Pinned chat IDs persisted in localStorage
 function getPinnedIds() {
   try { return JSON.parse(localStorage.getItem('sangam-pinned-chats') || '[]'); } catch { return []; }
@@ -257,7 +267,7 @@ export async function loadChatList() {
     historyListStatus = 'ready';
     historyRetried = false;
     historyListCursor = res.headers.get('X-Sangam-History-Cursor');
-    setChats(chats);
+    setChats(normalizeChatRows(chats));
     renderChatHistory(elements.searchChats?.value || '');
     if (elements.searchChats?.value.trim() || archivedView || Object.keys(historyFilters).length) searchHistory();
   } catch {
@@ -466,7 +476,13 @@ function startInlineRename(chatId) {
   input.focus();
   input.select();
 
+  // P48-UI41: Enter/Escape replace the input, and the blur that
+  // follows ran finish(true) again — a double rename, or a rename
+  // despite Escape. Finishing is once-only.
+  let renameFinished = false;
   function finish(save) {
+    if (renameFinished) return;
+    renameFinished = true;
     var val = input.value.trim();
     if (save && val && val !== currentTitle) {
       renameChat(chatId, val);
@@ -532,7 +548,7 @@ function appendHistoryPageControl(container, filtered, cursor) {
       const focused = document.activeElement === button;
       const current = filtered ? historySearch.chats : getChats();
       const ids = new Set(current.map((chat) => chat.id));
-      const added = older.filter((chat) => !ids.has(chat.id));
+      const added = normalizeChatRows(older).filter((chat) => !ids.has(chat.id));
       const next = response.headers.get('X-Sangam-History-Cursor');
       if (filtered) {
         historySearch.chats = [...current, ...added];
@@ -746,7 +762,7 @@ async function searchHistory() {
     const chats = await response.json();
     if (signal.aborted || (input?.value.trim() || '') !== query || archived !== archivedView) return;
     const cursor = response.headers.get('X-Sangam-History-Cursor');
-    historySearch = { query, archived, key, accountSignal, status: 'ready', chats, cursor };
+    historySearch = { query, archived, key, accountSignal, status: 'ready', chats: normalizeChatRows(chats), cursor };
   } catch {
     if (signal.aborted || (input?.value.trim() || '') !== query || archived !== archivedView) return;
     historySearch.status = 'error';

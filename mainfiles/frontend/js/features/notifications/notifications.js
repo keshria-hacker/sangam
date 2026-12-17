@@ -15,6 +15,14 @@ import { showToast } from '../../shared/toast.js';
 let wired = false;
 let loadSeq = 0;
 
+// P48-UI41: a malformed row (null, id-less, a non-list payload)
+// crashed renderList and read as a load failure, hiding the good
+// notifications. Normalise at ingress; good rows always render.
+function normalizeNotes(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows.filter((note) => note && typeof note === 'object' && note.id != null);
+}
+
 function setBadge(unread) {
   for (const badge of document.querySelectorAll('[data-notifications-badge]')) {
     badge.hidden = !(unread > 0);
@@ -94,7 +102,7 @@ async function loadNotifications(panel) {
   try {
     const data = await (await apiFetch('/notifications')).json();
     if (!panel.isConnected || seq !== loadSeq) return;
-    renderList(panel, Array.isArray(data.notifications) ? data.notifications : []);
+    renderList(panel, normalizeNotes(data?.notifications));
   } catch (error) {
     if (!panel.isConnected || seq !== loadSeq || !status) return;
     // A failed load must not leave the stale list looking current,
@@ -182,7 +190,7 @@ export function initNotifications() {
   });
   // Badge count on load (quiet failure: a badge that cannot load stays hidden).
   apiFetch('/notifications?unread_only=true').then((r) => r.json()).then((data) => {
-    if (panel.isConnected) setBadge((data.notifications || []).length);
+    if (panel.isConnected) setBadge(normalizeNotes(data?.notifications).length);
   }).catch(() => {});
 }
 

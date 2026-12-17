@@ -49,6 +49,7 @@ export const SETTINGS_CORE = [
   ["calendarDefaultView","select","month",["month","week","agenda"]],
   ["filesDefaultSort","select","newest",["newest","oldest","name","name_desc","largest","smallest"]],
   ["designPreviewWidth","select","fit",["fit","390","768","1280"]],
+  ["homeRecentChats","select","3",["3","5","8"]],
   ["messageActionsVisibility","select","latest",["latest","always","hover"]],
   ["composerSendKey","select","auto",["auto","enter","modifier"]],
   ["composerSize","select","compact",["compact","comfortable","roomy"]],
