@@ -4,6 +4,8 @@
 **Scope:** (1) categories of AI-agent software as requirements, key claims web-verified; (2) audit of every Sangam tab/surface/tool — can the AI open it, operate it, and create in it from a prompt, visibly, with undo/approval?
 **Method:** code inspection of the feature registry (`mainfiles/frontend/js/features/tabs/features.js`, 29 sections), the tool registry (`mainfiles/backend/tools/{builtin,feature_tools,calculator,charts}.py`, 65 tools), permission/undo/chat-approval code, and the chat tool-card UI. No repo files were edited. Counts below were computed from the tree, not copied from docs.
 
+> **Phase 49 status addendum (2026-12-17, P50-DOCS):** The 65 tools / 29 feature sections / 6 Have-17 Partial-6 Missing audit below is Phase 45-dated. Landed in code since: open_surface + capability manifest + workflow/settings/model tools + telling + voice = chat (Phase 47), undo journal + delegation + night queue (Phase 48), undo coverage depth + night mining/Night work (Phase 49). Media/research/browser/skills operate-tools and continuity remain open in the build order. Measured Phase 49 close shape: 86 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 179 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 45–49 local only. Current landed status is the build order in `README.md` in this folder; the audit below is kept as dated history, not rewritten.
+
 ---
 
 ## 0. Core vision (owner, 2026-12-17 11:13–11:14 IST) — P0, governs this whole document

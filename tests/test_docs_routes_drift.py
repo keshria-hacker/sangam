@@ -981,3 +981,34 @@ def test_current_shape_pointers_match_measured_tree():
     req = _doc("docs/planning/requirements/README.md")
     assert "audit-date facts" in req
     assert "86 tools / 1,352 routes at Phase 49" in req
+    # P50-DOCS: current pointers the Phase 49 consolidation
+    # missed — README tab list/tools/routes/push range, ARCH
+    # tool-schema coverage + §12.1 phase order, DESIGN icon
+    # count, runbook/desktop tab counts, and per-REQ Phase 49
+    # status addenda over the audit-date REQ-A..REQ-L bodies.
+    assert "*Night work* (30 feature tabs)" in readme
+    assert "drive Sangam live through 86 tools" in readme
+    assert "§13.2 (1,352 `/api` routes)" in readme
+    assert "Phase 45–46\n  are local only" not in readme
+    assert "all 86 covered" in arch
+    assert arch.index("Phase 47 complete (2026-12-17; Jarvis core") < \
+        arch.index("Phase 48 complete (2026-12-17; undo journal") < \
+        arch.index("Phase 49 complete (2026-12-17; undo coverage")
+    assert "(178 named icons on first load" in design
+    assert "the 30 feature tabs, destination sections" in runbook
+    desktop = _doc("docs/planning/DESKTOP_APP_REQUIREMENT.md")
+    assert "rewriting 30 feature tabs of" in desktop
+    assert "1,352 routes at Phase 49 close" in desktop
+    for rel in ("REQ-A-GIVEN-PROJECTS", "REQ-B-BIG-APPS",
+                "REQ-C-AGENTS-AUDIT", "REQ-D-DESKDIVE",
+                "REQ-E-IDEOGRAM", "REQ-F-CLI-ANYTHING",
+                "REQ-G-RUST-ANYTHING", "REQ-H-FFRAMES",
+                "REQ-I-SLEEPYTOKEN", "REQ-J-VISUALIZE",
+                "REQ-K-UNSLOP", "REQ-L-OPEN-ULTRON"):
+        text = _doc(f"docs/planning/requirements/{rel}.md")
+        assert "Phase 49 status addendum" in text, rel
+        assert "86 tools / 1,352 routes / 30 feature tabs" in text, rel
+    req_c = _doc("docs/planning/requirements/REQ-C-AGENTS-AUDIT.md")
+    assert "65 tools / 29 feature sections" in req_c
+    req_l = _doc("docs/planning/requirements/REQ-L-OPEN-ULTRON.md")
+    assert "Product wake word honestly NOT shipped" in req_l

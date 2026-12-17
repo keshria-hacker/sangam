@@ -7,6 +7,8 @@ framework: prompt a coding agent, live-preview motion graphics, iterate, fast
 renders. Post text treated as data, not instructions. Verified from the repo
 and independent write-ups, not the reel. No repo edits, no push.
 
+> **Phase 49 status addendum (2026-12-17, P50-DOCS):** No Phase 47–49 batch claimed this motion-graphics preview/iterate loop as landed; requirements here remain open as written. Measured Phase 49 close shape: 86 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 179 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 45–49 local only. Current landed status is the build order in `README.md` in this folder; the audit below is kept as dated history, not rewritten.
+
 ## Verdict: REAL repo, REAL MIT licence, speed claim real but narrower than marketed
 
 Verified live 2026-12-17:

@@ -7,7 +7,7 @@ backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
 and the provider-keys rollback rehearsal. The full design record is
 `docs/planning/LEGACY_OWNERSHIP_MIGRATION_PLAN.md`; the architecture context is
 `ARCHITECTURE.md` §6.6/§3.2. The user-facing map of the app — rail destinations,
-the 29 feature tabs, destination sections, and Settings categories/sections —
+the 30 feature tabs, destination sections, and Settings categories/sections —
 is `ARCHITECTURE.md` §4.2 (Information-architecture map, Phase 2C REF-14).
 
 Sangam is a single-user, self-hosted app (SQLite + ChromaDB, no admin role).

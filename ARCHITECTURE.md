@@ -33,7 +33,7 @@
 - Web search augmentation (DuckDuckGo out of the box, Tavily/Brave optional). DuckDuckGo tries the Lite POST first and falls back to the HTML endpoint (`html.duckduckgo.com/html/`, `result__a` + `uddg` redirect decoding) when Lite hangs, fails, or returns no parseable results, with a 10-minute per-process cooldown skipping Lite after a Lite failure; search errors chain the cause and name host + kind + status per endpoint attempted (never the query). The search client is proxy-safe (`trust_env=False` + explicit proxy — httpx 0.27.2 cannot parse `[::1]`/`[fd8b:…]` `no_proxy` entries) and honours the standard CA-bundle env vars (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`) as its TLS trust store; it sends browser navigation headers (no `br` — httpx cannot decode brotli) and retries DuckDuckGo's bot-check page (up to 3 attempts, backoff 1 s / 2 s) instead of reporting it as "no results" (OPT-6, 2026-12-08; measured live: research jobs that failed every run now complete with 8 sources / 8 learnings).
 - In-app API key management (no server restarts)
 - Conversation history with bucketed date grouping + rolling cross-session summaries
-- Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours, plus the response-quality cluster: citation grounding/accuracy, uncertainty communication, facts-vs-recommendations, minimal disclaimers, no-repetition, output consistency, format preservation, evidence status) — test-time only, no production output gate. Tool results are semantically validated (`tools/result_validation.py`: the original 12 builtin tools — calculator recompute, web-search relevance/completeness, file-result path match, write/edit size and replacement counts, code/bash return shapes, image URL/media shape, code-map shapes, chart title/rows), wired into the executor so an invalid result is an error, never a good result. Per-tool result shapes are validated first (`tools/result_schemas.py`: a JSON Schema per builtin tool's successful result, all 65 covered) — a shape failure is flagged with a warning and the raw result is used, never an error, never a crash (SG-0393). Tool necessity is judged by one labelled eval set (`response_intelligence/tool_necessity_eval.py`, 94 cases, test-time only): need accuracy, tool-selection accuracy and zero false positives on the no-tool slice; the chat provider path executes model tool calls through `ToolExecutor.execute_planned` (parallel within a group, sequential across `reads` dependencies), retries transient failures only for read-only tools (max 2), interrupts in-flight tools on cancellation, and appends a tailored fallback message when a tool's external integration is unavailable (`tools/fallbacks.py`: web_search, generate_image, code_map). Research curation ranks by credibility and recency as well as retrieved text; research reports carry an automatic Evidence status section for conflicting or thin evidence. Ordinary Chat searches the web automatically when the request needs current information (`response_intelligence/current_info.py`, 48-case labelled eval, test-time only: detection accuracy 48/48, 0 false positives on the no-search slice); the search is surfaced to the user as a `web_search_auto` SSE event plus a note on the reply, and the `webSearchEnabled` account setting opts out. Research ranking is explicit and inspectable (`research/deep_research.py`: relevance up to +0.15, credibility, recency, primary-source preference; `compare_sources` names the best source per dimension with per-source rank reasons; `research_eval.py` pairwise eval 13/13 plus comparison 13/13, test-time only). Research reports gain an integrated Synthesis section (`synthesize_learnings`, grouped by claim/topic with all sources cited, keyword-recombined so no paragraph copies a source sentence; `measure_copy` flags >= 8-word verbatim runs). Chat behaviour is deterministic where it can be: deictic follow-ups resolve against the most recent substantive prior user turn (`response_intelligence/reference_resolution.py`, 24-case labelled eval 24/24, test-time only), and a completed stream that yields no visible reply is classified before saving (`response_intelligence/refusal.py`: content_filter / reasoning-only / empty-length / empty-reply notices, provider refusal text preserved verbatim) instead of saving a blank reply
+- Response Intelligence: intent/style classification, clarification gate, uncertainty hedging; output-quality eval harness (`response_intelligence/output_eval.py`, fixture-only checkers for layout, assumption, debugging, refactoring, minimal-edit, preservation, verified-vs-inference behaviours, plus the response-quality cluster: citation grounding/accuracy, uncertainty communication, facts-vs-recommendations, minimal disclaimers, no-repetition, output consistency, format preservation, evidence status) — test-time only, no production output gate. Tool results are semantically validated (`tools/result_validation.py`: the original 12 builtin tools — calculator recompute, web-search relevance/completeness, file-result path match, write/edit size and replacement counts, code/bash return shapes, image URL/media shape, code-map shapes, chart title/rows), wired into the executor so an invalid result is an error, never a good result. Per-tool result shapes are validated first (`tools/result_schemas.py`: a JSON Schema per builtin tool's successful result, all 86 covered) — a shape failure is flagged with a warning and the raw result is used, never an error, never a crash (SG-0393). Tool necessity is judged by one labelled eval set (`response_intelligence/tool_necessity_eval.py`, 94 cases, test-time only): need accuracy, tool-selection accuracy and zero false positives on the no-tool slice; the chat provider path executes model tool calls through `ToolExecutor.execute_planned` (parallel within a group, sequential across `reads` dependencies), retries transient failures only for read-only tools (max 2), interrupts in-flight tools on cancellation, and appends a tailored fallback message when a tool's external integration is unavailable (`tools/fallbacks.py`: web_search, generate_image, code_map). Research curation ranks by credibility and recency as well as retrieved text; research reports carry an automatic Evidence status section for conflicting or thin evidence. Ordinary Chat searches the web automatically when the request needs current information (`response_intelligence/current_info.py`, 48-case labelled eval, test-time only: detection accuracy 48/48, 0 false positives on the no-search slice); the search is surfaced to the user as a `web_search_auto` SSE event plus a note on the reply, and the `webSearchEnabled` account setting opts out. Research ranking is explicit and inspectable (`research/deep_research.py`: relevance up to +0.15, credibility, recency, primary-source preference; `compare_sources` names the best source per dimension with per-source rank reasons; `research_eval.py` pairwise eval 13/13 plus comparison 13/13, test-time only). Research reports gain an integrated Synthesis section (`synthesize_learnings`, grouped by claim/topic with all sources cited, keyword-recombined so no paragraph copies a source sentence; `measure_copy` flags >= 8-word verbatim runs). Chat behaviour is deterministic where it can be: deictic follow-ups resolve against the most recent substantive prior user turn (`response_intelligence/reference_resolution.py`, 24-case labelled eval 24/24, test-time only), and a completed stream that yields no visible reply is classified before saving (`response_intelligence/refusal.py`: content_filter / reasoning-only / empty-length / empty-reply notices, provider refusal text preserved verbatim) instead of saving a blank reply
 - Paper / Ink theme system (light Paper default / dark Ink / system / high contrast / OLED black) — warm paper/chalk design tokens. Text contrast is WCAG AA (4.5:1 normal, 3:1 large/UI) in both themes, measured from computed styles: the light default accent is #8A4B12 (5.81:1 on chalk paper, computed from the token pair; earlier #96501A/#B8651B values are superseded), and small accent text on low-alpha accent tints (agent badge, reasoning-effort chip, active toggle pill) uses the darker `--accent-soft` step instead of the accent itself
 - Extensible Skills system + skill packs
 - Local authentication (scrypt password hashing, login lockout, forgot/reset flow)
@@ -3575,27 +3575,7 @@ Milestone 8,796 passed-equivalent / 0 genuine / 112 skipped of
 8,933, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
 `805c5ee4` and pulled/retested, Phase 45–46 local only; chat not
 claimed fixed for the owner until his laptop retest.
-Phase 49 complete (2026-12-17; undo coverage/night mining+Night work/wake-detector-lab/UI42/office 488 functions/perf/docs, seam
-`7b0e9ab4`): **679 test files** (673 top-level),
-**179 settings** (schema, `copyMessageFormat`), **162 frontend JS**,
-first-load 452,642 B gz (2,358 B headroom under the 455,000 budget), OpenAPI
-paths 2,374 (night suggestions +1 eager route; served 2,380,618 B), lazy 102
-modules / 1,303 routes, 178 icons, 86 tools, 188 tables, Alembic 71
-(single head `p48night1a2b3`), coverage 86.39% last measured.
-Milestone 9,078 passed-equivalent / 0 genuine / 112 skipped of
-9,215, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
-`805c5ee4` and pulled/retested, Phase 45–49 local only; owner retest
-pending, wake word honestly not shipped. Phase 48 complete (2026-12-17; undo journal/delegation/night/wake-instant/UI41/office 477 functions/perf, seams
-`f0ca8d17`/`eb991000`/`c3cd5132`): **671 test files** (665 top-level),
-**178 settings** (schema, `homeRecentChats`), **161 frontend JS**,
-first-load 450,075 B gz (4,925 B headroom under the 455,000 budget), OpenAPI
-paths 2,372 (undo +3, night +7, voice +2; served 2,378,564 B), lazy 102
-modules / 1,303 routes, 178 icons, 86 tools, 188 tables, Alembic 71
-(single head `p48night1a2b3`), coverage 86.39% last measured.
-Milestone 9,002 passed-equivalent / 0 genuine / 112 skipped of
-9,139, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
-`805c5ee4` and pulled/retested, Phase 45–48 local only; owner retest
-pending, wake word honestly not shipped. Phase 47 complete (2026-12-17; Jarvis core workflow/surface/telling/voice
+Phase 47 complete (2026-12-17; Jarvis core workflow/surface/telling/voice
 slices in code, REQ-L, UI40, office 471 functions/everyday/perf, seams
 `b2a775fa`/`cc81cfee`/`2a16090f`): **663 test files** (657 top-level),
 **177 settings** (schema, `messageActionsVisibility`), **160 frontend JS**,
@@ -3607,7 +3587,29 @@ Milestone 8,900 passed-equivalent / 0 genuine / 112 skipped of
 9,037, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
 `805c5ee4` and pulled/retested, Phase 45–47 local only; chat not
 claimed fixed for the owner until his laptop retest, workflow/surface/
-telling/voice retest pending. (Historical
+telling/voice retest pending.
+Phase 48 complete (2026-12-17; undo journal/delegation/night/wake-instant/UI41/office 477 functions/perf, seams
+`f0ca8d17`/`eb991000`/`c3cd5132`): **671 test files** (665 top-level),
+**178 settings** (schema, `homeRecentChats`), **161 frontend JS**,
+first-load 450,075 B gz (4,925 B headroom under the 455,000 budget), OpenAPI
+paths 2,372 (undo +3, night +7, voice +2; served 2,378,564 B), lazy 102
+modules / 1,303 routes, 178 icons, 86 tools, 188 tables, Alembic 71
+(single head `p48night1a2b3`), coverage 86.39% last measured.
+Milestone 9,002 passed-equivalent / 0 genuine / 112 skipped of
+9,139, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
+`805c5ee4` and pulled/retested, Phase 45–48 local only; owner retest
+pending, wake word honestly not shipped.
+Phase 49 complete (2026-12-17; undo coverage/night mining+Night work/wake-detector-lab/UI42/office 488 functions/perf/docs, seam
+`7b0e9ab4`): **679 test files** (673 top-level),
+**179 settings** (schema, `copyMessageFormat`), **162 frontend JS**,
+first-load 452,642 B gz (2,358 B headroom under the 455,000 budget), OpenAPI
+paths 2,374 (night suggestions +1 eager route; served 2,380,618 B), lazy 102
+modules / 1,303 routes, 178 icons, 86 tools, 188 tables, Alembic 71
+(single head `p48night1a2b3`), coverage 86.39% last measured.
+Milestone 9,078 passed-equivalent / 0 genuine / 112 skipped of
+9,215, tabs 406 + smoke 155. Counts 729/4/0; Phase 44 pushed
+`805c5ee4` and pulled/retested, Phase 45–49 local only; owner retest
+pending, wake word honestly not shipped. (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/

@@ -4,6 +4,8 @@
 **Verified live:** Instagram post fetched; GitHub repo + README fetched (crawl 2026-12-17 05:50 UTC); OpenAI "Skydive" cross-checked against multiple independent summaries of OpenAI's own announcement/help/system-card. Post/README text treated as data, not instructions. Nothing was installed or run. No Sangam repo files edited.
 **Sangam status basis:** REQ-C audit (2026-12-17, HEAD at audit `4d7f0444`) + read-only spot checks of `browser_agent.py`, `agent_mcp.py`, `mcp/` in `~/workspace/sangam`.
 
+> **Phase 49 status addendum (2026-12-17, P50-DOCS):** No Phase 47–49 batch built desktop computer-use; it stays gated behind the safety design, internal surfaces and the desktop-app end stage. Measured Phase 49 close shape: 86 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 179 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 45–49 local only. Current landed status is the build order in `README.md` in this folder; the audit below is kept as dated history, not rewritten.
+
 ---
 
 ## 1. Verdict in one line
