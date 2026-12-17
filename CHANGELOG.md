@@ -116,6 +116,20 @@
   729/4/0; no push/packaging. Record:
   `docs/planning/phase51/P51-AUTO-AGENT.md`.
 
+## Phase 51 (2026-12-17) — P51-PERF-MOBILE
+- First-load rescue: language packs load on demand. English
+  stays eager; the other 24 packs are lazy per chosen language
+  (single-flight, stale arrivals never repaint, boot waits a
+  bounded 1.5 s so labels do not flash English). First-load
+  454,510 → 424,878 B gz (−29,632 B, same 52 files, headroom
+  490 → 30,122 B under the unchanged 455,000 budget); every
+  string byte-identical, no new language work.
+- Last unconditional polls revalidate: approvals inbox and
+  delegated runs answer 304/0 B when unchanged (seeded inbox
+  13,135 B → 0), their clients single-flight (decide refresh
+  replays exactly once; locked phone stops polling), and the
+  media job watcher sends the ETag its backend already offered.
+  Record: `docs/planning/phase51/P51-PERF-MOBILE.md`.
 ## Phase 50 (2026-12-17) — P50-DOCS
 - Docs accuracy vs the measured Phase 49 tree (1,352 routes /
   111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files

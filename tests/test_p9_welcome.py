@@ -92,10 +92,12 @@ def test_auth_and_setup_wiring():
     for token in ("setupName", "setupLang", "setupTheme", "setupFirstPrompt",
                   "firstPromptFor", "displayName"):
         assert token in setup
-    # Merged P9: welcome keys live in the i18n catalogue (13 full packs).
+    # Merged P9: welcome keys live in the i18n catalogue (13 full
+    # packs; P51-PERF-MOBILE: Hindi is a lazy pack module now).
     i18n = _read("shared/i18n_catalogue.js")
     assert "welcome_art_caption" in i18n and "welcome_tagline" in i18n
-    assert "श्री कृष्ण भगवद्गीता" in i18n  # Hindi pack carries welcome keys
+    hindi = _read("shared/i18n_packs/hi.js")
+    assert "श्री कृष्ण भगवद्गीता" in hindi  # Hindi pack carries welcome keys
 
 
 def test_chalk_backgrounds_lazy_and_optional():

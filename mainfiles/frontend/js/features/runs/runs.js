@@ -1063,17 +1063,44 @@ async function cancelCrewRun(bodyEl, crewId) {
 // gate when the run still waits, and is recorded durably when it
 // does not. Rows with no run link are never listed — they cannot be
 // attributed to this account.
-const needsYouSeq = new WeakMap();
+const needsYouState = new WeakMap();
 
+/** P51-PERF-MOBILE: single-flight + conditional. Live events used to
+ * stack overlapping inbox fetches, each shipping every pending
+ * approval's args summary; now one request flies, a refresh asked
+ * for mid-flight replays exactly once after it (a decide's refresh
+ * is never dropped), and an unchanged inbox answers 304/0 B with
+ * the render — focus and button state included — left untouched. */
 async function loadNeedsYou(bodyEl) {
+  let state = needsYouState.get(bodyEl);
+  if (!state) { state = { etag: null, inFlight: null, replay: false }; needsYouState.set(bodyEl, state); }
+  if (state.inFlight) { state.replay = true; return state.inFlight; }
+  state.inFlight = (async () => {
+    try {
+      do {
+        state.replay = false;
+        await loadNeedsYouOnce(bodyEl, state);
+      } while (state.replay);
+    } finally {
+      state.inFlight = null;
+    }
+  })();
+  return state.inFlight;
+}
+
+async function loadNeedsYouOnce(bodyEl, state) {
   const wrap = bodyEl.querySelector('#needsYou');
   if (!wrap) return;
-  const seq = (needsYouSeq.get(bodyEl) || 0) + 1;
-  needsYouSeq.set(bodyEl, seq);
   wrap.style.overflowWrap = 'anywhere';
   try {
-    const data = await (await apiFetch('/approvals/pending')).json();
-    if (seq !== needsYouSeq.get(bodyEl) || !wrap.isConnected) return;
+    const res = await apiFetch('/approvals/pending', {
+      headers: state.etag ? { 'X-Sangam-If-None-Match': state.etag } : {},
+    });
+    if (!wrap.isConnected) return;
+    if (res.status === 304) return; // unchanged: keep the render
+    const data = await res.json();
+    if (!wrap.isConnected) return;
+    state.etag = res.headers.get('etag') || state.etag;
     const approvals = Array.isArray(data.approvals) ? data.approvals : [];
     if (!approvals.length) {
       wrap.innerHTML = '<p class="settings-hint">Nothing needs your decision right now.</p>';
@@ -1124,7 +1151,10 @@ async function loadNeedsYou(bodyEl) {
       });
     }
   } catch (error) {
-    if (seq !== needsYouSeq.get(bodyEl) || !wrap.isConnected) return;
+    if (!wrap.isConnected) return;
+    // The error render replaces the list, so the held ETag no longer
+    // describes what is on screen: the retry must fetch in full.
+    state.etag = null;
     wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load approvals: ${escapeHtml(error?.message || error)}</p>`
       + '<button type="button" class="btn-secondary btn-sm" data-needs-retry>Try again</button>';
     wrap.querySelector('[data-needs-retry]')

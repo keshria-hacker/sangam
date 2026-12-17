@@ -21,9 +21,32 @@
  * If a device lacks a script font, the browser's own fallback chain
  * renders it — the words are still correct Unicode.
  */
-import { STRINGS, CATALOGUE_KEYS } from './i18n_catalogue.js';
+import { EN, CATALOGUE_KEYS, PACK_META } from './i18n_catalogue.js';
 
-export { STRINGS, CATALOGUE_KEYS };
+export { CATALOGUE_KEYS };
+
+/** Loaded packs by code. English is eager (the universal fallback);
+ * every other pack loads on demand (P51-PERF-MOBILE: first load used
+ * to ship all 25 packs, 34,319 B gz, for the one language picked).
+ * STRINGS fills in as packs arrive; t() falls back to English until
+ * then, exactly as core packs already fall back per key. */
+export const STRINGS = { en: EN };
+const packLoads = new Map(); // code -> in-flight promise (single-flight)
+
+/** Load one language pack (no-op for English / already loaded).
+ * Resolves true when the pack is usable, false when the fetch failed
+ * (English fallback stays; a later setLang retries). Concurrent
+ * callers share one request. */
+export function ensureLang(code) {
+  if (!code || code === 'en' || STRINGS[code]) return Promise.resolve(true);
+  if (!packLoads.has(code)) {
+    packLoads.set(code, import(`./i18n_packs/${code}.js`)
+      .then((m) => { STRINGS[code] = m.default; return true; })
+      .catch(() => false)
+      .finally(() => packLoads.delete(code)));
+  }
+  return packLoads.get(code);
+}
 
 /** Language registry. `scheduled` = Eighth Schedule of the Constitution
  * of India. Manipuri core strings use Bengali script (long used for
@@ -98,7 +121,21 @@ export function resolveInitialLang(accountLang, browserLangs) {
 }
 
 export function setLang(code) {
-  if (!BY_CODE[code] || !STRINGS[code]) return lang;
+  if (!BY_CODE[code]) return lang;
+  if (!STRINGS[code]) {
+    // Pack still loading: labels show English for the one small
+    // fetch, then re-apply in place. A stale arrival (the person
+    // already picked another language) only fills the cache — it
+    // never repaints over the newer choice.
+    void ensureLang(code).then((ok) => {
+      if (!ok || lang !== code) return;
+      applyI18n();
+      for (const fn of listeners) { try { fn(code); } catch { /* listener's problem */ } }
+      if (typeof document !== 'undefined' && document.dispatchEvent) {
+        document.dispatchEvent(new CustomEvent('sangam:language-changed', { detail: { language: code } }));
+      }
+    });
+  }
   lang = code;
   const meta = BY_CODE[code];
   if (typeof document !== 'undefined' && document.documentElement) {
@@ -121,7 +158,7 @@ export function setLang(code) {
 export function packCoverage() {
   const total = CATALOGUE_KEYS.length;
   return Object.fromEntries(LANGUAGES.map(({ code }) => {
-    const translated = CATALOGUE_KEYS.filter((k) => STRINGS[code]?.[k]).length;
+    const translated = PACK_META[code]?.translated ?? 0;
     return [code, { translated, total, percent: Math.round((translated / total) * 100) }];
   }));
 }
@@ -260,7 +297,7 @@ export function renderLanguagePicker(container, { value = lang, onPick } = {}) {
     english.textContent = meta.english;
     const greeting = document.createElement('span');
     greeting.className = 'lang-picker-greeting';
-    greeting.textContent = STRINGS[meta.code]?.greeting || '';
+    greeting.textContent = PACK_META[meta.code]?.greeting || '';
     const covEl = document.createElement('span');
     covEl.className = 'lang-picker-coverage';
     covEl.textContent = cov.percent >= 100
