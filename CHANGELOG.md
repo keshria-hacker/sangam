@@ -215,6 +215,37 @@
   ~130-260 → 9-16 ms on the fixture, identical occurrences,
   reminder exactly-once preserved). Detail:
   `docs/planning/phase45/P45-PERF-STRESS.md`.
+- Docs accuracy (P45-DOCS) vs the Phase 44-close tree:
+  ARCHITECTURE §12.1/§15 latest milestone Phase 43 → 44,
+  catalogue row 46 → 47 entries, coverage/evidence/UI/
+  runbook/frozen-audit/repo-coverage pointers, notices
+  through Phase 44 + Phase 44 batches row, register
+  Phase 18–44, root DESIGN UI37 rounds 17–37, docs/DESIGN
+  re-read. Detail: `docs/planning/phase45/P45-DOCS.md`.
+- Phase 45 COMPLETE (2026-12-17): engineering conversion
+  formula parity in both engines (454 functions,
+  LibreOffice round-trip), extraction/search depth,
+  notebook exactly-once + budget reserve, UI round 38 +
+  files-default-sort setting (175 settings) + Files
+  stale-row inert/focus-restore seam fixes, 8 everyday
+  tools, ops-poll/skill-run off event loop + calendar
+  SQL prefilter, docs accuracy. Milestone 8,727
+  passed-equivalent / 0 genuine / 112 skipped of 8,864
+  reconciled in 24 sections + integration 42/42 (no
+  single green full run claimed); tabs 406 + smoke 155
+  PASS. Shape 1,329 routes / 111 modules / 184 tables /
+  Alembic 68 / 157 JS / 648 test files (642 top-level) /
+  29 tabs / 65 tools / 46 step types / 175 settings /
+  49 tokens / 20 artwork / 68 variants / 179 icons /
+  46 skills / lazy 102/1,281 / first-load 441,473 B gz
+  (re-measured at Phase 46 P46-DOCS; the 441,347 B
+  figure predated the seam CSS). Counts 729/4/0. Phase
+  38 pushed `5152b7be` and pulled; Phase 39–45 local
+  only in this tree; push till Phase 44 instructed 2026-12-17 and running separately, its result not claimed here.
+  QR pairing works on a real phone; laptop chat +
+  mobile-quality retests pending, neither claimed
+  fixed/perfect. Detail: RESUME.md Phase 45 COMPLETE
+  section.
 
 ## Phase 44 (2026-12-17)
 - Spreadsheet: the database family (DAVERAGE/DCOUNT/

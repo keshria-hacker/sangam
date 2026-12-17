@@ -3527,12 +3527,13 @@ Phase 45 complete (2026-12-17; office/extract/auto/UI38/creative/
 perf/docs, seams `eaa56c58`/`1735f1fc`): **648 test files**
 (642 top-level), **175 schema settings**
 (`filesDefaultSort`), **157 frontend JS**, first-load
-441,347 B gz (13,653 B headroom), OpenAPI paths unchanged
+441,473 B gz (13,527 B headroom), OpenAPI paths unchanged
 at 2,334, lazy 102 modules / 1,281 routes, coverage 86.39%
 last measured.
 Milestone 8,727 passed-equivalent / 0 genuine / 112 skipped of
 8,864, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–45 local
-only (Phase 38 pushed `5152b7be` and pulled). (Historical
+only in this tree (Phase 38 pushed `5152b7be` and pulled;
+push till Phase 44 instructed 2026-12-17 and running separately, its result not claimed here). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
@@ -4148,8 +4149,9 @@ green full run claimed), tabs 406 + smoke 155. Shape 1,329
 routes / 111 modules / 184 tables / Alembic 68 / 157 JS / 648
 test files (642 top-level) / 29 tabs / 65 tools / 46 step types
 / 175 settings / 49 tokens / 20 artwork / 68 variants / 179
-icons / 46 skills / lazy 102/1,281 / first-load 441,347 B gz.
+icons / 46 skills / lazy 102/1,281 / first-load 441,473 B gz.
 Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled; Phase
-39–45 local only. QR pairing works on a real phone; laptop chat
+39–45 local only in this tree (push till Phase 44 instructed 2026-12-17 and running separately, its result not claimed here).
+QR pairing works on a real phone; laptop chat
 + mobile-quality retests pending, chat/mobile not claimed
 fixed/perfect for him. See RESUME Phase 45 COMPLETE section.
