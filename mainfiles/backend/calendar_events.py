@@ -602,7 +602,8 @@ async def fire_due_reminders(db, *, user_id: str | None = None,
     ``calendar:{event}:{occurrence}:{offset}`` so re-ticks, restarts
     and overlapping loops never duplicate. The caller commits.
     """
-    from .notifications import record_notification  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
+    from .models import Notification  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
+    from .notifications import record_notification_with_created  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
 
     now = now or datetime.now(UTC)
     # P45-PERF: same prefilter idea for the every-minute reminder
@@ -626,7 +627,18 @@ async def fire_due_reminders(db, *, user_id: str | None = None,
     if user_id:
         query = query.where(CalendarEvent.user_id == user_id)
     rows = (await db.execute(query)).scalars().all()
-    fired = 0
+    # P46-PERF: a due reminder stays due until its event ends, so a
+    # "1 day before" reminder was re-checked every minute for 24 h:
+    # two SELECTs per due reminder per tick (its own existence check
+    # plus record_notification's), measured 401 SELECTs / ~330 ms
+    # per re-tick for 200 such events, firing nothing. Collect the
+    # due set first, ask once (chunked, under SQLite's variable
+    # limit) which dedup keys already exist, and record only the
+    # genuinely new ones — a duplicate never re-delivered before
+    # either, so behaviour is identical. Duplicate offsets in one
+    # event's list collapse to one candidate; the created flag
+    # keeps `fired` exact if a concurrent tick wins the race.
+    candidates: dict[str, dict] = {}
     for ev in rows:
         offsets = _safe_reminders(ev.reminder_minutes_json)
         if not offsets:
@@ -646,21 +658,31 @@ async def fire_due_reminders(db, *, user_id: str | None = None,
                 when = ("now" if offset == 0 else
                         f"in {offset} minute{'s' if offset != 1 else ''}")
                 dedup_key = f"calendar:{ev.id}:{occ['occurrence_start']}:{offset}"
-                from .models import Notification  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
-                already = (await db.execute(select(Notification.id).where(
-                    Notification.dedup_key == dedup_key))).first()
-                note = await record_notification(
-                    db, user_id=ev.user_id,
-                    dedup_key=dedup_key,
-                    kind="calendar_reminder",
-                    title=f"{ev.title} starts {when}",
-                    body=(f"{ev.title} · {occ['occurrence_start']} "
-                          f"({ev.timezone})"
-                          + (f" · {ev.location}" if ev.location else ""))[:2000],
-                    source_type="calendar", source_id=ev.id,
-                )
-                if note is not None and already is None:
-                    fired += 1
+                candidates.setdefault(dedup_key, {
+                    "user_id": ev.user_id,
+                    "dedup_key": dedup_key,
+                    "kind": "calendar_reminder",
+                    "title": f"{ev.title} starts {when}",
+                    "body": (f"{ev.title} · {occ['occurrence_start']} "
+                             f"({ev.timezone})"
+                             + (f" · {ev.location}" if ev.location else ""))[:2000],
+                    "source_type": "calendar", "source_id": ev.id,
+                })
+    existing: set[str] = set()
+    keys = list(candidates)
+    for i in range(0, len(keys), 500):
+        existing.update((await db.execute(
+            select(Notification.dedup_key).where(
+                Notification.dedup_key.in_(keys[i:i + 500]))
+        )).scalars().all())
+    fired = 0
+    for dedup_key, candidate in candidates.items():
+        if dedup_key in existing:
+            continue
+        _note, created = await record_notification_with_created(
+            db, **candidate)
+        if created:
+            fired += 1
     return {"fired": fired, "checked_events": len(rows)}
 
 

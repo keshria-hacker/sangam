@@ -104,6 +104,18 @@
   rate invented (9 new tests, neighbours 167 passed,
   Chromium probe 12/12). Detail:
   `docs/planning/phase46/P46-CREATIVE.md`.
+## Phase 46 (2026-12-17)
+- Performance/stress: calendar reminder re-ticks no longer run
+  two SELECTs per due reminder every minute (200 due events:
+  401 SELECTs/~330 ms per re-tick -> 2 SELECTs/~15 ms, batched
+  dedup lookup, fired count exact); the file event-trigger
+  fingerprint walk (320-403 ms, 0 event-loop ticks on a
+  5,000-file tree) runs in a thread instead of freezing chat
+  and phone polls every 30 s tick; email trigger fingerprint
+  4 -> 2 queries without loading message bodies, calendar
+  fingerprint selects only the columns it reads. First-load
+  unchanged 441,347 B gz. Detail:
+  `docs/planning/phase46/P46-PERF.md`.
 
 ## Phase 45 (2026-12-17)
 - Seam-2 fix: Files keyboard focus is preserved across a
