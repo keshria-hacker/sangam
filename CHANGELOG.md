@@ -1,5 +1,14 @@
 # Sangam changelog
 
+## Fix-and-perfect round 2 (2026-12-18)
+- Chat/screens/perf/reliability defect hunts merged, no new
+  features, counts 729/4/0: 15 chat defects, whole-app 44px
+  floor + sliver fields + CLS reserves, notifications/models
+  304 revalidation, negative-offset 500 class + secret-scrub
+  gaps + corrupt chat timestamps fixed. Tabs 406 PASS, smoke
+  exit 0, 46 new tests. Owner retest pending, no push.
+  Records: `docs/planning/phase51/FIX2-*.md`.
+
 ## Fix-and-perfect round 2 — FIX2-CHAT (2026-12-18)
 - Chat defect hunt (audit + desktop/mobile Chromium probes with
   real qwen2.5:0.5b), no new features, counts 729/4/0: More-menu

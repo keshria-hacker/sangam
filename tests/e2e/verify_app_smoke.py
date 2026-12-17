@@ -1860,7 +1860,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(model_search).to_be_focused()
             with page.expect_response(model_catalog_route) as retry_catalog:
                 page.get_by_role('button', name='Retry model catalog').press('Enter')
-            assert retry_catalog.value.ok
+            # FIX2-PERF: unchanged catalogue revalidates 304/0 B and the
+            # snapshot is reused — 304 is a successful retry here.
+            assert retry_catalog.value.status in (200, 304)
             expect(page.get_by_role('button', name='Retry model catalog')).to_have_count(0)
             expect(model_button).to_contain_text('Mock (smoke test)')
             expect(model_search).to_be_focused()
