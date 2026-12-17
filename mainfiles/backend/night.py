@@ -732,7 +732,10 @@ async def _tell_finished_nights(db: Any, now: datetime) -> int:
         if report is not None and report.told_at is not None:
             # Re-tell only if the counts changed since (signature
             # dedupe inside morning_report decides).
-            stored = json.loads(report.summary_json or "{}")
+            try:
+                stored = json.loads(report.summary_json or "{}")
+            except (ValueError, TypeError, RecursionError):
+                stored = {}  # P48 seam: deep/corrupt blob degrades, re-tell
             items = await list_items(db, user_id=user_id,
                                      night_date=night_date, limit=200)
             if stored.get("counts") == _report_payload(

@@ -80,8 +80,12 @@ def test_settings_schema_is_lazy_and_first_load_shrank():
     # eager chat core grew it 444,351 -> 448,436 B gz (telling
     # strip, surface_actions and voice session stay lazy);
     # budget 455,000 unchanged (6,564 B headroom).
+    # Re-based at the Phase 48 seam: undo/delegation/night/wake
+    # instant-command + UI41 chat parity in the eager core grew it
+    # 448,436 -> 450,075 B gz; budget 455,000 unchanged
+    # (4,925 B headroom), tripwire follows the measured tree.
     assert total_gz < 455_000, total_gz
-    assert total_gz <= 448_600, total_gz
+    assert total_gz <= 450_600, total_gz
     # Eager importers read the core, not the schema.
     for rel in ("js/shared/settings_store.js",
                 "js/features/settings/appearance.js",

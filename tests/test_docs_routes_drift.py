@@ -472,8 +472,10 @@ def test_docs_table_matches_live_routes():
     # rows added too; coordinator reconciles across Phase 29 branches.
     # P47 merged: TELLING +8 (/telling digest/collect/what-needs-me/
     # ack/ack-all/spoken/settings GET+PUT) + VOICE +2 — 1329 -> 1339.
-    assert len(live) == 1339, f"expected 1339 live routes, found {len(live)}"
-    assert len(table) == 1339, f"expected 1339 §13.2 rows, found {len(table)}"
+    # P48 merged: UNDO +3 + NIGHT +7 + WAKE voice +2 — 1339 -> 1351,
+    # rows added in ARCHITECTURE.md §13.2 in the same seam.
+    assert len(live) == 1351, f"expected 1351 live routes, found {len(live)}"
+    assert len(table) == 1351, f"expected 1351 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -593,7 +595,7 @@ def test_ia_counts_match_architecture():
         # 151 -> 152 (create/slide_editor.js).
         "settings_custom_sections": 34,  # P47-TELLING section
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        "frontend_js_files": 160,  # P47 merged: surface_actions + telling/strip + voice/session (157+3)
+        "frontend_js_files": 161,  # P48 merged: +1 JS module over P47 160 (undo/night/wake/UI41 surfaces)
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

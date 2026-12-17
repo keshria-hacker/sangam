@@ -343,12 +343,12 @@ def test_file_write_edit_undo_and_conflict(tmp_path, monkeypatch):
         assert edited["undo_journal_id"]
         assert (await undo_action_handler(
             edited["undo_journal_id"]))["ok"]
-        assert (workspace / "hello.txt").read_text() == "first\n"
+        assert (workspace / "hello.txt").read_text(encoding="utf-8") == "first\n"
         # Conflict: file changed after the journaled write.
-        (workspace / "hello.txt").write_text("someone else\n")
+        (workspace / "hello.txt").write_text("someone else\n", encoding="utf-8")
         refused = await undo_action_handler(created["undo_journal_id"])
         assert "changed since" in refused["error"]
-        assert (workspace / "hello.txt").read_text() == "someone else\n"
+        assert (workspace / "hello.txt").read_text(encoding="utf-8") == "someone else\n"
         # Secret-shaped file: written, never snapshotted.
         env = await write_file_handler(".env", "KEY=1\n")
         assert env["ok"] and "undo_journal_id" not in env
