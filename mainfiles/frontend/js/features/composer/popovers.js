@@ -8,7 +8,7 @@
  */
 import { t } from '../../shared/i18n.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
-import { OUTPUT_STYLE_OPTIONS } from '../../shared/settings_schema.js';
+import { OUTPUT_STYLE_OPTIONS } from '../../shared/settings_core.js';
 import { getApiBaseUrl } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import {

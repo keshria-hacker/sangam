@@ -21,6 +21,8 @@ let wired = false;
 let lastSignature = '';
 let stripEtag = null; // P40-PERF: conditional fallback poll
 let planEtag = null;
+let refreshInFlight = false; // P43-PERF: live-event bursts share one check
+let refreshPending = false;
 
 async function postJson(url, body) {
   const res = await apiFetch(url, {
@@ -220,6 +222,21 @@ export function initApprovalStrip() {
   const pillEl = strip.querySelector('[data-plan-pill]');
 
   async function refresh(force = false) {
+    // P43-PERF: a burst of live events used to fire overlapping
+    // checks; a slow earlier answer could re-render over a fresher
+    // one. One in flight, and a forced refresh that arrives during
+    // it replays exactly once after, so nothing is missed.
+    if (refreshInFlight) { refreshPending = refreshPending || force; return; }
+    refreshInFlight = true;
+    try {
+      await refreshOnce(force);
+    } finally {
+      refreshInFlight = false;
+      if (refreshPending) { refreshPending = false; void refresh(true); }
+    }
+  }
+
+  async function refreshOnce(force = false) {
     if (document.hidden && !force) return;
     try {
       const res = await apiFetch('/approvals/strip', {

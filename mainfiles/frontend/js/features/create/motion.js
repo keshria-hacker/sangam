@@ -337,7 +337,13 @@ export async function renderMotionSection(bodyEl) {
     pollRetryBtn.hidden = true;
     let failures = 0;
     let jobEtag = null; // P42-PERF: conditional watcher poll (studio parity)
+    let tickInFlight = false; // P43-PERF: never stack watcher checks
     const tick = async () => {
+      if (tickInFlight) return;
+      tickInFlight = true;
+      try { await tickOnce(); } finally { tickInFlight = false; }
+    };
+    const tickOnce = async () => {
       if (disposed) { stopPolling(); return; }
       if (document.hidden) return; // P40-PERF: resume next tick when visible
       try {

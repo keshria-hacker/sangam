@@ -6,7 +6,15 @@
  *
  * The Settings page renders from this schema: searchable, resettable,
  * persisted server-side via /user/settings (localStorage as cache).
+ *
+ * P43-PERF: first load imports the generated settings_core.js
+ * (key/type/default/option values only); this full schema loads
+ * lazily with the Settings page. After editing a setting here run
+ * `node scripts/generate_settings_core.mjs` — tests pin the drift.
  */
+import { OUTPUT_STYLE_OPTIONS } from './settings_core.js';
+
+export { OUTPUT_STYLE_OPTIONS };
 export const SETTING_CATEGORIES = [
   { id: 'general',     label: 'General',            icon: 'fa-gear' },
   { id: 'appearance',  label: 'Appearance',         icon: 'fa-palette' },
@@ -29,18 +37,9 @@ export const SETTING_CATEGORIES = [
   // learn/insights are sub-pages not settings categories.
 ];
 
-export const OUTPUT_STYLE_OPTIONS = [
-  { v: 'normal', l: 'Standard' },
-  { v: 'concise', l: 'Concise' },
-  { v: 'verbose', l: 'Detailed' },
-  { v: 'formal', l: 'Formal' },
-  { v: 'teacher', l: 'Educational' },
-  // P3-58: the wire value stays 'adhd' (persisted user settings +
-  // per-request payloads) but the UI never shows that framing —
-  // the pack is just "Concise replies".
-  { v: 'adhd', l: 'Concise replies' },
-  { v: 'no-slop', l: 'No-slop' },
-];
+// OUTPUT_STYLE_OPTIONS lives in settings_core.js (the composer
+// popover needs its labels on first load; P3-58: the wire value
+// stays 'adhd' but the UI label is just "Concise replies").
 
 export const SETTINGS_SCHEMA = [
   // ---- General ----

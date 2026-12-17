@@ -158,6 +158,7 @@ export async function renderDataSection(container) {
   let pendingRun = null;
   let pollFailures = 0;
   let runEtag = null; // P42-PERF: conditional 1 s run poll
+  let pollInFlight = false; // P43-PERF: slow phone links never stack polls
   let insertedRunId = null;
   let insertBusy = false;
   let runDatasetName = '';
@@ -290,6 +291,15 @@ export async function renderDataSection(container) {
   }
 
   async function pollRun() {
+    // P43-PERF: one check at a time — on a link slower than the 1 s
+    // interval, ticks used to pile up overlapping requests whose
+    // answers could render out of order (and burn phone data).
+    if (pollInFlight) return;
+    pollInFlight = true;
+    try { await pollRunOnce(); } finally { pollInFlight = false; }
+  }
+
+  async function pollRunOnce() {
     if (!runId || document.hidden) return; // P40-PERF: no 1 s poll while hidden
     const thisRun = runId;
     try {

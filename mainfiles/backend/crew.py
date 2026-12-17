@@ -60,7 +60,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import case, select, update
+from sqlalchemy import case, func, select, update
 
 from .code_agent import run_code_agent
 from .database import AsyncSessionLocal
@@ -268,6 +268,44 @@ async def _save_crew_fields(crew_id: str, **fields: Any) -> None:
             await db.commit()
     except Exception:  # noqa: BLE001 — recording never breaks the run
         logger.warning("could not update crew %s", crew_id, exc_info=True)
+
+
+# P43-STRESS: rerun claims, one per (crew, worker). Two reruns of the
+# same worker share one worktree — concurrent runners would edit the
+# same checkout and each overwrite the other's result/tokens. The
+# claim is in-process (single-owner local app; the hunt/podcast
+# precedent) and always released, even on failure.
+_RERUN_CLAIMS: set[tuple[str, str]] = set()
+
+
+async def _add_crew_spend(crew_id: str, *, tokens_delta: int,
+                          cost_delta: float, synthesis: str,
+                          synthesis_source: str) -> None:
+    """P43-STRESS: add a rerun's spend atomically (best-effort).
+
+    The rerun used to write ``stale_row.tokens + worker.tokens`` from
+    a row loaded before the (long) worker run — a concurrent rerun of
+    another worker, or any spend landing meanwhile, was silently
+    lost. The UPDATE now increments whatever is stored at write
+    time, so concurrent increments compose exactly. Synthesis is
+    still last-writer-wins (each rerun regenerates it over its own
+    worker snapshot; recorded leftover).
+    """
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                update(CrewRun)
+                .where(CrewRun.id == crew_id)
+                .values(
+                    tokens=func.coalesce(CrewRun.tokens, 0) + tokens_delta,
+                    cost_usd=func.coalesce(CrewRun.cost_usd, 0.0) + cost_delta,
+                    synthesis=synthesis,
+                    synthesis_source=synthesis_source,
+                    updated_at=datetime.now(UTC))
+                .execution_options(synchronize_session=False))
+            await db.commit()
+    except Exception:  # noqa: BLE001 — recording never breaks the run
+        logger.warning("could not add crew %s spend", crew_id, exc_info=True)
 
 
 async def cancel_crew(db: Any, crew_id: str,
@@ -1114,6 +1152,35 @@ async def rerun_worker_with_notes(*, crew_id: str, worker_id: str,  # noqa: PLR0
                                   per_worker_max_tokens: int = 0,
                                   worker_runner: Any = None,
                                   completer: Any = None) -> dict[str, Any]:
+    """P43-STRESS: exactly one rerun per worker at a time.
+
+    A second concurrent rerun of the same worker is refused plainly
+    (callers already map CrewError to 409) instead of running two
+    agents in the same worktree. Different workers still rerun in
+    parallel; their spend now composes via ``_add_crew_spend``.
+    """
+    claim = (crew_id, worker_id)
+    if claim in _RERUN_CLAIMS:
+        raise CrewError(
+            "this worker is already re-running; wait for it to finish, "
+            "then send the notes again")
+    _RERUN_CLAIMS.add(claim)
+    try:
+        return await _rerun_worker_with_notes_once(
+            crew_id=crew_id, worker_id=worker_id, notes=notes,
+            model_id=model_id, db=db, user_id=user_id,
+            per_worker_max_tokens=per_worker_max_tokens,
+            worker_runner=worker_runner, completer=completer)
+    finally:
+        _RERUN_CLAIMS.discard(claim)
+
+
+async def _rerun_worker_with_notes_once(*, crew_id: str, worker_id: str,  # noqa: PLR0913
+                                       notes: list[dict], model_id: str,
+                                       db: Any, user_id: str,
+                                       per_worker_max_tokens: int = 0,
+                                       worker_runner: Any = None,
+                                       completer: Any = None) -> dict[str, Any]:
     """Run a follow-up worker in the SAME worktree (D-P316-9).
 
     The kept review notes become the worker's instruction. Requires the
@@ -1169,11 +1236,14 @@ async def rerun_worker_with_notes(*, crew_id: str, worker_id: str,  # noqa: PLR0
     await _append_coordinator_steps(row.coordinator_run_id, user_id,
                                     new_steps)
     await save_workers(crew_id, workers)  # P41-STRESS: merge, not LWW
-    await _save_crew_fields(
+    # P43-STRESS: worker tokens/cost are this rerun's spend (the
+    # runner overwrites them); add them atomically, never from the
+    # stale row loaded before the run.
+    await _add_crew_spend(
         crew_id,
-        synthesis=synthesis, synthesis_source=synthesis_source,
-        tokens=int(row.tokens or 0) + int(worker.get("tokens") or 0),
-        cost_usd=float(row.cost_usd or 0.0) + float(worker.get("cost_usd") or 0.0))
+        tokens_delta=int(worker.get("tokens") or 0),
+        cost_delta=float(worker.get("cost_usd") or 0.0),
+        synthesis=synthesis, synthesis_source=synthesis_source)
     fresh = await _load_crew(crew_id)
     return {"crew": fresh.to_dict() if fresh is not None else row.to_dict(),
             "worker": worker,
