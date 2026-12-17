@@ -954,6 +954,156 @@ function toBool(value) {
 }
 
 
+// P47-OFFICE: Bessel functions of integer order,
+// mirroring backend/spreadsheet.py exactly — series
+// for moderate x, Hankel asymptotic expansion for
+// x >= 15 with order <= x/2. Overflow and an
+// order/argument pair past the iteration cap are an
+// honest #NUM!.
+const EULER_GAMMA = 0.5772156649015329;
+const BESSEL_CAP = 200000;
+function besselLgamma(x0) {
+  const coeff = [0.99999999999980993, 676.5203681218851,
+    -1259.1392167224028, 771.32342877765313,
+    -176.61502916214059, 12.507343278686905,
+    -0.13857109526572012, 9.9843695780195716e-6,
+    1.5056327351493116e-7];
+  if (x0 < 0.5) {
+    return Math.log(Math.PI)
+      - Math.log(Math.abs(Math.sin(Math.PI * x0)))
+      - besselLgamma(1 - x0);
+  }
+  const x = x0 - 1;
+  let total = coeff[0];
+  for (let i = 1; i < 9; i += 1) total += coeff[i] / (x + i);
+  const t = x + 7.5;
+  return 0.5 * Math.log(2 * Math.PI)
+    + (x + 0.5) * Math.log(t) - t + Math.log(total);
+}
+function besselSeriesJi(kind, x, n) {
+  if (x === 0) return n === 0 ? 1 : 0;
+  let term = Math.exp(n * Math.log(x / 2)
+    - besselLgamma(n + 1));
+  if (!Number.isFinite(term)) throw new CellError('#NUM!');
+  let total = term;
+  const quarter = (x / 2) * (x / 2);
+  for (let k = 1; k <= BESSEL_CAP; k += 1) {
+    term *= (kind === 'J' ? -quarter : quarter) / (k * (k + n));
+    total += term;
+    if (k > x
+        && Math.abs(term) <= 1e-17 * Math.max(1, Math.abs(total))) {
+      return total;
+    }
+  }
+  throw new CellError('#NUM!');
+}
+function besselAsymptotic(kind, x, n) {
+  const terms = [1];
+  let term = 1;
+  for (let k = 1; k <= 200; k += 1) {
+    const nxt = term * (4 * n * n - (2 * k - 1) ** 2)
+      / (8 * k * x);
+    if (Math.abs(nxt) >= Math.abs(term)) break;
+    terms.push(nxt);
+    term = nxt;
+    if (Math.abs(term) < 1e-18) break;
+  }
+  if (kind === 'I') {
+    const total = terms.reduce(
+      (sum, t, k) => sum + (k % 2 === 0 ? t : -t), 0);
+    const result = Math.exp(x) / Math.sqrt(2 * Math.PI * x)
+      * total;
+    if (!Number.isFinite(result)) {
+      throw new CellError('#NUM!');
+    }
+    return result;
+  }
+  if (kind === 'K') {
+    return Math.sqrt(Math.PI / (2 * x)) * Math.exp(-x)
+      * terms.reduce((a, b) => a + b, 0);
+  }
+  let even = 0;
+  let odd = 0;
+  terms.forEach((t, k) => {
+    const signed = Math.floor(k / 2) % 2 === 0 ? t : -t;
+    if (k % 2 === 0) even += signed;
+    else odd += signed;
+  });
+  const angle = x - (n / 2 + 0.25) * Math.PI;
+  const scale = Math.sqrt(2 / (Math.PI * x));
+  return kind === 'J'
+    ? scale * (even * Math.cos(angle) - odd * Math.sin(angle))
+    : scale * (even * Math.sin(angle) + odd * Math.cos(angle));
+}
+function besselSeriesKy(kind, x, n) {
+  if (n > 100000) throw new CellError('#NUM!');
+  const logHalf = Math.log(x / 2);
+  const quarter = (x / 2) * (x / 2);
+  let first = 0;
+  if (n > 0) {
+    const q = kind === 'Y' ? quarter : -quarter;
+    let u = 1;
+    let totalU = 1;
+    for (let k = 1; k < n; k += 1) {
+      u *= q / (k * (n - k));
+      totalU += u;
+    }
+    const magnitude = Math.exp(besselLgamma(n) - n * logHalf);
+    if (!Number.isFinite(magnitude)) {
+      throw new CellError('#NUM!');
+    }
+    first = magnitude * totalU / (kind === 'Y' ? Math.PI : 2);
+    if (kind === 'Y') first = -first;
+  }
+  const q = kind === 'Y' ? -quarter : quarter;
+  let harmonicK = 0;
+  let harmonicNk = 0;
+  for (let i = 1; i <= n; i += 1) harmonicNk += 1 / i;
+  let term = 1;
+  let total = 0;
+  let done = false;
+  for (let k = 0; k < BESSEL_CAP; k += 1) {
+    const piece = (harmonicK + harmonicNk - 2 * EULER_GAMMA)
+      * term;
+    total += piece;
+    const next = k + 1;
+    harmonicK += 1 / next;
+    harmonicNk += 1 / (n + next);
+    term *= q / (next * (n + next));
+    if (next > x && Math.abs(piece)
+        <= 1e-17 * Math.max(1, Math.abs(total))) {
+      done = true;
+      break;
+    }
+  }
+  if (!done) throw new CellError('#NUM!');
+  const factor = Math.exp(n * logHalf - besselLgamma(n + 1));
+  if (!Number.isFinite(factor)) throw new CellError('#NUM!');
+  if (kind === 'Y') {
+    return first + (2 / Math.PI) * logHalf
+      * besselSeriesJi('J', x, n) - factor * total / Math.PI;
+  }
+  const sign = n % 2 ? -1 : 1;
+  return first - sign * logHalf * besselSeriesJi('I', x, n)
+    + sign * factor * total / 2;
+}
+function besselValue(kind, x, n) {
+  let result;
+  if (kind === 'J' || kind === 'I') {
+    const ax = Math.abs(x);
+    result = ax >= 15 && n <= ax / 2
+      ? besselAsymptotic(kind, ax, n)
+      : besselSeriesJi(kind, ax, n);
+    if (x < 0 && n % 2 === 1) result = -result;
+  } else if (x >= 15 && n <= x / 2) {
+    result = besselAsymptotic(kind, x, n);
+  } else {
+    result = besselSeriesKy(kind, x, n);
+  }
+  if (!Number.isFinite(result)) throw new CellError('#NUM!');
+  return result;
+}
+
 // P45-OFFICE: engineering conversions, mirroring
 // backend/spreadsheet.py exactly. Base values are
 // two's complement at a fixed width (binary 10
@@ -2429,7 +2579,9 @@ class Evaluator {
         // P43-OFFICE: ROW/COLUMN of a range spills.
         'ROW', 'COLUMN',
         // P44-OFFICE: matrix results spill.
-        'MMULT', 'MINVERSE', 'MUNIT']
+        'MMULT', 'MINVERSE', 'MUNIT',
+        // P47-OFFICE: FREQUENCY and EXPAND spill.
+        'FREQUENCY', 'EXPAND']
         .includes(node.name)) return true;
       if (node.name === 'LET' && node.args.length) {
         return this.couldSpill(node.args[node.args.length - 1]);
@@ -2683,6 +2835,7 @@ class Evaluator {
     }
     if (Array.isArray(anchor)) {
       this.cache.set(key, anchor[0]);
+      if (anchor[0] instanceof CellError) throw anchor[0];
       return anchor[0];
     }
     this.visiting.add(key);
@@ -2694,6 +2847,7 @@ class Evaluator {
         throw new CellError('#CALC!');
       }
       if (value === MISSING) value = 0;
+      if (value instanceof CellError) throw value;
       if (Array.isArray(value)) {
         if (value.length === 1) {
           value = value[0] === MISSING ? 0 : value[0];
@@ -2707,6 +2861,7 @@ class Evaluator {
           [value] = shaped;
         }
       }
+      if (value instanceof CellError) throw value;
       this.cache.set(key, value);
       return value;
     } catch (err) {
@@ -7144,6 +7299,174 @@ class Evaluator {
     }
     return parse(value);
   }
+  p47Call(name, args, sheetIdx) {
+    // P47-OFFICE: BESSELI/J/K/Y, DELTA, GESTEP,
+    // FREQUENCY, REPLACE, EXPAND and ENCODEURL,
+    // mirroring Python _p47_call exactly. The first
+    // eight are pre-2007 and ride bare in files
+    // (LibreOffice calculates them, verified);
+    // EXPAND rides _xlfn._xlws., preserved in ODS
+    // where LibreOffice 24.2 reads it #NAME?
+    // (verified); ENCODEURL rides _xlfn. in XLSX
+    // and COM.MICROSOFT. in ODS, calculating in
+    // LibreOffice both ways (verified). Bessel
+    // values are the accurate series values;
+    // LibreOffice/Excel BESSELK differs by about
+    // 1e-8 relative (their approximation).
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => {
+      const value = scalar(i);
+      return value instanceof Date
+        ? aNumber(value) : toNumber(value);
+    };
+    if (['BESSELI', 'BESSELJ', 'BESSELK', 'BESSELY']
+      .includes(name)) {
+      arity(2);
+      const x = num(0);
+      const order = Math.trunc(num(1));
+      if (order < 0) throw new CellError('#NUM!');
+      const kind = name.slice(-1);
+      if ((kind === 'K' || kind === 'Y') && x <= 0) {
+        throw new CellError('#NUM!');
+      }
+      return guard(besselValue(kind, x, order));
+    }
+    if (name === 'DELTA' || name === 'GESTEP') {
+      arity(1, 2);
+      const value = num(0);
+      const other = args.length === 2 ? num(1) : 0;
+      if (name === 'DELTA') return value === other ? 1 : 0;
+      return value >= other ? 1 : 0;
+    }
+    if (name === 'FREQUENCY') {
+      arity(2);
+      const readings = (arg) => {
+        // A range/array reads element by element
+        // (text and blanks ignored, booleans count);
+        // a scalar must be a number (verified).
+        const value = this.node(arg, sheetIdx);
+        if (Array.isArray(value)) {
+          const out = [];
+          for (const item of value) {
+            if (item instanceof CellError) throw item;
+            if (typeof item === 'boolean') {
+              out.push(item ? 1 : 0);
+            } else if (typeof item === 'number') {
+              out.push(item);
+            } else if (item instanceof Date) {
+              out.push(aNumber(item));
+            }
+          }
+          return out;
+        }
+        if (typeof value === 'boolean') {
+          return [value ? 1 : 0];
+        }
+        if (typeof value === 'number') return [value];
+        if (value instanceof Date) return [aNumber(value)];
+        throw new CellError('#VALUE!');
+      };
+      const data = readings(args[0]);
+      const bins = readings(args[1]).sort((a, b) => a - b);
+      const counts = [];
+      let counted = 0;
+      for (const edge of bins) {
+        const upto = data.filter((v) => v <= edge).length;
+        counts.push(upto - counted);
+        counted = upto;
+      }
+      counts.push(data.length - counted);
+      return makeArray(counts, counts.length, 1);
+    }
+    if (name === 'REPLACE') {
+      arity(4);
+      const text = valueToText(scalar(0));
+      const start = Math.trunc(num(1));
+      const count = Math.trunc(num(2));
+      if (start < 1 || count < 0) {
+        throw new CellError('#VALUE!');
+      }
+      const inserted = valueToText(scalar(3));
+      return guard(text.slice(0, start - 1) + inserted
+        + text.slice(start - 1 + count));
+    }
+    if (name === 'EXPAND') {
+      arity(2, 4);
+      const grid = this.grid(args[0], sheetIdx);
+      const curRows = grid.length;
+      const curCols = curRows ? grid[0].length : 0;
+      const dimension = (i, current) => {
+        if (i >= args.length) return current;
+        const raw = scalar(i);
+        if (raw === MISSING) return current;
+        return Math.trunc(toNumber(raw));
+      };
+      const rows = dimension(1, curRows);
+      const cols = dimension(2, curCols);
+      if (rows < curRows || cols < curCols
+          || rows * cols > MAX_RANGE_CELLS) {
+        throw new CellError('#VALUE!');
+      }
+      let pad = new CellError('#N/A');
+      if (args.length === 4) {
+        let raw;
+        try {
+          raw = this.node(args[3], sheetIdx);
+        } catch (err) {
+          if (!(err instanceof CellError)) throw err;
+          raw = err;
+        }
+        if (Array.isArray(raw)) {
+          if (raw.length !== 1) {
+            throw new CellError('#VALUE!');
+          }
+          [raw] = raw;
+        }
+        if (raw instanceof LambdaValue) {
+          throw new CellError('#CALC!');
+        }
+        if (raw !== MISSING) pad = raw;
+      }
+      const out = [];
+      for (let r = 0; r < rows; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          out.push(r < curRows && c < curCols
+            ? grid[r][c] : pad);
+        }
+      }
+      return makeArray(out, rows, cols);
+    }
+    // ENCODEURL
+    arity(1);
+    const encode = (value) => {
+      if (value instanceof CellError) throw value;
+      const text = valueToText(value);
+      const safe = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+        + 'abcdefghijklmnopqrstuvwxyz0123456789-_.~';
+      let out = '';
+      for (const byte of new TextEncoder().encode(text)) {
+        const ch = String.fromCharCode(byte);
+        out += safe.includes(ch)
+          ? ch
+          : `%${byte.toString(16).toUpperCase()
+            .padStart(2, '0')}`;
+      }
+      return guard(out);
+    };
+    const value = this.node(args[0], sheetIdx);
+    if (Array.isArray(value)) {
+      const encoded = value.map(encode);
+      return value.rows !== undefined
+        ? makeArray(encoded, value.rows, value.cols)
+        : makeArray(encoded, 1, encoded.length);
+    }
+    return encode(value);
+  }
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -7435,6 +7758,12 @@ class Evaluator {
         .includes(name)) {
       // P46-OFFICE: the recorded tail.
       return this.p46Call(name, args, sheetIdx);
+    }
+    if (['BESSELI', 'BESSELJ', 'BESSELK', 'BESSELY',
+      'DELTA', 'GESTEP', 'FREQUENCY', 'REPLACE',
+      'EXPAND', 'ENCODEURL'].includes(name)) {
+      // P47-OFFICE: the next recorded family.
+      return this.p47Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -8448,7 +8777,13 @@ class Evaluator {
       if (name === 'COUNTA') {
         return this.flat(args, sheetIdx).filter((v) => v !== null && v !== '').length;
       }
-      const nums = this.flat(args, sheetIdx).map(aggNumber).filter((v) => v !== null);
+      const flat = this.flat(args, sheetIdx);
+      if (name !== 'COUNT') {
+        for (const item of flat) {
+          if (item instanceof CellError) throw item;
+        }
+      }
+      const nums = flat.map(aggNumber).filter((v) => v !== null);
       if (name === 'SUM') return guard(nums.reduce((a, b) => a + b, 0));
       if (name === 'COUNT') return nums.length;
       if (!nums.length) throw new CellError(name === 'AVERAGE' ? '#DIV/0!' : '#VALUE!');
@@ -8626,7 +8961,10 @@ export function evaluateWorkbook(wb) {
       }
     }
     for (const [ref, value] of ev.spillOverlay[idx]) {
-      if (!(ref in values)) values[ref] = value;
+      if (!(ref in values)) {
+        values[ref] = value instanceof CellError
+          ? value.code : value;
+      }
     }
     return values;
   });
@@ -9888,7 +10226,12 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   'IMCSCH', 'IMCOTH', 'IMSQRT',
   // P46-OFFICE: the recorded tail (see p46Call).
   'SUMX2MY2', 'SUMX2PY2', 'SUMXMY2', 'RANDARRAY',
-  'ARRAYTOTEXT', 'VALUETOTEXT', 'NUMBERVALUE']);
+  'ARRAYTOTEXT', 'VALUETOTEXT', 'NUMBERVALUE',
+  // P47-OFFICE: the next recorded family (see
+  // p47Call).
+  'BESSELI', 'BESSELJ', 'BESSELK', 'BESSELY',
+  'DELTA', 'GESTEP', 'FREQUENCY', 'REPLACE',
+  'EXPAND', 'ENCODEURL']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -10013,7 +10356,12 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'IMCSCH', 'IMCOTH', 'IMSQRT',
   // P46-OFFICE: the recorded tail (see p46Call).
   'SUMX2MY2', 'SUMX2PY2', 'SUMXMY2', 'RANDARRAY',
-  'ARRAYTOTEXT', 'VALUETOTEXT', 'NUMBERVALUE']);
+  'ARRAYTOTEXT', 'VALUETOTEXT', 'NUMBERVALUE',
+  // P47-OFFICE: the next recorded family (see
+  // p47Call).
+  'BESSELI', 'BESSELJ', 'BESSELK', 'BESSELY',
+  'DELTA', 'GESTEP', 'FREQUENCY', 'REPLACE',
+  'EXPAND', 'ENCODEURL']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */

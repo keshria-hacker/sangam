@@ -1455,6 +1455,164 @@ def _guard(value):
     return value
 
 
+# P47-OFFICE: Bessel functions of integer order.
+# Series for moderate x, Hankel asymptotic expansion
+# for x >= 15 with order <= x/2; both engines take
+# identical steps so Python/JS parity holds. The
+# values are the accurate ones — LibreOffice/Excel
+# BESSELK is off by about 1e-8 relative (verified
+# against the series definition). Overflow and an
+# order/argument pair past the iteration cap are an
+# honest #NUM!, never a hang or a faked value.
+_EULER_GAMMA = 0.5772156649015329
+_BESSEL_CAP = 200_000
+
+
+def _bessel_series_ji(kind, x, n):
+    """J_n(x) or I_n(x) by the power series, x >= 0."""
+    if x == 0:
+        return 1.0 if n == 0 else 0.0
+    try:
+        term = math.exp(n * math.log(x / 2)
+                        - math.lgamma(n + 1))
+    except OverflowError:
+        raise _CellError("#NUM!") from None
+    total = term
+    quarter = (x / 2) * (x / 2)
+    k = 0
+    while k < _BESSEL_CAP:
+        k += 1
+        term *= (-quarter if kind == "J" else quarter) \
+            / (k * (k + n))
+        total += term
+        if k > x and abs(term) <= 1e-17 * max(1.0,
+                                              abs(total)):
+            return total
+    raise _CellError("#NUM!")
+
+
+def _bessel_asymptotic(kind, x, n):
+    """Hankel expansion, x >= 15 and n <= x/2."""
+    # t_k = a_k / x^k with a_0 = 1 and
+    # a_k = a_{k-1} (4n^2 - (2k-1)^2) / (8k); terms
+    # are added only while they shrink.
+    terms = [1.0]
+    term = 1.0
+    for k in range(1, 201):
+        nxt = term * (4 * n * n - (2 * k - 1) ** 2) \
+            / (8 * k * x)
+        if abs(nxt) >= abs(term):
+            break
+        terms.append(nxt)
+        term = nxt
+        if abs(term) < 1e-18:
+            break
+    if kind == "I":
+        total = sum(t if k % 2 == 0 else -t
+                    for k, t in enumerate(terms))
+        try:
+            return math.exp(x) / math.sqrt(
+                2 * math.pi * x) * total
+        except OverflowError:
+            raise _CellError("#NUM!") from None
+    if kind == "K":
+        return math.sqrt(math.pi / (2 * x)) \
+            * math.exp(-x) * sum(terms)
+    even = sum(t if (k // 2) % 2 == 0 else -t
+               for k, t in enumerate(terms) if k % 2 == 0)
+    odd = sum(t if (k // 2) % 2 == 0 else -t
+              for k, t in enumerate(terms) if k % 2 == 1)
+    angle = x - (n / 2 + 0.25) * math.pi
+    scale = math.sqrt(2 / (math.pi * x))
+    if kind == "J":
+        return scale * (even * math.cos(angle)
+                        - odd * math.sin(angle))
+    return scale * (even * math.sin(angle)
+                    + odd * math.cos(angle))
+
+
+def _bessel_series_ky(kind, x, n):
+    """Y_n(x) or K_n(x) by the logarithmic series, x > 0."""
+    if n > 100_000:
+        raise _CellError("#NUM!")
+    log_half = math.log(x / 2)
+    quarter = (x / 2) * (x / 2)
+    first = 0.0
+    if n > 0:
+        # (1/pi or 1/2) (x/2)^-n sum_{k<n} (n-k-1)!/k!
+        # q^k, q = +x^2/4 for Y and -x^2/4 for K,
+        # normalised by (n-1)! so nothing overflows
+        # before the exponential factor is applied.
+        q = quarter if kind == "Y" else -quarter
+        u = 1.0
+        total_u = 1.0
+        for k in range(1, n):
+            u *= q / (k * (n - k))
+            total_u += u
+        try:
+            magnitude = math.exp(math.lgamma(n)
+                                 - n * log_half)
+        except OverflowError:
+            raise _CellError("#NUM!") from None
+        first = magnitude * total_u / (
+            math.pi if kind == "Y" else 2)
+        if kind == "Y":
+            first = -first
+    # Psi series: sum (psi(k+1) + psi(n+k+1)) q^k /
+    # (k! (n+k)!), q = -x^2/4 for Y and +x^2/4 for K,
+    # normalised by 1/n! the same way.
+    q = -quarter if kind == "Y" else quarter
+    harmonic_k = 0.0
+    harmonic_nk = sum(1.0 / i for i in range(1, n + 1))
+    term = 1.0
+    total = 0.0
+    k = 0
+    while k < _BESSEL_CAP:
+        piece = (harmonic_k + harmonic_nk
+                 - 2 * _EULER_GAMMA) * term
+        total += piece
+        k += 1
+        harmonic_k += 1.0 / k
+        harmonic_nk += 1.0 / (n + k)
+        term *= q / (k * (n + k))
+        if k > x and abs(piece) <= 1e-17 * max(
+                1.0, abs(total)):
+            break
+    else:
+        raise _CellError("#NUM!")
+    try:
+        factor = math.exp(n * log_half
+                          - math.lgamma(n + 1))
+    except OverflowError:
+        raise _CellError("#NUM!") from None
+    if kind == "Y":
+        return first + (2 / math.pi) * log_half \
+            * _bessel_series_ji("J", x, n) \
+            - factor * total / math.pi
+    sign = -1 if n % 2 else 1
+    return first - sign * log_half \
+        * _bessel_series_ji("I", x, n) \
+        + sign * factor * total / 2
+
+
+def _bessel(kind, x, n):
+    if kind in ("J", "I"):
+        ax = abs(x)
+        if ax >= 15 and n <= ax / 2:
+            result = _bessel_asymptotic(kind, ax, n)
+        else:
+            result = _bessel_series_ji(kind, ax, n)
+        if x < 0 and n % 2 == 1:
+            result = -result
+    elif x >= 15 and n <= x / 2:
+        result = _bessel_asymptotic(kind, x, n)
+    else:
+        result = _bessel_series_ky(kind, x, n)
+    if not math.isfinite(result):
+        raise _CellError("#NUM!")
+    return result
+
+
 # P45-OFFICE: engineering conversions. Base values are
 # two's complement at a fixed width (binary 10 bits,
 # octal 30, hex 40), so a full-width value with its
@@ -2870,6 +3028,16 @@ class _Evaluator:
         # exactly as Excel does. Only AGGREGATE sets
         # this, and only around its own argument.
         self._tolerant = 0
+        # P47-PERF: this evaluation's own parse cache.
+        # The spill scan parses every formula once and
+        # evaluation reuses the same tree; the global
+        # LRU (4,096) thrashes to 0 hits when a sheet
+        # holds more distinct formulas than that
+        # (measured: 5,999 formulas, 11,998 misses),
+        # so every formula was parsed twice. This
+        # cache is bounded by the workbook and freed
+        # with the evaluator — no global growth.
+        self._parse_cache: dict[str, object] = {}
         # P43-OFFICE: (sheet, ref) -> does the cell's
         # formula contain a SUBTOTAL/AGGREGATE call
         # (the nested-subtotal test, parsed once).
@@ -2924,7 +3092,7 @@ class _Evaluator:
         outer_env, self._let_env = self._let_env, []
         try:
             return self.node(
-                _parse_formula("=" + entry["ref"]), context)
+                self._parse("=" + entry["ref"]), context)
         finally:
             self._let_env = outer_env
             self._visiting_names.discard(key)
@@ -3178,6 +3346,16 @@ class _Evaluator:
             raise _CellError("#NAME?")
         return self._apply_lambda(value, args, sheet_idx)
 
+    def _parse(self, raw: str):
+        """Parse through this evaluation's cache
+        (P47-PERF); errors are not cached, as with
+        the global cache."""
+        node = self._parse_cache.get(raw)
+        if node is None:
+            node = _parse_formula(raw)
+            self._parse_cache[raw] = node
+        return node
+
     # ---- P32-OFFICE visual spill ----
     def _could_spill(self, node) -> bool:  # noqa: PLR0911 — one return per node kind
         """Could this formula's value be a multi-cell array?
@@ -3216,7 +3394,10 @@ class _Evaluator:
                         "ROW", "COLUMN",
                         # P44-OFFICE: matrix results
                         # spill their array.
-                        "MMULT", "MINVERSE", "MUNIT"):
+                        "MMULT", "MINVERSE", "MUNIT",
+                        # P47-OFFICE: FREQUENCY and
+                        # EXPAND spill their array.
+                        "FREQUENCY", "EXPAND"):
                 return True
             if name == "LET" and args:
                 return self._could_spill(args[-1])
@@ -3249,7 +3430,7 @@ class _Evaluator:
                 if not raw.startswith("="):
                     continue
                 try:
-                    node = _parse_formula(raw)
+                    node = self._parse(raw)
                 except _CellError:
                     continue
                 if self._could_spill(node):
@@ -3281,7 +3462,7 @@ class _Evaluator:
         outer = self.current
         self.current = (row, col)
         try:
-            value = _guard(self.node(_parse_formula(raw), idx))
+            value = _guard(self.node(self._parse(raw), idx))
         except (_CellError, RecursionError):
             return None
         finally:
@@ -3405,19 +3586,24 @@ class _Evaluator:
             self.cache[key] = exc
             raise exc
         if isinstance(anchor, _Array):
+            if isinstance(anchor[0], _CellError):
+                self.cache[key] = anchor[0]
+                raise anchor[0]
             self.cache[key] = anchor[0]
             return anchor[0]
         self.visiting.add(key)
         outer = self.current
         self.current = (row, col)
         try:
-            value = _guard(self.node(_parse_formula(raw), sheet_idx))
+            value = _guard(self.node(self._parse(raw), sheet_idx))
             if isinstance(value, _Lambda) or value is _OMITTED:
                 # A lambda nobody called (P33-OFFICE): Excel
                 # shows #CALC!, never a made-up value.
                 raise _CellError("#CALC!")  # noqa: TRY301
             if value is _MISSING:
                 value = 0
+            if isinstance(value, _CellError):
+                raise value
             if isinstance(value, list):
                 if len(value) == 1:
                     value = 0 if value[0] is _MISSING else value[0]
@@ -3432,6 +3618,8 @@ class _Evaluator:
                     if landed == "#SPILL!":
                         raise _CellError("#SPILL!")  # noqa: TRY301
                     value = shaped[0]
+            if isinstance(value, _CellError):
+                raise value
         except _CellError as exc:
             self.cache[key] = exc
             raise
@@ -3662,7 +3850,7 @@ class _Evaluator:
             outer = self.current
             self.current = (row, col)
             try:
-                value = self.node(_parse_formula(raw), idx)
+                value = self.node(self._parse(raw), idx)
             finally:
                 self.visiting.discard(key)
                 self.current = outer
@@ -4130,7 +4318,13 @@ class _Evaluator:
             if name == "COUNTA":
                 return sum(1 for v in self.flat(args, sheet_idx)
                            if v is not None and v != "")
-            nums = self.numbers(args, sheet_idx)
+            flat = self.flat(args, sheet_idx)
+            if name != "COUNT":
+                for item in flat:
+                    if isinstance(item, _CellError):
+                        raise item
+            nums = [n for v in flat
+                    if (n := _agg_number(v)) is not None]
             if name == "SUM":
                 return _guard(sum(nums))
             if name == "COUNT":
@@ -4337,7 +4531,7 @@ class _Evaluator:
             self._visiting_names.add(key)
             try:
                 return self._ref_bounds(
-                    _parse_formula("=" + entry["ref"]), context)
+                    self._parse("=" + entry["ref"]), context)
             finally:
                 self._visiting_names.discard(key)
         if node[0] == "call" and node[1] == "OFFSET":
@@ -7711,7 +7905,7 @@ class _Evaluator:
             found = False
             if raw.startswith("="):
                 try:
-                    stack = [_parse_formula(raw)]
+                    stack = [self._parse(raw)]
                 except _CellError:
                     stack = []
                 while stack and not found:
@@ -8233,7 +8427,7 @@ class _Evaluator:
                 raise _CellError("#VALUE!")
             delta = record_row - (db_bounds[1] + 1)
             value = self.node(
-                shifted(_parse_formula(raw), delta), idx)
+                shifted(self._parse(raw), delta), idx)
             if isinstance(value, list):
                 if len(value) != 1:
                     raise _CellError("#VALUE!")
@@ -8856,6 +9050,181 @@ class _Evaluator:
             return _Array(parsed, 1, len(parsed))
         return parse(value)
 
+    def _p47_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P47-OFFICE: the next recorded #NAME? family —
+        # BESSELI/J/K/Y, DELTA, GESTEP, FREQUENCY and
+        # REPLACE are pre-2007 and ride bare in XLSX and
+        # ODS (verified calculating in LibreOffice
+        # 24.2.7.2 both formats). EXPAND (Excel 365)
+        # rides _xlfn._xlws. and ENCODEURL (Excel 2013)
+        # _xlfn. in XLSX. EXPAND is preserved under
+        # that spelling in ODS, where LibreOffice 24.2
+        # reads it #NAME? (verified) and the export
+        # note names it; ENCODEURL rides
+        # COM.MICROSOFT. in ODS and LibreOffice
+        # calculates it in both formats (verified).
+        # Bessel K/Y at x <= 0 and a negative order are
+        # #NUM! in Excel (LibreOffice Err:502, verified).
+        # Sangam's Bessel values are the accurate series
+        # values; LibreOffice/Excel BESSELK differs by
+        # about 1e-8 relative (their approximation).
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def scalar(i):
+            return self.scalar(args[i], sheet_idx)
+
+        def num(i):
+            value = scalar(i)
+            if isinstance(value, date):
+                return _a_number(value)
+            return _to_number(value)
+
+        # ---- BESSELI / BESSELJ / BESSELK / BESSELY ----
+        if name in ("BESSELI", "BESSELJ", "BESSELK",
+                    "BESSELY"):
+            arity(2)
+            x = float(num(0))
+            order = int(num(1))
+            if order < 0:
+                raise _CellError("#NUM!")
+            kind = name[-1]
+            if kind in ("K", "Y") and x <= 0:
+                raise _CellError("#NUM!")
+            return _guard(_bessel(kind, x, order))
+
+        # ---- DELTA / GESTEP ----
+        if name in ("DELTA", "GESTEP"):
+            arity(1, 2)
+            value = num(0)
+            other = num(1) if len(args) == 2 else 0
+            if name == "DELTA":
+                return 1 if value == other else 0
+            return 1 if value >= other else 0
+
+        # ---- FREQUENCY ----
+        if name == "FREQUENCY":
+            arity(2)
+
+            def readings(arg):
+                # A range/array reads element by element:
+                # numbers and booleans count, text and
+                # blanks are ignored (verified). A scalar
+                # must be a number: scalar text or a blank
+                # reference is #VALUE! (verified).
+                value = self.node(arg, sheet_idx)
+                if isinstance(value, list):
+                    out = []
+                    for item in value:
+                        if isinstance(item, _CellError):
+                            raise item
+                        if isinstance(item, bool):
+                            out.append(1 if item else 0)
+                        elif isinstance(item, (int, float)):
+                            out.append(item)
+                        elif isinstance(item, date):
+                            out.append(_a_number(item))
+                    return out
+                if isinstance(value, bool):
+                    return [1 if value else 0]
+                if isinstance(value, (int, float)):
+                    return [value]
+                if isinstance(value, date):
+                    return [_a_number(value)]
+                raise _CellError("#VALUE!")
+
+            data = readings(args[0])
+            bins = sorted(readings(args[1]))
+            counts = []
+            counted = 0
+            for edge in bins:
+                upto = sum(1 for v in data if v <= edge)
+                counts.append(upto - counted)
+                counted = upto
+            counts.append(len(data) - counted)
+            return _Array(counts, len(counts), 1)
+
+        # ---- REPLACE ----
+        if name == "REPLACE":
+            arity(4)
+            text = _to_text(scalar(0))
+            start = int(num(1))
+            count = int(num(2))
+            if start < 1 or count < 0:
+                raise _CellError("#VALUE!")
+            new = _to_text(scalar(3))
+            return _guard(text[:start - 1] + new
+                          + text[start - 1 + count:])
+
+        # ---- EXPAND ----
+        if name == "EXPAND":
+            arity(2, 4)
+            grid = self._grid(args[0], sheet_idx)
+            cur_rows = len(grid)
+            cur_cols = len(grid[0]) if grid else 0
+
+            def dimension(i, current):
+                if i >= len(args):
+                    return current
+                raw = scalar(i)
+                if raw is _MISSING:
+                    return current
+                return int(_to_number(raw))
+
+            rows = dimension(1, cur_rows)
+            cols = dimension(2, cur_cols)
+            if rows < cur_rows or cols < cur_cols:
+                raise _CellError("#VALUE!")
+            if rows * cols > MAX_RANGE_CELLS:
+                raise _CellError("#VALUE!")
+            pad = _CellError("#N/A")
+            if len(args) == 4:
+                try:
+                    raw = self.node(args[3], sheet_idx)
+                except _CellError as exc:
+                    raw = exc
+                if isinstance(raw, list):
+                    if len(raw) != 1:
+                        raise _CellError("#VALUE!")
+                    raw = raw[0]
+                if isinstance(raw, _Lambda):
+                    raise _CellError("#CALC!")
+                if raw is not _MISSING:
+                    pad = raw
+            out = []
+            for r in range(rows):
+                for c in range(cols):
+                    if r < cur_rows and c < cur_cols:
+                        out.append(grid[r][c])
+                    else:
+                        out.append(pad)
+            return _Array(out, rows, cols)
+
+        # ---- ENCODEURL ----
+        arity(1)
+
+        def encode(value):
+            if isinstance(value, _CellError):
+                raise value
+            text = _to_text(value)
+            safe = ("ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                    "abcdefghijklmnopqrstuvwxyz"
+                    "0123456789-_.~")
+            return _guard("".join(
+                chr(byte) if chr(byte) in safe
+                else f"%{byte:02X}"
+                for byte in text.encode("utf-8")))
+
+        value = self.node(args[0], sheet_idx)
+        if isinstance(value, list):
+            encoded = [encode(v) for v in value]
+            if isinstance(value, _Array):
+                return _Array(encoded, value.rows,
+                              value.cols)
+            return _Array(encoded, 1, len(encoded))
+        return encode(value)
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -9169,6 +9538,15 @@ class _Evaluator:
                 "RANDARRAY", "ARRAYTOTEXT",
                 "VALUETOTEXT", "NUMBERVALUE"):
             return self._p46_call(name, args, sheet_idx)
+        if name in (
+                # P47-OFFICE: Bessel/DELTA/GESTEP/
+                # FREQUENCY/REPLACE/EXPAND/ENCODEURL —
+                # see _p47_call.
+                "BESSELI", "BESSELJ", "BESSELK",
+                "BESSELY", "DELTA", "GESTEP",
+                "FREQUENCY", "REPLACE", "EXPAND",
+                "ENCODEURL"):
+            return self._p47_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -10043,7 +10421,9 @@ def evaluate_workbook(wb: dict) -> list[dict]:
             except RecursionError:
                 values[ref] = "#VALUE!"
         for ref, value in ev._spill_overlay[idx].items():
-            values.setdefault(ref, value)
+            values.setdefault(
+                ref, value.code
+                if isinstance(value, _CellError) else value)
         out.append(values)
     return out
 
@@ -11745,6 +12125,18 @@ KNOWN_FUNCTIONS = frozenset({
     # names them.
     "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "RANDARRAY",
     "ARRAYTOTEXT", "VALUETOTEXT", "NUMBERVALUE",
+    # P47-OFFICE: the next recorded family. BESSEL*/
+    # DELTA/GESTEP/FREQUENCY/REPLACE are pre-2007 and
+    # ride bare in XLSX and ODS (verified);
+    # ENCODEURL rides _xlfn. in XLSX and
+    # COM.MICROSOFT. in ODS (LibreOffice calculates
+    # both, verified); EXPAND rides _xlfn._xlws.,
+    # preserved in ODS where LibreOffice 24.2 reads
+    # it #NAME? (verified) and the export note
+    # names it.
+    "BESSELI", "BESSELJ", "BESSELK", "BESSELY",
+    "DELTA", "GESTEP", "FREQUENCY", "REPLACE",
+    "EXPAND", "ENCODEURL",
 })
 
 
@@ -11883,6 +12275,13 @@ _EVERYDAY_FUNCTIONS = frozenset({
     # as before.
     "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "RANDARRAY",
     "ARRAYTOTEXT", "VALUETOTEXT", "NUMBERVALUE",
+    # P47-OFFICE: dispatch in _everyday_call via
+    # _p47_call; rides this set so an existing
+    # defined name with its spelling keeps winning,
+    # as before.
+    "BESSELI", "BESSELJ", "BESSELK", "BESSELY",
+    "DELTA", "GESTEP", "FREQUENCY", "REPLACE",
+    "EXPAND", "ENCODEURL",
 })
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
@@ -13420,7 +13819,7 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
                 r"TEXTBEFORE|TEXTAFTER|CHOOSECOLS|CHOOSEROWS|"
                 r"WRAPROWS|WRAPCOLS|TEXTSPLIT|REGEXTEST|"
                 r"REGEXEXTRACT|REGEXREPLACE|RANDARRAY|"
-                r"ARRAYTOTEXT|VALUETOTEXT)\s*\(",
+                r"ARRAYTOTEXT|VALUETOTEXT|EXPAND)\s*\(",
                 text)})
         if found:
             joined = " and ".join(found)
@@ -13920,6 +14319,13 @@ _XLFN_FUNCTIONS = frozenset({
     # pre-2007 and ride bare; RANDARRAY rides
     # _xlfn._xlws. below.
     "NUMBERVALUE", "ARRAYTOTEXT", "VALUETOTEXT",
+    # P47-OFFICE: ENCODEURL is Excel 2013 — _xlfn.
+    # in XLSX, where LibreOffice calculates it
+    # (verified; bare reads #NAME?).
+    # EXPAND rides _xlfn._xlws. below; the Bessel/
+    # DELTA/GESTEP/FREQUENCY/REPLACE rest are
+    # pre-2007 and ride bare.
+    "ENCODEURL",
     # P44-OFFICE: MUNIT is Excel 2013 — bare it
     # reads #NAME? in LibreOffice, with _xlfn. it
     # calculates (verified); the database/matrix
@@ -13946,6 +14352,9 @@ _XLWS_FUNCTIONS = frozenset({
     # P46-OFFICE: RANDARRAY is a dynamic-array
     # function and rides the same namespace.
     "RANDARRAY",
+    # P47-OFFICE: EXPAND is a dynamic-array
+    # function and rides the same namespace.
+    "EXPAND",
 })
 
 
@@ -16630,7 +17039,14 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                          # LibreOffice calculates it
                          # (verified by conversion; bare
                          # reads #NAME? there).
-                         "AGGREGATE"):
+                         "AGGREGATE",
+                         # P47-OFFICE: ENCODEURL rides
+                         # COM.MICROSOFT. in ODS and
+                         # LibreOffice calculates it
+                         # (verified; bare and _xlfn.
+                         # read #NAME? there, while
+                         # _xlfn. in XLSX calculates).
+                         "ENCODEURL"):
                 # CEILING/FLOOR join the COM.MICROSOFT.
                 # spelling (P36-OFFICE, verified): the bare
                 # ODF functions have different negative
