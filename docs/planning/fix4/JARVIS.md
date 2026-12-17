@@ -119,8 +119,7 @@ journal, night queue/report, workflows from prompt, delegate agents,
 ## Tests
 
 New `tests/test_fix4_jarvis.py` (19 tests) covering the above, run
-isolated (scratch `/dev/shm/f4jarvis`, tmp DBs). Existing Jarvis
-suites re-run: see final counts below.
+isolated (scratch `/dev/shm/f4jarvis`, tmp DBs).
 
 ## Remaining / not fixed here
 
@@ -148,4 +147,14 @@ suites re-run: see final counts below.
 
 ## Verification
 
-(pending final suite counts)
+- `tests/test_fix4_jarvis.py` + `test_p49_night.py` +
+  `test_p49_undo_coverage.py` + `test_p50_jarvis.py` +
+  `test_p51_jarvis.py`: **37 passed**.
+- `test_p47_telling.py` + `test_p47_surface_settings.py` +
+  `test_p47_workflow_agent.py` + `test_p48_undo_journal.py` +
+  `test_p48_delegate.py` + `test_p48_night.py`: 60 passed,
+  2 failed on first run — night dedupe title-cosmetic semantics
+  (fixed, defect 20 narrowed to kind/task/cap) and the delegate
+  notification race (defect 37, also failing at base `7ac47928`
+  in this environment). Both re-run green after fixes: **62/62**.
+- No push. `.venv-linux` never staged.
