@@ -670,7 +670,7 @@ const MAX_LAMBDA_CALLS = 200000;
 // P32-OFFICE: identifiers/sheet names may carry unicode
 // letters, and a reference must not be the head of a longer
 // name (Q1Sales is a defined name, not Q1 plus junk).
-const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]])/yu;
+const TOKEN_RE = /\s*(?:"(?:[^"]|"")*"|'(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}\p{M}_.]*!|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\p{L}\p{N}\p{M}_.])|[\p{L}_][\p{L}\p{N}\p{M}_.]*|<=|>=|<>|[-+*/^&%(),:<>=#![\]?])/yu;
 
 function tokenize(formula) {
   const tokens = [];
@@ -789,7 +789,23 @@ class Parser {
       this.expect(')');
       return node;
     }
-    if (kind === 'op' && text === '#') throw new CellError('#REF!');
+    if (kind === 'op' && text === '#') {
+      // An error literal (P43-OFFICE), mirroring
+      // Python: #VALUE!/#N/A/… are values ERROR.TYPE
+      // and ISERR read; anything else stays #REF!.
+      let literal = '#';
+      while (['ident', 'number', 'sheet']
+          .includes(this.peek().kind)
+          || ['/', '!', '?'].includes(this.peek().text)) {
+        literal += this.next().text;
+        if (literal.endsWith('!') || literal.endsWith('?')) break;
+      }
+      const code = literal.toUpperCase();
+      if (['#NULL!', '#DIV/0!', '#VALUE!', '#REF!',
+        '#NAME?', '#NUM!', '#N/A', '#GETTING_DATA']
+        .includes(code)) return { k: 'error', code };
+      throw new CellError('#REF!');
+    }
     if (kind === 'op' && text === '[') {
       // An optional LAMBDA parameter, [y] (P33-OFFICE):
       // [name] followed by , or ).
@@ -904,6 +920,9 @@ function literal(raw) {
 }
 
 function toNumber(value) {
+  // An error element from a tolerant array evaluation
+  // (P43-OFFICE) stays an error.
+  if (value instanceof CellError) throw value;
   if (value === MISSING) return 0;
   if (typeof value === 'boolean') return value ? 1 : 0;
   if (typeof value === 'number') return value;
@@ -913,6 +932,7 @@ function toNumber(value) {
 }
 
 export function valueToText(value) {
+  if (value instanceof CellError) throw value;
   if (value instanceof LambdaValue) throw new CellError('#CALC!');
   if (value === OMITTED) throw new CellError('#VALUE!');
   if (value === MISSING || value === null
@@ -923,6 +943,7 @@ export function valueToText(value) {
 }
 
 function toBool(value) {
+  if (value instanceof CellError) throw value;
   if (value === MISSING) return false;
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number') return value !== 0;
@@ -1790,6 +1811,13 @@ class Evaluator {
     this.spillState = wb.sheets.map(() => new Map());
     this.spillCandidates = wb.sheets.map(() => null);
     this.spillsReady = false;
+    // P43-OFFICE, mirroring Python: AGGREGATE's
+    // ignore-errors options evaluate their array
+    // argument tolerantly (error elements ride as
+    // CellError), and the nested-subtotal test is
+    // cached per cell.
+    this.tolerant = 0;
+    this.nestedCache = new Map();
   }
   nameEntry(sheet, name, sheetIdx) {
     const lower = name.toLowerCase();
@@ -2067,7 +2095,9 @@ class Evaluator {
         // P37-OFFICE array results spill too.
         'MODE.MULT', 'TEXTSPLIT', 'REGEXEXTRACT',
         // P40-OFFICE regression arrays spill too.
-        'TREND', 'GROWTH', 'LINEST', 'LOGEST']
+        'TREND', 'GROWTH', 'LINEST', 'LOGEST',
+        // P43-OFFICE: ROW/COLUMN of a range spills.
+        'ROW', 'COLUMN']
         .includes(node.name)) return true;
       if (node.name === 'LET' && node.args.length) {
         return this.couldSpill(node.args[node.args.length - 1]);
@@ -2365,6 +2395,7 @@ class Evaluator {
   }
   scalar(node, sheetIdx) {
     const value = this.node(node, sheetIdx);
+    if (value instanceof CellError) throw value;
     if (value instanceof LambdaValue) throw new CellError('#CALC!');
     if (value === OMITTED) throw new CellError('#VALUE!');
     if (Array.isArray(value)) {
@@ -2375,6 +2406,7 @@ class Evaluator {
   }
   node(node, sheetIdx) {
     switch (node.k) {
+      case 'error': throw new CellError(node.code);
       case 'num': case 'str': case 'bool': return guard(node.v);
       case 'ref': return this.cellValue(this.sheetIndex(node.sheet, sheetIdx), node.ref);
       case 'name': return this.nameValue(node.sheet, node.name, sheetIdx);
@@ -2389,6 +2421,23 @@ class Evaluator {
       case 'missing': return MISSING;
       case 'range': {
         const { idx, r1, c1, r2, c2 } = this.rangeBounds(node, sheetIdx);
+        if (this.tolerant) {
+          // P43-OFFICE tolerant array evaluation:
+          // error cells ride as their CellError,
+          // never cached.
+          const out = [];
+          for (let r = r1; r <= r2; r += 1) {
+            for (let c = c1; c <= c2; c += 1) {
+              try {
+                out.push(this.cellValue(idx, makeRef(r, c)));
+              } catch (err) {
+                if (!(err instanceof CellError)) throw err;
+                out.push(err);
+              }
+            }
+          }
+          return makeArray(out, r2 - r1 + 1, c2 - c1 + 1);
+        }
         const key = `${idx}:${r1}:${c1}:${r2}:${c2}`;
         const cached = this.rangeCache.get(key);
         if (cached) return cached;
@@ -2432,8 +2481,16 @@ class Evaluator {
       case 'unary': {
         const raw = this.node(node.v, sheetIdx);
         const apply = (v) => {
-          const n = toNumber(v);
-          return guard(node.op === '-' ? -n : node.op === '%' ? n / 100 : n);
+          try {
+            const n = toNumber(v);
+            return guard(node.op === '-' ? -n
+              : node.op === '%' ? n / 100 : n);
+          } catch (err) {
+            if (this.tolerant && err instanceof CellError) {
+              return err;
+            }
+            throw err;
+          }
         };
         if (Array.isArray(raw)) {
           const values = raw.map(apply);
@@ -2475,9 +2532,18 @@ class Evaluator {
       const out = [];
       for (let r = 0; r < rows; r += 1) {
         for (let c = 0; c < cols; c += 1) {
-          out.push(this.binaryValues(op,
-            lGrid[Math.min(r, lRows - 1)][Math.min(c, lCols - 1)],
-            rGrid[Math.min(r, rRows - 1)][Math.min(c, rCols - 1)]));
+          try {
+            out.push(this.binaryValues(op,
+              lGrid[Math.min(r, lRows - 1)][Math.min(c, lCols - 1)],
+              rGrid[Math.min(r, rRows - 1)][Math.min(c, rCols - 1)]));
+          } catch (err) {
+            // P43-OFFICE: inside AGGREGATE's
+            // ignore-errors evaluation an error
+            // element stays an element.
+            if (!this.tolerant
+                || !(err instanceof CellError)) throw err;
+            out.push(err);
+          }
         }
       }
       return makeArray(out, rows, cols);
@@ -2485,6 +2551,8 @@ class Evaluator {
     return this.binaryValues(op, left, right);
   }
   binaryValues(op, left, right) {
+    if (left instanceof CellError) throw left;
+    if (right instanceof CellError) throw right;
     if (op === '&') return guard(valueToText(left) + valueToText(right));
     if (['=', '<>', '<', '<=', '>', '>='].includes(op)) {
       return compareValues(op, left, right);
@@ -5539,6 +5607,394 @@ class Evaluator {
     throw new CellError('#VALUE!');
   }
 
+  p43Call(name, args, sheetIdx) {
+    // P43-OFFICE: SUBTOTAL and AGGREGATE, the French
+    // depreciation pair AMORDEGRC/AMORLINC recorded
+    // in P42, and ISERR/ERROR.TYPE — mirroring
+    // Python _p43_call exactly, including where
+    // Excel wins over LibreOffice (bad function/
+    // options numbers #VALUE!, MODE no-repeat
+    // #N/A, MEDIAN of nothing #NUM!, AMOR domain
+    // errors #NUM!, LARGE/SMALL k outside #NUM!).
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    if (name === 'ISERR' || name === 'ERROR.TYPE') {
+      arity(1);
+      try {
+        scalar(0);
+      } catch (err) {
+        if (!(err instanceof CellError)) throw err;
+        if (name === 'ISERR') return err.code !== '#N/A';
+        const code = { '#NULL!': 1, '#DIV/0!': 2,
+          '#VALUE!': 3, '#REF!': 4, '#NAME?': 5,
+          '#NUM!': 6, '#N/A': 7 }[err.code];
+        if (code === undefined) {
+          throw new CellError('#N/A');
+        }
+        return code;
+      }
+      if (name === 'ISERR') return false;
+      throw new CellError('#N/A');
+    }
+    if (name === 'AMORDEGRC' || name === 'AMORLINC') {
+      arity(6, 7);
+      const cost = num(0);
+      const salvage = num(3);
+      const purchase = asDate(scalar(1));
+      const firstEnd = asDate(scalar(2));
+      const period = Math.trunc(num(4));
+      const rate = num(5);
+      const basis = args.length === 7
+        ? Math.trunc(num(6)) : 0;
+      if (cost <= 0 || salvage < 0 || salvage > cost
+          || purchase.getTime() > firstEnd.getTime()
+          || period < 0 || rate <= 0
+          || ![0, 1, 2, 3, 4].includes(basis)) {
+        throw new CellError('#NUM!');
+      }
+      const firstFraction = yearfrac(
+        purchase, firstEnd, basis);
+      if (name === 'AMORLINC') {
+        const annual = cost * rate;
+        const first = annual * firstFraction;
+        if (period === 0) return guard(first);
+        const before = first + (period - 1) * annual;
+        return guard(Math.min(annual,
+          Math.max(0, cost - salvage - before)));
+      }
+      const life = 1 / rate;
+      const coefficient = life < 3 ? 1
+        : life < 5 ? 1.5 : life <= 6 ? 2 : 2.5;
+      let book = cost;
+      let amount = 0;
+      for (let index = 0; index <= period; index += 1) {
+        if (index > 1000000) {
+          throw new CellError('#NUM!');
+        }
+        let declining = book * rate * coefficient;
+        if (index === 0) {
+          declining *= firstFraction;
+        } else if (book - declining < salvage) {
+          amount = roundHalfAway(book / 2, 0);
+          if (index < period) return 0;
+          break;
+        }
+        amount = roundHalfAway(declining, 0);
+        if (amount === 0 && index < period) return 0;
+        book -= amount;
+      }
+      return guard(amount);
+    }
+    const filterHidden = (idx, row) => {
+      const sheet = this.wb.sheets[idx];
+      for (const cond of sheet.filter || []) {
+        const ref = makeRef(row, cond.col);
+        let value;
+        try {
+          value = this.cellValue(idx, ref);
+        } catch (err) {
+          if (!(err instanceof CellError)) throw err;
+          value = err.code;
+        }
+        const shown = formatValue(value,
+          sheet.cells[ref]?.fmt || 'general');
+        if (!shown.toLowerCase()
+          .includes(cond.text.toLowerCase())) return true;
+      }
+      return false;
+    };
+    const nestedAggregate = (idx, ref) => {
+      const key = `${idx}:${ref}`;
+      if (this.nestedCache.has(key)) {
+        return this.nestedCache.get(key);
+      }
+      const cell = this.wb.sheets[idx].cells[ref];
+      const raw = cell ? (cell.v || '') : '';
+      let found = false;
+      if (raw.startsWith('=')) {
+        let stack;
+        try {
+          stack = [parseFormula(raw)];
+        } catch {
+          stack = [];
+        }
+        while (stack.length && !found) {
+          const node = stack.pop();
+          if (node && typeof node === 'object') {
+            if (node.k === 'call'
+                && ['SUBTOTAL', 'AGGREGATE']
+                  .includes(node.name)) {
+              found = true;
+            } else {
+              stack.push(...Object.values(node));
+            }
+          }
+        }
+      }
+      this.nestedCache.set(key, found);
+      return found;
+    };
+    const collect = (argNodes, ignoreManual,
+      ignoreFilter, ignoreNested, ignoreErrors, fn) => {
+      const entries = [];
+      for (const node of argNodes) {
+        let bounds = null;
+        let isRange = false;
+        if (node.k === 'range') {
+          bounds = this.rangeBounds(node, sheetIdx);
+          isRange = true;
+        } else if (node.k === 'ref') {
+          const idx = this.sheetIndex(node.sheet, sheetIdx);
+          const { row, col } = parseRef(node.ref);
+          if (row < 1 || row > MAX_ROWS
+              || col < 1 || col > MAX_COLS) {
+            throw new CellError('#REF!');
+          }
+          bounds = { idx, r1: row, c1: col,
+            r2: row, c2: col };
+        } else if (node.k === 'name'
+            || (node.k === 'call'
+              && ['OFFSET', 'INDIRECT', 'INDEX']
+                .includes(node.name))) {
+          try {
+            bounds = this.refBounds(node, sheetIdx);
+            isRange = true;
+          } catch (err) {
+            if (!(err instanceof CellError)
+                || err.code !== '#VALUE!') throw err;
+            bounds = null;
+          }
+        }
+        if (bounds) {
+          const sheet = this.wb.sheets[bounds.idx];
+          const hidden = new Set(sheet.hidden_rows || []);
+          for (let row = bounds.r1; row <= bounds.r2;
+            row += 1) {
+            if (ignoreManual && hidden.has(row)) continue;
+            if (ignoreFilter && sheet.filter
+                && filterHidden(bounds.idx, row)) {
+              continue;
+            }
+            for (let col = bounds.c1; col <= bounds.c2;
+              col += 1) {
+              const ref = makeRef(row, col);
+              if (isRange && ignoreNested
+                  && nestedAggregate(bounds.idx, ref)) {
+                continue;
+              }
+              try {
+                entries.push([this.cellValue(
+                  bounds.idx, ref), false]);
+              } catch (err) {
+                if (!(err instanceof CellError)) throw err;
+                if (ignoreErrors || fn === 2) continue;
+                if (fn === 3) {
+                  entries.push([err, false]);
+                  continue;
+                }
+                throw err;
+              }
+            }
+          }
+          continue;
+        }
+        let value;
+        try {
+          if (ignoreErrors) {
+            this.tolerant += 1;
+            try {
+              value = this.node(node, sheetIdx);
+            } finally {
+              this.tolerant -= 1;
+            }
+          } else {
+            value = this.node(node, sheetIdx);
+          }
+        } catch (err) {
+          if (ignoreErrors
+              && err instanceof CellError) continue;
+          throw err;
+        }
+        if (value instanceof LambdaValue) {
+          throw new CellError('#CALC!');
+        }
+        if (Array.isArray(value)) {
+          if (name === 'SUBTOTAL') {
+            throw new CellError('#VALUE!');
+          }
+          for (const item of value) {
+            if (item instanceof CellError) {
+              if (ignoreErrors || fn === 2) continue;
+              if (fn === 3) {
+                entries.push([item, false]);
+                continue;
+              }
+              throw item;
+            }
+            entries.push([item, false]);
+          }
+        } else {
+          entries.push([value, true]);
+        }
+      }
+      return entries;
+    };
+    const aggregateValue = (fn, entries, k) => {
+      const entryNumber = ([value, direct]) => {
+        if (value instanceof CellError) return null;
+        if (direct) {
+          if (typeof value === 'boolean') {
+            return value ? 1 : 0;
+          }
+          if (value instanceof Date) return aNumber(value);
+        }
+        return aggNumber(value);
+      };
+      if (fn === 3) {
+        return entries.filter(([value]) => value !== null
+          && value !== undefined && value !== '').length;
+      }
+      const nums = entries.map(entryNumber)
+        .filter((v) => v !== null);
+      if (fn === 2) return nums.length;
+      const total = nums.reduce((a, b) => a + b, 0);
+      if (fn === 9) return guard(total);
+      if (fn === 1) {
+        if (!nums.length) throw new CellError('#DIV/0!');
+        return guard(total / nums.length);
+      }
+      if (fn === 4 || fn === 5) {
+        if (!nums.length) return 0;
+        return fn === 4 ? Math.max(...nums)
+          : Math.min(...nums);
+      }
+      if (fn === 6) {
+        let result = 1;
+        for (const value of nums) {
+          result = guard(result * value);
+        }
+        return nums.length ? result : 0;
+      }
+      if ([7, 8, 10, 11].includes(fn)) {
+        const sample = fn === 7 || fn === 10;
+        if (nums.length < (sample ? 2 : 1)) {
+          throw new CellError('#DIV/0!');
+        }
+        const mean = total / nums.length;
+        const variance = nums.reduce(
+          (a, v) => a + (v - mean) ** 2, 0)
+          / (sample ? nums.length - 1 : nums.length);
+        return guard(fn === 7 || fn === 8
+          ? Math.sqrt(variance) : variance);
+      }
+      if (fn === 12) {
+        if (!nums.length) throw new CellError('#NUM!');
+        const ordered = [...nums].sort((a, b) => a - b);
+        const middle = Math.floor(ordered.length / 2);
+        if (ordered.length % 2) return ordered[middle];
+        return guard((ordered[middle - 1]
+          + ordered[middle]) / 2);
+      }
+      if (fn === 13) {
+        const counts = new Map();
+        for (const value of nums) {
+          counts.set(value, (counts.get(value) || 0) + 1);
+        }
+        const best = Math.max(0, ...counts.values());
+        if (best < 2) throw new CellError('#N/A');
+        return nums.find((v) => counts.get(v) === best);
+      }
+      const ordered = [...nums].sort((a, b) => a - b);
+      if (fn === 14 || fn === 15) {
+        const pick = Math.trunc(k);
+        if (pick < 1 || pick > ordered.length) {
+          throw new CellError('#NUM!');
+        }
+        return fn === 14
+          ? ordered[ordered.length - pick]
+          : ordered[pick - 1];
+      }
+      if (fn === 16 || fn === 17) {
+        let fraction;
+        if (fn === 16) {
+          fraction = k;
+          if (fraction < 0 || fraction > 1) {
+            throw new CellError('#NUM!');
+          }
+        } else {
+          const quart = Math.trunc(k);
+          if (quart < 0 || quart > 4) {
+            throw new CellError('#NUM!');
+          }
+          fraction = quart / 4;
+        }
+        if (!ordered.length) throw new CellError('#NUM!');
+        return guard(percentile(ordered, fraction * 100));
+      }
+      let fraction;
+      if (fn === 18) {
+        fraction = k;
+      } else {
+        const quart = Math.trunc(k);
+        if (![1, 2, 3].includes(quart)) {
+          throw new CellError('#NUM!');
+        }
+        fraction = quart / 4;
+      }
+      const rank = fraction * (ordered.length + 1);
+      if (!ordered.length || rank < 1
+          || rank > ordered.length) {
+        throw new CellError('#NUM!');
+      }
+      const low = Math.floor(rank);
+      if (low >= ordered.length) {
+        return guard(ordered[ordered.length - 1]);
+      }
+      return guard(ordered[low - 1]
+        + (ordered[low] - ordered[low - 1])
+        * (rank - low));
+    };
+    if (name === 'SUBTOTAL') {
+      if (args.length < 2) throw new CellError('#VALUE!');
+      let fn = Math.trunc(num(0));
+      let ignoreManual;
+      if (fn >= 101 && fn <= 111) {
+        ignoreManual = true;
+        fn -= 100;
+      } else if (fn >= 1 && fn <= 11) {
+        ignoreManual = false;
+      } else {
+        throw new CellError('#VALUE!');
+      }
+      const entries = collect(args.slice(1),
+        ignoreManual, true, true, false, fn);
+      return aggregateValue(fn, entries, null);
+    }
+    if (args.length < 3) throw new CellError('#VALUE!');
+    const fn = Math.trunc(num(0));
+    const options = Math.trunc(num(1));
+    if (fn < 1 || fn > 19 || options < 0 || options > 7) {
+      throw new CellError('#VALUE!');
+    }
+    const ignoreNested = [0, 1, 2, 3].includes(options);
+    const ignoreHidden = [1, 3, 5, 7].includes(options);
+    const ignoreErrors = [2, 3, 6, 7].includes(options);
+    let k = null;
+    let refArgs = args.slice(2);
+    if (fn >= 14) {
+      if (args.length !== 4) throw new CellError('#VALUE!');
+      k = num(3);
+      refArgs = args.slice(2, 3);
+    }
+    const entries = collect(refArgs, ignoreHidden,
+      ignoreHidden, ignoreNested, ignoreErrors, fn);
+    return aggregateValue(fn, entries, k);
+  }
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -5800,6 +6256,11 @@ class Evaluator {
       'PRICEMAT', 'YIELD', 'YIELDDISC', 'YIELDMAT']
         .includes(name)) {
       return this.p42Call(name, args, sheetIdx);
+    }
+    if (['SUBTOTAL', 'AGGREGATE', 'AMORDEGRC',
+      'AMORLINC', 'ISERR', 'ERROR.TYPE']
+      .includes(name)) {
+      return this.p43Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -6769,6 +7230,23 @@ class Evaluator {
       }
       if (args.length === 1) {
         const bounds = this.refBounds(args[0], sheetIdx);
+        // P43-OFFICE: ROW/COLUMN of a range is the
+        // array of its row/column numbers, as in
+        // Excel; a single cell stays scalar.
+        if (name === 'ROW' && bounds.r2 > bounds.r1) {
+          const rows = [];
+          for (let r = bounds.r1; r <= bounds.r2; r += 1) {
+            rows.push(r);
+          }
+          return makeArray(rows, rows.length, 1);
+        }
+        if (name === 'COLUMN' && bounds.c2 > bounds.c1) {
+          const cols = [];
+          for (let c = bounds.c1; c <= bounds.c2; c += 1) {
+            cols.push(c);
+          }
+          return makeArray(cols, 1, cols.length);
+        }
         return name === 'ROW' ? bounds.r1 : bounds.c1;
       }
       throw new CellError('#VALUE!');
@@ -8209,7 +8687,12 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   'COUPDAYSNC', 'COUPNCD', 'COUPNUM', 'COUPPCD',
   'DURATION', 'MDURATION', 'ODDFPRICE', 'ODDFYIELD',
   'ODDLPRICE', 'ODDLYIELD', 'PRICE', 'PRICEDISC',
-  'PRICEMAT', 'YIELD', 'YIELDDISC', 'YIELDMAT']);
+  'PRICEMAT', 'YIELD', 'YIELDDISC', 'YIELDMAT',
+  // P43-OFFICE: SUBTOTAL/AGGREGATE, the French
+  // depreciation pair recorded in P42, and
+  // ISERR/ERROR.TYPE (see p43Call).
+  'SUBTOTAL', 'AGGREGATE', 'AMORDEGRC', 'AMORLINC',
+  'ISERR', 'ERROR.TYPE']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -8307,7 +8790,12 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'COUPDAYSNC', 'COUPNCD', 'COUPNUM', 'COUPPCD',
   'DURATION', 'MDURATION', 'ODDFPRICE', 'ODDFYIELD',
   'ODDLPRICE', 'ODDLYIELD', 'PRICE', 'PRICEDISC',
-  'PRICEMAT', 'YIELD', 'YIELDDISC', 'YIELDMAT']);
+  'PRICEMAT', 'YIELD', 'YIELDDISC', 'YIELDMAT',
+  // P43-OFFICE: SUBTOTAL/AGGREGATE, the French
+  // depreciation pair recorded in P42, and
+  // ISERR/ERROR.TYPE (see p43Call).
+  'SUBTOTAL', 'AGGREGATE', 'AMORDEGRC', 'AMORLINC',
+  'ISERR', 'ERROR.TYPE']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */

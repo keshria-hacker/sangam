@@ -1,5 +1,17 @@
 # Sangam changelog
 
+## Phase 43 (2026-12-17)
+- Spreadsheet: SUBTOTAL/AGGREGATE (filtered totals,
+  hidden-row and nested-subtotal rules,
+  ignore-errors array form), AMORDEGRC/AMORLINC
+  (French depreciation, closing the P42 leftover),
+  ISERR/ERROR.TYPE — 6 functions, KNOWN_FUNCTIONS
+  391→397, both engines, LibreOffice-verified both
+  directions; ROW/COLUMN of a range returns its
+  numbers as an array and error literals parse as
+  error values. Detail:
+  `docs/planning/phase43/P43-OFFICE.md`.
+
 ## Phase 42 (2026-12-17)
 - Spreadsheet: bond-coupon family (PRICE/YIELD,
   COUP*, DURATION/MDURATION, ACCRINT/ACCRINTM,

@@ -1018,7 +1018,7 @@ _TOKEN_RE = re.compile(r"""
     | (?P<number>\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)
     | (?P<ref>\$?[A-Za-z]{1,3}\$?\d{1,7}(?![\w.\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]))
     | (?P<ident>(?:[^\W\d_]|_)(?:[\w.]|[\u0300-\u036f\u0483-\u0489\u0591-\u05c7\u064b-\u065f\u0670\u06d6-\u06ed\u0900-\u0fff\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f])*)
-    | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#!\[\]])
+    | (?P<op><=|>=|<>|[-+*/^&%(),:<>=\#!\[\]?])
     )""", re.VERBOSE)
 
 
@@ -1154,11 +1154,26 @@ class _Parser:
                 self._leave()
             self.expect(")")
             return node
-        if kind == "op" and value == "#":  # a literal #REF! left by a delete
-            while self.peek()[0] == "ident":
-                self.next()
-            if self.peek() == ("op", "!"):
-                self.next()
+        if kind == "op" and value == "#":
+            # An error literal (P43-OFFICE): Excel
+            # writes #VALUE!/#N/A/… into formulas, and
+            # ERROR.TYPE/ISERR read them. A literal
+            # #REF! left by a delete is the same node;
+            # anything unrecognised stays #REF!.
+            text = "#"
+            while self.peek()[0] in ("ident", "number",
+                                     "sheet") \
+                    or self.peek() in (("op", "/"),
+                                       ("op", "!"),
+                                       ("op", "?")):
+                text += self.next()[1]
+                if text.endswith(("!", "?")):
+                    break
+            code = text.upper()
+            if code in ("#NULL!", "#DIV/0!", "#VALUE!",
+                        "#REF!", "#NAME?", "#NUM!",
+                        "#N/A", "#GETTING_DATA"):
+                return ("error", code)
             raise _CellError("#REF!")
         if kind == "op" and value == "[":
             # An optional LAMBDA parameter, [y] (P33-OFFICE):
@@ -1320,6 +1335,10 @@ def _literal(raw: str):  # noqa: PLR0911 — one return per accepted shape
 
 
 def _to_number(value):  # noqa: PLR0911 — one return per accepted shape
+    if isinstance(value, _CellError):
+        # An error element from a tolerant array
+        # evaluation (P43-OFFICE) stays an error.
+        raise value
     if value is _MISSING:
         return 0
     if isinstance(value, bool):
@@ -1389,6 +1408,8 @@ def _a_number(value):  # noqa: PLR0911 — one return per accepted shape
 
 
 def _to_text(value) -> str:
+    if isinstance(value, _CellError):
+        raise value
     if isinstance(value, _Lambda):
         raise _CellError("#CALC!")
     if value is _OMITTED:
@@ -1405,6 +1426,8 @@ def _to_text(value) -> str:
 
 
 def _to_bool(value) -> bool:
+    if isinstance(value, _CellError):
+        raise value
     if value is _MISSING:
         return False
     if isinstance(value, bool):
@@ -2469,6 +2492,19 @@ class _Evaluator:
         self._spill_candidates: list[list | None] = [
             None for _ in wb["sheets"]]
         self._spills_ready = False
+        # P43-OFFICE: AGGREGATE's ignore-errors options
+        # evaluate their array argument tolerantly —
+        # an error element rides in the array as its
+        # _CellError instead of aborting the whole
+        # expression, so AGGREGATE(15,6,ROW(A1:A9)/
+        # (A1:A9="x"),1) can skip the #DIV/0! elements
+        # exactly as Excel does. Only AGGREGATE sets
+        # this, and only around its own argument.
+        self._tolerant = 0
+        # P43-OFFICE: (sheet, ref) -> does the cell's
+        # formula contain a SUBTOTAL/AGGREGATE call
+        # (the nested-subtotal test, parsed once).
+        self._nested_cache: dict[tuple, bool] = {}
 
     # ---- P32-OFFICE defined names + LET ----
     def _name_entry(self, sheet, name: str, sheet_idx: int):
@@ -2805,7 +2841,10 @@ class _Evaluator:
                         # P40-OFFICE regression arrays
                         # spill too.
                         "TREND", "GROWTH", "LINEST",
-                        "LOGEST"):
+                        "LOGEST",
+                        # P43-OFFICE: ROW/COLUMN of a
+                        # range spills its numbers.
+                        "ROW", "COLUMN"):
                 return True
             if name == "LET" and args:
                 return self._could_spill(args[-1])
@@ -3184,6 +3223,8 @@ class _Evaluator:
 
     def node(self, node, sheet_idx: int):  # noqa: PLR0911,PLR0912,PLR0915 — one return per node kind
         kind = node[0]
+        if kind == "error":
+            raise _CellError(node[1])
         if kind in ("num", "str", "bool"):
             return _guard(node[1])
         if kind == "ref":
@@ -3193,6 +3234,23 @@ class _Evaluator:
             return self._name_value(node[1], node[2], sheet_idx)
         if kind == "range":
             idx, r1, c1, r2, c2 = self._range_bounds(node, sheet_idx)
+            if self._tolerant:
+                # P43-OFFICE tolerant array evaluation:
+                # error cells ride as their _CellError,
+                # never cached (the same range read
+                # strictly must still raise).
+                def tolerant_cell(r, c):
+                    try:
+                        return self.cell_value(
+                            idx, make_ref(r, c))
+                    except _CellError as exc:
+                        return exc
+
+                return _Array(
+                    [tolerant_cell(r, c)
+                     for r in range(r1, r2 + 1)
+                     for c in range(c1, c2 + 1)],
+                    r2 - r1 + 1, c2 - c1 + 1)
             key = (idx, r1, c1, r2, c2)
             cached = self._range_cache.get(key)
             if cached is not None:
@@ -3244,11 +3302,19 @@ class _Evaluator:
         if kind == "unary":
             raw = self.node(node[2], sheet_idx)
             if isinstance(raw, list):
-                values = [_guard(
-                    -_to_number(v) if node[1] == "-"
-                    else _to_number(v) / 100
-                    if node[1] == "%" else _to_number(v))
-                    for v in raw]
+                def unary_value(v):
+                    try:
+                        return _guard(
+                            -_to_number(v) if node[1] == "-"
+                            else _to_number(v) / 100
+                            if node[1] == "%"
+                            else _to_number(v))
+                    except _CellError as exc:
+                        if self._tolerant:
+                            return exc
+                        raise
+
+                values = [unary_value(v) for v in raw]
                 if isinstance(raw, _Array):
                     return _Array(values, raw.rows, raw.cols)
                 return values
@@ -3273,6 +3339,8 @@ class _Evaluator:
 
     def scalar(self, node, sheet_idx: int):
         value = self.node(node, sheet_idx)
+        if isinstance(value, _CellError):
+            raise value
         if isinstance(value, _Lambda):
             raise _CellError("#CALC!")
         if value is _OMITTED:
@@ -3311,16 +3379,34 @@ class _Evaluator:
                     or r_cols not in (1, cols)
                     or rows * cols > MAX_RANGE_CELLS):
                 raise _CellError("#VALUE!")
+
+            def element(r, c):
+                try:
+                    return self._binary_values(
+                        op,
+                        l_grid[min(r, l_rows - 1)]
+                        [min(c, l_cols - 1)],
+                        r_grid[min(r, r_rows - 1)]
+                        [min(c, r_cols - 1)])
+                except _CellError as exc:
+                    # P43-OFFICE: inside AGGREGATE's
+                    # ignore-errors evaluation an error
+                    # element stays an element.
+                    if self._tolerant:
+                        return exc
+                    raise
+
             return _Array(
-                [self._binary_values(
-                    op,
-                    l_grid[min(r, l_rows - 1)][min(c, l_cols - 1)],
-                    r_grid[min(r, r_rows - 1)][min(c, r_cols - 1)])
+                [element(r, c)
                  for r in range(rows) for c in range(cols)],
                 rows, cols)
         return self._binary_values(op, left, right)
 
     def _binary_values(self, op, left, right):  # noqa: PLR0912,PLR0911 — one branch per operator
+        if isinstance(left, _CellError):
+            raise left
+        if isinstance(right, _CellError):
+            raise right
         if op == "&":
             return _guard(_to_text(left) + _to_text(right))
         if op in ("=", "<>", "<", "<=", ">", ">="):
@@ -3633,8 +3719,21 @@ class _Evaluator:
                     raise _CellError("#VALUE!")
                 return self.current[0 if name == "ROW" else 1]
             if len(args) == 1:
-                _idx, r1, c1, _r2, _c2 = self._ref_bounds(
+                _idx, r1, c1, r2, c2 = self._ref_bounds(
                     args[0], sheet_idx)
+                # P43-OFFICE: ROW/COLUMN of a range is
+                # the array of its row/column numbers,
+                # as in Excel — the shape AGGREGATE's
+                # ignore-errors pattern divides by a
+                # condition. A single cell stays scalar.
+                if name == "ROW" and r2 > r1:
+                    return _Array(
+                        list(range(r1, r2 + 1)),
+                        r2 - r1 + 1, 1)
+                if name == "COLUMN" and c2 > c1:
+                    return _Array(
+                        list(range(c1, c2 + 1)),
+                        1, c2 - c1 + 1)
                 return r1 if name == "ROW" else c1
             raise _CellError("#VALUE!")
         if name in ("AVERAGEA", "MAXA", "MINA"):
@@ -7097,6 +7196,437 @@ class _Evaluator:
             raise _CellError("#NUM!") from None
         raise _CellError("#VALUE!")
 
+    def _p43_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P43-OFFICE: SUBTOTAL and AGGREGATE (the
+        # filtered-total pair an ordinary sheet uses
+        # daily — both read #NAME? before), the
+        # French depreciation pair AMORDEGRC/AMORLINC
+        # recorded as the last financial leftover in
+        # P42, and ISERR/ERROR.TYPE. Semantics
+        # verified against LibreOffice 24.2.7.2;
+        # where Excel and LibreOffice differ, Excel
+        # wins: bad function/options numbers are
+        # #VALUE! (LibreOffice Err:502), MODE with no
+        # repeat is #N/A and MEDIAN of nothing #NUM!
+        # (LibreOffice #VALUE!), AMOR domain errors
+        # are #NUM! (LibreOffice Err:502), and a
+        # LARGE/SMALL k outside the data is #NUM!
+        # (LibreOffice #VALUE!), as Sangam's own
+        # LARGE/SMALL already answer.
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: float(_to_number(scalar(i)))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        if name in ("ISERR", "ERROR.TYPE"):
+            arity(1)
+            try:
+                self.scalar(args[0], sheet_idx)
+            except _CellError as exc:
+                if name == "ISERR":
+                    return exc.code != "#N/A"
+                code = {"#NULL!": 1, "#DIV/0!": 2,
+                        "#VALUE!": 3, "#REF!": 4,
+                        "#NAME?": 5, "#NUM!": 6,
+                        "#N/A": 7}.get(exc.code)
+                if code is None:
+                    # Sangam's own #CIRC!/#SPILL!/#CALC!
+                    # have no Excel number.
+                    raise _CellError("#N/A") from None
+                return code
+            if name == "ISERR":
+                return False
+            raise _CellError("#N/A")
+
+        if name in ("AMORDEGRC", "AMORLINC"):
+            arity(6, 7)
+            cost, salvage = num(0), num(3)
+            purchase = _as_date(scalar(1))
+            first_end = _as_date(scalar(2))
+            period = int(num(4))
+            rate = num(5)
+            basis = int(num(6)) if len(args) == 7 else 0
+            if cost <= 0 or salvage < 0 or salvage > cost \
+                    or purchase > first_end or period < 0 \
+                    or rate <= 0 or basis not in (0, 1, 2, 3, 4):
+                raise _CellError("#NUM!")
+            # The first period is prorated by the
+            # YEARFRAC from purchase to the end of the
+            # first period (verified for all five
+            # bases, basis 2 included).
+            first_fraction = _yearfrac(
+                purchase, first_end, basis)
+            if name == "AMORLINC":
+                annual = cost * rate
+                first = annual * first_fraction
+                if period == 0:
+                    return _guard(first)
+                # Later periods are the full annual
+                # amount, the cumulative total capped
+                # at cost - salvage (verified: the
+                # last period takes only what is left,
+                # then 0).
+                before = first + (period - 1) * annual
+                return _guard(min(
+                    annual,
+                    max(0.0, cost - salvage - before)))
+            # AMORDEGRC: declining balance at rate
+            # times the French coefficient for the
+            # asset's life, each period rounded to a
+            # whole number (verified, halves up).
+            life = 1 / rate
+            coefficient = (1 if life < 3 else
+                           1.5 if life < 5 else
+                           2 if life <= 6 else 2.5)
+            book = cost
+            amount = 0.0
+            for index in range(period + 1):
+                if index > 1_000_000:
+                    # A period this far out with the
+                    # book still moving is not a real
+                    # schedule; an honest error beats a
+                    # hung sheet.
+                    raise _CellError("#NUM!")
+                declining = book * rate * coefficient
+                if index == 0:
+                    declining *= first_fraction
+                elif book - declining < salvage:
+                    # The final split (verified): once
+                    # a declining period would take
+                    # the book under salvage, half the
+                    # book is taken and every later
+                    # period is 0 — even though the
+                    # remaining half may sit under
+                    # salvage.
+                    amount = _round_half_away(book / 2, 0)
+                    if index < period:
+                        return 0
+                    break
+                amount = _round_half_away(declining, 0)
+                if amount == 0 and index < period:
+                    # The book no longer moves, so no
+                    # later period can either.
+                    return 0
+                book -= amount
+            return _guard(amount)
+
+        # ---- SUBTOTAL / AGGREGATE ----
+        def filter_hidden(idx, row):
+            sheet = self.wb["sheets"][idx]
+            for cond in sheet.get("filter") or []:
+                ref = make_ref(row, cond["col"])
+                try:
+                    value = self.cell_value(idx, ref)
+                except _CellError as exc:
+                    value = exc.code
+                shown = format_value(
+                    value,
+                    sheet["cells"].get(ref, {})
+                    .get("fmt", "general"))
+                if cond["text"].lower() not in shown.lower():
+                    return True
+            return False
+
+        def nested_aggregate(idx, ref):
+            key = (idx, ref)
+            cached = self._nested_cache.get(key)
+            if cached is not None:
+                return cached
+            cell = self.wb["sheets"][idx]["cells"].get(ref)
+            raw = cell.get("v", "") if cell else ""
+            found = False
+            if raw.startswith("="):
+                try:
+                    stack = [_parse_formula(raw)]
+                except _CellError:
+                    stack = []
+                while stack and not found:
+                    node = stack.pop()
+                    if isinstance(node, tuple):
+                        if node and node[0] == "call" \
+                                and node[1] in (
+                                    "SUBTOTAL", "AGGREGATE"):
+                            found = True
+                        else:
+                            stack.extend(node)
+                    elif isinstance(node, list):
+                        stack.extend(node)
+            self._nested_cache[key] = found
+            return found
+
+        def collect(arg_nodes, ignore_manual,  # noqa: PLR0912,PLR0913,PLR0915,PLR0917 — one branch per argument shape
+                    ignore_filter, ignore_nested,
+                    ignore_errors, fn):
+            """(value, direct) entries for the refs.
+
+            A range argument skips hidden/filtered
+            rows and (when asked) cells whose formula
+            contains a nested SUBTOTAL/AGGREGATE —
+            verified: any such call anywhere in the
+            formula excludes the cell, while a direct
+            single-cell reference to a subtotal still
+            counts. COUNT never propagates an error
+            cell and COUNTA counts it, as in Excel;
+            the other functions propagate unless
+            errors are being ignored.
+            """
+            entries = []
+            for node in arg_nodes:
+                bounds = None
+                is_range = False
+                if node[0] == "range":
+                    bounds = self._range_bounds(
+                        node, sheet_idx)
+                    is_range = True
+                elif node[0] == "ref":
+                    idx = self.sheet_index(
+                        node[1], sheet_idx)
+                    row, col = parse_ref(node[2])
+                    if not (1 <= row <= MAX_ROWS
+                            and 1 <= col <= MAX_COLS):
+                        raise _CellError("#REF!")
+                    bounds = (idx, row, col, row, col)
+                elif node[0] == "name" or (
+                        node[0] == "call" and node[1] in (
+                            "OFFSET", "INDIRECT", "INDEX")):
+                    try:
+                        bounds = self._ref_bounds(
+                            node, sheet_idx)
+                        is_range = True
+                    except _CellError as exc:
+                        if exc.code != "#VALUE!":
+                            raise
+                        bounds = None
+                if bounds is not None:
+                    idx, r1, c1, r2, c2 = bounds
+                    sheet = self.wb["sheets"][idx]
+                    hidden = set(
+                        sheet.get("hidden_rows") or [])
+                    for row in range(r1, r2 + 1):
+                        if ignore_manual and row in hidden:
+                            continue
+                        if ignore_filter \
+                                and sheet.get("filter") \
+                                and filter_hidden(idx, row):
+                            continue
+                        for col in range(c1, c2 + 1):
+                            ref = make_ref(row, col)
+                            if is_range and ignore_nested \
+                                    and nested_aggregate(
+                                        idx, ref):
+                                continue
+                            try:
+                                value = self.cell_value(
+                                    idx, ref)
+                            except _CellError as exc:
+                                if ignore_errors \
+                                        or fn == 2:
+                                    continue
+                                if fn == 3:
+                                    entries.append(
+                                        (exc, False))
+                                    continue
+                                raise
+                            entries.append((value, False))
+                    continue
+                # An expression argument: AGGREGATE's
+                # array form (SUBTOTAL refuses an
+                # array, verified #VALUE!), or one
+                # direct value.
+                try:
+                    if ignore_errors:
+                        self._tolerant += 1
+                        try:
+                            value = self.node(
+                                node, sheet_idx)
+                        finally:
+                            self._tolerant -= 1
+                    else:
+                        value = self.node(node, sheet_idx)
+                except _CellError:
+                    if ignore_errors:
+                        continue
+                    raise
+                if isinstance(value, _Lambda):
+                    raise _CellError("#CALC!")
+                if isinstance(value, list):
+                    if name == "SUBTOTAL":
+                        raise _CellError("#VALUE!")
+                    for item in value:
+                        if isinstance(item, _CellError):
+                            if ignore_errors or fn == 2:
+                                continue
+                            if fn == 3:
+                                entries.append(
+                                    (item, False))
+                                continue
+                            raise item
+                        entries.append((item, False))
+                else:
+                    entries.append((value, True))
+            return entries
+
+        def aggregate_value(fn, entries, k):  # noqa: PLR0911,PLR0912,PLR0915 — one branch per function number
+            def entry_number(entry):
+                value, direct = entry
+                if isinstance(value, _CellError):
+                    return None
+                if direct:
+                    # A direct value counts the way a
+                    # direct SUM argument does: TRUE
+                    # is 1, a date its serial (both
+                    # verified); text words are not
+                    # numbers here either.
+                    if isinstance(value, bool):
+                        return 1 if value else 0
+                    if isinstance(value, date):
+                        return _a_number(value)
+                return _agg_number(value)
+
+            if fn == 3:
+                return sum(
+                    1 for value, _direct in entries
+                    if value is not None and value != "")
+            nums = [n for entry in entries
+                    if (n := entry_number(entry))
+                    is not None]
+            if fn == 2:
+                return len(nums)
+            if fn == 9:
+                return _guard(sum(nums))
+            if fn == 1:
+                if not nums:
+                    raise _CellError("#DIV/0!")
+                return _guard(sum(nums) / len(nums))
+            if fn in (4, 5):
+                if not nums:
+                    return 0
+                return max(nums) if fn == 4 else min(nums)
+            if fn == 6:
+                result = 1
+                for value in nums:
+                    result = _guard(result * value)
+                return result if nums else 0
+            if fn in (7, 8, 10, 11):
+                sample = fn in (7, 10)
+                if len(nums) < (2 if sample else 1):
+                    raise _CellError("#DIV/0!")
+                mean = sum(nums) / len(nums)
+                variance = sum(
+                    (v - mean) ** 2 for v in nums) / (
+                    len(nums) - 1 if sample
+                    else len(nums))
+                return _guard(
+                    math.sqrt(variance)
+                    if fn in (7, 8) else variance)
+            if fn == 12:
+                if not nums:
+                    raise _CellError("#NUM!")
+                ordered = sorted(nums)
+                middle = len(ordered) // 2
+                if len(ordered) % 2:
+                    return ordered[middle]
+                return _guard(
+                    (ordered[middle - 1]
+                     + ordered[middle]) / 2)
+            if fn == 13:
+                counts: dict = {}
+                for value in nums:
+                    counts[value] = counts.get(value, 0) + 1
+                best = max(counts.values(), default=0)
+                if best < 2:
+                    raise _CellError("#N/A")
+                return next(v for v in nums
+                            if counts[v] == best)
+            ordered = sorted(nums)
+            if fn in (14, 15):
+                pick = int(k)
+                if pick < 1 or pick > len(ordered):
+                    raise _CellError("#NUM!")
+                return ordered[-pick] if fn == 14 \
+                    else ordered[pick - 1]
+            if fn in (16, 17):
+                if fn == 16:
+                    fraction = k
+                    if not 0 <= fraction <= 1:
+                        raise _CellError("#NUM!")
+                else:
+                    quart = int(k)
+                    if not 0 <= quart <= 4:
+                        raise _CellError("#NUM!")
+                    fraction = quart / 4
+                if not ordered:
+                    raise _CellError("#NUM!")
+                return _guard(_percentile(
+                    ordered, fraction * 100))
+            # 18/19: the exclusive percentile/quartile.
+            if fn == 18:
+                fraction = k
+            else:
+                quart = int(k)
+                if quart not in (1, 2, 3):
+                    raise _CellError("#NUM!")
+                fraction = quart / 4
+            rank = fraction * (len(ordered) + 1)
+            if not ordered or rank < 1 \
+                    or rank > len(ordered):
+                raise _CellError("#NUM!")
+            low = int(rank)
+            if low >= len(ordered):
+                return _guard(ordered[-1])
+            return _guard(
+                ordered[low - 1]
+                + (ordered[low] - ordered[low - 1])
+                * (rank - low))
+
+        if name == "SUBTOTAL":
+            if len(args) < 2:
+                raise _CellError("#VALUE!")
+            function = int(num(0))
+            if 101 <= function <= 111:
+                ignore_manual = True
+                function -= 100
+            elif 1 <= function <= 11:
+                ignore_manual = False
+            else:
+                raise _CellError("#VALUE!")
+            entries = collect(
+                args[1:], ignore_manual,
+                # Filter-hidden rows never count in a
+                # SUBTOTAL, whichever function number
+                # (Excel); manually hidden rows count
+                # for 1-11 and not for 101-111
+                # (verified).
+                ignore_filter=True,
+                ignore_nested=True,
+                ignore_errors=False, fn=function)
+            return aggregate_value(function, entries, None)
+        # AGGREGATE
+        if len(args) < 3:
+            raise _CellError("#VALUE!")
+        function = int(num(0))
+        options = int(num(1))
+        if not 1 <= function <= 19 \
+                or not 0 <= options <= 7:
+            raise _CellError("#VALUE!")
+        ignore_nested = options in (0, 1, 2, 3)
+        ignore_hidden = options in (1, 3, 5, 7)
+        ignore_errors = options in (2, 3, 6, 7)
+        if function >= 14:
+            if len(args) != 4:
+                raise _CellError("#VALUE!")
+            k = num(3)
+            ref_args = args[2:3]
+        else:
+            k = None
+            ref_args = args[2:]
+        entries = collect(
+            ref_args, ignore_hidden, ignore_hidden,
+            ignore_nested, ignore_errors, fn=function)
+        return aggregate_value(function, entries, k)
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -7368,6 +7898,14 @@ class _Evaluator:
                 "PRICEDISC", "PRICEMAT", "YIELD",
                 "YIELDDISC", "YIELDMAT"):
             return self._p42_call(name, args, sheet_idx)
+        if name in (
+                # P43-OFFICE: SUBTOTAL/AGGREGATE, the
+                # French depreciation pair recorded in
+                # P42, and ISERR/ERROR.TYPE — see
+                # _p43_call.
+                "SUBTOTAL", "AGGREGATE", "AMORDEGRC",
+                "AMORLINC", "ISERR", "ERROR.TYPE"):
+            return self._p43_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -9898,6 +10436,14 @@ KNOWN_FUNCTIONS = frozenset({
     "DURATION", "MDURATION", "ODDFPRICE", "ODDFYIELD",
     "ODDLPRICE", "ODDLYIELD", "PRICE", "PRICEDISC",
     "PRICEMAT", "YIELD", "YIELDDISC", "YIELDMAT",
+    # P43-OFFICE: SUBTOTAL/AGGREGATE, the French
+    # depreciation pair recorded in P42, and
+    # ISERR/ERROR.TYPE. AGGREGATE is Excel 2010, so
+    # it rides _xlfn. in XLSX and COM.MICROSOFT. in
+    # ODS (verified); the rest are pre-2007 and
+    # ride bare in both.
+    "SUBTOTAL", "AGGREGATE", "AMORDEGRC",
+    "AMORLINC", "ISERR", "ERROR.TYPE",
 })
 
 
@@ -9994,6 +10540,14 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "DURATION", "MDURATION", "ODDFPRICE", "ODDFYIELD",
     "ODDLPRICE", "ODDLYIELD", "PRICE", "PRICEDISC",
     "PRICEMAT", "YIELD", "YIELDDISC", "YIELDMAT",
+    # P43-OFFICE: SUBTOTAL/AGGREGATE, the French
+    # depreciation pair recorded in P42, and
+    # ISERR/ERROR.TYPE. AGGREGATE is Excel 2010, so
+    # it rides _xlfn. in XLSX and COM.MICROSOFT. in
+    # ODS (verified); the rest are pre-2007 and
+    # ride bare in both.
+    "SUBTOTAL", "AGGREGATE", "AMORDEGRC",
+    "AMORLINC", "ISERR", "ERROR.TYPE",
 })
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
@@ -12017,6 +12571,10 @@ _XLFN_FUNCTIONS = frozenset({
     "WEIBULL.DIST", "HYPGEOM.DIST", "NEGBINOM.DIST",
     "CONFIDENCE.NORM", "CONFIDENCE.T", "Z.TEST", "T.TEST",
     "CHISQ.TEST", "F.TEST", "ERF.PRECISE", "ERFC.PRECISE",
+    # P43-OFFICE: AGGREGATE is Excel 2010 — bare it
+    # reads #NAME? in LibreOffice, with _xlfn. it
+    # calculates (verified).
+    "AGGREGATE",
 })
 
 
@@ -14713,7 +15271,13 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                          "CONFIDENCE.NORM", "CONFIDENCE.T",
                          "Z.TEST", "T.TEST", "CHISQ.TEST",
                          "F.TEST", "ERF.PRECISE",
-                         "ERFC.PRECISE"):
+                         "ERFC.PRECISE",
+                         # P43-OFFICE: AGGREGATE rides
+                         # COM.MICROSOFT. in ODS and
+                         # LibreOffice calculates it
+                         # (verified by conversion; bare
+                         # reads #NAME? there).
+                         "AGGREGATE"):
                 # CEILING/FLOOR join the COM.MICROSOFT.
                 # spelling (P36-OFFICE, verified): the bare
                 # ODF functions have different negative
