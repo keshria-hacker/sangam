@@ -161,6 +161,15 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
     "set_telling_preferences": ("restore", None,
                                 "Undo puts the previous telling "
                                 "preferences back."),
+    # P51-JARVIS: edit restores via the journal; a run that
+    # happened cannot be undone, said plainly.
+    "update_automation": ("restore", None,
+                          "Undo puts the previous name, schedule "
+                          "and task back."),
+    "run_automation_now": ("none", None,
+                           "A run that has happened cannot be "
+                           "undone; its record is in the "
+                           "automation history."),
 }
 
 # Delete routes per tool (owner-scoped HTTP API, same paths the
@@ -202,6 +211,8 @@ _JOURNAL_ONLY_RESTORE = frozenset({
     "update_task_status",
     # P50-JARVIS
     "cancel_night_item", "set_telling_preferences",
+    # P51-JARVIS
+    "update_automation",
 })
 
 

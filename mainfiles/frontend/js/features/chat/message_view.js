@@ -503,7 +503,6 @@ const TOOL_ACTIVITY = {
   create_artifact: ['Creating it for you', 'create.documents'],
   list_automations: ['Checking your automations', 'work.automations'],
   create_automation: ['Setting up your automation draft', 'work.automations'],
-  // P47-WORKFLOW-AGENT: workflow graph activity, plain words.
   get_workflow: ['Opening your workflow', 'work.workflows'],
   create_workflow: ['Setting up your workflow draft', 'work.workflows'],
   update_workflow: ['Updating your workflow', 'work.workflows'],
@@ -517,7 +516,6 @@ const TOOL_ACTIVITY = {
   list_models_status: ['Checking your models', 'settings.models'],
   list_connectors_status: ['Checking your connectors', 'library.mcp'],
   list_agents_skills: ['Checking your agents and skills', 'work.agents'],
-  // P48-DELEGATE: delegation activity, plain words.
   list_agents: ['Checking your agents', 'work.agents'],
   delegate_to_agent: ['Handing this to your agent', 'work.agents'],
   get_delegation: ['Checking on your agent', 'work.activity'],
@@ -532,7 +530,6 @@ const TOOL_ACTIVITY = {
   diary_write: ['Writing in the diary', 'work.agents'],
   ask_user: ['Asking you a question', null],
   wait_timer: ['Waiting a moment', null],
-  // P10-AGENT: read/update/delete existing work + projects/goals/tasks.
   get_artifact: ['Opening your saved work', 'work.artifacts'],
   update_artifact: ['Updating it for you', 'create.documents'],
   delete_artifact: ['Deleting your saved work', 'work.artifacts'],
@@ -549,7 +546,6 @@ const TOOL_ACTIVITY = {
   update_task_status: ['Updating your task', 'home'],
   edit_photo: ['Editing your photo', 'create.image'],
   extract_web_page: ['Reading that web page', 'knowledge.files'],
-  // P47-SURFACE-SETTINGS: the assistant opens/operates Sangam itself.
   open_surface: ['Opening it for you', null],
   list_surface_actions: ['Checking what I can open and do', null],
   get_setting: ['Checking your setting', 'settings'],
@@ -558,7 +554,6 @@ const TOOL_ACTIVITY = {
   what_needs_me: ['Checking what needs you', null],  // P47-TELLING (merged)
   queue_for_night: ['Queueing it for tonight', 'work.night'],  // P49-NIGHT
   night_report: ['Reading your morning report', 'work.night'],  // P49-NIGHT
-  // P50-JARVIS: night queue management + telling preferences.
   list_night_queue: ['Checking tonight\'s queue', 'work.night'],
   cancel_night_item: ['Cancelling that night task', 'work.night'],
   get_telling_preferences: ['Checking how I tell you things', null],
@@ -566,7 +561,9 @@ const TOOL_ACTIVITY = {
 };
 
 export function toolActivityLabel(name) {
-  return TOOL_ACTIVITY[name]?.[0] || null;
+  // P51: plain words for any tool; no eager entry needed per tool.
+  const l = TOOL_ACTIVITY[name]?.[0] || String(name || '').replaceAll('_', ' ');
+  return (l && l[0].toUpperCase() + l.slice(1)) || null;
 }
 
 function parseToolData(toolCall) {
@@ -728,7 +725,7 @@ export function toolResultCard(toolCall) {
     default:
       // Any other mutating result with a server undo descriptor still
       // gets an honest card (Undo, or why there is none).
-      if (data.undo) return card('Done');
+      if (data.undo || data.summary) return card(data.summary || 'Done');
       return null;
   }
 }

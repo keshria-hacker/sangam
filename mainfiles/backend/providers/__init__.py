@@ -586,6 +586,10 @@ CHAT_APPROVAL_TOOLS = frozenset({
     # Cancelling a night task is deliberately absent: stopping
     # queued spend never waits (cancel_delegation precedent).
     "set_telling_preferences",
+    # P51-JARVIS: editing a possibly-live automation and running
+    # one now (spend) wait for Allow (update/run_workflow
+    # precedent). History/extensions reads run live.
+    "update_automation", "run_automation_now",
 })
 
 

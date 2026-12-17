@@ -1,5 +1,23 @@
 # Sangam changelog
 
+## Phase 51 (2026-12-17) — P51-JARVIS
+- Automation depth + extensions status by prompt (90 → 94
+  tools, no new routes/tables): `update_automation` (partial
+  edit, never flips on/off, CAS-guarded, journaled undo that
+  refuses over a newer edit, no undo copy when config holds a
+  secret), `run_automation_now` (run once without activating,
+  exactly-once idempotency claim, honest no-undo),
+  `list_automation_runs` (secret-scrubbed history), and
+  `list_extensions` (read-only status; toggling stays a Library
+  tap). Edit/run are ask-tier + chat-gated + voice tap-only.
+  Work · Automations Partial → Have, Library · Extensions
+  Missing → Partial (10/14/5 of 29 sections). Visible activity
+  with zero eager JS growth: generic plain-words activity label
+  + summary result-card fallback; first-load 454,475 B gz
+  (−35 B, budget 455,000 unchanged). Tests: test_p51_jarvis 4
+  passed, neighbours 149, fixed pins + routing 21 with cached
+  embeddings. Counts 729/4/0; owner retest pending, no push.
+  Record: `docs/planning/phase51/P51-JARVIS.md`.
 ## Phase 50 (2026-12-17) — P50-DOCS
 - Docs accuracy vs the measured Phase 49 tree (1,352 routes /
   111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files

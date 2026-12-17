@@ -482,6 +482,29 @@ TOOL_RESULT_SCHEMAS: dict[str, dict[str, Any]] = {
         "ok": {"const": True}, "deleted": _TOOL_RESULT,
         "note": {"type": "string"},
     }, ["ok", "deleted", "note"]),
+    # P51-JARVIS automation depth + extensions status.
+    "update_automation": _schema({
+        "ok": {"const": True}, "automation": _TOOL_RESULT,
+        "summary": {"type": "string"}, "note": {"type": "string"},
+    }, ["ok", "automation", "summary", "note"]),
+    "run_automation_now": _schema({
+        "ok": {"const": True}, "automation": _TOOL_RESULT,
+        "run": _TOOL_RESULT, "summary": {"type": "string"},
+        "note": {"type": "string"},
+    }, ["ok", "automation", "run", "summary", "note"]),
+    "list_automation_runs": _schema({
+        "ok": {"const": True}, "automation": _TOOL_RESULT,
+        "runs": {"type": "array", "items": _TOOL_RESULT},
+        "count": {"type": "integer"},
+        "summary": {"type": "string"},
+    }, ["ok", "automation", "runs", "count", "summary"]),
+    "list_extensions": _schema({
+        "ok": {"const": True},
+        "extensions": {"type": "array", "items": _TOOL_RESULT},
+        "count": {"type": "integer"},
+        "total_matched": {"type": "integer"},
+        "summary": {"type": "string"},
+    }, ["ok", "extensions", "count", "total_matched", "summary"]),
     "delete_life_entry": _schema({
         "ok": {"const": True}, "deleted": _TOOL_RESULT,
         "note": {"type": "string"},

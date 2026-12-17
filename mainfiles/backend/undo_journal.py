@@ -576,6 +576,37 @@ async def _restore_automation(db: AsyncSession, user_id: str,
     if auto is None or auto.user_id != user_id:
         raise UndoError("That automation is gone, so its previous "
                         "state cannot be put back.")
+    if payload.get("mode") == "edit":
+        # P51-JARVIS: undoing an edit. Applies only to the exact
+        # state the edit left (fingerprint over name/trigger/
+        # action/config/expiry — on/off is not part of an edit,
+        # so toggling since does not block it, and undo never
+        # flips on/off either).
+        snap = payload.get("previous") or {}
+        current = automation_snapshot(auto)
+        fingerprint = state_fingerprint({
+            key: current.get(key)
+            for key in ("name", "trigger", "action", "config",
+                        "expires_at")})
+        if fingerprint != payload.get("after_fingerprint"):
+            raise UndoError(
+                f"Automation '{auto.name}' has changed since "
+                "that edit, so undo would overwrite newer work. "
+                "Nothing was changed.")
+        config = snap.get("config") \
+            if isinstance(snap.get("config"), dict) else {}
+        auto.name = str(snap.get("name") or auto.name)[:200]
+        auto.trigger = str(snap.get("trigger") or auto.trigger)[:64]
+        auto.action = str(snap.get("action") or auto.action)[:32]
+        auto.config_json = json.dumps(config)
+        auto.expires_at = _parse_dt(snap.get("expires_at"))
+        auto.next_run = compute_next_run(
+            auto.trigger, auto.expires_at,
+            tz_name=config_timezone(config))
+        await db.flush()
+        state = "on" if auto.enabled else "off"
+        return (f"Automation '{auto.name}' is back to how it was "
+                f"before that edit, still {state}.")
     if "after_enabled" in payload and \
             bool(auto.enabled) != bool(payload.get("after_enabled")):
         raise UndoError(

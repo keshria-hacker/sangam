@@ -45,7 +45,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
-from sqlalchemy import desc, or_, select
+from sqlalchemy import desc, or_, select, update
 
 from ..auth import tool_owner_id
 from ..database import AsyncSessionLocal
@@ -2037,6 +2037,441 @@ delete_automation_tool = ToolDefinition(
     handler=delete_automation_handler, capabilities=["automations_write"],
     category="general", safety_level="destructive", read_only=False,
     requires_confirmation=True)
+
+
+# ---------------------------------------------------------------------------
+# P51-JARVIS: automation depth + extensions status.
+#
+# The P50 audit left work.automations Partial (create/list/on-off/
+# delete, but no edit, no run-now, no run history by prompt) and
+# library.extensions Missing (not even status). These four tools
+# close that with the existing backends — no new routes or tables.
+# Standing rules, enforced here: an edit never flips on/off (an
+# AI edit never activates; set_automation_enabled stays the
+# separately approved path), run-now is approval-gated upstream
+# (chat gate + voice tap-only) because it can spend, carries the
+# route's exactly-once claim so a retry never spends twice, and
+# honestly cannot be undone; run history detail/diff are
+# secret-scrubbed and check-state is never returned to the model.
+# ---------------------------------------------------------------------------
+
+def _automation_visible(auto_id: str) -> dict[str, Any]:
+    return {"kind": "open_surface", "surface_id": "work.automations",
+            "item_id": auto_id}
+
+
+def _edit_fingerprint(snapshot: dict[str, Any]) -> str:
+    from ..undo_journal import state_fingerprint
+
+    return state_fingerprint({
+        key: snapshot.get(key)
+        for key in ("name", "trigger", "action", "config",
+                    "expires_at")})
+
+
+async def update_automation_handler(
+        automation_id: str, name: str | None = None,
+        trigger: str | None = None,
+        task: str | None = None) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(automation_id, str) or not automation_id.strip():
+        return {"error": "automation_id must be text"}
+    for label, value in (("name", name), ("trigger", trigger),
+                         ("task", task)):
+        if value is not None and (not isinstance(value, str)
+                                  or not value.strip()):
+            return {"error": f"{label} must be non-empty text"}
+    if name is None and trigger is None and task is None:
+        return {"error": "Give at least one change: name, trigger "
+                         "or task. Nothing was changed."}
+    from ..automations import (
+        compute_next_run,
+        config_timezone,
+        validate_automation,
+        validate_briefing_config,
+        validate_check_config,
+    )
+    from ..models import Automation
+    from ..undo_journal import (
+        automation_snapshot,
+        journal_add,
+        scrub_payload,
+    )
+
+    async with AsyncSessionLocal() as db:
+        auto = await db.get(Automation, automation_id.strip())
+        if auto is None or auto.user_id != owner_id:
+            return {"error": "Automation not found. Use "
+                             "list_automations to see yours."}
+        try:
+            config = json.loads(auto.config_json or "{}")
+        except (ValueError, RecursionError):
+            config = {}
+        if not isinstance(config, dict):
+            config = {}
+        if task is not None and auto.action not in ("chat", "agent"):
+            return {"error": f"A '{auto.action}' automation has no "
+                             "task text to change. Nothing was "
+                             "changed."}
+        new_name = name.strip()[:200] if name else auto.name
+        new_trigger = trigger.strip() if trigger else auto.trigger
+        new_config = dict(config)
+        if task is not None:
+            new_config["task"] = task.strip()
+            if auto.action == "chat":
+                new_config["message"] = task.strip()
+        for error in (validate_automation(new_trigger, auto.action),
+                      validate_check_config(new_config),
+                      validate_briefing_config(new_config)
+                      if auto.action == "briefing" else None):
+            if error:
+                return {"error": f"{error} Nothing was changed."}
+        if (new_name, new_trigger, new_config) == (
+                auto.name, auto.trigger, config):
+            return {"error": "That is already how it is set, so "
+                             "nothing was changed."}
+        seen = (auto.name, auto.trigger, auto.action,
+                auto.config_json, auto.enabled, auto.expires_at)
+        previous = automation_snapshot(auto)
+        # Secrets are never journaled: if scrubbing would alter
+        # the config, an undo could not restore it faithfully, so
+        # no undo is offered (said plainly in the result).
+        journalable = scrub_payload(config) == config
+        result = await db.execute(
+            update(Automation).where(
+                Automation.id == auto.id,
+                Automation.user_id == owner_id,
+                Automation.name == seen[0],
+                Automation.trigger == seen[1],
+                Automation.action == seen[2],
+                Automation.config_json == seen[3],
+                Automation.enabled == seen[4],
+                Automation.expires_at == seen[5])
+            .values(
+                name=new_name, trigger=new_trigger,
+                config_json=json.dumps(new_config),
+                next_run=compute_next_run(
+                    new_trigger, auto.expires_at,
+                    tz_name=config_timezone(new_config))))
+        if result.rowcount != 1:
+            await db.rollback()
+            return {"error": "This automation changed while the "
+                             "edit was being saved, so nothing "
+                             "was changed. List it and try again."}
+        await db.refresh(auto)
+        entry = None
+        if journalable:
+            entry = await journal_add(
+                db, owner_id, action="update_automation",
+                surface="work.automations",
+                label=f"Edited automation '{auto.name}'",
+                inverse_kind="automation_restore",
+                payload={"mode": "edit", "automation_id": auto.id,
+                         "previous": previous,
+                         "after_fingerprint":
+                             _edit_fingerprint(
+                                 automation_snapshot(auto))})
+        await db.commit()
+        state = "on" if auto.enabled else "off (draft)"
+        out = {"ok": True, "automation": _automation_out(auto),
+               "summary": f"Automation '{auto.name}' updated — "
+                          f"still {state}.",
+               "note": ("The edit did not turn it on or off. "
+                        + ("Undo puts the previous name, schedule "
+                           "and task back."
+                           if entry is not None else
+                           "Undo is not available for this edit "
+                           "because its settings hold a secret "
+                           "that is never copied into the undo "
+                           "journal.")),
+               "visible_action": _automation_visible(auto.id)}
+        if entry is not None:
+            out["undo_journal_id"] = entry.id
+        return out
+
+
+update_automation_tool = ToolDefinition(
+    name="update_automation",
+    description="Edit one of the user's automations: name, schedule trigger, and/or task text. It never turns the automation on or off. Use list_automations first for the id. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "automation_id": {"type": "string"},
+        "name": {"type": "string"},
+        "trigger": {"type": "string",
+                    "description": "e.g. daily@08:00, weekdays@09:00, hourly, or a cron expression"},
+        "task": {"type": "string",
+                 "description": "What Sangam should do when it runs (chat/agent automations)"}},
+        "required": ["automation_id"], "additionalProperties": False},
+    handler=update_automation_handler,
+    capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def run_automation_now_handler(
+        automation_id: str,
+        idempotency_key: str | None = None) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(automation_id, str) or not automation_id.strip():
+        return {"error": "automation_id must be text"}
+    automation_id = automation_id.strip()
+    key, key_error = _wf_clean_key(idempotency_key)
+    if key_error:
+        return {"error": key_error}
+    from ..models import Automation, AutomationRun
+    from ..run_guardrails import (
+        claim_run_idempotency,
+        complete_run_idempotency,
+        release_run_idempotency,
+    )
+    from ..run_history import scrub_replay_value
+
+    def _finish(auto_name: str, enabled: bool, status: str,
+                run_id: Any, detail: str, diff: str,
+                changed: bool, invoked: bool,
+                deduplicated: bool) -> dict[str, Any]:
+        detail, diff = scrub_replay_value(detail), \
+            scrub_replay_value(diff)
+        if status in ("failed", "check_failed", "budget_blocked",
+                      "already_running", "capped"):
+            return {"error": detail or
+                    f"'{auto_name}' did not run ({status}).",
+                    "status": status, "run_id": run_id,
+                    "deduplicated": deduplicated}
+        return {
+            "ok": True,
+            "automation": {"id": automation_id, "name": auto_name,
+                           "enabled": enabled},
+            "run": {"id": run_id, "status": status,
+                    "changed": changed, "model_invoked": invoked,
+                    "detail": detail, "diff": diff},
+            "deduplicated": deduplicated,
+            "summary": f"'{auto_name}' ran now — {status}.",
+            "note": ("Running it once did not turn it on or off. "
+                     "A run that has happened cannot be undone; "
+                     "its record is in the automation history."
+                     + (" This was the original run's result, "
+                        "not a second run." if deduplicated
+                        else "")),
+            "visible_action": _automation_visible(automation_id)}
+
+    claim = None
+    if key:
+        try:
+            claim, is_new = await claim_run_idempotency(
+                owner_id, f"automation-run:{automation_id}", key)
+        except RuntimeError as exc:
+            return {"error": str(exc)}
+        if not is_new:
+            async with AsyncSessionLocal() as db:
+                auto = await db.get(Automation, automation_id)
+                if auto is None or auto.user_id != owner_id:
+                    return {"error": "Automation not found. Use "
+                                     "list_automations to see "
+                                     "yours."}
+                row = await db.get(
+                    AutomationRun, claim["resource_id"]) \
+                    if claim.get("resource_id") else None
+                if row is not None and row.user_id != owner_id:
+                    row = None
+                name, enabled = auto.name, bool(auto.enabled)
+            if row is not None:
+                return _finish(name, enabled, row.status, row.id,
+                               row.detail or "", row.diff_text or "",
+                               bool(row.changed),
+                               bool(row.model_invoked), True)
+            if claim["status"] == "running":
+                return {"error": "This run already started, so it "
+                                 "was not started again. Its "
+                                 "result will be in the automation "
+                                 "history.",
+                        "status": "already_running",
+                        "run_id": claim.get("resource_id"),
+                        "deduplicated": True}
+            return _finish(
+                name, enabled,
+                claim.get("outcome") or "failed",
+                claim.get("resource_id"), claim.get("detail") or "",
+                "", False, False, True)
+    async with AsyncSessionLocal() as db:
+        auto = await db.get(Automation, automation_id)
+        if auto is None or auto.user_id != owner_id:
+            await release_run_idempotency(
+                claim["id"] if claim else None)
+            return {"error": "Automation not found. Use "
+                             "list_automations to see yours."}
+        name, enabled = auto.name, bool(auto.enabled)
+        from ..automations import execute_automation
+
+        try:
+            result = await execute_automation(auto, db)
+        except Exception as exc:  # noqa: BLE001 — recorded failure
+            safe = scrub_replay_value(str(exc))
+            await complete_run_idempotency(
+                claim["id"] if claim else None, "failed",
+                resource_id=getattr(exc, "run_id", None),
+                outcome="failed", detail=safe)
+            return {"error": safe, "status": "failed",
+                    "run_id": getattr(exc, "run_id", None),
+                    "deduplicated": False}
+    if result.get("status") == "already_running":
+        await release_run_idempotency(claim["id"] if claim else None)
+    else:
+        await complete_run_idempotency(
+            claim["id"] if claim else None, "done",
+            resource_id=result.get("run_id"),
+            outcome=result.get("status") or "",
+            detail=result.get("detail") or "")
+    return _finish(name, enabled, result.get("status") or "done",
+                   result.get("run_id"), result.get("detail") or "",
+                   result.get("diff") or "",
+                   bool(result.get("changed")),
+                   bool(result.get("model_invoked")), False)
+
+
+run_automation_now_tool = ToolDefinition(
+    name="run_automation_now",
+    description="Run one of the user's automations right now, once. Running it does not turn it on or off. It may spend model budget. Pass an idempotency_key so a retry does not run it twice. Requires user approval.",
+    parameters={"type": "object", "properties": {
+        "automation_id": {"type": "string"},
+        "idempotency_key": {"type": "string"}},
+        "required": ["automation_id"], "additionalProperties": False},
+    handler=run_automation_now_handler,
+    capabilities=["automations_write"],
+    category="general", safety_level="caution", read_only=False,
+    requires_confirmation=True)
+
+
+async def list_automation_runs_handler(
+        automation_id: str, limit: int = 20) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    if not isinstance(automation_id, str) or not automation_id.strip():
+        return {"error": "automation_id must be text"}
+    automation_id = automation_id.strip()
+    from ..models import Automation, AutomationRun
+    from ..run_history import scrub_replay_value
+
+    async with AsyncSessionLocal() as db:
+        auto = await db.get(Automation, automation_id)
+        if auto is None or auto.user_id != owner_id:
+            return {"error": "Automation not found. Use "
+                             "list_automations to see yours."}
+        rows = (await db.execute(
+            select(AutomationRun).where(
+                AutomationRun.automation_id == automation_id,
+                AutomationRun.user_id == owner_id)
+            .order_by(desc(AutomationRun.created_at))
+            .limit(_cap(limit)))).scalars().all()
+        name = auto.name
+    runs = [{
+        "id": r.id, "status": r.status,
+        "changed": bool(r.changed),
+        "model_invoked": bool(r.model_invoked),
+        "detail": scrub_replay_value(r.detail or ""),
+        "diff": scrub_replay_value(r.diff_text or ""),
+        "created_at": r.created_at.isoformat()
+        if r.created_at else None,
+    } for r in rows]
+    return {"ok": True,
+            "automation": {"id": automation_id, "name": name},
+            "runs": runs, "count": len(runs),
+            "summary": (f"'{name}' has {len(runs)} recorded "
+                        f"run{'s' if len(runs) != 1 else ''} "
+                        "shown, newest first."
+                        if runs else
+                        f"'{name}' has not run yet."),
+            "visible_action": _automation_visible(automation_id)}
+
+
+list_automation_runs_tool = ToolDefinition(
+    name="list_automation_runs",
+    description="Show the run history of one of the user's automations: when it ran, whether it succeeded, and what changed. Use list_automations first for the id.",
+    parameters={"type": "object", "properties": {
+        "automation_id": {"type": "string"},
+        "limit": {"type": "integer", "default": 20,
+                  "minimum": 1, "maximum": 50}},
+        "required": ["automation_id"], "additionalProperties": False},
+    handler=list_automation_runs_handler,
+    capabilities=["automations_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
+
+async def list_extensions_handler(
+        kind: str | None = None, query: str | None = None,
+        limit: int = 20) -> dict[str, Any]:
+    owner_id = _owner()
+    if not owner_id:
+        return {"error": _OWNER_ERROR}
+    for label, value in (("kind", kind), ("query", query)):
+        if value is not None and not isinstance(value, str):
+            return {"error": f"{label} must be text"}
+    from ..extensions import (
+        ExtensionKind,
+        initialize_extensions,
+        is_initialized,
+    )
+    from ..extensions.registry import extensions
+
+    kinds = [k.value for k in ExtensionKind]
+    if kind is not None and kind.strip() and \
+            kind.strip().lower() not in kinds:
+        return {"error": "kind must be one of: "
+                         + ", ".join(kinds)}
+    if not is_initialized() and not extensions.list_all():
+        initialize_extensions()
+    wanted_kind = kind.strip().lower() if kind else ""
+    needle = query.strip().lower() if query else ""
+    matched = []
+    for manifest in extensions.list_all():
+        m_kind = manifest.kind.value \
+            if isinstance(manifest.kind, ExtensionKind) \
+            else str(manifest.kind)
+        if wanted_kind and m_kind != wanted_kind:
+            continue
+        haystack = f"{manifest.name} {manifest.description}".lower()
+        if needle and needle not in haystack:
+            continue
+        matched.append({
+            "name": manifest.name, "kind": m_kind,
+            "version": manifest.version,
+            "description": manifest.description,
+            "enabled": extensions.is_enabled(manifest.name)})
+    shown = matched[:_cap(limit)]
+    on = sum(1 for m in matched if m["enabled"])
+    return {"ok": True, "extensions": shown,
+            "count": len(shown), "total_matched": len(matched),
+            "summary": (f"{len(matched)} extension"
+                        f"{'s' if len(matched) != 1 else ''} match"
+                        f"{'' if len(matched) != 1 else 'es'} "
+                        f"({on} on); showing {len(shown)}. "
+                        "Turning one on or off is done in "
+                        "Library > Extensions."),
+            "visible_action": {"kind": "open_surface",
+                               "surface_id": "library.extensions"}}
+
+
+list_extensions_tool = ToolDefinition(
+    name="list_extensions",
+    description="List Sangam's extensions (tools, skills, providers, capabilities, tool servers) with on/off state. Filter by kind or a search word. Read-only: turning one on or off is done in Library > Extensions.",
+    parameters={"type": "object", "properties": {
+        "kind": {"type": "string",
+                 "enum": ["tool", "skill", "provider",
+                          "capability", "mcp_server"]},
+        "query": {"type": "string"},
+        "limit": {"type": "integer", "default": 20,
+                  "minimum": 1, "maximum": 50}},
+        "required": [], "additionalProperties": False},
+    handler=list_extensions_handler,
+    capabilities=["extensions_read"],
+    category="general", safety_level="safe", read_only=True,
+    requires_confirmation=False)
+
 
 
 
@@ -4496,6 +4931,9 @@ FEATURE_TOOLS = [
     get_artifact_tool, update_artifact_tool, delete_artifact_tool,
     update_note_tool, delete_note_tool, set_automation_enabled_tool,
     delete_automation_tool, delete_life_entry_tool, list_projects_tool,
+    # P51-JARVIS automation depth + extensions status.
+    update_automation_tool, run_automation_now_tool,
+    list_automation_runs_tool, list_extensions_tool,
     create_project_tool, list_goals_tasks_tool, create_goal_tool,
     create_task_tool, update_task_status_tool,
     # P16-LEFTOVERS: local photo finishing live via a tool.

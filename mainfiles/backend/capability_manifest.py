@@ -231,6 +231,11 @@ TOOL_SURFACE: dict[str, str] = {
     "list_automations": "work.automations",
     "set_automation_enabled": "work.automations",
     "delete_automation": "work.automations",
+    # P51-JARVIS automation depth + extensions status.
+    "update_automation": "work.automations",
+    "run_automation_now": "work.automations",
+    "list_automation_runs": "work.automations",
+    "list_extensions": "library.extensions",
     # P47-WORKFLOW-AGENT (merged): workflow graph tools.
     "get_workflow": "work.workflows",
     "create_workflow": "work.workflows",

@@ -64,6 +64,9 @@ _SENSITIVE_EXPLICIT = frozenset({
     # P50-JARVIS: telling-rule change tap-only; cancelling a
     # night task stays voice-approvable ("cancel tonight's…").
     "set_telling_preferences",
+    # P51-JARVIS: automation edit/run-now are chat-gated, so a
+    # spoken yes alone must never decide them.
+    "update_automation", "run_automation_now",
     "undo_action",  # P48 seam: undo deletes/restores — tap-only
 })
 _SENSITIVE_PREFIXES = ("delete_", "publish_", "send_")

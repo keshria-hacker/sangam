@@ -132,7 +132,10 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      # P50-JARVIS: cancelling queued night work and changing
      # telling rules ask in the agent loop (chat: cancel runs
      # at once, telling change waits for Allow).
-     "cancel_night_item", "set_telling_preferences"}
+     "cancel_night_item", "set_telling_preferences",
+     # P51-JARVIS: editing a possibly-live automation and
+     # running one now (spend) ask.
+     "update_automation", "run_automation_now"}
 )
 
 
@@ -179,6 +182,8 @@ PERMISSION_MATRIX: dict[str, str] = {
     "night_report": "allow",  # P48-NIGHT morning report read
     "list_night_queue": "allow",  # P50-JARVIS queue read
     "get_telling_preferences": "allow",  # P50-JARVIS prefs read
+    "list_automation_runs": "allow",  # P51-JARVIS history read
+    "list_extensions": "allow",  # P51-JARVIS status read
     "list_models_status": "allow",
     "list_connectors_status": "allow",
     "list_agents_skills": "allow",
@@ -258,6 +263,10 @@ PERMISSION_MATRIX: dict[str, str] = {
     # silence Sangam or let it speak urgent things aloud.
     "cancel_night_item": "ask",
     "set_telling_preferences": "ask",
+    # P51-JARVIS: edit can change a live schedule/task; run-now
+    # can spend model budget.
+    "update_automation": "ask",
+    "run_automation_now": "ask",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a
