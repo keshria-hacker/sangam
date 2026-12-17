@@ -217,7 +217,9 @@ def test_fit_concurrent_same_key_and_budget_burn_no_intent(
     user_id = _user_id()
     calls = []
     _fake_stream(monkeypatch, calls, delay=0.05)
-    body = {"model_id": "mock::a", "allow_remote": True,
+    # P42 seam: mock:: is local/free and never cap-refused now;
+    # a paid model keeps the cap/corrupt-cap refusal pinned.
+    body = {"model_id": "paid-model", "allow_remote": True,
             "idempotency_key": "race-1"}
     _cap(user_id, 1)
     refused = client.post("/api/models/benchmark", headers=headers,
@@ -300,7 +302,7 @@ def test_eval_loop_run_once_reply_scrubbed(tmp_path, monkeypatch):
             await db.commit()
 
     _run(_seed())
-    body = {"models": ["mock::a"], "idempotency_key": "eval-1"}
+    body = {"models": ["paid-model"], "idempotency_key": "eval-1"}  # P42: paid, cap-refusable
     _cap(user_id, "many")
     refused = client.post(
         "/api/distribution/eval-loop/datasets/ds-p38/run",
@@ -335,7 +337,7 @@ def test_embed_chat_once_cap_counts_once(tmp_path, monkeypatch):
     assert pat.status_code in (200, 201), pat.text
     resp = client.post("/api/distribution/embeds", headers=headers, json={
         "name": "Site chat", "pat_id": pat.json()["id"],
-        "origins": ["https://example.com"], "model_id": "mock::a",
+        "origins": ["https://example.com"], "model_id": "paid-model",  # P42: paid, cap-refusable
         "daily_message_limit": 2, "daily_usd_cap": 0})
     assert resp.status_code == 201, resp.text
     widget_id = resp.json()["widget"]["id"]
@@ -556,7 +558,7 @@ def test_knowledge_llm_grade_once_and_budget_degrades(
     from backend import llm
 
     async def _default(db, user_id=None):
-        return "mock::a"
+        return "paid-model"  # P42: paid, cap-refusable
 
     monkeypatch.setattr(llm, "default_model_id", _default)
     results = [{"text": "Paris is capital", "citation": {}}]
