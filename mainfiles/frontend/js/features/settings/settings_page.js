@@ -23,7 +23,7 @@ import { escapeHtml } from '../../shared/utils.js';
 import {
   renderAboutSection, renderProviderKeysSection, renderConnectorsSection, renderGatewaySection, renderFeatureTogglesSection,
   renderMemorySection, renderVoiceSection, renderRoutesSection, renderDoctorSection, renderGotifySection,
-  renderNotifyChannelsSection, renderBackupsSection,
+  renderNotifyChannelsSection, renderBackupsSection, renderTellingSection,
   renderPresetsSection, renderSetupPresetsSection, renderWebSearchSection, renderInsightsSection, renderQualityPreview,
   FEATURE_TOGGLES, PROVIDER_KEY_LABELS, readConnectorStatuses,
 } from './sections.js';
@@ -81,6 +81,10 @@ const CUSTOM_SECTIONS = [
     description: 'Rebind the keyboard shortcuts.',
     terms: 'shortcuts keyboard keys rebind hotkeys' },
   // P3-66: opt-in Gotify push channel — server + token + per-event toggles + delivery log.
+  // P47-TELLING: quiet hours + per-source toggles for proactive telling.
+  { id: 'telling', category: 'general', label: 'Telling you things', render: renderTellingSection,
+    description: 'What Sangam proactively tells you, quiet hours, and spoken urgent things.',
+    terms: 'telling proactive quiet hours reminders approvals budget urgent speak digest needs you' },
   { id: 'gotify', category: 'general', label: 'Push notifications', render: renderGotifySection,
     description: 'Send run alerts to your phone via your own Gotify server (opt-in).',
     terms: 'gotify push notifications phone alerts server token run finished failed' },

@@ -138,7 +138,7 @@ def test_feature_tools_registered_everywhere():
 
     names = set(registry.list_all())
     assert names >= NEW_TOOLS
-    assert len(names) == 65  # 28 + P9 20 + P10 14 + P16 edit_photo + P17 extract_web_page + everyday_tool
+    assert len(names) == 66  # 28 + P9 20 + P10 14 + P16 edit_photo + P17 extract_web_page + everyday_tool + P47 what_needs_me
     # Every surface knows every tool — no passthrough leak, no missing tier.
     assert frozenset(names) == BUILTIN_TOOL_NAMES
     assert set(PERMISSION_MATRIX) == names
@@ -153,7 +153,7 @@ def test_feature_tools_registered_everywhere():
         assert registry.get(tool).read_only is False, tool
         assert registry.get(tool).requires_confirmation is True, tool
     audit = audit_tool_surface()
-    assert audit["counts"] == {"registered": 65, "keep": 62, "flag": 3,
+    assert audit["counts"] == {"registered": 66, "keep": 63, "flag": 3,
                                 "unreviewed": 0}
 
 

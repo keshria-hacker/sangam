@@ -470,8 +470,10 @@ def test_docs_table_matches_live_routes():
     # P29-REF: +2 routes — POST /api/design-systems/import-markdown
     # and GET /api/design-systems/{id}/export — pin 1327 -> 1329,
     # rows added too; coordinator reconciles across Phase 29 branches.
-    assert len(live) == 1329, f"expected 1329 live routes, found {len(live)}"
-    assert len(table) == 1329, f"expected 1329 §13.2 rows, found {len(table)}"
+    # P47-TELLING: +8 routes — /telling digest/collect/what-needs-me/
+    # ack/ack-all/spoken/settings GET+PUT — pin 1329 -> 1337, rows added.
+    assert len(live) == 1337, f"expected 1337 live routes, found {len(live)}"
+    assert len(table) == 1337, f"expected 1337 §13.2 rows, found {len(table)}"
     assert len(live) > 50, f"expected many routes, found {len(live)}"
     missing = sorted(live - table)
     stale = sorted(table - live)
@@ -589,9 +591,9 @@ def test_ia_counts_match_architecture():
         # ARCHITECTURE.md §4.2 update is the coordinator's consolidation.
         # NOTE (Phase 10 P10-SLIDES, 2026-12-13): frontend_js_files
         # 151 -> 152 (create/slide_editor.js).
-        "settings_custom_sections": 33,
+        "settings_custom_sections": 34,  # P47-TELLING section
         # P10-SHEET: +2 modules (spreadsheet.js, spreadsheet_core.js); P10-SLIDES +1; merged 151 -> 154.
-        "frontend_js_files": 157,  # P43 seam: shared/settings_core.js
+        "frontend_js_files": 158,  # P47-TELLING: features/telling/strip.js
     }
     for key, want in expected.items():
         assert numbers[key] == want, (
@@ -757,7 +759,7 @@ def test_current_shape_pointers_match_measured_tree():
     # in README/ARCH/coverage, ARCH schema/JS counts at 164/156.
     for text in (readme, arch, coverage):
         assert "post-milestone local-model fix" in text
-    assert "176 settings" in arch and "157 frontend JS" in arch
+    assert "176 settings" in arch and "158 frontend JS" in arch
     assert "135 settings" not in arch
     assert "real Windows + real Ollama retest" in readme
     # P40-DOCS + Phase 40 seam: late-fix truth + token set —
