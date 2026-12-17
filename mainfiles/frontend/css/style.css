@@ -2426,6 +2426,24 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
   flex: none;
 }
 .tool-result-open { margin-left: auto; }
+.tool-result-undo-note { color: var(--text-secondary); }
+
+/* P47-SURFACE-SETTINGS: the assistant opened this surface and is
+   showing where the work happens — one calm marigold outline that
+   settles away, never a glow or a loop (DESIGN.md motion law). */
+.surface-highlight {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+  transition: outline-color 300ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .surface-highlight { transition: none; }
+}
+@media (max-width: 640px) {
+  .tool-result-card { flex-wrap: wrap; }
+  .tool-result-open { margin-left: 0; }
+}
 
 .tool-call-args code {
   font-family: var(--font-mono);

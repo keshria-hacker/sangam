@@ -456,8 +456,8 @@ const TOOL_ACTIVITY = {
   create_note: ['Saving your note', 'create.documents'],
   list_artifacts: ['Looking at your saved work', 'work.artifacts'],
   create_artifact: ['Creating it for you', 'create.documents'],
-  list_automations: ['Checking your automations', 'work.agents'],
-  create_automation: ['Setting up your automation draft', 'work.agents'],
+  list_automations: ['Checking your automations', 'work.automations'],
+  create_automation: ['Setting up your automation draft', 'work.automations'],
   list_life_entries: ['Checking your life entries', 'home'],
   add_life_entry: ['Adding that for you', 'home'],
   budget_status: ['Checking your budget', 'settings'],
@@ -480,8 +480,8 @@ const TOOL_ACTIVITY = {
   delete_artifact: ['Deleting your saved work', 'work.artifacts'],
   update_note: ['Updating your note', 'create.documents'],
   delete_note: ['Deleting your note', 'create.documents'],
-  set_automation_enabled: ['Changing your automation', 'work.agents'],
-  delete_automation: ['Deleting your automation', 'work.agents'],
+  set_automation_enabled: ['Changing your automation', 'work.automations'],
+  delete_automation: ['Deleting your automation', 'work.automations'],
   delete_life_entry: ['Deleting that entry', 'home'],
   list_projects: ['Looking at your projects', 'knowledge.projects'],
   create_project: ['Creating your project', 'knowledge.projects'],
@@ -491,6 +491,12 @@ const TOOL_ACTIVITY = {
   update_task_status: ['Updating your task', 'home'],
   edit_photo: ['Editing your photo', 'create.image'],
   extract_web_page: ['Reading that web page', 'knowledge.files'],
+  // P47-SURFACE-SETTINGS: the assistant opens/operates Sangam itself.
+  open_surface: ['Opening it for you', null],
+  list_surface_actions: ['Checking what I can open and do', null],
+  get_setting: ['Checking your setting', 'settings'],
+  set_setting: ['Changing your setting', 'settings'],
+  switch_model: ['Switching your model', 'settings.models'],
 };
 
 export function toolActivityLabel(name) {
@@ -525,11 +531,21 @@ export function toolResultCard(toolCall) {
       undoNote = `Can't undo — ${undo.reason || 'this cannot be undone.'}`;
     } else if (undo?.kind === 'restore') {
       undoPath = null;
-      undoNote = undo.reason || 'The previous state is kept.';
+      // P47: when a one-click undo_action rides along, the button
+      // says it; the note would only repeat it.
+      undoNote = data.undo_action ? null
+        : (undo.reason || 'The previous state is kept.');
     }
     return {
       title: String(title || 'Done').slice(0, 160),
       undoPath, openFeature, undoNote,
+      // P47: one-click restore for setting/model changes, and the
+      // exact surface an Open button should show.
+      undoAction: data.undo_action && typeof data.undo_action === 'object'
+        ? data.undo_action : null,
+      openSurface: data.visible_action?.kind === 'open_surface'
+        ? data.visible_action.surface_id : null,
+      openItemId: data.visible_action?.item_id || null,
     };
   };
   switch (toolCall.name) {
@@ -589,6 +605,17 @@ export function toolResultCard(toolCall) {
       return card(data.task?.title || 'Task');
     case 'update_task_status':
       return card(`${data.task?.title || 'Task'} — ${data.task?.status || 'updated'}`);
+    // P47-SURFACE-SETTINGS result cards.
+    case 'open_surface':
+      return card(`Opened ${data.title || 'surface'}`, null,
+        data.surface_id || null);
+    case 'set_setting':
+      return card(data.message || 'Setting changed', null, 'settings');
+    case 'switch_model':
+      return card(data.message || 'Model switched', null,
+        'settings.models');
+    case 'get_setting':
+      return card(data.message || 'Setting checked', null, 'settings');
     default:
       // Any other mutating result with a server undo descriptor still
       // gets an honest card (Undo, or why there is none).
@@ -611,16 +638,42 @@ function renderToolResultCard(toolEl, toolCall) {
   title.className = 'tool-result-title';
   title.textContent = toolCall.undone ? `${model.title} — undone` : model.title;
   cardEl.appendChild(title);
-  if (model.openFeature) {
+  if (model.openFeature || model.openSurface) {
     const openBtn = document.createElement('button');
     openBtn.type = 'button';
     openBtn.className = 'btn-secondary btn-sm tool-result-open';
     openBtn.textContent = 'Open';
     openBtn.addEventListener('click', async () => {
-      const { openToolTab } = await import('../tabs/tabs.js');
-      openToolTab(model.openFeature);
+      const { openSurfaceVisibly } = await import('./surface_actions.js');
+      await openSurfaceVisibly(model.openSurface || model.openFeature,
+        { itemId: model.openItemId || null });
     });
     cardEl.appendChild(openBtn);
+  }
+  if (model.undoAction && !toolCall.undone) {
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'btn-secondary btn-sm tool-result-undo';
+    undoBtn.textContent = 'Undo';
+    undoBtn.addEventListener('click', async () => {
+      if (undoBtn.disabled) return;
+      undoBtn.disabled = true;
+      try {
+        const { undoVisibleAction } = await import('./surface_actions.js');
+        if (!await undoVisibleAction(model.undoAction)) {
+          throw new Error('That change could not be put back.');
+        }
+        toolCall.undone = true;
+        undoBtn.textContent = 'Undone';
+        title.textContent = `${model.title} — undone`;
+        showToast({ type: 'success', title: 'Undone' });
+      } catch (error) {
+        undoBtn.disabled = false;
+        showToast({ type: 'error', title: 'Could not undo',
+                    message: error?.message || String(error) });
+      }
+    });
+    cardEl.appendChild(undoBtn);
   }
   if (model.undoPath && !toolCall.undone) {
     const undoBtn = document.createElement('button');
