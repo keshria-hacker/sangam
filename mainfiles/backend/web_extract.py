@@ -585,8 +585,37 @@ def _is_boilerplate(node: _Node, root_is_body: bool) -> bool:  # noqa: PLR0911 �
 
 
 def _clean_children(node: _Node, root_is_body: bool) -> list:
+    # P49-DOCS-EXTRACT: a <noscript> fallback beside real
+    # article text was dropped whole, even when it carried
+    # the printed timetable/chart the script would have
+    # shown. Keep the node; _blocks/_inline state its real
+    # fallback text labelled and drop a JavaScript-enable
+    # notice (the P24 shell rule). Other walks still treat
+    # noscript as boilerplate, so its links/headings do not
+    # leak into the link/heading lists.
     return [c for c in node.children
-            if isinstance(c, str) or not _is_boilerplate(c, root_is_body)]
+            if isinstance(c, str) or c.tag == "noscript"
+            or not _is_boilerplate(c, root_is_body)]
+
+
+_JS_NOTICE_PHRASES = (
+    "enable javascript", "enable scripts",
+    "javascript is required", "requires javascript",
+    "javascript to run this app", "turn on javascript",
+    "javascript is disabled", "javascript disabled",
+    "without javascript enabled",
+    "work properly without javascript",
+)
+
+
+def _noscript_fallback_text(node: _Node) -> str:
+    """Real fallback text in a <noscript>, minus JS notices."""
+    text = _text_of(node)
+    kept = [sentence for sentence
+            in re.split(r"(?<=[.!?])\s+", text)
+            if not any(p in sentence.lower()
+                       for p in _JS_NOTICE_PHRASES)]
+    return " ".join(kept).strip()
 
 
 def _main_root(root: _Node) -> tuple[_Node, bool]:
@@ -1647,6 +1676,19 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
                 # extraction kept only the first symbol ("E").
                 tex = (child.attrs.get("alttext") or "").strip()
             parts.append(f"${tex}$" if tex else inner)
+        elif tag == "dialog":
+            # P49-DOCS-EXTRACT: an open dialog in inline
+            # context read as plain sentence text; it states
+            # as a dialog like the block form (P46). A closed
+            # dialog is boilerplate and never reaches here.
+            label = " ".join(inner.split())
+            parts.append(
+                f" (Dialog (open): {label}) " if label else "")
+        elif tag == "noscript":
+            fallback = _noscript_fallback_text(child)
+            parts.append(
+                f" (No-JavaScript fallback: {fallback}) "
+                if fallback else "")
         elif tag in ("meter", "progress"):
             parts.append(_meter_text(child))
         elif tag == "data":
@@ -2756,6 +2798,20 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
             caption = next((_text_of(n) for n in _walk(child)
                             if n.tag == "figcaption"), "")
             if lines:
+                # P49-DOCS-EXTRACT: a figure's table/code/
+                # quote beside its image was dropped (only
+                # the no-image figure kept it, P24). State
+                # the non-image blocks too, without repeating
+                # an image line already stated above.
+                holder = _Node("div", {})
+                holder.children = [
+                    c for c in child.children
+                    if isinstance(c, str)
+                    or c.tag != "figcaption"]
+                for extra in _blocks(holder, base_url,
+                                     root_is_body, depth + 1):
+                    if extra not in lines:
+                        lines.append(extra)
                 if caption:
                     lines.append(f"*{caption}*")
                 text = "\n\n".join(line for line in lines if line)
@@ -2849,6 +2905,15 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
                 inner_blocks.insert(
                     0, f"**Details ({state})**")
             blocks.extend(inner_blocks)
+        elif tag == "noscript":
+            # P49-DOCS-EXTRACT: stated labelled, as the
+            # page's own published fallback — never as
+            # rendered script content (no JS is run), and a
+            # JavaScript-enable notice stays out.
+            fallback = _noscript_fallback_text(child)
+            if fallback:
+                blocks.append(
+                    f"**No-JavaScript fallback:** {fallback}")
         elif tag == "dialog":
             # P46-EXTRACT-RAG: an open dialog read as plain
             # page text; it is visible content stated as a

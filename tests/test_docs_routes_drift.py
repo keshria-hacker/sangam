@@ -928,7 +928,9 @@ def test_current_shape_pointers_match_measured_tree():
     # is the Phase 47 in-progress clause.
     assert "116 given links" in readme
     assert "REQ-L Open Ultron" in readme
-    assert "OLED `#000` (`style.css:5384`)" in docs_design
+    # P49-DOCS-EXTRACT: body OLED line corrected to 5388;
+    # 5384 survives only in the dated Phase 47 Updated line.
+    assert "OLED `--bg-base` now `style.css:5384`" in docs_design
     # Phase 48 COMPLETE docs consolidation: current pointers
     # rolled Phase 47 -> Phase 48 together with this pin.
     assert "Phase 48 is complete" in readme
@@ -945,3 +947,21 @@ def test_current_shape_pointers_match_measured_tree():
     assert "## Phase 48 COMPLETE (2026-12-17)" in codex
     assert "Phase 48 COMPLETE (2026-12-17)" in changelog
     assert "wake-word feasibility verdict honestly not shipped" in readme
+    # P49-DOCS-EXTRACT: Phase 48 consolidation had rolled
+    # the dated Phase 47 ARCH paragraph to 178 settings /
+    # 161 JS (its own shape was 177 / 160), docs/DESIGN
+    # listed Phase 48 before Phase 47 with the body OLED
+    # line still at the Phase 47 position, the RESUME
+    # superseded pointer still named Phase 45 as current,
+    # and the requirements index presented REQ-C's
+    # audit-date 65 tools / 1,329 routes without its date.
+    assert "**177 settings** (schema, `messageActionsVisibility`)" in arch
+    assert "**160 frontend JS**" in arch
+    assert docs_design.index("Phase 47 close") < \
+        docs_design.index("Phase 48 close") < \
+        docs_design.index("Phase 49 P49-DOCS-EXTRACT")
+    assert "OLED `#000` (`style.css:5388`)" in docs_design
+    assert "Phase 45 COMPLETE section at the end" not in resume
+    req = _doc("docs/planning/requirements/README.md")
+    assert "audit-date facts" in req
+    assert "86 tools / 1,351 routes at Phase 48" in req
