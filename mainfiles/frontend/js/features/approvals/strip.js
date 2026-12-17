@@ -219,7 +219,9 @@ export function initApprovalStrip() {
   if (!strip) return;
   wired = true;
   const listEl = strip.querySelector('[data-approval-strip-list]');
-  const pillEl = strip.querySelector('[data-plan-pill]');
+  // P46-CHAT: provider counters live in the composer's quiet
+  // More menu, not the chat header.
+  const pillEl = document.querySelector('[data-plan-pill]');
 
   async function refresh(force = false) {
     // P43-PERF: a burst of live events used to fire overlapping
@@ -253,7 +255,7 @@ export function initApprovalStrip() {
       // decide twice. Same items = nothing to redraw.
       if (signature === lastSignature) return;
       lastSignature = signature;
-      strip.hidden = !items.length && pillEl.hidden;
+      strip.hidden = !items.length;
       const restore = preserveStripState(listEl);
       listEl.innerHTML = items.map(itemHtml).join('');
       listEl.querySelectorAll('[data-strip-id]').forEach((row, i) => {
@@ -271,9 +273,7 @@ export function initApprovalStrip() {
     }
   });
   void refresh(true);
-  void loadPlanPill(pillEl).then(() => {
-    if (!pillEl.hidden) strip.hidden = false;
-  });
+  if (pillEl) void loadPlanPill(pillEl);
   window.setInterval(() => { void refresh(); }, POLL_MS);
-  window.setInterval(() => { if (!document.hidden) void loadPlanPill(pillEl); }, 60000);
+  window.setInterval(() => { if (!document.hidden && pillEl) void loadPlanPill(pillEl); }, 60000);
 }

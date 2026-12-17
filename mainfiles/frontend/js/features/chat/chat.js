@@ -36,6 +36,7 @@ import {
   loadChatImage,
   getProviderInfo,
   setThinkingPhase,
+  addThinkingStatus,
   showReasoningInNode,
   showToolCallInNode,
   showCitationInNode,
@@ -3484,28 +3485,30 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       <div class="msg-avatar" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))" aria-hidden="true"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></div>
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author">${escapeHtml(model.name)}</span>${model.name.toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}</div>
-        <article class="assistant-response" data-test-id="assistant-response" aria-busy="true"><div class="typing-indicator" aria-hidden="true"><span></span><span aria-hidden="true"></span><span aria-hidden="true"></span></div></article>
+        <article class="assistant-response" data-test-id="assistant-response" aria-busy="true"></article>
       </div>`;
     messagesEl?.appendChild(typingNode);
     scrollToBottom(true);
 
     var _thinkStartTime = Date.now();
+    var sawFirstToken = false;
     var _thinkTimer = null;
     function startElapsedTimer() {
       if (_thinkTimer) clearInterval(_thinkTimer);
       _thinkTimer = setInterval(function() {
         var elapsed = Math.floor((Date.now() - _thinkStartTime) / 1000);
-        var phaseEl = typingNode.querySelector(".msg-phase-status");
-        if (phaseEl) {
-          var es = phaseEl.querySelector(".msg-thinking-elapsed");
-          if (!es) { es = document.createElement("span"); es.className = "msg-thinking-elapsed"; es.setAttribute("aria-hidden", "true"); phaseEl.appendChild(es); }
-          es.textContent = elapsed + "s";
+        var es = typingNode.querySelector(".msg-thinking .think-elapsed");
+        if (es) es.textContent = elapsed > 0 ? "· " + elapsed + "s" : "";
+        if (elapsed === 8 && !sawFirstToken) {
+          addThinkingStatus(typingNode,
+            "Still waiting for the model — a local model can take a while to load, and a busy online model can queue.");
         }
       }, 1000);
     }
 
-    // PHASE: Connecting
-    setThinkingPhase(typingNode, 'connecting');
+    // PHASE: Connecting — one expandable Thinking panel.
+    setThinkingPhase(typingNode, 'connecting', null, { thinkingState: { getThinkingDisplay } });
+    addThinkingStatus(typingNode, `Preparing your message for ${model.name}…`);
     startElapsedTimer();
 
     const promptMessages = previousReply ? getMessages().slice(0, -1) : getMessages();
@@ -3574,12 +3577,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     };
 
     let collected = '';
+    let streamRenderScheduled = false;
     let generation = null;
     let replySaved = false;
     let historyConflict = false;
     let askedForClarification = false;
    let reasoningContent = '';
-   let sawFirstToken = false;
    let hasStartedWriting = false;
    let newChatId = null;
    let newChatMemory;
@@ -3656,8 +3659,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             sawFirstToken = true;
             const metaEl = typingNode.querySelector('.msg-meta');
             if (metaEl) metaEl.insertAdjacentHTML('beforeend', `<span class="msg-time">${nowTime()}</span>`);
-            const indicator = typingNode.querySelector('.typing-indicator');
-            if (indicator) indicator.outerHTML = '';
             // Remove aria-busy when first token arrives
             const responseEl = typingNode.querySelector('.assistant-response');
             if (responseEl) responseEl.removeAttribute('aria-busy');
@@ -3671,14 +3672,24 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
           collected += text;
           if (!typingNode.parentElement) messagesEl?.appendChild(typingNode);
-          const responseEl = typingNode.querySelector('.assistant-response');
-          if (responseEl) {
-            // Use streaming markdown renderer for visually stable incremental updates
-            const startedAt = streamMetrics?.startRender(responseEl);
-            updateStreamMarkdown(responseEl, collected, true);
-            streamMetrics?.finishRender(startedAt, responseEl);
+          // P46-CHAT: paint at most once per animation frame. Tokens
+          // still appear as they arrive (a frame is ~16ms), but a
+          // fast local model no longer forces a full markdown
+          // re-render per token on a weak laptop.
+          if (!streamRenderScheduled) {
+            streamRenderScheduled = true;
+            requestAnimationFrame(() => {
+              streamRenderScheduled = false;
+              if (isStale()) return;
+              const responseEl = typingNode.querySelector('.assistant-response');
+              if (responseEl) {
+                const startedAt = streamMetrics?.startRender(responseEl);
+                updateStreamMarkdown(responseEl, collected, true);
+                streamMetrics?.finishRender(startedAt, responseEl);
+              }
+              autoscroll?.scrollToBottomIfNearBottom();
+            });
           }
-          autoscroll?.scrollToBottomIfNearBottom();
         },
         reasoningDelta: (text) => {
           reasoningContent += text;
@@ -3694,6 +3705,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             status: 'starting',
           };
           showToolCallInNode(typingNode, tool);
+          addThinkingStatus(typingNode,
+            `Using a tool: ${String(tool.name).replaceAll('_', ' ')}…`);
           toolCalls.push(tool);
         },
         toolInputDelta: ({ toolId, content, replace }) => {
@@ -3741,8 +3754,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // indicator — no provider generation happened for this turn.
           const options = event.metadata?.options || [];
           const promptText = event.content || 'Which did you mean?';
-          const indicatorEl = typingNode.querySelector('.typing-indicator');
-          if (indicatorEl) indicatorEl.outerHTML = '';
           const responseEl = typingNode.querySelector('.assistant-response');
           if (responseEl) responseEl.removeAttribute('aria-busy');
           setThinkingPhase(typingNode, 'done');
@@ -3791,6 +3802,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
       for await (const { event, data } of parseSSE(stream)) {
         if (isStale()) break;
+        if (event === 'status') {
+          try {
+            const status = JSON.parse(data);
+            if (status && typeof status.message === 'string') {
+              addThinkingStatus(typingNode, status.message);
+            }
+          } catch { /* Ignore a malformed optional status. */ }
+          continue;
+        }
         if (event === 'failed_turn') {
           try {
             const attempt = JSON.parse(data);
@@ -3858,6 +3878,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             const parsed = JSON.parse(data);
             if (parsed && typeof parsed.to_model === 'string' && parsed.to_model) {
               pendingProviderFallback = parsed;
+              addThinkingStatus(typingNode,
+                `That model did not answer — switching to ${parsed.to_model}…`);
             }
           } catch { /* Ignore a malformed optional fallback notice. */ }
           continue;
@@ -3868,6 +3890,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             if (parsed && typeof parsed.model === 'string' && parsed.model
               && parsed.model !== parsed.requested_model) {
               pendingRoutingDecision = parsed;
+              addThinkingStatus(typingNode,
+                `Auto chose ${parsed.model}${parsed.reason ? ` — ${parsed.reason}` : ''}`);
             }
           } catch { /* Ignore a malformed optional routing notice. */ }
           continue;
@@ -3982,7 +4006,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // or hold buffered text past its lifetime. destroy() is idempotent
       // and leaves the sequence/terminal getters readable for the report.
       responseController?.destroy();
-      if (!isStale() && replySaved && retryAttemptId && retryAttemptId === failedTurnView?.attempt.id) showFailedTurn(null);
+      // P46-CHAT: a successful reply clears the failure link — it
+      // must never float over a chat whose last reply worked.
+      if (!isStale() && replySaved && !streamError) showFailedTurn(null);
       const streamInterrupted = ['missing_response_event', 'incomplete_response'].includes(streamError?.code);
       if (replyMedia && aborted && !replySaved) collected = '';
       const canRecoverPrefix = !replyMedia && streamInterrupted && !replySaved && !replaceResponse && Boolean(collected.trim());

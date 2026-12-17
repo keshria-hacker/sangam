@@ -69,7 +69,7 @@ html{transition:background var(--dur-med) var(--ease);}
   --font-scale:1;
   --line-height:1.55; /* P38-CUSTOMIZE line-spacing setting */
   --line-height-prose:1.7;
-  --chat-max-w:760px;
+  --chat-max-w:820px;
 
   /* Compatibility aliases used by feature styles below. */
   /* Type scale (SG-0031, D-P0X-1) — role-named semantic tokens. The
@@ -1270,7 +1270,7 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .chat-workspace{position:relative; min-width:0;}
 .chat-workspace-model{display:flex; align-items:center; gap:var(--space-4); min-width:0; color:var(--text-secondary);}
 .chat-workspace-model > button{min-width:0;max-width:min(65vw,320px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.chat-compare-bar{display:flex; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-3); padding:var(--space-4) var(--space-8) 0;}
+.chat-compare-bar{display:flex; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-1); padding:var(--space-2) var(--space-6) 0;}
 .chat-instructions-dialog textarea{width:100%; min-height:8em; resize:vertical;}
 .chat-instructions-dialog select{width:100%; min-width:0;}
 .chat-instructions-dialog .dialog-actions{display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-4);}
@@ -1482,7 +1482,7 @@ server auto-selected for the Code path or the artifact workspace. */
 /* ---------- Chat scroll / column ---------- */
 .chat-scroll{flex:1 1 0px; min-height:0; overflow-y:auto; position:relative;}
 .chat-scroll:has(.welcome-screen:not(.hidden)){overflow-anchor:none;}
-.chat-column{max-width:var(--chat-max-w); margin:0 auto; padding:var(--space-14) var(--space-12) var(--space-6);}
+.chat-column{max-width:var(--chat-max-w); margin:0 auto; padding:var(--space-6) var(--space-8) var(--space-4);}
 /* Stabilisation batch 5 (D-STAB5-4): "Load older messages" sits above the
    rendered page; block-level and centred so it never crowds the first message. */
 .load-older-btn{display:block; margin:0 auto var(--space-6);}
@@ -1525,7 +1525,7 @@ server auto-selected for the Code path or the artifact workspace. */
 .suggestion-card:active{transform:translateY(0) scale(.98); box-shadow:none;}
 
 /* ---------- Messages ---------- */
-.messages{display:flex; flex-direction:column; gap:var(--space-12); padding-bottom:var(--space-10);}
+.messages{display:flex; flex-direction:column; gap:var(--space-9); padding-bottom:var(--space-6);}
 /* P12-UI5: long conversations — off-screen messages skip rendering
    work until scrolled near (weak laptops stay smooth). */
 .msg{display:flex; gap:var(--space-7); animation:fadeUp var(--dur-med) var(--ease);
@@ -2868,7 +2868,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .scroll-bottom-btn:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
 
 /* ---------- Composer ---------- */
-.composer-wrap{flex:none; padding:0 var(--space-10) var(--space-6);}
+.composer-wrap{flex:none; padding:0 var(--space-8) var(--space-5);}
 .composer{
   max-width:var(--chat-max-w); margin:0 auto; background:var(--composer-bg);
   border:1px solid var(--border); border-radius:var(--radius-xl);
@@ -3278,9 +3278,9 @@ input[type="file"]{min-height:28px;}
 
 /* ---------- Chat width / font-size variants ---------- */
 body[data-chat-width="narrow"] .chat-column,
-body[data-chat-width="narrow"] .composer{--chat-max-w:620px;}
+body[data-chat-width="narrow"] .composer{--chat-max-w:640px;}
 body[data-chat-width="wide"] .chat-column,
-body[data-chat-width="wide"] .composer{--chat-max-w:960px;}
+body[data-chat-width="wide"] .composer{--chat-max-w:1024px;}
 
 body[data-font-size="sm"]{--font-scale:.92;}
 body[data-font-size="lg"]{--font-scale:1.1;}
@@ -6167,3 +6167,96 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .code-agent .ca-gates label{min-height:44px;display:inline-flex;align-items:center;gap:var(--space-2);}
   .files-workspace summary{min-height:44px;}
 }
+
+/* ---------- P46-CHAT: calm chat experience ----------
+   Abhishek's Phase 44 retest: double Thinking animation, counters
+   in the header, cluttered toolbar/composer, wasted space. One
+   expandable Thinking panel, one quiet control row, tighter
+   rhythm. Customization prefs (composer size/density/show-*)
+   still apply on top of these defaults. */
+
+/* Thinking/activity panel: plain summary, one pulsing dot while
+   waiting, still while writing; steps on a quiet left rail. */
+.msg-thinking{margin:0 0 var(--space-4);}
+.msg-thinking details{background:transparent; border:none; border-left:none; padding:0;}
+.msg-thinking details:hover{background:transparent;}
+.msg-thinking summary.msg-phase-status{
+  display:inline-flex; align-items:center; gap:var(--space-3);
+  cursor:pointer; list-style:none; user-select:none;
+  font-size:var(--text-meta); font-weight:500; color:var(--text-secondary);
+  padding:var(--space-2) var(--space-3); margin-left:calc(var(--space-3) * -1);
+  border-radius:var(--radius-sm); text-transform:none; letter-spacing:normal;
+}
+.msg-thinking summary::-webkit-details-marker{display:none;}
+.msg-thinking summary:hover{color:var(--text-primary); background:var(--bg-hover);}
+.msg-thinking summary:focus-visible{outline:2px solid var(--focus-ring); outline-offset:1px;}
+.thinking-dot{width:7px; height:7px; border-radius:50%; background:var(--accent); flex:0 0 auto;}
+.msg-phase-status.connecting .thinking-dot,
+.msg-phase-status.thinking .thinking-dot{animation:thinkingPulse 1.6s var(--ease) infinite;}
+.msg-phase-status.writing .thinking-dot,
+.msg-phase-status.done .thinking-dot{animation:none; opacity:.55;}
+@keyframes thinkingPulse{0%,100%{opacity:.35; transform:scale(.85);} 50%{opacity:1; transform:scale(1.15);}}
+@media (prefers-reduced-motion:reduce){
+  .msg-phase-status .thinking-dot{animation:none;}
+}
+.thinking-chevron{font-size:var(--text-micro); color:var(--text-tertiary); transition:transform var(--dur-fast) var(--ease);}
+.msg-thinking details[open] .thinking-chevron{transform:rotate(180deg);}
+.msg-thinking .think-elapsed{color:var(--text-tertiary); font-size:var(--text-label);}
+.msg-thinking-body{margin:var(--space-2) 0 var(--space-2) var(--space-4); padding-left:var(--space-6); border-left:2px solid var(--border-soft);}
+.msg-thinking-steps{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-2);}
+.msg-thinking-steps li{font-size:var(--text-meta); color:var(--text-secondary); line-height:1.45;}
+.msg-thinking-steps:empty{display:none;}
+.msg-thinking .msg-reasoning-content{margin-top:var(--space-3); max-height:320px;}
+.msg-thinking .msg-reasoning-content[hidden]{display:none;}
+
+/* Quiet chat toolbar: ghost text, muted until hover/focus. */
+.chat-tool-btn{
+  display:inline-flex; align-items:center; gap:var(--space-3);
+  background:transparent; border:none; cursor:pointer;
+  font-size:var(--text-meta); color:var(--text-tertiary);
+  padding:var(--space-2) var(--space-4); border-radius:var(--radius-sm);
+  opacity:.75; transition:opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.chat-tool-btn:hover,.chat-tool-btn:focus-visible{opacity:1; color:var(--text-primary); background:var(--bg-hover);}
+@media (pointer:coarse){ .chat-tool-btn{min-height:44px;} }
+
+/* Composer: one clean box — text on top, one quiet row below:
+   attach · sources · model · More · send. Mode/Tools/Tune and the
+   rest live behind More. */
+.composer{padding:var(--space-3) var(--space-5) var(--space-2);}
+.composer-row{background:transparent; min-height:40px;}
+.composer-textarea{padding:var(--space-2) var(--space-3); min-height:32px;}
+.composer-controls{gap:var(--space-2); padding:var(--space-1) 0 0;}
+.composer-controls .icon-btn{width:32px; height:32px; color:var(--text-secondary);}
+.composer-controls .send-btn{margin-left:auto; width:34px; height:34px;}
+.composer-controls .model-provider{display:none;}
+.composer-controls .model-selector-btn{
+  background:transparent; border-color:transparent; box-shadow:none;
+  font-size:var(--text-meta); color:var(--text-secondary); height:32px;
+}
+.composer-controls .model-selector-btn:hover{background:var(--bg-hover); color:var(--text-primary);}
+.composer-more-btn{background:transparent; border-color:transparent; color:var(--text-secondary); padding:var(--space-2) var(--space-4);}
+.composer-more-btn:hover{background:var(--bg-hover); border-color:transparent; color:var(--text-primary);}
+.composer-usage{display:inline-flex; align-items:center; gap:var(--space-3); font-size:var(--text-meta); color:var(--text-tertiary); flex-wrap:wrap;}
+.composer-usage .approval-strip-pill{display:inline-flex; gap:var(--space-2); flex-wrap:wrap;}
+.composer-usage .approval-strip-pill[hidden]{display:none;}
+@media (pointer:coarse){
+  .composer-controls .icon-btn,.composer-controls .send-btn{min-width:44px; min-height:44px;}
+  .composer-controls .model-selector-btn,.composer-more-btn{min-height:44px;}
+}
+@media (max-width:640px){
+  .chat-column{padding:var(--space-4) var(--space-5) var(--space-3);}
+  .composer-wrap{padding:0 var(--space-4) var(--space-4);}
+  .composer-controls .model-name{max-width:34vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+}
+
+/* Avatar: photo fills the tile; initials are the fallback. */
+.msg-avatar{overflow:hidden;}
+.msg-avatar-photo{width:100%; height:100%; object-fit:cover; display:block;}
+.msg-avatar-initials{font-size:var(--text-label); font-weight:700; letter-spacing:.02em; color:var(--text-secondary);}
+
+/* Tighter message rhythm. */
+.msg-meta{margin-bottom:var(--space-2);}
+.msg.user .msg-content{padding:var(--space-5) var(--space-7);}
+.welcome-screen{padding:6vh var(--space-5) 4vh;}
+.chat-failed-turn{margin-block:var(--space-2);}

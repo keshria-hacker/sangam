@@ -282,80 +282,130 @@ export function getProviderInfo(model) {
 }
 
 
-export function setThinkingPhase(node, phase, elapsedSec = null) {
-  let statusEl = node.querySelector('.msg-phase-status');
-  if (!statusEl) {
-    statusEl = document.createElement('div');
-    statusEl.className = 'msg-phase-status';
-    const body = node.querySelector('.msg-body');
-    // .typing-indicator is inside <article class="assistant-response">, so use that as reference
-    const ref = body.querySelector('.msg-content') || body.querySelector('article.assistant-response');
-    if (ref) {
-      body.insertBefore(statusEl, ref);
-    } else {
-      body.appendChild(statusEl);
-    }
-  }
+/**
+ * P46-CHAT: one expandable Thinking/activity panel (the Claude /
+ * ChatGPT pattern Abhishek asked for). The summary is the single
+ * calm animation — one pulsing dot while waiting, still while
+ * writing — never dots plus a label (the old double animation).
+ * Expanding shows what Sangam is actually doing: live status steps
+ * (routing, model, tools, sources) and the provider's reasoning
+ * when it gives one. When a provider gives no reasoning, the steps
+ * say so plainly; reasoning is never invented. The expand/collapse
+ * choice is remembered across replies.
+ */
+const THINKING_OPEN_KEY = 'sangam-thinking-open';
 
-  const phases = {
-    connecting: { text: 'Connecting…', icon: 'fa-solid fa-plug-circle-bolt' },
-    thinking:   { text: 'Thinking…',   icon: 'fa-solid fa-brain' },
-    writing:    { text: 'Writing…',    icon: 'fa-solid fa-pen-to-square' },
-    done:       { text: 'Done',        icon: 'fa-solid fa-check' },
+function thinkingRememberedOpen() {
+  try {
+    const value = localStorage.getItem(THINKING_OPEN_KEY);
+    return value === null ? null : value === '1';
+  } catch { return null; }
+}
+
+export function ensureThinkingPanel(node, opts = {}) {
+  let section = node.querySelector('.msg-thinking');
+  if (section) return section;
+  const { getThinkingDisplay } = opts.thinkingState || {};
+  const displayPref = getThinkingDisplay ? getThinkingDisplay() : 'collapse';
+  const remembered = thinkingRememberedOpen();
+  const open = remembered !== null ? remembered : displayPref === 'expand';
+  section = document.createElement('div');
+  section.className = 'msg-reasoning msg-thinking';
+  section.dataset.thinkStart = String(Date.now());
+  section.innerHTML = `<details${open ? ' open' : ''}>
+      <summary class="msg-phase-status connecting" aria-live="polite">
+        <span class="thinking-dot" aria-hidden="true"></span>
+        <span class="thinking-label">Connecting…</span>
+        <span class="think-elapsed"></span>
+        <i class="fa-solid fa-chevron-down thinking-chevron" aria-hidden="true"></i>
+      </summary>
+      <div class="msg-thinking-body">
+        <ul class="msg-thinking-steps"></ul>
+        <div class="msg-reasoning-content" hidden></div>
+      </div>
+    </details>`;
+  const details = section.querySelector('details');
+  details.addEventListener('toggle', () => {
+    section.dataset.userToggled = '1';
+    try {
+      localStorage.setItem(THINKING_OPEN_KEY, details.open ? '1' : '0');
+    } catch { /* private mode: choice lasts this reply only */ }
+  });
+  const body = node.querySelector('.msg-body');
+  const ref = body?.querySelector('.msg-content')
+    || body?.querySelector('article.assistant-response');
+  if (body && ref) body.insertBefore(section, ref);
+  else if (body) body.appendChild(section);
+  else node.appendChild(section);
+  return section;
+}
+
+/** Append one honest activity step ("Asking qwen2.5…", "Searching
+ * your files") to the Thinking panel. Consecutive duplicates and
+ * empty lines are dropped; the list is capped so a long agent run
+ * stays readable. */
+export function addThinkingStatus(node, text) {
+  const line = String(text || '').trim();
+  if (!line) return;
+  const section = ensureThinkingPanel(node);
+  const list = section.querySelector('.msg-thinking-steps');
+  if (!list || list.lastElementChild?.textContent === line) return;
+  const item = document.createElement('li');
+  item.textContent = line;
+  list.appendChild(item);
+  while (list.children.length > 30) list.firstElementChild.remove();
+}
+
+export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
+  const section = ensureThinkingPanel(node, opts);
+  const summary = section.querySelector('.msg-phase-status');
+  const label = section.querySelector('.thinking-label');
+  const labels = {
+    connecting: 'Connecting…',
+    thinking: 'Thinking…',
+    writing: 'Writing…',
+    done: 'Done',
   };
-
-  const p = phases[phase] || phases.connecting;
-  let displayText = p.text;
+  let text = labels[phase] || labels.connecting;
   if (phase === 'done' && elapsedSec !== null) {
-    displayText = `Done — ${elapsedSec}s`;
+    text = section.querySelector('.msg-reasoning-content:not([hidden])')
+      ? `Thought for ${elapsedSec}s` : `Done — ${elapsedSec}s`;
   }
-  statusEl.className = `msg-phase-status ${phase}`;
-  statusEl.innerHTML = `<i class="${p.icon}" aria-hidden="true"></i><span>${displayText}</span>`;
-  statusEl.setAttribute('aria-live', 'polite');
+  if (label) label.textContent = text;
+  if (summary) summary.className = `msg-phase-status ${phase}`;
+  section.dataset.phase = phase;
+  if (phase === 'done') {
+    // Claude-style: settle into a quiet "Thought for Xs" line the
+    // user can reopen — unless they opened it themselves or chose
+    // to keep Thinking expanded.
+    const details = section.querySelector('details');
+    if (details && !section.dataset.userToggled
+        && thinkingRememberedOpen() !== true) details.open = false;
+  }
 }
 
 /**
- * Show or update the reasoning/thinking section inside an assistant message node.
- * Reasoning content is rendered as a collapsible <details> block above the
- * content area. It is ephemeral — not stored in message history.
- * Supports markdown rendering within reasoning blocks (§31).
+ * Show or update the provider reasoning inside the Thinking panel.
+ * Reasoning is ephemeral — not stored in message history. The
+ * showThinking preference hides the reasoning text only; the honest
+ * activity steps stay available either way.
  */
 export function showReasoningInNode(node, text, opts = {}) {
   const { getThinkingDisplay } = opts.thinkingState || {};
   const displayPref = getThinkingDisplay ? getThinkingDisplay() : 'collapse';
-  if (displayPref === 'hide') return;
-  let section = node.querySelector('.msg-reasoning');
-  if (!section) {
-    section = document.createElement('div');
-    section.className = 'msg-reasoning';
-    section.dataset.thinkStart = String(Date.now());
-    section.innerHTML = `<details${displayPref === 'expand' ? ' open' : ''}>
-      <summary><i class="fa-solid fa-brain" aria-hidden="true"></i> Thinking <span class="think-elapsed"></span></summary>
-      <div class="msg-reasoning-content"></div>
-    </details>`;
-    const body = node.querySelector('.msg-body');
-    // .typing-indicator is inside <article class="assistant-response">, so use that as reference
-    const ref = body.querySelector('.msg-content') || body.querySelector('article.assistant-response');
-    if (ref) {
-      body.insertBefore(section, ref);
-    } else {
-      body.appendChild(section);
-    }
-  }
+  const section = ensureThinkingPanel(node, opts);
   const elapsedEl = section.querySelector('.think-elapsed');
   if (elapsedEl && section.dataset.thinkStart) {
     const secs = Math.floor((Date.now() - Number(section.dataset.thinkStart)) / 1000);
     elapsedEl.textContent = secs > 0 ? `· ${secs}s` : '';
   }
   const contentEl = section.querySelector('.msg-reasoning-content');
-  if (contentEl) {
-    // Render markdown for reasoning content
-    contentEl.innerHTML = renderMarkdown(text || '');
-    // Apply syntax highlighting if hljs is available
-    import('../../shared/markdown.js').then(mod => {
-      mod.enhanceCodeBlocks(contentEl);
-    }).catch(() => {});
-  }
+  if (!contentEl || displayPref === 'hide') return;
+  contentEl.hidden = !text;
+  contentEl.innerHTML = renderMarkdown(text || '');
+  import('../../shared/markdown.js').then(mod => {
+    mod.enhanceCodeBlocks(contentEl);
+  }).catch(() => {});
 }
 
 
@@ -1492,6 +1542,28 @@ function wireMessageActions(node) {
   return trigger;
 }
 
+/** P46-CHAT: user avatar — photo when set and loadable, otherwise
+ * initials (never a broken-image icon; the old markup put a literal
+ * ${...} in the img src, so the photo could never load). */
+export function userAvatarHtml() {
+  const name = String(getSetting('displayName') || '').trim();
+  const initials = name
+    ? name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
+    : '';
+  const fallback = initials
+    ? `<span class="msg-avatar-initials">${escapeHtml(initials)}</span>`
+    : '<i class="fa-solid fa-user" aria-hidden="true"></i>';
+  const choice = getSetting('profileAvatar');
+  if (choice === 'photo') {
+    const src = escapeHtml(`${getApiBaseUrl()}/user/profile/avatar`);
+    return `<img class="msg-avatar-photo" src="${src}" alt="" `
+      + `onerror="this.outerHTML=this.dataset.fallback" `
+      + `data-fallback="${escapeHtml(fallback)}">`;
+  }
+  if (choice) return escapeHtml(choice);
+  return fallback;
+}
+
 function buildMessageNode(msg, {
   getMessages, subscribeMessages, getSelectedModel, getActiveChatId, getIsGenerating, regenerate, continueResponse,
   editMessage, branchMessage, branchWithModel,
@@ -1525,7 +1597,7 @@ function buildMessageNode(msg, {
     node.setAttribute('role', 'article');
     node.setAttribute('aria-label', `Your message, ${formatTime(msg.created_at)}`);
     node.innerHTML = `
-      <div class="msg-avatar" aria-hidden="true">${getSetting('profileAvatar') === 'photo' ? '<img class="msg-avatar-photo" src="${escapeHtml(getApiBaseUrl())}/user/profile/avatar" alt="">' : getSetting('profileAvatar') ? escapeHtml(getSetting('profileAvatar')) : '<i class="fa-solid fa-user" aria-hidden="true"></i>'}</div>
+      <div class="msg-avatar" aria-hidden="true">${userAvatarHtml()}</div>
       <div class="msg-body">
         <div class="msg-meta"><span class="msg-author" data-test-id="msg-author">${escapeHtml(getSetting('displayUsername') === true && getSetting('displayName') ? getSetting('displayName') : 'You')}</span><span class="msg-time">${formatTime(msg.created_at)}</span></div>
         <div class="msg-content">${getSetting('renderUserMarkdown') === true ? renderMarkdown(msg.content) : escapeHtml(msg.content)}</div>
