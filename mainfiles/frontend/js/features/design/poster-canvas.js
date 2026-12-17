@@ -243,6 +243,7 @@ export async function renderPosterSection(bodyEl) {
   let selectedId = null;
   let artifactId = null;
   let version = null;
+  let saveIntentKey = null; // P51-AUTO-AGENT save intent
   let title = 'Untitled poster';
   let savedJson = JSON.stringify(design); // starter layout is the clean baseline
   let history = [];
@@ -1489,10 +1490,14 @@ export async function renderPosterSection(bodyEl) {
     setOpBusy(true);
     try {
       if (artifactId) {
+        // P51-AUTO-AGENT: one intent per poster save, kept
+        // while the outcome is unknown.
+        saveIntentKey = saveIntentKey || globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         const data = await (await apiPut(`/artifacts/${artifactId}`, {
           title: snapshotTitle.trim() || 'Untitled poster', content,
-          expected_version: version,
+          expected_version: version, idempotency_key: saveIntentKey,
         })).json();
+        saveIntentKey = null;
         if (data?.version == null) throw new Error('The save did not return a version, so Sangam cannot mark this poster saved. Your page here is untouched — try Save again.');
         version = data.version;
       } else {
