@@ -1556,6 +1556,49 @@ function skillMetadata(skill) {
 // delete, and "Use in chat" (prefills a new chat and bumps use_count).
 // The static PROMPT_TEMPLATES above stay as starter templates.
 
+// P45-UI38: malformed rows render plainly instead of crashing the
+// list or reading "undefined" (body.slice / tags.join on bad rows).
+function normalizePrompts(raw) {
+  if (!Array.isArray(raw)) return null;
+  return raw.filter((p) => p && p.id != null).map((p) => ({
+    ...p,
+    id: String(p.id),
+    title: String(p.title || '(untitled prompt)'),
+    body: String(p.body || ''),
+    category: String(p.category || 'general'),
+    tags: Array.isArray(p.tags) ? p.tags.map(String) : [],
+    variables: Array.isArray(p.variables)
+      ? p.variables.filter((v) => v && v.name != null).map((v) => ({ name: String(v.name) }))
+      : [],
+    use_count: Number(p.use_count) || 0,
+  }));
+}
+
+function normalizeCatalogueEntries(raw) {
+  if (!Array.isArray(raw)) return null;
+  return raw.filter((e) => e && typeof e === 'object').map((e) => ({
+    name: String(e.name || '(unnamed entry)'),
+    kind: String(e.kind || 'reference_note'),
+    description: String(e.description || ''),
+    risk: String(e.risk || 'Not recorded.'),
+    sangam_equivalent: e.sangam_equivalent ? String(e.sangam_equivalent) : '',
+  }));
+}
+
+function normalizeToolCatalog(raw) {
+  if (!Array.isArray(raw)) return null;
+  return raw.filter((t) => t && typeof t === 'object').map((t) => ({
+    name: String(t.name || '(unnamed tool)'),
+    category: String(t.category || 'general'),
+    description: String(t.description || ''),
+    inputs: Array.isArray(t.inputs) ? t.inputs.map(String) : [],
+    read_only: Boolean(t.read_only),
+    safety_level: String(t.safety_level || 'unknown'),
+    cost_tier: String(t.cost_tier || 'unknown'),
+    limitations: t.limitations ? String(t.limitations) : '',
+  }));
+}
+
 async function loadMyPrompts(container) {
   if (!container) return;
   const state = { q: '', category: '', editing: null };
@@ -1588,6 +1631,25 @@ async function loadMyPrompts(container) {
   const form = container.querySelector('[data-prompt-form]');
   const formDirty = () => !form.hidden && [...form.elements]
     .some((el) => el.value && el.value.trim());
+  // P45-UI38: Cancel discarded typed words with no question, and
+  // words typed while the question was open were discarded under
+  // the first answer. One helper for New/Edit/Cancel, re-checked.
+  const formWords = () => [...form.elements].map((el) => el.value || '').join('\u0000');
+  async function confirmDiscardPromptForm() {
+    if (!formDirty()) return true;
+    const asked = formWords();
+    const approved = await showConfirmDialog({
+      title: 'Discard the prompt you are writing?',
+      message: 'The unsaved words in the form will be lost.',
+      confirmLabel: 'Discard',
+    });
+    if (!approved) return false;
+    if (formWords() !== asked) {
+      showToast({ type: 'info', title: 'Kept your newer words', message: 'You typed more while the question was open, so nothing was discarded.' });
+      return false;
+    }
+    return true;
+  }
 
   async function refresh() {
     const seq = ++promptsSeq;
@@ -1596,8 +1658,10 @@ async function loadMyPrompts(container) {
       if (state.q) params.set('q', state.q);
       if (state.category) params.set('category', state.category);
       const query = params.toString();
-      const { prompts } = await (await apiGet(`/prompts${query ? `?${query}` : ''}`)).json();
+      const data = await (await apiGet(`/prompts${query ? `?${query}` : ''}`)).json();
       if (seq !== promptsSeq) return;
+      const prompts = normalizePrompts(data.prompts);
+      if (!prompts) throw new Error('The prompt list came back unreadable.');
       // Categories accumulate: rebuilding from the filtered list
       // made every other category vanish once one was picked.
       for (const p of prompts) knownCategories.add(p.category || 'general');
@@ -1660,11 +1724,7 @@ async function loadMyPrompts(container) {
           }
         });
         card.querySelector('[data-prompt-edit]')?.addEventListener('click', async () => {
-          if (formDirty() && state.editing?.id !== prompt.id && !await showConfirmDialog({
-            title: 'Discard the prompt you are writing?',
-            message: 'The unsaved words in the form will be lost.',
-            confirmLabel: 'Discard',
-          })) return;
+          if (state.editing?.id !== prompt.id && !await confirmDiscardPromptForm()) return;
           state.editing = prompt;
           form.hidden = false;
           form.querySelector('[data-prompt-form-title]').textContent = 'Edit prompt';
@@ -1696,9 +1756,19 @@ async function loadMyPrompts(container) {
       });
     } catch (err) {
       if (seq !== promptsSeq) return;
+      // P45-UI38: shown prompt cards stay, labelled, on a failed
+      // refresh/search; only a first failure replaces the list.
       // P15-UI8: an error state needs a way forward, not just words.
-      list.innerHTML = `<p class="settings-hint" role="alert">Could not load prompts: ${escapeHtml(err?.message || err)}</p>
+      const shown = list.querySelector('.lib-card');
+      const note = `<p class="settings-hint" role="alert" data-prompt-stale>Could not load prompts: ${escapeHtml(err?.message || err)}${shown ? ' — the prompts below are from before and may be out of date.' : ''}</p>
         <p><button class="btn-secondary btn-sm" type="button" data-prompt-retry>Try again</button></p>`;
+      if (shown) {
+        list.querySelector('[data-prompt-stale]')?.remove();
+        list.querySelector('[data-prompt-retry]')?.closest('p')?.remove();
+        list.insertAdjacentHTML('afterbegin', note);
+      } else {
+        list.innerHTML = note;
+      }
       list.querySelector('[data-prompt-retry]')?.addEventListener('click', () => { void refresh(); });
     }
   }
@@ -1712,18 +1782,15 @@ async function loadMyPrompts(container) {
     void refresh();
   });
   container.querySelector('[data-prompt-new]')?.addEventListener('click', async () => {
-    if (formDirty() && !await showConfirmDialog({
-      title: 'Discard the prompt you are writing?',
-      message: 'The unsaved words in the form will be lost.',
-      confirmLabel: 'Discard',
-    })) return;
+    if (!await confirmDiscardPromptForm()) return;
     state.editing = null;
     form.hidden = false;
     form.querySelector('[data-prompt-form-title]').textContent = 'New prompt';
     form.reset();
     form.elements.title.focus();
   });
-  container.querySelector('[data-prompt-cancel]')?.addEventListener('click', () => {
+  container.querySelector('[data-prompt-cancel]')?.addEventListener('click', async () => {
+    if (!await confirmDiscardPromptForm()) return;
     form.hidden = true;
     form.reset();
     state.editing = null;
@@ -1811,20 +1878,32 @@ function renderReference(wrap, state) {
   };
   let timer = null;
   let catalogueSeq = 0;
+  let loadedOnce = false;
   const load = async () => {
     const seq = ++catalogueSeq;
     const q = input.value.trim();
-    list.innerHTML = '<p class="settings-hint">Loading…</p>';
+    // P45-UI38: shown entries stay while reloading; blanking to
+    // Loading then failing read as an empty catalogue.
+    if (!loadedOnce) list.innerHTML = '<p class="settings-hint">Loading…</p>';
     try {
       const data = await (await apiFetch(`/knowledge/catalogue?q=${encodeURIComponent(q)}`)).json();
       if (!wrap.isConnected || seq !== catalogueSeq) return;
-      items = data.entries || [];
-      emptyState = data.empty_state || '';
+      const entries = normalizeCatalogueEntries(data.entries);
+      if (!entries) throw new Error('unreadable catalogue');
+      items = entries;
+      emptyState = String(data.empty_state || '');
+      loadedOnce = true;
       draw();
     } catch {
       if (!wrap.isConnected || seq !== catalogueSeq) return;
-      list.innerHTML = `<p class="settings-hint" role="alert">Could not load the catalogue just now.
+      const note = `<p class="settings-hint" role="alert" data-ref-stale>Could not load the catalogue just now.${loadedOnce ? ' The entries below are from before and may be out of date.' : ''}
         <button type="button" class="btn-secondary btn-sm" data-ref-retry>Try again</button></p>`;
+      if (loadedOnce) {
+        list.querySelector('[data-ref-stale]')?.remove();
+        list.insertAdjacentHTML('afterbegin', note);
+      } else {
+        list.innerHTML = note;
+      }
       list.querySelector('[data-ref-retry]')?.addEventListener('click', load);
     }
   };
@@ -1864,7 +1943,12 @@ function renderToolCatalog(wrap) {
   const meta = section.querySelector('[data-catalog-meta]');
   const input = section.querySelector('[data-catalog-q]');
   let tools = [];
+  let catalogLoaded = false;
   const draw = () => {
+    if (!catalogLoaded) {
+      list.innerHTML = '<p class="settings-hint">Loading…</p>';
+      return;
+    }
     const q = input.value.trim().toLowerCase();
     const shown = tools.filter((tool) => !q
       || `${tool.name} ${tool.description} ${tool.category}`.toLowerCase().includes(q));
@@ -1886,12 +1970,16 @@ function renderToolCatalog(wrap) {
     try {
       const data = await (await apiFetch('/library/tool-catalog')).json();
       if (!wrap.isConnected) return;
-      tools = data.tools || [];
-      meta.textContent = `${data.tool_count ?? tools.length} tools from the live registry · ${(data.contracts || []).length} agent contracts.`;
+      const normalized = normalizeToolCatalog(data.tools);
+      if (!normalized) throw new Error('unreadable tool catalog');
+      tools = normalized;
+      catalogLoaded = true;
+      meta.textContent = `${Number(data.tool_count) || tools.length} tools from the live registry · ${(Array.isArray(data.contracts) ? data.contracts : []).length} agent contracts.`;
       draw();
     } catch {
       if (!wrap.isConnected) return;
-      meta.innerHTML = `Could not load the tool catalog just now.
+      // P45-UI38: shown tools stay, labelled, on a failed reload.
+      meta.innerHTML = `<span data-catalog-stale>Could not load the tool catalog just now.${catalogLoaded ? ' The tools below are from before and may be out of date.' : ''}</span>
         <button type="button" class="btn-secondary btn-sm" data-catalog-retry>Try again</button>`;
       meta.querySelector('[data-catalog-retry]')?.addEventListener('click', loadCatalog);
     }

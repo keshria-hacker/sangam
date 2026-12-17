@@ -165,6 +165,12 @@ export const SETTINGS_SCHEMA = [
   { key: 'calendarDefaultView', label: 'Calendar opens on', description: 'Which view the Calendar shows first. You can still change it there each time.', type: 'select',
     options: [{ v: 'month', l: 'Month' }, { v: 'week', l: 'Week' }, { v: 'agenda', l: 'Agenda (next 30 days)' }],
     default: 'month', category: 'general' },
+  // P45-UI38: files opening sort was fixed at Newest first.
+  { key: 'filesDefaultSort', label: 'Files open sorted by', description: 'How your uploaded files are ordered when Files opens. You can still change it there each time.', type: 'select',
+    options: [{ v: 'newest', l: 'Newest first' }, { v: 'oldest', l: 'Oldest first' },
+              { v: 'name', l: 'Name (A to Z)' }, { v: 'name_desc', l: 'Name (Z to A)' },
+              { v: 'largest', l: 'Largest first' }, { v: 'smallest', l: 'Smallest first' }],
+    default: 'newest', category: 'general' },
 
   // ---- Chat & Composer ----
   { key: 'composerSendKey', label: 'Send message with', type: 'select',

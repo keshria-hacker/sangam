@@ -1,6 +1,6 @@
 import { apiDelete, apiFetch, apiPatch, apiPost, apiPostForm, apiPut, getApiBaseUrl } from '../../shared/http.js';
 import { originalFileDownload } from '../../shared/downloads.js';
-import { getSettingsAccount } from '../../shared/settings_store.js';
+import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
@@ -109,6 +109,12 @@ export async function renderFilesWorkspace(body) {
   const fileRetry = body.querySelector('[data-file-retry]');
   const previous = body.querySelector('[data-previous]');
   const next = body.querySelector('[data-next]');
+  // P45-UI38: opening sort is the user's setting; the select on
+  // the screen still changes it for that visit.
+  if (['newest', 'oldest', 'name', 'name_desc', 'largest', 'smallest']
+    .includes(getSetting('filesDefaultSort'))) {
+    sort.value = getSetting('filesDefaultSort');
+  }
   const projectNames = new Map();
   const linkDrafts = new Map();
   const pendingLinks = new Set();
@@ -161,9 +167,16 @@ export async function renderFilesWorkspace(body) {
     try {
       const { projects } = await (await apiFetch('/projects')).json();
       if (!section.isConnected) return;
+      // P45-UI38: a malformed answer must not wipe the project
+      // options already shown; it reads as a load failure instead.
+      if (!Array.isArray(projects)) throw new Error('The project list came back unreadable.');
       const selected = scope.value;
       projectNames.clear();
-      for (const project of projects) projectNames.set(project.id, project.name);
+      for (const project of projects) {
+        if (project && project.id != null) {
+          projectNames.set(String(project.id), String(project.name || '(unnamed project)'));
+        }
+      }
       fillProjectOptions(scope, 'All uploads');
       refreshUploadOptions();
       for (const [fileId, projectId] of linkDrafts) {
@@ -188,13 +201,15 @@ export async function renderFilesWorkspace(body) {
     const item = document.createElement('li');
     const details = document.createElement('details');
     const name = document.createElement('summary');
+    // P45-UI38: malformed rows render plainly, never "undefined"/NaN.
+    file.filename = String(file.filename || '(unnamed file)');
     name.title = file.filename;
     const nameText = document.createElement('span');
     nameText.className = 'file-row-name';
     nameText.textContent = file.filename;
     const sizeText = document.createElement('span');
     sizeText.className = 'file-row-size';
-    sizeText.textContent = ` (${Number(file.size_bytes).toLocaleString()} bytes)`;
+    sizeText.textContent = ` (${(Number(file.size_bytes) || 0).toLocaleString()} bytes)`;
     name.append(nameText, sizeText);
     const deleteButton = document.createElement('button');
     deleteButton.className = 'btn-secondary';
@@ -428,7 +443,8 @@ export async function renderFilesWorkspace(body) {
           const updated = await (await apiPatch(`/files/${encodeURIComponent(file.id)}`, { filename: next })).json();
           if (!section.isConnected || accountSignal?.aborted) return;
           file.filename = updated.filename;
-          name.textContent = `${file.filename} (${Number(file.size_bytes).toLocaleString()} bytes)`;
+          nameText.textContent = file.filename;
+          sizeText.textContent = ` (${(Number(file.size_bytes) || 0).toLocaleString()} bytes)`;
           renameInput.value = file.filename;
           renameInput.setAttribute('aria-label', `Rename ${file.filename}`);
           renameStatus.textContent = `Renamed to ${file.filename}.`;
@@ -521,6 +537,8 @@ export async function renderFilesWorkspace(body) {
     try {
       const data = await (await apiFetch(`/files?${params}`, { signal })).json();
       if (signal.aborted || !list.isConnected) return;
+      if (!Array.isArray(data.files)) throw new Error('The file list came back unreadable.');
+      data.files = data.files.filter((file) => file && file.id != null);
       if (!data.files.length && page > 0) {
         requestedPage = page - 1;
         await showFiles({ retrying });
@@ -556,7 +574,15 @@ export async function renderFilesWorkspace(body) {
       }
     } catch (error) {
       if (!signal.aborted && list.isConnected) {
-        status.textContent = `Could not load files. ${error.message}`;
+        // P45-UI38: shown files stay, labelled as not the view
+        // asked for, instead of vanishing into a fake-empty list.
+        // The pager pauses until a load succeeds, so it cannot
+        // page the old list under the new search/sort.
+        const shown = list.children.length > 0;
+        status.textContent = shown
+          ? `Could not load files. ${error.message} — showing the files below from before; they may be out of date and are not the view you asked for.`
+          : `Could not load files. ${error.message}`;
+        if (shown) { previous.disabled = true; next.disabled = true; }
         fileRetry.hidden = false;
       }
     } finally {
@@ -570,11 +596,12 @@ export async function renderFilesWorkspace(body) {
   }
 
   function browse() {
+    // P45-UI38: the shown files stay until the new view loads; a
+    // failure keeps them, labelled (see showFiles), rather than
+    // wiping to a fake-empty list.
     pageStarts.length = 1;
-    confirmedPage = requestedPage = 0;
+    requestedPage = 0;
     previous.disabled = next.disabled = true;
-    linkControls.clear();
-    list.replaceChildren();
     return showFiles();
   }
   form.addEventListener('submit', (event) => {

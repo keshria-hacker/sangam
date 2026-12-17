@@ -47,6 +47,7 @@ export const SETTINGS_CORE = [
   ["codeLinesWrap","boolean",false,[]],
   ["analyticsDefaultRange","select","14",["7","14","30"]],
   ["calendarDefaultView","select","month",["month","week","agenda"]],
+  ["filesDefaultSort","select","newest",["newest","oldest","name","name_desc","largest","smallest"]],
   ["composerSendKey","select","auto",["auto","enter","modifier"]],
   ["composerSize","select","compact",["compact","comfortable","roomy"]],
   ["composerPlaceholder","string","",[]],
