@@ -14,7 +14,12 @@ from backend.run_guardrails import (
     set_run_idempotency_resource,
     settle_and_release_claim,
 )
-from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
+from backend.single_call_once import (
+    CrossLoopLock,
+    KeyedIn,
+    PreEffectRefusal,
+    run_create_once,
+)
 from backend.run_history import (
     RunOutcome,
     append_step,
@@ -86,8 +91,16 @@ KNOWLEDGE_SOURCE_KINDS = {"file", "project", "notebook"}
 
 APPROVAL_POLICIES = DEPTH_POLICIES  # + read_only (P8-AGENT-1)
 
+# P44-AUTO-AGENT: serialise the check-then-write agent mutations
+# that different intents can still race (knowledge-source attach
+# upsert, share rotate, config_version bump + snapshot, import/
+# duplicate name-suffix allocation). In-process, like the chain
+# busy guard (single-process desktop shape); same-intent twins are
+# claimed durably by run_create_once before produce.
+_AGENT_MUTATION_LOCK = CrossLoopLock()
 
-class AgentIn(BaseModel):
+
+class AgentIn(KeyedIn):
     name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=500)
     system_prompt: str | None = None
@@ -347,19 +360,28 @@ async def attach_knowledge_source(agent_id: str, payload: KnowledgeSourceIn,
     if kind not in KNOWLEDGE_SOURCE_KINDS:
         raise HTTPException(status_code=422, detail="kind must be file, project, or notebook")
     await _validate_knowledge_source(db, kind, payload.ref.strip(), current_user.id)
-    existing = await db.scalar(select(CustomAgentKnowledgeSource).where(
-        CustomAgentKnowledgeSource.agent_id == agent.id,
-        CustomAgentKnowledgeSource.kind == kind,
-        CustomAgentKnowledgeSource.ref == payload.ref.strip()))
-    if existing is not None:
-        # Idempotent re-attach: the existing row, with 200 (not 201).
-        return JSONResponse(_knowledge_source_out(existing), status_code=200)
-    source = CustomAgentKnowledgeSource(
-        agent_id=agent.id, user_id=current_user.id, kind=kind, ref=payload.ref.strip())
-    db.add(source)
-    await db.commit()
-    await db.refresh(source)
-    return _knowledge_source_out(source)
+    # P44-AUTO-AGENT: the upsert check and insert are one critical
+    # section — concurrent attaches used to insert duplicate rows.
+    # first() (not scalar) also survives duplicates written before
+    # this guard instead of crashing on them.
+    async with _AGENT_MUTATION_LOCK:
+        existing = (await db.scalars(select(CustomAgentKnowledgeSource).where(
+            CustomAgentKnowledgeSource.agent_id == agent.id,
+            CustomAgentKnowledgeSource.kind == kind,
+            CustomAgentKnowledgeSource.ref == payload.ref.strip())
+            .order_by(CustomAgentKnowledgeSource.created_at,
+                      CustomAgentKnowledgeSource.id))).first()
+        if existing is not None:
+            # Idempotent re-attach: the existing row, with 200.
+            return JSONResponse(_knowledge_source_out(existing),
+                                status_code=200)
+        source = CustomAgentKnowledgeSource(
+            agent_id=agent.id, user_id=current_user.id, kind=kind,
+            ref=payload.ref.strip())
+        db.add(source)
+        await db.commit()
+        await db.refresh(source)
+        return _knowledge_source_out(source)
 
 
 @router.delete("/agents/{agent_id}/knowledge-sources/{source_id}")
@@ -390,16 +412,38 @@ async def list_agents(db: AsyncSession = Depends(get_db),
 @router.post("/agents")
 async def create_agent(payload: AgentIn, db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
-    """Create a custom agent."""
-    agent = CustomAgent(user_id=current_user.id, name=payload.name.strip(),
-                        config_version=1)
-    _apply_payload(agent, payload)
-    db.add(agent)
-    await db.flush()
-    await _snapshot_version(db, agent)
-    await db.commit()
-    await db.refresh(agent)
-    return agent_to_dict(agent)
+    """Create a custom agent.
+
+    P44-AUTO-AGENT: one claimed intent per create — a double-click
+    or lost response used to duplicate the agent (and its version
+    snapshot). The approval-policy refusal is pre-effect, so it
+    burns no intent; the exact prompt rides shown_once and the
+    stored replay is secret-scrubbed. No model spend, so no budget
+    reservation (nothing to gate)."""
+    if (payload.approval_policy or "default").strip().lower() \
+            not in APPROVAL_POLICIES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"approval_policy must be one of {sorted(APPROVAL_POLICIES)}")
+    shown_once: dict = {}
+
+    async def _produce():
+        agent = CustomAgent(user_id=current_user.id,
+                            name=payload.name.strip(), config_version=1)
+        _apply_payload(agent, payload)
+        db.add(agent)
+        await db.flush()
+        await _snapshot_version(db, agent)
+        await db.commit()
+        await db.refresh(agent)
+        out = agent_to_dict(agent)
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        current_user.id, scope="agent-create", label="agent",
+        kind="agent", key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200)
 
 
 
@@ -709,7 +753,7 @@ async def code_review_two_axis(payload: TwoAxisIn,
         model_id=model_id, calls=2, output_tokens=4096)
 
 
-class ShareIn(BaseModel):
+class ShareIn(KeyedIn):
     visibility: str = Field(max_length=16)
     rotate: bool = False
 
@@ -719,26 +763,45 @@ async def set_agent_share(agent_id: str, payload: ShareIn,
                           db: AsyncSession = Depends(get_db),
                           current_user=Depends(get_current_user)):
     """Turn link sharing on/off (or rotate the link). Off clears the
-    token — every previously shared link stops working at once."""
+    token — every previously shared link stops working at once.
+
+    P44-AUTO-AGENT: a rotate retry used to mint a fresh token,
+    killing the link just shown. One claimed intent mints once;
+    the share path rides shown_once (never stored, so a replay
+    cannot re-show it) and different intents serialise on the
+    mutation lock so two rotates cannot both show a live link."""
     agent = await _get_owned(agent_id, current_user.id, db)
     visibility = (payload.visibility or "").strip().lower()
     if visibility not in SHARE_VISIBILITIES:
         raise HTTPException(
             status_code=422,
             detail=f"visibility must be one of {sorted(SHARE_VISIBILITIES)}")
-    agent.share_visibility = visibility
-    if visibility == "private":
-        agent.share_token = None
-    elif payload.rotate or not agent.share_token:
-        agent.share_token = new_share_token()
-    await db.commit()
-    await db.refresh(agent)
-    return {"agent_id": agent.id, "visibility": agent.share_visibility,
-            "share_path": (f"/api/agents/shared/{agent.share_token}"
-                           if agent.share_token else None)}
+    shown_once: dict = {}
+
+    async def _produce():
+        async with _AGENT_MUTATION_LOCK:
+            fresh = await _get_owned(agent_id, current_user.id, db)
+            fresh.share_visibility = visibility
+            if visibility == "private":
+                fresh.share_token = None
+            elif payload.rotate or not fresh.share_token:
+                fresh.share_token = new_share_token()
+            await db.commit()
+            await db.refresh(fresh)
+            shown_once["share_path"] = (
+                f"/api/agents/shared/{fresh.share_token}"
+                if fresh.share_token else None)
+            return {"agent_id": fresh.id,
+                    "visibility": fresh.share_visibility}
+
+    return await run_create_once(
+        current_user.id, scope=f"agent-share:{agent.id}",
+        label="share change", kind="agent",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once, status_code=200)
 
 
-class DiaryIn(BaseModel):
+class DiaryIn(KeyedIn):
     title: str = Field(min_length=1, max_length=200)
     body: str = Field(default="", max_length=4000)
     kind: str = Field(default="note", max_length=16)
@@ -761,13 +824,30 @@ async def add_diary(agent_id: str, payload: DiaryIn,
     if kind not in DIARY_KINDS:
         raise HTTPException(status_code=422,
                             detail=f"kind must be one of {sorted(DIARY_KINDS)}")
-    entry = CustomAgentDiaryEntry(
-        agent_id=agent.id, user_id=current_user.id, kind=kind,
-        title=payload.title.strip(), body=payload.body or "")
-    db.add(entry)
-    await db.commit()
-    await db.refresh(entry)
-    return _diary_out(entry)
+    shown_once: dict = {}
+
+    async def _produce():
+        # Re-check ownership inside produce: a vanished agent is a
+        # pre-effect refusal, not a burned intent.
+        try:
+            fresh = await _get_owned(agent_id, current_user.id, db)
+        except HTTPException as exc:
+            raise PreEffectRefusal(exc.status_code, str(exc.detail)) from exc
+        entry = CustomAgentDiaryEntry(
+            agent_id=fresh.id, user_id=current_user.id, kind=kind,
+            title=payload.title.strip(), body=payload.body or "")
+        db.add(entry)
+        await db.commit()
+        await db.refresh(entry)
+        out = _diary_out(entry)
+        shown_once.update(out)
+        return out
+
+    return await run_create_once(
+        current_user.id, scope=f"agent-diary:{agent.id}",
+        label="diary entry", kind="agent",
+        key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once)
 
 
 @router.delete("/agents/{agent_id}/diary/{entry_id}")
@@ -793,14 +873,19 @@ async def get_agent(agent_id: str, db: AsyncSession = Depends(get_db),
 @router.put("/agents/{agent_id}")
 async def update_agent(agent_id: str, payload: AgentIn, db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
-    agent = await _get_owned(agent_id, current_user.id, db)
-    _apply_payload(agent, payload)
-    agent.config_version = int(agent.config_version or 1) + 1
-    await db.flush()
-    await _snapshot_version(db, agent)
-    await db.commit()
-    await db.refresh(agent)
-    return agent_to_dict(agent)
+    # P44-AUTO-AGENT: read-bump-snapshot is one critical section —
+    # concurrent updates used to land on the same config_version
+    # and lose a snapshot. The read is inside the lock so each
+    # writer bumps the version the previous writer committed.
+    async with _AGENT_MUTATION_LOCK:
+        agent = await _get_owned(agent_id, current_user.id, db)
+        _apply_payload(agent, payload)
+        agent.config_version = int(agent.config_version or 1) + 1
+        await db.flush()
+        await _snapshot_version(db, agent)
+        await db.commit()
+        await db.refresh(agent)
+        return agent_to_dict(agent)
 
 
 @router.delete("/agents/{agent_id}")
@@ -818,7 +903,7 @@ async def delete_agent(agent_id: str, db: AsyncSession = Depends(get_db),
 # run-quality stats / suggest-only routing. Bundles carry skill
 # references only; import never installs code and never enables MCP.
 
-class ImportIn(BaseModel):
+class ImportIn(KeyedIn):
     bundle: dict
     name: str | None = Field(default=None, max_length=100)
 
@@ -859,74 +944,124 @@ async def import_agent_dry_run(payload: ImportIn,
 @router.post("/agents/import", status_code=201)
 async def import_agent(payload: ImportIn, db: AsyncSession = Depends(get_db),
                        current_user=Depends(get_current_user)):
+    # P44-AUTO-AGENT: bundle validation is pre-effect (a refusal
+    # burns no intent), then one claimed intent per import — a
+    # retry used to create a second suffixed copy. Name-suffix
+    # allocation serialises so different intents cannot both pick
+    # the same suffix. Import still never enables MCP or sharing.
     clean, report = validate_bundle(payload.bundle, set(ALL_TOOLS))
     if clean is None:
         raise HTTPException(status_code=422,
                             detail="; ".join(report["errors"]) or "Invalid bundle")
-    name = (payload.name or clean["name"]).strip()[:100]
-    base, suffix = name, 2
-    while await db.scalar(select(CustomAgent).where(
-            CustomAgent.user_id == current_user.id,
-            CustomAgent.name == name)) is not None:
-        name = f"{base} ({suffix})"[:100]
-        suffix += 1
-    agent = CustomAgent(
-        user_id=current_user.id, name=name, config_version=1,
-        description=clean["description"], system_prompt=clean["system_prompt"],
-        model_id=clean["model_id"], tool_names=json.dumps(clean["tool_names"]),
-        skill_names=json.dumps(clean["skill_names"]),
-        tags=json.dumps(clean["tags"]),
-        suggested_prompts=json.dumps(clean["suggested_prompts"]),
-        max_steps=clean["max_steps"], approval_policy=clean["approval_policy"],
-        cost_budget=clean["cost_budget"], mcp_enabled=False,
-        avatar_initials=clean.get("avatar_initials"),
-        avatar_color=clean.get("avatar_color"),
-        background=clean.get("background"), voice_id=clean.get("voice_id"),
-        share_visibility="private", share_token=None)
-    db.add(agent)
-    await db.flush()
-    await _snapshot_version(db, agent)
-    await db.commit()
-    await db.refresh(agent)
-    return {"agent": agent_to_dict(agent), **report}
+    shown_once: dict = {}
+
+    async def _produce():
+        async with _AGENT_MUTATION_LOCK:
+            name = (payload.name or clean["name"]).strip()[:100]
+            base, suffix = name, 2
+            while await db.scalar(select(CustomAgent).where(
+                    CustomAgent.user_id == current_user.id,
+                    CustomAgent.name == name)) is not None:
+                name = f"{base} ({suffix})"[:100]
+                suffix += 1
+            agent = CustomAgent(
+                user_id=current_user.id, name=name, config_version=1,
+                description=clean["description"],
+                system_prompt=clean["system_prompt"],
+                model_id=clean["model_id"],
+                tool_names=json.dumps(clean["tool_names"]),
+                skill_names=json.dumps(clean["skill_names"]),
+                tags=json.dumps(clean["tags"]),
+                suggested_prompts=json.dumps(clean["suggested_prompts"]),
+                max_steps=clean["max_steps"],
+                approval_policy=clean["approval_policy"],
+                cost_budget=clean["cost_budget"], mcp_enabled=False,
+                avatar_initials=clean.get("avatar_initials"),
+                avatar_color=clean.get("avatar_color"),
+                background=clean.get("background"),
+                voice_id=clean.get("voice_id"),
+                share_visibility="private", share_token=None)
+            db.add(agent)
+            await db.flush()
+            await _snapshot_version(db, agent)
+            await db.commit()
+            await db.refresh(agent)
+            out = {"agent": agent_to_dict(agent), **report}
+            shown_once.update(out)
+            return out
+
+    return await run_create_once(
+        current_user.id, scope="agent-import", label="agent import",
+        kind="agent", key=payload.idempotency_key, produce=_produce,
+        shown_once=shown_once)
 
 
 @router.post("/agents/{agent_id}/duplicate", status_code=201)
-async def duplicate_agent(agent_id: str, db: AsyncSession = Depends(get_db),
+async def duplicate_agent(agent_id: str,
+                          payload: KeyedIn | None = None,
+                          db: AsyncSession = Depends(get_db),
                           current_user=Depends(get_current_user)):
+    # P44-AUTO-AGENT: one claimed intent per duplicate (no body
+    # still works as before); suffix allocation serialises with
+    # import so concurrent copies get distinct names. A copy still
+    # never inherits MCP exposure or a share link.
     src = await _get_owned(agent_id, current_user.id, db)
-    base = f"{src.name} copy"[:100]
-    name, suffix = base, 2
-    while await db.scalar(select(CustomAgent).where(
-            CustomAgent.user_id == current_user.id,
-            CustomAgent.name == name)) is not None:
-        name = f"{base} {suffix}"[:100]
-        suffix += 1
-    agent = CustomAgent(
-        user_id=current_user.id, name=name, config_version=1,
-        description=src.description, system_prompt=src.system_prompt,
-        model_id=src.model_id, tool_names=src.tool_names,
-        skill_names=src.skill_names, tags=src.tags,
-        suggested_prompts=src.suggested_prompts, max_steps=src.max_steps,
-        approval_policy=src.approval_policy, cost_budget=src.cost_budget,
-        avatar_initials=src.avatar_initials, avatar_color=src.avatar_color,
-        background=src.background, voice_id=src.voice_id,
-        # a copy never inherits MCP exposure or a share link
-        share_visibility="private", share_token=None,
-        mcp_enabled=False)
-    db.add(agent)
-    await db.flush()
-    # Knowledge sources copy too (same owner, re-validated by FK scope).
-    sources = (await db.scalars(select(CustomAgentKnowledgeSource).where(
-        CustomAgentKnowledgeSource.agent_id == src.id,
-        CustomAgentKnowledgeSource.user_id == current_user.id))).all()
-    for s in sources:
-        db.add(CustomAgentKnowledgeSource(
-            agent_id=agent.id, user_id=current_user.id, kind=s.kind, ref=s.ref))
-    await _snapshot_version(db, agent)
-    await db.commit()
-    await db.refresh(agent)
-    return agent_to_dict(agent)
+    shown_once: dict = {}
+
+    async def _produce():
+        async with _AGENT_MUTATION_LOCK:
+            try:
+                fresh = await _get_owned(agent_id, current_user.id, db)
+            except HTTPException as exc:
+                raise PreEffectRefusal(
+                    exc.status_code, str(exc.detail)) from exc
+            base = f"{fresh.name} copy"[:100]
+            name, suffix = base, 2
+            while await db.scalar(select(CustomAgent).where(
+                    CustomAgent.user_id == current_user.id,
+                    CustomAgent.name == name)) is not None:
+                name = f"{base} {suffix}"[:100]
+                suffix += 1
+            agent = CustomAgent(
+                user_id=current_user.id, name=name, config_version=1,
+                description=fresh.description,
+                system_prompt=fresh.system_prompt,
+                model_id=fresh.model_id, tool_names=fresh.tool_names,
+                skill_names=fresh.skill_names, tags=fresh.tags,
+                suggested_prompts=fresh.suggested_prompts,
+                max_steps=fresh.max_steps,
+                approval_policy=fresh.approval_policy,
+                cost_budget=fresh.cost_budget,
+                avatar_initials=fresh.avatar_initials,
+                avatar_color=fresh.avatar_color,
+                background=fresh.background, voice_id=fresh.voice_id,
+                share_visibility="private", share_token=None,
+                mcp_enabled=False)
+            db.add(agent)
+            await db.flush()
+            # Knowledge sources copy too (same owner, re-validated
+            # by FK scope).
+            sources = (await db.scalars(
+                select(CustomAgentKnowledgeSource).where(
+                    CustomAgentKnowledgeSource.agent_id == fresh.id,
+                    CustomAgentKnowledgeSource.user_id
+                    == current_user.id))).all()
+            for source in sources:
+                db.add(CustomAgentKnowledgeSource(
+                    agent_id=agent.id, user_id=current_user.id,
+                    kind=source.kind, ref=source.ref))
+            await _snapshot_version(db, agent)
+            await db.commit()
+            await db.refresh(agent)
+            out = agent_to_dict(agent)
+            shown_once.update(out)
+            return out
+
+    return await run_create_once(
+        current_user.id, scope=f"agent-duplicate:{src.id}",
+        label="agent copy", kind="agent",
+        key=payload.idempotency_key if payload else None,
+        produce=_produce, shown_once=shown_once)
 
 
 @router.get("/agents/{agent_id}/export")
@@ -964,6 +1099,14 @@ async def list_agent_versions(agent_id: str, limit: int = 100,
 async def restore_agent_version(agent_id: str, version: int,
                                 db: AsyncSession = Depends(get_db),
                                 current_user=Depends(get_current_user)):
+    # P44-AUTO-AGENT: restore bumps config_version like update;
+    # same critical section, read inside the lock.
+    async with _AGENT_MUTATION_LOCK:
+        return await _restore_agent_version_locked(
+            agent_id, version, db, current_user)
+
+
+async def _restore_agent_version_locked(agent_id, version, db, current_user):
     agent = await _get_owned(agent_id, current_user.id, db)
     row = await db.scalar(select(CustomAgentVersion).where(
         CustomAgentVersion.agent_id == agent.id,

@@ -36,9 +36,11 @@ with the truncation stated, never a corrupt half-result.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import gzip
 import json
+import threading
 import uuid
 
 from fastapi import HTTPException
@@ -63,6 +65,31 @@ _STORED_CHUNK = 1800
 # The run record caps steps_json at 50,000 chars; leave room for the
 # step wrappers around the chunks.
 _STORED_CAP = 44_000
+
+
+class CrossLoopLock:
+    """Async lock that also works when callers run on different
+    event loops (P44-AUTO-AGENT).
+
+    A plain ``asyncio.Lock`` waiter parks on its own loop; under
+    threaded test clients (and any multi-loop embedding) the
+    holder's release can wake a future on a loop that is not
+    running it, deadlocking the critical section. Acquiring a
+    threading lock in a worker thread parks only that thread —
+    every loop stays free to run the holder. Uncontended acquire
+    is one thread hop on low-volume mutation paths.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+
+    async def __aenter__(self):
+        await asyncio.to_thread(self._lock.acquire)
+        return self
+
+    async def __aexit__(self, *exc):
+        self._lock.release()
+        return False
 
 
 class KeyedIn(BaseModel):

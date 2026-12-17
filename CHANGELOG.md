@@ -28,6 +28,16 @@
   labelled-entry/bank-statement chunk context; citation
   folding normalized, never exact. Detail:
   `docs/planning/phase44/P44-EXTRACT-RAG.md`.
+- Automation/agent: custom-agent create, import, duplicate and
+  diary exactly-once (one claimed intent, pre-effect refusals,
+  exact text shown once, stored replays secret-scrubbed); share
+  rotate mints one token per intent and a replay cannot re-show
+  or kill the shown link; knowledge-source attach, import/
+  duplicate name allocation and agent version bumps serialise
+  instead of racing; concurrent message annotate upserts one
+  row instead of 500-ing the loser; crew worker saves no longer
+  fall back to a stale last-writer-wins overwrite. Detail:
+  `docs/planning/phase44/P44-AUTO-AGENT.md`.
 
 ## Phase 43 (2026-12-17)
 - Spreadsheet: SUBTOTAL/AGGREGATE (filtered totals,
