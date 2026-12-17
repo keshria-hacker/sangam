@@ -263,8 +263,17 @@ def test_no_wake_engine_dependency_or_model():
     for path in backend.rglob("*.py"):
         text = path.read_text(encoding="utf-8", errors="ignore")
         for name in ("import openwakeword", "import pvporcupine",
-                     "import sherpa_onnx", "import vosk"):
+                     "import vosk"):
             assert name not in text, f"{path}: {name}"
+        # P49-WAKE seam: sherpa_onnx may appear ONLY as the lazy
+        # optional-engine import inside voice/wake.py's factory —
+        # never top-level, never bundled, never in requirements
+        # (asserted above). Any other file importing it fails.
+        if "import sherpa_onnx" in text:
+            assert path.name == "wake.py", path
+            for line in text.splitlines():
+                if "import sherpa_onnx" in line:
+                    assert line.startswith("    "), line
 
 
 # --- frontend wiring pins ---------------------------------------------------

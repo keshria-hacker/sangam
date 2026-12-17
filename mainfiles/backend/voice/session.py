@@ -67,21 +67,30 @@ _SENSITIVE_PREFIXES = ("delete_", "publish_", "send_")
 
 WAKE_WORD = {
     "available": False,
+    "listening": False,
     "reason": (
-        "No on-device wake-word engine is bundled with Sangam, and "
-        "the browser's speech recognition is not on-device in every "
-        "browser (audio may go to the browser vendor), so an "
-        "always-listening wake phrase would be neither private nor "
-        "honest to claim. Start a voice conversation with the "
-        "Voice button instead; the microphone is only on while "
-        "you are dictating or interrupting."
+        "Wake word is not available yet and Sangam is not "
+        "always listening. P49-WAKE proved the detector in the "
+        "lab (sherpa-onnx keyword spotting, optional and not "
+        "bundled, small Apache-2.0-stated model, zero false "
+        "'hey Sangam' accepts on sample audio), but the "
+        "browser's speech recognition is not on-device in every "
+        "browser (audio may go to the browser vendor), Sangam "
+        "has no always-on microphone capture outside a browser "
+        "tab, and no detection/false-wake rate has been "
+        "measured on your laptop. Start a voice conversation "
+        "with the Voice button instead; the microphone is only "
+        "on while you are dictating or interrupting."
     ),
     "design": (
-        "When an on-device engine is chosen (a small local keyword "
-        "model, owner-approved always-on microphone, visible "
-        "listening indicator, custom phrase stored on this "
-        "computer), it should only start the same voice session "
-        "the Voice button starts — never a separate command path."
+        "When capture lands (desktop app or native helper, "
+        "owner-approved always-on microphone, visible "
+        "listening indicator that cannot be hidden, one-tap "
+        "mute, audio checked on this computer only and never "
+        "recorded or sent before the phrase), a wake detection "
+        "should only start the same voice session the Voice "
+        "button starts — never a separate command path. "
+        "Detector core and readiness gate: backend.voice.wake."
     ),
 }
 
@@ -151,6 +160,12 @@ def parse_spoken_decision(transcript: str | None) -> bool | None:
     return None
 
 
+def _wake_readiness() -> dict:
+    from .wake import wake_readiness  # noqa: PLC0415 — lazy, stdlib-only
+
+    return wake_readiness()
+
+
 def session_capabilities() -> dict:
     """Honest capability record for the manifest endpoint + UI."""
     return {
@@ -171,7 +186,7 @@ def session_capabilities() -> dict:
             "Spoken yes/no plus the on-screen card; sensitive "
             "actions (delete, publish, spend, send, activate, run "
             "code) always need a tap on the card."),
-        "wake_word": WAKE_WORD,
+        "wake_word": {**WAKE_WORD, "readiness": _wake_readiness()},
         "push_to_talk": True,
         "push_to_talk_note": (
             "Hold the microphone button to talk, release to "
