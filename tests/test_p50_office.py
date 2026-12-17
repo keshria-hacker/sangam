@@ -321,7 +321,7 @@ def test_existing_defined_name_keeps_its_meaning():
 
 def test_known_functions_count():
     from backend.spreadsheet import KNOWN_FUNCTIONS
-    assert len(KNOWN_FUNCTIONS) == 492
+    assert len(KNOWN_FUNCTIONS) == 502  # P51-OFFICE rolled 492 -> 502
 
 
 # ------------------------------------------------------------- JS mirror

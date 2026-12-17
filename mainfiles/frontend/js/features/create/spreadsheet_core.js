@@ -8353,6 +8353,685 @@ class Evaluator {
     }
     return arrayFromGrid(out);
   }
+  p51Call(name, args, sheetIdx) {
+    // P51-OFFICE: the recorded pure-local tail,
+    // mirroring Python _p51_call exactly — CONCATENATE,
+    // PEARSON, GAUSS, PHI, EUROCONVERT, NUMBERSTRING
+    // and the FORECAST.ETS family. Spellings verified
+    // against LibreOffice 24.2.7.2; ETS is AAA
+    // exponential smoothing fitted to the entered
+    // series, Sangam's own fit stated plainly.
+    // CELL/INFO stay #NAME? (P48 record).
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    const num = (i) => toNumber(scalar(i));
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const opt = (index, fallback = null) => (
+      index >= args.length || args[index].k === 'missing'
+        ? fallback : this.scalar(args[index], sheetIdx));
+    const optInt = (index, fallback = null) => {
+      const value = opt(index, null);
+      return value === null ? fallback
+        : Math.trunc(toNumber(value));
+    };
+    const gammaP51 = (a, x) => {
+      if (x <= 0) return 0;
+      if (x < a + 1) {
+        let term = 1 / a;
+        let total = term;
+        for (let n = 1; n < 10000; n += 1) {
+          term *= x / (a + n);
+          total += term;
+          if (Math.abs(term) < Math.abs(total) * 1e-16) break;
+        }
+        return total * Math.exp(-x + a * Math.log(x)
+          - besselLgamma(a));
+      }
+      return 1 - gammaQ51(a, x);
+    };
+    const gammaQ51 = (a, x) => {
+      if (x <= 0) return 1;
+      if (x < a + 1) return 1 - gammaP51(a, x);
+      const tiny = 1e-300;
+      let b = x + 1 - a;
+      let c = 1 / tiny;
+      let d = b ? 1 / b : 1 / tiny;
+      let h = d;
+      for (let i = 1; i < 10000; i += 1) {
+        const an = -i * (i - a);
+        b += 2;
+        d = an * d + b;
+        if (Math.abs(d) < tiny) d = tiny;
+        c = b + an / c;
+        if (Math.abs(c) < tiny) c = tiny;
+        d = 1 / d;
+        const delta = d * c;
+        h *= delta;
+        if (Math.abs(delta - 1) < 1e-16) break;
+      }
+      return Math.exp(-x + a * Math.log(x)
+        - besselLgamma(a)) * h;
+    };
+    const erfc51 = (x) => (x >= 0 ? gammaQ51(0.5, x * x)
+      : 2 - gammaQ51(0.5, x * x));
+    if (name === 'CONCATENATE') {
+      if (!args.length) throw new CellError('#VALUE!');
+      const pieces = [];
+      for (const arg of args) {
+        const grid = this.grid(arg, sheetIdx);
+        if (grid.length !== 1 || grid[0].length !== 1) {
+          throw new CellError('#VALUE!');
+        }
+        pieces.push(valueToText(grid[0][0]));
+      }
+      return guard(pieces.join(''));
+    }
+    if (name === 'PEARSON') {
+      arity(2);
+      const yg = this.grid(args[0], sheetIdx);
+      const xg = this.grid(args[1], sheetIdx);
+      if (yg.length !== xg.length
+          || yg.some((row, i) => row.length !== xg[i].length)) {
+        throw new CellError('#N/A');
+      }
+      const ys = []; const xs = [];
+      yg.forEach((row, r) => row.forEach((yVal, c) => {
+        const yNum = aggNumber(yVal);
+        const xNum = aggNumber(xg[r][c]);
+        if (yNum !== null && xNum !== null) {
+          ys.push(yNum); xs.push(xNum);
+        }
+      }));
+      const count = ys.length;
+      if (!count) throw new CellError('#DIV/0!');
+      const meanY = ys.reduce((a, b) => a + b, 0) / count;
+      const meanX = xs.reduce((a, b) => a + b, 0) / count;
+      const sxx = xs.reduce((a, v) => a + (v - meanX) ** 2, 0);
+      const syy = ys.reduce((a, v) => a + (v - meanY) ** 2, 0);
+      if (sxx === 0 || syy === 0) {
+        throw new CellError('#DIV/0!');
+      }
+      const sxy = ys.reduce(
+        (a, v, i) => a + (v - meanY) * (xs[i] - meanX), 0);
+      return guard(sxy / Math.sqrt(sxx * syy));
+    }
+    if (name === 'GAUSS' || name === 'PHI') {
+      arity(1);
+      const value = num(0);
+      if (name === 'PHI') {
+        return guard(Math.exp(-value * value / 2)
+          / Math.sqrt(2 * Math.PI));
+      }
+      return guard(0.5 * erfc51(-value / Math.sqrt(2)) - 0.5);
+    }
+    if (name === 'EUROCONVERT') {
+      arity(3, 5);
+      const rates = {
+        EUR: 1.0, ATS: 13.7603, BEF: 40.3399,
+        DEM: 1.95583, ESP: 166.386, FIM: 5.94573,
+        FRF: 6.55957, GRD: 340.750, IEP: 0.787564,
+        ITL: 1936.27, LUF: 40.3399, NLG: 2.20371,
+        PTE: 200.482, SIT: 239.640, CYP: 0.585274,
+        MTL: 0.429300, SKK: 30.1260, EEK: 15.6466,
+        LVL: 0.702804, LTL: 3.45280, HRK: 7.53450,
+      };
+      const whole = new Set(['BEF', 'ESP', 'ITL', 'LUF', 'SIT']);
+      const amount = num(0);
+      const source = valueToText(scalar(1)).trim().toUpperCase();
+      const target = valueToText(scalar(2)).trim().toUpperCase();
+      if (!(source in rates) || !(target in rates)) {
+        throw new CellError('#VALUE!');
+      }
+      const fullRaw = opt(3, false);
+      const full = typeof fullRaw === 'boolean'
+        ? fullRaw : toNumber(fullRaw) !== 0;
+      const triangulation = optInt(4, null);
+      if (triangulation !== null && triangulation < 3) {
+        throw new CellError('#VALUE!');
+      }
+      if (source === target) return guard(amount);
+      let euros = amount / rates[source];
+      if (triangulation !== null && source !== 'EUR'
+          && target !== 'EUR') {
+        euros = roundHalfAway(euros, triangulation);
+      }
+      let result = euros * rates[target];
+      if (!full) {
+        result = roundHalfAway(
+          result, whole.has(target) ? 0 : 2);
+      }
+      return guard(result);
+    }
+    if (name === 'NUMBERSTRING') {
+      arity(2);
+      const value = num(0);
+      const kind = Math.trunc(num(1));
+      if (![1, 2, 3].includes(kind)
+          || !Number.isFinite(value)
+          || Math.abs(value) >= 1e16) {
+        throw new CellError([1, 2, 3].includes(kind)
+          ? '#NUM!' : '#VALUE!');
+      }
+      const digits = {
+        1: '零一二三四五六七八九',
+        2: '零壹贰叁肆伍陆柒捌玖',
+        3: '零一二三四五六七八九',
+      }[kind];
+      const whole = Math.trunc(Math.abs(value));
+      const fraction = Math.abs(value) - whole;
+      const fracText = fraction
+        ? fraction.toFixed(10).slice(2).replace(/0+$/, '')
+        : '';
+      let shown;
+      if (kind === 3) {
+        shown = [...String(whole)]
+          .map((c) => digits[Number(c)]).join('');
+      } else {
+        const units = kind === 1
+          ? ['十', '百', '千'] : ['拾', '佰', '仟'];
+        const groups = ['', '万', '亿', '兆'];
+        if (whole === 0) {
+          shown = digits[0];
+        } else {
+          const parts = [];
+          let rest = whole;
+          while (rest) {
+            parts.push(rest % 10000);
+            rest = Math.trunc(rest / 10000);
+          }
+          shown = '';
+          let zeroGroup = false;
+          for (let gi = parts.length - 1; gi >= 0; gi -= 1) {
+            const group = parts[gi];
+            if (group === 0) {
+              if (shown && gi > 0) zeroGroup = true;
+              continue;
+            }
+            if (zeroGroup || (shown && group < 1000)) {
+              shown += digits[0];
+            }
+            zeroGroup = false;
+            let started = false;
+            let zeroIn = false;
+            for (const pos of [3, 2, 1, 0]) {
+              const digit = Math.trunc(group / 10 ** pos) % 10;
+              if (digit === 0) {
+                if (started && pos > 0) zeroIn = true;
+                continue;
+              }
+              if (zeroIn) {
+                shown += digits[0];
+                zeroIn = false;
+              }
+              if (!(kind === 1 && digit === 1 && pos === 1
+                    && !started
+                    && (!shown
+                        || groups.slice(1).includes(
+                          shown[shown.length - 1])))) {
+                shown += digits[digit];
+              }
+              if (pos > 0) shown += units[pos - 1];
+              started = true;
+            }
+            shown += groups[gi];
+          }
+        }
+      }
+      if (fracText) {
+        shown += `点${[...fracText]
+          .map((c) => digits[Number(c)]).join('')}`;
+      }
+      return guard(`${value < 0 ? '负' : ''}${shown}`);
+    }
+    // ---- FORECAST.ETS family ----
+    // AAA exponential smoothing, mirroring Python
+    // _p51_call step for step so both engines fit the
+    // same model: deterministic Nelder-Mead, candidate
+    // periods from the detrended autocorrelation peaks,
+    // AIC choice against the trend-only model,
+    // duplicate aggregation, missing-point completion
+    // and a monthly step for a monthly timeline.
+    const serialOf = (value) => {
+      if (typeof value === 'boolean' || value === null
+          || value === undefined) return null;
+      if (value instanceof Date) {
+        return (value.getTime() - SERIAL_EPOCH) / 86400000;
+      }
+      return aggNumber(value);
+    };
+    const dateOf = (serial) => {
+      if (serial !== Math.trunc(serial)
+          || serial < 1 || serial > 2958465) return null;
+      return new Date(SERIAL_EPOCH + serial * 86400000);
+    };
+    const etsSeries = (valuesArg, timelineArg,
+      completion, aggregation) => {
+      const vg = this.grid(valuesArg, sheetIdx);
+      const tg = this.grid(timelineArg, sheetIdx);
+      const vflat = vg.flat();
+      const tflat = tg.flat();
+      if (vflat.length !== tflat.length) {
+        throw new CellError('#N/A');
+      }
+      let pairs = [];
+      vflat.forEach((value, i) => {
+        const coord = serialOf(tflat[i]);
+        if (coord !== null) pairs.push([coord, value]);
+      });
+      if (pairs.length < 2) throw new CellError('#NUM!');
+      const stamps = pairs.map(([coord]) => dateOf(coord));
+      const monthly = stamps.every((d) => d !== null) && (
+        new Set(stamps.map((d) => d.getUTCDate())).size === 1
+        || stamps.every((d) => new Date(
+          d.getTime() + 86400000).getUTCMonth()
+          !== d.getUTCMonth()));
+      if (monthly) {
+        pairs = pairs.map(([_coord, value], i) => [
+          stamps[i].getUTCFullYear() * 12
+            + stamps[i].getUTCMonth() + 1, value]);
+      }
+      const grouped = new Map();
+      for (const [coord, value] of pairs) {
+        if (!grouped.has(coord)) grouped.set(coord, []);
+        grouped.get(coord).push(value);
+      }
+      const coords = [...grouped.keys()].sort((a, b) => a - b);
+      if (coords.length < 2) throw new CellError('#NUM!');
+      const aggregate = (values) => {
+        if (aggregation === 2) {
+          return values.filter(
+            (v) => aggNumber(v) !== null).length;
+        }
+        if (aggregation === 3) {
+          return values.filter(
+            (v) => v !== null && v !== undefined
+              && v !== '').length;
+        }
+        const nums = values.map(aggNumber)
+          .filter((v) => v !== null);
+        if (!nums.length) return null;
+        if (aggregation === 4) return Math.max(...nums);
+        if (aggregation === 6) return Math.min(...nums);
+        if (aggregation === 7) {
+          return nums.reduce((a, b) => a + b, 0);
+        }
+        if (aggregation === 5) {
+          const ordered = [...nums].sort((a, b) => a - b);
+          const mid = Math.trunc(ordered.length / 2);
+          return ordered.length % 2 ? ordered[mid]
+            : (ordered[mid - 1] + ordered[mid]) / 2;
+        }
+        return nums.reduce((a, b) => a + b, 0) / nums.length;
+      };
+      let step = Infinity;
+      for (let i = 1; i < coords.length; i += 1) {
+        step = Math.min(step, coords[i] - coords[i - 1]);
+      }
+      if (!(step > 0)) throw new CellError('#NUM!');
+      const span = (coords[coords.length - 1] - coords[0]) / step;
+      if (span > 200000
+          || Math.abs(span - Math.round(span)) > 1e-6) {
+        throw new CellError('#NUM!');
+      }
+      const series = new Array(Math.round(span) + 1).fill(null);
+      for (const coord of coords) {
+        const place = (coord - coords[0]) / step;
+        if (Math.abs(place - Math.round(place)) > 1e-6) {
+          throw new CellError('#NUM!');
+        }
+        series[Math.round(place)] = aggregate(grouped.get(coord));
+      }
+      const known = series.map((v, i) => [i, v])
+        .filter(([, v]) => v !== null);
+      if (known.length < 2) throw new CellError('#NUM!');
+      series.forEach((value, i) => {
+        if (value !== null) return;
+        if (completion === 0) {
+          series[i] = 0;
+          return;
+        }
+        const before = known.filter(([j]) => j < i);
+        const after = known.filter(([j]) => j > i);
+        if (before.length && after.length) {
+          const [i1, v1] = before[before.length - 1];
+          const [i2, v2] = after[0];
+          series[i] = v1 + (v2 - v1) * (i - i1) / (i2 - i1);
+        } else if (before.length) {
+          series[i] = before[before.length - 1][1];
+        } else {
+          series[i] = after[0][1];
+        }
+      });
+      return [series, step, coords[coords.length - 1], monthly];
+    };
+    const etsFit = (series, period) => {
+      const count = series.length;
+      const seasonal = period >= 2;
+      const m = seasonal ? period : 1;
+      let level0; let trend0; let seas0; let start;
+      if (seasonal) {
+        if (count >= 2 * m) {
+          const mean1 = series.slice(0, m)
+            .reduce((a, b) => a + b, 0) / m;
+          const mean2 = series.slice(m, 2 * m)
+            .reduce((a, b) => a + b, 0) / m;
+          trend0 = (mean2 - mean1) / m;
+          level0 = mean1 + trend0 * (m - 1) / 2;
+          seas0 = series.slice(0, m).map((v, i) => v
+            - (mean1 + trend0 * (i - (m - 1) / 2)));
+        } else {
+          const meanX = (count - 1) / 2;
+          const meanY = series.reduce((a, b) => a + b, 0)
+            / count;
+          const sxx = series.reduce(
+            (a, _v, i) => a + (i - meanX) ** 2, 0);
+          trend0 = sxx ? series.reduce(
+            (a, v, i) => a + (i - meanX) * (v - meanY), 0)
+            / sxx : 0;
+          const base = meanY - trend0 * meanX;
+          level0 = base + trend0 * (m - 1);
+          seas0 = series.slice(0, m)
+            .map((v, i) => v - (base + trend0 * i));
+          const centre = seas0.reduce((a, b) => a + b, 0) / m;
+          seas0 = seas0.map((s) => s - centre);
+          level0 += centre;
+        }
+        start = m;
+      } else {
+        level0 = series[0];
+        trend0 = count > 1 ? series[1] - series[0] : 0;
+        seas0 = [0];
+        start = 1;
+      }
+      const clip = (v) => Math.min(1, Math.max(0, v));
+      const run = (params) => {
+        const alpha = clip(params[0]);
+        const beta = clip(params[1]);
+        const gamma = seasonal ? clip(params[2]) : 0;
+        let level = level0;
+        let trend = trend0;
+        const seas = [...seas0];
+        const residuals = [];
+        for (let t = start; t < count; t += 1) {
+          const fitted = level + trend + seas[t % m];
+          const error = series[t] - fitted;
+          residuals.push([t, series[t], fitted, error]);
+          level = level + trend + alpha * error;
+          trend = trend + beta * error;
+          if (seasonal) seas[t % m] += gamma * error;
+        }
+        const sse = residuals.reduce(
+          (a, [, , , e]) => a + e * e, 0);
+        return [sse, residuals, level, trend, seas];
+      };
+      const optimise = () => {
+        const dim = seasonal ? 3 : 2;
+        let starts = [[0.1, 0.1, 0.1], [0.5, 0.05, 0.1],
+          [0.9, 0.1, 0.5], [0.3, 0.3, 0.3]];
+        if (count > 2000) starts = starts.slice(0, 2);
+        let best = null;
+        for (const seed of starts) {
+          let simplex = [seed.slice(0, dim)];
+          for (let axis = 0; axis < dim; axis += 1) {
+            const point = seed.slice(0, dim);
+            point[axis] = Math.min(1, point[axis] + 0.2);
+            simplex.push(point);
+          }
+          let values = simplex.map((p) => run(p)[0]);
+          for (let stepI = 0; stepI < 300; stepI += 1) {
+            const order = simplex.map((_, i) => i)
+              .sort((a, b) => values[a] - values[b]);
+            simplex = order.map((i) => simplex[i]);
+            values = order.map((i) => values[i]);
+            let spread = 0;
+            for (let i = 1; i <= dim; i += 1) {
+              for (let axis = 0; axis < dim; axis += 1) {
+                spread = Math.max(spread, Math.abs(
+                  simplex[i][axis] - simplex[0][axis]));
+              }
+            }
+            if (spread < 1e-10) break;
+            const centroid = Array.from({ length: dim },
+              (_, axis) => simplex.slice(0, dim).reduce(
+                (a, p) => a + p[axis], 0) / dim);
+            const worst = simplex[dim];
+            const reflected = centroid.map((c, axis) => clip(
+              c + (c - worst[axis])));
+            const refValue = run(reflected)[0];
+            if (refValue < values[0]) {
+              const expanded = centroid.map((c, axis) => clip(
+                c + 2 * (reflected[axis] - c)));
+              const expValue = run(expanded)[0];
+              if (expValue < refValue) {
+                simplex[dim] = expanded;
+                values[dim] = expValue;
+              } else {
+                simplex[dim] = reflected;
+                values[dim] = refValue;
+              }
+            } else if (refValue < values[dim - 1]) {
+              simplex[dim] = reflected;
+              values[dim] = refValue;
+            } else {
+              const contracted = centroid.map((c, axis) => clip(
+                c + 0.5 * (worst[axis] - c)));
+              const conValue = run(contracted)[0];
+              if (conValue < values[dim]) {
+                simplex[dim] = contracted;
+                values[dim] = conValue;
+              } else {
+                for (let i = 1; i <= dim; i += 1) {
+                  simplex[i] = simplex[0].map((c, axis) => c
+                    + 0.5 * (simplex[i][axis] - c));
+                  values[i] = run(simplex[i])[0];
+                }
+              }
+            }
+          }
+          const order = simplex.map((_, i) => i)
+            .sort((a, b) => values[a] - values[b]);
+          const candidate = [values[order[0]],
+            simplex[order[0]]];
+          if (best === null || candidate[0] < best[0]) {
+            best = candidate;
+          }
+        }
+        const params = best[1].map(clip);
+        while (params.length < 3) params.push(0);
+        return params;
+      };
+      const params = optimise();
+      const [sse, residuals, level, trend, seas] = run(params);
+      return { period, m, params, sse, residuals, level,
+        trend, seas, start };
+    };
+    const etsDetect = (series) => {
+      const count = series.length;
+      if (count < 4) return [];
+      const meanX = (count - 1) / 2;
+      const meanY = series.reduce((a, b) => a + b, 0) / count;
+      const sxx = series.reduce(
+        (a, _v, i) => a + (i - meanX) ** 2, 0);
+      const slope = sxx ? series.reduce(
+        (a, v, i) => a + (i - meanX) * (v - meanY), 0) / sxx
+        : 0;
+      const base = meanY - slope * meanX;
+      const resid = series.map(
+        (v, i) => v - (base + slope * i));
+      const denom = resid.reduce((a, v) => a + v * v, 0);
+      if (denom === 0) return [];
+      const top = Math.min(Math.trunc(count / 2), 366);
+      const acf = new Array(top + 2).fill(0);
+      for (let lag = 1; lag <= top; lag += 1) {
+        let total = 0;
+        for (let t = lag; t < count; t += 1) {
+          total += resid[t] * resid[t - lag];
+        }
+        acf[lag] = total / denom;
+      }
+      const candidates = [];
+      for (let lag = 2; lag <= top; lag += 1) {
+        if (acf[lag] > 0.25 && acf[lag] >= acf[lag - 1]
+            && acf[lag] >= acf[lag + 1]) {
+          candidates.push(lag);
+        }
+      }
+      return candidates.slice(0, 3);
+    };
+    const etsModel = (series, seasonality) => {
+      if (seasonality === 0) return etsFit(series, 1);
+      if (seasonality >= 2) {
+        if (seasonality >= series.length) {
+          throw new CellError('#VALUE!');
+        }
+        return etsFit(series, seasonality);
+      }
+      const candidates = etsDetect(series);
+      const plain = etsFit(series, 1);
+      if (!candidates.length) return plain;
+      const window = series.length - Math.max(...candidates);
+      if (window < 1) return plain;
+      const ssePlain = plain.residuals
+        .filter(([t]) => t >= Math.max(...candidates))
+        .reduce((a, [, , , e]) => a + e * e, 0);
+      let bestAic = window * Math.log(
+        Math.max(ssePlain, 1e-300) / window) + 2 * 4;
+      let best = plain;
+      for (const candidate of candidates) {
+        const seasonal = etsFit(series, candidate);
+        const sse = seasonal.residuals
+          .filter(([t]) => t >= Math.max(...candidates))
+          .reduce((a, [, , , e]) => a + e * e, 0);
+        const aic = window * Math.log(
+          Math.max(sse, 1e-300) / window)
+          + 2 * (5 + candidate);
+        if (aic < bestAic) {
+          bestAic = aic;
+          best = seasonal;
+        }
+      }
+      return best;
+    };
+    const etsPrepare = (valuesArg, timelineArg,
+      seasonality, completion, aggregation) => {
+      if (seasonality < 0 || seasonality > 8760) {
+        throw new CellError('#NUM!');
+      }
+      if (![0, 1].includes(completion)
+          || aggregation < 1 || aggregation > 7) {
+        throw new CellError('#VALUE!');
+      }
+      const [series, step, last, monthly] = etsSeries(
+        valuesArg, timelineArg, completion, aggregation);
+      const model = etsModel(series, seasonality);
+      return [series, step, last, monthly, model];
+    };
+    const etsHorizon = (target, step, last, monthly) => {
+      let coord = serialOf(target);
+      if (coord === null) throw new CellError('#VALUE!');
+      if (monthly) {
+        let stamp = coord === Math.trunc(coord)
+          ? dateOf(coord) : null;
+        if (stamp === null) stamp = dateOf(Math.floor(coord));
+        if (stamp === null) throw new CellError('#NUM!');
+        coord = stamp.getUTCFullYear() * 12
+          + stamp.getUTCMonth() + 1
+          + (stamp.getUTCDate() - 1) / 31;
+      }
+      const horizon = (coord - last) / step;
+      if (horizon < -1e-9) throw new CellError('#NUM!');
+      return Math.max(horizon, 0);
+    };
+    const etsForecast = (series, model, horizon) => {
+      const place = Math.floor(
+        series.length - 1 + horizon + 0.5);
+      return model.level + horizon * model.trend
+        + model.seas[place % model.m];
+    };
+    if (name === 'FORECAST.ETS') {
+      arity(3, 6);
+      const [series, step, last, monthly, model] = etsPrepare(
+        args[1], args[2], optInt(3, 1), optInt(4, 1),
+        optInt(5, 1));
+      const horizon = etsHorizon(scalar(0), step, last, monthly);
+      return guard(etsForecast(series, model, horizon));
+    }
+    if (name === 'FORECAST.ETS.CONFINT') {
+      arity(3, 7);
+      const confidence = toNumber(opt(3, 0.95));
+      if (!(confidence > 0 && confidence < 1)) {
+        throw new CellError('#NUM!');
+      }
+      const [series, step, last, monthly, model] = etsPrepare(
+        args[1], args[2], optInt(4, 1), optInt(5, 1),
+        optInt(6, 1));
+      const horizon = etsHorizon(scalar(0), step, last, monthly);
+      const rmse = model.residuals.length
+        ? Math.sqrt(model.sse / model.residuals.length) : 0;
+      const targetP = (1 + confidence) / 2;
+      let lo = -10;
+      let hi = 10;
+      for (let i = 0; i < 100; i += 1) {
+        const mid = (lo + hi) / 2;
+        const cdf = 0.5 * erfc51(-mid / Math.sqrt(2));
+        if (cdf < targetP) lo = mid;
+        else hi = mid;
+      }
+      const zValue = (lo + hi) / 2;
+      return guard(zValue * rmse
+        * Math.sqrt(Math.max(horizon, 1)));
+    }
+    if (name === 'FORECAST.ETS.SEASONALITY') {
+      arity(2, 4);
+      const [, , , , model] = etsPrepare(
+        args[0], args[1], 1, optInt(2, 1), optInt(3, 1));
+      return model.period;
+    }
+    if (name === 'FORECAST.ETS.STAT') {
+      arity(3, 6);
+      const statistic = Math.trunc(num(2));
+      if (statistic < 1 || statistic > 8) {
+        throw new CellError('#NUM!');
+      }
+      const [series, step, , , model] = etsPrepare(
+        args[0], args[1], optInt(3, 1), optInt(4, 1),
+        optInt(5, 1));
+      if (statistic <= 3) return guard(model.params[statistic - 1]);
+      if (statistic === 8) return guard(step);
+      const residuals = model.residuals;
+      if (!residuals.length) return 0;
+      const mae = residuals.reduce(
+        (a, [, , , e]) => a + Math.abs(e), 0) / residuals.length;
+      if (statistic === 6) return guard(mae);
+      if (statistic === 7) {
+        return guard(Math.sqrt(model.sse / residuals.length));
+      }
+      if (statistic === 5) {
+        let total = 0;
+        for (const [, actual, fitted, error] of residuals) {
+          const denom = Math.abs(actual) + Math.abs(fitted);
+          total += denom ? 2 * Math.abs(error) / denom : 0;
+        }
+        return guard(total / residuals.length);
+      }
+      const lag = model.m;
+      const diffs = [];
+      for (let t = lag; t < series.length; t += 1) {
+        diffs.push(Math.abs(series[t] - series[t - lag]));
+      }
+      const scale = diffs.length
+        ? diffs.reduce((a, b) => a + b, 0) / diffs.length : 0;
+      if (scale === 0) {
+        if (mae === 0) return 0;
+        throw new CellError('#DIV/0!');
+      }
+      return guard(mae / scale);
+    }
+    throw new CellError('#NAME?');
+  }
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -8666,6 +9345,13 @@ class Evaluator {
       .includes(name)) {
       // P50-OFFICE: aggregation family.
       return this.p50Call(name, args, sheetIdx);
+    }
+    if (['CONCATENATE', 'PEARSON', 'GAUSS', 'PHI',
+      'EUROCONVERT', 'NUMBERSTRING', 'FORECAST.ETS',
+      'FORECAST.ETS.CONFINT', 'FORECAST.ETS.SEASONALITY',
+      'FORECAST.ETS.STAT'].includes(name)) {
+      // P51-OFFICE: the pure-local tail.
+      return this.p51Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -11142,7 +11828,12 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
   'BAHTTEXT',
   // P50-OFFICE: aggregation family (see p50Call).
-  'GROUPBY', 'PIVOTBY', 'PERCENTOF', 'TRIMRANGE']);
+  'GROUPBY', 'PIVOTBY', 'PERCENTOF', 'TRIMRANGE',
+  // P51-OFFICE: the pure-local tail (see p51Call).
+  'CONCATENATE', 'PEARSON', 'GAUSS', 'PHI',
+  'EUROCONVERT', 'NUMBERSTRING', 'FORECAST.ETS',
+  'FORECAST.ETS.CONFINT', 'FORECAST.ETS.SEASONALITY',
+  'FORECAST.ETS.STAT']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -11281,7 +11972,12 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'SEARCHB', 'REPLACEB', 'ASC', 'JIS', 'PHONETIC',
   'BAHTTEXT',
   // P50-OFFICE: aggregation family (see p50Call).
-  'GROUPBY', 'PIVOTBY', 'PERCENTOF', 'TRIMRANGE']);
+  'GROUPBY', 'PIVOTBY', 'PERCENTOF', 'TRIMRANGE',
+  // P51-OFFICE: the pure-local tail (see p51Call).
+  'CONCATENATE', 'PEARSON', 'GAUSS', 'PHI',
+  'EUROCONVERT', 'NUMBERSTRING', 'FORECAST.ETS',
+  'FORECAST.ETS.CONFINT', 'FORECAST.ETS.SEASONALITY',
+  'FORECAST.ETS.STAT']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */

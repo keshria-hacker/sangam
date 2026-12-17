@@ -10136,6 +10136,711 @@ class _Evaluator:
             out.append(line)
         return _array_from_grid(out)
 
+    def _p51_call(self, name, args, sheet_idx):  # noqa: PLR0911,PLR0912,PLR0915 — one branch per function shape
+        """P51-OFFICE: the recorded pure-local tail —
+        CONCATENATE, PEARSON, GAUSS, PHI, EUROCONVERT,
+        NUMBERSTRING and the FORECAST.ETS family. Values
+        and spellings verified against LibreOffice
+        24.2.7.2 where it calculates them (all but
+        NUMBERSTRING, which it preserves and reads
+        #NAME?); ETS arguments and errors follow
+        Microsoft's documentation, and the model is AAA
+        exponential smoothing fitted to the entered
+        series — Sangam's own fit, stated plainly, so a
+        fitted number can differ in the last digits from
+        Excel's. CELL/INFO stay #NAME? (P48 record)."""
+        scalar = lambda i: self.scalar(args[i], sheet_idx)  # noqa: E731
+        num = lambda i: _to_number(scalar(i))  # noqa: E731
+
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def opt(index, default=None):
+            if index >= len(args) \
+                    or args[index][0] == "missing":
+                return default
+            return self.scalar(args[index], sheet_idx)
+
+        def opt_int(index, default=None):
+            value = opt(index, None)
+            return default if value is None else int(
+                _to_number(value))
+
+        if name == "CONCATENATE":
+            # The legacy join: scalar arguments only, a
+            # multi-cell argument is #VALUE! (verified);
+            # flattening a range is CONCAT's job.
+            if not args:
+                raise _CellError("#VALUE!")
+            pieces = []
+            for arg in args:
+                grid = self._grid(arg, sheet_idx)
+                if len(grid) != 1 or len(grid[0]) != 1:
+                    raise _CellError("#VALUE!")
+                pieces.append(_to_text(grid[0][0]))
+            return _guard("".join(pieces))
+
+        if name == "PEARSON":
+            arity(2)
+            yg = self._grid(args[0], sheet_idx)
+            xg = self._grid(args[1], sheet_idx)
+            if len(yg) != len(xg) or any(
+                    len(a) != len(b)
+                    for a, b in zip(yg, xg, strict=True)):
+                raise _CellError("#N/A")
+            ys, xs = [], []
+            for y_row, x_row in zip(yg, xg, strict=True):
+                for y_val, x_val in zip(
+                        y_row, x_row, strict=True):
+                    y_num = _agg_number(y_val)
+                    x_num = _agg_number(x_val)
+                    if y_num is not None and x_num is not None:
+                        ys.append(float(y_num))
+                        xs.append(float(x_num))
+            count = len(ys)
+            if not count:
+                raise _CellError("#DIV/0!")
+            mean_y = sum(ys) / count
+            mean_x = sum(xs) / count
+            sxx = sum((v - mean_x) ** 2 for v in xs)
+            syy = sum((v - mean_y) ** 2 for v in ys)
+            if sxx == 0 or syy == 0:
+                raise _CellError("#DIV/0!")
+            sxy = sum((a - mean_y) * (b - mean_x)
+                      for a, b in zip(ys, xs, strict=True))
+            return _guard(sxy / math.sqrt(sxx * syy))
+
+        if name in ("GAUSS", "PHI"):
+            arity(1)
+            value = float(num(0))
+            if name == "PHI":
+                return _guard(math.exp(-value * value / 2)
+                              / math.sqrt(2 * math.pi))
+            return _guard(0.5 * math.erfc(
+                -value / math.sqrt(2)) - 0.5)
+
+        if name == "EUROCONVERT":
+            arity(3, 5)
+            # The fixed conversion rates (units per euro)
+            # Excel and LibreOffice carry; the zero-
+            # decimal targets round to whole units, the
+            # rest to two (verified). Same currency comes
+            # back unrounded; triangulation rounds the
+            # euro leg to the entered precision first.
+            rates = {
+                "EUR": 1.0, "ATS": 13.7603, "BEF": 40.3399,
+                "DEM": 1.95583, "ESP": 166.386,
+                "FIM": 5.94573, "FRF": 6.55957,
+                "GRD": 340.750, "IEP": 0.787564,
+                "ITL": 1936.27, "LUF": 40.3399,
+                "NLG": 2.20371, "PTE": 200.482,
+                "SIT": 239.640, "CYP": 0.585274,
+                "MTL": 0.429300, "SKK": 30.1260,
+                "EEK": 15.6466, "LVL": 0.702804,
+                "LTL": 3.45280, "HRK": 7.53450,
+            }
+            whole = {"BEF", "ESP", "ITL", "LUF", "SIT"}
+            amount = float(num(0))
+            source = _to_text(scalar(1)).strip().upper()
+            target = _to_text(scalar(2)).strip().upper()
+            if source not in rates or target not in rates:
+                raise _CellError("#VALUE!")
+            full = opt(3, False)
+            full = full if isinstance(full, bool) \
+                else _to_number(full) != 0
+            triangulation = opt_int(4, None)
+            if triangulation is not None \
+                    and triangulation < 3:
+                raise _CellError("#VALUE!")
+            if source == target:
+                return _guard(amount)
+            euros = amount / rates[source]
+            if triangulation is not None \
+                    and source != "EUR" and target != "EUR":
+                euros = _round_half_away(euros, triangulation)
+            result = euros * rates[target]
+            if not full:
+                result = _round_half_away(
+                    result, 0 if target in whole else 2)
+            return _guard(result)
+
+        if name == "NUMBERSTRING":
+            arity(2)
+            value = float(num(0))
+            kind = int(num(1))
+            if kind not in (1, 2, 3) \
+                    or not math.isfinite(value) \
+                    or abs(value) >= 1e16:
+                raise _CellError("#VALUE!"
+                                 if kind not in (1, 2, 3)
+                                 else "#NUM!")
+            digits = {
+                1: "零一二三四五六七八九",
+                2: "零壹贰叁肆伍陆柒捌玖",
+                3: "零一二三四五六七八九",
+            }[kind]
+            whole = int(abs(value))
+            fraction = abs(value) - whole
+            frac_text = f"{fraction:.10f}"[2:].rstrip("0") \
+                if fraction else ""
+            if kind == 3:
+                shown = "".join(digits[int(c)]
+                                for c in str(whole))
+            else:
+                units = ("十", "百", "千") if kind == 1 \
+                    else ("拾", "佰", "仟")
+                groups = ("", "万", "亿", "兆")
+                if whole == 0:
+                    shown = digits[0]
+                else:
+                    parts = []
+                    rest = whole
+                    while rest:
+                        parts.append(rest % 10000)
+                        rest //= 10000
+                    shown = ""
+                    zero_group = False
+                    for gi in range(len(parts) - 1, -1, -1):
+                        group = parts[gi]
+                        if group == 0:
+                            if shown and gi > 0:
+                                zero_group = True
+                            continue
+                        if zero_group or (shown
+                                          and group < 1000):
+                            shown += digits[0]
+                        zero_group = False
+                        started = False
+                        zero_in = False
+                        for pos in (3, 2, 1, 0):
+                            digit = group // 10 ** pos % 10
+                            if digit == 0:
+                                if started and pos > 0:
+                                    zero_in = True
+                                continue
+                            if zero_in:
+                                shown += digits[0]
+                                zero_in = False
+                            # 一十 reads 十 at the head of
+                            # the number or a group (type 1
+                            # only; the formal type keeps
+                            # 壹拾).
+                            if not (kind == 1 and digit == 1
+                                    and pos == 1
+                                    and not started
+                                    and (not shown
+                                         or shown[-1]
+                                         in groups[1:])):
+                                shown += digits[digit]
+                            if pos > 0:
+                                shown += units[pos - 1]
+                            started = True
+                        shown += groups[gi]
+            if frac_text:
+                shown += "点" + "".join(
+                    digits[int(c)] for c in frac_text)
+            return _guard(("负" if value < 0 else "") + shown)
+
+        # ---- FORECAST.ETS family ----
+        # AAA exponential smoothing: additive error,
+        # trend and seasonality, parameters fitted by
+        # minimising one-step squared error with a
+        # deterministic Nelder-Mead search both engines
+        # run identically. Seasonality 1 (the default)
+        # auto-detects a period from the detrended
+        # autocorrelation and keeps it only when it beats
+        # the trend-only model on AIC; 0 is trend only;
+        # 2 or more is the entered period. Duplicate
+        # timeline points aggregate, missing points
+        # interpolate or read zero, and a monthly
+        # timeline is a monthly step (verified against
+        # LibreOffice, which forecasts the clean series
+        # in the tests to the same numbers).
+        def serial_of(value):
+            if isinstance(value, bool) or value is None:
+                return None
+            if isinstance(value, datetime):
+                return ((value.date() - _SERIAL_EPOCH).days
+                        + (value.hour * 3600
+                           + value.minute * 60
+                           + value.second) / 86400)
+            if isinstance(value, date):
+                return float((value - _SERIAL_EPOCH).days)
+            number = _agg_number(value)
+            return None if number is None else float(number)
+
+        def date_of(serial):
+            if serial != int(serial) \
+                    or not 1 <= serial <= 2958465:
+                return None
+            return _SERIAL_EPOCH + timedelta(days=int(serial))
+
+        def ets_series(values_arg, timeline_arg,  # noqa: PLR0912,PLR0915 — one pass per preparation step
+                       completion, aggregation):
+            vg = self._grid(values_arg, sheet_idx)
+            tg = self._grid(timeline_arg, sheet_idx)
+            vflat = [v for row in vg for v in row]
+            tflat = [v for row in tg for v in row]
+            if len(vflat) != len(tflat):
+                raise _CellError("#N/A")
+            pairs = []
+            for value, stamp in zip(vflat, tflat,
+                                    strict=True):
+                coord = serial_of(stamp)
+                if coord is not None:
+                    pairs.append((coord, value))
+            if len(pairs) < 2:
+                raise _CellError("#NUM!")
+            # A monthly timeline (same day each month, or
+            # every month-end) steps in months, as Excel
+            # and LibreOffice read it.
+            stamps = [date_of(coord) for coord, _v in pairs]
+            monthly = all(stamps) and (
+                len({d.day for d in stamps}) == 1
+                or all((d + timedelta(days=1)).month
+                       != d.month for d in stamps))
+            if monthly:
+                pairs = [(d.year * 12 + d.month, value)
+                         for d, (_c, value)
+                         in zip(stamps, pairs, strict=True)]
+            grouped: dict = {}
+            for coord, value in pairs:
+                grouped.setdefault(coord, []).append(value)
+            coords = sorted(grouped)
+            if len(coords) < 2:
+                raise _CellError("#NUM!")
+
+            def aggregate(values):  # noqa: PLR0911 — one return per aggregation code
+                if aggregation == 2:
+                    return float(sum(
+                        1 for v in values
+                        if _agg_number(v) is not None))
+                if aggregation == 3:
+                    return float(sum(
+                        1 for v in values
+                        if v is not None and v != ""))
+                nums = [float(n) for v in values
+                        if (n := _agg_number(v)) is not None]
+                if not nums:
+                    return None
+                if aggregation == 4:
+                    return max(nums)
+                if aggregation == 6:
+                    return min(nums)
+                if aggregation == 7:
+                    return sum(nums)
+                if aggregation == 5:
+                    ordered = sorted(nums)
+                    mid = len(ordered) // 2
+                    return ordered[mid] if len(ordered) % 2 \
+                        else (ordered[mid - 1]
+                              + ordered[mid]) / 2
+                return sum(nums) / len(nums)
+
+            step = min(b - a for a, b in zip(
+                coords, coords[1:], strict=False))
+            if step <= 0:
+                raise _CellError("#NUM!")
+            span = (coords[-1] - coords[0]) / step
+            if span > 200000 or abs(span - round(span)) > 1e-6:
+                raise _CellError("#NUM!")
+            series: list = [None] * (round(span) + 1)
+            for coord in coords:
+                place = (coord - coords[0]) / step
+                if abs(place - round(place)) > 1e-6:
+                    # No constant step in the timeline.
+                    raise _CellError("#NUM!")
+                series[round(place)] = aggregate(
+                    grouped[coord])
+            known = [(i, v) for i, v in enumerate(series)
+                     if v is not None]
+            if len(known) < 2:
+                raise _CellError("#NUM!")
+            for i, value in enumerate(series):
+                if value is not None:
+                    continue
+                if completion == 0:
+                    series[i] = 0.0
+                    continue
+                before = [kv for kv in known if kv[0] < i]
+                after = [kv for kv in known if kv[0] > i]
+                if before and after:
+                    (i1, v1), (i2, v2) = before[-1], after[0]
+                    series[i] = v1 + (v2 - v1) \
+                        * (i - i1) / (i2 - i1)
+                elif before:
+                    series[i] = before[-1][1]
+                else:
+                    series[i] = after[0][1]
+            return series, step, coords[-1], monthly
+
+        def ets_fit(series, period):  # noqa: PLR0915 — init, run and search in one fit
+            """Fit AAA ETS at one period (1 = trend only).
+            Returns the fitted state and one-step
+            residuals; deterministic in both engines."""
+            count = len(series)
+            seasonal = period >= 2
+            m = period if seasonal else 1
+            if seasonal:
+                if count >= 2 * m:
+                    mean1 = sum(series[:m]) / m
+                    mean2 = sum(series[m:2 * m]) / m
+                    trend0 = (mean2 - mean1) / m
+                    level0 = mean1 + trend0 * (m - 1) / 2
+                    seas0 = [series[i] - (mean1 + trend0
+                             * (i - (m - 1) / 2))
+                             for i in range(m)]
+                else:
+                    mean_x = (count - 1) / 2
+                    mean_y = sum(series) / count
+                    sxx = sum((i - mean_x) ** 2
+                              for i in range(count))
+                    trend0 = sum((i - mean_x)
+                                 * (series[i] - mean_y)
+                                 for i in range(count)) / sxx \
+                        if sxx else 0.0
+                    base = mean_y - trend0 * mean_x
+                    level0 = base + trend0 * (m - 1)
+                    seas0 = [series[i] - (base + trend0 * i)
+                             for i in range(m)]
+                    centre = sum(seas0) / m
+                    seas0 = [s - centre for s in seas0]
+                    level0 += centre
+                start = m
+            else:
+                level0 = series[0]
+                trend0 = series[1] - series[0] \
+                    if count > 1 else 0.0
+                seas0 = [0.0]
+                start = 1
+
+            def run(params):
+                alpha = min(1.0, max(0.0, params[0]))
+                beta = min(1.0, max(0.0, params[1]))
+                gamma = min(1.0, max(0.0, params[2])) \
+                    if seasonal else 0.0
+                level, trend = level0, trend0
+                seas = list(seas0)
+                residuals = []
+                for t in range(start, count):
+                    fitted = level + trend + seas[t % m]
+                    error = series[t] - fitted
+                    residuals.append(
+                        (t, series[t], fitted, error))
+                    level = level + trend + alpha * error
+                    trend = trend + beta * error
+                    if seasonal:
+                        seas[t % m] += gamma * error
+                sse = sum(e * e for _t, _y, _f, e
+                          in residuals)
+                return sse, residuals, level, trend, seas
+
+            def optimise():  # noqa: PLR0912,PLR0915 — Nelder-Mead, one branch per move
+                dim = 3 if seasonal else 2
+                starts = [(0.1, 0.1, 0.1), (0.5, 0.05, 0.1),
+                          (0.9, 0.1, 0.5), (0.3, 0.3, 0.3)]
+                if count > 2000:
+                    starts = starts[:2]
+                best = None
+                for seed in starts:
+                    simplex = [list(seed[:dim])]
+                    for axis in range(dim):
+                        point = list(seed[:dim])
+                        point[axis] = min(
+                            1.0, point[axis] + 0.2)
+                        simplex.append(point)
+                    values = [run(p)[0] for p in simplex]
+                    for _step in range(300):
+                        order = sorted(
+                            range(dim + 1),
+                            key=lambda i: values[i])
+                        simplex = [simplex[i] for i in order]
+                        values = [values[i] for i in order]
+                        spread = max(
+                            abs(simplex[i][axis]
+                                - simplex[0][axis])
+                            for i in range(1, dim + 1)
+                            for axis in range(dim))
+                        if spread < 1e-10:
+                            break
+                        centroid = [
+                            sum(simplex[i][axis]
+                                for i in range(dim)) / dim
+                            for axis in range(dim)]
+                        worst = simplex[-1]
+                        reflected = [
+                            centroid[axis]
+                            + (centroid[axis] - worst[axis])
+                            for axis in range(dim)]
+                        reflected = [min(1.0, max(0.0, v))
+                                     for v in reflected]
+                        ref_value = run(reflected)[0]
+                        if ref_value < values[0]:
+                            expanded = [
+                                centroid[axis] + 2
+                                * (reflected[axis]
+                                   - centroid[axis])
+                                for axis in range(dim)]
+                            expanded = [min(1.0, max(0.0, v))
+                                        for v in expanded]
+                            exp_value = run(expanded)[0]
+                            if exp_value < ref_value:
+                                simplex[-1] = expanded
+                                values[-1] = exp_value
+                            else:
+                                simplex[-1] = reflected
+                                values[-1] = ref_value
+                        elif ref_value < values[-2]:
+                            simplex[-1] = reflected
+                            values[-1] = ref_value
+                        else:
+                            contracted = [
+                                centroid[axis] + 0.5
+                                * (worst[axis]
+                                   - centroid[axis])
+                                for axis in range(dim)]
+                            contracted = [min(1.0, max(0.0, v))
+                                          for v in contracted]
+                            con_value = run(contracted)[0]
+                            if con_value < values[-1]:
+                                simplex[-1] = contracted
+                                values[-1] = con_value
+                            else:
+                                for i in range(1, dim + 1):
+                                    simplex[i] = [
+                                        simplex[0][axis] + 0.5
+                                        * (simplex[i][axis]
+                                           - simplex[0][axis])
+                                        for axis in range(dim)]
+                                    values[i] = run(
+                                        simplex[i])[0]
+                    order = sorted(range(dim + 1),
+                                   key=lambda i: values[i])
+                    candidate = (values[order[0]],
+                                 simplex[order[0]])
+                    if best is None or candidate[0] < best[0]:
+                        best = candidate
+                params = [min(1.0, max(0.0, v))
+                          for v in best[1]]
+                while len(params) < 3:
+                    params.append(0.0)
+                return params
+
+            params = optimise()
+            sse, residuals, level, trend, seas = run(params)
+            return {"period": period, "m": m,
+                    "params": params, "sse": sse,
+                    "residuals": residuals, "level": level,
+                    "trend": trend, "seas": seas,
+                    "start": start}
+
+        def ets_detect(series):
+            count = len(series)
+            if count < 4:
+                return []
+            mean_x = (count - 1) / 2
+            mean_y = sum(series) / count
+            sxx = sum((i - mean_x) ** 2
+                      for i in range(count))
+            slope = sum((i - mean_x) * (series[i] - mean_y)
+                        for i in range(count)) / sxx \
+                if sxx else 0.0
+            base = mean_y - slope * mean_x
+            resid = [series[i] - (base + slope * i)
+                     for i in range(count)]
+            denom = sum(v * v for v in resid)
+            if denom == 0:
+                return []
+            top = min(count // 2, 366)
+            acf = [0.0] * (top + 2)
+            for lag in range(1, top + 1):
+                acf[lag] = sum(resid[t] * resid[t - lag]
+                               for t in range(lag, count)) \
+                    / denom
+            # Every autocorrelation peak is a candidate
+            # period (a period-4 pattern also peaks at
+            # lag 2); the AIC comparison in ets_model
+            # picks the period that actually fits.
+            candidates = [
+                lag for lag in range(2, top + 1)
+                if acf[lag] > 0.25
+                and acf[lag] >= acf[lag - 1]
+                and acf[lag] >= acf[lag + 1]]
+            return candidates[:3]
+
+        def ets_model(series, seasonality):
+            if seasonality == 0:
+                return ets_fit(series, 1)
+            if seasonality >= 2:
+                if seasonality >= len(series):
+                    raise _CellError("#VALUE!")
+                return ets_fit(series, seasonality)
+            candidates = ets_detect(series)
+            plain = ets_fit(series, 1)
+            if not candidates:
+                return plain
+            # Compare on the common window, AIC with the
+            # seasonal states counted as parameters.
+            window = len(series) - max(candidates)
+            if window < 1:
+                return plain
+            sse_plain = sum(e * e for t, _y, _f, e
+                            in plain["residuals"]
+                            if t >= max(candidates))
+            best_aic = window * math.log(
+                max(sse_plain, 1e-300) / window) + 2 * 4
+            best = plain
+            for candidate in candidates:
+                seasonal = ets_fit(series, candidate)
+                sse = sum(e * e for t, _y, _f, e
+                          in seasonal["residuals"]
+                          if t >= max(candidates))
+                aic = window * math.log(
+                    max(sse, 1e-300) / window) \
+                    + 2 * (5 + candidate)
+                if aic < best_aic:
+                    best_aic = aic
+                    best = seasonal
+            return best
+
+        def ets_prepare(values_arg, timeline_arg,
+                        seasonality, completion,
+                        aggregation):
+            if seasonality < 0 or seasonality > 8760:
+                raise _CellError("#NUM!")
+            if completion not in (0, 1) \
+                    or not 1 <= aggregation <= 7:
+                raise _CellError("#VALUE!")
+            series, step, last, monthly = ets_series(
+                values_arg, timeline_arg, completion,
+                aggregation)
+            model = ets_model(series, seasonality)
+            return series, step, last, monthly, model
+
+        def ets_horizon(target, step, last, monthly):
+            coord = serial_of(target)
+            if coord is None:
+                raise _CellError("#VALUE!")
+            if monthly:
+                stamp = date_of(coord) if coord == int(coord) \
+                    else None
+                if stamp is None:
+                    # A serial with a time part still names
+                    # its month.
+                    stamp = date_of(math.floor(coord))
+                if stamp is None:
+                    raise _CellError("#NUM!")
+                coord = stamp.year * 12 + stamp.month \
+                    + (stamp.day - 1) / 31
+            horizon = (coord - last) / step
+            if horizon < -1e-9:
+                # A target inside the history is #NUM!
+                # in Excel (LibreOffice answers the fitted
+                # value there; Excel wins).
+                raise _CellError("#NUM!")
+            return max(horizon, 0.0)
+
+        def ets_forecast(series, model, horizon):
+            place = math.floor(len(series) - 1 + horizon
+                               + 0.5)
+            return model["level"] + horizon * model["trend"] \
+                + model["seas"][place % model["m"]]
+
+        if name == "FORECAST.ETS":
+            arity(3, 6)
+            series, step, last, monthly, model = ets_prepare(
+                args[1], args[2], opt_int(3, 1),
+                opt_int(4, 1), opt_int(5, 1))
+            horizon = ets_horizon(scalar(0), step, last,
+                                  monthly)
+            return _guard(ets_forecast(series, model,
+                                       horizon))
+
+        if name == "FORECAST.ETS.CONFINT":
+            arity(3, 7)
+            confidence = opt(3, 0.95)
+            confidence = float(_to_number(confidence))
+            if not 0 < confidence < 1:
+                raise _CellError("#NUM!")
+            series, step, last, monthly, model = ets_prepare(
+                args[1], args[2], opt_int(4, 1),
+                opt_int(5, 1), opt_int(6, 1))
+            horizon = ets_horizon(scalar(0), step, last,
+                                  monthly)
+            residuals = model["residuals"]
+            rmse = math.sqrt(model["sse"] / len(residuals)) \
+                if residuals else 0.0
+            # Radius: the normal quantile for the entered
+            # confidence, the fit RMSE, widening with the
+            # square root of the steps ahead (Sangam's
+            # stated form; a clean fit reads near zero,
+            # as in LibreOffice).
+            target_p = (1 + confidence) / 2
+            lo, hi = -10.0, 10.0
+            for _bisect in range(100):
+                mid = (lo + hi) / 2
+                cdf = 0.5 * math.erfc(-mid / math.sqrt(2))
+                if cdf < target_p:
+                    lo = mid
+                else:
+                    hi = mid
+            z_value = (lo + hi) / 2
+            return _guard(z_value * rmse
+                          * math.sqrt(max(horizon, 1.0)))
+
+        if name == "FORECAST.ETS.SEASONALITY":
+            arity(2, 4)
+            _series, _step, _last, _monthly, model = \
+                ets_prepare(args[0], args[1], 1,
+                            opt_int(2, 1), opt_int(3, 1))
+            # No detected pattern reads 1 (LibreOffice,
+            # verified), a detected period reads itself.
+            return model["period"]
+
+        if name == "FORECAST.ETS.STAT":
+            arity(3, 6)
+            statistic = int(num(2))
+            if statistic not in range(1, 9):
+                raise _CellError("#NUM!")
+            series, step, _last, _monthly, model = \
+                ets_prepare(args[0], args[1],
+                            opt_int(3, 1), opt_int(4, 1),
+                            opt_int(5, 1))
+            if statistic <= 3:
+                return _guard(model["params"][statistic - 1])
+            if statistic == 8:
+                return _guard(step)
+            residuals = model["residuals"]
+            if not residuals:
+                return 0
+            mae = sum(abs(e) for _t, _y, _f, e
+                      in residuals) / len(residuals)
+            if statistic == 6:
+                return _guard(mae)
+            if statistic == 7:
+                return _guard(math.sqrt(
+                    model["sse"] / len(residuals)))
+            if statistic == 5:
+                total = 0.0
+                for _t, actual, fitted, error in residuals:
+                    denom = abs(actual) + abs(fitted)
+                    total += 2 * abs(error) / denom \
+                        if denom else 0.0
+                return _guard(total / len(residuals))
+            # MASE against the seasonal naive walk.
+            lag = model["m"]
+            diffs = [abs(series[t] - series[t - lag])
+                     for t in range(lag, len(series))]
+            scale = sum(diffs) / len(diffs) if diffs else 0.0
+            if scale == 0:
+                if mae == 0:
+                    return 0
+                raise _CellError("#DIV/0!")
+            return _guard(mae / scale)
+
+        raise _CellError("#NAME?")
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -10477,6 +11182,15 @@ class _Evaluator:
                 "GROUPBY", "PIVOTBY", "PERCENTOF",
                 "TRIMRANGE"):
             return self._p50_call(name, args, sheet_idx)
+        if name in (
+                # P51-OFFICE: the pure-local tail — see
+                # _p51_call.
+                "CONCATENATE", "PEARSON", "GAUSS", "PHI",
+                "EUROCONVERT", "NUMBERSTRING",
+                "FORECAST.ETS", "FORECAST.ETS.CONFINT",
+                "FORECAST.ETS.SEASONALITY",
+                "FORECAST.ETS.STAT"):
+            return self._p51_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -13097,6 +13811,20 @@ KNOWN_FUNCTIONS = frozenset({
     # follow Microsoft's documented behaviour.
     # CELL/INFO stay #NAME? (P48 record).
     "GROUPBY", "PIVOTBY", "PERCENTOF", "TRIMRANGE",
+    # P51-OFFICE: the recorded pure-local tail closes.
+    # CONCATENATE/PEARSON/EUROCONVERT ride bare in XLSX
+    # and ODS and calculate in LibreOffice; GAUSS/PHI
+    # ride _xlfn. in XLSX and bare in ODS, calculating
+    # in both; the ETS four ride _xlfn. in XLSX and
+    # COM.MICROSOFT. in ODS, calculating in both;
+    # NUMBERSTRING rides _xlfn. in both, preserved in
+    # ODS where LibreOffice reads it #NAME? (verified)
+    # and the export note names it. CELL/INFO stay
+    # #NAME? (P48 record).
+    "CONCATENATE", "PEARSON", "GAUSS", "PHI",
+    "EUROCONVERT", "NUMBERSTRING", "FORECAST.ETS",
+    "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY",
+    "FORECAST.ETS.STAT",
 })
 
 
@@ -13260,6 +13988,13 @@ _EVERYDAY_FUNCTIONS = frozenset({
     # defined name with its spelling keeps winning,
     # as before.
     "GROUPBY", "PIVOTBY", "PERCENTOF", "TRIMRANGE",
+    # P51-OFFICE: dispatch in _everyday_call via
+    # _p51_call; rides this set so an existing defined
+    # name with its spelling keeps winning, as before.
+    "CONCATENATE", "PEARSON", "GAUSS", "PHI",
+    "EUROCONVERT", "NUMBERSTRING", "FORECAST.ETS",
+    "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY",
+    "FORECAST.ETS.STAT",
 })
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
@@ -14798,7 +15533,8 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
                 r"WRAPROWS|WRAPCOLS|TEXTSPLIT|REGEXTEST|"
                 r"REGEXEXTRACT|REGEXREPLACE|RANDARRAY|"
                 r"ARRAYTOTEXT|VALUETOTEXT|EXPAND|PHONETIC|"
-                r"GROUPBY|PIVOTBY|PERCENTOF|TRIMRANGE)\s*\(",
+                r"GROUPBY|PIVOTBY|PERCENTOF|TRIMRANGE|"
+                r"NUMBERSTRING)\s*\(",
                 text)})
         if found:
             joined = " and ".join(found)
@@ -15320,6 +16056,15 @@ _XLFN_FUNCTIONS = frozenset({
     # _xlfn. in XLSX (LibreOffice 24.2 preserves it,
     # reads #NAME? — verified).
     "GROUPBY", "PIVOTBY", "PERCENTOF", "TRIMRANGE",
+    # P51-OFFICE: GAUSS/PHI (Excel 2013) and the ETS
+    # four (Excel 2016) ride _xlfn. in XLSX, where
+    # LibreOffice calculates them (verified; bare
+    # reads #NAME?); NUMBERSTRING rides _xlfn. too,
+    # preserved there and read #NAME? (verified). The
+    # legacy CONCATENATE/PEARSON/EUROCONVERT ride bare.
+    "GAUSS", "PHI", "NUMBERSTRING", "FORECAST.ETS",
+    "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY",
+    "FORECAST.ETS.STAT",
     # P44-OFFICE: MUNIT is Excel 2013 — bare it
     # reads #NAME? in LibreOffice, with _xlfn. it
     # calculates (verified); the database/matrix
@@ -18070,7 +18815,18 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                          # LibreOffice calculates it
                          # (verified by conversion;
                          # bare reads #NAME? there).
-                         "BAHTTEXT"):
+                         "BAHTTEXT",
+                         # P51-OFFICE: the ETS four ride
+                         # COM.MICROSOFT. in ODS and
+                         # LibreOffice calculates them
+                         # (verified by conversion).
+                         # GAUSS/PHI and the legacy
+                         # CONCATENATE/PEARSON/
+                         # EUROCONVERT ride bare there.
+                         "FORECAST.ETS",
+                         "FORECAST.ETS.CONFINT",
+                         "FORECAST.ETS.SEASONALITY",
+                         "FORECAST.ETS.STAT"):
                 # CEILING/FLOOR join the COM.MICROSOFT.
                 # spelling (P36-OFFICE, verified): the bare
                 # ODF functions have different negative
@@ -18130,7 +18886,13 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                            # LibreOffice 24.2 (verified);
                            # the export note names them.
                            "GROUPBY", "PIVOTBY",
-                           "PERCENTOF", "TRIMRANGE"):
+                           "PERCENTOF", "TRIMRANGE",
+                           # P51-OFFICE: NUMBERSTRING is
+                           # preserved under _xlfn. in
+                           # ODS, #NAME? in LibreOffice
+                           # 24.2 (verified); the export
+                           # note names it.
+                           "NUMBERSTRING"):
                 # LibreOffice 24.2 preserves _xlfn.LET/LAMBDA
                 # but cannot calculate them yet (the export
                 # note names them); Sangam/Excel read them
