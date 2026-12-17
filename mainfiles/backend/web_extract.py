@@ -274,7 +274,16 @@ def _empty_metadata() -> dict:
             "technical_report_number": "", "dissertation": "",
             "dissertation_institution": "",
             "author_institution": "", "coverage": "",
-            "relation": "", "source": ""}
+            "relation": "", "source": "",
+            # P44-EXTRACT-RAG: the rest of the DC/scholarly
+            # identity (contributor/format/identifier, book/
+            # series/edition, abstract/fulltext addresses,
+            # report institution/patent country).
+            "contributor": "", "format": "", "identifier": "",
+            "book_title": "", "series_title": "", "edition": "",
+            "abstract_url": "", "fulltext_url": "",
+            "technical_report_institution": "",
+            "patent_country": ""}
 
 
 def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
@@ -992,6 +1001,7 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
     meta: dict[str, str] = {}
     citation_authors: list = []
     author_institutions: list = []
+    contributors: list = []
     meta_authors: list = []
     article_authors: list = []
     content_language = ""
@@ -1081,6 +1091,13 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
                 # drop every co-author's institution.
                 if value[:200] not in author_institutions:
                     author_institutions.append(value[:200])
+            elif key in ("dc.contributor",
+                         "citation_contributor") and value:
+                # P44-EXTRACT-RAG: repeated once per
+                # contributor, like citation_author;
+                # first-wins would drop every other one.
+                if value[:200] not in contributors:
+                    contributors.append(value[:200])
             elif key in ("author", "dc.creator",
                          "eprints.creators_name") and value:
                 # P31: repeated author fields are co-authors.
@@ -1231,7 +1248,9 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
             meta.get("citation_language"), content_language,
             _ld_text(structured, "inLanguage")),
         "canonical_url": canonical,
-        "type": meta.get("og:type") or (
+        # P44-EXTRACT-RAG: dc.type is the resource type
+        # when og:type is absent; it was dropped whole.
+        "type": meta.get("og:type") or meta.get("dc.type") or (
             _ld_text(structured, "@type").rsplit("/", 1)[-1]
             .rsplit(":", 1)[-1]),
         "image": (open_graph.get("image") or twitter.get("image")
@@ -1283,6 +1302,30 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         "coverage": meta.get("dc.coverage") or "",
         "relation": meta.get("dc.relation") or "",
         "source": meta.get("dc.source") or "",
+        # P44-EXTRACT-RAG: contributor/format/identifier
+        # complete the DC record; book/series/edition
+        # complete a chapter's citation; abstract/fulltext
+        # addresses state as links like pdf_url, resolved
+        # and never fetched (a script address stays out).
+        "contributor": ", ".join(contributors),
+        "format": meta.get("dc.format") or "",
+        "identifier": meta.get("dc.identifier") or "",
+        "book_title": (meta.get("citation_book_title")
+                       or meta.get("citation_inbook_title")
+                       or ""),
+        "series_title": meta.get("citation_series_title") or "",
+        "edition": meta.get("citation_edition") or "",
+        "abstract_url": _http_url(
+            base_url,
+            meta.get("citation_abstract_html_url") or ""),
+        "fulltext_url": _http_url(
+            base_url,
+            meta.get("citation_fulltext_html_url") or ""),
+        "technical_report_institution": (
+            meta.get("citation_technical_report_institution")
+            or ""),
+        "patent_country": (
+            meta.get("citation_patent_country") or ""),
         "prev_url": prev_url,
         "next_url": next_url,
         "license_url": license_url,
@@ -1922,15 +1965,34 @@ def _list_item(node: _Node, base_url: str, root_is_body: bool,
     return {"text": text, "checked": checked, "children": children}
 
 
+def _dl_children(node: _Node, root_is_body: bool) -> list:
+    """dt/dd children of a dl, through its div groups.
+
+    P44-EXTRACT-RAG: HTML allows <dl><div><dt>..</dt>
+    <dd>..</dd></div></dl>; reading only direct dt/dd
+    children dropped the whole definition list from
+    markdown and the lists alike."""
+    children = []
+    for child in _clean_children(node, root_is_body):
+        if not isinstance(child, _Node):
+            continue
+        if child.tag in ("dt", "dd"):
+            children.append(child)
+        elif child.tag == "div":
+            children.extend(
+                sub for sub in _clean_children(child, root_is_body)
+                if isinstance(sub, _Node)
+                and sub.tag in ("dt", "dd"))
+    return children
+
+
 def _list_items(node: _Node, base_url: str, root_is_body: bool,
                 budget: list) -> list:
     items = []
     if node.tag == "dl":
         terms: list = []
         defined = False
-        for child in _clean_children(node, root_is_body):
-            if not isinstance(child, _Node):
-                continue
+        for child in _dl_children(node, root_is_body):
             if child.tag == "dt":
                 if defined:
                     terms, defined = [], False
@@ -2011,9 +2073,7 @@ def _list_markdown(node: _Node, base_url: str, root_is_body: bool,
     if node.tag == "dl":
         terms: list = []
         defined = False
-        for child in _clean_children(node, root_is_body):
-            if not isinstance(child, _Node):
-                continue
+        for child in _dl_children(node, root_is_body):
             if child.tag == "dt":
                 if defined:
                     terms, defined = [], False
@@ -2137,7 +2197,8 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
                 described_by[desc.attrs["id"]] = text
 
     def notes_for(  # noqa: PLR0912 — one branch per constraint kind
-            control: _Node, label: str) -> str:
+            control: _Node, label: str,
+            fieldset_disabled: bool = False) -> str:
         """Published constraints on a control, stated in its
         line (P37-EXTRACT-RAG: required/min/max/placeholder/
         help were dropped, so an empty required field read
@@ -2177,7 +2238,9 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
             (control.attrs.get("placeholder") or "").split())
         if placeholder and placeholder != label:
             notes.append(f"placeholder: {placeholder}")
-        if "disabled" in control.attrs:
+        # P44-EXTRACT-RAG: a disabled fieldset disables
+        # its controls; they read as enabled choices.
+        if "disabled" in control.attrs or fieldset_disabled:
             notes.append("disabled")
         elif "readonly" in control.attrs:
             notes.append("read-only")
@@ -2210,7 +2273,9 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
 
     lines: list[str] = []
 
-    def visit(current: _Node, wrapping: str) -> None:  # noqa: PLR0912, PLR0915 — one branch per control kind
+    def visit(  # noqa: PLR0912, PLR0915 — one branch per control kind
+            current: _Node, wrapping: str,
+            fieldset_disabled: bool = False) -> None:
         for child in current.children:
             if not isinstance(child, _Node):
                 continue
@@ -2236,7 +2301,7 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
                     if method in ("get", "post", "dialog"):
                         line += f" ({method})"
                     lines.append(line)
-                visit(child, child_wrapping)
+                visit(child, child_wrapping, fieldset_disabled)
                 continue
             if child.tag == "label":
                 child_wrapping = _text_of(child, skip_tags=(
@@ -2251,9 +2316,15 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
                     (_text_of(c) for c in child.children
                      if isinstance(c, _Node)
                      and c.tag == "legend"), "")
+                # P44-EXTRACT-RAG: the group's disabled
+                # state is published honesty, like its name.
+                disabled = fieldset_disabled \
+                    or "disabled" in child.attrs
                 if legend:
-                    lines.append(f"**{legend}**")
-                visit(child, child_wrapping)
+                    lines.append(
+                        f"**{legend}**"
+                        + (" (disabled)" if disabled else ""))
+                visit(child, child_wrapping, disabled)
                 continue
             if child.tag == "select":
                 options = []
@@ -2261,8 +2332,42 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
                 # P38-EXTRACT-RAG: an optgroup's label is the
                 # published grouping (Maharashtra: Pune,
                 # Mumbai); flattening lost which state each
-                # city belonged to.
-                groups: list[tuple[str, list[str]]] = []
+                # city belonged to. P44-EXTRACT-RAG: segments
+                # keep published order (loose options before
+                # a group stated after it), a disabled
+                # option/group states as disabled instead of
+                # an available choice, and the published
+                # option value/label states beside its text
+                # (a label-only option vanished whole).
+                segments: list[tuple[str, list[str]]] = []
+
+                def option_shown(desc: _Node,
+                                 selected=selected) -> str:
+                    text = _text_of(desc)
+                    label = " ".join(
+                        (desc.attrs.get("label") or "").split())
+                    value = " ".join(
+                        (desc.attrs.get("value") or "").split())
+                    base = text or label or value
+                    if not base:
+                        return ""
+                    shown = base
+                    if text and value and value != text \
+                            and value not in text:
+                        shown = f"{text} ({value})"
+                    if "disabled" in desc.attrs:
+                        shown += " (disabled)"
+                    if "selected" in desc.attrs:
+                        selected.append(base)
+                    return shown
+
+                def add_loose(shown: str,
+                              segments=segments) -> None:
+                    if segments and not segments[-1][0]:
+                        segments[-1][1].append(shown)
+                    else:
+                        segments.append(("", [shown]))
+
                 for sub in child.children:
                     if not isinstance(sub, _Node):
                         continue
@@ -2270,50 +2375,46 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
                         label = " ".join(
                             (sub.attrs.get("label")
                              or "").split())
+                        if label and "disabled" in sub.attrs:
+                            label += " (disabled)"
                         group_options = []
                         for desc in _walk(sub):
                             if desc.tag != "option":
                                 continue
-                            text = _text_of(desc)
-                            if text:
-                                group_options.append(text)
-                                options.append(text)
-                                if "selected" in desc.attrs:
-                                    selected.append(text)
+                            shown = option_shown(desc)
+                            if shown:
+                                group_options.append(shown)
+                                options.append(shown)
                         if group_options:
-                            groups.append((label, group_options))
+                            segments.append(
+                                (label, group_options))
                     elif sub.tag == "option":
-                        text = _text_of(sub)
-                        if text:
-                            options.append(text)
-                            if "selected" in sub.attrs:
-                                selected.append(text)
+                        shown = option_shown(sub)
+                        if shown:
+                            options.append(shown)
+                            add_loose(shown)
                 if not options:
                     for desc in _walk(child):
                         if desc.tag != "option":
                             continue
-                        text = _text_of(desc)
-                        if text:
-                            options.append(text)
-                            if "selected" in desc.attrs:
-                                selected.append(text)
+                        shown = option_shown(desc)
+                        if shown:
+                            options.append(shown)
+                            add_loose(shown)
                 if options:
-                    if groups and len(options) <= 50:
+                    if any(label for label, _opts in segments) \
+                            and len(options) <= 50:
                         value = "; ".join(
                             (f"{label}: " if label else "")
                             + ", ".join(group_options)
-                            for label, group_options in groups)
-                        loose = [option for option in options
-                                 if all(option not in go
-                                        for _l, go in groups)]
-                        if loose:
-                            value += "; " + ", ".join(loose)
+                            for label, group_options in segments)
                     else:
-                        shown = options[:50]
-                        value = ", ".join(shown)
-                        if len(options) > len(shown):
+                        shown_options = options[:50]
+                        value = ", ".join(shown_options)
+                        if len(options) > len(shown_options):
                             value += (
-                                f", and {len(options) - len(shown)}"
+                                f", and "
+                                f"{len(options) - len(shown_options)}"
                                 " more options")
                     if selected:
                         value += " (selected: " \
@@ -2322,7 +2423,8 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
                     lines.append(
                         (f"- {label}: {value}" if label
                          else f"- {value}")
-                        + notes_for(child, label))
+                        + notes_for(child, label,
+                                    fieldset_disabled))
                 continue
             if child.tag == "datalist":
                 continue  # stated on its input's line
@@ -2336,7 +2438,7 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
                     lines.append(
                         (f"- {label}: {value}".rstrip()
                          if label else f"- {value}")
-                        + notes_for(child, label))
+                        + notes_for(child, label, fieldset_disabled))
                 continue
             if child.tag == "textarea":
                 value = " ".join(
@@ -2350,7 +2452,7 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
                     lines.append(
                         (f"- {label}: {shown}".rstrip()
                          if label else f"- {shown}")
-                        + notes_for(child, label))
+                        + notes_for(child, label, fieldset_disabled))
                 continue
             if child.tag == "input":
                 kind = (child.attrs.get("type")
@@ -2373,7 +2475,7 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
                     lines.append(
                         (f"- {label}: {value}" if label
                          else f"- {value}")
-                        + notes_for(child, label))
+                        + notes_for(child, label, fieldset_disabled))
                     continue
                 if kind in ("hidden", "password",
                             "submit", "button", "reset", "image"):
@@ -2394,20 +2496,26 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
                         value = ""  # the HTML default, no choice
                     shown = (f"{value} ({state})" if value
                              else state)
+                    # P44-EXTRACT-RAG: required/disabled/help
+                    # state beside the choice, like every
+                    # other control; it vanished whole.
                     lines.append(
-                        f"- {label}: {shown}" if label
-                        else f"- {shown}")
+                        (f"- {label}: {shown}" if label
+                         else f"- {shown}")
+                        + notes_for(child, label,
+                                    fieldset_disabled))
                     continue
                 value = " ".join(
                     (child.attrs.get("value") or "").split())
-                notes = notes_for(child, label)
+                notes = notes_for(child, label,
+                                  fieldset_disabled)
                 if label or value or notes:
                     lines.append(
                         (f"- {label}: {value}".rstrip()
                          if label else f"- {value}")
                         + notes)
                 continue
-            visit(child, child_wrapping)
+            visit(child, child_wrapping, fieldset_disabled)
 
     visit(node, "")
     return lines
@@ -2496,15 +2604,27 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
         elif tag == "hr":
             blocks.append("---")
         elif tag == "figure":
+            # P44-EXTRACT-RAG: every figure image states in
+            # markdown; keeping only the first left a
+            # gallery figure's other images in the images
+            # list only, where the text reader never saw
+            # them. A picture's fallback img is not a
+            # second image (P31).
             lines = []
+            picture_img_ids = {
+                id(desc) for node in _walk(child)
+                if node.tag == "picture"
+                for desc in _walk(node) if desc.tag == "img"}
             for desc in _walk(child):
-                if desc.tag == "img" and _image_url(desc):
+                if desc.tag == "picture":
+                    rendered = _picture_markdown(desc, base_url)
+                    if rendered:
+                        lines.append(rendered)
+                elif desc.tag == "img" \
+                        and id(desc) not in picture_img_ids \
+                        and _image_url(desc):
                     lines.append(_inline(_wrap(desc), base_url,
                                          root_is_body).strip())
-                    break
-                if desc.tag == "picture":
-                    lines.append(_picture_markdown(desc, base_url))
-                    break
             caption = next((_text_of(n) for n in _walk(child)
                             if n.tag == "figcaption"), "")
             if lines:
@@ -2640,7 +2760,7 @@ _JS_PHRASES = (
     "enable javascript", "javascript is required",
     "javascript to run this app", "requires javascript",
 )
-def _ld_plain(value) -> str:
+def _ld_plain(value) -> str:  # noqa: PLR0911 — one return per value shape
     """Plain text of a JSON-LD value (string / {text|name} / list)."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return str(value)
@@ -2648,6 +2768,16 @@ def _ld_plain(value) -> str:
         text = _strip_html_fragment(value) if "<" in value else value
         return " ".join(text.split())
     if isinstance(value, dict):
+        # P44-EXTRACT-RAG: a named place with an address
+        # stated only its name (birthPlace/foundingLocation
+        # beside an Event location, which kept both).
+        if "address" in value:
+            name = _ld_plain(value.get("name"))
+            address = _ld_address(value)
+            if name and address and name not in address:
+                return f"{name}, {address}"
+            if name or address:
+                return name or address
         for key in ("text", "name", "description"):
             text = _ld_plain(value.get(key))
             if text:
@@ -3440,7 +3570,24 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    ("Work hours", "workHours"),
                                    ("Industry", "industry"),
                                    ("Occupation",
-                                    "occupationalCategory")):
+                                    "occupationalCategory"),
+                                   # P44-EXTRACT-RAG: start
+                                   # date, incentive and the
+                                   # clearance/physical/
+                                   # sensory/commitment
+                                   # requirements decide who
+                                   # can take the job.
+                                   ("Starts", "jobStartDate"),
+                                   ("Incentive",
+                                    "incentiveCompensation"),
+                                   ("Clearance",
+                                    "securityClearanceRequirement"),
+                                   ("Physical",
+                                    "physicalRequirement"),
+                                   ("Sensory",
+                                    "sensoryRequirement"),
+                                   ("Commitments",
+                                    "specialCommitments")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3453,6 +3600,14 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     item.get("applicantLocationRequirements"))
                 if eligible:
                     facts.append(f"Applicants from: {eligible}")
+                # P44-EXTRACT-RAG: direct apply (on this
+                # site) vs applying elsewhere is the
+                # posting's own published route.
+                direct = item.get("directApply")
+                if direct is True:
+                    facts.append("Direct apply: yes")
+                elif direct is False:
+                    facts.append("Direct apply: no")
             elif kind == "Course":
                 provider = _ld_plain(item.get("provider"))
                 if provider:
@@ -3467,7 +3622,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                        ("Starts", "startDate"),
                                        ("Ends", "endDate"),
                                        ("Instructor",
-                                        "instructor")):
+                                        "instructor"),
+                                       # P44-EXTRACT-RAG:
+                                       # where this instance
+                                       # runs, beside its mode.
+                                       ("Location",
+                                        "location")):
                         value = _ld_plain(instance.get(key))
                         if value:
                             facts.append(f"{label}: {value}")
@@ -3488,7 +3648,11 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         # P43-EXTRACT-RAG: the credential
                         # awarded is why a student takes it.
                         ("Credential",
-                         "occupationalCredentialAwarded")):
+                         "occupationalCredentialAwarded"),
+                        # P44-EXTRACT-RAG: prerequisites
+                        # decide who can enrol.
+                        ("Prerequisites",
+                         "coursePrerequisites")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3498,6 +3662,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                 if time_required:
                     facts.append(
                         f"Time required: {time_required}")
+                # P44-EXTRACT-RAG: financial-aid eligibility
+                # is a published fact a student acts on.
+                aid = item.get("financialAidEligible")
+                if aid is True:
+                    facts.append("Financial aid: eligible")
+                elif aid is False:
+                    facts.append("Financial aid: not eligible")
                 facts.extend(_offer_facts(item.get("offers")))
             elif kind == "Book":
                 for label, key in (("Author", "author"),
@@ -3511,7 +3682,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    # illustrator/translator
                                    # beside the author.
                                    ("Illustrator", "illustrator"),
-                                   ("Translator", "translator")):
+                                   ("Translator", "translator"),
+                                   # P44-EXTRACT-RAG: editor/
+                                   # genre/series beside the
+                                   # author.
+                                   ("Editor", "editor"),
+                                   ("Genre", "genre"),
+                                   ("Series", "isPartOf")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3522,6 +3699,13 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     facts.append(
                         "Format: "
                         + book_format.rsplit("/", 1)[-1])
+                # P44-EXTRACT-RAG: an abridged edition read
+                # as the full text when this dropped.
+                abridged = item.get("abridged")
+                if abridged is True:
+                    facts.append("Abridged: yes")
+                elif abridged is False:
+                    facts.append("Abridged: no")
             elif kind == "VideoObject":
                 duration = _ld_duration(item.get("duration"))
                 if duration:
@@ -3768,7 +3952,17 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    # the job title.
                                    ("Award", "award"),
                                    ("Languages",
-                                    "knowsLanguage")):
+                                    "knowsLanguage"),
+                                   # P44-EXTRACT-RAG: birth/
+                                   # death place and date,
+                                   # membership and occupation
+                                   # beside the job title.
+                                   ("Born in", "birthPlace"),
+                                   ("Died", "deathDate"),
+                                   ("Died in", "deathPlace"),
+                                   ("Member of", "memberOf"),
+                                   ("Occupation",
+                                    "hasOccupation")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3790,7 +3984,25 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    # and published profile
                                    # links beside founding.
                                    ("Founder", "founder"),
-                                   ("Profile", "sameAs")):
+                                   ("Profile", "sameAs"),
+                                   # P44-EXTRACT-RAG: legal
+                                   # name/parent/founding place/
+                                   # dissolution/area served/
+                                   # award/knowledge are the
+                                   # organisation's identity; a
+                                   # shell stating only those
+                                   # was refused whole.
+                                   ("Legal name", "legalName"),
+                                   ("Parent",
+                                    "parentOrganization"),
+                                   ("Founded in",
+                                    "foundingLocation"),
+                                   ("Dissolved",
+                                    "dissolutionDate"),
+                                   ("Area served", "areaServed"),
+                                   ("Award", "award"),
+                                   ("Knows about",
+                                    "knowsAbout")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3908,7 +4120,21 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                                    ("Published", "datePublished"),
                                    ("Coverage", "temporalCoverage"),
                                    ("Area", "spatialCoverage"),
-                                   ("Licence", "license")):
+                                   ("Licence", "license"),
+                                   # P44-EXTRACT-RAG: version/
+                                   # identifier/keywords/size/
+                                   # technique/funder/catalog
+                                   # are how a dataset is
+                                   # found and judged.
+                                   ("Version", "version"),
+                                   ("Identifier", "identifier"),
+                                   ("Keywords", "keywords"),
+                                   ("Size", "size"),
+                                   ("Technique",
+                                    "measurementTechnique"),
+                                   ("Funder", "funder"),
+                                   ("Catalog",
+                                    "includedInDataCatalog")):
                     value = _ld_plain(item.get(key))
                     if value:
                         facts.append(f"{label}: {value}")
@@ -3922,6 +4148,14 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     variables = _ld_plain(variables)
                 if variables:
                     facts.append(f"Variables: {variables}")
+                # P44-EXTRACT-RAG: a closed dataset read
+                # as open when access dropped, like an
+                # article's paywall (P40).
+                free = item.get("isAccessibleForFree")
+                if free is True:
+                    facts.append("Access: free")
+                elif free is False:
+                    facts.append("Access: not free")
                 distributions = item.get("distribution")
                 if isinstance(distributions, dict):
                     distributions = [distributions]
