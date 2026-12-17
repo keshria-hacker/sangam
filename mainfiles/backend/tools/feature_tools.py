@@ -1054,6 +1054,9 @@ async def set_telling_preferences_handler(
     if sources is not None and not isinstance(sources, dict):
         return {"error": "sources must be an object of on/off "
                          "switches. Nothing was changed."}
+    if timezone and not isinstance(timezone, str):
+        return {"error": "timezone must be text like Asia/Kolkata. "
+                         "Nothing was changed."}
     from ..telling import load_prefs, save_prefs, validate_prefs
 
     async with AsyncSessionLocal() as db:
@@ -1972,11 +1975,18 @@ async def set_automation_enabled_handler(
     owner_id = _owner()
     if not owner_id:
         return {"error": _OWNER_ERROR}
+    # FIX4-JARVIS: bool("false") is True — a weak model's string
+    # must never turn a schedule ON.
+    if not isinstance(enabled, bool):
+        return {"error": "enabled must be true or false. "
+                         "Nothing was changed."}
+    if not isinstance(automation_id, str) or not automation_id.strip():
+        return {"error": "automation_id must be text"}
     from ..automations import compute_next_run, config_timezone
     from ..models import Automation
 
     async with AsyncSessionLocal() as db:
-        auto = await db.get(Automation, automation_id)
+        auto = await db.get(Automation, automation_id.strip())
         if auto is None or auto.user_id != owner_id:
             return {"error": "Automation not found"}
         previous_enabled = bool(auto.enabled)
@@ -1989,6 +1999,9 @@ async def set_automation_enabled_handler(
             auto.next_run = compute_next_run(
                 auto.trigger, auto.expires_at,
                 tz_name=config_timezone(config))
+        else:
+            # FIX4-JARVIS: turning off left a stale next_run behind.
+            auto.next_run = None
         # P48-UNDO: previous on/off state, same transaction.
         from ..undo_journal import journal_add
 
@@ -2539,6 +2552,7 @@ list_extensions_tool = ToolDefinition(
 #   never returned to the model.
 # ---------------------------------------------------------------------------
 
+_WF_RUN_TASKS: set = set()
 _WF_SPEND_NODE_TYPES = frozenset({
     "llm", "agent", "skill", "image_generate", "voice_speak",
     "workflow"})
@@ -2643,6 +2657,15 @@ async def _wf_once(  # noqa: PLR0913 — all inputs named, helper precedent
 
 def _wf_validated(definition: Any) -> tuple[dict | None, str | None]:
     """Repair shape slips, then validate_definition decides."""
+    if isinstance(definition, dict) and \
+            "[redacted — never journaled]" in json.dumps(
+                definition, default=str, ensure_ascii=False):
+        # FIX4-JARVIS: a definition copied from a redacted read must
+        # not overwrite the real secret with the placeholder.
+        return None, ("That definition contains a redacted secret "
+                      "placeholder, so saving it would destroy the "
+                      "real secret. Edit that step in Work > "
+                      "Workflows — nothing was saved.")
     from ..workflows import (
         WorkflowError,
         check_template_refs,
@@ -2715,8 +2738,19 @@ async def get_workflow_handler(workflow_id: str) -> dict[str, Any]:
             return {"error": "Workflow not found. Use "
                              "list_automations to see your workflows."}
         definition = _wf_definition_of(wf)
-        return {"ok": True, "workflow": _wf_out(wf),
-                "definition": definition}
+        # FIX4-JARVIS: the definition can carry http Authorization
+        # headers / api keys in node config — never hand those to
+        # the model (webhook secrets were already withheld).
+        from ..undo_journal import scrub_payload
+
+        clean = scrub_payload(definition)
+        result = {"ok": True, "workflow": _wf_out(wf),
+                  "definition": clean}
+        if clean != definition:
+            result["note"] = (
+                "Secret values in the definition are redacted here; "
+                "edit those steps in Work > Workflows.")
+        return result
 
 
 get_workflow_tool = ToolDefinition(
@@ -2905,10 +2939,13 @@ async def _wf_apply_update(owner_id: str, workflow_id: str,
                 trigger=new_trigger,
                 # enabled is deliberately untouched: editing never
                 # activates (or deactivates) a workflow.
+                # FIX4-JARVIS: manual/event triggers have no next
+                # run; keeping the stale instant could fire the
+                # workflow on its old schedule.
                 next_run=(parse_schedule(new_trigger)
                           if seen[4] and new_trigger != "manual"
                           and not new_trigger.startswith("event:")
-                          else (wf.next_run if seen[4] else None)),
+                          else None),
                 updated_at=datetime.now(UTC)))
         if result.rowcount != 1:
             await db.rollback()
@@ -3071,6 +3108,10 @@ async def set_workflow_enabled_handler(
         return {"error": _OWNER_ERROR}
     if not isinstance(workflow_id, str) or not workflow_id.strip():
         return {"error": "workflow_id must be text"}
+    if not isinstance(enabled, bool):
+        # FIX4-JARVIS: bool("false") activated workflows.
+        return {"error": "enabled must be true or false. "
+                         "Nothing was changed."}
     from ..automations import parse_schedule
     from ..models import Workflow
 
@@ -3279,12 +3320,23 @@ async def run_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0915 — gate, claim
             )
             from ..single_call_once import model_is_local_or_free
 
-            model = next(
-                ((n.get("config") or {}).get("model") for n in spend
-                 if isinstance(n.get("config"), dict)
-                 and (n.get("config") or {}).get("model")), None) \
-                or await _wf_default_model(owner_id)
-            if model and not model_is_local_or_free(model):
+            # FIX4-JARVIS: reserve when ANY spend step can bill —
+            # checking only the first step's model let a local first
+            # step hide a paid second step from the budget gate.
+            node_models = [
+                (n.get("config") or {}).get("model") for n in spend
+                if isinstance(n.get("config"), dict)
+                and (n.get("config") or {}).get("model")]
+            default_model = await _wf_default_model(owner_id)
+            models = node_models or ([default_model] if default_model
+                                     else [])
+            if any(not model_is_local_or_free(m) for m in models) \
+                    or (len(node_models) < len(spend)
+                        and default_model
+                        and not model_is_local_or_free(default_model)):
+                model = next(
+                    (m for m in models
+                     if not model_is_local_or_free(m)), default_model)
                 estimate = worst_case_estimate(
                     json.dumps(definition, default=str)[:6000]
                     + json.dumps(input, default=str)[:2000],
@@ -3347,6 +3399,10 @@ async def run_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0915 — gate, claim
     # honestly reports "running" — never a fake success.
     task = asyncio.create_task(
         execute_workflow_run_background(run_id, owner_id))
+    # FIX4-JARVIS: keep a strong reference — an unreferenced task
+    # can be garbage-collected mid-run after the bounded wait.
+    _WF_RUN_TASKS.add(task)
+    task.add_done_callback(_WF_RUN_TASKS.discard)
     terminal = {"succeeded", "succeeded_with_errors", "failed",
                 "awaiting_input", "paused", "cancelled",
                 "interrupted"}
@@ -3708,13 +3764,13 @@ async def _resolve_agent(owner_id: str, ref: Any):
     for agent in agents:
         if agent.id == ref:
             return agent, None
-    exact = [a for a in agents if a.name.lower() == ref.lower()]
+    exact = [a for a in agents if (a.name or "").lower() == ref.lower()]
     if len(exact) == 1:
         return exact[0], None
-    partial = [a for a in agents if ref.lower() in a.name.lower()]
+    partial = [a for a in agents if ref.lower() in (a.name or "").lower()]
     if len(partial) == 1:
         return partial[0], None
-    names = ", ".join(a.name for a in agents[:10])
+    names = ", ".join(a.name or a.id for a in agents[:10])
     if len(partial) > 1 or len(exact) > 1:
         return None, (f"More than one agent matches '{ref}'. "
                       f"Which one? Your agents: {names}.")
@@ -3750,6 +3806,8 @@ async def delegate_to_agent_handler(  # noqa: PLR0911,PLR0913 — tool args name
         return {"error": "task is too long (max 20000 characters)"}
     if goal is not None and not isinstance(goal, str):
         return {"error": "goal must be text"}
+    if goal is not None and len(goal) > 1000:
+        return {"error": "goal is too long (max 1000 characters)"}
     if model is not None and not isinstance(model, str):
         return {"error": "model must be a model id (text)"}
     if max_cost_usd is not None and (
@@ -3764,6 +3822,11 @@ async def delegate_to_agent_handler(  # noqa: PLR0911,PLR0913 — tool args name
             not isinstance(checklist, list)
             or not all(isinstance(i, str) for i in checklist)):
         return {"error": "checklist must be a list of text items"}
+    if checklist is not None and (
+            len(checklist) > 20
+            or any(len(i) > 300 for i in checklist)):
+        return {"error": "checklist is at most 20 items of 300 "
+                         "characters each"}
     key, key_error = _wf_clean_key(idempotency_key)
     if key_error:
         return {"error": key_error}
@@ -3943,6 +4006,20 @@ async def cancel_delegation_handler(run_id: str = "") -> dict[str, Any]:
     from ..api_routes.agents_routes import cancel_delegated_run
 
     stopped_live = await cancel_delegated_run(run_id)
+    if stopped_live:
+        from ..api_routes.agents_routes import delegated_task_for
+
+        if delegated_task_for(run_id) is not None:
+            # FIX4-JARVIS: cancel was requested but the run outlived
+            # the bounded wait — closing the row "cancelled" while
+            # it still spends would lie. Report it honestly.
+            run, agent_name = await _delegation_row(owner_id, run_id)
+            return {"ok": True,
+                    "delegation": _delegation_out(run, agent_name),
+                    "note": ("Stop requested; the agent is still "
+                             "finishing its current step. Ask again "
+                             "in a moment — Sangam will tell you "
+                             "when it stops.")}
     run, agent_name = await _delegation_row(owner_id, run_id)
     if run is not None and run.status not in _DELEGATION_TERMINAL:
         # No live task in this process (restart) or it outlived

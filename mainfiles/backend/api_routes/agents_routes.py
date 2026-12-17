@@ -163,6 +163,32 @@ def _policy_to_require_approval(policy: str, tool_names: list[str]) -> list[str]
     return None
 
 
+def _agent_tool_names(agent) -> list[str]:
+    """Stored tool list, fail-closed (FIX4-JARVIS).
+
+    Empty/absent means the default chat tools (creation semantics).
+    A corrupt stored list — broken JSON, a non-list, unhashable
+    entries — used to fall back to the FULL default tool set, so a
+    restricted agent silently gained every tool. It now refuses
+    plainly until the agent is fixed, like a corrupt cost cap.
+    """
+    raw = agent.tool_names
+    if not raw:
+        return list(CHAT_AGENT_TOOLS)
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, TypeError, RecursionError):
+        raise ValueError(
+            "This agent's tool list is damaged, so the task was "
+            "not started. Fix it in the agent settings.") from None
+    if not isinstance(parsed, list) or not all(
+            isinstance(t, str) for t in parsed):
+        raise ValueError(
+            "This agent's tool list is damaged, so the task was "
+            "not started. Fix it in the agent settings.")
+    return [t for t in parsed if t in ALL_TOOLS] or list(CHAT_AGENT_TOOLS)
+
+
 async def _snapshot_version(db: AsyncSession, agent: CustomAgent) -> None:
     """Append the agent's current config as its config_version row."""
     existing = await db.scalar(select(CustomAgentVersion).where(
@@ -681,10 +707,9 @@ async def route_dry_run(payload: DryRouteIn,
         model_id = agent.model_id or await llm.default_model_id(
             db, user_id=current_user.id)
         try:
-            tools = json.loads(agent.tool_names) if agent.tool_names else []
-        except (ValueError, TypeError):
-            tools = []
-        tools = [t for t in tools if t in ALL_TOOLS] or CHAT_AGENT_TOOLS
+            tools = _agent_tool_names(agent)
+        except ValueError:
+            tools = []  # preview matches the fail-closed run
         bound = parse_json_list(agent.skill_names)
         model_bound = await _model_bound_skills(db, current_user.id, model_id)
         _block, applied, missing = skill_context(
@@ -1183,10 +1208,9 @@ async def run_custom_agent(agent_id: str, payload: AgentRunIn,  # noqa: PLR0912,
     if not model_id:
         raise HTTPException(status_code=400, detail="No model available")
     try:
-        tool_names = json.loads(agent.tool_names) if agent.tool_names else []
-    except (ValueError, TypeError):
-        tool_names = []
-    tool_names = [t for t in tool_names if t in ALL_TOOLS] or CHAT_AGENT_TOOLS
+        tool_names = _agent_tool_names(agent)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     # P8-AGENT-1: read_only tier strips write tools before the loop.
     tool_names = effective_tools(agent.approval_policy, tool_names)
     # P33-AUTO-AGENT: corrupt stored caps fail closed here too
@@ -1546,11 +1570,7 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
                 status, error = "error", "Agent no longer exists"
             else:
                 agent_name = agent.name
-                try:
-                    tool_names = json.loads(agent.tool_names) if agent.tool_names else []
-                except (ValueError, TypeError):
-                    tool_names = []
-                tool_names = [t for t in tool_names if t in ALL_TOOLS] or CHAT_AGENT_TOOLS
+                tool_names = _agent_tool_names(agent)
                 tool_names = effective_tools(agent.approval_policy, tool_names)
                 # P32-AUTO-AGENT: a corrupt stored cap fails the
                 # recorded run plainly instead of spending uncapped
@@ -1600,26 +1620,37 @@ async def _run_delegated(*, agent_id: str, user_id: str, task: str,  # noqa: PLR
     except Exception as exc:  # noqa: BLE001 — terminal record must still land
         status, error = "error", str(exc)
     finally:
+        # FIX4-JARVIS: each terminal step is isolated — one failing
+        # (egress/close/diary/settle/claim) must not skip the rest
+        # and leave the run "running", the budget hold leaked, or
+        # the context tokens unreset.
+        async def _step(coro) -> None:
+            try:
+                await coro
+            except Exception:  # noqa: BLE001 — next step still runs
+                pass
+
         # P32 seam: egress first — once close_run shows the run
         # done in Runs, its egress record must already exist.
-        await record_agent_run_egress(
+        await _step(record_agent_run_egress(
             user_id=user_id, run_id=run_id or "", model_id=model_id,
-            task_chars=len(task), tool_names=tool_names)
-        await close_run(run_id, user_id,
-                        RunOutcome(status=status, error=error, steps=steps),
-                        latest_usage)
-        await _record_run_diary(agent_id, user_id, task, status)
+            task_chars=len(task), tool_names=tool_names))
+        await _step(close_run(
+            run_id, user_id,
+            RunOutcome(status=status, error=error, steps=steps),
+            latest_usage))
+        await _step(_record_run_diary(agent_id, user_id, task, status))
         _tokens = int(latest_usage.get("total_tokens") or 0)
         _cost = float(latest_usage.get("cost_usd") or 0.0)
-        await settle_budget_reservations(
-            budget_reservation_ids, _tokens, _cost)
+        await _step(settle_budget_reservations(
+            budget_reservation_ids, _tokens, _cost))
         # P32-AUTO-AGENT: close the intent claim with the run's
         # real outcome so a later replay answers truthfully and
         # the claim can prune after retention.
-        await complete_run_idempotency(
+        await _step(complete_run_idempotency(
             claim_id, "done" if status == "done" else "failed",
             resource_id=run_id, outcome=status,
-            detail=error or "")
+            detail=error or ""))
         try:
             from ..database import AsyncSessionLocal as _ASL
             from ..notifications import record_notification

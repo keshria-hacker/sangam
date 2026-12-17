@@ -537,3 +537,140 @@ def test_night_stale_running_null_started_recovers(tmp_path, monkeypatch):
             assert item.status == "interrupted"
 
     _run(_go())
+
+
+# --- workflow / delegate / settings / surface ------------------------------
+
+def _run_as(owner_id, coro):
+    from backend.auth import tool_owner_id
+
+    async def _wrap():
+        token = tool_owner_id.set(owner_id)
+        try:
+            return await coro
+        finally:
+            tool_owner_id.reset(token)
+
+    return asyncio.run(_wrap())
+
+
+def test_workflow_enabled_string_false_never_activates(tmp_path, monkeypatch):
+    from backend.database import AsyncSessionLocal
+    from backend.models import Automation, Workflow
+    from backend.tools.feature_tools import (
+        set_automation_enabled_handler,
+        set_workflow_enabled_handler,
+    )
+
+    owner = _db(tmp_path, monkeypatch)
+
+    async def _seed():
+        async with AsyncSessionLocal() as db:
+            db.add(Workflow(id="wf1", user_id=owner, name="W",
+                            definition_json="{}", trigger="daily@08:00",
+                            enabled=False))
+            db.add(Automation(id="au1", user_id=owner, name="A",
+                              trigger="daily", action="chat",
+                              config_json="{}", enabled=True,
+                              next_run=datetime(2026, 12, 18, 8, 0)))
+            await db.commit()
+
+    _run(_seed())
+    result = _run_as(owner, set_workflow_enabled_handler("wf1", "false"))
+    assert "error" in result
+    result = _run_as(owner, set_automation_enabled_handler("au1", "false"))
+    assert "error" in result
+    # Real off clears the stale next_run.
+    result = _run_as(owner, set_automation_enabled_handler("au1", False))
+    assert result["ok"] is True
+
+    async def _check():
+        async with AsyncSessionLocal() as db:
+            wf = await db.get(Workflow, "wf1")
+            auto = await db.get(Automation, "au1")
+            assert wf.enabled is False
+            assert auto.enabled is False and auto.next_run is None
+
+    _run(_check())
+
+
+def test_get_workflow_redacts_definition_secrets(tmp_path, monkeypatch):
+    from backend.database import AsyncSessionLocal
+    from backend.models import Workflow
+    from backend.tools.feature_tools import (
+        get_workflow_handler,
+        update_workflow_handler,
+    )
+
+    owner = _db(tmp_path, monkeypatch)
+    definition = {"nodes": [
+        {"id": "start", "type": "trigger", "config": {"kind": "manual"}},
+        {"id": "call", "type": "http_request", "config": {
+            "url": "https://example.invalid",
+            "headers": {"Authorization": "Bearer sekret-value-123"}}},
+    ], "edges": [{"from": "start", "to": "call"}]}
+
+    async def _seed():
+        import json as _json
+
+        async with AsyncSessionLocal() as db:
+            db.add(Workflow(id="wf2", user_id=owner, name="Hook",
+                            definition_json=_json.dumps(definition),
+                            trigger="manual", enabled=False))
+            await db.commit()
+
+    _run(_seed())
+    result = _run_as(owner, get_workflow_handler("wf2"))
+    assert result["ok"] is True
+    assert "sekret-value-123" not in str(result)
+    # Saving the redacted copy back is refused, secret survives.
+    refused = _run_as(owner, update_workflow_handler(
+        "wf2", definition=result["definition"]))
+    assert "error" in refused and "redacted" in refused["error"]
+
+
+def test_delegate_corrupt_tool_names_fail_closed():
+    from types import SimpleNamespace
+
+    import pytest
+    from backend.api_routes.agents_routes import _agent_tool_names
+
+    with pytest.raises(ValueError, match="tool list is damaged"):
+        _agent_tool_names(SimpleNamespace(tool_names="{not json"))
+    with pytest.raises(ValueError, match="tool list is damaged"):
+        _agent_tool_names(SimpleNamespace(tool_names='[{"x": 1}]'))
+    # Empty still means the default set (creation semantics).
+    assert _agent_tool_names(SimpleNamespace(tool_names="[]"))
+    assert _agent_tool_names(SimpleNamespace(
+        tool_names='["web_search"]')) == ["web_search"]
+
+
+def test_settings_coerce_and_switch_auto_and_surface_underscore(
+        tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock, patch
+    from types import SimpleNamespace
+
+    from backend.capability_manifest import resolve_surface
+    from backend.tools.surface_tools import (
+        _coerce_setting_value,
+        switch_model_handler,
+    )
+
+    assert resolve_surface("create_image") == "create.image"
+    assert resolve_surface("work_night") == "work.night"
+    assert _coerce_setting_value("fontSize", True)[0] is False
+    assert _coerce_setting_value("fontSize", "nan")[0] is False
+    assert _coerce_setting_value("fontSize", float("inf"))[0] is False
+    assert _coerce_setting_value("fontSize", "16") == (True, 16)
+
+    owner = _db(tmp_path, monkeypatch)
+    models = [SimpleNamespace(
+        id="cloud-1", name="Cloud One", provider_id="openai",
+        provider="openai",
+        capabilities=SimpleNamespace(tools=True))]
+    with patch("backend.llm.list_models",
+               new=AsyncMock(return_value=models)):
+        result = _run_as(owner, switch_model_handler("auto"))
+    assert result["ok"] is True
+    assert result["model_id"] == ""
+    assert "Auto" in result["message"]

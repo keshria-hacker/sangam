@@ -496,6 +496,11 @@ def resolve_surface(raw: str) -> str | None:
     key = re.sub(r"\s+(tab|page|section|surface|screen)$", "", key)
     if raw.strip() in SURFACES:
         return raw.strip()
+    # FIX4-JARVIS: weak models write create_image / work_night for
+    # the dotted surface ids.
+    dotted = raw.strip().lower().replace("_", ".")
+    if dotted in SURFACES:
+        return dotted
     return _ALIAS_TO_SURFACE.get(key)
 
 
