@@ -6133,3 +6133,19 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .image-gen-row{flex-wrap:wrap;}
   .image-gen-row .provider-key-input{min-width:0;flex:1 1 140px;}
 }
+
+/* P44-UI37 mobile: Calendar day numbers/chips/"+N more", the Email
+   bulk-select hit area and Automations enable switches were under
+   the 44px touch floor on coarse pointers. Desktop unchanged; the
+   switch track keeps its visual size inside a 44px hit area. */
+@media (pointer:coarse){
+  .calendar-daynum,.calendar-chip,.calendar-more{min-height:44px;display:inline-flex;align-items:center;}
+  .calendar-daynum{min-width:44px;justify-content:center;}
+  .calendar-chip{max-width:100%;}
+  .email-check{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;flex:none;cursor:pointer;}
+  .email-row-wrap input[type="checkbox"]{margin-top:0;}
+  .automations .auto-toggle{min-width:44px;min-height:44px;align-items:center;justify-content:center;}
+  .calendar-page :is(select,input:not([type="checkbox"]):not([type="color"])),
+  .email-page :is(select,input:not([type="checkbox"]):not([type="file"])),
+  .automations :is(select,input:not([type="checkbox"])){min-height:44px;}
+}

@@ -46,6 +46,7 @@ export const SETTINGS_CORE = [
   ["messageSpacing","select","comfortable",["compact","comfortable","roomy"]],
   ["codeLinesWrap","boolean",false,[]],
   ["analyticsDefaultRange","select","14",["7","14","30"]],
+  ["calendarDefaultView","select","month",["month","week","agenda"]],
   ["composerSendKey","select","auto",["auto","enter","modifier"]],
   ["composerSize","select","compact",["compact","comfortable","roomy"]],
   ["composerPlaceholder","string","",[]],
