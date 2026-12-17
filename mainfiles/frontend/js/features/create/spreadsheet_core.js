@@ -6881,6 +6881,269 @@ class Evaluator {
     return complexResult(
       ...complexDivide(numR, numI, denR, denI), suffix);
   }
+  p46Call(name, args, sheetIdx) {
+    // P46-OFFICE: the recorded tail — SUMX2MY2/
+    // SUMX2PY2/SUMXMY2, RANDARRAY and ARRAYTOTEXT/
+    // VALUETOTEXT/NUMBERVALUE, mirroring Python
+    // _p46_call exactly, including where Excel wins
+    // over LibreOffice (NUMBERVALUE empty text is
+    // 0, only a separator's first character counts,
+    // omitted separators are "." and ","). SUMX*
+    // ride bare in files; NUMBERVALUE rides _xlfn.
+    // in XLSX and bare in ODS; RANDARRAY
+    // (_xlfn._xlws.) and ARRAYTOTEXT/VALUETOTEXT
+    // (_xlfn.) are preserved under those spellings
+    // in ODS, where LibreOffice 24.2 reads them
+    // #NAME? and the export note names them.
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    if (['SUMX2MY2', 'SUMX2PY2', 'SUMXMY2'].includes(name)) {
+      arity(2);
+      const grids = args.map((a) => this.grid(a, sheetIdx));
+      const rows = grids[0].length;
+      const cols = grids[0][0].length;
+      if (grids[1].length !== rows
+          || grids[1][0].length !== cols) {
+        throw new CellError('#VALUE!');
+      }
+      const element = (value) => (value instanceof Date
+        ? aNumber(value) : toNumber(value));
+      let total = 0;
+      for (let r = 0; r < rows; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          const x = element(grids[0][r][c]);
+          const y = element(grids[1][r][c]);
+          if (name === 'SUMX2MY2') total += x * x - y * y;
+          else if (name === 'SUMX2PY2') total += x * x + y * y;
+          else total += (x - y) * (x - y);
+        }
+      }
+      return guard(total);
+    }
+    if (name === 'RANDARRAY') {
+      // Volatile, honestly, like RAND (P37-OFFICE).
+      arity(0, 5);
+      const dimension = (i) => {
+        if (i >= args.length) return 1;
+        const raw = scalar(i);
+        if (raw === MISSING) return 1;
+        if (raw === null || raw === undefined) {
+          throw new CellError('#CALC!');
+        }
+        return Math.trunc(toNumber(raw));
+      };
+      const rows = dimension(0);
+      const cols = dimension(1);
+      if (rows < 1 || cols < 1) {
+        throw new CellError('#CALC!');
+      }
+      if (rows * cols > MAX_RANGE_CELLS) {
+        throw new CellError('#VALUE!');
+      }
+      const bound = (i, fallback) => {
+        if (i >= args.length) return fallback;
+        const raw = scalar(i);
+        if (raw === MISSING || raw === null
+            || raw === undefined) return fallback;
+        return toNumber(raw);
+      };
+      const low = bound(2, 0);
+      const high = bound(3, 1);
+      let whole = false;
+      if (args.length === 5) {
+        const raw = scalar(4);
+        if (raw !== MISSING && raw !== null
+            && raw !== undefined) whole = toBool(raw);
+      }
+      if (low > high) throw new CellError('#VALUE!');
+      if (whole && (Math.trunc(low) !== low
+          || Math.trunc(high) !== high)) {
+        throw new CellError('#VALUE!');
+      }
+      const values = Array.from(
+        { length: rows * cols }, () => (whole
+          ? low + Math.floor(
+            Math.random() * (high - low + 1))
+          : guard(low + Math.random() * (high - low))));
+      return makeArray(values, rows, cols);
+    }
+    if (name === 'ARRAYTOTEXT' || name === 'VALUETOTEXT') {
+      arity(1, 2);
+      let fmt = 0;
+      if (args.length === 2) {
+        const raw = scalar(1);
+        if (raw !== MISSING && raw !== null
+            && raw !== undefined) {
+          fmt = Math.trunc(toNumber(raw));
+        }
+        if (fmt !== 0 && fmt !== 1) {
+          throw new CellError('#VALUE!');
+        }
+      }
+      const render = (value) => {
+        // Errors render as their code text, as in
+        // Excel — they never propagate here.
+        if (value instanceof CellError) return value.code;
+        if (value instanceof LambdaValue) {
+          throw new CellError('#CALC!');
+        }
+        if (value === OMITTED) {
+          throw new CellError('#VALUE!');
+        }
+        if (value === null || value === undefined
+            || value === MISSING) return '';
+        if (typeof value === 'boolean') {
+          return value ? 'TRUE' : 'FALSE';
+        }
+        if (value instanceof Date) {
+          return complexNumberText(aNumber(value));
+        }
+        if (typeof value === 'number') {
+          return complexNumberText(value);
+        }
+        const text = String(value);
+        return fmt === 1
+          ? `"${text.replaceAll('"', '""')}"` : text;
+      };
+      // Tolerant evaluation: error cells ride as
+      // elements so they can render as text.
+      this.tolerant += 1;
+      let value;
+      try {
+        try {
+          value = this.node(args[0], sheetIdx);
+        } catch (err) {
+          if (!(err instanceof CellError)) throw err;
+          value = err;
+        }
+      } finally {
+        this.tolerant -= 1;
+      }
+      if (name === 'VALUETOTEXT') {
+        if (Array.isArray(value)) {
+          const rendered = value.map(render);
+          return value.rows !== undefined
+            ? makeArray(rendered, value.rows, value.cols)
+            : makeArray(rendered, 1, rendered.length);
+        }
+        return guard(render(value));
+      }
+      let grid;
+      if (Array.isArray(value) && value.rows !== undefined) {
+        grid = gridOf(value);
+      } else if (Array.isArray(value)) {
+        grid = [[...value]];
+      } else if (value === null || value === undefined
+          || value === MISSING) {
+        // A lone blank is #VALUE! in Excel
+        // (ARRAYTOTEXT("") is {""} strict).
+        throw new CellError('#VALUE!');
+      } else {
+        grid = [[value]];
+      }
+      if (fmt === 0) {
+        return guard(grid.flat().map(render).join(', '));
+      }
+      return guard(`{${grid.map(
+        (row) => row.map(render).join(',')).join(';')}}`);
+    }
+    // NUMBERVALUE
+    arity(1, 3);
+    const separators = [];
+    [[1, '.'], [2, ',']].forEach(([i, fallback]) => {
+      if (i >= args.length) {
+        separators.push(fallback);
+        return;
+      }
+      const raw = scalar(i);
+      if (raw === MISSING || raw === null
+          || raw === undefined) {
+        separators.push(fallback);
+      } else if (typeof raw === 'string' && raw) {
+        // Only the first character counts (Excel;
+        // LibreOffice Err:502).
+        separators.push(raw[0]);
+      } else {
+        throw new CellError('#VALUE!');
+      }
+    });
+    const [decimalSep, groupSep] = separators;
+    if (decimalSep === groupSep) {
+      throw new CellError('#VALUE!');
+    }
+    const parse = (value) => {
+      if (value instanceof CellError) throw value;
+      if (value instanceof LambdaValue) {
+        throw new CellError('#CALC!');
+      }
+      if (value === OMITTED) throw new CellError('#VALUE!');
+      if (value === null || value === undefined
+          || value === MISSING) return 0;
+      if (typeof value === 'boolean'
+          || typeof value === 'number'
+          || value instanceof Date) {
+        // A non-text value passes through (TRUE
+        // verified in LibreOffice).
+        return value;
+      }
+      let text = String(value).replaceAll(' ', '');
+      if (!text) return 0;
+      let percent = 0;
+      while (text.endsWith('%')) {
+        percent += 1;
+        text = text.slice(0, -1);
+      }
+      if (!text) return 0;
+      let sign = 1;
+      if (text[0] === '+' || text[0] === '-') {
+        sign = text[0] === '-' ? -1 : 1;
+        text = text.slice(1);
+      }
+      let exponent = 0;
+      if (!'eE'.includes(decimalSep)
+          && !'eE'.includes(groupSep)) {
+        const at = text.search(/[eE]/);
+        if (at >= 0) {
+          const expText = text.slice(at + 1);
+          if (!/^[+-]?\d+$/.test(expText)) {
+            throw new CellError('#VALUE!');
+          }
+          exponent = Number(expText);
+          text = text.slice(0, at);
+        }
+      }
+      if (text.split(decimalSep).length > 2) {
+        throw new CellError('#VALUE!');
+      }
+      const [wholeRaw, fraction = ''] = text.split(decimalSep);
+      if (fraction.includes(groupSep)) {
+        throw new CellError('#VALUE!');
+      }
+      const whole = wholeRaw.replaceAll(groupSep, '');
+      if (!whole && !fraction) {
+        throw new CellError('#VALUE!');
+      }
+      if ((whole && !/^\d+$/.test(whole))
+          || (fraction && !/^\d+$/.test(fraction))) {
+        throw new CellError('#VALUE!');
+      }
+      const number = Number(
+        `${whole || '0'}.${fraction || '0'}e${exponent}`);
+      return guard(sign * number / 100 ** percent);
+    };
+    const value = this.node(args[0], sheetIdx);
+    if (Array.isArray(value)) {
+      const parsed = value.map(parse);
+      return value.rows !== undefined
+        ? makeArray(parsed, value.rows, value.cols)
+        : makeArray(parsed, 1, parsed.length);
+    }
+    return parse(value);
+  }
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -7166,6 +7429,12 @@ class Evaluator {
       'IMCSCH', 'IMCOTH', 'IMSQRT'].includes(name)) {
       // P45-OFFICE: engineering conversions.
       return this.p45Call(name, args, sheetIdx);
+    }
+    if (['SUMX2MY2', 'SUMX2PY2', 'SUMXMY2', 'RANDARRAY',
+      'ARRAYTOTEXT', 'VALUETOTEXT', 'NUMBERVALUE']
+        .includes(name)) {
+      // P46-OFFICE: the recorded tail.
+      return this.p46Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -9616,7 +9885,10 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   'IMPRODUCT', 'IMDIV', 'IMQUOTIENT', 'IMSUB',
   'IMSUM', 'IMSIN', 'IMCOS', 'IMTAN', 'IMSINH',
   'IMCOSH', 'IMSEC', 'IMCSC', 'IMCOT', 'IMSECH',
-  'IMCSCH', 'IMCOTH', 'IMSQRT']);
+  'IMCSCH', 'IMCOTH', 'IMSQRT',
+  // P46-OFFICE: the recorded tail (see p46Call).
+  'SUMX2MY2', 'SUMX2PY2', 'SUMXMY2', 'RANDARRAY',
+  'ARRAYTOTEXT', 'VALUETOTEXT', 'NUMBERVALUE']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -9738,7 +10010,10 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'IMPRODUCT', 'IMDIV', 'IMQUOTIENT', 'IMSUB',
   'IMSUM', 'IMSIN', 'IMCOS', 'IMTAN', 'IMSINH',
   'IMCOSH', 'IMSEC', 'IMCSC', 'IMCOT', 'IMSECH',
-  'IMCSCH', 'IMCOTH', 'IMSQRT']);
+  'IMCSCH', 'IMCOTH', 'IMSQRT',
+  // P46-OFFICE: the recorded tail (see p46Call).
+  'SUMX2MY2', 'SUMX2PY2', 'SUMXMY2', 'RANDARRAY',
+  'ARRAYTOTEXT', 'VALUETOTEXT', 'NUMBERVALUE']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */

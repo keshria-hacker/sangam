@@ -8581,6 +8581,281 @@ class _Evaluator:
             *_complex_divide(num_r, num_i, den_r, den_i),
             suffix)
 
+    def _p46_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P46-OFFICE: the recorded tail — SUMX2MY2/
+        # SUMX2PY2/SUMXMY2, RANDARRAY and ARRAYTOTEXT/
+        # VALUETOTEXT/NUMBERVALUE. SUMX* are pre-2007
+        # and ride bare in XLSX and ODS (verified in
+        # LibreOffice 24.2.7.2 both directions).
+        # NUMBERVALUE is Excel 2013: _xlfn. in XLSX
+        # (bare reads #NAME? in LibreOffice, verified),
+        # bare in ODS where LibreOffice calculates it
+        # natively (verified; its ODS->XLSX conversion
+        # writes _xlfn.NUMBERVALUE). RANDARRAY rides
+        # _xlfn._xlws. and ARRAYTOTEXT/VALUETOTEXT
+        # _xlfn. in XLSX, preserved under the same
+        # spellings in ODS: LibreOffice 24.2 cannot
+        # calculate those three in either format or
+        # spelling (verified #NAME?), so their
+        # semantics follow Excel's documented
+        # behaviour and the ODS export note names
+        # them. Where Excel and LibreOffice differ on
+        # NUMBERVALUE, Excel wins: an empty text is 0
+        # (LibreOffice #VALUE!), only the first
+        # character of a separator argument counts
+        # (LibreOffice Err:502), and omitted
+        # separators are the English "." and ","
+        # (LibreOffice reads its locale, which under
+        # a POSIX locale rejects "1,000.5" outright).
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def scalar(i):
+            return self.scalar(args[i], sheet_idx)
+
+        # ---- SUMX2MY2 / SUMX2PY2 / SUMXMY2 ----
+        if name in ("SUMX2MY2", "SUMX2PY2", "SUMXMY2"):
+            arity(2)
+            grids = [self._grid(arg, sheet_idx)
+                     for arg in args]
+            shape = (len(grids[0]), len(grids[0][0]))
+            if (len(grids[1]), len(grids[1][0])) != shape:
+                raise _CellError("#VALUE!")
+
+            def element(value):
+                # Verified: an empty cell is 0, TRUE is
+                # 1, numeric text counts, plain text is
+                # #VALUE! (unlike SUMPRODUCT's 0), and
+                # an error cell propagates.
+                if isinstance(value, date):
+                    return _a_number(value)
+                return _to_number(value)
+
+            total = 0
+            for r in range(shape[0]):
+                for c in range(shape[1]):
+                    x = element(grids[0][r][c])
+                    y = element(grids[1][r][c])
+                    if name == "SUMX2MY2":
+                        total += x * x - y * y
+                    elif name == "SUMX2PY2":
+                        total += x * x + y * y
+                    else:
+                        total += (x - y) * (x - y)
+            return _guard(total)
+
+        # ---- RANDARRAY ----
+        if name == "RANDARRAY":
+            # Volatile, honestly, like RAND (P37-OFFICE):
+            # a fresh draw on every recalculation.
+            arity(0, 5)
+
+            def dimension(i):
+                if i >= len(args):
+                    return 1
+                raw = scalar(i)
+                if raw is _MISSING:
+                    return 1
+                if raw is None:
+                    # A blank cell reference is #CALC!
+                    # in Excel, unlike an omitted
+                    # argument.
+                    raise _CellError("#CALC!")
+                return int(_to_number(raw))
+
+            rows, cols = dimension(0), dimension(1)
+            if rows < 1 or cols < 1:
+                raise _CellError("#CALC!")
+            if rows * cols > MAX_RANGE_CELLS:
+                raise _CellError("#VALUE!")
+
+            def bound(i, default):
+                if i >= len(args):
+                    return default
+                raw = scalar(i)
+                if raw is _MISSING or raw is None:
+                    return default
+                return _to_number(raw)
+
+            low, high = bound(2, 0), bound(3, 1)
+            whole = False
+            if len(args) == 5:
+                raw = scalar(4)
+                if raw is not _MISSING and raw is not None:
+                    whole = _to_bool(raw)
+            if low > high:
+                raise _CellError("#VALUE!")
+            if whole and (int(low) != low
+                          or int(high) != high):
+                raise _CellError("#VALUE!")
+            if whole:
+                values = [random.randint(int(low), int(high))
+                          for _ in range(rows * cols)]
+            else:
+                values = [_guard(low + random.random()
+                                  * (high - low))
+                          for _ in range(rows * cols)]
+            return _Array(values, rows, cols)
+
+        # ---- ARRAYTOTEXT / VALUETOTEXT ----
+        if name in ("ARRAYTOTEXT", "VALUETOTEXT"):
+            arity(1, 2)
+            fmt = 0
+            if len(args) == 2:
+                raw = scalar(1)
+                if raw is not _MISSING and raw is not None:
+                    fmt = int(_to_number(raw))
+                if fmt not in (0, 1):
+                    raise _CellError("#VALUE!")
+
+            def render(value):  # noqa: PLR0911 — one return per value kind
+                # Errors render as their code text, as
+                # in Excel — they never propagate here.
+                if isinstance(value, _CellError):
+                    return value.code
+                if isinstance(value, _Lambda):
+                    raise _CellError("#CALC!")
+                if value is _OMITTED:
+                    raise _CellError("#VALUE!")
+                if value is None or value is _MISSING:
+                    return ""
+                if isinstance(value, bool):
+                    return "TRUE" if value else "FALSE"
+                if isinstance(value, date):
+                    # General format shows the serial.
+                    return _complex_number_text(
+                        _a_number(value))
+                if isinstance(value, (int, float)):
+                    return _complex_number_text(value)
+                text = str(value)
+                if fmt == 1:
+                    return '"' + text.replace(
+                        '"', '""') + '"'
+                return text
+
+            # Tolerant evaluation: error cells ride as
+            # elements so they can render as text.
+            self._tolerant += 1
+            try:
+                try:
+                    value = self.node(args[0], sheet_idx)
+                except _CellError as exc:
+                    value = exc
+            finally:
+                self._tolerant -= 1
+            if name == "VALUETOTEXT":
+                if isinstance(value, list):
+                    rendered = [render(v) for v in value]
+                    if isinstance(value, _Array):
+                        return _Array(rendered, value.rows,
+                                      value.cols)
+                    return _Array(rendered, 1, len(rendered))
+                return _guard(render(value))
+            if isinstance(value, _Array):
+                grid = value.grid()
+            elif isinstance(value, list):
+                grid = [list(value)]
+            elif value is None or value is _MISSING:
+                # A lone blank is #VALUE! in Excel
+                # (ARRAYTOTEXT("") is {""} strict).
+                raise _CellError("#VALUE!")
+            else:
+                grid = [[value]]
+            if fmt == 0:
+                return _guard(", ".join(
+                    render(v) for row in grid for v in row))
+            return _guard("{" + ";".join(
+                ",".join(render(v) for v in row)
+                for row in grid) + "}")
+
+        # ---- NUMBERVALUE ----
+        arity(1, 3)
+        separators = []
+        for i, default in ((1, "."), (2, ",")):
+            if i >= len(args):
+                separators.append(default)
+                continue
+            raw = scalar(i)
+            if raw is _MISSING or raw is None:
+                separators.append(default)
+            elif isinstance(raw, str) and raw:
+                # Only the first character counts
+                # (Excel; LibreOffice Err:502).
+                separators.append(raw[0])
+            else:
+                raise _CellError("#VALUE!")
+        decimal_sep, group_sep = separators
+        if decimal_sep == group_sep:
+            raise _CellError("#VALUE!")
+
+        def parse(value):  # noqa: PLR0912 — one branch per text shape
+            if isinstance(value, _CellError):
+                raise value
+            if isinstance(value, _Lambda):
+                raise _CellError("#CALC!")
+            if value is _OMITTED:
+                raise _CellError("#VALUE!")
+            if value is None or value is _MISSING:
+                return 0
+            if isinstance(value, (bool, int, float, date)):
+                # A non-text value passes through
+                # (TRUE verified in LibreOffice).
+                return value
+            text = str(value).replace(" ", "")
+            if not text:
+                # Empty text is 0 in Excel
+                # (LibreOffice #VALUE!).
+                return 0
+            percent = 0
+            while text.endswith("%"):
+                percent += 1
+                text = text[:-1]
+            if not text:
+                return 0
+            sign = 1
+            if text[0] in "+-":
+                sign = -1 if text[0] == "-" else 1
+                text = text[1:]
+            exponent = 0
+            if decimal_sep not in "eE" \
+                    and group_sep not in "eE":
+                for marker in ("e", "E"):
+                    if marker in text:
+                        text, _sep, exp_text = \
+                            text.partition(marker)
+                        if not re.fullmatch(
+                                r"[+-]?\d+", exp_text):
+                            raise _CellError("#VALUE!")
+                        exponent = int(exp_text)
+                        break
+            if text.count(decimal_sep) > 1:
+                raise _CellError("#VALUE!")
+            whole, _sep, fraction = text.partition(
+                decimal_sep)
+            if group_sep in fraction:
+                raise _CellError("#VALUE!")
+            whole = whole.replace(group_sep, "")
+            if not whole and not fraction:
+                raise _CellError("#VALUE!")
+            if not whole.isdigit() and whole:
+                raise _CellError("#VALUE!")
+            if not fraction.isdigit() and fraction:
+                raise _CellError("#VALUE!")
+            number = float(
+                f"{whole or '0'}.{fraction or '0'}"
+                f"e{exponent}")
+            return _guard(sign * number / 100 ** percent)
+
+        value = self.node(args[0], sheet_idx)
+        if isinstance(value, list):
+            parsed = [parse(v) for v in value]
+            if isinstance(value, _Array):
+                return _Array(parsed, value.rows,
+                              value.cols)
+            return _Array(parsed, 1, len(parsed))
+        return parse(value)
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -8887,6 +9162,13 @@ class _Evaluator:
                 "IMCSC", "IMCOT", "IMSECH", "IMCSCH",
                 "IMCOTH", "IMSQRT"):
             return self._p45_call(name, args, sheet_idx)
+        if name in (
+                # P46-OFFICE: the recorded tail — see
+                # _p46_call.
+                "SUMX2MY2", "SUMX2PY2", "SUMXMY2",
+                "RANDARRAY", "ARRAYTOTEXT",
+                "VALUETOTEXT", "NUMBERVALUE"):
+            return self._p46_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -11453,6 +11735,16 @@ KNOWN_FUNCTIONS = frozenset({
     "IMSUM", "IMSIN", "IMCOS", "IMTAN", "IMSINH",
     "IMCOSH", "IMSEC", "IMCSC", "IMCOT", "IMSECH",
     "IMCSCH", "IMCOTH", "IMSQRT",
+    # P46-OFFICE: the recorded tail. SUMX* ride bare
+    # in XLSX and ODS (verified); NUMBERVALUE rides
+    # _xlfn. in XLSX and bare in ODS (verified);
+    # RANDARRAY (_xlfn._xlws.) and ARRAYTOTEXT/
+    # VALUETOTEXT (_xlfn.) are preserved under those
+    # spellings in ODS, where LibreOffice 24.2 reads
+    # them #NAME? (verified) and the export note
+    # names them.
+    "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "RANDARRAY",
+    "ARRAYTOTEXT", "VALUETOTEXT", "NUMBERVALUE",
 })
 
 
@@ -11585,6 +11877,12 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "IMSUM", "IMSIN", "IMCOS", "IMTAN", "IMSINH",
     "IMCOSH", "IMSEC", "IMCSC", "IMCOT", "IMSECH",
     "IMCSCH", "IMCOTH", "IMSQRT",
+    # P46-OFFICE: dispatch in _everyday_call via
+    # _p46_call; rides this set so an existing
+    # defined name with its spelling keeps winning,
+    # as before.
+    "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "RANDARRAY",
+    "ARRAYTOTEXT", "VALUETOTEXT", "NUMBERVALUE",
 })
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
@@ -13121,7 +13419,8 @@ def export_notes(wb: dict, fmt: str) -> list[str]:  # noqa: PLR0912,PLR0915 — 
                 r"REDUCE|SCAN|BYROW|BYCOL|MAKEARRAY|XMATCH|"
                 r"TEXTBEFORE|TEXTAFTER|CHOOSECOLS|CHOOSEROWS|"
                 r"WRAPROWS|WRAPCOLS|TEXTSPLIT|REGEXTEST|"
-                r"REGEXEXTRACT|REGEXREPLACE)\s*\(",
+                r"REGEXEXTRACT|REGEXREPLACE|RANDARRAY|"
+                r"ARRAYTOTEXT|VALUETOTEXT)\s*\(",
                 text)})
         if found:
             joined = " and ".join(found)
@@ -13612,6 +13911,15 @@ _XLFN_FUNCTIONS = frozenset({
     # reads #NAME? in LibreOffice, with _xlfn. it
     # calculates (verified).
     "AGGREGATE",
+    # P46-OFFICE: NUMBERVALUE is Excel 2013 and
+    # ARRAYTOTEXT/VALUETOTEXT are Excel 2021 —
+    # _xlfn. in XLSX (verified: bare NUMBERVALUE
+    # reads #NAME? in LibreOffice, _xlfn. calculates;
+    # LibreOffice cannot calculate ARRAYTOTEXT/
+    # VALUETOTEXT in any spelling yet). SUMX* are
+    # pre-2007 and ride bare; RANDARRAY rides
+    # _xlfn._xlws. below.
+    "NUMBERVALUE", "ARRAYTOTEXT", "VALUETOTEXT",
     # P44-OFFICE: MUNIT is Excel 2013 — bare it
     # reads #NAME? in LibreOffice, with _xlfn. it
     # calculates (verified); the database/matrix
@@ -13635,6 +13943,9 @@ def _name_exportable(ref: str) -> bool:
 _XLWS_FUNCTIONS = frozenset({
     "SORT", "SORTBY", "UNIQUE", "FILTER", "SEQUENCE", "TAKE",
     "DROP", "HSTACK", "VSTACK", "TOCOL", "TOROW",
+    # P46-OFFICE: RANDARRAY is a dynamic-array
+    # function and rides the same namespace.
+    "RANDARRAY",
 })
 
 
@@ -16360,7 +16671,15 @@ def excel_formula_to_odf(formula: str) -> str | None:  # noqa: PLR0912,PLR0915 �
                            # verified), so _xlfn. stays.
                            "TEXTSPLIT", "REGEXTEST",
                            "REGEXEXTRACT",
-                           "REGEXREPLACE"):
+                           "REGEXREPLACE",
+                           # P46-OFFICE: preserved under
+                           # _xlfn. in ODS, #NAME? in
+                           # LibreOffice 24.2 (verified);
+                           # the export note names them.
+                           # NUMBERVALUE is native there
+                           # and rides bare (verified).
+                           "ARRAYTOTEXT",
+                           "VALUETOTEXT"):
                 # LibreOffice 24.2 preserves _xlfn.LET/LAMBDA
                 # but cannot calculate them yet (the export
                 # note names them); Sangam/Excel read them
