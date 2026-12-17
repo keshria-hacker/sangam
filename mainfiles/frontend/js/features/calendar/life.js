@@ -695,6 +695,14 @@ export function renderEverydaySection(container) {
           <option value="saplings">Sapling plantation (saplings 200 saplings at ₹40 each, guards ₹60 each)</option>
           <option value="purifier_service">Purifier service (purifier service 4 visits a year at ₹800 a visit)</option>
           <option value="umbrella_stock">Umbrella stock (umbrellas 50 umbrellas, cost ₹220 each, sell ₹350 each)</option>
+          <option value="mustard_oil">Mustard oil (mustard oil 100 kg seed, 0.35 litre a kg, sell ₹180 per litre)</option>
+          <option value="vermicompost">Vermicompost (vermicompost 10 beds, 200 kg a bed, sell ₹8 per kg)</option>
+          <option value="beehive_honey">Beehive honey (beehives 20 boxes, 12 kg honey a box, sell ₹400 per kg)</option>
+          <option value="silk_cocoons">Silk cocoons (silk cocoons 50 trays, 8 kg a tray, sell ₹450 per kg)</option>
+          <option value="cold_storage">Cold storage (cold storage 200 bags, 6 months, rent ₹120 a bag a month)</option>
+          <option value="paan_leaves">Paan leaves (paan 40 bundles, 100 leaves a bundle, sell ₹2 a leaf)</option>
+          <option value="rice_milling">Rice milling (rice milling 100 quintal paddy, 67 kg rice per quintal)</option>
+          <option value="gym_members">Gym members (gym 120 members, fee ₹800 a month)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

@@ -2087,7 +2087,22 @@ everyday_tool_tool = ToolDefinition(
         "like 'purifier service 4 visits a year at ₹800 a "
         "visit'), umbrella stock less damaged pieces "
         "(umbrella_stock, like 'umbrellas 50 umbrellas, "
-        "cost ₹220 each, sell ₹350 each'); "
+        "cost ₹220 each, sell ₹350 each'), mustard oil "
+        "pressed from seed (mustard_oil, like 'mustard "
+        "oil 100 kg seed, 0.35 litre a kg'), vermicompost "
+        "beds (vermicompost, like 'vermicompost 10 beds, "
+        "200 kg a bed'), beehive honey (beehive_honey, "
+        "like 'beehives 20 boxes, 12 kg honey a box'), "
+        "silk cocoons (silk_cocoons, like 'silk cocoons "
+        "50 trays, 8 kg a tray'), cold storage bags "
+        "(cold_storage, like 'cold storage 200 bags, 6 "
+        "months, rent ₹120 a bag a month'), paan leaves "
+        "(paan_leaves, like 'paan 40 bundles, 100 leaves "
+        "a bundle, sell ₹2 a leaf'), rice milling "
+        "(rice_milling, like 'rice milling 100 quintal "
+        "paddy, 67 kg rice per quintal'), gym members "
+        "(gym_members, like 'gym 120 members, fee ₹800 "
+        "a month'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -2237,7 +2252,15 @@ everyday_tool_tool = ToolDefinition(
                                  "mushroom_bags",
                                  "saplings",
                                  "purifier_service",
-                                 "umbrella_stock"]},
+                                 "umbrella_stock",
+                                 "mustard_oil",
+                                 "vermicompost",
+                                 "beehive_honey",
+                                 "silk_cocoons",
+                                 "cold_storage",
+                                 "paan_leaves",
+                                 "rice_milling",
+                                 "gym_members"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
