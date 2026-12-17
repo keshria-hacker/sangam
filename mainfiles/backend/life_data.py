@@ -12,10 +12,12 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, Index, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
-
-from .database import Base
+# P39-PERF: tables live in the light life_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .life_models import (  # noqa: F401,E402
+    LifeEntry,
+)
 
 KINDS = ("reminder", "expense", "income", "shopping", "place", "health")
 MONEY_KINDS = ("expense", "income")
@@ -30,27 +32,6 @@ def _new_id() -> str:
 
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
-
-
-class LifeEntry(Base):
-    __tablename__ = "life_entries"
-    __table_args__ = (
-        Index("ix_life_entries_user_kind", "user_id", "kind"),
-        Index("ix_life_entries_user_due", "user_id", "due_at"),
-    )
-
-    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=_new_id)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    kind: Mapped[str] = mapped_column(String(16))
-    title: Mapped[str] = mapped_column(String(200), default="")
-    note: Mapped[str] = mapped_column(Text, default="")
-    category: Mapped[str] = mapped_column(String(60), default="")
-    amount: Mapped[float | None] = mapped_column(Float, nullable=True)
-    currency: Mapped[str] = mapped_column(String(8), default="")
-    due_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    done: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
 
 def _iso(value: datetime | None) -> str | None:

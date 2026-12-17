@@ -33,29 +33,20 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Text
-from sqlalchemy.orm import Mapped, mapped_column
 
-from .database import AsyncSessionLocal, Base
+from .database import AsyncSessionLocal
 from .embeddings import EMBEDDING_MODEL_NAME, EMBEDDING_MODEL_VERSION
+
+# P40-PERF: tables live in the light embedding_guard_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .embedding_guard_models import (  # noqa: F401,E402
+    EmbeddingConsistency,
+)
 
 logger = logging.getLogger("sangam.embedding_guard")
 
 _SINGLETON_ID = "singleton"
-
-
-class EmbeddingConsistency(Base):
-    """The one-row baseline for the embedding guard."""
-
-    __tablename__ = "embedding_consistency"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    embedding_model: Mapped[str] = mapped_column(Text)
-    embedding_version: Mapped[str] = mapped_column(Text)
-    last_reembed_at: Mapped[datetime | None] = mapped_column(nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC)
-    )
 
 
 def configured_embedding() -> dict[str, str]:

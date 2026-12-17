@@ -13,10 +13,15 @@ import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Boolean, DateTime, Index, String, Text, select
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import select
 
-from .database import Base
+
+# P40-PERF: tables live in the light quick_note_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .quick_note_models import (  # noqa: F401,E402
+    QuickNote,
+)
 
 MAX_TITLE = 200
 MAX_BODY = 20000
@@ -28,21 +33,6 @@ def _new_id() -> str:
 
 def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
-
-
-class QuickNote(Base):
-    __tablename__ = "quick_notes"
-    __table_args__ = (Index("ix_quick_notes_user_updated", "user_id", "updated_at"),)
-
-    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=_new_id)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    title: Mapped[str] = mapped_column(String(200), default="")
-    body: Mapped[str] = mapped_column(Text, default="")
-    pinned: Mapped[bool] = mapped_column(Boolean, default=False)
-    share_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    share_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
 
 def note_out(note: QuickNote) -> dict:

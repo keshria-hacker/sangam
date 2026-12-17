@@ -11,29 +11,17 @@ import re
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Float, Text, select
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import select
 
-from backend.database import Base
+
+# P40-PERF: tables live in the light progress_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .progress_models import (  # noqa: F401,E402
+    LearnerProgress,
+)
 
 KINDS = ("lesson", "quiz", "scenario", "slides", "pbl", "roundtable")
-
-
-class LearnerProgress(Base):
-    __tablename__ = "learner_progress"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    kind: Mapped[str] = mapped_column(Text, default="lesson")
-    topic_key: Mapped[str] = mapped_column(Text, default="")
-    topic: Mapped[str] = mapped_column(Text, default="")
-    position: Mapped[float] = mapped_column(Float, default=0.0)
-    position_label: Mapped[str] = mapped_column(Text, default="")
-    completed: Mapped[int] = mapped_column(default=0)
-    score: Mapped[float | None] = mapped_column(Float, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC),
-        onupdate=lambda: datetime.now(UTC))
 
 
 def topic_key(topic: str) -> str:
