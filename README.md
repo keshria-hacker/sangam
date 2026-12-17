@@ -382,8 +382,10 @@ colour picker (hex/rgb input too) with Amber, Blue and Teal as one-click swatche
 an overridden accent auto-derives its soft/on-accent pair with a
 WCAG AA contrast guard (`docs/extensions/CONTRACT.md`), and a saved theme also
 captures the accent preset active when it was saved. Density has three steps
-(compact / comfortable / roomy, applied app-wide); there is no line-height
-choice yet.
+(compact / comfortable / roomy, applied app-wide); line spacing
+(`lineHeight` — Compact to Extra roomy), letter spacing, exact chat
+width, space between messages and wrapping long code lines are plain
+Appearance/Chat settings too.
 
 **Tabs tip:** press `Ctrl+P` for the command palette. The pinned Chat tab is always
 open; use the "+" picker or the command palette to open any feature as an independent tab (the sidebar itself stays minimal: New chat, Search, your chat history, and your profile — with a toggle to close and reopen it).

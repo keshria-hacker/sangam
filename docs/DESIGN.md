@@ -34,6 +34,7 @@
 **Updated:** 2026-12-17 (Phase 41 close) — UI34 Studio/Polish/Notifications honesty + `messageSpacing` (171 schema settings), Theme Studio 49 tokens, OLED `--bg-base` still `style.css:5339`; first-load 452,594 B gz.
 **Updated:** 2026-12-17 (Phase 42 P42-DOCS) — re-read against the Phase 41-close tree: OLED `--bg-base` still `style.css:5339` (light/dark `--bg-base` 150/220, `--surface-page` 130, all re-measured), Theme Studio 49 tokens, 171 schema settings; UI round 34 Studio/Polish/Notifications honesty is recorded in root `DESIGN.md` (rounds 17–34 / 18–34 / 19–34); first-load 452,594 B gz.
 **Updated:** 2026-12-17 (Phase 42 close) — UI35 Learn/Image/Budgets honesty + `codeLinesWrap` (172 schema settings), Theme Studio 49 tokens, OLED `--bg-base` still `style.css:5339`; first-load 452,886 B gz.
+**Updated:** 2026-12-17 (Phase 43 P43-DOCS) — re-read against the Phase 42-close tree: OLED `--bg-base` still `style.css:5339` (light/dark `--bg-base` 150/220, `--surface-page` 130, all re-measured), Theme Studio 49 tokens, 172 schema settings; UI round 35 Learn/Image/Budgets honesty is recorded in root `DESIGN.md` (rounds 17–35 / 18–35 / 19–35, UI34 clause before UI35); first-load 452,886 B gz.
 **Status:** Living document — tokens below are read from `style.css`; if a token value here disagrees with `style.css`, the CSS wins.
 
 ## Design Tokens
@@ -74,7 +75,7 @@ The accent setting offers 3 fixed choices (amber / blue / teal, default amber �
 - Font scale: 9px to 32px (whole numbers only) — `--text-micro:9px` … `--text-display:24px`, `--text-hero:32px` (`style.css:81-92`)
 - `--font-mono`: Monospace for code
 - System font stack for UI
-- Font family setting: Sangam (default) / system / serif; font size 11–20 (default 14), applied as `--font-scale = size/15`; density compact / comfortable / roomy — three wired steps applied app-wide via `body[data-density]` (Phase 8/9; the Phase 2D stored-but-unconsumed note is superseded). No line-height choice exists yet either (plan §2.1 "if trivial in FIN-2, else carried" — carried, D-FIN-2-7: it needs a new setting + density interplay); code theme auto / github / github-dark (auto follows the effective theme)
+- Font family setting: Sangam (default) / system / serif; font size 11–20 (default 14), applied as `--font-scale = size/15`; density compact / comfortable / roomy — three wired steps applied app-wide via `body[data-density]` (Phase 8/9; the Phase 2D stored-but-unconsumed note is superseded). Line spacing is a user setting since P38-CUSTOMIZE (`lineHeight`, Compact–Extra roomy; Comfortable is the shipped 1.55/1.7 — the carried D-FIN-2-7 note is superseded); code theme auto / github / github-dark (auto follows the effective theme)
 
 ### Spacing & Radii
 - **2px grid, not 8px:** `--space-N` = N×2px (`--space-1:2px`, `style.css:104`; `--space-16:32px`). Density steps re-scale the grid via `body[data-density]`. The Oct "Consistent 8px grid" line was wrong after the token migration.
