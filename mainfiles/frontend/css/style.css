@@ -6054,9 +6054,30 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
    the row (model, mode, tools, tune, More); everything else is one
    click deeper in .composer-more. P38 show-* rules above still win:
    a control hidden by setting stays hidden inside More. */
-.composer-more{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);flex-basis:100%;padding-top:var(--space-2)}
+/* P51-FIX: More is a compact grouped menu floating above the
+   composer, not an inline row that grows the composer by a third
+   of the screen (owner laptop photo). Counters live in the quiet
+   .composer-meta line below, never in this menu. */
+.composer-more{position:absolute;right:0;bottom:calc(100% + 8px);z-index:var(--z-overlay-low);
+  display:grid;grid-template-columns:1fr 1fr;gap:var(--space-1);width:min(400px,92vw);
+  max-height:min(52dvh,360px);overflow:auto;padding:var(--space-3);
+  background:var(--surface-raised);border:1px solid var(--border);
+  border-radius:var(--radius-12);box-shadow:var(--shadow-3)}
 .composer-more[hidden]{display:none}
-.composer-more .token-counter{margin-left:auto}
+.composer-more-group{grid-column:1/-1;margin:var(--space-2) var(--space-2) var(--space-1);
+  font-size:var(--text-label);color:var(--text-tertiary);letter-spacing:.02em}
+.composer-more .pill-control,.composer-more .query-mode-toggle{
+  width:100%;justify-content:flex-start;text-align:left;border-color:transparent;
+  background:transparent;min-height:36px;padding:var(--space-2) var(--space-3)}
+.composer-more .pill-control:hover{background:var(--bg-hover)}
+.composer-more .settings-hint{display:flex;align-items:center;gap:var(--space-2)}
+.composer-meta{display:flex;align-items:center;gap:var(--space-3);flex-basis:100%;
+  justify-content:flex-end;font-size:var(--text-meta);color:var(--text-tertiary)}
+.composer-meta .token-counter{border-color:transparent;background:transparent;
+  color:var(--text-tertiary);min-height:24px;padding:0 var(--space-2)}
+.composer-meta:not(:has(.composer-provider:not([hidden]))):not(:has([data-plan-pill]:not([hidden]))) .composer-usage{display:none}
+@media (pointer:coarse){.composer-more .pill-control,.composer-more .query-mode-toggle{min-height:44px}}
+@media (max-width:640px){.composer-more{grid-template-columns:1fr;width:min(320px,92vw)}}
 .composer-more-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:0 0 auto}
 .composer-more-dot[hidden]{display:none}
 .model-option-check{color:var(--accent);margin-left:auto;flex:0 0 auto}
@@ -6067,7 +6088,7 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
   /* One calm row on phones: model + More keep their words, the
      mode/tools/tune pills go icon-only (title + aria-label remain). */
   .composer-controls{flex-wrap:wrap}
-  .composer-controls .pill-control:not(.composer-more-btn)>span{display:none}
+  .composer-controls>.pill-control:not(.composer-more-btn)>span{display:none}
   .composer-controls .model-provider{display:none}
 }
 

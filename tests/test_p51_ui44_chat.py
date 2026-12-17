@@ -93,3 +93,34 @@ def test_mobile_floors_for_chat_chips_and_rows():
 
 def test_design_records_ui44():
     assert "UI44" in DESIGN
+
+
+def test_more_menu_compact_grouped_counters_out():
+    """P51-FIX: owner laptop photo — the More panel took a third of
+    the screen. It is now a compact grouped menu floating above the
+    composer; usage/token counters live in the quiet meta line."""
+    html = _read("index.html")
+    more = html[html.index('id="composerMore"'):]
+    panel = more[:more.index('class="composer-meta"')]
+    assert "composer-more-group" in panel
+    assert "Next reply" in panel and "This chat" in panel
+    assert 'id="tokenCounter"' not in panel
+    assert "data-plan-pill" not in panel
+    assert 'id="chatProviderNotice"' not in panel
+    assert 'id="tokenCounter"' in more  # still present, in meta line
+    assert ".composer-more{position:absolute" in CSS
+    assert "grid-template-columns:1fr 1fr" in CSS
+    assert ".composer-meta{" in CSS
+    # Menu closes on outside click / Escape.
+    assert "setMoreOpen(false)" in CHAT
+    assert "event.key === 'Escape'" in CHAT
+
+
+def test_stale_failure_link_hidden_when_new_attempt_runs():
+    """P51-FIX: "Why did the last reply fail?" floated over a live
+    generation. A new attempt hides it; its own failure re-shows."""
+    start = CHAT.index("elements.errorState?.classList.add('hidden');")
+    assert "showFailedTurn(null);" in CHAT[start:start + 400]
+    # Plain elapsed progress + honest fallback offer while waiting.
+    assert "Still working after 25 seconds" in CHAT
+    assert "press Stop and pick another model" in CHAT

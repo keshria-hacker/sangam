@@ -473,6 +473,7 @@ if (location.protocol === 'file:') {
           </button>
           <button type="button" class="send-btn hidden" id="stopBtn" title="Stop generating" aria-label="Stop generating" data-i18n-aria="stop" data-i18n-title="stop"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
           <div class="composer-more" id="composerMore" hidden>
+          <p class="composer-more-group">Next reply</p>
           <div class="composer-popover-wrap">
             <button type="button" class="pill-control" id="modeBtn" title="Mode — how the next reply is made: plain chat, reasoning, tools, research, or open another workspace" aria-expanded="false" aria-controls="modePopover">
               <i class="fa-solid fa-comment" aria-hidden="true"></i><span data-i18n="chat">Chat</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
@@ -491,6 +492,7 @@ if (location.protocol === 'file:') {
             </button>
             <div class="composer-popover hidden" id="tunePopover" role="group" aria-label="Generation tuning"></div>
           </div>
+          <p class="composer-more-group">This chat</p>
           <button type="button" class="pill-control toggle-pill" id="voiceSessionBtn" aria-pressed="false" title="Voice conversation — speak to Sangam and hear replies read aloud, with the same tools as typed chat. No wake word: the microphone is only on while you speak.">
             <i class="fa-solid fa-microphone" aria-hidden="true"></i><span data-voice-session-label>Voice conversation</span>
           </button>
@@ -515,9 +517,11 @@ if (location.protocol === 'file:') {
             </select>
           </label>
           <button type="button" class="pill-control chat-project-source" id="chatProjectSource" aria-haspopup="dialog" hidden>Project source</button>
-          <span class="composer-provider" id="chatProviderNotice" hidden></span>
-          <span class="composer-usage" title="Requests counted by Sangam in the last hour, against each provider's hourly cap">Usage this hour <span class="approval-strip-pill" data-plan-pill hidden></span></span>
-          <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
+          </div>
+          <div class="composer-meta">
+            <span class="composer-provider" id="chatProviderNotice" hidden></span>
+            <span class="composer-usage" title="Requests counted by Sangam in the last hour, against each provider's hourly cap"><span class="approval-strip-pill" data-plan-pill hidden></span></span>
+            <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
           </div>
         </div>
       </div>
@@ -619,8 +623,10 @@ if (location.protocol === 'file:') {
           <button type="button" class="pill-control toggle-pill" data-chat-field="chatTemporaryBtn" aria-pressed="false" title="Temporary chat — start a conversation that is never saved">
                 <i class="fa-solid fa-ghost" aria-hidden="true"></i><span data-i18n="temporary">Temporary</span>
               </button>
-              <span class="composer-provider" data-chat-field="chatProviderNotice" hidden></span>
-              <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
+              </div>
+              <div class="composer-meta">
+                <span class="composer-provider" data-chat-field="chatProviderNotice" hidden></span>
+                <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
               </div>
             </div>
           </div>

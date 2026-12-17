@@ -3695,6 +3695,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const genStartedAt = Date.now();
 
     elements.errorState?.classList.add('hidden');
+    // P51-FIX: a new attempt is running — the previous failure's
+    // "Why did the last reply fail?" link must not float over it.
+    // If this attempt fails, its own failure link is shown then.
+    showFailedTurn(null);
     const info = getProviderInfo(model);
 
     // Initial assistant message node with CONNECTING phase
@@ -3723,7 +3727,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         if (es) es.textContent = elapsed > 0 ? "· " + elapsed + "s" : "";
         if (elapsed === 8 && !sawFirstToken) {
           addThinkingStatus(typingNode,
-            "Still waiting for the model — a local model can take a while to load, and a busy online model can queue.");
+            "Still waiting for the model — a local model can take a while to load the first time, and a busy online model can queue.");
+        }
+        if (elapsed === 25 && !sawFirstToken) {
+          addThinkingStatus(typingNode,
+            "Still working after 25 seconds. A small local model on a busy laptop can be slow to start; Sangam keeps it loaded afterwards so the next message is faster.");
+        }
+        if (elapsed === 60 && !sawFirstToken) {
+          addThinkingStatus(typingNode,
+            "Over a minute with no reply yet. You can keep waiting, or press Stop and pick another model (or Auto) — your message stays in the box.");
         }
       }, 1000);
     }
@@ -5065,11 +5077,23 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         moreBtn.setAttribute('aria-label', active
           ? 'More message options (some are on)' : 'More message options');
       };
-      moreBtn.addEventListener('click', () => {
-        const open = more.hidden;
+      const setMoreOpen = (open) => {
         more.hidden = !open;
         moreBtn.setAttribute('aria-expanded', String(open));
         syncMoreDot();
+      };
+      moreBtn.addEventListener('click', () => setMoreOpen(more.hidden), { signal });
+      // P51-FIX: the More menu closes like a menu — outside click or
+      // Escape — instead of staying open over the conversation.
+      document.addEventListener('click', (event) => {
+        if (!more.hidden && !more.contains(event.target)
+            && !moreBtn.contains(event.target)) setMoreOpen(false);
+      }, { signal });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !more.hidden) {
+          setMoreOpen(false);
+          moreBtn.focus();
+        }
       }, { signal });
       more.addEventListener('click', syncMoreDot, { signal });
       more.addEventListener('change', syncMoreDot, { signal });
