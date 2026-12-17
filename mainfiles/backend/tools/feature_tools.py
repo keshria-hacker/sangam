@@ -2070,7 +2070,24 @@ everyday_tool_tool = ToolDefinition(
         "crate and sold a kilo (vegetable_crates, like "
         "'vegetables 20 crates, 15 kg a crate, cost ₹600 a "
         "crate, sell ₹60 per kg'), soap bars from base "
-        "(soap_bars, like 'soap 5 kg base, 100 g a bar'); "
+        "(soap_bars, like 'soap 5 kg base, 100 g a bar'), "
+        "bamboo baskets from poles (bamboo_baskets, like "
+        "'bamboo baskets 20 poles, 2 baskets a pole'), a "
+        "scrap sale by weight (scrap_sale, like 'scrap paper "
+        "45 kg at ₹14 per kg'), steel utensils by weight "
+        "(steel_utensils, like 'steel utensils 12.5 kg at "
+        "₹450 per kg'), a kulfi batch from mix (kulfi_batch, "
+        "like 'kulfi 4.8 litres mix, 80 ml a kulfi'), "
+        "mushroom bags at the entered harvest "
+        "(mushroom_bags, like 'mushroom 40 bags, harvest 2 "
+        "kg a bag, sell ₹180 per kg'), a sapling plantation "
+        "with guards (saplings, like 'saplings "
+        "200 saplings at ₹40 each, guards ₹60 each'), "
+        "purifier service over a year (purifier_service, "
+        "like 'purifier service 4 visits a year at ₹800 a "
+        "visit'), umbrella stock less damaged pieces "
+        "(umbrella_stock, like 'umbrellas 50 umbrellas, "
+        "cost ₹220 each, sell ₹350 each'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -2212,7 +2229,15 @@ everyday_tool_tool = ToolDefinition(
                                  "invitation_cards",
                                  "seed_packets",
                                  "vegetable_crates",
-                                 "soap_bars"]},
+                                 "soap_bars",
+                                 "bamboo_baskets",
+                                 "scrap_sale",
+                                 "steel_utensils",
+                                 "kulfi_batch",
+                                 "mushroom_bags",
+                                 "saplings",
+                                 "purifier_service",
+                                 "umbrella_stock"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
