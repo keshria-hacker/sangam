@@ -302,6 +302,16 @@ function thinkingRememberedOpen() {
   } catch { return null; }
 }
 
+// P48-UI41: the remembered manual choice must not make the Show
+// thinking setting dead. Changing the setting clears the memory,
+// so Expand/Collapse in Settings is live again from the next reply.
+if (typeof document !== 'undefined') {
+  document.addEventListener('sangam:settings-changed', (event) => {
+    if (event.detail?.key !== 'showThinking') return;
+    try { localStorage.removeItem(THINKING_OPEN_KEY); } catch { /* private mode */ }
+  });
+}
+
 export function ensureThinkingPanel(node, opts = {}) {
   let section = node.querySelector('.msg-thinking');
   if (section) return section;
@@ -326,6 +336,13 @@ export function ensureThinkingPanel(node, opts = {}) {
     </details>`;
   const details = section.querySelector('details');
   details.addEventListener('toggle', () => {
+    // P48-UI41: the done-phase auto-collapse below is Sangam's own
+    // doing, not the user's choice — recording it overwrote the
+    // Expand setting with remembered=0 after the first reply.
+    if (section.dataset.programmaticToggle) {
+      delete section.dataset.programmaticToggle;
+      return;
+    }
     section.dataset.userToggled = '1';
     try {
       localStorage.setItem(THINKING_OPEN_KEY, details.open ? '1' : '0');
@@ -379,8 +396,11 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
     // user can reopen — unless they opened it themselves or chose
     // to keep Thinking expanded.
     const details = section.querySelector('details');
-    if (details && !section.dataset.userToggled
-        && thinkingRememberedOpen() !== true) details.open = false;
+    if (details && details.open && !section.dataset.userToggled
+        && thinkingRememberedOpen() !== true) {
+      section.dataset.programmaticToggle = '1';
+      details.open = false;
+    }
   }
 }
 
@@ -1765,7 +1785,15 @@ function buildMessageNode(msg, {
             return;
           }
           const text = ta.value.trim();
-          if (!text || text === origText || !getMessages().includes(msg)) {
+          // P48-UI41: an empty save silently cancelled the edit
+          // and restored the original — the user's clearing looked
+          // accepted, then undone. Keep the editor and say why.
+          if (!text) {
+            showToast({ type: 'info', title: 'Message cannot be empty', message: 'Write something, or Cancel to keep the original.' });
+            ta.focus();
+            return;
+          }
+          if (text === origText || !getMessages().includes(msg)) {
             doCancel();
             return;
           }
@@ -1873,7 +1901,7 @@ function buildMessageNode(msg, {
         <span class="msg-author" data-test-id="msg-author">${escapeHtml(model?.name || msg.model || "Assistant")}</span>
         ${(model?.name || msg.model || '').toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}
         <span class="msg-time">${formatTime(msg.created_at)}</span>
-        ${msg.response_time != null ? `<span class="msg-response-time">${msg.response_time.toFixed(1)}s</span>` : ""}
+        ${Number.isFinite(msg.response_time) ? `<span class="msg-response-time">${msg.response_time.toFixed(1)}s</span>` : ""}
       </div>
       ${stateStripHtml}
       <article class="assistant-response" data-test-id="assistant-response">${msg.content ? (getSetting('renderAssistantMarkdown') === false ? escapeHtml(msg.content) : renderMarkdown(msg.content)) : ""}</article>

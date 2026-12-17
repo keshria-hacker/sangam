@@ -219,7 +219,13 @@ Design preview opening width is the user's choice;
 Chat/Models/Inspector/Home UI40 — a length-truncated reply says
 so and offers Continue in place, the duration chip counts
 thinking not writing, Stop looks stopped at once, and unseen
-states stay honest); one calm
+states stay honest; Chat/Sidebar/Notifications/Home UI41 — the
+Thinking auto-collapse never overwrites the user's expand choice
+or the Show thinking setting, an empty message edit keeps the
+editor and says why, malformed chat/notification rows never
+blank the surface, inline rename fires once and Escape really
+cancels, and the telling strip's minute poll revalidates
+instead of re-shipping its body); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
@@ -238,7 +244,8 @@ it); letter spacing, exact chat width and space between messages
 width (`designPreviewWidth`, UI39) and message action rows
 (`messageActionsVisibility`, UI40 — latest message only by
 default, earlier rows on hover/focus, always on touch, Always
-one setting away) are plain Appearance/Chat
+one setting away) and how many recent chats Home lists
+(`homeRecentChats`, UI41) are plain Appearance/Chat
 settings, and the details/inspector panel width is the user's
 (240–560px, UI33; phones still stack it full-width); verify in a
 real browser at desktop and mobile widths, empty and data-filled.

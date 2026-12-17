@@ -182,6 +182,11 @@ export const SETTINGS_SCHEMA = [
   // clutter down a long chat. Quiet by default: only the latest
   // message shows actions; earlier ones appear on hover/focus
   // (always on touch, where there is no hover).
+  // P48-UI41: Home showed exactly 3 recent chats, fixed.
+  { key: 'homeRecentChats', label: 'Recent chats on Home', type: 'select',
+    description: 'How many recent chats Home lists under Pick up where you left off.',
+    options: [{ v: '3', l: '3 chats' }, { v: '5', l: '5 chats' },
+              { v: '8', l: '8 chats' }], default: '3', category: 'general' },
   { key: 'messageActionsVisibility', label: 'Message actions', type: 'select',
     description: 'Copy, Regenerate and friends under each message. Latest only keeps long chats calm; earlier messages show theirs when you point at or tab to them.',
     options: [{ v: 'latest', l: 'Latest message only' }, { v: 'always', l: 'Always show' },

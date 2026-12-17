@@ -13,6 +13,7 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getJobs } from '../../core/jobs.js';
 import { showTool, showToolSection, showToolSub } from '../tabs/tabs.js';
+import { getSetting } from '../../shared/settings_store.js';
 
 
 // ---------------------------------------------------------------------------
@@ -207,8 +208,12 @@ export async function renderHome(bodyEl) {
     recentState = 'loading';
     recentEl.innerHTML = '<div class="loading" role="status">Loading…</div>';
     let chats = null;
+    // P48-UI41: how many recent chats Home lists is the user's
+    // setting (3/5/8); anything unexpected falls back to 3.
+    const recentCount = [3, 5, 8].includes(Number(getSetting('homeRecentChats')))
+      ? Number(getSetting('homeRecentChats')) : 3;
     try {
-      const data = await (await apiFetch('/chats?limit=3')).json();
+      const data = await (await apiFetch(`/chats?limit=${recentCount}`)).json();
       // P47-UI40: malformed rows used to throw here and stick Home
       // on "Loading…" forever.
       const rows = Array.isArray(data) ? data
@@ -218,7 +223,7 @@ export async function renderHome(bodyEl) {
     } catch { chats = null; }
     if (!recentEl.isConnected) return;
     const jobs = getJobs().slice(0, 3);
-    const chatRows = (chats || []).slice(0, 3).map((c) => `
+    const chatRows = (chats || []).slice(0, recentCount).map((c) => `
     <button type="button" class="home-row" data-chat="${escapeHtml(String(c.id))}">
       <i class="fa-regular fa-message" aria-hidden="true"></i>
       <span class="home-row-title">${escapeHtml(c.title || 'Untitled chat')}</span>
