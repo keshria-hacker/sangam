@@ -19,7 +19,7 @@ import {
 } from '../../core/state.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { FILE_ICON_MAP } from '../../shared/constants.js';
-import { getSetting } from '../../shared/settings_store.js';
+import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { applyI18n, t } from '../../shared/i18n.js';
 import {
   CHAT_CONTEXT_SAFETY_MARGIN, canAdjustTemperature, getAgentPlanFirst, getMode, getModelToolSelection, getModelToolsSkipped,
@@ -64,6 +64,8 @@ const MAX_CHAT_PROMPT_LENGTH = 100_000;
 // spending and ledger-appending again; rotated after a definitive
 // answer, so a deliberate re-ask really deliberates.
 let councilIntent = null;
+let detailCache = []; // P50-PERF: last 2 chats + ETag
+let branchIntent = null;
 const tokenEncoder = new TextEncoder();
 const historyTokenEstimates = new WeakMap();
 const CHAT_AUDIO_CLIPBOARD_NAMES = new Map([
@@ -409,9 +411,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
 
     try {
-      const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}`, { signal: load.controller.signal });
-      const chat = await res.json();
+      const account = getSettingsAccount()?.signal;
+      const cached = detailCache.find((e) => e.id === chatId && e.account === account);
+      const res = await apiFetch(`/chats/${encodeURIComponent(chatId)}`, {
+        signal: load.controller.signal,
+        headers: cached ? { 'X-Sangam-If-None-Match': cached.etag } : {},
+      });
+      const chat = res.status === 304 && cached ? cached.chat : await res.json();
       if (getChatHistoryLoad() !== load) return;
+      if (res.status !== 304 && res.headers.get('etag') && Array.isArray(chat.messages)) {
+        detailCache = [{ id: chatId, account, etag: res.headers.get('etag'),
+          chat: { ...chat, messages: chat.messages.slice() } },
+          ...detailCache.filter((e) => e.id !== chatId)].slice(0, 2);
+      }
       activeProjectId = chat.project_id;
       projectAllowsModelTools = chat.project_allows_model_tools !== false;
       projectUsesMemory = chat.project_uses_memory === true;
@@ -3365,9 +3377,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       return false;
     }
 
+    const branchScope = `${sourceId}:${message.id}:${content || ''}:${model.id}`;
+    if (branchIntent?.scope !== branchScope) {
+      branchIntent = { scope: branchScope,
+        key: globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    }
     const branch = await (await apiPost(`/chats/${encodeURIComponent(sourceId)}/branches`, {
-      message_id: message.id, content, model: model.id,
+      message_id: message.id, content, model: model.id, idempotency_key: branchIntent.key,
     })).json();
+    branchIntent = null;
     const sidebar = await import('../sidebar/sidebar.js');
     sidebar.loadChatList();
     if (getChatHistoryLoad() !== history || getMessages() !== messages || getActiveTabId() !== tabId) {

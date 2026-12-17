@@ -256,6 +256,7 @@ export async function renderDiagramsSection(bodyEl) {
   // indistinguishable "My diagram" and none could be reopened here.
   let openedId = null;
   let pendingSaveKey = null; // P49-PERF: create intent, cleared on success
+  let pendingCopyKey = null; // P50-PERF: duplicate intent {id, key}
   let openedTitle = '';
   let openedVersion = null;
   let savedBrand = JSON.stringify(['', '']);
@@ -516,7 +517,12 @@ export async function renderDiagramsSection(bodyEl) {
     setOpBusy(true);
     try {
       // Copy the saved diagram as-is; the editor is untouched.
-      const copy = await post(`/artifacts/${encodeURIComponent(id)}/duplicate`, {});
+      if (pendingCopyKey?.id !== id) {
+        pendingCopyKey = { id, key: globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+      }
+      const copy = await post(`/artifacts/${encodeURIComponent(id)}/duplicate`,
+        { idempotency_key: pendingCopyKey.key });
+      pendingCopyKey = null;
       showToast({ type: 'success', title: `Copied as "${copy.title}"`,
         message: 'Open the copy to edit it. Nothing here changed.' });
       savedSearch.value = '';
