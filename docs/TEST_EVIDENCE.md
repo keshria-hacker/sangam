@@ -1,6 +1,6 @@
 # Test evidence — how to verify the suite claim
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-17 (Phase 42 complete) — latest milestone claim: Phase 42 close 8,563 passed-equivalent / 0 genuine / 112 skipped of 8,700 collected (reconciled in 24 sections + integration, raw 8,558 passed / 30 failed / 112 skipped: 25 known virtual-adapter LAN environment failures + 4 seam failures fixed and delta-verified + 1 split-run artifact proven standalone; no single green full run claimed). The Phase 41 close claim was 8,501 passed-equivalent of 8,640; the Phase 34 close record below (of 8,481 collected, raw 8,339 passed / 30 failed) stays as dated history.
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-17 (Phase 43 complete) — latest milestone claim: Phase 43 close 8,576 passed-equivalent / 0 genuine / 112 skipped of 8,713 collected (reconciled in 24 sections + integration, raw 8,559 passed / 36 failed / 6 errors / 112 skipped: 25 known virtual-adapter LAN environment failures + 11 seam failures fixed and delta-verified + 6 disk-full split-run errors proven standalone; no single green full run claimed). The Phase 42 close claim was 8,563 passed-equivalent of 8,700; the Phase 34 close record below (of 8,481 collected, raw 8,339 passed / 30 failed) stays as dated history.
 the layout of `test-results/`, the reconciled-runs method, and where the current
 evidence lives — so a new contributor can verify the suite claim from docs
 alone instead of trusting a number in `RESUME.md`.
