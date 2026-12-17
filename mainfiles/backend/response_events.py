@@ -632,6 +632,9 @@ def normalize_error(  # noqa: PLR0912
         retryable = True
         if category in {Errteamstegory.UNKNOWN, Errteamstegory.INVALID_REQUEST}:
             category = Errteamstegory.PROVIDER_UNAVAILABLE
+            msg = ("The provider is having trouble right now. Your "
+                   "message is kept — wait a moment and try again, "
+                   "or pick another model.")
     return NormalizedError(
         category=category,
         message=msg or "Provider request failed",

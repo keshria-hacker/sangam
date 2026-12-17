@@ -329,7 +329,7 @@ class TolerantBoolean(TypeDecorator):
 # is covered separately by the tolerant ``text_factory`` on the
 # connection (database.py), which sqlite3 consults before any type
 # processor runs.
-def _parse_text(value: object) -> str:
+def _parse_stored_text(value: object) -> str:
     if isinstance(value, str):
         return value
     if isinstance(value, (bytes, bytearray, memoryview)):
@@ -345,7 +345,7 @@ class TolerantString(TypeDecorator):
 
     def result_processor(self, dialect, coltype):  # noqa: ANN001, ANN202, ARG002
         def process(value):  # noqa: ANN001, ANN202
-            return None if value is None else _parse_text(value)
+            return None if value is None else _parse_stored_text(value)
 
         return process
 
@@ -358,6 +358,6 @@ class TolerantText(TypeDecorator):
 
     def result_processor(self, dialect, coltype):  # noqa: ANN001, ANN202, ARG002
         def process(value):  # noqa: ANN001, ANN202
-            return None if value is None else _parse_text(value)
+            return None if value is None else _parse_stored_text(value)
 
         return process
