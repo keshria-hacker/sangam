@@ -22,6 +22,8 @@ their changes to this pipeline).
 """
 from __future__ import annotations
 
+import os
+import re
 import shlex
 import subprocess
 from dataclasses import dataclass, field
@@ -148,17 +150,48 @@ async def run_task_agent(task_id: str, brief: str, model_id: str, db: Any,
                            touched_files=watched)
 
 
+_DRIVE_PATH_RE = re.compile(r"(?:^|[\s\"'])[A-Za-z]:[\\/]")
+
+
+def split_test_command(command: str,
+                       windows: bool | None = None) -> list[str]:
+    """Split a recorded test command into argv (no shell).
+
+    P43-AUTO-AGENT Windows trap: POSIX ``shlex.split`` eats
+    backslashes, so ``python C:\\Users\\me\\test_x.py`` became
+    ``C:Usersmetest_x.py`` and the check could never run on the
+    user's Windows laptop. Windows splitting keeps backslashes
+    and only strips the surrounding quotes of a quoted path. A
+    drive-letter path counts as Windows on any host (the command
+    was recorded for the machine that runs it); ordinary POSIX
+    quoting is unchanged.
+    """
+    if windows is None:
+        windows = os.name == "nt" or bool(_DRIVE_PATH_RE.search(command))
+    if not windows:
+        return shlex.split(command)
+    argv = []
+    for raw in shlex.split(command, posix=False):
+        token = raw[1:-1] if len(raw) >= 2 and raw[0] == raw[-1] \
+            and raw[0] in "\"'" else raw
+        argv.append(token)
+    return argv
+
+
 def run_tests(command: str, timeout: int = 300) -> tuple[bool, str]:
     """Run a test command (no shell) and return (passed, output).
 
     Empty command = no test evidence = not passed: TDD enforcement
-    requires a real test command, not an assumption.
+    requires a real test command, not an assumption. Output is
+    secret-scrubbed at the source (P43): every caller stores or
+    returns it (bug-fix rows, convergence ledger, chain runs), so
+    a labelled secret printed by a test never rides into a record.
     """
     command = (command or "").strip()
     if not command:
         return False, "no test command supplied: no test evidence recorded"
     try:
-        argv = shlex.split(command)
+        argv = split_test_command(command)
     except ValueError as exc:
         return False, f"unparseable test command: {exc}"
     try:
@@ -170,4 +203,6 @@ def run_tests(command: str, timeout: int = 300) -> tuple[bool, str]:
     except subprocess.TimeoutExpired:
         return False, f"test command timed out after {timeout}s"
     out = (proc.stdout or "") + (proc.stderr or "")
-    return proc.returncode == 0, out[-4000:]
+    from .run_history import scrub_replay_value  # noqa: PLC0415
+
+    return proc.returncode == 0, scrub_replay_value(out[-4000:])

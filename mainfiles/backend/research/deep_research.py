@@ -81,11 +81,8 @@ import uuid
 from datetime import UTC, datetime
 from urllib.parse import urlparse
 
-from sqlalchemy import DateTime, Integer, String, Text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, mapped_column
 
-from ..database import Base
 from ..jsonutil import loads_or
 from ..pixel_rag import DEFAULT_MAX_PIXEL_PAGES, THIN_TEXT_CHARS, pixel_metadata  # noqa: E402 — P3-27: pixel-read trigger + metadata
 from ..skills.checklist import checklist_items_for_skill
@@ -101,6 +98,14 @@ from .pipeline_upgrade import (
     format_cost_line,
     publish_sections,
     record_cost,
+)
+
+# P40-PERF: tables live in the light deep_research_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .deep_research_models import (  # noqa: F401,E402
+    ResearchJob,
+    ResearchRunLedger,
 )
 
 JOB_STATES = ("planned", "searching", "curating", "compressing", "writing", "done", "failed")
@@ -153,66 +158,6 @@ def _new_id() -> str:
 
 class UncitedClaimError(ValueError):
     """A report claim cites no retrieved source."""
-
-
-class ResearchJob(Base):
-    """One deep-research run. Tables live here, following the Batch 4
-    precedent: importing the route module registers this table."""
-
-    __tablename__ = "research_jobs"
-
-    id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    notebook_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    question: Mapped[str] = mapped_column(Text)
-    breadth: Mapped[int] = mapped_column(Integer, default=4)
-    depth: Mapped[int] = mapped_column(Integer, default=2)
-    word_budget: Mapped[int] = mapped_column(Integer, default=2000)
-    # P3-40: depth dial + domain scope. ``depth_mode`` is one of
-    # speed/balanced/deep (see research.depth_widgets.DEPTH_MODES);
-    # ``domains_json`` is the domain allow-list (empty = all web).
-    # New columns — no Alembic revision by the worker; the
-    # coordinator adds it (live path is startup ``create_all``).
-    depth_mode: Mapped[str] = mapped_column(String(16), default="balanced")
-    domains_json: Mapped[str] = mapped_column(Text, default="[]")
-    status: Mapped[str] = mapped_column(String(16), default="planned")
-    plan_json: Mapped[str] = mapped_column(Text, default="[]")
-    queries_json: Mapped[str] = mapped_column(Text, default="[]")
-    sources_json: Mapped[str] = mapped_column(Text, default="[]")
-    learnings_json: Mapped[str] = mapped_column(Text, default="[]")
-    report_md: Mapped[str | None] = mapped_column(Text, nullable=True)
-    citations_json: Mapped[str] = mapped_column(Text, default="[]")
-    # SG-0301 (D-RV-3): one {level, sufficient, sources, words, reason}
-    # entry per round searched, so the sufficiency-gated depth loop is
-    # inspectable after the run instead of only acted on.
-    evidence_json: Mapped[str] = mapped_column(Text, default="[]")
-    error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
-
-class ResearchRunLedger(Base):
-    """P3-8: one row per research job holding the pipeline-upgrade
-    metadata. A NEW table (not new columns on ResearchJob); the
-    Alembic revision ``eb6226b27b00`` mirrors it (the live path is
-    still startup ``create_all``). Every column is a JSON blob; a job
-    with no ledger row (created before P3-8, or a failed run)
-    degrades to the pre-P3-8 shape."""
-
-    __tablename__ = "research_run_ledger"
-
-    job_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    mode: Mapped[str] = mapped_column(String(16), default="standard")
-    planner: Mapped[str] = mapped_column(String(16), default="template")
-    sub_questions_json: Mapped[str] = mapped_column(Text, default="[]")
-    sections_json: Mapped[str] = mapped_column(Text, default="[]")
-    cost_json: Mapped[str] = mapped_column(Text, default="{}")
-    filter_json: Mapped[str] = mapped_column(Text, default="{}")
-    claims_json: Mapped[str] = mapped_column(Text, default="[]")
-    deep_tree_json: Mapped[str] = mapped_column(Text, default="[]")
-    resume_json: Mapped[str] = mapped_column(Text, default="{}")
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 def ledger_out(row: ResearchRunLedger | None) -> dict:

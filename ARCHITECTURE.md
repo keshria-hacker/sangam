@@ -16,7 +16,7 @@
 12. [Testing](#12-testing)
 13. [Configuration Reference](#13-configuration-reference)
 14. [Data Flow Diagram](#data-flow-diagram-complete)
-15. [Recent Additions (Phase 38 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-38-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
+15. [Recent Additions (Phase 43 to Phase 6 onwards — Dec 2026 programme and stabilisation)](#15-recent-additions-phase-43-to-phase-6-onwards--dec-2026-programme-and-stabilisation)
 
 ---
 
@@ -164,7 +164,7 @@
 │   │   ├── js/
 │   │   │   ├── app.js          # Main bootstrap
 │   │   │   ├── core/           # state.js, nav.js, jobs.js
-│   │   │   ├── shared/         # 31 modules (http, markdown, settings_store, i18n, terminal, …)
+│   │   │   ├── shared/         # 33 modules (http, markdown, settings_store, i18n, terminal, …)
 │   │   │   └── ├── features/       # 113 files in 37 feature areas (agents, knowledge, create, …)
 │   │   ├── assets/logo.png     # Sangam brand logo
 │   │   └── package.json        # {"type": "module"} for node --check
@@ -174,7 +174,7 @@
 │   ├── history/                # SQLite database (sangam.db)
 │   ├── uploads/                # Uploaded file storage
 │   └── logs/                   # Rotating application logs (loguru)
-├── tests/                      # Unified test tree (548 `test_*.py` files: 542 top-level, 4 integration/, 1 manual/, 1 fixture project — count from `scripts/count_docs_numbers.py`)
+├── tests/                      # Unified test tree (642 `test_*.py` files: 636 top-level, 4 integration/, 1 manual/, 1 fixture project — count from `scripts/count_docs_numbers.py`)
 │   ├── conftest.py             # Shared fixtures
 │   ├── integration/            # HTTP-level API tests
 │   ├── e2e/                    # Playwright golden paths
@@ -547,7 +547,7 @@ heading.
 ### 4.3 Module Organization
 
 The frontend uses a **feature-based module structure** under `frontend/js/` — each
-feature owns its own DOM, state, and logic. 155 modules total (verified by
+feature owns its own DOM, state, and logic. 157 modules total (verified by
 `scripts/check_frontend_modules.mjs` — every file parses + links; the table
 below names the feature areas, not every file). (History: FIN-2 added the
 112th, `shared/saved_themes.js`; Phase 3 P3-6 added the 113th,
@@ -569,7 +569,8 @@ below names the feature areas, not every file). (History: FIN-2 added the
 | `markdown.js` | Streaming-safe markdown → HTML (marked + highlight.js + KaTeX). `enhanceTables()` scopes single-row headers (`scope="col"`) and converts a first body column to `<th scope="row">` only when the table is conservatively label-like: single-row header, at least two columns and body rows, uniform grid, no spanning, non-empty non-numeric/date-like first column, non-numeric label header (all-or-nothing per table; single-row key-value, headerless and numeric-first-column tables stay unscoped). |
 | `toast.js` | Toast notifications |
 | `utils.js` | `escapeHtml`, `formatDate`, `debounce`, etc. |
-| `settings_schema.js` | Typed settings schema (12 categories, 135 settings) |
+| `settings_schema.js` | Typed settings schema (12 categories, 174 settings); full labels/descriptions load lazily with the Settings page (Phase 43) |
+| `settings_core.js` | Generated eager slice of the schema (key/type/default/option values, `scripts/generate_settings_core.mjs`; do not edit by hand) so first load skips the full schema |
 | `settings_store.js` | Settings persistence (server-backed via `/api/user/settings`) |
 | `runlog.js` | Shared live execution log (agent steps, tool calls) |
 | `terminal.js` | Terminal viewer (`createTerminalViewer`): scrollable log region with per-line out/err kinds, ANSI + control-character stripping, error highlighting, search with match count, Copy visible, Clear, auto-scroll unless scrolled up, 2000-line cap with dropped-lines note; used by the Code Agent run log (2026-12-05) |
@@ -611,7 +612,7 @@ below names the feature areas, not every file). (History: FIN-2 added the
 | `work/` | Work destination sections (Agents, Code, Workflows, Activity, Saved outputs, Security, Engineering, Calendar, Email, Quality & checks) |
 | `workflows/` | Workflow builder: step-by-step workflows, replay, per-workflow runs |
 
-**Extension contract (SG-0172, 2026-12-06, v1.0.0 — `docs/extensions/CONTRACT.md`).** The versioned public surface for extensions is `backend/extensions/contract.py`: `CONTRACT_VERSION = "1.0.0"` plus the `PUBLIC_SURFACE` allowlist (`backend.extensions`, `backend.contracts`, `backend.tools.schemas`, `backend.tools.registry`, `backend.skills.registry`, `backend.feature_flags`); everything else under `backend.*` is internal. `GET /api/extensions` declares the contract version it speaks as the additive `contract_version` field. The worked example is `backend/extensions/examples/hello_extension.py` (a read-only greeting tool registered through the public surface only); the guard test `tests/test_extension_contract.py` AST-scans it and fails on a hidden internal import. There is no plugin marketplace and no dynamic loading from untrusted sources. **Custom shortcuts, palette extensions, theme tokens (SG-0175, 2026-12-06).** The 11 rebindable keyboard actions live in `shared/shortcuts.js` (canonical binding strings, reserved-binding denylist, duplicate rejection; the `customShortcuts` setting stores overrides as JSON, validated server-side in `schema_migration.py`); the palette extension point is `features/palette/contributions.js`; the 41 overridable theme tokens live in `shared/theme_tokens.js` (grouped: Accent 3, Surfaces 7, Text 4, Borders 3, Semantic 10, Code chrome 5, Corner radius 9 — Phase 2D FIN-1, expanded from the original 13; the `customThemeTokens` setting, applied as inline custom properties by `appearance.js`, with accent auto-derivation + WCAG AA contrast guard — see §4.5 and `docs/extensions/CONTRACT.md`). Both settings surfaces are custom sections in Settings (Shortcuts under General, Theme Studio under Appearance — the section id stays `theme-tokens`).
+**Extension contract (SG-0172, 2026-12-06, v1.0.0 — `docs/extensions/CONTRACT.md`).** The versioned public surface for extensions is `backend/extensions/contract.py`: `CONTRACT_VERSION = "1.0.0"` plus the `PUBLIC_SURFACE` allowlist (`backend.extensions`, `backend.contracts`, `backend.tools.schemas`, `backend.tools.registry`, `backend.skills.registry`, `backend.feature_flags`); everything else under `backend.*` is internal. `GET /api/extensions` declares the contract version it speaks as the additive `contract_version` field. The worked example is `backend/extensions/examples/hello_extension.py` (a read-only greeting tool registered through the public surface only); the guard test `tests/test_extension_contract.py` AST-scans it and fails on a hidden internal import. There is no plugin marketplace and no dynamic loading from untrusted sources. **Custom shortcuts, palette extensions, theme tokens (SG-0175, 2026-12-06).** The 11 rebindable keyboard actions live in `shared/shortcuts.js` (canonical binding strings, reserved-binding denylist, duplicate rejection; the `customShortcuts` setting stores overrides as JSON, validated server-side in `schema_migration.py`); the palette extension point is `features/palette/contributions.js`; the 49 overridable theme tokens live in `shared/theme_tokens.js` (grouped: Accent 3, Surfaces 11, Text 4, Borders 5, Semantic 12, Code chrome 5, Corner radius 9 — Phase 2D FIN-1 set of 41, expanded from the original 13 and to 49 in Phase 38 P38-CUSTOMIZE; the `customThemeTokens` setting, applied as inline custom properties by `appearance.js`, with accent auto-derivation + WCAG AA contrast guard — see §4.5 and `docs/extensions/CONTRACT.md`). Both settings surfaces are custom sections in Settings (Shortcuts under General, Theme Studio under Appearance — the section id stays `theme-tokens`).
 
 **Boot sequence (`app.js` `init()`):**
 1. Initialize DOM references
@@ -693,7 +694,7 @@ Appearance settings (Settings → Appearance; `shared/settings_schema.js`, mirro
 | `--font-body` | Inter | Inter |
 | `--font-mono` | JetBrains Mono | JetBrains Mono |
 
-**Overridable tokens: 41** (Phase 2D FIN-1, expanded from the original 13 — `shared/theme_tokens.js`, contract `docs/extensions/CONTRACT.md`): Accent 3, Surfaces 7 (`--bg-base/surface/elevated/elevated-2/elevated-3/hover/active`), Text 4, Borders 3, Semantic 10 (5 base + 5 softs), Code chrome 5 (all `--code-block-*`), Corner radius 9. Overrides apply as inline custom properties on the document root and survive theme switches; the server validates the same rules and 422s invalid maps. An overridden `--accent` auto-derives `--accent-soft` (HSL lightness ±10 points away from the theme background, clamped [5%, 95%]) and `--on-accent` (`#FFFFFF` or `#000000`, whichever contrasts higher) unless explicitly overridden — the derived pair always clears WCAG AA (worst case 4.58:1); explicit overrides always win; opaque accents only. The editor is the visual Theme Studio (Phase 2D FIN-2, Settings → Appearance → Theme Studio): colour pickers with a hex field per colour token, px number + slider per radius token, plain-language labels, a live preview strip (button, card, chat bubble, code block, badge), named saved themes (per-account, up to 50, create/rename/delete/apply/duplicate), JSON import/export, and a labelled reset ladder (one token, one group, whole theme to its preset, everything to defaults — saved themes are kept). The `--accent` row lives in the Studio's dedicated Accent section (FIN-3): a free colour picker + hex/rgb input with the 3 fixed accents as one-click swatches; a saved theme also captures the optional `accent` preset name active at save time (FIN-3, D-FIN-3-4), and applying a theme without it leaves the current preset untouched. No arbitrary CSS injection is ever accepted (D-FIN-4); the syntax-highlight palette stays linked to the code theme (D-FIN-2); type/spacing/layout tokens stay internal. Roomy density has since landed (three wired steps, above); the line-height choice remains a documented open item (D-FIN9-F-3).
+**Overridable tokens: 49** (Phase 2D FIN-1, expanded from the original 13 to 41, then Phase 38 P38-CUSTOMIZE to 49 — `shared/theme_tokens.js`, contract `docs/extensions/CONTRACT.md`): Accent 3, Surfaces 11 (`--bg-base/surface/elevated/elevated-2/elevated-3/hover/active` + `--input-bg/user-bubble/composer-bg/glass-bg`), Text 4, Borders 5 (`--border/border-strong/border-soft/focus-ring/scrollbar`), Semantic 12 (5 base + 5 softs + `--danger-strong/on-danger`), Code chrome 5 (all `--code-block-*`), Corner radius 9. Overrides apply as inline custom properties on the document root and survive theme switches; the server validates the same rules and 422s invalid maps. An overridden `--accent` auto-derives `--accent-soft` (HSL lightness ±10 points away from the theme background, clamped [5%, 95%]) and `--on-accent` (`#FFFFFF` or `#000000`, whichever contrasts higher) unless explicitly overridden — the derived pair always clears WCAG AA (worst case 4.58:1); explicit overrides always win; opaque accents only. The editor is the visual Theme Studio (Phase 2D FIN-2, Settings → Appearance → Theme Studio): colour pickers with a hex field per colour token, px number + slider per radius token, plain-language labels, a live preview strip (button, card, chat bubble, code block, badge), named saved themes (per-account, up to 50, create/rename/delete/apply/duplicate), JSON import/export, and a labelled reset ladder (one token, one group, whole theme to its preset, everything to defaults — saved themes are kept). The `--accent` row lives in the Studio's dedicated Accent section (FIN-3): a free colour picker + hex/rgb input with the 3 fixed accents as one-click swatches; a saved theme also captures the optional `accent` preset name active at save time (FIN-3, D-FIN-3-4), and applying a theme without it leaves the current preset untouched. No arbitrary CSS injection is ever accepted (D-FIN-4); the syntax-highlight palette stays linked to the code theme (D-FIN-2); type/spacing/layout tokens stay internal. Roomy density has since landed (three wired steps, above); the line-height choice remains a documented open item (D-FIN9-F-3).
 
 Semantic surface aliases keep raised/sunken layering consistent across the chrome, cards, popovers and dialogs:
 
@@ -1353,7 +1354,7 @@ Every export/download surface is non-overwriting by construction in exactly one 
 
 Project portability (D-EX-4/D-EX-5): project export v2 carries config + conversations + linked documents/notes/files/webpages + plan as text (exports exclude local file paths by design); import creates fresh ids, so round-trip equality is by content. Whole-DB bytes round-trip via the CLI — `cli.backup_zip` → `cli.restore_zip` into a clean data dir, verified by row/value + byte equality and `integrity_check`. HTTP `/api/system/backup` stays removed (404) — the deliberate Phase 5 decision: a whole-DB export to any authenticated user would bypass per-file ownership, and no admin role exists. Standalone user-owned artifacts not linked to a project round-trip via the CLI backup (whole DB), not via project export. The single-owner-legacy rules are untouched: legacy documents/notes/webpages still drop on import with counts, no migration, no nullable `user_id`.
 
-Versioned migration utilities (D-EX-7/D-EX-8) live in the pure module `mainfiles/backend/schema_migration.py`: `migrate_project_snapshot(data)` (v1→v2 carries project + conversations verbatim, defaults the five v2 sections `documents/notes/files/webpages/plan` to `[]`, stamps version 2; v2 passes through after a structural check; missing/unknown/non-integer version → `ValueError`, never guess forward) and `migrate_settings(raw)` (the version marker is the `settingsVersion` key inside the stored blob, absent = version 0; v0→v1 drops unknown keys and resets invalid values to schema defaults, stamping `settingsVersion: 1`; an unknown future version → `ValueError`). Both return a report `{from_version, to_version, dropped_keys, reset_keys, changed}`. Deep validation stays at the import boundary (`POST /projects/import` via `_IMPORT_SCHEMA`); migration is a shape upgrade. Frontend `settings_schema.js` is the source of truth for keys/defaults; the Python module carries a hand-written 34-entry `SETTINGS_TABLE` of the same schema, pinned by a drift test that parses the JS file (the backend must not depend on frontend file layout at import time). CLI: `python -m cli migrate-project <in.json> <out.json>`.
+Versioned migration utilities (D-EX-7/D-EX-8) live in the pure module `mainfiles/backend/schema_migration.py`: `migrate_project_snapshot(data)` (v1→v2 carries project + conversations verbatim, defaults the five v2 sections `documents/notes/files/webpages/plan` to `[]`, stamps version 2; v2 passes through after a structural check; missing/unknown/non-integer version → `ValueError`, never guess forward) and `migrate_settings(raw)` (the version marker is the `settingsVersion` key inside the stored blob, absent = version 0; v0→v1 drops unknown keys and resets invalid values to schema defaults, stamping `settingsVersion: 1`; an unknown future version → `ValueError`). Both return a report `{from_version, to_version, dropped_keys, reset_keys, changed}`. Deep validation stays at the import boundary (`POST /projects/import` via `_IMPORT_SCHEMA`); migration is a shape upgrade. Frontend `settings_schema.js` is the source of truth for keys/defaults; the Python module carries a hand-written 174-entry `SETTINGS_TABLE` of the same schema, pinned by a drift test that parses the JS file (the backend must not depend on frontend file layout at import time). CLI: `python -m cli migrate-project <in.json> <out.json>`.
 
 Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored legacy blob on read and persists the migrated form (a one-time upgrade write derived from the user's own values); the response gains additive `migrated: bool` + `migration: {from_version, to_version, dropped_keys, reset_keys}` (empty/None when nothing changed) and the frontend reads only `data.settings`. A corrupt (non-JSON) stored blob still returns `{}` as before; a blob whose version is newer than the build (or a non-integer marker) serves `{}` with a migration error and the stored blob is left untouched — never guess, never destroy. `PUT /user/settings` validates every known key against the schema — wrong-typed value, out-of-range number, unknown select option, or non-list/bad-entry multiselect → 422 listing the bad keys, and nothing is stored. Unknown keys on PUT are dropped (migration) and reported as `dropped_keys`, not a 422, so old clients sending retired keys are not bricked. Boundary (D-EX-12): SG-0171 closes only the config/settings upgrade path; SG-0172–SG-0175 are untouched. No DB/alembic migration — settings live in the `user_preferences` blob, so there is no schema change.
 
@@ -1363,13 +1364,13 @@ Settings upgrade path (D-EX-10/D-EX-11): `GET /user/settings` migrates a stored 
 
 ### 12.1 Test Suite Overview
 
-The test suite is a single unified tree at `tests/` (601 `test_*.py` files at Phase 38 close: 595 top-level,
+The test suite is a single unified tree at `tests/` (636 `test_*.py` files after Phase 43 complete: 630 top-level; 630 (624) at Phase 42 complete; 624 (618) at Phase 41 complete; 618 (612) at Phase 40 complete; 616 (610) at the Phase 40 seam; 610 (604) after the Phase 39 late defect fixes; 608 (602) at the Phase 39 milestone, incl. the Phase 38 post-milestone local-model fix,
 4 in `integration/`, plus 1 in `manual/` and 1 fixture project, both excluded
 from collection by `norecursedirs`). P36-CREATIVE-EVERYDAY (2026-12-16) adds eight no-AI everyday text actions (newspaper bill, parking charge, cricket run rate, SMS segments, candle batch, bread hydration, slow motion, subnet) on the existing `POST /everyday/text` route and `everyday_tool` agent tool — no new route, tool or table; see `docs/planning/phase36/P36-CREATIVE-EVERYDAY.md`.
-Latest milestone (Phase 38 close,
-2026-12-16): **8,267 passed-equivalent / 0 genuine / 112 skipped of 8,404 collected** (full reconciliation
-in 24 sequential sections round-robin (595 top-level files + integration 42/42); raw 8,245 passed / 47 failed / 112 skipped — 25 known virtual-adapter LAN environment failures classified in Q3, pairing not claimed, plus 22 seam failures fixed and delta-verified; no single green full run
-claimed); smoke 155 PASS, tabs 406 PASS. The Phase 37 milestone was 8,202 passed-equivalent of 8,314. The white-box/black-box verification + Q1–Q3 refinement that
+Latest milestone (Phase 43 close,
+2026-12-17): **8,576 passed-equivalent / 0 genuine / 112 skipped of 8,713 collected** (raw reconciled
+8,559 passed / 36 failed / 6 errors / 112 skipped — 25 known virtual-adapter LAN environment failures + 11 seam failures fixed and delta-verified + 6 disk-full split-run errors proven standalone; no single green full run
+claimed); smoke 155 PASS, tabs 406 PASS. The Phase 42 milestone was 8,563 passed-equivalent of 8,700; the Phase 41 milestone was 8,501 passed-equivalent of 8,640; the Phase 40 milestone was 8,429 passed-equivalent of 8,568 (whole-night A-to-Z + live tiny-local-model testing followed it; reports `docs/planning/phase40/P40-NIGHT-TESTING.md` and `P40-LOCAL-MODEL-LIVE-TEST.md`); the Phase 39 milestone was 8,344 passed-equivalent of 8,481; the Phase 38 milestone was 8,267 passed-equivalent of 8,404. The white-box/black-box verification + Q1–Q3 refinement that
 followed Phase 30, before Phase 31 (2026-12-16, `docs/planning/WHITE_BLACK_BOX_VERIFICATION_2026-12-16.md`)
 is not a new full-suite milestone claim: its final regression was tabs 406 PASS
 + smoke 155 PASS, delta suite 58 passed + neighbours 23 passed, and the Q3
@@ -1379,7 +1380,7 @@ classified environmental/pin-rot/LAN-adapter, none Q3-caused). The Phase 37 mile
 (8,202 passed-equivalent of 8,314), Phase 36 milestone
 (8,112 passed-equivalent of 8,249) and Phase 35 milestone
 (8,041 passed-equivalent of 8,178) are the prior records; the
-Phase 38 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
+Phase 43 total above supersedes them. The dated totals below are the historical record. Phase 2D adds 6 files to the 240 of FIN-1: `test_saved_themes.py` (FIN-2), `test_fin4_hardcoded_values.py` (FIN-4), `test_fin5_error_wording.py` + `test_fin5_search_ranking.py` (FIN-5), `test_lint_tests_zero.py` (FIN-7), `test_smoke_route_handlers.py` (FIN-10). As of Phase 2B batch OPT-10 (2026-12-08):
 **3,595 passed, 108 skipped, 0 unreconciled failures** — full isolated suite
 reconciled in sixths + integration (`--cached-embeddings --timeout 2700
 --scratch-dir /dev/shm/sangam-opt10-<part>`); 3,703 tests collected. The 5 in-split
@@ -1420,7 +1421,7 @@ Representative modules:
 | Other | `test_startup.py`, `test_schemas.py`, `test_skill_registry.py`, `test_skills.py`, `test_executor_coverage.py`, `test_context_manager.py`, `test_prompt_injection_new.py`, `test_ratelimit_redis.py`, `test_main.py`, `test_e2e.py` | Launcher, validation, skills, context truncation, injection detection, Redis limiter |
 
 **Frontend module validation:** `scripts/check_frontend_modules.mjs` parses and links
-all 155 frontend JS files (1 `app.js` + 3 `core/` + 113 `features/` + 31 `shared/` + 7
+all 157 frontend JS files (1 `app.js` + 3 `core/` + 113 `features/` + 33 `shared/` + 7
 `vendor/`, counted by `scripts/count_docs_numbers.py`) through V8 (`node --experimental-vm-modules`). This catches
 import/export errors that `node --check` misses.
 
@@ -3282,7 +3283,7 @@ The launcher imports `pandas` only on Windows (Phase 6 P6-D — the import exist
 ```
 ---
 
-## 15. Recent Additions (Phase 38 to Phase 6 onwards — Dec 2026 programme and stabilisation)
+## 15. Recent Additions (Phase 43 to Phase 6 onwards — Dec 2026 programme and stabilisation)
 
 > The Phase-6 heading used to carry the date 2026-10-09. The section now also holds the Dec-2026 programme additions (SG-0248/0260/0262, SG-0712–0716, SG-0699, eval/routing work) and the stabilisation batches, so the heading is renamed rather than the history rewritten.
 
@@ -3451,16 +3452,65 @@ P10-AGENT +2, P10-AUTO +1, P10-DESIGN posters +2) → 1302
 (P29-REF +2: design-guide import-markdown + token export), 0 stale;
 `/v1/*` gateway and `/mcp/*` sit outside `/api` by design), **111 route
 modules**, **184 tables**, **68 Alembic revisions** (single head
-`p32auto1a2b3`), **601 test files** (595 top-level), **156 frontend JS
+`p32auto1a2b3`), **608 test files** (602 top-level), **156 frontend JS
 modules**, 29 feature tabs, Work 11 sections, Create 10 sub-views,
 Knowledge 12, Library 5, Settings 12 categories × 33 custom sections,
-164 schema settings, 49 Theme Studio tokens, 65 agent tools (P17 extract_web_page +
+168 schema settings, 49 Theme Studio tokens, 65 agent tools (P17 extract_web_page +
 everyday_tool), 46 automation step types (47-entry catalogue, P17
 web_extract), 20 artwork images / 68 variants, 179 named subset icons,
 46 indexed skills, lazy routes 102 modules / 1,281 routes (37 eager shared, 0 eager public),
-first-load text wire 448,665 B gzipped at Phase 38 close
-(budget <455,000 B, 6,335 B headroom; pinned by `tests/test_p12_perf.py`,
-`tests/test_p14_perf.py` and `tests/test_p26_perf_stress.py`). (Historical
+first-load text wire 449,895 B gzipped at Phase 39 close
+(budget <455,000 B, 5,105 B headroom; pinned by `tests/test_p12_perf.py`,
+`tests/test_p14_perf.py` and `tests/test_p26_perf_stress.py`).
+After the Phase 39 late defect fixes (same evening): **610 test
+files** (604 top-level), **169 schema settings** (`backgroundScope`),
+first-load 453,796 B gz (1,204 B headroom) — Auto routing falls
+back to a working/local model for virtual selections, the model
+box is one plain line per row, secondary composer controls live
+behind More, background artwork can show everywhere, phone
+touch/form floors are 44px/16px with conditional static
+revalidation (ETag/304, `X-Sangam-If-None-Match` through the
+service worker), and the desktop-app end-stage requirement is
+recorded in `docs/planning/DESKTOP_APP_REQUIREMENT.md` (gate
+stands, not started).
+Phase 40 complete (2026-12-17; office/extract/auto/UI33/creative/
+perf/docs, seam `ae10675a`, milestone `d622a842`, night testing
+`93600248`, live local model `faa48faf`): **618 test
+files** (612 top-level; 616 (610) at the seam), **170 schema settings** (`inspectorWidth`),
+first-load 452,364 B gz (2,636 B headroom; P40-PERF chart lazy-load
+reclaimed ~3.1 KB, P40-UI33 eager settings/CSS added back ~0.6 KB),
+OpenAPI paths unchanged at 2,334 (P40-AUTO `idempotency_key`
+schema fields re-based the hash pin). Milestone 8,429
+passed-equivalent / 0 genuine / 112 skipped of 8,568, tabs 406 +
+smoke 155. Counts 729/4/0; Phase 39–40 local only (Phase 38 pushed
+`5152b7be` and pulled).
+Phase 41 complete (2026-12-17; office/extract/auto/UI34/creative/
+perf/docs, seam `fdb80b59`, milestone fixes `b184e55a`): **624 test
+files** (618 top-level), **171 schema settings** (`messageSpacing`),
+first-load 452,594 B gz (2,406 B headroom), OpenAPI paths unchanged
+at 2,334 (P41-AUTO `idempotency_key` fields re-based the hash pin).
+Milestone 8,501 passed-equivalent / 0 genuine / 112 skipped of
+8,640, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–41 local
+only (Phase 38 pushed `5152b7be` and pulled).
+Phase 42 complete (2026-12-17; office/extract/auto/UI35/creative/
+perf/docs, seam `cd235825`, milestone fix `22abf64b`): **630 test
+files** (624 top-level), **172 schema settings** (`codeLinesWrap`),
+first-load 452,886 B gz (2,114 B headroom), OpenAPI paths unchanged
+at 2,334 (P42-AUTO `idempotency_key` fields re-based the hash pin;
+P42-PERF cached OpenAPI bytes byte-identical alone).
+Milestone 8,563 passed-equivalent / 0 genuine / 112 skipped of
+8,700, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–42 local
+only (Phase 38 pushed `5152b7be` and pulled).
+Phase 43 complete (2026-12-17; office/extract/auto/UI36/creative/
+perf/docs, seams `1d729069`/`80f1f34d`/`d429dcab`): **636 test
+files** (630 top-level), **173 schema settings**
+(`analyticsDefaultRange`), **157 frontend JS**, first-load
+440,908 B gz (14,092 B headroom), OpenAPI paths unchanged
+at 2,334 (P43-AUTO `idempotency_key` fields re-based the hash
+pin; cached 2,331,709 B).
+Milestone 8,576 passed-equivalent / 0 genuine / 112 skipped of
+8,713, tabs 406 + smoke 155. Counts 729/4/0; Phase 39–43 local
+only (Phase 38 pushed `5152b7be` and pulled). (Historical
 P7-19 part B
 surfaces verified: smoke 154/0/1, tabs 368/0, slop 0 FAIL/1 WARN,
 frontend 146/146, fresh-DB 30/30, isolated gates/Alembic/drift/
@@ -3944,10 +3994,114 @@ accuracy, see-through tab bar default, customize set
 (164 settings, 49 tokens), composer customization,
 sidebar edge line, artifact side panel beside chat by
 default; shape 1,329 routes / 111 modules / 184 tables /
-Alembic 68 / 156 JS / 601 test files (595 top-level) /
+Alembic 68 / 156 JS / 601 test files (595 top-level) at
+milestone, 602 (596) after the post-milestone local-model
+fix (proxy loopback bypass, plain local-model errors,
+Windows Ollama auto-start dirs, free local calls never
+budget-cap-refused; 9 delta tests, real Windows + Ollama
+retest pending) /
 lazy 102/1,281 (37 eager shared, 0 eager public) /
 first-load 448,665 B gz; milestone 8,267
 passed-equivalent / 0 genuine / 112 skipped of 8,404,
 tabs 406 + smoke 155. Counts 729/4/0. Phase 36 pushed
 to GitHub (remote `3f464983`); Phase 37–38 local only.
 See RESUME Phase 38 COMPLETE section.
+
+Phase 39 close (2026-12-16): classic
+financial/statistical tail + IPMT type-1 fix both
+engines, renamed-place/acronym search + upload/link/
+caption/frontmatter/structured-field extraction,
+image ops/generate/rerun exactly-once + budget gate,
+UI round 32 Email/Calendar honesty, picker
+Start-here/hidden per user + saved-theme tab bar +
+letter spacing + exact chat width (168 settings),
+laundry/generator/tent/crochet/pickle/tractor/flour-
+mill/borewell no-AI tools, table-split deferral +
+email/ledger/hunt/team/crawl exactly-once races,
+docs accuracy; shape 1,329 routes / 111 modules /
+184 tables / Alembic 68 / 156 JS / 608 test files
+(602 top-level) / lazy 102/1,281 (37 eager shared,
+0 eager public) / first-load 449,895 B gz; milestone
+8,344 passed-equivalent / 0 genuine / 112 skipped of
+8,481, tabs 406 + smoke 155. Counts 729/4/0. Phase 36
+pushed to GitHub (remote `3f464983`); Phase 37–39
+local only. See RESUME Phase 39 COMPLETE section.
+Late defect fixes followed the same evening (chatfix /
+mobile / desktop-record; QR pairing works on a real
+phone 2026-12-16, laptop + mobile-quality retests
+pending): 610 test files (604 top-level), 169 settings,
+first-load 453,796 B gz, delta new 20 + neighbours 356
+passed, tabs 406 + smoke 155. Push state: Phase 38 pushed
+2026-12-16 (remote `5152b7be`) and pulled by the owner;
+Phase 39+ local only. See RESUME Phase 39 late
+defect-fix addendum.
+
+Phase 40 close (2026-12-17): regression/hyperbolic/math-text
+spreadsheet tail both engines, extraction depth, automation/
+workflow exactly-once + AI-assist budget, UI round 33
+Voice/Media/Teams honesty + inspector width (170 settings), 8
+everyday tools, conditional polls + chart lazy-load, docs
+accuracy; milestone 8,429 passed-equivalent / 0 genuine / 112
+skipped of 8,568 (raw 8,418/38/112), tabs 406 + smoke 155.
+Whole-night A-to-Z testing (white 1,329 ops 0 5xx, black 15
+destinations 0 page errors; 3 defects fixed: rate-limiter
+double-count, limiter leak, search cap) and live tiny local
+model (Ollama 0.40.22 + qwen2.5:0.5b Q4_K_M, 54 checks 49 pass;
+agent/automation-on-local + budget known-zero defects fixed)
+merged after the milestone; consolidation delta 100 passed.
+Shape 1,329 routes / 111 modules / 184 tables / Alembic 68 /
+156 JS / 618 test files (612 top-level) / lazy 102/1,281 /
+first-load 452,364 B gz. Counts 729/4/0. Phase 38 pushed
+`5152b7be` and pulled; Phase 39–40 local only. QR pairing works
+on a real phone; laptop chat + mobile-quality retests pending.
+See RESUME Phase 40 COMPLETE section.
+
+Phase 41 close (2026-12-17): distribution/DOLLAR/FIXED
+spreadsheet family both engines, extraction/search depth,
+trigger/integration/budget exactly-once + spend gates, UI
+round 34 + message spacing (171 settings), 8 everyday
+tools, registry-fsync/startup/ETag-poll/crew-merge perf,
+docs accuracy; milestone 8,501 passed-equivalent / 0
+genuine / 112 skipped of 8,640 (raw 8,490/38/112), tabs
+406 + smoke 155. Shape 1,329 routes / 111 modules / 184
+tables / Alembic 68 / 156 JS / 624 test files (618
+top-level) / lazy 102/1,281 / first-load 452,594 B gz.
+Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled;
+Phase 39–41 local only. QR pairing works on a real phone;
+laptop chat + mobile-quality retests pending. See RESUME
+Phase 41 COMPLETE section.
+
+Phase 42 close (2026-12-17): bond-coupon spreadsheet family
+both engines (ODDF* LibreOffice-unverified), extraction/search
+depth, group/podcast/typed/two-axis/media-graph/engineering
+exactly-once + local/free never cap-refused, UI round 35 +
+code-lines-wrap (172 settings), 8 everyday tools, bounded web
+search + cached OpenAPI + conditional polls, docs accuracy;
+milestone 8,563 passed-equivalent / 0 genuine / 112 skipped
+of 8,700 (raw 8,558/30/112), tabs 406 + smoke 155. Shape
+1,329 routes / 111 modules / 184 tables / Alembic 68 / 156
+JS / 630 test files (624 top-level) / lazy 102/1,281 /
+first-load 452,886 B gz. Counts 729/4/0. Phase 38 pushed
+`5152b7be` and pulled; Phase 39–42 local only. QR pairing
+works on a real phone; laptop chat + mobile-quality retests
+pending. See RESUME Phase 42 COMPLETE section.
+
+Phase 43 close (2026-12-17): SUBTOTAL/AGGREGATE/AMORDEGRC/
+AMORLINC/ISERR/ERROR.TYPE spreadsheet family both engines
+(397 functions, LibreOffice round-trip), renamed-place/food/
+acronym search + metadata-honest extraction, spec-workflow
+exactly-once + verified-bug terminal + Windows test-command
+paths, UI round 36 + usage-range setting (173 settings),
+samosa/kite/leaf-plate/broom/wick/jute/metro/filter-candle
+tools, settings-schema lazy first-load cut + single-flight
+mobile polls + crew-rerun exactly-once, docs accuracy;
+milestone 8,576 passed-equivalent / 0 genuine / 112 skipped
+of 8,713 (raw 8,559/36/6/112), tabs 406 + smoke 155. Shape
+1,329 routes / 111 modules / 184 tables / Alembic 68 / 157
+JS / 636 test files (630 top-level) / lazy 102/1,281 /
+first-load 440,908 B gz. Counts 729/4/0. Phase 38 pushed
+`5152b7be` and pulled; Phase 39–43 local only. QR pairing
+works on a real phone; laptop chat + mobile-quality retests
+pending. See RESUME Phase 43 COMPLETE section.
+
+Phase 44 close (2026-12-17): Phase 44 COMPLETE (2026-12-17): database+matrix spreadsheet functions both engines (413 functions, LibreOffice round-trip), renamed-place/food/acronym/compound search + DC/scholarly extraction honesty, agent create/import/duplicate/diary/share exactly-once + annotate/crew races closed, UI round 37 Calendar/Email/Automations honesty + calendar-default-view setting (174 settings), roti/chai/paneer/dung-cake/handloom/ration/cooler/dry-fruit no-AI tools, crew conditional poll + one-serialisation conditional answers + static gzip exactly-once, docs accuracy; milestone 8,634 passed-equivalent / 0 genuine / 112 skipped of 8,771 (raw 8,619 passed / 36 failed / 4 errors / 112 skipped reconciled in 24 sections + integration 42/42: 25 known virtual-adapter LAN environment failures, 9 seam failures fixed and delta-verified, 2 failures + 4 errors proven split-run artifacts standalone; no single green full run claimed), browser release tabs+smoke PASS, gates green (slop 0 FAIL/1 deliberate WARN, modules 157/157, icons/skills 46/reference 95). Shape 1,329 routes / 111 modules / 184 tables / Alembic 68 / 157 JS / 642 test files (636 top-level) / 29 tabs / 65 tools / 46 step types / 174 settings / 49 tokens / 20 artwork / 68 variants / 179 icons / 46 skills / lazy 102/1,281 / first-load 441,144 B gz. Counts 729/4/0. Phase 38 pushed `5152b7be` and pulled; Phase 39-44 local only, no push without fresh explicit instruction. QR pairing works on real phone; laptop chat + mobile-quality retests pending, chat/mobile not claimed fixed/perfect for him. Desktop-app requirement recorded only, packaging gate stands; language held, flagged untouched.

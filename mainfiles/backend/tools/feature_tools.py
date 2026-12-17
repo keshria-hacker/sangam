@@ -1955,7 +1955,105 @@ everyday_tool_tool = ToolDefinition(
         "day, yield 0.04 cubic metres per kg'), chit "
         "instalment, winner amount and dividend "
         "(chit_fund, like 'chit ₹100000, 20 members, "
-        "auction discount ₹18000'); "
+        "auction discount ₹18000'), laundry wash plus "
+        "ironing (laundry_bill, like 'laundry 5 kg at ₹60 "
+        "per kg, iron 20 clothes at ₹10 each'), generator "
+        "diesel for a run (generator_fuel, like 'generator "
+        "2 litres an hour, run 6 hours, diesel ₹95 per "
+        "litre'), tent chairs and tables hire by the day "
+        "(tent_hire, like 'tent hire 200 chairs at ₹15 "
+        "each, 20 tables at ₹100 each, 2 days'), crochet "
+        "blanket squares and yarn (crochet_blanket, like "
+        "'crochet blanket 10 squares wide, 12 squares long, "
+        "15 g yarn a square'), pickle jar packing and sale "
+        "value (pickle_jars, like 'pickle 5 kg ready, 250 g "
+        "a jar'), tractor hire by hour or acre "
+        "(tractor_hire, like 'tractor 5 acres, 1.5 hours an "
+        "acre, ₹900 an hour'), flour mill grinding with "
+        "entered loss (flour_mill, like 'flour mill 50 kg "
+        "wheat, grinding ₹4 per kg, loss 2%'), borewell "
+        "drilling and casing (borewell_cost, like 'borewell "
+        "300 feet at ₹90 per foot, casing 100 feet at ₹250 "
+        "per foot'), drinking-water can refills a month with "
+        "deposit kept apart (water_can, like 'water can 20 "
+        "litres at ₹40, 15 cans a month'), meter reading "
+        "units at the entered rate, backwards readings "
+        "refused not guessed (meter_units, like 'meter "
+        "reading 12345 to 12595, ₹7 per unit'), mandi sale "
+        "net after entered commission and charges "
+        "(mandi_sale, like 'mandi sale ₹50000, commission "
+        "2%'), flower garland counts with entered waste "
+        "(flower_garland, like 'garland 12 garlands, 80 "
+        "flowers each'), bead necklace beads and strands "
+        "(bead_necklace, like 'bead necklace 45 cm long, "
+        "bead 8 mm'), flex banner by the square foot "
+        "(flex_banner, like 'flex banner 6 ft x 3 ft, ₹25 "
+        "per sq ft'), nursery seedling trays with entered "
+        "extra (nursery_trays, like 'nursery 1000 seedlings, "
+        "98 cells a tray'), screen printing shirts plus "
+        "screen charge (screen_printing, like 'screen "
+        "printing 100 shirts, ₹80 a shirt'), egg trays "
+        "with broken eggs (egg_tray, like 'eggs 10 trays, "
+        "30 eggs a tray, ₹180 a tray'), tuition classes "
+        "less missed ones (tuition_classes, like 'tuition "
+        "16 classes a month at ₹500 a class'), coconut "
+        "sale less spoilt nuts (coconut_sale, like "
+        "'coconut 500 nuts at ₹18 each'), rangoli powder "
+        "by area (rangoli_powder, like 'rangoli 3 ft x "
+        "3 ft, powder 50 g per sq ft'), mehndi cones from "
+        "powder (mehndi_cones, like 'mehndi 1000 g "
+        "powder, 30 g a cone'), agarbatti sticks into "
+        "packs (agarbatti_packs, like 'agarbatti 1000 "
+        "sticks, 20 sticks a pack'), diya batch clay and "
+        "sale (diya_batch, like 'diyas 200 diyas, clay "
+        "100 g each'), sugarcane juice glasses "
+        "(sugarcane_juice, like 'sugarcane juice 100 "
+        "glasses, 250 ml a glass, ₹30 a glass'), banana "
+        "dozen less spoilt fruit (banana_bunch, like "
+        "'banana 20 dozen, ₹60 a dozen'), papad packs "
+        "(papad_packs, like 'papad 500 papads, 10 papads "
+        "a pack'), idli plates from batter (idli_plates, "
+        "like 'idli 5 litres batter, 50 ml an idli, 4 "
+        "idlis a plate'), panipuri plates "
+        "(panipuri_plates, like 'panipuri 600 puris, 6 "
+        "puris a plate, ₹30 a plate'), masala packets "
+        "(masala_packets, like 'masala 5 kg, 100 g a "
+        "packet'), rakhi batch thread (rakhi_batch, like "
+        "'rakhi 200 rakhis, thread 30 cm each'), bangle "
+        "sets (bangle_sets, like 'bangles 576 bangles, "
+        "12 bangles a set'), mango crates by weight "
+        "(mango_crate, like 'mango 10 crates, 10 kg a "
+        "crate, ₹80 per kg'), samosa batch from dough "
+        "(samosa_batch, like 'samosa 10 kg dough, 50 g "
+        "dough a samosa'), kite batch from sheets "
+        "(kite_batch, like 'kite 50 sheets, 4 kites a "
+        "sheet'), leaf plates from leaves (leaf_plates, "
+        "like 'leaf plates 1000 leaves, 5 leaves a "
+        "plate'), broom batch from grass (broom_batch, "
+        "like 'broom 20 kg grass, 250 g a broom'), cotton "
+        "wick packs (cotton_wicks, like 'wicks 500 g "
+        "cotton, 2 g a wick, 100 wicks a pack'), jute "
+        "bags from cloth (jute_bags, like 'jute bags 30 "
+        "metres cloth, 0.5 metres a bag'), metro card "
+        "trips at the entered fare (metro_card, like "
+        "'metro card ₹500, ₹30 a trip'), filter candle "
+        "cost over years (filter_candle, like 'filter "
+        "candle ₹450, lasts 6 months'), roti batch from flour "
+        "(roti_batch, like 'roti 5 kg flour, 40 g flour a "
+        "roti'), chai cups from milk (chai_cups, like 'chai "
+        "10 litres milk, 100 ml milk a cup'), paneer batch at "
+        "the entered yield (paneer_batch, like 'paneer 20 "
+        "litres milk, yield 180 g per litre'), dung cake "
+        "packs (dung_cakes, like 'dung cakes 50 kg dung, 500 "
+        "g a cake, 10 cakes a pack'), handloom sarees from "
+        "cloth (handloom_sarees, like 'handloom 60 metres "
+        "cloth, 6 metres a saree'), ration kit at entered "
+        "quantities and prices (ration_kit, like 'ration 5 "
+        "people, rice 5 kg a person at ₹3 per kg'), cooler "
+        "water and refills (cooler_water, like 'cooler tank "
+        "40 litres, uses 5 litres an hour, run 12 hours'), "
+        "dry fruit boxes (dry_fruit_boxes, like 'dry fruit "
+        "10 kg, 250 g a box'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -2046,7 +2144,51 @@ everyday_tool_tool = ToolDefinition(
                                  "poultry_feed",
                                  "tailor_cloth",
                                  "biogas_yield",
-                                 "chit_fund"]},
+                                 "chit_fund",
+                                 "laundry_bill",
+                                 "generator_fuel",
+                                 "tent_hire",
+                                 "crochet_blanket",
+                                 "pickle_jars",
+                                 "tractor_hire",
+                                 "flour_mill",
+                                 "borewell_cost",
+                                 "water_can", "meter_units",
+                                 "mandi_sale",
+                                 "flower_garland",
+                                 "bead_necklace",
+                                 "flex_banner",
+                                 "nursery_trays",
+                                 "screen_printing",
+                                 "egg_tray",
+                                 "tuition_classes",
+                                 "coconut_sale",
+                                 "rangoli_powder",
+                                 "mehndi_cones",
+                                 "agarbatti_packs",
+                                 "diya_batch",
+                                 "sugarcane_juice",
+                                 "banana_bunch",
+                                 "papad_packs",
+                                 "idli_plates",
+                                 "panipuri_plates",
+                                 "masala_packets",
+                                 "rakhi_batch",
+                                 "bangle_sets",
+                                 "mango_crate",
+                                 "samosa_batch",
+                                 "kite_batch",
+                                 "leaf_plates",
+                                 "broom_batch",
+                                 "cotton_wicks",
+                                 "jute_bags",
+                                 "metro_card",
+                                 "filter_candle",
+                                 "roti_batch", "chai_cups",
+                                 "paneer_batch", "dung_cakes",
+                                 "handloom_sarees",
+                                 "ration_kit", "cooler_water",
+                                 "dry_fruit_boxes"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},

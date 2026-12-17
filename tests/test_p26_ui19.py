@@ -105,6 +105,6 @@ def test_honest_caps_say_showing_first_n_of_m():
     knowledge = _read("js/features/knowledge/knowledge.js")
     assert "Showing the first 12 of ${related.length} related." in knowledge
     auto = _read("js/features/automations/ui.js")
-    assert "Showing the latest 5 of ${(data.attempts || []).length} result posts." in auto
+    assert "Showing the latest 5 of ${allAttempts.length} result posts." in auto
     fit = _read("js/features/create/fit.js")
     assert "Showing the first 8 of ${rows.length} models." in fit

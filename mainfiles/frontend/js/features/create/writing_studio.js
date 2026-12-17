@@ -33,6 +33,18 @@ function markInvalid(field) {
   field.focus();
 }
 
+// P41-AUTO-AGENT: one idempotency key per rewrite intent, kept
+// while the outcome is unknown and rotated after success.
+const intentKeys = new Map();
+function intentKey(scope) {
+  if (!intentKeys.has(scope)) {
+    intentKeys.set(scope, globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
+  return intentKeys.get(scope);
+}
+function clearIntentKey(scope) { intentKeys.delete(scope); }
+
 const TONES = [
   { id: 'concise', label: 'Concise' },
   { id: 'explanatory', label: 'Explanatory' },
@@ -280,7 +292,11 @@ export async function renderWritingStudio(bodyEl) {
     btn.disabled = true;
     out.innerHTML = '<p class="settings-hint">Rewriting…</p>';
     try {
-      const data = await (await apiPost('/writing/rewrite', { text: input, tone })).json();
+      const scope = `writing-rewrite:${tone}:${input}`;
+      const data = await (await apiPost('/writing/rewrite', {
+        text: input, tone, idempotency_key: intentKey(scope),
+      })).json();
+      clearIntentKey(scope);
       out.innerHTML = `
         <pre class="writing-output">${escapeHtml(data.rewritten_text)}</pre>
         <div class="writing-actions">
@@ -355,9 +371,11 @@ export async function renderWritingStudio(bodyEl) {
     btn.disabled = true;
     out.innerHTML = '<p class="settings-hint">Rewriting comments…</p>';
     try {
+      const scope = `writing-comments:${persona}:${language}:${code}`;
       const data = await (await apiPost('/writing/rewrite-comments', {
-        code, persona, language,
+        code, persona, language, idempotency_key: intentKey(scope),
       })).json();
+      clearIntentKey(scope);
       out.innerHTML = `
         <p class="settings-hint">Code outside the comments verified unchanged.</p>
         <pre class="writing-output writing-code">${escapeHtml(data.code)}</pre>

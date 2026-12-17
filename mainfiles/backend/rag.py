@@ -685,6 +685,36 @@ def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa:
                     for piece in _split_oversized(
                         body, max(40, target_chars - 4), 0)]
         items = [[line] for line in lines]
+        # P39-EXTRACT-RAG: an admonition's kind line
+        # (> [!NOTE]/[!WARNING]) is the quote's heading;
+        # continuation chunks lost whether it was a note
+        # or a warning. It rides on every piece, like a
+        # table header.
+        if re.match(r"^\s*>\s*\[!(?:NOTE|TIP|IMPORTANT|"
+                    r"WARNING|CAUTION)\]", lines[0],
+                    re.IGNORECASE) and len(items) > 1:
+            header, rest = items[0], items[1:]
+            pieces = []
+            current = [header]
+            current_len = len(header[0]) + 1
+            for item in rest:
+                item_len = len(item[0]) + 1
+                if item_len > target_chars:
+                    return None
+                if len(current) > 1 and \
+                        current_len + item_len > target_chars:
+                    pieces.append(
+                        "\n".join(line for group in current
+                                  for line in group))
+                    current, current_len = [header], \
+                        len(header[0]) + 1
+                current.append(item)
+                current_len += item_len
+            if len(current) > 1:
+                pieces.append(
+                    "\n".join(line for group in current
+                              for line in group))
+            return pieces or None
     elif item_re.match(lines[0]):
         # P33-EXTRACT-RAG: only a marker at the list's own
         # indent starts an item — a deeper-indented sub-item
@@ -740,6 +770,228 @@ def _split_list_unit(unit: str, target_chars: int) -> list[str] | None:  # noqa:
         current_len += item_len
     if current:
         pieces.append("\n".join(current))
+    return pieces or None
+
+
+def _split_math_unit(unit: str, target_chars: int) -> list[str] | None:
+    """Split an oversized $$ math block by lines, repeating
+    the heading and the $$ fences (P39-EXTRACT-RAG): the
+    generic split opened continuations mid-expression
+    ("+ hills_53") with no fence stating it is math.
+    None when not a clean math block."""
+    lines = unit.splitlines()
+    if len(lines) < 3:
+        return None
+    fence_at = next(
+        (i for i, line in enumerate(lines[:3])
+         if line.strip() in ("$$", r"\[")), None)
+    if fence_at is None:
+        return None
+    opening = lines[fence_at].strip()
+    closing = "$$" if opening == "$$" else r"\]"
+    prefix = [line for line in lines[:fence_at] if line.strip()]
+    if prefix and sum(len(line) for line in prefix) \
+            >= target_chars // 2:
+        return None
+    body = lines[fence_at + 1:]
+    if body and body[-1].strip() == closing:
+        body = body[:-1]
+    if not body or any(
+            len(line) > target_chars - len(opening) * 2 - 2
+            for line in body):
+        return None
+    head = "\n\n".join([*prefix, opening]) if prefix else opening
+    pieces: list[str] = []
+    current: list[str] = []
+    current_len = len(head) + len(closing) + 2
+    for line in body:
+        if current and current_len + len(line) + 1 > target_chars:
+            pieces.append("\n".join([head, *current, closing]))
+            current, current_len = [], \
+                len(head) + len(closing) + 2
+        current.append(line)
+        current_len += len(line) + 1
+    if current:
+        pieces.append("\n".join([head, *current, closing]))
+    return pieces or None
+
+
+def _split_definition_unit(
+        unit: str, target_chars: int) -> list[str] | None:
+    """Split an oversized definition list (Term / : definition)
+    by term, repeating the heading (P39-EXTRACT-RAG): the
+    generic split opened a continuation mid-definition with
+    its term lost. None when not a clean definition list."""
+    lines = [line for line in unit.splitlines() if line.strip()]
+    prefix: list[str] = []
+    while lines and len(prefix) < 2 and re.match(
+            r"#{1,6}\s+\S", lines[0]):
+        prefix.append(lines.pop(0))
+    if prefix and sum(len(line) for line in prefix) \
+            >= target_chars // 2:
+        return None
+    items: list[list[str]] = []
+    for line in lines:
+        if line.lstrip().startswith(":"):
+            if not items:
+                return None
+            items[-1].append(line)
+        elif items and len(items[-1]) == 1:
+            return None  # a term with no definition
+        else:
+            items.append([line])
+    if len(items) < 2 or any(len(item) < 2 for item in items):
+        return None
+    if any(sum(len(line) + 1 for line in item) > target_chars
+           for item in items):
+        return None
+    head = "\n\n".join(prefix)
+    pieces: list[str] = []
+    current: list[str] = []
+    current_len = len(head) + 2 if head else 0
+    for item in items:
+        item_len = sum(len(line) + 1 for line in item)
+        if current and current_len + item_len > target_chars:
+            body = "\n".join(current)
+            pieces.append(f"{head}\n\n{body}" if head else body)
+            current, current_len = [], len(head) + 2 if head else 0
+        current.extend(item)
+        current_len += item_len
+    if current:
+        body = "\n".join(current)
+        pieces.append(f"{head}\n\n{body}" if head else body)
+    return pieces or None
+
+
+def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry family
+        unit: str, target_chars: int) -> list[str] | None:
+    """Split an oversized footnote/reference/abbreviation
+    list by entry, repeating the heading (P40-EXTRACT-RAG):
+    the generic split opened a continuation mid-entry
+    ("about monsoon rainfall") with the [^n]: marker that
+    names the entry lost, like a definition without its
+    term. P41-EXTRACT-RAG: a transcript's speaker turns, a
+    Step N: instruction list and a timestamped log are the
+    same entry shape — the generic split orphaned "river."
+    / "soup gently…" / a log line's tail with the speaker,
+    step or timestamp that names it lost. P42-EXTRACT-RAG:
+    an agenda's time entries, a Day N: itinerary, a diary's
+    date entries, a [time] chat export and a year timeline
+    are the same shape — continuations opened mid-entry
+    ("today", "entry 23 today") with the time/day/date/year
+    that names it lost. P43-EXTRACT-RAG: labelled numbered
+    entries (Question/Unit/Chapter/Item/Subject/Set/
+    Version/Class/Period/Lecture/Episode/Page/Slide/Rule/
+    Article/Section/Clause/Para/Week/Month N:) and a bank
+    statement's DD/MM/YYYY lines are the same shape — the
+    generic split orphaned the question/unit/chapter and
+    the transaction date that names the entry. P44-EXTRACT-
+    RAG: act/scene/part/module/lesson/topic/exercise/
+    example/figure/table/equation/theorem/appendix/
+    annexure/exhibit/schedule/paragraph/verse/answer/
+    solution/order/ticket/case/issue/task/quarter/year/
+    stop/visit/release/volume/book entries and a bank
+    statement's DD-Mon-YYYY / DD Mon YYYY lines likewise.
+    None when
+    not a clean entry list of one family."""
+    lines = [line for line in unit.splitlines() if line.strip()]
+    prefix: list[str] = []
+    while lines and len(prefix) < 2 and re.match(
+            r"#{1,6}\s+\S", lines[0]):
+        prefix.append(lines.pop(0))
+    if prefix and sum(len(line) for line in prefix) \
+            >= target_chars // 2:
+        return None
+    families = (
+        re.compile(r"^\s*(?:\[\^[^\]]+\]|\[[^\]]+\]"
+                   r"|\*\[[^\]]+\]):\s+\S"),
+        re.compile(r"^\s*Step\s+\d+\s*[:.)]\s+\S",
+                   re.IGNORECASE),
+        re.compile(r"^\s*\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}"
+                   r"(?::\d{2})?\b.*\S"),
+        re.compile(r"^([A-Z][\w.'-]*"
+                   r"(?: [A-Z][\w.'-]*){0,2}):\s+\S"),
+        # P42-EXTRACT-RAG: agenda / itinerary / diary /
+        # timestamped-chat / timeline entries.
+        re.compile(r"^\s*\[\d{1,2}:\d{2}(?::\d{2})?\]\s+\S"),
+        re.compile(r"^\s*Day\s+\d+\s*[:.)-]\s+\S",
+                   re.IGNORECASE),
+        re.compile(r"^\s*\d{4}-\d{2}-\d{2}\s+\S"),
+        re.compile(r"^\s*\d{1,2}:\d{2}(?::\d{2})?"
+                   r"\s*(?:am|pm)?\s+\S", re.IGNORECASE),
+        re.compile(r"^\s*\d{4}\s*:\s+\S"),
+        # P43-EXTRACT-RAG: labelled numbered entries and
+        # bank-statement date lines. A clean list only,
+        # like the families above — every line must carry
+        # the same entry shape.
+        re.compile(
+            r"^\s*(?:Question|Unit|Chapter|Item|Subject|Set|"
+            r"Class|Period|Lecture|Episode|Page|Slide|Rule|"
+            r"Article|Section|Clause|Para|Week|Month|"
+            # P44-EXTRACT-RAG: the labelled-entry list
+            # continued (play/course/paper/report/court/
+            # exam/order/support/plan/route/clinic/book).
+            r"Act|Scene|Part|Module|Lesson|Topic|Exercise|"
+            r"Example|Figure|Table|Equation|Theorem|"
+            r"Appendix|Annexure|Exhibit|Schedule|Paragraph|"
+            r"Verse|Answer|Solution|Order|Ticket|Case|"
+            r"Issue|Task|Quarter|Year|Stop|Visit|Release|"
+            r"Volume|Book)"
+            r"\s+\d+\s*[:.)-]\s+\S", re.IGNORECASE),
+        re.compile(r"^\s*Q\d+\s*[.)]\s+\S"),
+        re.compile(
+            r"^\s*Version\s+\d+(?:\.\d+)*\s*[:.)-]\s+\S",
+            re.IGNORECASE),
+        re.compile(r"^\s*\d{2}/\d{2}/\d{4}\s+\S"),
+        # P44-EXTRACT-RAG: a bank statement's other date
+        # spellings (01-Jan-2026 / 01 Jan 2026); a two-digit
+        # year still does not fold (century is a guess).
+        re.compile(
+            r"^\s*\d{1,2}-[A-Za-z]{3,9}-\d{4}\s+\S"),
+        re.compile(
+            r"^\s*\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}\s+\S"),
+    )
+    entry_re = next(
+        (family for family in families
+         if lines and family.match(lines[0])), None)
+    if entry_re is None:
+        return None
+    if entry_re is families[3]:
+        # A speaker list needs at least two speakers; one
+        # repeated label is prose with colons, not a
+        # transcript.
+        speakers = {match.group(1) for line in lines
+                    if (match := entry_re.match(line))}
+        if len(speakers) < 2:
+            return None
+    items: list[list[str]] = []
+    for line in lines:
+        if entry_re.match(line):
+            items.append([line])
+        elif line[:1] in (" ", "\t") and items:
+            items[-1].append(line)  # wrapped entry line
+        else:
+            return None
+    if len(items) < 2:
+        return None
+    if any(sum(len(line) + 1 for line in item) > target_chars
+           for item in items):
+        return None
+    head = "\n\n".join(prefix)
+    pieces: list[str] = []
+    current: list[str] = []
+    current_len = len(head) + 2 if head else 0
+    for item in items:
+        item_len = sum(len(line) + 1 for line in item)
+        if current and current_len + item_len > target_chars:
+            body = "\n".join(current)
+            pieces.append(f"{head}\n\n{body}" if head else body)
+            current, current_len = [], len(head) + 2 if head else 0
+        current.extend(item)
+        current_len += item_len
+    if current:
+        body = "\n".join(current)
+        pieces.append(f"{head}\n\n{body}" if head else body)
     return pieces or None
 
 
@@ -820,6 +1072,9 @@ def _accrue_units(  # noqa: PLR0912, PLR0915 — accrual + carry branches
                 current, current_len = [], 0
             pieces = (_split_table_unit(unit, target_chars)
                       or _split_fence_unit(unit, target_chars)
+                      or _split_math_unit(unit, target_chars)
+                      or _split_definition_unit(unit, target_chars)
+                      or _split_reference_unit(unit, target_chars)
                       or _split_list_unit(unit, target_chars)
                       or _split_headed_unit(unit, target_chars,
                                             overlap_chars))
@@ -1591,7 +1846,7 @@ def retrieve_corrective_chunks(
                   round(best, 3), False)
 
 
-def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presentation family
+def _normalize_quote(text: str) -> str:  # noqa: PLR0912, PLR0915 — one fold per presentation family
     """Quote/evidence folding for citation matching: smart
     quotes, dash styles, whitespace (incl. NBSP), case and
     line-break hyphenation are presentation, not wording
@@ -1643,6 +1898,11 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
         "—": "-", "–": "-", "‐": "-", "‑": "-", "−": "-",
         "…": "...", "­": "",
     })).casefold()
+    # P39-EXTRACT-RAG: a citation/footnote marker ([1],
+    # [^1]) is presentation pointing at evidence, not
+    # quoted words; a quote carrying one was refused
+    # against the same words without it.
+    folded = re.sub(r"\[\^?\d+(?:\s*,\s*\d+)*\]", " ", folded)
     folded = re.sub(r"(?<=\d)\s*%", " percent", folded)
     folded = re.sub(r"\bper\s+cent\b", "percent", folded)
     # P33-EXTRACT-RAG: currency symbols/abbreviations, grouped
@@ -1889,6 +2149,486 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0915 — one fold per presen
             ("marksheet", "mark sheet"),
             ("autorickshaw", "auto rickshaw")):
         folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # P39-EXTRACT-RAG: renamed places continued, everyday
+    # acronyms/shortenings, INR/lac, logout, rakhi and
+    # non-veg spellings fold as presentation — still
+    # normalized, never exact; a different city/amount
+    # still proves nothing.
+    for short, words in (
+            ("gurgaon", "gurugram"), ("baroda", "vadodara"),
+            ("cochin", "kochi"),
+            ("trivandrum", "thiruvananthapuram"),
+            ("mysore", "mysuru"), ("orissa", "odisha"),
+            ("pondicherry", "puducherry"),
+            ("vizag", "visakhapatnam"),
+            ("gauhati", "guwahati"), ("hubli", "hubballi"),
+            ("belgaum", "belagavi"),
+            ("gulbarga", "kalaburagi"),
+            ("uttaranchal", "uttarakhand"),
+            ("mrp", "maximum retail price"),
+            ("cod", "cash on delivery"),
+            ("bp", "blood pressure"),
+            ("opd", "outpatient department"),
+            ("icu", "intensive care unit"),
+            ("bmi", "body mass index"),
+            ("pnr", "passenger name record"),
+            ("phd", "doctor of philosophy"),
+            ("rbi", "reserve bank of india"),
+            ("isro", "indian space research organisation"),
+            ("hosp", "hospital"), ("acct", "account"),
+            ("capt", "captain"),
+            ("centigrade", "celsius"), ("inr", "rupees"),
+            ("lac", "lakh"), ("logout", "log out"),
+            ("rakhi", "raksha bandhan")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    folded = re.sub(
+        r"\bnon[ -]?veg(?:etarian)?\b|\bnon\s+vegetarian\b",
+        "nonvegetarian", folded)
+    # P40-EXTRACT-RAG: renamed places continued again,
+    # institution/everyday acronyms, subject shortenings,
+    # transliterations and joined compounds fold as
+    # presentation — still normalized, never exact; a
+    # different city/institution still proves nothing.
+    for short, words in (
+            ("aurangabad", "chhatrapati sambhajinagar"),
+            ("osmanabad", "dharashiv"),
+            ("faizabad", "ayodhya"), ("simla", "shimla"),
+            ("ooty", "udhagamandalam"),
+            ("tanjore", "thanjavur"),
+            ("tinnevelly", "tirunelveli"),
+            ("cawnpore", "kanpur"), ("dacca", "dhaka"),
+            ("rangoon", "yangon"), ("peking", "beijing"),
+            ("atm", "automated teller machine"),
+            ("gps", "global positioning system"),
+            ("usb", "universal serial bus"),
+            ("pdf", "portable document format"),
+            ("html", "hypertext markup language"),
+            ("cng", "compressed natural gas"),
+            ("lpg", "liquefied petroleum gas"),
+            ("dth", "direct to home"),
+            ("ott", "over the top"),
+            ("nri", "non resident indian"),
+            ("huf", "hindu undivided family"),
+            ("msme", "micro small and medium enterprises"),
+            ("fssai",
+             "food safety and standards authority of india"),
+            ("irctc",
+             "indian railway catering and tourism corporation"),
+            ("uidai",
+             "unique identification authority of india"),
+            ("sebi",
+             "securities and exchange board of india"),
+            ("nse", "national stock exchange"),
+            ("bse", "bombay stock exchange"),
+            ("iit", "indian institute of technology"),
+            ("iim", "indian institute of management"),
+            ("aiims",
+             "all india institute of medical sciences"),
+            ("neet", "national eligibility entrance test"),
+            ("jee", "joint entrance examination"),
+            ("upsc", "union public service commission"),
+            ("ssc", "staff selection commission"),
+            ("cbse", "central board of secondary education"),
+            ("icse",
+             "indian certificate of secondary education"),
+            ("lic", "life insurance corporation"),
+            ("sbi", "state bank of india"),
+            ("sci", "science"), ("chem", "chemistry"),
+            ("phy", "physics"), ("hist", "history"),
+            ("geo", "geography"), ("resv", "reservation"),
+            ("regn", "registration"),
+            ("navratri", "navaratri"),
+            ("muharram", "moharam"),
+            ("biryani", "biriyani"), ("idli", "idly"),
+            ("sabzi", "sabji"), ("lab", "laboratory"),
+            ("dept", "department")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    folded = re.sub(r"\bnon-resident\b", "non resident", folded)
+    for joined, spaced in (
+            ("signin", "sign in"), ("backup", "back up"),
+            ("offline", "off line"),
+            ("cellphone", "cell phone"),
+            ("smartwatch", "smart watch"),
+            ("handbag", "hand bag"),
+            ("sunglasses", "sun glasses"),
+            ("toothbrush", "tooth brush"),
+            ("goodnight", "good night"),
+            ("goodmorning", "good morning"),
+            ("thankyou", "thank you"),
+            ("newyear", "new year")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # P41-EXTRACT-RAG: renamed places continued, tech/
+    # everyday acronyms, transliterations and joined
+    # compounds fold as presentation — still normalized,
+    # never exact; a different city/institution still
+    # proves nothing.
+    for short, words in (
+            ("jubbulpore", "jabalpur"), ("quilon", "kollam"),
+            ("alleppey", "alappuzha"),
+            ("calicut", "kozhikode"),
+            ("trichur", "thrissur"), ("palghat", "palakkad"),
+            ("cannanore", "kannur"),
+            ("tuticorin", "thoothukudi"),
+            ("conjeevaram", "kanchipuram"),
+            ("trichinopoly", "tiruchirappalli"),
+            ("benares", "varanasi"), ("burma", "myanmar"),
+            ("siam", "thailand"), ("formosa", "taiwan"),
+            ("swaziland", "eswatini"),
+            ("cpu", "central processing unit"),
+            ("gpu", "graphics processing unit"),
+            ("ssd", "solid state drive"),
+            ("hdd", "hard disk drive"),
+            ("api", "application programming interface"),
+            ("sdk", "software development kit"),
+            ("url", "uniform resource locator"),
+            ("faq", "frequently asked questions"),
+            ("wfh", "work from home"),
+            ("ceo", "chief executive officer"),
+            ("cfo", "chief financial officer"),
+            ("cto", "chief technology officer"),
+            ("ias", "indian administrative service"),
+            ("ips", "indian police service"),
+            ("ncert",
+             "national council of educational research "
+             "and training"),
+            ("hra", "house rent allowance"),
+            ("ctc", "cost to company"),
+            ("lpa", "lakhs per annum"),
+            ("hdmi",
+             "high definition multimedia interface"),
+            ("diy", "do it yourself"),
+            ("asap", "as soon as possible"),
+            ("koran", "quran"), ("mohammed", "muhammad"),
+            ("mohammad", "muhammad"), ("mecca", "makkah"),
+            ("medina", "madinah"), ("ramzan", "ramadan"),
+            ("hajj", "haj"), ("laxmi", "lakshmi"),
+            ("ganpati", "ganesh"), ("cauvery", "kaveri"),
+            ("dosai", "dosa"), ("sambhar", "sambar"),
+            ("poori", "puri"), ("parantha", "paratha")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    for joined, spaced in (
+            ("backpack", "back pack"),
+            ("download", "down load"),
+            ("chatbot", "chat bot"),
+            ("checkout", "check out"),
+            ("feedback", "feed back"),
+            ("supermarket", "super market"),
+            ("earthquake", "earth quake"),
+            ("playground", "play ground"),
+            ("workplace", "work place"),
+            ("marketplace", "market place")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # P42-EXTRACT-RAG: renamed places continued, river/food
+    # transliterations, network/app/medical acronyms and
+    # joined compounds fold as presentation — still
+    # normalized, never exact; a different city still
+    # proves nothing.
+    for short, words in (
+            ("mangalore", "mangaluru"),
+            ("shimoga", "shivamogga"), ("tumkur", "tumakuru"),
+            ("bellary", "ballari"), ("bijapur", "vijayapura"),
+            ("cuddapah", "kadapa"), ("bezwada", "vijayawada"),
+            ("cocanada", "kakinada"),
+            ("masulipatnam", "machilipatnam"),
+            ("tellicherry", "thalassery"),
+            ("kasargod", "kasaragod"), ("wynad", "wayanad"),
+            ("chingleput", "chengalpattu"),
+            ("negapatam", "nagapattinam"),
+            ("ramnad", "ramanathapuram"),
+            ("burdwan", "bardhaman"),
+            ("midnapore", "medinipur"),
+            ("berhampore", "baharampur"),
+            ("balasore", "baleshwar"),
+            ("keonjhar", "kendujhar"), ("nowgong", "nagaon"),
+            ("monghyr", "munger"), ("purnea", "purnia"),
+            ("brindavan", "vrindavan"),
+            ("rhodesia", "zimbabwe"),
+            ("abyssinia", "ethiopia"), ("dahomey", "benin"),
+            ("basutoland", "lesotho"),
+            ("bechuanaland", "botswana"),
+            ("nyasaland", "malawi"),
+            ("constantinople", "istanbul"),
+            ("smyrna", "izmir"), ("angora", "ankara"),
+            ("ganga", "ganges"), ("jumna", "yamuna"),
+            ("kistna", "krishna"), ("nerbudda", "narmada"),
+            ("satluj", "sutlej"), ("hugli", "hooghly"),
+            ("bagdad", "baghdad"), ("teheran", "tehran"),
+            ("baisakhi", "vaisakhi"),
+            ("rasogolla", "rasgulla"), ("burfi", "barfi"),
+            ("laddoo", "laddu"), ("jilapi", "jalebi"),
+            ("halva", "halwa"), ("chapatti", "chapati"),
+            ("wada", "vada"), ("oothappam", "uttapam"),
+            ("sms", "short message service"),
+            ("vpn", "virtual private network"),
+            ("lan", "local area network"),
+            ("dns", "domain name system"),
+            ("seo", "search engine optimization"),
+            ("crm", "customer relationship management"),
+            ("erp", "enterprise resource planning"),
+            ("iot", "internet of things"),
+            ("nfc", "near field communication"),
+            ("lcd", "liquid crystal display"),
+            ("dna", "deoxyribonucleic acid"),
+            ("hiv", "human immunodeficiency virus"),
+            ("ecg", "electrocardiogram"),
+            ("mri", "magnetic resonance imaging"),
+            ("vip", "very important person"),
+            ("rto", "regional transport office"),
+            ("puc", "pollution under control"),
+            ("aka", "also known as"),
+            ("fyi", "for your information"),
+            ("ui", "user interface"),
+            ("ux", "user experience")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    for joined, spaced in (
+            ("upload", "up load"), ("haircut", "hair cut"),
+            ("toothpaste", "tooth paste"),
+            ("sunscreen", "sun screen"),
+            ("lipstick", "lip stick"), ("makeup", "make up"),
+            ("handshake", "hand shake"),
+            ("eyebrow", "eye brow"), ("forehead", "fore head"),
+            ("dishwasher", "dish washer"),
+            ("microwave", "micro wave"),
+            ("bookshelf", "book shelf"),
+            ("bedsheet", "bed sheet"), ("raincoat", "rain coat"),
+            ("volleyball", "volley ball"),
+            ("chessboard", "chess board"),
+            ("wallpaper", "wall paper"),
+            ("wristwatch", "wrist watch")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # P43-EXTRACT-RAG: renamed places continued, food
+    # transliterations, Indian everyday acronyms and
+    # joined compounds fold as presentation — still
+    # normalized, never exact; a different city still
+    # proves nothing.
+    for short, words in (
+            ("saugor", "sagar"),
+            ("hoshangabad", "narmadapuram"),
+            ("bhilsa", "vidisha"), ("amdavad", "ahmedabad"),
+            ("bhaunagar", "bhavnagar"),
+            ("junagarh", "junagadh"), ("kotah", "kota"),
+            ("ulwar", "alwar"), ("bhurtpore", "bharatpur"),
+            ("lakhnao", "lucknow"), ("akbarabad", "agra"),
+            ("bareli", "bareilly"), ("muttra", "mathura"),
+            ("dharmshala", "dharamshala"),
+            ("aijal", "aizawl"), ("pataliputra", "patna"),
+            ("tatanagar", "jamshedpur"),
+            ("kataka", "cuttack"),
+            ("bhuvaneswar", "bhubaneswar"),
+            ("orugallu", "warangal"),
+            ("indur", "nizamabad"),
+            ("tirupathi", "tirupati"),
+            ("rajamahendravaram", "rajahmundry"),
+            ("madhurai", "madurai"),
+            ("davanagere", "davangere"),
+            ("udipi", "udupi"), ("dharwar", "dharwad"),
+            ("bagalkote", "bagalkot"), ("panjim", "panaji"),
+            ("madgaon", "margao"), ("mapuca", "mapusa"),
+            ("karikal", "karaikal"),
+            ("stalingrad", "volgograd"),
+            ("batavia", "jakarta"),
+            ("kampuchea", "cambodia"),
+            ("byzantium", "istanbul"), ("edo", "tokyo"),
+            ("canton", "guangzhou"),
+            ("katmandu", "kathmandu"),
+            ("thimpu", "thimphu"),
+            ("chhole", "chole"), ("dal", "daal"),
+            ("gobhi", "gobi"), ("mooli", "muli"),
+            ("pao", "pav"), ("missal", "misal"),
+            ("pohe", "poha"), ("uppuma", "upma"),
+            ("kheema", "keema"), ("kabab", "kebab"),
+            ("pakoda", "pakora"), ("bhajia", "bhajiya"),
+            ("rabdi", "rabri"), ("faluda", "falooda"),
+            ("chhas", "chaas"), ("sharbat", "sherbet"),
+            ("hsrp", "high security registration plate"),
+            ("rac", "reservation against cancellation"),
+            ("gnwl", "general waiting list"),
+            ("uan", "universal account number"),
+            ("esic", "employees state insurance corporation"),
+            ("esi", "employees state insurance"),
+            ("cghs", "central government health scheme"),
+            ("bpl", "below poverty line"),
+            ("apl", "above poverty line"),
+            ("ews", "economically weaker section"),
+            ("obc", "other backward classes"),
+            ("gstin",
+             "goods and services tax identification number"),
+            ("llpin",
+             "limited liability partnership identification "
+             "number"),
+            ("noc", "no objection certificate"),
+            ("ckyc", "central know your customer"),
+            ("npa", "non performing asset"),
+            ("kcc", "kisan credit card"),
+            ("mgnrega",
+             "mahatma gandhi national rural employment "
+             "guarantee act"),
+            ("nrega",
+             "national rural employment guarantee act"),
+            ("pds", "public distribution system"),
+            ("anm", "auxiliary nurse midwife"),
+            ("phc", "primary health centre"),
+            ("chc", "community health centre"),
+            ("ipd", "inpatient department"),
+            ("nicu", "neonatal intensive care unit"),
+            ("picu", "paediatric intensive care unit"),
+            ("hdu", "high dependency unit"),
+            ("eeg", "electroencephalogram"),
+            ("usg", "ultrasonography"),
+            ("cbc", "complete blood count"),
+            ("lft", "liver function test"),
+            ("kft", "kidney function test"),
+            ("rft", "renal function test"),
+            ("tsh", "thyroid stimulating hormone"),
+            ("pmjay", "pradhan mantri jan arogya yojana")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    for joined, spaced in (
+            ("handwash", "hand wash"),
+            ("facewash", "face wash"),
+            ("bodywash", "body wash"),
+            ("dishwash", "dish wash"),
+            ("headphone", "head phone"),
+            ("dustbin", "dust bin"),
+            ("dumbbell", "dumb bell"),
+            ("shuttlecock", "shuttle cock"),
+            ("suitcase", "suit case"),
+            ("bandaid", "band aid"),
+            ("saucepan", "sauce pan"),
+            ("buttermilk", "butter milk"),
+            ("jaljeera", "jal jeera"),
+            ("sugarcane", "sugar cane"),
+            ("watermelon", "water melon"),
+            ("muskmelon", "musk melon"),
+            ("pineapple", "pine apple"),
+            ("beetroot", "beet root"),
+            ("wheatgrass", "wheat grass"),
+            ("xray", "x ray")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # P44-EXTRACT-RAG: renamed places continued, food
+    # transliterations, Indian everyday acronyms and
+    # joined compounds fold as presentation — still
+    # normalized, never exact; a different city still
+    # proves nothing.
+    for short, words in (
+            ("sholapur", "solapur"), ("nasik", "nashik"),
+            ("ahmednagar", "ahilyanagar"),
+            ("broach", "bharuch"), ("cambay", "khambhat"),
+            ("ajmere", "ajmer"), ("jeypore", "jaipur"),
+            ("ferozepore", "ferozepur"),
+            ("jullundur", "jalandhar"), ("hissar", "hisar"),
+            ("sonepat", "sonipat"), ("hardwar", "haridwar"),
+            ("mussorie", "mussoorie"), ("chapra", "chhapra"),
+            ("maldah", "malda"), ("srirampur", "serampore"),
+            ("sibsagar", "sivasagar"), ("coorg", "kodagu"),
+            ("kovai", "coimbatore"), ("kadalur", "cuddalore"),
+            ("ujjayini", "ujjain"), ("gwaliyar", "gwalior"),
+            ("nimach", "neemuch"),
+            ("chittagong", "chattogram"),
+            ("comilla", "cumilla"), ("barisal", "barishal"),
+            ("jessore", "jashore"), ("tiflis", "tbilisi"),
+            ("erivan", "yerevan"), ("frunze", "bishkek"),
+            ("stalinabad", "dushanbe"),
+            ("tsaritsyn", "volgograd"), ("kiev", "kyiv"),
+            ("kharkov", "kharkiv"), ("odessa", "odesa"),
+            ("lvov", "lviv"), ("nanking", "nanjing"),
+            ("chungking", "chongqing"), ("amoy", "xiamen"),
+            ("foochow", "fuzhou"), ("tientsin", "tianjin"),
+            ("mukden", "shenyang"), ("danzig", "gdansk"),
+            ("breslau", "wroclaw"),
+            ("konigsberg", "kaliningrad"),
+            ("reval", "tallinn"), ("wilno", "vilnius"),
+            ("cracow", "krakow"), ("praha", "prague"),
+            ("warszawa", "warsaw"),
+            ("khichri", "khichdi"), ("alu", "aloo"),
+            ("pyaz", "pyaaz"), ("dhania", "dhaniya"),
+            ("amchoor", "amchur"), ("shira", "sheera"),
+            ("khir", "kheer"), ("sondesh", "sandesh"),
+            ("loochi", "luchi"), ("aviyal", "avial"),
+            ("aappam", "appam"), ("pittu", "puttu"),
+            ("ilish", "hilsa"), ("pulav", "pulao"),
+            ("kachauri", "kachori"), ("gujia", "gujiya"),
+            ("tahri", "tehri"),
+            ("imps", "immediate payment service"),
+            ("rtgs", "real time gross settlement"),
+            ("micr", "magnetic ink character recognition"),
+            ("tcs", "tax collected at source"),
+            ("hsn", "harmonised system of nomenclature"),
+            ("cin", "corporate identification number"),
+            ("roc", "registrar of companies"),
+            ("mca", "ministry of corporate affairs"),
+            ("ugc", "university grants commission"),
+            ("aicte",
+             "all india council for technical education"),
+            ("naac",
+             "national assessment and accreditation council"),
+            ("nta", "national testing agency"),
+            ("cuet", "common university entrance test"),
+            ("clat", "common law admission test"),
+            ("icds", "integrated child development services"),
+            ("nhm", "national health mission"),
+            ("nhai",
+             "national highways authority of india"),
+            ("fci", "food corporation of india"),
+            ("nabard",
+             "national bank for agriculture and rural "
+             "development"),
+            ("sidbi",
+             "small industries development bank of india"),
+            ("drdo",
+             "defence research and development organisation"),
+            ("ongc", "oil and natural gas corporation"),
+            ("bhel", "bharat heavy electricals limited"),
+            ("epfo",
+             "employees provident fund organisation"),
+            ("pmay", "pradhan mantri awas yojana"),
+            ("apy", "atal pension yojana"),
+            ("idv", "insured declared value"),
+            ("ncb", "no claim bonus"),
+            ("rrb", "railway recruitment board"),
+            ("ibps",
+             "institute of banking personnel selection"),
+            ("vpa", "virtual payment address"),
+            ("nach", "national automated clearing house"),
+            ("ecs", "electronic clearing service")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    for joined, spaced in (
+            ("earphone", "ear phone"), ("earbud", "ear bud"),
+            ("powerbank", "power bank"),
+            ("mousepad", "mouse pad"), ("webcam", "web cam"),
+            ("pendrive", "pen drive"),
+            ("memorycard", "memory card"),
+            ("simcard", "sim card"),
+            ("debitcard", "debit card"),
+            ("creditcard", "credit card"),
+            ("giftcard", "gift card"),
+            ("boardingpass", "boarding pass"),
+            ("idcard", "id card"),
+            ("rationcard", "ration card"),
+            ("pressurecooker", "pressure cooker"),
+            ("washingmachine", "washing machine"),
+            ("ceilingfan", "ceiling fan"),
+            ("tablefan", "table fan"),
+            ("exhaustfan", "exhaust fan"),
+            ("waterpurifier", "water purifier"),
+            ("icecream", "ice cream"),
+            ("coldcoffee", "cold coffee"),
+            ("peanutbutter", "peanut butter"),
+            ("coconutwater", "coconut water"),
+            ("lunchbox", "lunch box"),
+            ("tiffinbox", "tiffin box"),
+            ("storybook", "story book"),
+            ("comicbook", "comic book"),
+            ("hairfall", "hair fall"),
+            ("weightloss", "weight loss"),
+            ("bloodtest", "blood test"),
+            ("bloodsugar", "blood sugar"),
+            ("heartrate", "heart rate")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # "mrp 500 rupees" reorders to "maximum retail price
+    # rupees 500" above; the currency word between the
+    # phrase and its amount is presentation.
+    folded = re.sub(r"\bmaximum retail price rupees (\d)",
+                    r"maximum retail price \1", folded)
     folded = re.sub(r"\bsq\.?\s*m\.?\b", "square metres", folded)
     folded = re.sub(r"\bbldg\b", "building", folded)
     folded = re.sub(r"\bhwy\b", "highway", folded)

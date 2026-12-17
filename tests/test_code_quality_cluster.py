@@ -279,14 +279,22 @@ def test_provider_configs_come_from_the_registry_table():
         "deepseek": "https://api.deepseek.com/v1",
         "mistral": "https://api.mistral.ai/v1",
         "gemini": "https://generativelanguage.googleapis.com/v1beta",
-        "ollama": "http://localhost:11434",
+        # P40-LOCAL-MODEL: ollama base follows the configured
+        # OLLAMA_BASE_URL (isolated runs point it at a dead port).
+        "ollama": None,
     }
     for pid, cls in expected_classes.items():
         cfg = registry.get_config(pid)
         assert cfg is not None, pid
         assert registry.get_provider_class(pid) is cls, pid
     for pid, base in expected_bases.items():
-        assert registry.get_config(pid).api_base == base, pid
+        if base is None:
+            from backend.config import settings
+
+            want = (settings.OLLAMA_BASE_URL or "").rstrip("/")
+        else:
+            want = base
+        assert registry.get_config(pid).api_base == want, pid
     assert registry.get_config("anthropic").extra_headers == {
         "anthropic-version": "2023-06-01"}
     assert registry.get_config("gemini").json_path == "models"

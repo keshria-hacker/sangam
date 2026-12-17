@@ -668,9 +668,14 @@ def _parse_schema_js(path):
     references the OUTPUT_STYLE_OPTIONS const.
     """
     src = path.read_text(encoding="utf-8")
+    # P43: OUTPUT_STYLE_OPTIONS lives in settings_core.js (schema re-exports)
+    core = path.with_name("settings_core.js")
+    style_src = src
+    if "export const OUTPUT_STYLE_OPTIONS" not in src and core.exists():
+        style_src = core.read_text(encoding="utf-8")
     style_options = re.findall(
-        r"export const OUTPUT_STYLE_OPTIONS = \[(.*?)\];", src, re.S)[0]
-    output_style = re.findall(r"\{ v: '([^']*)'", style_options)
+        r"export const OUTPUT_STYLE_OPTIONS = \[(.*?)\];", style_src, re.S)[0]
+    output_style = re.findall(r"""\{\s*"?v"?:\s*['"]([^'"]*)['"]""", style_options)
     entries = {}
     for chunk in re.split(r"\{ key: '", src)[1:]:
         key = chunk.split("'", 1)[0]

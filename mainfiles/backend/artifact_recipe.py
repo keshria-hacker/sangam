@@ -97,6 +97,16 @@ def _display_value(value) -> str:
     return str(value)
 
 
+def _scrubbed(value):
+    """P39: a recipe is a durable sidecar returned with the media —
+    a labelled secret in a prompt/instruction/parameter must not
+    persist there (image-prompt precedent, P38). Lazy import:
+    run_history is heavy and this module is schema-level."""
+    from .run_history import scrub_replay_value  # noqa: PLC0415
+
+    return scrub_replay_value(value)
+
+
 def build_image_recipe(  # noqa: PLR0913 — one builder call, all recipe inputs named; a params object would hide them
     prompt: str | None,
     *,
@@ -113,10 +123,11 @@ def build_image_recipe(  # noqa: PLR0913 — one builder call, all recipe inputs
     else stays ``None`` (unknown) — the recipe never invents a seed,
     a model, or a parameter the generation did not use.
     """
-    params = {k: v for k, v in (parameters or {}).items() if v is not None}
+    params = _scrubbed({k: v for k, v in (parameters or {}).items()
+                        if v is not None})
     return ArtifactRecipe(
         kind="image",
-        prompt=(prompt or "").strip() or None,
+        prompt=_scrubbed((prompt or "").strip()) or None,
         model=model,
         engine=engine,
         seed=seed,
@@ -153,12 +164,13 @@ def build_audio_recipe(  # noqa: PLR0913 — text + keyword-only voice/engine op
     """Recipe for synthesized audio (P3-76, D-P3-76-3): the spoken
     text is the prompt, voice/engine are recorded as supplied —
     unknowns stay None, never invented."""
-    params = {k: v for k, v in (parameters or {}).items() if v is not None}
+    params = _scrubbed({k: v for k, v in (parameters or {}).items()
+                        if v is not None})
     if voice:
         params.setdefault("voice", voice)
     return ArtifactRecipe(
         kind="audio",
-        prompt=(text or "").strip() or None,
+        prompt=_scrubbed((text or "").strip()) or None,
         model=voice,
         engine=engine,
         parameters=params,
@@ -187,11 +199,12 @@ def build_image_op_recipe(  # noqa: PLR0913 — operation + keyword-only chain o
     chain: list[dict] = []
     prev = recipe_from_dict(previous) if isinstance(previous, dict) else previous
     if prev is not None:
-        chain.extend((prev.parameters or {}).get("operations") or [])
+        chain.extend(_scrubbed((prev.parameters or {}).get("operations") or []))
     step = {"op": operation}
     if method:
         step["method"] = method
-    args = {k: v for k, v in (arguments or {}).items() if v is not None}
+    args = _scrubbed({k: v for k, v in (arguments or {}).items()
+                      if v is not None})
     if args:
         step["arguments"] = args
     chain.append(step)
@@ -200,7 +213,8 @@ def build_image_op_recipe(  # noqa: PLR0913 — operation + keyword-only chain o
         params["source_sha256"] = source_sha256
     return ArtifactRecipe(
         kind="image",
-        prompt=(prompt or "").strip() or (prev.prompt if prev else None),
+        prompt=_scrubbed((prompt or "").strip())
+        or (_scrubbed(prev.prompt) if prev and prev.prompt else None),
         model=prev.model if prev else None,
         engine=method or (prev.engine if prev else None),
         seed=prev.seed if prev else None,

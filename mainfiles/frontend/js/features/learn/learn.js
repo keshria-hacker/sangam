@@ -115,7 +115,7 @@ export function renderLearnTab(bodyEl) {
   studyStates.set(root, {
     topic: '', lesson: '', fullLesson: '', submittedTopic: '', submittedAnswer: '',
     outlineTopic: '', outlineBaseline: '[]', gradedAnswers: '', pending: false,
-    scope: '', scopeLabel: '', scopes: null, deck: null, deckIndex: 0,
+    scope: '', scopeLabel: '', scopes: null, deck: null, deckIndex: 0, progressSeq: 0, pblDrafts: {},
     pbl: null, scenario: null, scenarioState: {},
   });
   root.addEventListener('input', () => syncStudyDraft(root));
@@ -146,15 +146,33 @@ export function renderLearnTab(bodyEl) {
 async function loadLearnerProgress(root) {
   const line = root.querySelector('[data-learner-progress]');
   if (!line) return;
+  const state = studyStates.get(root);
+  const seq = ++state.progressSeq;
   try {
     const data = await (await apiGet('/learn/progress')).json();
+    if (!root.isConnected || seq !== state.progressSeq) return;
     const sum = data.summary || {};
     if (!sum.total) { line.textContent = ''; return; }
     const resume = sum.resume?.[0];
     line.textContent = `Your progress: ${sum.completed} of ${sum.total} finished`
       + (resume ? ` · resume: ${resume.topic}${resume.position_label ? ` (${resume.position_label})` : ''}` : '')
       + '.';
-  } catch { line.textContent = ''; }
+  } catch {
+    if (!root.isConnected || seq !== state.progressSeq) return;
+    // P42-UI35: a failed progress load is named, never fake-empty;
+    // shown progress stays, labelled, with retry in place.
+    const shown = line.textContent.trim();
+    line.textContent = shown && !shown.startsWith('Could not')
+      ? `${shown.replace(/ \(may be out of date\)\.?$/, '')} (may be out of date). `
+      : 'Could not load your learning progress. ';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'btn-secondary btn-sm';
+    retry.setAttribute('data-progress-retry', '');
+    retry.textContent = 'Try again';
+    retry.addEventListener('click', () => loadLearnerProgress(root));
+    line.append(retry);
+  }
 }
 
 export async function recordLearnerProgress(root, payload) {
@@ -183,12 +201,33 @@ function hasAnswerDraft(root, state) {
     || (answers.some(Boolean) && JSON.stringify(answers) !== state.gradedAnswers);
 }
 
+function pblDraftWords(root) {
+  const state = studyStates.get(root);
+  return [...root.querySelectorAll('#learnPbl [data-ms]')].some((row) => {
+    const text = row.querySelector('[data-submission]')?.value.trim() || '';
+    const saved = state.pbl?.milestones?.find((ms) => ms.id === row.dataset.ms)?.submission || '';
+    return Boolean(text) && text !== saved.trim();
+  });
+}
+
 function syncStudyDraft(root) {
   const state = studyStates.get(root);
   const topic = root.querySelector('#learnTopic').value.trim();
   setWorkspaceDraftStatus(root, (Boolean(topic) && topic !== state.submittedTopic)
     || hasAnswerDraft(root, state)
+    || pblDraftWords(root)
     || JSON.stringify(outlineSections(root)) !== state.outlineBaseline);
+  // P42-UI35: feedback/score for earlier words says so once edited.
+  const feedbackNote = root.querySelector('[data-feedback-stale]');
+  if (feedbackNote) {
+    feedbackNote.classList.toggle('hidden',
+      root.querySelector('#learnAnswer').value.trim() === state.submittedAnswer);
+  }
+  const quizNote = root.querySelector('[data-quiz-stale]');
+  if (quizNote && state.gradedAnswers) {
+    quizNote.classList.toggle('hidden',
+      JSON.stringify(quizAnswers(root)) === state.gradedAnswers);
+  }
 }
 
 async function runStudyRequest(root, pending, failure, action) {
@@ -309,13 +348,18 @@ async function startLesson(root, outline) {
 async function checkAnswer(root) {
   const { topic, lesson } = studyStates.get(root);
   const answer = root.querySelector('#learnAnswer').value.trim();
-  if (!answer || !lesson) return;
+  if (!lesson) { showToast({ type: 'info', title: 'Start a lesson first' }); return; }
+  if (!answer) {
+    showToast({ type: 'info', title: 'Write your answer first' });
+    markInvalid(root.querySelector('#learnAnswer'));
+    return;
+  }
   const feedbackEl = root.querySelector('#learnFeedback');
   await runStudyRequest(root, 'Checking your answer…', 'Feedback failed', async (state) => {
     const data = await learnPost('feedback', '/learn/feedback', { topic, lesson, answer });
     if (!root.isConnected) return;
     state.submittedAnswer = answer;
-    feedbackEl.innerHTML = '<h4>Tutor</h4><div class="study-markdown"></div>';
+    feedbackEl.innerHTML = '<h4>Tutor</h4><p class="settings-hint hidden" data-feedback-stale>This feedback is for your earlier answer.</p><div class="study-markdown"></div>';
     renderRichMarkdown(feedbackEl.querySelector('.study-markdown'), data.feedback || '');
     feedbackEl.classList.remove('hidden');
     return 'Tutor feedback ready.';
@@ -333,7 +377,9 @@ async function loadScopes(root) {
     const data = await (await apiGet('/learn/scopes')).json();
     state.scopes = Array.isArray(data.scopes) ? data.scopes : [];
   } catch {
-    state.scopes = [];
+    // P42-UI35: failure is not an empty list — do not cache it, so
+    // typing @ again retries instead of hiding scopes forever.
+    return null;
   }
   return state.scopes;
 }
@@ -358,6 +404,12 @@ async function onTopicInput(root) {
     return;
   }
   const scopes = await loadScopes(root);
+  if (mentionQuery(input) !== query || !root.isConnected) return;
+  if (scopes === null) {
+    list.innerHTML = '<p class="settings-hint learn-mention-item">Could not load folders and files just now. Keep typing @ to try again.</p>';
+    list.classList.remove('hidden');
+    return;
+  }
   const needle = query.toLowerCase();
   const matches = scopes.filter((item) => item.name.toLowerCase().includes(needle)
     || item.scope.toLowerCase().includes(needle)).slice(0, 8);
@@ -497,23 +549,40 @@ async function startPbl(root) {
     showToast({ type: 'info', title: 'Start a lesson first' });
     return;
   }
+  if (state.pending) return;
+  if (pblDraftWords(root)) {
+    const approvedDiscard = await showConfirmDialog({
+      title: 'Discard your typed milestone words?',
+      message: 'Your typed milestone words will be permanently removed and a new project designed.',
+      confirmLabel: 'Discard words',
+    });
+    if (!approvedDiscard) return;
+    state.pblDrafts = {};
+  }
   const wrap = root.querySelector('#learnPbl');
   await runStudyRequest(root, 'Designing your project…', 'Project failed', async () => {
     const data = await learnPost('pbl', '/learn/pbl', { topic: state.topic });
     if (!root.isConnected) return;
     state.pbl = data;
+    state.pblDrafts = {};
     wrap.classList.remove('hidden');
-    renderPbl(root);
+    renderPbl(root, { keepDrafts: false });
     wrap.scrollIntoView({ block: 'nearest' });
     return 'Project ready.';
   });
 }
 
-function renderPbl(root) {
+function renderPbl(root, { keepDrafts = true } = {}) {
   const state = studyStates.get(root);
   const wrap = root.querySelector('#learnPbl');
   const session = state.pbl;
   if (!session) return;
+  // P42-UI35: typed words in any milestone survive a re-render
+  // (submit/review of another milestone must not wipe them).
+  if (keepDrafts) wrap.querySelectorAll('[data-ms]').forEach((row) => {
+    const text = row.querySelector('[data-submission]')?.value;
+    if (text !== undefined) state.pblDrafts[row.dataset.ms] = text;
+  });
   wrap.innerHTML = `
     <h4>Project: ${escapeHtml(session.topic)}</h4>
     <p>${escapeHtml(session.goal)}</p>
@@ -530,10 +599,10 @@ function renderPbl(root) {
           ${ms.submission ? `<p class="settings-hint">Your submission: ${escapeHtml(ms.submission)}</p>` : ''}
           ${ms.status === 'todo' || ms.status === 'needs-work' ? `
             <textarea rows="2" maxlength="5000" data-submission aria-label="Submission for ${escapeHtml(ms.title)}"
-              placeholder="Write what you did for this milestone…">${escapeHtml(ms.submission || '')}</textarea>
-            <button class="btn-secondary btn-sm" type="button" data-submit>Submit milestone</button>` : ''}
+              placeholder="Write what you did for this milestone…">${escapeHtml(state.pblDrafts[ms.id] ?? ms.submission ?? '')}</textarea>
+            <button class="btn-secondary btn-sm" type="button" data-submit data-study-action>Submit milestone</button>` : ''}
           ${ms.status === 'submitted' ? `
-            <button class="btn-secondary btn-sm" type="button" data-review>Ask the tutor to review</button>` : ''}
+            <button class="btn-secondary btn-sm" type="button" data-review data-study-action>Ask the tutor to review</button>` : ''}
         </div>`).join('')}
     </div>`;
   wrap.querySelectorAll('[data-ms]').forEach((row) => {
@@ -548,9 +617,12 @@ function renderPbl(root) {
       await runStudyRequest(root, 'Submitting milestone…', 'Submit failed', async () => {
         const data = await learnPost(`pbl-submit-${state.pbl.id}-${milestoneId}`, `/learn/pbl/${state.pbl.id}/milestones/${milestoneId}/submit`, { text });
         if (!root.isConnected) return;
+        const newer = row.querySelector('[data-submission]')?.value.trim();
         state.pbl = data;
         renderPbl(root);
-        return 'Milestone submitted.';
+        return newer && newer !== text
+          ? 'Milestone submitted. Your newer milestone words are kept in the box, unsaved.'
+          : 'Milestone submitted.';
       });
     });
     row.querySelector('[data-review]')?.addEventListener('click', async () => {
@@ -597,7 +669,7 @@ function renderScenarioStep(root, step) {
       ${step.outcome ? `<p class="learn-scenario-outcome"><strong>Outcome:</strong> ${escapeHtml(step.outcome)}</p>` : ''}
       ${step.choices?.length ? `<div class="learn-scenario-choices">
         ${step.choices.map((choice) => `
-          <button class="btn-secondary btn-sm" type="button" data-choice="${escapeHtml(choice.label)}">
+          <button class="btn-secondary btn-sm" type="button" data-choice="${escapeHtml(choice.label)}" data-study-action>
             ${escapeHtml(choice.label)}</button>`).join('')}
       </div>` : ''}
     </div>`;
@@ -762,6 +834,7 @@ async function generateQuiz(root) {
       <div id="learnQuizResult" class="hidden"></div>`;
     wrap.querySelector('form').addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (state.pending) return;
       const answers = quizAnswers(root);
       if (answers.some((a) => !a)) {
         showToast({ type: 'info', title: 'Answer all questions first' });
@@ -775,6 +848,7 @@ async function generateQuiz(root) {
         resEl.classList.remove('hidden');
         resEl.innerHTML = `
           <h4>Score: ${result.score}/${result.total} (${result.percentage}%)</h4>
+          <p class="settings-hint ${JSON.stringify(quizAnswers(root)) === state.gradedAnswers ? 'hidden' : ''}" data-quiz-stale>This score is for your earlier answers.</p>
           ${result.results.map((r, i) => `
             <div class="learn-quiz-r ${r.correct ? 'correct' : 'wrong'}">
               <p><strong>Q${i + 1}.</strong> ${escapeHtml(r.question)}</p>

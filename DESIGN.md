@@ -159,12 +159,12 @@ move, Enter to edit, Escape to close) with focus restored after
 re-renders (UI round 15); keep dialogs truly modal — Tab stays
 inside, focus returns on close (UI round 16); when a form needs
 something first, mark and focus the exact field instead of only
-showing a message (UI rounds 17–31); a submit that spends or
+showing a message (UI rounds 17–36); a submit that spends or
 changes something fires once and always re-enables, including
 email/calendar/routing/distribution double-send paths (UI rounds
-18–31); unseen states tell the truth — no silent returns, stuck
+18–36); unseen states tell the truth — no silent returns, stuck
 loaders, or uncapped lists without a showing-note, and a capped
-list says how many it is showing (UI rounds 19–31, incl. approvals/
+list says how many it is showing (UI rounds 19–36, incl. approvals/
 group/podcast/settings-security/life/devices/theme, setup/profile/
 personalization/eval-suites/quality-loop and watched folders/everyday/
 library/actions-filters; home/doctor/notifications/inspector/
@@ -188,13 +188,43 @@ replacing typed work, renders/creates/deletes/exports fire once,
 earlier-words results are labelled, review choices never silently
 reset; Automations/Compare/Research UI31 — typed words never
 silently discarded, scope-load failure holds the save, winner
-buttons re-enable after a run); one calm
+buttons re-enable after a run; Email/Calendar UI32 — editor
+words are asked about before discard, words typed while saving
+stay named unsaved, a stale saved draft is never sent over
+newer unsaved edits, failed loads keep the shown list labelled
+possibly out of date; Voice/Media/Teams UI33 — clean/tidy keep
+newer words, over-limit speech is held before sending, a new
+transcript never replaces words in the box, silence is named,
+failed voice/job loads keep and label what is shown, one media
+job per submit, hidden tabs do not poll; Studio/Polish/
+Notifications UI34 — a failed gallery/search refresh keeps and
+labels what is shown, never fake-empty, stale diagram/subtitle
+outputs are labelled for the earlier words with downloads held
+until rebuilt, typed generation/podcast words are kept and named
+unsaved, created-but-refresh-failed says created with in-place
+retry, cancelled jobs stop polling; Learn/Image/Budgets
+UI35 — progress/scope failures are named not fake-empty, typed
+milestone/vary words survive re-renders, re-run/vary disable
+together, a 0 budget cap is a cap never no-cap, saved-but-
+refresh-failed says saved; Analytics/Setup/Workspace
+UI36 — a failed refresh keeps and labels what is shown, never
+fake-empty, malformed rows never crash the screen, retry fires
+once, Apply really disables while applying); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
 bar is see-through by default, blending with the page ground (active
 tab a clear chip), with Solid / Soft tint + strength as the user's
-choice in Appearance (P38-TABBAR); verify in a
+choice in Appearance (P38-TABBAR) and captured by saved themes
+(P39-UI32-CUSTOM); the "+" menu's Start here list and hidden
+features are the user's choice in Personalization › Your + menu —
+hiding never removes a destination (Pages and Ctrl+P still reach
+it); letter spacing, exact chat width and space between messages
+(`messageSpacing`, UI34) and wrapping long code lines
+(`codeLinesWrap`, UI35) and the usage screen opening range
+(`analyticsDefaultRange`, UI36) are plain Appearance/Chat
+settings, and the details/inspector panel width is the user's
+(240–560px, UI33; phones still stack it full-width); verify in a
 real browser at desktop and mobile widths, empty and data-filled.
 
 Do not: add sidebar destinations; copy another product's look, name,
@@ -206,7 +236,8 @@ with a model, a key, or a strong laptop.
 ## Known gaps
 
 Line spacing is a user setting since P38-CUSTOMIZE (Compact–Extra
-roomy; Comfortable is the shipped 1.55/1.7). Some editor toolbars keep many
+roomy; Comfortable is the shipped 1.55/1.7); letter spacing and
+exact chat width joined it in P39-UI32-CUSTOM. Some editor toolbars keep many
 distinct Tab stops by decision. Live legs (real phone, real provider,
 physical screen reader) remain unproven until exercised on real
 devices — say so rather than claiming perfection from local probes.

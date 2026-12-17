@@ -36,14 +36,11 @@ import json
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
-from sqlalchemy import Boolean, LargeBinary, Text, select
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import select
 
-from .database import Base
 from .security import decrypt_field, encrypt_field
 
 logger = logging.getLogger("sangam.mcp_catalogue")
@@ -122,25 +119,9 @@ CATALOGUE: tuple[dict[str, Any], ...] = (
 )
 
 
-class McpServerRow(Base):
-    __tablename__ = "mcp_servers"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    name: Mapped[str] = mapped_column(Text)
-    catalogue_id: Mapped[str] = mapped_column(Text, default="")
-    transport: Mapped[str] = mapped_column(Text, default="stdio")  # stdio|http
-    command_json: Mapped[str] = mapped_column(Text, default="[]")
-    url: Mapped[str] = mapped_column(Text, default="")
-    env_encrypted: Mapped[bytes] = mapped_column(LargeBinary, default=b"")
-    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    approved_hash: Mapped[str] = mapped_column(Text, default="")
-    last_status: Mapped[str] = mapped_column(Text, default="")  # connected|error|"" 
-    last_error: Mapped[str] = mapped_column(Text, default="")
-    tool_count: Mapped[int] = mapped_column(default=0)
-    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+# P41-PERF: McpServerRow lives in backend.mcp_catalogue_models (light table
+# module); re-exported here so importers are unchanged.
+from .mcp_catalogue_models import McpServerRow  # noqa: F401,E402
 
 
 def catalogue_entry(catalogue_id: str) -> dict[str, Any] | None:

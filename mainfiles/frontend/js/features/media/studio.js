@@ -47,7 +47,7 @@ export async function renderStudioSection(container) {
       </section>
       <section class="sg-panel" aria-label="Pipeline gallery">
         <div class="sg-panel-head"><h3 class="sg-panel-title">Gallery</h3></div>
-        <div id="studioJobs" class="sg-gallery"><p class="settings-hint">No pipeline jobs yet — create one above.</p></div>
+        <div id="studioJobs" class="sg-gallery"><p class="settings-hint">Loading pipeline jobs…</p></div>
       </section>
       <details class="sg-panel sg-panel-collapse">
       <summary id="studioDiagramTitle">Diagram check</summary>
@@ -116,7 +116,7 @@ export async function renderStudioSection(container) {
   // closeTabs() has nothing to stop. A job paused for approval stays
   // pending: it still needs the user.
   const watchedJobs = new Set();
-  const TERMINAL_PIPELINE_STATUSES = new Set(['succeeded', 'failed']);
+  const TERMINAL_PIPELINE_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
   let listRevision = 0;
 
   function syncPendingMarker() {
@@ -128,38 +128,48 @@ export async function renderStudioSection(container) {
 
   function watchPipelineJob(jobId) {
     // One watcher per job: the create/approve submit already adds the
-    // id to watchedJobs before this starts polling.
+    // id to watchedJobs before this starts polling. P41-UI34: a
+    // cancelled job is terminal (it polled forever), polls never
+    // overlap, hidden tabs skip, and failures back off 2s -> 15s
+    // (parity with media.js watchJob, P40-UI33).
     let approvalReloaded = false;
-    const timer = setInterval(async () => {
-      if (!container.isConnected) { clearInterval(timer); return; }
+    let pollInFlight = false;
+    let delay = 2000;
+    let jobEtag = null; // P41-PERF: conditional watcher poll
+    const finish = () => {
+      watchedJobs.delete(jobId);
+      if (container.isConnected) { syncPendingMarker(); void loadJobs(); }
+    };
+    const tick = async () => {
+      if (!container.isConnected) return;
+      if (document.hidden || pollInFlight) { setTimeout(tick, delay); return; }
+      pollInFlight = true;
       try {
-        const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`)).json();
-        if (!data || typeof data.status !== 'string') {
-          // Cannot see a job status at all (e.g. a fixture list
-          // response): treat as terminal so the marker cannot stick
-          // forever. Nothing to announce without a status.
-          clearInterval(timer);
-          watchedJobs.delete(jobId);
-          if (container.isConnected) { syncPendingMarker(); void loadJobs(); }
-          return;
-        }
-        if (data.status === 'awaiting_approval' && !approvalReloaded) {
-          // Paused for approval: not terminal — keep polling — but
-          // re-render once so the Approve button is visible.
-          approvalReloaded = true;
-          if (container.isConnected) void loadJobs();
-          return;
-        }
-        if (TERMINAL_PIPELINE_STATUSES.has(data.status)) {
-          clearInterval(timer);
-          watchedJobs.delete(jobId);
-          if (container.isConnected) { syncPendingMarker(); void loadJobs(); }
+        const res = await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`, {
+          headers: jobEtag ? { 'X-Sangam-If-None-Match': jobEtag } : {},
+        });
+        delay = 2000;
+        if (res.status === 304) {
+          // unchanged job state: keep watching
+        } else {
+          jobEtag = res.headers.get('etag') || jobEtag;
+          const data = await res.json();
+          if (!data || typeof data.status !== 'string') { finish(); return; }
+          if (data.status === 'awaiting_approval' && !approvalReloaded) {
+            approvalReloaded = true;
+            if (container.isConnected) void loadJobs();
+          } else if (TERMINAL_PIPELINE_STATUSES.has(data.status)) {
+            finish(); return;
+          }
         }
       } catch {
-        // Transient poll failure: keep watching; the marker stays
-        // until a later poll proves the job finished.
+        delay = Math.min(15000, delay * 2);
+      } finally {
+        pollInFlight = false;
       }
-    }, 2000);
+      if (container.isConnected) setTimeout(tick, delay);
+    };
+    setTimeout(tick, delay);
   }
 
   async function submit(button, run, key = button) {
@@ -229,6 +239,15 @@ export async function renderStudioSection(container) {
   });
 
   const validation = select('#studioValidateOut');
+  // P41-UI34: a result for earlier words must not stand as current.
+  let builtDiagramSource = null;
+  let builtDiagramOutput = '';
+  diagramInput.addEventListener('input', () => {
+    if (builtDiagramSource === null) return;
+    validation.textContent = diagramInput.value === builtDiagramSource
+      ? builtDiagramOutput
+      : `This result is for the earlier diagram — validate again for the words above.\n${builtDiagramOutput}`;
+  });
   bindDraft({
     buttonId: '#studioValidate',
     read: () => diagramInput.value,
@@ -236,7 +255,9 @@ export async function renderStudioSection(container) {
     async run(source) {
       const res = await apiPost('/diagrams/validate', { diagram: JSON.parse(source) });
       const result = await res.json();
-      validation.textContent = JSON.stringify(result, null, 2);
+      builtDiagramSource = source;
+      builtDiagramOutput = JSON.stringify(result, null, 2);
+      validation.textContent = builtDiagramOutput;
       return result.valid;
     },
   });
@@ -245,6 +266,17 @@ export async function renderStudioSection(container) {
   // P15-CREATIVE: built subtitles download as real files (the panel
   // promised SRT/VTT/ASS export but only showed text, ASS hidden).
   let subtitleFiles = {};
+  let builtSubtitleSource = null;
+  let builtSubtitleOutput = '';
+  dubInput.addEventListener('input', () => {
+    if (builtSubtitleSource === null) return;
+    const current = dubInput.value === builtSubtitleSource;
+    for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
+      btn.disabled = !current || !subtitleFiles[btn.dataset.subtitleDownload];
+    }
+    subtitles.textContent = current ? builtSubtitleOutput
+      : `These subtitles are for the earlier words — build again before downloading.\n${builtSubtitleOutput}`;
+  });
   for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
     btn.addEventListener('click', () => {
       const kind = btn.dataset.subtitleDownload;
@@ -267,7 +299,9 @@ export async function renderStudioSection(container) {
       for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
         btn.disabled = !subtitleFiles[btn.dataset.subtitleDownload];
       }
-      subtitles.textContent = `SRT:\n${data.srt}\nVTT:\n${data.vtt}\nASS:\n${data.ass || ''}`;
+      builtSubtitleSource = source;
+      builtSubtitleOutput = `SRT:\n${data.srt}\nVTT:\n${data.vtt}\nASS:\n${data.ass || ''}`;
+      subtitles.textContent = builtSubtitleOutput;
     },
   });
 
@@ -277,6 +311,7 @@ export async function renderStudioSection(container) {
       const data = await (await apiFetch('/media-jobs')).json();
       if (!container.isConnected || revision !== listRevision) return;
       const staged = (data.jobs || []).filter((j) => j.input && j.input.pipeline);
+      jobs.dataset.hasJobs = staged.length ? '1' : '';
       if (!staged.length) {
         jobs.innerHTML = '<p class="settings-hint">No pipeline jobs yet — create one above.</p>';
         return;
@@ -334,9 +369,25 @@ export async function renderStudioSection(container) {
         }, id));
       });
     } catch {
-      if (container.isConnected && revision === listRevision) {
-        jobs.innerHTML = '<p class="settings-hint">Could not load pipeline jobs.</p>';
-      }
+      if (!container.isConnected || revision !== listRevision) return;
+      // P41-UI34 (P40-UI33 leftover): never wipe shown jobs on a
+      // failed refresh — keep them, labelled, with retry in place.
+      const note = document.createElement('p');
+      note.className = 'settings-hint';
+      note.dataset.studioJobsNote = '';
+      note.textContent = jobs.dataset.hasJobs
+        ? 'Could not refresh — the jobs below may be out of date. '
+        : 'Could not load pipeline jobs. ';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'btn-secondary btn-sm';
+      retry.setAttribute('data-studio-jobs-retry', '');
+      retry.textContent = 'Try again';
+      retry.addEventListener('click', () => void loadJobs());
+      note.appendChild(retry);
+      jobs.querySelector('[data-studio-jobs-note]')?.remove();
+      if (jobs.dataset.hasJobs) jobs.prepend(note);
+      else jobs.replaceChildren(note);
     }
   }
 
@@ -344,6 +395,17 @@ export async function renderStudioSection(container) {
   // P8-MEDIA-1: video/music generation panel.
   const genStatus = select('#genStatus');
   const genResult = select('#genResult');
+  // P41-UI34: typed generation words warn on tab close like the other
+  // studio forms (P40-UI33 leftover). The provider key is never part
+  // of the draft snapshot.
+  const genSection = genResult.closest('section');
+  const genDraftFields = ['#genKind', '#genPrompt', '#genLyrics', '#genModel', '#genBaseUrl']
+    .map((id) => select(id));
+  const readGenDraft = () => JSON.stringify(genDraftFields.map((f) => f.value));
+  let savedGenDraft = readGenDraft();
+  const syncGenDraft = () => setWorkspaceDraftStatus(genSection, readGenDraft() !== savedGenDraft);
+  genSection.addEventListener('input', syncGenDraft);
+  genSection.addEventListener('change', syncGenDraft);
   void apiFetch('/media-gen/status').then((r) => r.json()).then((st) => {
     if (!container.isConnected) return;
     const line = (label, v) => v?.configured
@@ -357,7 +419,9 @@ export async function renderStudioSection(container) {
     const prompt = select('#genPrompt').value.trim();
     if (!prompt) { showToast({ type: 'info', title: 'Describe what to generate first' }); markInvalid(select('#genPrompt')); return; }
     const btn = select('#genCreate');
+    if (btn.disabled) return;
     btn.disabled = true;
+    const submittedGenDraft = readGenDraft();
     container.setAttribute('data-workspace-pending-action', '');
     genResult.innerHTML = '<p class="settings-hint">Sending to your provider…</p>';
     try {
@@ -369,9 +433,14 @@ export async function renderStudioSection(container) {
         api_key: select('#genKey').value.trim() || undefined,
       });
       const job = await res.json();
+      if (!job.id) throw new Error('The provider job could not be started. Nothing was generated.');
       select('#genKey').value = '';
+      savedGenDraft = submittedGenDraft;
+      syncGenDraft();
+      let genPollDelay = 3000;
       const poll = async () => {
         if (!container.isConnected) return;
+        if (document.hidden) { setTimeout(poll, genPollDelay); return; }
         try {
           const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(job.id)}`)).json();
           const r = data.result || {};
@@ -394,9 +463,13 @@ export async function renderStudioSection(container) {
           const pct = typeof r.provider_progress === 'number'
             ? ` (${Math.round(r.provider_progress)}%)` : '';
           genResult.innerHTML = `<p class="settings-hint">Generating at your provider — ${escapeHtml(r.provider_status || data.status)}${pct}. This can take minutes.</p>`;
-          setTimeout(poll, 3000);
+          genPollDelay = 3000;
+          setTimeout(poll, genPollDelay);
         } catch {
-          setTimeout(poll, 5000);
+          // Named, not silent: the job may still be running.
+          genResult.innerHTML = '<p class="settings-hint">Still checking on your generation — the connection hiccuped, trying again. The job keeps running at your provider.</p>';
+          genPollDelay = Math.min(15000, genPollDelay * 2);
+          setTimeout(poll, genPollDelay);
         }
       };
       void poll();

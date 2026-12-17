@@ -10,6 +10,8 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { speechLocale } from '../../shared/i18n.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { FEATURES, GROUP_LABELS, featuresByGroup } from '../tabs/features.js';
+import { getDefault } from '../../shared/settings_schema.js';
 
 // P29-UI22: validation marks and focuses the blamed field.
 function markInvalid(field) {
@@ -149,6 +151,14 @@ export async function renderPersonalizationSection(container) {
     <button type="button" class="btn-secondary" data-p-geo-clear>Clear location</button>
     <p class="settings-note" data-p-geo-out aria-live="polite">Stored coarse (about 1 km). Never read in the background.</p>
 
+    <h4>Your + menu</h4>
+    <p class="settings-note">The menu behind the + button at the top.
+    Choose the everyday jobs named first under Start here, in your order,
+    and hide features you do not use. Hidden features stay reachable from
+    Pages and Ctrl+P — hiding never removes anything. Changes here apply
+    right away; no Save needed.</p>
+    <div data-p-picker></div>
+
     <details>
       <summary>Show details: your own styling (CSS)</summary>
       <p class="settings-note">For people who like to tinker. Your styling only changes
@@ -174,6 +184,110 @@ export async function renderPersonalizationSection(container) {
     <p class="settings-note" data-p-data-out aria-live="polite"></p>`;
 
   const q = (sel) => container.querySelector(sel);
+
+  // P39-UI32-CUSTOM: Your + menu editor. Start-here order/choice and
+  // hidden features are per-user settings (pickerStartHere /
+  // pickerHiddenFeatures), applied by the picker in tabs.js. Every
+  // change writes through setSetting at once and re-renders only
+  // this block, restoring focus to the control that was used.
+  const pickerEl = q('[data-p-picker]');
+  const pickerIds = (key) => {
+    try {
+      const parsed = JSON.parse(getSetting(key) || '[]');
+      return Array.isArray(parsed)
+        ? [...new Set(parsed.filter((id) => FEATURES.some((f) => f.id === id)))]
+        : [];
+    } catch { return []; }
+  };
+  const featureTitle = (id) => FEATURES.find((f) => f.id === id)?.title || id;
+  function renderPickerEditor(focusSel) {
+    const start = pickerIds('pickerStartHere');
+    const hidden = new Set(pickerIds('pickerHiddenFeatures'));
+    const addable = FEATURES.filter((f) => !start.includes(f.id) && !hidden.has(f.id));
+    pickerEl.innerHTML = `
+      <p class="settings-note"><strong>Start here</strong> (${start.length} of 10)</p>
+      ${start.length ? start.map((id, i) => `
+        <div class="calendar-agenda-row">
+          <span>${escapeHtml(featureTitle(id))}${hidden.has(id)
+            ? ' <span class="settings-note">(hidden below, so not shown)</span>' : ''}</span>
+          <span>
+            <button type="button" class="btn-secondary btn-sm" data-p-picker-up="${id}"
+              ${i === 0 ? 'disabled' : ''} aria-label="Move ${escapeHtml(featureTitle(id))} up">Move up</button>
+            <button type="button" class="btn-secondary btn-sm" data-p-picker-down="${id}"
+              ${i === start.length - 1 ? 'disabled' : ''} aria-label="Move ${escapeHtml(featureTitle(id))} down">Move down</button>
+            <button type="button" class="btn-secondary btn-sm" data-p-picker-remove="${id}"
+              aria-label="Remove ${escapeHtml(featureTitle(id))} from Start here">Remove</button>
+          </span>
+        </div>`).join('')
+        : '<p class="settings-note">Nothing in Start here. The + menu opens with Chat and Pages.</p>'}
+      <label class="settings-field"><span>Add to Start here</span>
+        <select data-p-picker-add ${start.length >= 10 || !addable.length ? 'disabled' : ''}>
+          ${addable.map((f) => `<option value="${f.id}">${escapeHtml(f.title)} (${escapeHtml(GROUP_LABELS[f.dest] || f.dest)})</option>`).join('')}
+        </select></label>
+      <button type="button" class="btn-secondary" data-p-picker-add-btn
+        ${start.length >= 10 || !addable.length ? 'disabled' : ''}>Add</button>
+      ${start.length >= 10 ? '<p class="settings-note">Start here holds 10 at most, so the menu stays calm. Remove one to add another.</p>' : ''}
+      <details>
+        <summary>Hide features from the + menu (${hidden.size} hidden)</summary>
+        ${featuresByGroup().map(({ dest, feats }) => `
+          <p class="settings-note"><strong>${escapeHtml(GROUP_LABELS[dest] || dest)}</strong></p>
+          ${feats.map((f) => `<label class="settings-check">
+            <input type="checkbox" data-p-picker-hide="${f.id}" ${hidden.has(f.id) ? 'checked' : ''}>
+            Hide ${escapeHtml(f.title)}</label>`).join('')}`).join('')}
+      </details>
+      <p><button type="button" class="btn-secondary" data-p-picker-reset>Reset + menu to the usual choices</button></p>`;
+    const writeStart = (next, focus) => {
+      setSetting('pickerStartHere', JSON.stringify(next));
+      renderPickerEditor(focus);
+    };
+    pickerEl.querySelectorAll('[data-p-picker-up]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = [...start];
+        const i = next.indexOf(btn.dataset.pPickerUp);
+        [next[i - 1], next[i]] = [next[i], next[i - 1]];
+        writeStart(next, `[data-p-picker-up="${btn.dataset.pPickerUp}"]`);
+      });
+    });
+    pickerEl.querySelectorAll('[data-p-picker-down]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = [...start];
+        const i = next.indexOf(btn.dataset.pPickerDown);
+        [next[i + 1], next[i]] = [next[i], next[i + 1]];
+        writeStart(next, `[data-p-picker-down="${btn.dataset.pPickerDown}"]`);
+      });
+    });
+    pickerEl.querySelectorAll('[data-p-picker-remove]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        writeStart(start.filter((id) => id !== btn.dataset.pPickerRemove),
+          '[data-p-picker-add-btn]');
+      });
+    });
+    pickerEl.querySelector('[data-p-picker-add-btn]')?.addEventListener('click', () => {
+      const pick = pickerEl.querySelector('[data-p-picker-add]')?.value;
+      if (pick) writeStart([...start, pick], `[data-p-picker-remove="${pick}"]`);
+    });
+    pickerEl.querySelectorAll('[data-p-picker-hide]').forEach((box) => {
+      box.addEventListener('change', () => {
+        const next = new Set(hidden);
+        if (box.checked) next.add(box.dataset.pPickerHide);
+        else next.delete(box.dataset.pPickerHide);
+        setSetting('pickerHiddenFeatures', JSON.stringify([...next]));
+        renderPickerEditor(`[data-p-picker-hide="${box.dataset.pPickerHide}"]`);
+        // Re-render closed the details; reopen so ticking several
+        // features is one calm pass, focus already restored inside.
+        pickerEl.querySelector('details')?.setAttribute('open', '');
+      });
+    });
+    pickerEl.querySelector('[data-p-picker-reset]').addEventListener('click', () => {
+      setSetting('pickerStartHere', getDefault('pickerStartHere'));
+      setSetting('pickerHiddenFeatures', getDefault('pickerHiddenFeatures'));
+      renderPickerEditor('[data-p-picker-reset]');
+      showToast({ type: 'success', title: '+ menu reset to the usual choices' });
+    });
+    if (focusSel) pickerEl.querySelector(focusSel)?.focus();
+  }
+  renderPickerEditor();
+
   q('[data-p-preview-btn]').addEventListener('click', () => {
     // P29-UI22: the server preview renders SAVED variables, so
     // unsaved edits previewed as if they did nothing. Render what

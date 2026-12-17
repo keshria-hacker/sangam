@@ -157,6 +157,8 @@ export async function renderDataSection(container) {
   let loadedName = null;
   let pendingRun = null;
   let pollFailures = 0;
+  let runEtag = null; // P42-PERF: conditional 1 s run poll
+  let pollInFlight = false; // P43-PERF: slow phone links never stack polls
   let insertedRunId = null;
   let insertBusy = false;
   let runDatasetName = '';
@@ -289,10 +291,25 @@ export async function renderDataSection(container) {
   }
 
   async function pollRun() {
-    if (!runId) return;
+    // P43-PERF: one check at a time — on a link slower than the 1 s
+    // interval, ticks used to pile up overlapping requests whose
+    // answers could render out of order (and burn phone data).
+    if (pollInFlight) return;
+    pollInFlight = true;
+    try { await pollRunOnce(); } finally { pollInFlight = false; }
+  }
+
+  async function pollRunOnce() {
+    if (!runId || document.hidden) return; // P40-PERF: no 1 s poll while hidden
     const thisRun = runId;
     try {
-      const run = await (await apiFetch(`/data-analysis/runs/${thisRun}`)).json();
+      const res = await apiFetch(`/data-analysis/runs/${thisRun}`, {
+        headers: runEtag ? { 'X-Sangam-If-None-Match': runEtag } : {},
+      });
+      if (thisRun !== runId) return;
+      if (res.status === 304) { pollFailures = 0; return; } // unchanged
+      runEtag = res.headers.get('etag') || runEtag;
+      const run = await res.json();
       if (thisRun !== runId) return;
       pollFailures = 0;
       retryBtn.hidden = true;
@@ -330,6 +347,7 @@ export async function renderDataSection(container) {
 
   function startPolling(id) {
     runId = id;
+    runEtag = null;
     stopPolling();
     renderSteps({});
     pollTimer = setInterval(pollRun, 1000);

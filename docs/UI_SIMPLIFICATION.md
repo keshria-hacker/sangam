@@ -38,7 +38,10 @@
 >
 > **Refresh (2026-12-16, Phase 36 close):** Settings 12 categories × **33** custom sections / 135 schema settings, **29** feature tabs, frontend modules **155**, latest milestone suite **8,112 passed-equivalent / 112 skipped** (Phase 36 close; UI round 29 unseen-state honesty across Design/Writing/Data Create tools). The Oct-26 record below stays historical.
 >
-> **Refresh (2026-12-16, Phase 38 close):** Settings 12 categories × **33** custom sections / 164 schema settings, **29** feature tabs, frontend modules **156**, latest milestone suite **8,267 passed-equivalent / 112 skipped** (Phase 38 close; UI round 31 unseen-state honesty across Automations/Compare/Research, see-through tab bar, customize/composer/sidebar-edge/artifact-panel). The Oct-26 record below stays historical.
+> **Refresh (2026-12-16, Phase 39 close):** Settings 12 categories × **33** custom sections / 168 schema settings, **29** feature tabs, frontend modules **156**, latest milestone suite **8,344 passed-equivalent / 112 skipped** (Phase 39 close; UI round 32 Email/Calendar unseen-state honesty, picker Start-here/hidden per user, saved-theme tab bar, letter spacing, exact chat width). The Oct-26 record below stays historical.
+>
+> **Refresh (2026-12-16, Phase 39 late defect fixes):** 169 schema settings (`backgroundScope` — background artwork everywhere), plain one-line model box, calm composer with secondary controls behind More, phone 44px touch targets / 16px form text / calmer tab+Settings layout; QR pairing works on a real phone, mobile-quality + laptop chat retests pending. Latest milestone suite unchanged (delta new 20 + neighbours 356 passed, tabs 406 + smoke 155).
+> **Refresh (2026-12-17, Phase 43 complete):** 173 schema settings (`analyticsDefaultRange` — UI36 Analytics/Setup/Workspace honesty, 44px phone floors); first-load 440,908 B gz; 636 test files (630 top-level); latest milestone suite **8,576 passed-equivalent / 112 skipped** (Phase 43 close). QR pairing works on a real phone; mobile-quality + laptop chat retests pending. Literal 100% customizable is not claimed.
 
 **Branch:** `integration/full-program` · **Base:** `85a8784` (post-all-in-one)
 **Scope:** frontend/UI ONLY. No new features, no new backend routes, no new
