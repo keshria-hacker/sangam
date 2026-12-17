@@ -183,6 +183,21 @@ EVAL_CASES: list[EvalCase] = [
     _case("Create a goal to learn Hindi", "likely", {"create_goal"}, {"create_goal"}),
     _case("Add a task to book the train", "likely", {"create_task"}, {"create_task", "list_goals_tasks"}),
     _case("Mark that task as done", "likely", {"update_task_status"}, {"update_task_status", "list_goals_tasks"}),
+    # P47-WORKFLOW-AGENT: workflow graph prompts pre-route to the
+    # workflow tools (id-taking ones with the list companion).
+    _case("Make a workflow that summarises my calendar every morning", "likely", {"create_workflow"}, {"create_workflow"}),
+    _case("Run my morning workflow", "likely", {"run_workflow"}, {"run_workflow", "list_automations"}),
+    _case("Turn on my morning workflow", "likely", {"set_workflow_enabled"}, {"set_workflow_enabled", "list_automations"}),
+    _case("Delete my old workflow", "likely", {"delete_workflow"}, {"delete_workflow", "list_automations"}),
+    _case("Edit my workflow to add a notification step", "likely", {"update_workflow"}, {"update_workflow", "list_automations"}),
+    _case("Test this step with sample input", "likely", {"test_workflow_node"}, {"test_workflow_node", "list_automations"}),
+    # P48-DELEGATE: delegation prompts pre-route to the
+    # delegation tools (delegate/cancel with their list companion).
+    _case("Delegate this research to my Researcher agent", "likely", {"delegate_to_agent"}, {"delegate_to_agent", "list_agents"}),
+    _case("Ask my agent to summarise these notes", "likely", {"delegate_to_agent"}, {"delegate_to_agent", "list_agents"}),
+    _case("Is my agent done yet?", "likely", {"get_delegation"}, {"get_delegation"}),
+    _case("Cancel the delegation, it is taking too long", "likely", {"cancel_delegation"}, {"cancel_delegation", "get_delegation"}),
+    _case("Which agents do I have?", "likely", {"list_agents"}, {"list_agents", "list_agents_skills"}),
 ]
 
 

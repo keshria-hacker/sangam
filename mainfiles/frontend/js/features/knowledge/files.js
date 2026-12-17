@@ -1,6 +1,6 @@
 import { apiDelete, apiFetch, apiPatch, apiPost, apiPostForm, apiPut, getApiBaseUrl } from '../../shared/http.js';
 import { originalFileDownload } from '../../shared/downloads.js';
-import { getSettingsAccount } from '../../shared/settings_store.js';
+import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults } from '../../shared/search.js';
@@ -109,6 +109,12 @@ export async function renderFilesWorkspace(body) {
   const fileRetry = body.querySelector('[data-file-retry]');
   const previous = body.querySelector('[data-previous]');
   const next = body.querySelector('[data-next]');
+  // P45-UI38: opening sort is the user's setting; the select on
+  // the screen still changes it for that visit.
+  if (['newest', 'oldest', 'name', 'name_desc', 'largest', 'smallest']
+    .includes(getSetting('filesDefaultSort'))) {
+    sort.value = getSetting('filesDefaultSort');
+  }
   const projectNames = new Map();
   const linkDrafts = new Map();
   const pendingLinks = new Set();
@@ -123,6 +129,14 @@ export async function renderFilesWorkspace(body) {
   let hasNextPage = false;
   const pageStarts = [null];
   let load;
+  // P45-SEAM2: keyboard focus stranded by a load — the file id of
+  // the row that held focus when the list went inert, or that the
+  // pager held it when browse() disabled it. Kept across a
+  // superseded load (focus is already on <body> by then, so the
+  // newer load cannot re-capture it) and consumed when a load
+  // settles; see showFiles.
+  let strandedRowFocusId = null;
+  let strandedPagerFocus = false;
 
   function syncWorkspace() {
     setWorkspaceDraftStatus(section, Boolean(fileInput.files.length || linkDrafts.size));
@@ -161,9 +175,16 @@ export async function renderFilesWorkspace(body) {
     try {
       const { projects } = await (await apiFetch('/projects')).json();
       if (!section.isConnected) return;
+      // P45-UI38: a malformed answer must not wipe the project
+      // options already shown; it reads as a load failure instead.
+      if (!Array.isArray(projects)) throw new Error('The project list came back unreadable.');
       const selected = scope.value;
       projectNames.clear();
-      for (const project of projects) projectNames.set(project.id, project.name);
+      for (const project of projects) {
+        if (project && project.id != null) {
+          projectNames.set(String(project.id), String(project.name || '(unnamed project)'));
+        }
+      }
       fillProjectOptions(scope, 'All uploads');
       refreshUploadOptions();
       for (const [fileId, projectId] of linkDrafts) {
@@ -186,15 +207,20 @@ export async function renderFilesWorkspace(body) {
 
   function fileRow(file, projectId) {
     const item = document.createElement('li');
+    // P45-SEAM2: row identity, so focus stranded by a reload can
+    // return to the same file's row in the fresh list.
+    item.dataset.fileId = String(file.id);
     const details = document.createElement('details');
     const name = document.createElement('summary');
+    // P45-UI38: malformed rows render plainly, never "undefined"/NaN.
+    file.filename = String(file.filename || '(unnamed file)');
     name.title = file.filename;
     const nameText = document.createElement('span');
     nameText.className = 'file-row-name';
     nameText.textContent = file.filename;
     const sizeText = document.createElement('span');
     sizeText.className = 'file-row-size';
-    sizeText.textContent = ` (${Number(file.size_bytes).toLocaleString()} bytes)`;
+    sizeText.textContent = ` (${(Number(file.size_bytes) || 0).toLocaleString()} bytes)`;
     name.append(nameText, sizeText);
     const deleteButton = document.createElement('button');
     deleteButton.className = 'btn-secondary';
@@ -428,7 +454,8 @@ export async function renderFilesWorkspace(body) {
           const updated = await (await apiPatch(`/files/${encodeURIComponent(file.id)}`, { filename: next })).json();
           if (!section.isConnected || accountSignal?.aborted) return;
           file.filename = updated.filename;
-          name.textContent = `${file.filename} (${Number(file.size_bytes).toLocaleString()} bytes)`;
+          nameText.textContent = file.filename;
+          sizeText.textContent = ` (${(Number(file.size_bytes) || 0).toLocaleString()} bytes)`;
           renameInput.value = file.filename;
           renameInput.setAttribute('aria-label', `Rename ${file.filename}`);
           renameStatus.textContent = `Renamed to ${file.filename}.`;
@@ -518,15 +545,40 @@ export async function renderFilesWorkspace(body) {
     fileRetry.setAttribute('aria-disabled', 'true');
     status.textContent = 'Loading files…';
     list.setAttribute('aria-busy', 'true');
+    // P45-SEAM2: making the list inert drops keyboard focus from
+    // a focused row to <body>; remember which row held it so the
+    // settle below can put focus back on the same file (or, on
+    // failure, on the labelled stale row). Focus deliberately
+    // elsewhere clears any stranded record; focus already on
+    // <body> keeps one left by a superseded load / browse().
+    const activeAtStart = document.activeElement;
+    if (activeAtStart && list.contains(activeAtStart)) {
+      strandedRowFocusId = activeAtStart.closest('li')?.dataset.fileId ?? '';
+      strandedPagerFocus = false;
+    } else if (activeAtStart && activeAtStart !== document.body) {
+      strandedRowFocusId = null;
+      strandedPagerFocus = false;
+    }
+    let focusAfterLoad = null;
+    // P45-SEAM: the shown files stay visible while the new view
+    // loads (P45-UI38), but they are the old view: freeze them
+    // until the swap, so an expand/click/draft made on a stale
+    // row is not silently discarded (or acted on under the new
+    // scope) when the fresh rows replace it. Released in the
+    // finally below, so a failed load leaves the labelled
+    // stale list usable again.
+    list.inert = true;
     try {
       const data = await (await apiFetch(`/files?${params}`, { signal })).json();
       if (signal.aborted || !list.isConnected) return;
+      if (!Array.isArray(data.files)) throw new Error('The file list came back unreadable.');
+      data.files = data.files.filter((file) => file && file.id != null);
       if (!data.files.length && page > 0) {
         requestedPage = page - 1;
         await showFiles({ retrying });
         return;
       }
-      const focused = document.activeElement;
+      const active = document.activeElement;
       const boundary = data.files.at(-1);
       pageStarts.length = page + 1;
       if (data.has_more && boundary?.created_at && boundary.id) {
@@ -551,13 +603,55 @@ export async function renderFilesWorkspace(body) {
       // with no next page known. Later pages keep Previous; a next page
       // keeps Next.
       previous.closest('nav').hidden = count === 0 || (page === 0 && next.disabled);
-      if ((focused === previous && previous.disabled) || (focused === next && next.disabled)) {
-        (list.querySelector('summary') || input).focus();
+      // P45-SEAM2: restore focus this load stranded — the pager
+      // button just disabled under the user's focus (or disabled
+      // by browse()), or the row the inert list dropped. The
+      // restore itself waits for the finally: focus() on a row
+      // inside the still-inert list is a no-op, which is exactly
+      // how focus used to be lost to <body> here. Judged from
+      // `active` at settle (disabling a focused button does not
+      // move focus to <body> synchronously): focus still on the
+      // pager, or on <body> after a stranded record, means the
+      // user has not moved it elsewhere during the load.
+      if ((active === previous && previous.disabled)
+        || (active === next && next.disabled)
+        || (strandedPagerFocus && active === document.body)) {
+        focusAfterLoad = list.querySelector('summary') || input;
+      } else if (strandedRowFocusId !== null && active === document.body) {
+        focusAfterLoad = (strandedRowFocusId
+          && list.querySelector(`li[data-file-id="${CSS.escape(strandedRowFocusId)}"] summary`))
+          || list.querySelector('summary') || input;
       }
+      strandedRowFocusId = null;
+      strandedPagerFocus = false;
     } catch (error) {
       if (!signal.aborted && list.isConnected) {
-        status.textContent = `Could not load files. ${error.message}`;
+        // P45-UI38: shown files stay, labelled as not the view
+        // asked for, instead of vanishing into a fake-empty list.
+        // The pager pauses until a load succeeds, so it cannot
+        // page the old list under the new search/sort.
+        const shown = list.children.length > 0;
+        const active = document.activeElement;
+        status.textContent = shown
+          ? `Could not load files. ${error.message} — showing the files below from before; they may be out of date and are not the view you asked for.`
+          : `Could not load files. ${error.message}`;
+        if (shown) { previous.disabled = true; next.disabled = true; }
         fileRetry.hidden = false;
+        // P45-SEAM2: same stranded-focus restore as the success
+        // path — back to the labelled stale row the inert list
+        // dropped, or to Retry when the pager was disabled under
+        // the user's focus. Applied in the finally, after inert
+        // is released; never over focus the user moved elsewhere.
+        if (strandedRowFocusId !== null && active === document.body) {
+          focusAfterLoad = (strandedRowFocusId
+            && list.querySelector(`li[data-file-id="${CSS.escape(strandedRowFocusId)}"] summary`))
+            || list.querySelector('summary') || fileRetry;
+        } else if ((shown && (active === previous || active === next))
+          || (strandedPagerFocus && active === document.body)) {
+          focusAfterLoad = fileRetry;
+        }
+        strandedRowFocusId = null;
+        strandedPagerFocus = false;
       }
     } finally {
       if (load === request) {
@@ -565,16 +659,37 @@ export async function renderFilesWorkspace(body) {
         next.removeAttribute('aria-disabled');
         fileRetry.removeAttribute('aria-disabled');
         list.removeAttribute('aria-busy');
+        list.inert = false;
+        // P45-SEAM2: only now can a row actually take focus.
+        // Focus may still sit on the just-disabled pager (the
+        // browser moves it to <body> asynchronously) or already
+        // be on <body>; anything else is the user's own move
+        // (or the retry path's input focus) and is left alone.
+        if (signal.aborted) {
+          strandedRowFocusId = null;
+          strandedPagerFocus = false;
+        } else if (focusAfterLoad?.isConnected
+          && (document.activeElement === document.body
+            || document.activeElement === previous
+            || document.activeElement === next)) {
+          focusAfterLoad.focus();
+        }
       }
     }
   }
 
   function browse() {
+    // P45-UI38: the shown files stay until the new view loads; a
+    // failure keeps them, labelled (see showFiles), rather than
+    // wiping to a fake-empty list.
     pageStarts.length = 1;
-    confirmedPage = requestedPage = 0;
+    requestedPage = 0;
+    // P45-SEAM2: disabling the pager under the user's focus
+    // strands it on <body>; record it for showFiles to restore.
+    if (document.activeElement === previous || document.activeElement === next) {
+      strandedPagerFocus = true;
+    }
     previous.disabled = next.disabled = true;
-    linkControls.clear();
-    list.replaceChildren();
     return showFiles();
   }
   form.addEventListener('submit', (event) => {

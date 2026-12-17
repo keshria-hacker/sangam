@@ -255,6 +255,9 @@ export async function renderDiagramsSection(bodyEl) {
   // saved diagram. Before this, every Save created another
   // indistinguishable "My diagram" and none could be reopened here.
   let openedId = null;
+  let pendingSaveKey = null; // P49-PERF: create intent, cleared on success
+  let pendingCopyKey = null; // P50-PERF: artifact-duplicate intent {id, key}
+  let pendingBrandKey = null; // P50-AUTO: diagram-brand intent
   let openedTitle = '';
   let openedVersion = null;
   let savedBrand = JSON.stringify(['', '']);
@@ -448,8 +451,11 @@ export async function renderDiagramsSection(bodyEl) {
         })).json();
         openedVersion = data.version || openedVersion;
       } else {
+        pendingSaveKey = pendingSaveKey || globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         const data = await post('/artifacts',
-          { title: name, type: 'diagram', content: snapshot });
+          { title: name, type: 'diagram', content: snapshot,
+            idempotency_key: pendingSaveKey });
+        pendingSaveKey = null;
         openedId = data.id;
         openedVersion = data.version || 1;
       }
@@ -512,7 +518,12 @@ export async function renderDiagramsSection(bodyEl) {
     setOpBusy(true);
     try {
       // Copy the saved diagram as-is; the editor is untouched.
-      const copy = await post(`/artifacts/${encodeURIComponent(id)}/duplicate`, {});
+      if (pendingCopyKey?.id !== id) {
+        pendingCopyKey = { id, key: globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+      }
+      const copy = await post(`/artifacts/${encodeURIComponent(id)}/duplicate`,
+        { idempotency_key: pendingCopyKey.key });
+      pendingCopyKey = null;
       showToast({ type: 'success', title: `Copied as "${copy.title}"`,
         message: 'Open the copy to edit it. Nothing here changed.' });
       savedSearch.value = '';
@@ -703,7 +714,13 @@ export async function renderDiagramsSection(bodyEl) {
     if (!name) { showToast({ type: 'info', title: 'Name your brand first' }); markInvalid(brandName); return; }
     brandCreate.disabled = true;
     try {
-      await post('/diagrams/brands', { name, accent });
+      // P50-AUTO: one intent per brand save (diagram-brand).
+      pendingBrandKey = pendingBrandKey
+        || globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      await post('/diagrams/brands',
+        { name, accent, idempotency_key: pendingBrandKey });
+      pendingBrandKey = null;
       if (!bodyEl.isConnected) return;
       savedBrand = submitted;
       syncBrand();

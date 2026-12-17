@@ -96,6 +96,7 @@ def test_comfortable_hit_area_floor():
 
 def test_one_thinking_indicator():
     chat = _read("js/features/chat/chat.js")
-    # Phase status says Thinking…; the typing row is dots only.
-    assert '<div class="typing-indicator" aria-hidden="true">' in chat
+    # P46-CHAT: ONE expandable Thinking panel — no typing dots beside
+    # the label (Abhishek called the old pair a double animation).
+    assert "typing-indicator" not in chat
     assert '>thinking<span' not in chat

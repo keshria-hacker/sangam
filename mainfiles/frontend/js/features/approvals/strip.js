@@ -17,6 +17,7 @@ import { onLiveEvent } from '../../shared/live_events.js';
 
 
 const POLL_MS = 15000; // P39-MOBILE: live events push instantly; this poll is only a fallback (was 5s — 12 req/min on a phone forever)
+const POLL_EMPTY_MS = 45000; // P47-UI40: nothing pending → 1.3 req/min fallback; live events still push instantly
 let wired = false;
 let lastSignature = '';
 let stripEtag = null; // P40-PERF: conditional fallback poll
@@ -68,7 +69,10 @@ function itemHtml(item) {
     ? `<button class="btn-primary btn-sm" data-strip-answer>Send answers</button>`
     : `<button class="btn-primary btn-sm" data-strip-decide="allow">Allow</button>
        ${item.can_always ? '<button class="btn-secondary btn-sm" data-strip-always title="Allow this and always allow this tool (revoke in Agents, Approvals)">Always</button>' : ''}
-       <button class="btn-secondary btn-sm" data-strip-decide="deny">Deny</button>`;
+       <button class="btn-secondary btn-sm" data-strip-decide="deny">Deny</button>
+       <button class="btn-secondary btn-sm" data-strip-voice title="${item.voice_sensitive
+         ? 'This one needs your tap on Allow or Deny — voice alone cannot decide it'
+         : 'Answer by voice: say yes or no'}">Answer by voice</button>`;
   return `
     <div class="approval-strip-item" data-strip-id="${escapeHtml(item.id)}"
          data-strip-source="${escapeHtml(item.source || 'inbox')}">
@@ -109,6 +113,33 @@ function wireItem(row, item, refresh) {
         await refresh(true);
       } catch (err) {
         showToast({ type: 'error', title: 'Could not decide', message: err?.message || String(err) });
+        setRowBusy(row, false);
+      }
+    });
+  });
+  row.querySelector('[data-strip-voice]')?.addEventListener('click', async () => {
+    if (row.dataset.stripBusy) return;
+    if (item.voice_sensitive) {
+      showToast({ type: 'info', title: 'This one needs your tap',
+        message: 'Voice alone cannot decide it. Tap Allow or Deny on the card.' });
+      return;
+    }
+    const { dictateOnce } = await import('../voice/controller.js');
+    showToast({ type: 'info', title: 'Listening — say yes or no',
+      message: 'Tap Answer by voice again when you have finished speaking.' });
+    dictateOnce(async (transcript) => {
+      if (row.dataset.stripBusy) return;
+      setRowBusy(row, true);
+      try {
+        const data = await postJson('/voice/approval-decision',
+          { approval_id: item.id, transcript });
+        showToast({ type: data.applied ? 'success' : 'info',
+          title: data.message || (data.applied ? 'Decided.' : 'Not decided.') });
+        await refresh(true);
+      } catch (err) {
+        showToast({ type: 'error', title: 'Could not decide by voice',
+          message: err?.message || String(err) });
+      } finally {
         setRowBusy(row, false);
       }
     });
@@ -219,7 +250,9 @@ export function initApprovalStrip() {
   if (!strip) return;
   wired = true;
   const listEl = strip.querySelector('[data-approval-strip-list]');
-  const pillEl = strip.querySelector('[data-plan-pill]');
+  // P46-CHAT: provider counters live in the composer's quiet
+  // More menu, not the chat header.
+  const pillEl = document.querySelector('[data-plan-pill]');
 
   async function refresh(force = false) {
     // P43-PERF: a burst of live events used to fire overlapping
@@ -253,9 +286,17 @@ export function initApprovalStrip() {
       // decide twice. Same items = nothing to redraw.
       if (signature === lastSignature) return;
       lastSignature = signature;
-      strip.hidden = !items.length && pillEl.hidden;
+      strip.hidden = !items.length;
       const restore = preserveStripState(listEl);
       listEl.innerHTML = items.map(itemHtml).join('');
+      for (const item of items) {
+        if (!item.questions?.length) {
+          document.dispatchEvent(new CustomEvent('sangam:approval-pending', {
+            detail: { id: item.id, label: plainToolName(item.tool),
+                      sensitive: !!item.voice_sensitive },
+          }));
+        }
+      }
       listEl.querySelectorAll('[data-strip-id]').forEach((row, i) => {
         wireItem(row, items[i], refresh);
       });
@@ -270,10 +311,15 @@ export function initApprovalStrip() {
       void refresh(true);
     }
   });
-  void refresh(true);
-  void loadPlanPill(pillEl).then(() => {
-    if (!pillEl.hidden) strip.hidden = false;
-  });
-  window.setInterval(() => { void refresh(); }, POLL_MS);
-  window.setInterval(() => { if (!document.hidden) void loadPlanPill(pillEl); }, 60000);
+  if (pillEl) void loadPlanPill(pillEl);
+  // P47-UI40: self-scheduling fallback — fast only while something
+  // is actually pending, slow (still conditional/304) when empty.
+  const schedulePoll = () => {
+    window.setTimeout(async () => {
+      await refresh();
+      schedulePoll();
+    }, lastSignature ? POLL_MS : POLL_EMPTY_MS);
+  };
+  void refresh(true).then(schedulePoll);
+  window.setInterval(() => { if (!document.hidden && pillEl) void loadPlanPill(pillEl); }, 60000);
 }

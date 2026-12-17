@@ -35,6 +35,7 @@ const SECTIONS = [
   { id: 'automations', group: 'primary', label: 'Automations', desc: 'Scheduled briefings, messages and backups — works without AI.' },
   { id: 'calendar', group: 'primary', label: 'Calendar', desc: 'Your events and reminders; import or subscribe to a calendar feed.' },
   { id: 'email', group: 'primary', label: 'Email', desc: 'Your inbox, sorted, with reply drafts. Sending always asks first.' },
+  { id: 'night', group: 'more', label: 'Night work', desc: 'Queue work for while you sleep, inside caps you set; morning report in the morning.' },
   { id: 'devqa', group: 'more', label: 'Quality & checks', desc: 'Starters, writing checks, security review and service health.' },
 ];
 
@@ -49,6 +50,7 @@ const LOADERS = {
   automations: async () => (await import('../automations/ui.js')).renderAutomations,
   calendar: async () => (await import('../calendar/calendar.js')).renderCalendarPage,
   email: async () => (await import('../email/email.js')).renderEmailPage,
+  night: async () => (await import('../night/night.js')).renderNightWork,
   devqa: async () => (await import('./devqa.js')).renderDevQaPage,
 };
 

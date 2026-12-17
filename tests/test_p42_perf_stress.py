@@ -180,13 +180,27 @@ def test_openapi_byte_identical_and_tables_unchanged():
     spec = app.openapi()
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
-    assert len(spec["paths"]) == 2334
+    assert len(spec["paths"]) == 2374  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     # Phase 42 seam re-base (see note in p37-p41 pins):
     # P42-AUTO idempotency_key fields move the hash;
     # P42-PERF alone was byte-identical to Phase 41.
+    # Re-based at the Phase 45 seam: P45-AUTO-AGENT added
+    # idempotency_key fields to notebook create/source/note/
+    # from-chat/extract-section/saved-transform schemas (plus
+    # optional KeyedIn bodies on save-as-note/seed); paths
+    # 2,334 / tables 184 unchanged, verified by structural
+    # diff vs the Phase 44-close spec (only those fields,
+    # bodies and endpoint descriptions moved).
+    # Re-based at the Phase 46 seam: P46-AUTO-AGENT added
+    # idempotency_key fields to project create/task/member/
+    # plan-item/pack-to-chat/glossary/handoff schemas (plus an
+    # optional body on grill finish and an X-Idempotency-Key
+    # header on project import); paths 2,334 / tables 184
+    # unchanged (backend diff vs Phase 45 close shows only
+    # those schema fields moving the spec).
     assert hashlib.sha256(blob).hexdigest() == (
-        "d5c1c55fff5a8b7e1597791de9529aa3e7505892f7ce4383e8039a6ee322c65e")
-    assert len(Base.metadata.tables) == 184
+        "296e6cee227be5e4e1399a5c32c66082fba65f9d7fdf4df6239931ef358e6e51")
+    assert len(Base.metadata.tables) == 188
 
 
 def test_openapi_served_cached_bytes_etag_gzip():
@@ -203,7 +217,9 @@ def test_openapi_served_cached_bytes_etag_gzip():
     assert plain.content == JSONResponse(content=spec).body
     # Phase 42 seam: +1,984 B of P42-AUTO idempotency_key
     # schema; cached bytes still byte-identical serving.
-    assert len(plain.content) == 2333721
+    # Phase 45 seam: +5,560 B of P45-AUTO notebook
+    # idempotency_key schema (see hash pin above).
+    assert len(plain.content) == 2382867  # P46-AUTO idempotency fields (+4,780 B); hash re-based at seam 7b3274d3
     etag = plain.headers["etag"]
     again = client.get("/openapi.json", headers={
         "Accept-Encoding": "identity", "If-None-Match": etag})

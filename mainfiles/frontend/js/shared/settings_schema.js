@@ -165,8 +165,44 @@ export const SETTINGS_SCHEMA = [
   { key: 'calendarDefaultView', label: 'Calendar opens on', description: 'Which view the Calendar shows first. You can still change it there each time.', type: 'select',
     options: [{ v: 'month', l: 'Month' }, { v: 'week', l: 'Week' }, { v: 'agenda', l: 'Agenda (next 30 days)' }],
     default: 'month', category: 'general' },
+  // P45-UI38: files opening sort was fixed at Newest first.
+  { key: 'filesDefaultSort', label: 'Files open sorted by', description: 'How your uploaded files are ordered when Files opens. You can still change it there each time.', type: 'select',
+    options: [{ v: 'newest', l: 'Newest first' }, { v: 'oldest', l: 'Oldest first' },
+              { v: 'name', l: 'Name (A to Z)' }, { v: 'name_desc', l: 'Name (Z to A)' },
+              { v: 'largest', l: 'Largest first' }, { v: 'smallest', l: 'Smallest first' }],
+    default: 'newest', category: 'general' },
+  // P46-UI39: design preview width was fixed at Fit workspace.
+  { key: 'designPreviewWidth', label: 'Design preview opens at', description: 'How wide the Design preview is when it opens. You can still change it there each time.', type: 'select',
+    options: [{ v: 'fit', l: 'Fit workspace' }, { v: '390', l: 'Phone (390 px)' },
+              { v: '768', l: 'Tablet (768 px)' }, { v: '1280', l: 'Desktop (1280 px)' }],
+    default: 'fit', category: 'general' },
 
   // ---- Chat & Composer ----
+  // P47-UI40: every message used to show its action row always —
+  // clutter down a long chat. Quiet by default: only the latest
+  // message shows actions; earlier ones appear on hover/focus
+  // (always on touch, where there is no hover).
+  // P48-UI41: Home showed exactly 3 recent chats, fixed.
+  { key: 'homeRecentChats', label: 'Recent chats on Home', type: 'select',
+    description: 'How many recent chats Home lists under Pick up where you left off.',
+    options: [{ v: '3', l: '3 chats' }, { v: '5', l: '5 chats' },
+              { v: '8', l: '8 chats' }], default: '3', category: 'general' },
+  { key: 'messageActionsVisibility', label: 'Message actions', type: 'select',
+    description: 'Copy, Regenerate and friends under each message. Latest only keeps long chats calm; earlier messages show theirs when you point at or tab to them.',
+    options: [{ v: 'latest', l: 'Latest message only' }, { v: 'always', l: 'Always show' },
+              { v: 'hover', l: 'Only on hover or focus' }], default: 'latest', category: 'chat' },
+  // P49-UI42: Copy on a message copied raw Markdown always —
+  // pasting into email/notes carried ** and #. Plain text copies
+  // what is on screen.
+  { key: 'copyMessageFormat', label: 'Copy message as', type: 'select',
+    description: 'What the Copy button on a message puts on the clipboard. Plain text is what you see on screen, without Markdown marks.',
+    options: [{ v: 'markdown', l: 'Markdown (as written)' }, { v: 'plain', l: 'Plain text (as shown)' }],
+    default: 'markdown', category: 'chat' },
+  // P50-UI43: words by default; icons-only tightens the row.
+  { key: 'messageActionLabels', label: 'Message action labels', type: 'select',
+    description: 'Icon with a word under each message, or icon only for a tighter row. Screen-reader names stay either way.',
+    options: [{ v: 'words', l: 'Icon and word' }, { v: 'icons', l: 'Icon only' }],
+    default: 'words', category: 'chat' },
   { key: 'composerSendKey', label: 'Send message with', type: 'select',
     description: 'Automatic sends with Enter on wide screens; on narrow screens Enter makes a new line and Shift+Enter sends. Ctrl+Enter or Command+Enter always sends.',
     options: [{ v: 'auto', l: 'Automatic' }, { v: 'enter', l: 'Enter' },
@@ -305,8 +341,8 @@ export const SETTINGS_SCHEMA = [
     default: false, category: 'research' },
 
   // ---- Voice ----
-  { key: 'voiceAutoSpeak', label: 'Auto-speak responses', type: 'boolean',
-    default: false, category: 'voice_output', description: 'Read responses aloud automatically.' },
+  { key: 'voiceAutoSpeak', label: 'Speak replies aloud by default', type: 'boolean',
+    default: false, category: 'voice_output', description: 'Read typed-chat replies aloud automatically. Voice conversation always speaks.' },
   { key: 'voiceId', label: 'Voice', description: 'TTS voice.', type: 'string',
     default: '', category: 'voice_output', placeholder: 'Pick a voice in the Voice section below' },
   { key: 'voiceSpeed', label: 'Speech speed', type: 'number',

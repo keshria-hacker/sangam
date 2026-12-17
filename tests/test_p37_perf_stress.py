@@ -72,9 +72,9 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app
-assert len(router.routes) == 37, len(router.routes)
+assert len(router.routes) == 56, len(router.routes)
 assert len(public_router.routes) == 0, len(public_router.routes)
-assert len(Base.metadata.tables) == 184, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 188, len(Base.metadata.tables)
 assert "habits" in Base.metadata.tables
 assert "habit_checkins" in Base.metadata.tables
 DEFERRED = __DEFERRED__
@@ -163,7 +163,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     spec = app.openapi()
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
-    assert len(spec["paths"]) == 2334
+    assert len(spec["paths"]) == 2374  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     # Canonical hash re-based at Phase 37 merge, then again at the
     # Phase 38 milestone: sibling batches changed descriptions
     # (everyday enum, settings); path count unchanged at 2,334.
@@ -186,9 +186,23 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # media-graph/engineering schemas; paths 2,334 / tables 184
     # unchanged. P42-PERF alone was byte-identical to the
     # Phase 41 hash, so no perf drift hides in the new hash.
+    # Re-based at the Phase 45 seam: P45-AUTO-AGENT added
+    # idempotency_key fields to notebook create/source/note/
+    # from-chat/extract-section/saved-transform schemas (plus
+    # optional KeyedIn bodies on save-as-note/seed); paths
+    # 2,334 / tables 184 unchanged, verified by structural
+    # diff vs the Phase 44-close spec (only those fields,
+    # bodies and endpoint descriptions moved).
+    # Re-based at the Phase 46 seam: P46-AUTO-AGENT added
+    # idempotency_key fields to project create/task/member/
+    # plan-item/pack-to-chat/glossary/handoff schemas (plus an
+    # optional body on grill finish and an X-Idempotency-Key
+    # header on project import); paths 2,334 / tables 184
+    # unchanged (backend diff vs Phase 45 close shows only
+    # those schema fields moving the spec).
     assert hashlib.sha256(blob).hexdigest() == (
-        "d5c1c55fff5a8b7e1597791de9529aa3e7505892f7ce4383e8039a6ee322c65e")
-    assert len(Base.metadata.tables) == 184
+        "296e6cee227be5e4e1399a5c32c66082fba65f9d7fdf4df6239931ef358e6e51")
+    assert len(Base.metadata.tables) == 188
 
 
 def test_no_route_shadowed_cross_router_any_lazy_order():
@@ -210,7 +224,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     from backend.skills.api_skills import router as skills_router
 
     ensure_all()
-    assert len(router.routes) == 1260
+    assert len(router.routes) == 1283
     assert len(public_router.routes) == 17
     assert len(skills_router.routes) == 45
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
@@ -239,7 +253,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
             served += [(mount, r) for r in eager] + [
                 (mount, r) for name in order
                 for r in by_module[name]]
-        assert len(served) == 1342, len(served)
+        assert len(served) == 1365, len(served)
         for mount, route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
             concrete = re.sub(r"\{[^}]+\}", "sample", concrete)
@@ -266,9 +280,9 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1260, len(router.routes)
+assert len(router.routes) == 1283, len(router.routes)
 assert len(public_router.routes) == 17, len(public_router.routes)
-assert len(Base.metadata.tables) == 184
+assert len(Base.metadata.tables) == 188
 print("kill-switch-ok")
 """
     result = subprocess.run(

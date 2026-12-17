@@ -116,7 +116,23 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      # were missing here, so the code-agent path (which narrows
      # approval to this list) never asked for them.
      "generate_image", "render_motion_scene", "diary_write",
-     "edit_photo"}  # P16-LEFTOVERS: local photo edit writes a copy
+     "edit_photo",  # P16-LEFTOVERS: local photo edit writes a copy
+     # P47-WORKFLOW-AGENT: workflow graph writes/run/test ask.
+     "create_workflow", "update_workflow", "set_workflow_enabled",
+     "delete_workflow", "run_workflow", "test_workflow_node",
+     # P47-SURFACE-SETTINGS: settings/model writes ask in agent loop;
+     # in chat only sensitive keys gate (providers._chat_approval).
+     "set_setting", "switch_model",
+     # P48-UNDO: undoing deletes/restores saved work — ask.
+     "undo_action",
+     # P48-DELEGATE: delegating spends; cancelling stops work.
+     "delegate_to_agent", "cancel_delegation",
+     # P48-NIGHT: queueing overnight work/spend asks.
+     "queue_for_night",
+     # P50-JARVIS: cancelling queued night work and changing
+     # telling rules ask in the agent loop (chat: cancel runs
+     # at once, telling change waits for Allow).
+     "cancel_night_item", "set_telling_preferences"}
 )
 
 
@@ -158,12 +174,20 @@ PERMISSION_MATRIX: dict[str, str] = {
     "list_automations": "allow",
     "list_life_entries": "allow",
     "budget_status": "allow",
+    "what_needs_me": "allow",  # P47-TELLING digest read
+    "list_undoable": "allow",  # P48-UNDO journal read
+    "night_report": "allow",  # P48-NIGHT morning report read
+    "list_night_queue": "allow",  # P50-JARVIS queue read
+    "get_telling_preferences": "allow",  # P50-JARVIS prefs read
     "list_models_status": "allow",
     "list_connectors_status": "allow",
     "list_agents_skills": "allow",
+    "list_agents": "allow",  # P48-DELEGATE read
+    "get_delegation": "allow",  # P48-DELEGATE read
     "list_eval_tasks": "allow",
     # P10-AGENT feature reads — owner-scoped, no side effects.
     "get_artifact": "allow",
+    "get_workflow": "allow",  # P47-WORKFLOW-AGENT read
     "list_projects": "allow",
     "list_goals_tasks": "allow",
     # Sensitive / irreversible — ask.
@@ -203,8 +227,37 @@ PERMISSION_MATRIX: dict[str, str] = {
     "create_task": "ask",
     "update_task_status": "ask",
     "edit_photo": "ask",  # P16-LEFTOVERS: saves an edited copy
+    # P47-WORKFLOW-AGENT: draft create, edit, activate, delete,
+    # run and step-test (spend/send possible) — ask.
+    "create_workflow": "ask",
+    "update_workflow": "ask",
+    "set_workflow_enabled": "ask",
+    "delete_workflow": "ask",
+    "run_workflow": "ask",
+    "test_workflow_node": "ask",
     "extract_web_page": "allow",  # P17-EXTRACT: read-only page read
     "everyday_tool": "allow",  # P17: pure compute, stores nothing
+    # P47-SURFACE-SETTINGS: opening a surface changes no server
+    # state; reading a setting / the manifest is owner-scoped read.
+    "open_surface": "allow",
+    "list_surface_actions": "allow",
+    "get_setting": "allow",
+    # Writes: ask-tier (sensitive keys also gate in chat).
+    "set_setting": "ask",
+    "switch_model": "ask",
+    # P48-UNDO: undo deletes/restores saved work — ask.
+    "undo_action": "ask",
+    # P48-DELEGATE: delegate spends (ask + chat gate); cancel
+    # stops in-progress work (ask in the agent loop, never
+    # chat-gated — "stop it" must work at once).
+    "delegate_to_agent": "ask",
+    "cancel_delegation": "ask",
+    # P48-NIGHT: schedule + spend approval for tonight.
+    "queue_for_night": "ask",
+    # P50-JARVIS: cancel stops queued work; telling change can
+    # silence Sangam or let it speak urgent things aloud.
+    "cancel_night_item": "ask",
+    "set_telling_preferences": "ask",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a

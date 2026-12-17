@@ -15,7 +15,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, literal, or_, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,6 +52,17 @@ class ArtifactIn(BaseModel):
     # version), stored at generation time. Unknown fields stay unknown;
     # an artifact created without one simply has no manifest.
     reproduce: ReproduceManifest | None = None
+    # P49-PERF: exactly-once create intent (artifact incl. diagram
+    # type). Optional; unkeyed callers keep legacy behaviour. Only
+    # POST /artifacts honours it — reply staging ignores the field.
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def _clean_idempotency_key(cls, value):
+        from .run_guardrails import clean_client_idempotency_key  # noqa: PLC0415 — deferred: light startup module (P32-PERF)
+
+        return clean_client_idempotency_key(value)
 
 
 def _artifact_versions(artifact_id: str):
