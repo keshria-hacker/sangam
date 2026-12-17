@@ -1,5 +1,32 @@
 # Sangam changelog
 
+## Phase 45 (2026-12-17)
+- Search/extraction: renamed places continued (old Indian
+  spellings Surrat/Dvaraka/Beekaneer/Oodypore/Jessulmer/
+  Umritsar/Loodianah/Umballa/Paniput/Mirut/Allygurh/
+  Goruckpore/Jhansee/Indoore/Bhopaul/Rutlam/Boorhanpoor/
+  Reewah/Gya/Bhaugulpore/Durbhunga/Pooree/Sumbulpore/
+  Dibrooghur/Madura/Velore/Sikandarabad/Nelloor/Goontoor/
+  Kurnul/Cottayam/Dhulia/Bhir, Cabool/Candahar, Athina/
+  Milano/Napoli/Venezia/Firenze/Torino/Genova/Lisboa/
+  Sevilla/Cordova/Wien/Geneve/Bruxelles/Antwerpen/Brugge/
+  Helsingfors/Christiania/Moskva/Pressburg/Bucuresti/
+  Beograd/Agram/Laibach/Titograd/Leopoldville/Tananarive/
+  Habana/Chuquisaca), food transliterations, Indian
+  everyday acronyms (IRDAI/TRAI/NPCI/GSTN/CBDT/CBIC/CAG/
+  NITI/BARC/CTET/KVS/NVS/NIOS/IGNOU/NSDL/CDSL/HUDCO/IRFC/
+  NTPC/IOCL/HPCL/BPCL/NALCO/MTNL/BSNL/PGIMER/NIMHANS/ICMR/
+  IISER/IISC/CIBIL/PMKISAN/PMJJBY/PMSBY/PMUY/PMFBY/NRLM/
+  JJM/DMRC/MMRDA/CIDCO/MHADA/DDA/RERA/PFRDA/IBBI/NCLT/NHB/
+  RVNL) and joined/spaced compounds folding; details
+  collapsed/expanded honesty, table summary, image
+  longdesc stated as a link never fetched, FAQ suggested
+  answers labelled suggested, structured recipe/how-to/
+  movie/product/review fields, labelled-entry/bank-
+  statement chunk context; citation folding normalized,
+  never exact. Detail:
+  `docs/planning/phase45/P45-EXTRACT-RAG.md`.
+
 ## Phase 44 (2026-12-17)
 - Spreadsheet: the database family (DAVERAGE/DCOUNT/
   DCOUNTA/DGET/DMAX/DMIN/DPRODUCT/DSTDEV/DSTDEVP/

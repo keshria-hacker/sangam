@@ -892,6 +892,14 @@ def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry fa
     solution/order/ticket/case/issue/task/quarter/year/
     stop/visit/release/volume/book entries and a bank
     statement's DD-Mon-YYYY / DD Mon YYYY lines likewise.
+    P45-EXTRACT-RAG: level/round/stage/phase/sprint/
+    milestone/requirement/feature/entry/record/session/
+    semester/term/match/inning/over/lap/floor/room/
+    platform/track/lane/dose/ingredient/instruction/
+    note/warning/comment/post/message/goal/priority/
+    group/team/grade/division entries and a bank
+    statement's DD.MM.YYYY / YYYY/MM/DD / Mon DD YYYY
+    lines likewise.
     None when
     not a clean entry list of one family."""
     lines = [line for line in unit.splitlines() if line.strip()]
@@ -936,7 +944,17 @@ def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry fa
             r"Appendix|Annexure|Exhibit|Schedule|Paragraph|"
             r"Verse|Answer|Solution|Order|Ticket|Case|"
             r"Issue|Task|Quarter|Year|Stop|Visit|Release|"
-            r"Volume|Book)"
+            r"Volume|Book|"
+            # P45-EXTRACT-RAG: the labelled-entry list
+            # continued (course/work/sport/venue/medical/
+            # recipe/support/plan/school entries).
+            r"Level|Round|Stage|Phase|Sprint|Milestone|"
+            r"Requirement|Feature|Entry|Record|Session|"
+            r"Semester|Term|Match|Inning|Over|Lap|Floor|"
+            r"Room|Platform|Track|Lane|Dose|Ingredient|"
+            r"Instruction|Note|Warning|Comment|Post|"
+            r"Message|Goal|Priority|Group|Team|Grade|"
+            r"Division)"
             r"\s+\d+\s*[:.)-]\s+\S", re.IGNORECASE),
         re.compile(r"^\s*Q\d+\s*[.)]\s+\S"),
         re.compile(
@@ -950,6 +968,16 @@ def _split_reference_unit(  # noqa: PLR0911, PLR0912 — one branch per entry fa
             r"^\s*\d{1,2}-[A-Za-z]{3,9}-\d{4}\s+\S"),
         re.compile(
             r"^\s*\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}\s+\S"),
+        # P45-EXTRACT-RAG: a bank statement's remaining
+        # date spellings (01.01.2026 / 2026/01/01 /
+        # Jan 01 2026); a two-digit year still does not
+        # fold (century is a guess).
+        re.compile(
+            r"^\s*\d{1,2}\.\d{1,2}\.\d{4}\s+\S"),
+        re.compile(
+            r"^\s*\d{4}/\d{1,2}/\d{1,2}\s+\S"),
+        re.compile(
+            r"^\s*[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}\s+\S"),
     )
     entry_re = next(
         (family for family in families
@@ -2623,6 +2651,196 @@ def _normalize_quote(text: str) -> str:  # noqa: PLR0912, PLR0915 — one fold p
             ("bloodtest", "blood test"),
             ("bloodsugar", "blood sugar"),
             ("heartrate", "heart rate")):
+        folded = re.sub(rf"\b{joined}\b", spaced, folded)
+    # P45-EXTRACT-RAG: renamed places continued, food
+    # transliterations, Indian everyday acronyms and
+    # joined compounds fold as presentation — still
+    # normalized, never exact; a different city, and a
+    # GST phrase without the network, still prove nothing.
+    for short, words in (
+            ("surrat", "surat"), ("dvaraka", "dwarka"),
+            ("beekaneer", "bikaner"), ("oodypore", "udaipur"),
+            ("jessulmer", "jaisalmer"),
+            ("umritsar", "amritsar"),
+            ("loodianah", "ludhiana"), ("umballa", "ambala"),
+            ("paniput", "panipat"), ("mirut", "meerut"),
+            ("allygurh", "aligarh"),
+            ("goruckpore", "gorakhpur"), ("jhansee", "jhansi"),
+            ("indoore", "indore"), ("bhopaul", "bhopal"),
+            ("rutlam", "ratlam"),
+            ("boorhanpoor", "burhanpur"), ("reewah", "rewa"),
+            ("gya", "gaya"), ("bhaugulpore", "bhagalpur"),
+            ("durbhunga", "darbhanga"), ("pooree", "puri"),
+            ("sumbulpore", "sambalpur"),
+            ("dibrooghur", "dibrugarh"), ("madura", "madurai"),
+            ("velore", "vellore"),
+            ("sikandarabad", "secunderabad"),
+            ("nelloor", "nellore"), ("goontoor", "guntur"),
+            ("kurnul", "kurnool"), ("cottayam", "kottayam"),
+            ("dhulia", "dhule"), ("bhir", "beed"),
+            ("cabool", "kabul"), ("candahar", "kandahar"),
+            ("athina", "athens"), ("milano", "milan"),
+            ("napoli", "naples"), ("venezia", "venice"),
+            ("firenze", "florence"), ("torino", "turin"),
+            ("genova", "genoa"), ("lisboa", "lisbon"),
+            ("sevilla", "seville"), ("cordova", "cordoba"),
+            ("wien", "vienna"), ("geneve", "geneva"),
+            ("bruxelles", "brussels"),
+            ("antwerpen", "antwerp"), ("brugge", "bruges"),
+            ("helsingfors", "helsinki"),
+            ("christiania", "oslo"), ("moskva", "moscow"),
+            ("pressburg", "bratislava"),
+            ("bucuresti", "bucharest"),
+            ("beograd", "belgrade"), ("agram", "zagreb"),
+            ("laibach", "ljubljana"),
+            ("titograd", "podgorica"),
+            ("leopoldville", "kinshasa"),
+            ("tananarive", "antananarivo"),
+            ("habana", "havana"), ("chuquisaca", "sucre"),
+            ("biriani", "biriyani"), ("qorma", "korma"),
+            ("nehari", "nihari"), ("shaami", "shami"),
+            ("galawati", "galouti"), ("qeema", "keema"),
+            ("murg", "murgh"), ("karahi", "kadai"),
+            ("bhoona", "bhuna"), ("tarka", "tadka"),
+            ("zeera", "jeera"), ("ajowan", "ajwain"),
+            ("kalaunji", "kalonji"), ("thoren", "thoran"),
+            ("erisheri", "erissery"), ("koottu", "kootu"),
+            ("idiappam", "idiyappam"),
+            ("punukulu", "punugulu"),
+            ("shondesh", "sandesh"), ("misti", "mishti"),
+            ("pedha", "peda"), ("motichur", "motichoor"),
+            ("gajjak", "gajak"), ("fulka", "phulka"),
+            ("samoosa", "samosa"), ("vadai", "vada"),
+            ("imarati", "imarti"), ("chatni", "chutney"),
+            ("rayta", "raita"), ("papadum", "papad"),
+            ("pappadam", "papad"), ("achaar", "achar"),
+            ("murraba", "murabba"),
+            ("irdai",
+             "insurance regulatory and development "
+             "authority of india"),
+            ("trai", "telecom regulatory authority of india"),
+            ("npci",
+             "national payments corporation of india"),
+            ("gstn", "goods and services tax network"),
+            ("cbdt", "central board of direct taxes"),
+            ("cbic",
+             "central board of indirect taxes and customs"),
+            ("cag",
+             "comptroller and auditor general of india"),
+            ("niti",
+             "national institution for transforming india"),
+            ("barc", "bhabha atomic research centre"),
+            ("ctet", "central teacher eligibility test"),
+            ("kvs", "kendriya vidyalaya sangathan"),
+            ("nvs", "navodaya vidyalaya samiti"),
+            ("nios", "national institute of open schooling"),
+            ("ignou",
+             "indira gandhi national open university"),
+            ("nsdl",
+             "national securities depository limited"),
+            ("cdsl", "central depository services limited"),
+            ("hudco",
+             "housing and urban development corporation"),
+            ("irfc", "indian railway finance corporation"),
+            ("ntpc", "national thermal power corporation"),
+            ("iocl", "indian oil corporation limited"),
+            ("hpcl",
+             "hindustan petroleum corporation limited"),
+            ("bpcl", "bharat petroleum corporation limited"),
+            ("nalco", "national aluminium company limited"),
+            ("mtnl", "mahanagar telephone nigam limited"),
+            ("bsnl", "bharat sanchar nigam limited"),
+            ("pgimer",
+             "postgraduate institute of medical education "
+             "and research"),
+            ("nimhans",
+             "national institute of mental health and "
+             "neuro sciences"),
+            ("icmr", "indian council of medical research"),
+            ("iiser",
+             "indian institute of science education "
+             "and research"),
+            ("iisc", "indian institute of science"),
+            ("cibil",
+             "credit information bureau india limited"),
+            ("pmkisan", "pradhan mantri kisan samman nidhi"),
+            ("pmjjby",
+             "pradhan mantri jeevan jyoti bima yojana"),
+            ("pmsby", "pradhan mantri suraksha bima yojana"),
+            ("pmuy", "pradhan mantri ujjwala yojana"),
+            ("pmfby", "pradhan mantri fasal bima yojana"),
+            ("nrlm", "national rural livelihoods mission"),
+            ("jjm", "jal jeevan mission"),
+            ("dmrc", "delhi metro rail corporation"),
+            ("mmrda",
+             "mumbai metropolitan region development "
+             "authority"),
+            ("cidco",
+             "city and industrial development corporation"),
+            ("mhada",
+             "maharashtra housing and area development "
+             "authority"),
+            ("dda", "delhi development authority"),
+            ("rera", "real estate regulatory authority"),
+            ("pfrda",
+             "pension fund regulatory and development "
+             "authority"),
+            ("ibbi",
+             "insolvency and bankruptcy board of india"),
+            ("nclt", "national company law tribunal"),
+            ("nhb", "national housing bank"),
+            ("rvnl", "rail vikas nigam limited")):
+        folded = re.sub(rf"\b{short}\b", words, folded)
+    for joined, spaced in (
+            ("hairdryer", "hair dryer"),
+            ("handsanitizer", "hand sanitizer"),
+            ("facemask", "face mask"),
+            ("safetypin", "safety pin"),
+            ("hairpin", "hair pin"),
+            ("nailcutter", "nail cutter"),
+            ("nailpolish", "nail polish"),
+            ("lipbalm", "lip balm"),
+            ("facecream", "face cream"),
+            ("bodylotion", "body lotion"),
+            ("hairoil", "hair oil"),
+            ("coconutoil", "coconut oil"),
+            ("mustardoil", "mustard oil"),
+            ("babypowder", "baby powder"),
+            ("bakingpowder", "baking powder"),
+            ("bakingsoda", "baking soda"),
+            ("rocksalt", "rock salt"),
+            ("brownsugar", "brown sugar"),
+            ("gasstove", "gas stove"),
+            ("gascylinder", "gas cylinder"),
+            ("mixergrinder", "mixer grinder"),
+            ("airfryer", "air fryer"),
+            ("ricecooker", "rice cooker"),
+            ("waterheater", "water heater"),
+            ("aircooler", "air cooler"),
+            ("workbook", "work book"),
+            ("handbook", "hand book"),
+            ("guidebook", "guide book"),
+            ("cookbook", "cook book"),
+            ("passbook", "pass book"),
+            ("chequebook", "cheque book"),
+            ("logbook", "log book"),
+            ("yearbook", "year book"),
+            ("scrapbook", "scrap book"),
+            ("photoalbum", "photo album"),
+            ("trainticket", "train ticket"),
+            ("busticket", "bus ticket"),
+            ("buspass", "bus pass"), ("gatepass", "gate pass"),
+            ("metrocard", "metro card"),
+            ("smartcard", "smart card"),
+            ("pancard", "permanent account number card"),
+            ("aadhaarcard", "aadhaar card"),
+            ("birthcertificate", "birth certificate"),
+            ("masaladosa", "masala dosa"),
+            ("butterchicken", "butter chicken"),
+            ("chickencurry", "chicken curry"),
+            ("fishcurry", "fish curry"),
+            ("dalfry", "dal fry"),
+            ("palakpaneer", "palak paneer")):
         folded = re.sub(rf"\b{joined}\b", spaced, folded)
     # "mrp 500 rupees" reorders to "maximum retail price
     # rupees 500" above; the currency word between the
