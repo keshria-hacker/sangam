@@ -50,21 +50,22 @@ will not have the table.
 """
 from __future__ import annotations
 
+import asyncio
 import difflib
 import json
 import logging
 import re
 import subprocess
+import threading
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Text, case, select, update
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import case, func, select, update
 
 from .code_agent import run_code_agent
-from .database import AsyncSessionLocal, Base
+from .database import AsyncSessionLocal
 from .jsonutil import dumps_bounded_list
 from .llm import stream_completion
 from .models import AgentRun
@@ -110,74 +111,9 @@ class CrewError(RuntimeError):
 # Table (D-P316-3)
 # ---------------------------------------------------------------------------
 
-class CrewRun(Base):
-    """One crew run: the coordinator's plan, workers, and merge.
-
-    ``workers_json`` is the whole worker list (each worker: id, index,
-    subtask, run_id, worktree {path, rel, branch, name}, status, result,
-    error, tokens, cost_usd, diff {files, diff, truncated}, review_notes,
-    reruns, previous_results). Workers are never queried independently —
-    always via their crew — so a JSON list is the right shape, not a
-    second table.
-    """
-
-    __tablename__ = "crew_runs"
-
-    id: Mapped[str] = mapped_column(Text, primary_key=True)
-    user_id: Mapped[str] = mapped_column(Text, index=True)
-    coordinator_run_id: Mapped[str] = mapped_column(Text, index=True)
-    repo: Mapped[str] = mapped_column(Text)
-    task: Mapped[str] = mapped_column(Text)
-    status: Mapped[str] = mapped_column(Text, default="running")
-    workers_json: Mapped[str] = mapped_column(Text, default="[]")
-    synthesis: Mapped[str | None] = mapped_column(Text, nullable=True)
-    synthesis_source: Mapped[str] = mapped_column(Text, default="")
-    tokens: Mapped[int] = mapped_column(default=0)
-    cost_usd: Mapped[float] = mapped_column(default=0.0)
-    token_budget: Mapped[int] = mapped_column(default=0)
-    cost_budget_usd: Mapped[float] = mapped_column(default=0.0)
-    decomposition: Mapped[str] = mapped_column(Text, default="explicit")
-    keep_worktrees: Mapped[bool] = mapped_column(default=False)
-    partial: Mapped[bool] = mapped_column(default=False)
-    partial_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC))
-    updated_at: Mapped[datetime] = mapped_column(
-        default=lambda: datetime.now(UTC),
-        onupdate=lambda: datetime.now(UTC))
-
-    def workers(self) -> list[dict]:
-        try:
-            parsed = json.loads(self.workers_json or "[]")
-        except (ValueError, TypeError, RecursionError):
-            return []
-        return parsed if isinstance(parsed, list) else []
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "id": self.id,
-            "coordinator_run_id": self.coordinator_run_id,
-            "repo": self.repo,
-            "task": self.task,
-            "status": self.status,
-            "workers": self.workers(),
-            "synthesis": self.synthesis,
-            "synthesis_source": self.synthesis_source,
-            "tokens": self.tokens,
-            "cost_usd": self.cost_usd,
-            "token_budget": self.token_budget,
-            "cost_budget_usd": self.cost_budget_usd,
-            "decomposition": self.decomposition,
-            "keep_worktrees": self.keep_worktrees,
-            "partial": self.partial,
-            "partial_reason": self.partial_reason,
-            "error": self.error,
-            "created_at": (self.created_at.isoformat()
-                           if self.created_at else None),
-            "updated_at": (self.updated_at.isoformat()
-                           if self.updated_at else None),
-        }
+# P41-PERF: CrewRun lives in backend.crew_models (light table
+# module); re-exported here so importers are unchanged.
+from .crew_models import CrewRun  # noqa: F401,E402
 
 
 # ---------------------------------------------------------------------------
@@ -206,9 +142,170 @@ async def load_crew_for_user(crew_id: str, user_id: str) -> CrewRun | None:
     return row
 
 
+_WORKER_TERMINAL = ("done", "error", "skipped", "cancelled", "interrupted")
+
+
+def _union_entries(current: Any, incoming: Any) -> list:
+    """Append-only list union (review notes / reruns / previous
+    results), deduped by canonical JSON, order preserved."""
+    out: list = []
+    seen: set[str] = set()
+    for entry in [*(current if isinstance(current, list) else []),
+                  *(incoming if isinstance(incoming, list) else [])]:
+        key = json.dumps(entry, sort_keys=True, default=str)
+        if key not in seen:
+            seen.add(key)
+            out.append(entry)
+    return out
+
+
+def _merge_workers(current: list[dict], incoming: list[dict]) -> list[dict]:
+    """P41-STRESS merge rule for concurrent worker-list writers.
+
+    Two writers race on ``workers_json``: the executor (progress:
+    status/result/tokens/diff) and review notes (append-only
+    notes/rerun markers). Last-writer-wins lost whichever landed
+    first. The merge, per worker id: append-only lists union;
+    a terminal status never regresses to pending/running (the
+    executor's result/error/tokens/diff ride with it); tokens and
+    cost take the max; every other field takes the incoming
+    writer's value. Workers only in ``current`` are kept.
+    """
+    current_by_id = {w.get("id"): w for w in current if isinstance(w, dict)}
+    merged: list[dict] = []
+    seen_ids: set = set()
+    for inc in incoming:
+        if not isinstance(inc, dict):
+            continue
+        cur = current_by_id.get(inc.get("id")) or {}
+        seen_ids.add(inc.get("id"))
+        worker = {**cur, **inc}
+        for field in ("review_notes", "previous_results"):
+            if field in cur or field in inc:
+                worker[field] = _union_entries(cur.get(field), inc.get(field))
+        if "review_reruns" in cur or "review_reruns" in inc:
+            # Markers are updated in place (reran False -> True with
+            # tokens): identity is claim_id and the incoming (later)
+            # state wins, or a replay reads the stale first marker
+            # and reports reran=False (Phase 41 seam).
+            by_claim: dict = {}
+            order: list = []
+            for entry in [*(cur.get("review_reruns") or []),
+                          *(inc.get("review_reruns") or [])]:
+                key = entry.get("claim_id") if isinstance(entry, dict) \
+                    else None
+                if key is None:
+                    key = ("entry", len(order))
+                if key not in by_claim:
+                    order.append(key)
+                by_claim[key] = entry
+            worker["review_reruns"] = [by_claim[k] for k in order]
+        if cur.get("status") in _WORKER_TERMINAL \
+                and inc.get("status") not in _WORKER_TERMINAL:
+            for field in ("status", "result", "error", "diff", "run_id"):
+                if field in cur:
+                    worker[field] = cur[field]
+        # Tokens/cost take the max within one run; a rerun (new
+        # run_id) legitimately resets them to the new run's spend.
+        if cur.get("run_id") == inc.get("run_id"):
+            for field in ("tokens", "cost_usd"):
+                try:
+                    worker[field] = max(float(cur.get(field) or 0),
+                                        float(inc.get(field) or 0))
+                except (TypeError, ValueError):
+                    pass
+                if field == "tokens":
+                    worker[field] = int(worker[field])
+        merged.append(worker)
+    for cur in current:
+        if isinstance(cur, dict) and cur.get("id") not in seen_ids:
+            merged.append(cur)
+    return merged
+
+
+# P44-AUTO-AGENT: one save_workers critical section per crew
+# (refcounted so the table cannot grow without bound).
+_SAVE_WORKERS_LOCKS: dict[str, list] = {}
+
+
+class _CrossLoopLock:
+    """Threading lock acquired off-loop (see single_call_once
+    CrossLoopLock; duplicated here so crew stays free of the
+    FastAPI-importing helper module)."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+
+    async def __aenter__(self):
+        await asyncio.to_thread(self._lock.acquire)
+        return self
+
+    async def __aexit__(self, *exc):
+        self._lock.release()
+        return False
+
+
+def _save_workers_lock(crew_id: str) -> _CrossLoopLock:
+    entry = _SAVE_WORKERS_LOCKS.get(crew_id)
+    if entry is None:
+        entry = [_CrossLoopLock(), 0]
+        _SAVE_WORKERS_LOCKS[crew_id] = entry
+    entry[1] += 1
+    return entry[0]
+
+
+def _release_save_workers_lock(crew_id: str) -> None:
+    entry = _SAVE_WORKERS_LOCKS.get(crew_id)
+    if entry is not None:
+        entry[1] -= 1
+        if entry[1] <= 0:
+            _SAVE_WORKERS_LOCKS.pop(crew_id, None)
+
+
 async def save_workers(crew_id: str, workers: list[dict]) -> None:
-    """Persist a mutated worker list (review notes, rerun bookkeeping)."""
-    await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
+    """Persist a mutated worker list (review notes, rerun bookkeeping,
+    executor progress) without losing a concurrent writer.
+
+    P41-STRESS: read-merge-write with a conditional UPDATE on the
+    exact ``workers_json`` read; a loser re-reads and re-merges.
+    P44-AUTO-AGENT: the named last-writer-wins leftover was the
+    fallback after the CAS retries — a plain write of a stale
+    merge that clobbered writers who landed meanwhile (reproduced
+    with 12 concurrent writers losing a note). In-process writers
+    now serialise per crew (single-process desktop shape), the CAS
+    still guards a second process, and if the CAS still keeps
+    losing there is NO plain overwrite: the merge is dropped with
+    a warning rather than clobbering newer state. Best-effort,
+    like every crew recording write.
+    """
+    lock = _save_workers_lock(crew_id)
+    try:
+        async with lock:
+            for _attempt in range(8):
+                async with AsyncSessionLocal() as db:
+                    row = await db.get(CrewRun, crew_id)
+                    if row is None:
+                        return
+                    read_json = row.workers_json
+                    merged = _merge_workers(row.workers(), workers)
+                    result = await db.execute(
+                        update(CrewRun)
+                        .where(CrewRun.id == crew_id,
+                               CrewRun.workers_json == read_json)
+                        .values(workers_json=json.dumps(merged),
+                                updated_at=datetime.now(UTC))
+                        .execution_options(synchronize_session=False))
+                    await db.commit()
+                    if result.rowcount == 1:
+                        return
+            logger.warning(
+                "crew %s workers merge kept losing races; dropping "
+                "this merge instead of overwriting newer state",
+                crew_id)
+    except Exception:  # noqa: BLE001 — recording never breaks the run
+        logger.warning("could not update crew %s", crew_id, exc_info=True)
+    finally:
+        _release_save_workers_lock(crew_id)
 
 
 async def _save_crew_fields(crew_id: str, **fields: Any) -> None:
@@ -223,6 +320,44 @@ async def _save_crew_fields(crew_id: str, **fields: Any) -> None:
             await db.commit()
     except Exception:  # noqa: BLE001 — recording never breaks the run
         logger.warning("could not update crew %s", crew_id, exc_info=True)
+
+
+# P43-STRESS: rerun claims, one per (crew, worker). Two reruns of the
+# same worker share one worktree — concurrent runners would edit the
+# same checkout and each overwrite the other's result/tokens. The
+# claim is in-process (single-owner local app; the hunt/podcast
+# precedent) and always released, even on failure.
+_RERUN_CLAIMS: set[tuple[str, str]] = set()
+
+
+async def _add_crew_spend(crew_id: str, *, tokens_delta: int,
+                          cost_delta: float, synthesis: str,
+                          synthesis_source: str) -> None:
+    """P43-STRESS: add a rerun's spend atomically (best-effort).
+
+    The rerun used to write ``stale_row.tokens + worker.tokens`` from
+    a row loaded before the (long) worker run — a concurrent rerun of
+    another worker, or any spend landing meanwhile, was silently
+    lost. The UPDATE now increments whatever is stored at write
+    time, so concurrent increments compose exactly. Synthesis is
+    still last-writer-wins (each rerun regenerates it over its own
+    worker snapshot; recorded leftover).
+    """
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                update(CrewRun)
+                .where(CrewRun.id == crew_id)
+                .values(
+                    tokens=func.coalesce(CrewRun.tokens, 0) + tokens_delta,
+                    cost_usd=func.coalesce(CrewRun.cost_usd, 0.0) + cost_delta,
+                    synthesis=synthesis,
+                    synthesis_source=synthesis_source,
+                    updated_at=datetime.now(UTC))
+                .execution_options(synchronize_session=False))
+            await db.commit()
+    except Exception:  # noqa: BLE001 — recording never breaks the run
+        logger.warning("could not add crew %s spend", crew_id, exc_info=True)
 
 
 async def cancel_crew(db: Any, crew_id: str,
@@ -612,7 +747,7 @@ async def _run_single_worker(*, worker: dict, workers: list[dict],  # noqa: PLR0
         model=model_id)
     worker["run_id"] = run_id
     worker["status"] = "running"
-    await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
+    await save_workers(crew_id, workers)  # P41-STRESS: merge, not LWW
     outcome = await worker_runner(
         subtask=subtask, worktree_path=wt["path"], worktree_rel=wt["rel"],
         branch=wt["branch"], model_id=model_id, db=db, user_id=user_id,
@@ -642,7 +777,7 @@ async def _run_single_worker(*, worker: dict, workers: list[dict],  # noqa: PLR0
             tokens=worker["tokens"], cost_usd=worker["cost_usd"]),
             usage={"total_tokens": worker["tokens"],
                    "cost_usd": worker["cost_usd"]})
-    await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
+    await save_workers(crew_id, workers)  # P41-STRESS: merge, not LWW
     return worker
 
 
@@ -817,7 +952,7 @@ async def _create_crew_worktrees(*, repo: str, crew_short: str,
             "diff": {"files": [], "diff": "", "truncated": False},
             "review_notes": [], "reruns": 0, "previous_results": [],
         })
-        await _save_crew_fields(crew_id, workers_json=json.dumps(workers))
+        await save_workers(crew_id, workers)  # P41-STRESS: merge, not LWW
     return workers
 
 
@@ -1069,6 +1204,35 @@ async def rerun_worker_with_notes(*, crew_id: str, worker_id: str,  # noqa: PLR0
                                   per_worker_max_tokens: int = 0,
                                   worker_runner: Any = None,
                                   completer: Any = None) -> dict[str, Any]:
+    """P43-STRESS: exactly one rerun per worker at a time.
+
+    A second concurrent rerun of the same worker is refused plainly
+    (callers already map CrewError to 409) instead of running two
+    agents in the same worktree. Different workers still rerun in
+    parallel; their spend now composes via ``_add_crew_spend``.
+    """
+    claim = (crew_id, worker_id)
+    if claim in _RERUN_CLAIMS:
+        raise CrewError(
+            "this worker is already re-running; wait for it to finish, "
+            "then send the notes again")
+    _RERUN_CLAIMS.add(claim)
+    try:
+        return await _rerun_worker_with_notes_once(
+            crew_id=crew_id, worker_id=worker_id, notes=notes,
+            model_id=model_id, db=db, user_id=user_id,
+            per_worker_max_tokens=per_worker_max_tokens,
+            worker_runner=worker_runner, completer=completer)
+    finally:
+        _RERUN_CLAIMS.discard(claim)
+
+
+async def _rerun_worker_with_notes_once(*, crew_id: str, worker_id: str,  # noqa: PLR0913
+                                       notes: list[dict], model_id: str,
+                                       db: Any, user_id: str,
+                                       per_worker_max_tokens: int = 0,
+                                       worker_runner: Any = None,
+                                       completer: Any = None) -> dict[str, Any]:
     """Run a follow-up worker in the SAME worktree (D-P316-9).
 
     The kept review notes become the worker's instruction. Requires the
@@ -1123,11 +1287,15 @@ async def rerun_worker_with_notes(*, crew_id: str, worker_id: str,  # noqa: PLR0
     append_step(new_steps, {"kind": "done", "content": synthesis})
     await _append_coordinator_steps(row.coordinator_run_id, user_id,
                                     new_steps)
-    await _save_crew_fields(
-        crew_id, workers_json=json.dumps(workers),
-        synthesis=synthesis, synthesis_source=synthesis_source,
-        tokens=int(row.tokens or 0) + int(worker.get("tokens") or 0),
-        cost_usd=float(row.cost_usd or 0.0) + float(worker.get("cost_usd") or 0.0))
+    await save_workers(crew_id, workers)  # P41-STRESS: merge, not LWW
+    # P43-STRESS: worker tokens/cost are this rerun's spend (the
+    # runner overwrites them); add them atomically, never from the
+    # stale row loaded before the run.
+    await _add_crew_spend(
+        crew_id,
+        tokens_delta=int(worker.get("tokens") or 0),
+        cost_delta=float(worker.get("cost_usd") or 0.0),
+        synthesis=synthesis, synthesis_source=synthesis_source)
     fresh = await _load_crew(crew_id)
     return {"crew": fresh.to_dict() if fresh is not None else row.to_dict(),
             "worker": worker,

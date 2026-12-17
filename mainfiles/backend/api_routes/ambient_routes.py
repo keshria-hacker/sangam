@@ -46,13 +46,14 @@ from backend.ambient_ops import (
 from backend.api_routes.common import router
 from backend.auth import get_current_user
 from backend.automations import parse_schedule
+from backend.conditional_json import conditional_json
 from backend.database import get_db
 from backend.hooks import AgentApproval, transition_approval_row
 from backend.jsonutil import dumps_bounded_value
 from backend.models import AgentRun, Automation, Chat, Message, ToolPermission
 from backend.permission_policy import PERMISSION_MATRIX
 from backend.run_events import publish_run_event
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -102,7 +103,8 @@ def _publish_approvals_changed(user_id: str, approval_id: str,
 
 @router.get("/approvals/strip")
 async def approval_strip(db: AsyncSession = Depends(get_db),
-                         user=Depends(get_current_user)):
+                         user=Depends(get_current_user),
+                         request: Request = None):
     """The always-on strip feed: durable inbox + tray, pending only.
 
     The frontend subscribes to the live event stream (P3-76) and
@@ -123,7 +125,9 @@ async def approval_strip(db: AsyncSession = Depends(get_db),
                       "questions": None,
                       "can_always": tray_item.tool in PERMISSION_MATRIX})
         items.append(entry)
-    return {"pending": items, "count": len(items)}
+    # P40-PERF: 15 s fallback poll + live-event refreshes revalidate
+    # by ETag; unchanged pending set answers 304, no body.
+    return conditional_json(request, {"pending": items, "count": len(items)})
 
 
 async def _owned_approval(db: AsyncSession, approval_id: str,
@@ -475,6 +479,7 @@ async def dictation_stats_route(payload: DictationStatsIn,
 async def plan_usage_route(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
+    request: Request = None,
 ):
     """Provider quota at a glance; unknown stays unknown.
 
@@ -488,4 +493,5 @@ async def plan_usage_route(
     from backend.providers.key_resolver import list_linked_providers  # noqa: PLC0415 — lazy: provider chain loads on demand
 
     configured = await list_linked_providers(db, user_id=user.id)
-    return plan_usage(get_fallback_chain().get_states(), configured)
+    return conditional_json(
+        request, plan_usage(get_fallback_chain().get_states(), configured))

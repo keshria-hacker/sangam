@@ -98,9 +98,13 @@ async function loadNotifications(panel) {
   } catch (error) {
     if (!panel.isConnected || seq !== loadSeq || !status) return;
     // A failed load must not leave the stale list looking current,
-    // and must offer the retry in place.
-    list?.replaceChildren();
-    status.textContent = `Could not load notifications. ${error.message} `;
+    // and must offer the retry in place. P41-UI34: shown notes stay,
+    // labelled possibly out of date, instead of being wiped.
+    const shown = Boolean(list?.children.length);
+    if (!list?.children.length) list?.replaceChildren();
+    status.textContent = shown
+      ? `Could not refresh notifications. ${error.message} The ones below may be out of date. `
+      : `Could not load notifications. ${error.message} `;
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'btn-secondary btn-sm';

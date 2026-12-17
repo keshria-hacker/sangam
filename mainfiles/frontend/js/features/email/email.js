@@ -61,7 +61,7 @@ export async function renderEmailPage(bodyEl) {
     accountId: '', folder: 'INBOX', q: '', category: '',
     selected: null, drafts: [], editingDraft: null, draftLimit: 50,
     total: 0, unreadOnly: false, checked: new Set(),
-    sendingDrafts: new Set(), loadingMore: false,
+    sendingDrafts: new Set(), loadingMore: false, loadingDrafts: false,
   };
   bodyEl.innerHTML = `
     <div class="email-page">
@@ -102,6 +102,7 @@ export async function renderEmailPage(bodyEl) {
             <button type="button" class="btn-secondary btn-sm"
               data-email-bulk-clear>Clear selection</button>
           </div>
+          <p class="settings-hint" data-email-list-status role="status"></p>
           <div data-email-list><p class="settings-hint">Loading…</p></div>
           <p class="settings-hint" data-email-count></p>
           <button type="button" class="btn-secondary btn-sm"
@@ -116,6 +117,7 @@ export async function renderEmailPage(bodyEl) {
         <label>Search drafts <input type="search" class="provider-key-input"
           data-draft-search maxlength="200"
           placeholder="Search subject, text, or recipient…"></label>
+        <p class="settings-hint" data-email-drafts-status role="status"></p>
         <div data-email-drafts><p class="settings-hint" role="status">Loading drafts…</p></div>
         <div data-email-editor></div>
       </section>
@@ -159,7 +161,16 @@ export async function renderEmailPage(bodyEl) {
   async function loadFolders() {
     const qs = state.accountId
       ? `?account_id=${encodeURIComponent(state.accountId)}` : '';
-    const data = await json(`/email/folders${qs}`);
+    let data;
+    try {
+      data = await json(`/email/folders${qs}`);
+    } catch (err) {
+      // P39-UI32: a failed folder load was an unhandled rejection
+      // and the old counts stood as if current. Keep them, say so.
+      showToast({ type: 'error', title: 'Folders could not be loaded',
+        message: `${err?.message || String(err)} The folder list shown may be out of date.` });
+      return;
+    }
     state.folders = data.folders || [];
     if (!state.folders.some((f) => f.folder === state.folder)
         && state.folders.length) {
@@ -192,7 +203,6 @@ export async function renderEmailPage(bodyEl) {
     const seq = append ? messageSeq : ++messageSeq;
     try {
     const offset = append ? state.messages.length : 0;
-    if (!append) state.checked.clear();
     const params = new URLSearchParams({ limit: '50', offset: String(offset) });
     if (state.accountId) params.set('account_id', state.accountId);
     if (state.folder) params.set('folder', state.folder);
@@ -201,6 +211,11 @@ export async function renderEmailPage(bodyEl) {
     if (state.unreadOnly) params.set('unread', 'true');
     const data = await json(`/email/messages?${params}`);
     if (seq !== messageSeq) return;
+    // P39-UI32: selection clears only once the new list is really
+    // here — a failed load used to eat it and keep the stale list
+    // standing as if current.
+    if (!append) state.checked.clear();
+    $('[data-email-list-status]').textContent = '';
     state.total = data.total || 0;
     state.messages = append
       ? [...state.messages, ...(data.messages || [])]
@@ -226,9 +241,9 @@ export async function renderEmailPage(bodyEl) {
     }
     list.innerHTML = state.messages.map((m) => `
       <div class="email-row-wrap">
-        <input type="checkbox" data-email-check="${m.id}"
+        <label class="email-check"><input type="checkbox" data-email-check="${m.id}"
           ${state.checked.has(m.id) ? 'checked' : ''}
-          aria-label="Select message: ${escapeHtml(m.subject || '(no subject)')}">
+          aria-label="Select message: ${escapeHtml(m.subject || '(no subject)')}"></label>
         <button type="button" class="email-row${m.seen ? '' : ' email-unread'}"
           data-email-open="${m.id}">
           <span class="email-row-top">
@@ -238,7 +253,7 @@ export async function renderEmailPage(bodyEl) {
           <span class="email-row-subject">${escapeHtml(m.subject || '(no subject)')}</span>
           <span class="email-row-snippet">${escapeHtml(m.triage?.summary || m.snippet || '')}</span>
           ${m.triage?.category ? `<span class="email-badge email-badge-${escapeHtml(m.triage.priority || 'normal')}">${
-            escapeHtml(m.triage.category.replace('_', ' '))} · ${
+            escapeHtml(String(m.triage.category).replace('_', ' '))} · ${
             escapeHtml(m.triage.priority || '')} · ${
             escapeHtml(m.triage.source || '')}</span>` : ''}
         </button>
@@ -256,6 +271,14 @@ export async function renderEmailPage(bodyEl) {
     countEl.textContent =
       `Showing ${state.messages.length} of ${state.total} messages`;
     moreBtn.hidden = state.messages.length >= state.total;
+    } catch (err) {
+      if (seq !== messageSeq) return;
+      const status = $('[data-email-list-status]');
+      status.innerHTML = `Messages could not be loaded (${escapeHtml(err?.message || String(err))}).
+        ${state.messages.length ? 'The list below may be out of date.' : ''}
+        <button type="button" class="btn-secondary btn-sm" data-email-list-retry>Try again</button>`;
+      status.querySelector('[data-email-list-retry]')
+        .addEventListener('click', () => loadMessages({ append }));
     } finally {
       if (append) state.loadingMore = false;
     }
@@ -295,6 +318,7 @@ export async function renderEmailPage(bodyEl) {
     try {
       m = await json(`/email/messages/${encodeURIComponent(id)}`);
     } catch (err) {
+      if (seq !== openSeq) return;
       showToast({ type: 'error', title: 'Could not open that message',
         message: err?.message || String(err) });
       return;
@@ -308,19 +332,19 @@ export async function renderEmailPage(bodyEl) {
         &lt;${escapeHtml(m.sender)}&gt; · ${escapeHtml(fmtDate(m.date_at))}
         · ${escapeHtml(m.folder)}</p>
       ${m.triage?.category ? `<p><span class="email-badge email-badge-${escapeHtml(m.triage.priority || 'normal')}">${
-        escapeHtml(m.triage.category.replace('_', ' '))} · ${
+        escapeHtml(String(m.triage.category).replace('_', ' '))} · ${
         escapeHtml(m.triage.priority || '')} (${escapeHtml(m.triage.source || '')})</span>
         ${escapeHtml(m.triage.summary || '')}</p>` : ''}
       <pre class="email-body">${escapeHtml(m.body_text || '(no body text)')}</pre>
       ${m.body_truncated ? '<p class="settings-hint">Body truncated for local storage.</p>' : ''}
-      ${(m.attachments || []).length ? `<div class="email-attachments">
+      ${(Array.isArray(m.attachments) ? m.attachments : []).length ? `<div class="email-attachments">
         <strong>Attachments</strong>
-        ${m.attachments.map((a) => a.stored
+        ${(Array.isArray(m.attachments) ? m.attachments : []).map((a) => a?.stored
           ? `<button type="button" class="btn-secondary btn-sm"
-              data-email-att="${a.id}">${escapeHtml(a.filename)}
-              (${Math.ceil(a.size / 1024)} KB)</button>`
-          : `<span class="settings-hint">${escapeHtml(a.filename)}
-              (${Math.ceil(a.size / 1024)} KB, too large to store)</span>`).join(' ')}
+              data-email-att="${a.id}" data-email-att-name="${escapeHtml(String(a?.filename || 'attachment'))}">${escapeHtml(String(a?.filename || 'attachment'))}
+              (${Math.ceil((Number(a?.size) || 0) / 1024)} KB)</button>`
+          : `<span class="settings-hint">${escapeHtml(String(a?.filename || 'attachment'))}
+              (${Math.ceil((Number(a?.size) || 0) / 1024)} KB, too large to store)</span>`).join(' ')}
       </div>` : ''}
       <div class="email-nav">
         <button type="button" class="btn-primary btn-sm" data-email="reply">Reply draft</button>
@@ -340,7 +364,7 @@ export async function renderEmailPage(bodyEl) {
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = btn.textContent.trim().split(' (')[0];
+          a.download = btn.dataset.emailAttName || 'attachment';
           a.click();
           URL.revokeObjectURL(url);
         } catch (err) {
@@ -351,22 +375,29 @@ export async function renderEmailPage(bodyEl) {
         }
       });
     });
+    // P39-UI32: reader actions are siblings — reply/AI-reply/triage/
+    // mark-seen each guarded only themselves, so they could race and
+    // re-render the reader under each other. One at a time now.
+    const readerBtns = [...reader.querySelectorAll('.email-nav button')];
+    const setReaderBusy = (busy) => readerBtns.forEach((b) => { b.disabled = busy; });
     reader.querySelector('[data-email="reply"]').addEventListener('click',
-      (event) => replyDraft(false, event.currentTarget));
+      (event) => replyDraft(false, event.currentTarget, setReaderBusy));
     reader.querySelector('[data-email="ai-reply"]').addEventListener('click',
-      (event) => replyDraft(true, event.currentTarget));
+      (event) => replyDraft(true, event.currentTarget, setReaderBusy));
     reader.querySelector('[data-email="ai-triage"]').addEventListener('click',
       async (event) => {
         const btn = event.currentTarget;
         if (btn.disabled) return;
-        btn.disabled = true;
+        setReaderBusy(true);
         try {
           const out = await post(
             `/email/messages/${encodeURIComponent(m.id)}/triage`,
             { use_model: true });
           showToast({ type: 'success',
-            title: `Triaged: ${out.triage.category} (${out.triage.source})` });
-          if (out.triage.note) {
+            title: out.triage?.category
+              ? `Triaged: ${out.triage.category} (${out.triage.source || 'rules'})`
+              : 'Triaged' });
+          if (out.triage?.note) {
             reader.querySelector('[data-email-reader-status]').textContent =
               out.triage.note;
           }
@@ -375,14 +406,14 @@ export async function renderEmailPage(bodyEl) {
         } catch (err) {
           showToast({ type: 'error', title: 'Could not triage that message',
             message: err?.message || String(err) });
-          btn.disabled = false;
+          setReaderBusy(false);
         }
       });
     reader.querySelector('[data-email="toggle-seen"]').addEventListener('click',
       async (event) => {
         const btn = event.currentTarget;
         if (btn.disabled) return;
-        btn.disabled = true;
+        setReaderBusy(true);
         try {
           await post(`/email/messages/${encodeURIComponent(m.id)}/flags`,
             { seen: !m.seen });
@@ -391,7 +422,7 @@ export async function renderEmailPage(bodyEl) {
         } catch (err) {
           showToast({ type: 'error', title: 'Could not update that message',
             message: err?.message || String(err) });
-          btn.disabled = false;
+          setReaderBusy(false);
         }
       });
     if (!m.seen) {
@@ -403,30 +434,38 @@ export async function renderEmailPage(bodyEl) {
     }
   }
 
-  async function replyDraft(useModel, btn) {
+  async function replyDraft(useModel, btn, setBusy) {
     const m = state.selected;
     if (!m || btn.disabled) return;
-    btn.disabled = true;
+    if (setBusy) setBusy(true); else btn.disabled = true;
     try {
       const draft = await post(
         `/email/messages/${encodeURIComponent(m.id)}/reply-draft`,
         { use_model: useModel });
       showToast({ type: 'success', title: 'Reply draft created' });
-      if (draft.note) {
-        $('[data-email-reader-status]').textContent = draft.note;
+      if (draft.note && state.selected?.id === m.id) {
+        const st = $('[data-email-reader-status]');
+        if (st) st.textContent = draft.note;
       }
       await loadDrafts();
-      openEditor(draft);
+      // The reply draft exists either way; if the editor holds
+      // unsaved words, ask before replacing them (declining keeps
+      // both — the reply waits in the drafts list).
+      await openEditor(draft);
     } catch (err) {
       showToast({ type: 'error', title: 'Could not create the reply draft',
         message: err?.message || String(err) });
     } finally {
-      btn.disabled = false;
+      if (setBusy) setBusy(false); else btn.disabled = false;
     }
   }
 
+  let draftSeq = 0;
   async function loadDrafts() {
     // P14-CAPABILITY: search drafts by subject, text, or recipient.
+    // P39-UI32: sequenced — a slow earlier search could overwrite a
+    // newer one; a failure wiped the shown drafts to an alert.
+    const seq = ++draftSeq;
     const q = ($('[data-draft-search]')?.value || '').trim();
     const wrap = $('[data-email-drafts]');
     let data;
@@ -435,28 +474,35 @@ export async function renderEmailPage(bodyEl) {
       if (q) params.set('q', q);
       data = await json(`/email/drafts?${params}`);
     } catch {
-      if (wrap) {
-        wrap.innerHTML = `<p class="settings-hint" role="alert">Drafts could not be loaded just now.
-          <button type="button" class="btn-secondary btn-sm" data-draft-retry>Try again</button></p>`;
-        wrap.querySelector('[data-draft-retry]')?.addEventListener('click', () => loadDrafts());
+      if (seq !== draftSeq) return;
+      const status = $('[data-email-drafts-status]');
+      status.innerHTML = `Drafts could not be loaded just now.
+        ${state.drafts.length ? 'The drafts below may be out of date.' : ''}
+        <button type="button" class="btn-secondary btn-sm" data-draft-retry>Try again</button>`;
+      status.querySelector('[data-draft-retry]')
+        ?.addEventListener('click', () => loadDrafts());
+      if (!state.drafts.length) {
+        wrap.innerHTML = '<p class="settings-hint">No drafts shown — try again above.</p>';
       }
       return;
     }
+    if (seq !== draftSeq) return;
+    $('[data-email-drafts-status]').textContent = '';
     state.drafts = data.drafts || [];
     wrap.innerHTML = state.drafts.length ? state.drafts.map((d) => `
       <div class="email-draft-row">
         <span><strong>${escapeHtml(d.subject || '(no subject)')}</strong>
-          <span class="settings-hint">to ${escapeHtml((d.to || []).join(', ') || '—')}
-          · ${escapeHtml(d.status)} · ${escapeHtml(d.source)}</span></span>
+          <span class="settings-hint">to ${escapeHtml((Array.isArray(d.to) ? d.to : []).join(', ') || '—')}
+          · ${escapeHtml(String(d.status || 'draft'))} · ${escapeHtml(String(d.source || ''))}</span></span>
         <span class="email-nav">
-          ${d.status !== 'sent' ? `<button type="button" class="btn-secondary btn-sm" data-draft-action
+          ${d.status !== 'sent' && d.status !== 'sending' ? `<button type="button" class="btn-secondary btn-sm" data-draft-action
             data-draft-edit="${d.id}" aria-label="Edit draft ${escapeHtml(d.subject || '(no subject)')}">Edit</button>
           <button type="button" class="btn-secondary btn-sm" data-draft-action
             data-draft-send="${d.id}" aria-label="Send draft ${escapeHtml(d.subject || '(no subject)')}">Send…</button>` : ''}
           <button type="button" class="btn-secondary btn-sm" data-draft-action
             data-draft-duplicate="${d.id}" aria-label="Copy draft ${escapeHtml(d.subject || '(no subject)')}">Copy</button>
-          <button type="button" class="btn-secondary btn-sm" data-draft-action
-            data-draft-delete="${d.id}" aria-label="Delete draft ${escapeHtml(d.subject || '(no subject)')}">Delete</button>
+          ${d.status !== 'sending' ? `<button type="button" class="btn-secondary btn-sm" data-draft-action
+            data-draft-delete="${d.id}" aria-label="Delete draft ${escapeHtml(d.subject || '(no subject)')}">Delete</button>` : ''}
         </span>
       </div>`).join('')
       : `<p class="settings-hint">${($('[data-draft-search]')?.value || '').trim()
@@ -474,7 +520,11 @@ export async function renderEmailPage(bodyEl) {
         more.className = 'btn-secondary btn-sm';
         more.textContent = 'Show more drafts';
         more.addEventListener('click', () => {
-          state.draftLimit += 50; loadDrafts();
+          if (state.loadingDrafts) return;
+          state.loadingDrafts = true;
+          more.disabled = true;
+          state.draftLimit += 50;
+          loadDrafts().finally(() => { state.loadingDrafts = false; });
         });
         wrap.appendChild(more);
       }
@@ -488,21 +538,25 @@ export async function renderEmailPage(bodyEl) {
       btn.addEventListener('click', () => sendDraft(
         state.drafts.find((d) => d.id === btn.dataset.draftSend), btn));
     });
+    const rowBusy = (btn, busy) => btn.closest('.email-draft-row')
+      ?.querySelectorAll('[data-draft-action]')
+      .forEach((b) => { b.disabled = busy; });
     wrap.querySelectorAll('[data-draft-duplicate]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         // P13-CAPABILITY: copy to reuse — the copy is a fresh draft,
         // never sent; open it so it can be edited right away.
-        btn.disabled = true;
+        if (btn.disabled) return;
+        rowBusy(btn, true);
         try {
           const copy = await post(
             `/email/drafts/${encodeURIComponent(btn.dataset.draftDuplicate)}/duplicate`, {});
           showToast({ type: 'success', title: 'Draft copied',
             message: 'The copy is a new draft. Nothing was sent.' });
           await loadDrafts();
-          openEditor(copy);
+          await openEditor(copy);
         } catch (err) {
           showToast({ type: 'error', title: err?.message || String(err) });
-          btn.disabled = false;
+          if (btn.isConnected) rowBusy(btn, false);
         }
       });
     });
@@ -520,6 +574,17 @@ export async function renderEmailPage(bodyEl) {
         try {
           await apiFetch(`/email/drafts/${encodeURIComponent(btn.dataset.draftDelete)}`,
             { method: 'DELETE' });
+          // P39-UI32: deleting the draft open in the editor left the
+          // editor editing a ghost — Save then failed against a
+          // deleted id. Close it and say so.
+          if (state.editingDraft?.id === btn.dataset.draftDelete) {
+            state.editingDraft = null;
+            $('[data-email-editor]').innerHTML = '';
+            showToast({ type: 'success', title: 'Draft deleted',
+              message: 'It was open in the editor, so the editor closed too.' });
+          } else {
+            showToast({ type: 'success', title: 'Draft deleted' });
+          }
           await loadDrafts();
         } catch (err) {
           showToast({ type: 'error', title: 'Draft could not be deleted',
@@ -534,13 +599,22 @@ export async function renderEmailPage(bodyEl) {
     // One confirm and one send per draft: a double-click used to
     // open two confirms, and confirming both sent the mail twice.
     if (!draft || state.sendingDrafts.has(draft.id)) return;
+    // P39-UI32: the editor may hold newer unsaved edits to this
+    // very draft — sending now would send the older saved words
+    // while the screen shows different ones. Hold the send.
+    if (state.editingDraft?.id === draft.id && editorDirty()) {
+      showToast({ type: 'error', title: 'Save your changes first',
+        message: 'The editor has unsaved edits to this draft. Sending now would send the older saved words.' });
+      $('[data-email-editor] [name="body"]')?.focus();
+      return;
+    }
     state.sendingDrafts.add(draft.id);
     if (btn) btn.disabled = true;
     try {
     const ok = await showConfirmDialog({
       title: 'Send this email?',
       message: `“${draft.subject || '(no subject)'}” will be sent to `
-        + `${(draft.to || []).join(', ')} now. This cannot be undone.`,
+        + `${(Array.isArray(draft.to) ? draft.to : []).join(', ')} now. This cannot be undone.`,
       confirmLabel: 'Send now',
     });
     if (!ok) return;
@@ -548,6 +622,10 @@ export async function renderEmailPage(bodyEl) {
       await post(`/email/drafts/${encodeURIComponent(draft.id)}/send`,
         { confirm: true });
       showToast({ type: 'success', title: 'Email sent' });
+      if (state.editingDraft?.id === draft.id) {
+        state.editingDraft = null;
+        $('[data-email-editor]').innerHTML = '';
+      }
     } catch (err) {
       showToast({ type: 'error', title: err?.message || String(err) });
     }
@@ -558,7 +636,44 @@ export async function renderEmailPage(bodyEl) {
     }
   }
 
-  function openEditor(draft) {
+
+  // P39-UI32: typed words in the draft editor (and connect form)
+  // were silently replaced by opening another draft, cancelling, or
+  // a save finishing. Snapshot the fields; dirty means "different
+  // from what was opened/last saved".
+  let editorOpenedSnapshot = null;
+  function editorSnapshot() {
+    const form = $('[data-email-draft-form]');
+    if (!form) return null;
+    const val = (name) => form.querySelector(`[name="${name}"]`)?.value ?? '';
+    const files = form.querySelector('[name="files"]')?.files;
+    return JSON.stringify([val('account_id'), val('to'), val('cc'),
+      val('subject'), val('body'),
+      [...(files || [])].map((f) => `${f.name}:${f.size}`)]);
+  }
+  function editorDirty() {
+    const now = editorSnapshot();
+    return now !== null && editorOpenedSnapshot !== null
+      && now !== editorOpenedSnapshot;
+  }
+  async function confirmDiscardEditor() {
+    if (!editorDirty()) return true;
+    const judged = editorSnapshot();
+    const ok = await showConfirmDialog({
+      title: 'Discard your unsaved draft changes?',
+      message: 'What you typed in the draft editor has not been saved. '
+        + 'Discarding loses those words. Nothing is sent either way.',
+      confirmLabel: 'Discard my changes',
+    });
+    // Words typed while the dialog was open are newer than the
+    // words judged: ask again rather than discarding them under
+    // the first answer.
+    if (ok && editorSnapshot() !== judged) return confirmDiscardEditor();
+    return ok;
+  }
+
+  async function openEditor(draft) {
+    if (!(await confirmDiscardEditor())) return false;
     state.editingDraft = draft || null;
     const editor = $('[data-email-editor]');
     editor.innerHTML = `
@@ -587,8 +702,14 @@ export async function renderEmailPage(bodyEl) {
         </div>
         <p class="settings-hint" data-email-editor-status></p>
       </form>`;
+    editorOpenedSnapshot = editorSnapshot();
     editor.querySelector('[data-email="cancel-editor"]')
-      .addEventListener('click', () => { editor.innerHTML = ''; });
+      .addEventListener('click', async () => {
+        if (!(await confirmDiscardEditor())) return;
+        editor.innerHTML = '';
+        state.editingDraft = null;
+        editorOpenedSnapshot = null;
+      });
     editor.querySelector('[data-email-draft-form]')
       .addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -601,6 +722,7 @@ export async function renderEmailPage(bodyEl) {
         }
         const release = guardSubmit(event);
         if (!release) return;
+        const submittedSnapshot = editorSnapshot();
         try {
         const form = new FormData(event.target);
         const files = [...event.target.querySelector('[name="files"]').files];
@@ -623,17 +745,30 @@ export async function renderEmailPage(bodyEl) {
           ...(attachments.length ? { attachments } : {}),
         };
         try {
+          let saved = null;
           if (state.editingDraft) {
-            await json(`/email/drafts/${encodeURIComponent(state.editingDraft.id)}`, {
+            saved = await json(`/email/drafts/${encodeURIComponent(state.editingDraft.id)}`, {
               method: 'PUT',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload),
             });
           } else {
-            await post('/email/drafts', payload);
+            saved = await post('/email/drafts', payload);
           }
           showToast({ type: 'success', title: 'Draft saved' });
-          editor.innerHTML = '';
+          if (editorSnapshot() !== submittedSnapshot) {
+            // Words typed while saving are newer than what was
+            // saved: keep the editor open on the saved draft and
+            // name them unsaved instead of wiping them.
+            if (saved?.id) state.editingDraft = saved;
+            editorOpenedSnapshot = submittedSnapshot;
+            editor.querySelector('[data-email-editor-status]').textContent =
+              'Saved. Words you typed while saving are still here, unsaved — save again to keep them.';
+          } else {
+            editor.innerHTML = '';
+            state.editingDraft = null;
+            editorOpenedSnapshot = null;
+          }
           await loadDrafts();
         } catch (err) {
           editor.querySelector('[data-email-editor-status]').textContent =
@@ -644,9 +779,36 @@ export async function renderEmailPage(bodyEl) {
         }
       });
     editor.scrollIntoView({ block: 'nearest' });
+    return true;
   }
 
-  function openConnect() {
+  let connectOpenedSnapshot = null;
+  function connectSnapshot() {
+    const form = $('[data-email-connect-form]');
+    if (!form) return null;
+    return JSON.stringify([...form.querySelectorAll('input, select')]
+      .map((el) => el.value));
+  }
+  async function confirmDiscardConnect() {
+    const now = connectSnapshot();
+    if (now === null || now === connectOpenedSnapshot) return true;
+    const ok = await showConfirmDialog({
+      title: 'Discard the account details you typed?',
+      message: 'The connect form has details that were not saved. '
+        + 'Discarding clears them, including the app password.',
+      confirmLabel: 'Discard them',
+    });
+    if (ok && connectSnapshot() !== now) return confirmDiscardConnect();
+    return ok;
+  }
+
+  // P44-UI37: the account can be saved and only its connection test
+  // fail; pressing Connect again then created a second account.
+  let createdAccountId = null;
+  let createdForSnapshot = null;
+  async function openConnect() {
+    if (!(await confirmDiscardConnect())) return;
+    createdAccountId = null; createdForSnapshot = null;
     const wrap = $('[data-email-connect]');
     wrap.innerHTML = `
       <form data-email-connect-form class="email-panel email-editor">
@@ -685,8 +847,13 @@ export async function renderEmailPage(bodyEl) {
         </div>
         <p class="settings-hint" data-email-connect-status></p>
       </form>`;
+    connectOpenedSnapshot = connectSnapshot();
     wrap.querySelector('[data-email="cancel-connect"]')
-      .addEventListener('click', () => { wrap.innerHTML = ''; });
+      .addEventListener('click', async () => {
+        if (!(await confirmDiscardConnect())) return;
+        wrap.innerHTML = '';
+        connectOpenedSnapshot = null;
+      });
     wrap.querySelector('[data-email-connect-form]')
       .addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -702,28 +869,39 @@ export async function renderEmailPage(bodyEl) {
         const release = guardSubmit(event);
         if (!release) return;
         const form = new FormData(event.target);
+        const submittedSnapshot = connectSnapshot();
         status.textContent = 'Connecting…';
         try {
-          const acct = await post('/email/accounts', {
-            email_address: form.get('email_address'),
-            password: form.get('password'),
-            imap_host: form.get('imap_host'),
-            imap_port: Number(form.get('imap_port')),
-            imap_security: form.get('imap_security'),
-            smtp_host: form.get('smtp_host') || '',
-            smtp_port: Number(form.get('smtp_port')),
-            smtp_security: form.get('smtp_security'),
-            label: form.get('label') || '',
-          });
+          const acct = (createdAccountId
+              && createdForSnapshot === submittedSnapshot)
+            ? { id: createdAccountId }
+            : await post('/email/accounts', {
+              email_address: form.get('email_address'),
+              password: form.get('password'),
+              imap_host: form.get('imap_host'),
+              imap_port: Number(form.get('imap_port')),
+              imap_security: form.get('imap_security'),
+              smtp_host: form.get('smtp_host') || '',
+              smtp_port: Number(form.get('smtp_port')),
+              smtp_security: form.get('smtp_security'),
+              label: form.get('label') || '',
+            });
+          createdAccountId = acct.id;
+          createdForSnapshot = submittedSnapshot;
           state.accountId = acct.id;
           const test = await post(
             `/email/accounts/${encodeURIComponent(acct.id)}/test`, {});
-          status.textContent = `Connected. Folders: ${(test.folders || []).join(', ')}`;
+          status.textContent = `Connected. Folders: ${(Array.isArray(test.folders) ? test.folders : []).join(', ')}`;
           showToast({ type: 'success', title: 'Email account connected' });
           wrap.innerHTML = '';
+          connectOpenedSnapshot = null;
+          createdAccountId = null; createdForSnapshot = null;
           await refresh();
         } catch (err) {
-          status.textContent = err?.message || String(err);
+          status.textContent = createdAccountId
+            && createdForSnapshot === submittedSnapshot
+            ? `Your account was saved, but the connection test failed: ${err?.message || String(err)} Check the details and press Connect again — it will retest the saved account and will not create a second account.`
+            : (err?.message || String(err));
         } finally {
           release();
         }
@@ -737,14 +915,23 @@ export async function renderEmailPage(bodyEl) {
     await loadDrafts();
   }
 
+  // P39-UI32: switching account/folder left the previous message
+  // in the reader, still reply-able as if it belonged here.
+  function clearReader() {
+    state.selected = null;
+    $('[data-email-reader]').innerHTML =
+      '<p class="settings-hint">Select a message to read it.</p>';
+  }
   $('[data-email-account]').addEventListener('change', async (e) => {
     state.accountId = e.target.value;
     state.folder = 'INBOX';
+    clearReader();
     await loadFolders();
     await loadMessages();
   });
   $('[data-email-folder]').addEventListener('change', async (e) => {
     state.folder = e.target.value;
+    clearReader();
     await loadMessages();
   });
   let searchTimer = null;
@@ -786,6 +973,13 @@ export async function renderEmailPage(bodyEl) {
     .addEventListener('click', openConnect);
   bodyEl.querySelector('[data-email="compose"]')
     .addEventListener('click', () => openEditor(null));
+  // P44-UI37: sync, server search and triage each guarded only
+  // themselves, so they could race (and triage spend) together.
+  const toolbarBtns = ['sync', 'server-search', 'triage-all']
+    .map((a) => bodyEl.querySelector(`[data-email="${a}"]`)).filter(Boolean);
+  const setToolbarBusy = (busy) => toolbarBtns.forEach((b) => {
+    b.disabled = busy || !state.accounts.length;
+  });
   bodyEl.querySelector('[data-email="sync"]')
     .addEventListener('click', async (event) => {
       const btn = event.currentTarget;
@@ -794,19 +988,19 @@ export async function renderEmailPage(bodyEl) {
         return;
       }
       if (btn.disabled) return;
-      btn.disabled = true;
+      setToolbarBusy(true);
       try {
         const out = await post(
           `/email/accounts/${encodeURIComponent(state.accountId)}/sync`,
           { limit: 100 });
         showToast({ type: 'success',
-          title: `Synced ${out.fetched} messages (${out.created} new)` });
+          title: `Synced ${Number(out.fetched) || 0} messages (${Number(out.created) || 0} new)` });
         await loadFolders();
         await loadMessages();
       } catch (err) {
         showToast({ type: 'error', title: err?.message || String(err) });
       } finally {
-        btn.disabled = false;
+        setToolbarBusy(false);
       }
     });
   bodyEl.querySelector('[data-email="server-search"]')
@@ -825,38 +1019,40 @@ export async function renderEmailPage(bodyEl) {
         return;
       }
       if (btn.disabled) return;
-      btn.disabled = true;
+      setToolbarBusy(true);
       try {
         const out = await post(
           `/email/accounts/${encodeURIComponent(state.accountId)}/search`,
           { query, folder: state.folder, limit: 100 });
         showToast({ type: 'success',
-          title: `Server found ${out.matched} message(s), ${out.created} newly saved` });
-        state.q = '';
-        $('[data-email-q]').value = '';
+          title: `Server found ${Number(out.matched) || 0} message(s), ${Number(out.created) || 0} newly saved`,
+          message: 'Your search words stay in the box; the list below is filtered by them.' });
+        // P39-UI32: the typed query (and anything typed while the
+        // server searched) used to be wiped here.
+        state.q = searchInput.value.trim();
         await loadFolders();
         await loadMessages();
       } catch (err) {
         showToast({ type: 'error', title: err?.message || String(err) });
       } finally {
-        btn.disabled = false;
+        setToolbarBusy(false);
       }
     });
   bodyEl.querySelector('[data-email="triage-all"]')
     .addEventListener('click', async (event) => {
       const btn = event.currentTarget;
       if (btn.disabled) return;
-      btn.disabled = true;
+      setToolbarBusy(true);
       try {
         const out = await post('/email/triage',
           { account_id: state.accountId || null, all: true });
-        showToast({ type: 'success', title: `Triaged ${out.triaged} messages` });
+        showToast({ type: 'success', title: `Triaged ${Number(out.triaged) || 0} messages` });
         await loadMessages();
       } catch (err) {
         showToast({ type: 'error', title: 'Triage failed',
           message: err?.message || String(err) });
       } finally {
-        btn.disabled = false;
+        setToolbarBusy(false);
       }
     });
 

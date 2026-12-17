@@ -208,15 +208,24 @@ def resolve_fallback_chain(  # noqa: PLR0913 — one call: requested + combos + 
     return chain[:max(0, max_fallbacks)]
 
 
-def is_fallback_eligible(error: Any) -> bool:
+def is_fallback_eligible(error: Any, *, virtual: bool = False) -> bool:
     """Whether a provider failure may move to the next provider (D-P326-2).
 
     Eligible: ``retryable`` per ``normalize_error`` (429 / 5xx / timeout
     — including a 429 that carries Retry-After: we switch providers
     instead of waiting it out, per D-R2) or category
     ``quota_exceeded`` (429-with-quota-message / 402 — another provider
-    has its own quota). Never eligible: auth, model-not-found,
-    content-filter, context-length, other 4xx.
+    has its own quota). Never eligible for an explicit model choice:
+    auth, model-not-found, content-filter, context-length, other 4xx —
+    the user picked that model and must hear why it cannot answer.
+
+    P39-CHATFIX: ``virtual=True`` (Auto/combo/alias routing chose the
+    provider, not the user) also moves on from provider-specific
+    failures — a dead key, a vanished model, a request shape that
+    provider rejects, an unknown/stream error — because another
+    connected model (above all the local one) can still answer, and
+    the switch is announced. A content-filter refusal is never
+    shopped around, even by Auto.
     """
     if error is None:
         return False
@@ -224,7 +233,15 @@ def is_fallback_eligible(error: Any) -> bool:
         return True
     category = getattr(error, "category", None)
     value = getattr(category, "value", category)
-    return value == "quota_exceeded"
+    if value == "quota_exceeded":
+        return True
+    if virtual:
+        return value in {
+            "authentication_error", "model_not_found", "invalid_request",
+            "context_length", "stream_error", "provider_unavailable",
+            "network_error", "timeout", "unknown",
+        }
+    return False
 
 
 def is_quota_error(error: Any) -> bool:

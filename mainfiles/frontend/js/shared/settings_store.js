@@ -1,13 +1,14 @@
 /**
  * Settings store — typed settings with server persistence (Sangam-native).
  *
- * Source of truth: shared/settings_schema.js (keys, defaults, validation).
+ * Source of truth: shared/settings_schema.js; eager defaults and
+ * validation come from its generated slice, settings_core.js.
  * Persistence: PUT /api/user/settings (server), localStorage (cache).
  * Emits 'sangam:settings-changed' { key, value } on change.
  */
 import { apiFetch, getApiBaseUrl } from './http.js';
 import { showToast } from './toast.js';
-import { getAllDefaults, SETTINGS_SCHEMA } from './settings_schema.js';
+import { getAllDefaults, getDefault, hasSetting, validateSettingValue } from './settings_core.js';
 
 
 let cacheKey = null;
@@ -21,6 +22,7 @@ let savedRevision = 0;
 let saving = false;
 let saveState = 'idle';
 let removeLegacyAfterSave = false;
+let settingsEtag = null; // P40-PERF: conditional sync poll
 const MAX_SAVE_RETRIES = 3;
 
 export function initSettingsAccount(username) {
@@ -38,6 +40,7 @@ export function initSettingsAccount(username) {
   savedRevision = 0;
   saving = false;
   removeLegacyAfterSave = false;
+  settingsEtag = null;
   loaded = false;
   settings = { ...getAllDefaults() };
   setSaveState('idle');
@@ -48,22 +51,11 @@ function cacheSettings() {
   try { localStorage.setItem(cacheKey, JSON.stringify(settings)); } catch {}
 }
 
-function validate(key, value) {
-  const def = SETTINGS_SCHEMA.find((s) => s.key === key);
-  if (!def) return false;
-  switch (def.type) {
-    case 'boolean': return typeof value === 'boolean';
-    case 'number': return typeof value === 'number' && !Number.isNaN(value);
-    case 'string': return typeof value === 'string';
-    case 'select':
-      return def.options.some((o) => o.v === value);
-    case 'multiselect':
-      return Array.isArray(value) && value.every((v) => def.options.some((o) => o.v === v));
-    default: return false;
-  }
-}
+// P43-PERF: validation runs against the generated eager core
+// (Map lookup); verdicts identical to the schema-driven version.
+const validate = validateSettingValue;
 
-export { validate as validateSettingValue };
+export { validateSettingValue };
 
 export function getSetting(key) {
   return settings[key];
@@ -138,8 +130,7 @@ export function setSetting(key, value) {
 }
 
 export function resetSetting(key) {
-  const def = SETTINGS_SCHEMA.find((s) => s.key === key);
-  if (def) setSetting(key, def.default);
+  if (hasSetting(key)) setSetting(key, getDefault(key));
 }
 
 export function resetAllSettings() {
@@ -185,6 +176,7 @@ async function saveNow() {
     });
     if (signal.aborted) return;
     savedRevision = submitted;
+    settingsEtag = null;
     saveRetries = 0;
     if (removeLegacyAfterSave) {
       try { localStorage.removeItem('sangam-settings'); } catch {}
@@ -244,7 +236,13 @@ export async function refreshSettingsFromServer() {
   if (!accountController || revision !== savedRevision || refreshing) return false;
   refreshing = true;
   try {
-    const data = await (await apiFetch('/user/settings', { signal: accountController.signal })).json();
+    const res = await apiFetch('/user/settings', {
+      signal: accountController.signal,
+      headers: settingsEtag ? { 'X-Sangam-If-None-Match': settingsEtag } : {},
+    });
+    if (res.status === 304) return false; // unchanged: no body shipped
+    settingsEtag = res.headers.get('etag') || settingsEtag;
+    const data = await res.json();
     if (accountController.signal.aborted || revision !== savedRevision) return false;
     const changed = mergeServerSettings(data.settings || {});
     if (!changed.length) return false;
@@ -301,7 +299,13 @@ export async function loadSettings() {
   let serverSettings = {};
   let serverRead = false;
   try {
-    const data = await (await apiFetch('/user/settings', { signal })).json();
+    const res = await apiFetch('/user/settings', {
+      signal,
+      headers: settingsEtag ? { 'X-Sangam-If-None-Match': settingsEtag } : {},
+    });
+    if (res.status === 304) { loaded = true; return getAllSettings(); }
+    settingsEtag = res.headers.get('etag') || settingsEtag;
+    const data = await res.json();
     if (signal.aborted || revision !== loadRevision) return getAllSettings();
     serverSettings = data.settings || {};
     serverRead = true;

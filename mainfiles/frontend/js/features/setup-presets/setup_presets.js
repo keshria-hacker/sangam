@@ -40,7 +40,7 @@ function changeSummary(change) {
     const excerpt = body.length > 80 ? `${body.slice(0, 80)}…` : body;
     return `${change.key}: ${excerpt}`;
   }
-  if (change.kind === 'agent_template') return change.label.replace(/^Agent: /, '');
+  if (change.kind === 'agent_template') return String(change.label || change.key || 'Agent').replace(/^Agent: /, '');
   return `${change.key}: ${formatValue(change.value)}`;
 }
 
@@ -57,19 +57,28 @@ export async function fetchAppliedSetupPreset() {
 }
 
 async function refreshLocalState() {
-  try { await refreshSettingsFromServer(); } catch { /* settings page re-reads on next visit */ }
+  // P43-UI36: report whether local state really refreshed, so an
+  // apply/undo whose refresh failed is not plain fake success.
+  let ok = true;
+  try { await refreshSettingsFromServer(); } catch { ok = false; }
   try {
     invalidateFeatureCache();
     const features = await getFeatures();
     document.dispatchEvent(new CustomEvent('sangam:features-changed', { detail: { features } }));
-  } catch { /* feature toggles re-read on next visit */ }
+  } catch { ok = false; }
+  return ok;
 }
 
+let setupPresetsSeq = 0;
+
 export async function renderSetupPresets(body, focusPreset = null) {
+  const seq = ++setupPresetsSeq;
   let data;
   try {
     data = await (await apiFetch('/presets')).json();
+    if (seq !== setupPresetsSeq || !body.isConnected) return;
   } catch {
+    if (seq !== setupPresetsSeq || !body.isConnected) return;
     // P31-UI24: a failed load was a dead end with no way forward.
     body.innerHTML = '<p class="settings-hint" role="alert">Setup presets could not be loaded. '
       + '<button type="button" class="btn-secondary btn-sm" data-presets-retry>Try again</button></p>';
@@ -135,9 +144,11 @@ export async function renderSetupPresets(body, focusPreset = null) {
       const card = body.querySelector(`[data-setup-preset="${name}"]`);
       const region = card.querySelector('[data-preview-region]');
       const hadFocus = document.activeElement === btn;
+      const loadPreview = async () => {
       setBusy(true);
       try {
         const preview = await (await apiFetch(`/presets/${encodeURIComponent(name)}/preview`, { method: 'POST' })).json();
+        if (!Array.isArray(preview.changes)) throw new Error('Preview came back in an unexpected shape.');
         const changed = preview.changes.filter((c) => c.changed);
         const unchanged = preview.changes.filter((c) => !c.changed);
         region.innerHTML = `
@@ -156,15 +167,17 @@ export async function renderSetupPresets(body, focusPreset = null) {
             <button class="btn-primary btn-sm" type="button" data-apply="${escapeHtml(name)}"
                     ${changed.length ? '' : 'disabled'}>Apply ${escapeHtml(name)}</button>
           </div>`;
+        region.dataset.hasPreview = '1';
         region.querySelector('[data-apply]').addEventListener('click', async () => {
           if (busy) return;
           setBusy(true);
           try {
             await apiFetch(`/presets/${encodeURIComponent(name)}/apply`, { method: 'POST' });
-            await refreshLocalState();
+            const refreshed = await refreshLocalState();
             document.dispatchEvent(new CustomEvent('sangam:setup-preset-applied',
               { detail: { preset: name } }));
-            showToast({ type: 'success', title: `Setup preset applied: ${name}` });
+            showToast({ type: 'success', title: `Setup preset applied: ${name}`,
+              message: refreshed ? undefined : 'Applied, but this screen may show old settings. Reload Sangam to see them.' });
             await renderSetupPresets(body, name);
           } catch (error) {
             showToast({ type: 'error', title: `Could not apply ${name}`, message: String(error?.message || error) });
@@ -173,7 +186,29 @@ export async function renderSetupPresets(body, focusPreset = null) {
           }
         });
       } catch (error) {
-        region.innerHTML = '<p class="settings-hint">Preview unavailable.</p>';
+        // P43-UI36: a failed re-preview keeps the earlier preview
+        // (labelled) instead of wiping it; retry in place either way.
+        const note = document.createElement('p');
+        note.className = 'settings-hint';
+        note.setAttribute('role', 'alert');
+        note.textContent = region.dataset.hasPreview
+          ? 'Preview could not refresh — the preview above may be out of date. '
+          : `Preview unavailable: ${String(error?.message || error)} `;
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn-secondary btn-sm';
+        retry.setAttribute('data-preview-retry', '');
+        retry.textContent = 'Try again';
+        retry.addEventListener('click', () => {
+          if (busy || retry.disabled) return;
+          retry.disabled = true;
+          note.remove();
+          void loadPreview();
+        });
+        note.append(retry);
+        region.querySelector('[data-preview-note]')?.remove();
+        note.setAttribute('data-preview-note', '');
+        region.append(note);
         showToast({ type: 'error', title: 'Preview failed', message: String(error?.message || error) });
       } finally {
         setBusy(false);
@@ -181,6 +216,8 @@ export async function renderSetupPresets(body, focusPreset = null) {
           (region.querySelector('[data-apply]:not([disabled])') || btn).focus();
         }
       }
+      };
+      await loadPreview();
     });
   });
 
@@ -191,14 +228,16 @@ export async function renderSetupPresets(body, focusPreset = null) {
       setBusy(true);
       try {
         const result = await (await apiFetch(`/presets/${encodeURIComponent(name)}/undo`, { method: 'POST' })).json();
-        await refreshLocalState();
+        const refreshed = await refreshLocalState();
         document.dispatchEvent(new CustomEvent('sangam:setup-preset-applied',
           { detail: { preset: null } }));
         const kept = (result.retained_modified || []).length;
         showToast({
           type: 'success',
           title: `Setup preset undone: ${name}`,
-          message: kept ? `${kept} item${kept === 1 ? '' : 's'} you edited were kept as-is.` : undefined,
+          message: [kept ? `${kept} item${kept === 1 ? '' : 's'} you edited were kept as-is.` : '',
+            refreshed ? '' : 'Undone, but this screen may show old settings. Reload Sangam to see them.']
+            .filter(Boolean).join(' ') || undefined,
         });
         await renderSetupPresets(body, name);
       } catch (error) {

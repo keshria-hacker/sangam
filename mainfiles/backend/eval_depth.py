@@ -26,10 +26,12 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import DateTime, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
-
-from .database import Base
+# P39-PERF: tables live in the light eval_depth_models module (startup
+# registration must not compile this module); re-exported
+# identical so existing importers are unchanged.
+from .eval_depth_models import (  # noqa: F401,E402
+    TrainedModel,
+)
 
 ADAPTER_KINDS = ("lora", "full", "character", "style", "concept", "pose")
 ADAPTER_STATUSES = ("registered", "active", "retired")
@@ -47,26 +49,6 @@ def _now() -> datetime:
 
 
 # --------------------------------------------------------------------- table
-
-class TrainedModel(Base):
-    """Registry row for an externally trained model/adapter artifact."""
-
-    __tablename__ = "trained_models"
-
-    id: Mapped[str] = mapped_column(String(12), primary_key=True, default=_new_id)
-    user_id: Mapped[str] = mapped_column(String(64), index=True)
-    name: Mapped[str] = mapped_column(String(120))
-    kind: Mapped[str] = mapped_column(String(16), default="lora")
-    base_model: Mapped[str] = mapped_column(String(200), default="")
-    artifact_ref: Mapped[str] = mapped_column(String(500), default="")
-    version: Mapped[str] = mapped_column(String(40), default="1")
-    status: Mapped[str] = mapped_column(String(16), default="registered")
-    serving_model_id: Mapped[str] = mapped_column(String(200), default="")
-    benchmark_suite_id: Mapped[str] = mapped_column(String(12), default="")
-    notes: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
-
 
 def trained_model_out(row: TrainedModel) -> dict[str, Any]:
     return {

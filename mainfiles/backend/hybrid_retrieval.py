@@ -1274,6 +1274,325 @@ _ACRONYM_EXPANSIONS = (
      r"bedroom\s+hall\s+kitchen"),
     ("mbps", "megabits per second",
      r"megabits\s+per\s+second"),
+    # P39-EXTRACT-RAG: everyday shopping/health/travel and
+    # institution acronyms are how the user writes these
+    # (MRP/COD/BP/OPD/ICU/BMI/PNR/PhD/RBI/ISRO); the
+    # expansion is the same evidence spelled out. ac stays
+    # out — air conditioning / alternating current / account
+    # are rival readings.
+    ("mrp", "maximum retail price",
+     r"maximum\s+retail\s+price"),
+    ("cod", "cash delivery",
+     r"cash\s+on\s+delivery"),
+    ("bp", "blood pressure", r"blood\s+pressure"),
+    ("opd", "outpatient department",
+     r"out[ -]?patient\s+department"),
+    ("icu", "intensive care unit",
+     r"intensive\s+care\s+unit"),
+    ("bmi", "body mass index", r"body\s+mass\s+index"),
+    ("pnr", "passenger name record",
+     r"passenger\s+name\s+record"),
+    ("phd", "doctor philosophy",
+     r"doctor\s+of\s+philosophy"),
+    ("rbi", "reserve bank india",
+     r"reserve\s+bank\s+of\s+india"),
+    ("isro", "indian space research organisation",
+     r"indian\s+space\s+research\s+organi[sz]ation"),
+    # P40-EXTRACT-RAG: institution and everyday acronyms are
+    # how the user writes these (ATM/GPS/PDF/LPG/IRCTC/NEET/
+    # SBI); the expansion is the same evidence spelled out.
+    # ml/ai/ev/sim/png stay out — rival readings (millilitre,
+    # a name, a file format) the short form cannot settle.
+    ("atm", "automated teller machine",
+     r"automated\s+teller\s+machine"),
+    ("gps", "global positioning system",
+     r"global\s+positioning\s+system"),
+    ("usb", "universal serial bus",
+     r"universal\s+serial\s+bus"),
+    ("pdf", "portable document format",
+     r"portable\s+document\s+format"),
+    ("html", "hypertext markup language",
+     r"hypertext\s+markup\s+language"),
+    ("cng", "compressed natural gas",
+     r"compressed\s+natural\s+gas"),
+    ("lpg", "liquefied petroleum gas",
+     r"liquefied\s+petroleum\s+gas"),
+    ("dth", "direct home", r"direct[ -]to[ -]home"),
+    ("ott", "over top", r"over[ -]the[ -]top"),
+    ("nri", "non resident indian",
+     r"non[ -]resident\s+indian"),
+    ("huf", "hindu undivided family",
+     r"hindu\s+undivided\s+family"),
+    ("msme", "micro small medium enterprises",
+     r"micro[ ,]+small(?:\s+and)?\s+medium\s+enterprises"),
+    ("fssai", "food safety standards authority india",
+     r"food\s+safety\s+and\s+standards\s+authority\s+of\s+india"),
+    ("irctc", "indian railway catering tourism corporation",
+     r"indian\s+railway\s+catering\s+and\s+tourism\s+corporation"),
+    ("uidai", "unique identification authority india",
+     r"unique\s+identification\s+authority\s+of\s+india"),
+    ("sebi", "securities exchange board india",
+     r"securities\s+and\s+exchange\s+board\s+of\s+india"),
+    ("nse", "national stock exchange",
+     r"national\s+stock\s+exchange"),
+    ("bse", "bombay stock exchange",
+     r"bombay\s+stock\s+exchange"),
+    ("iit", "indian institute technology",
+     r"indian\s+institute\s+of\s+technology"),
+    ("iim", "indian institute management",
+     r"indian\s+institute\s+of\s+management"),
+    ("aiims", "all india institute medical sciences",
+     r"all\s+india\s+institute\s+of\s+medical\s+sciences"),
+    ("neet", "national eligibility entrance test",
+     r"national\s+eligibility(?:\s+cum)?\s+entrance\s+test"),
+    ("jee", "joint entrance examination",
+     r"joint\s+entrance\s+examination"),
+    ("upsc", "union public service commission",
+     r"union\s+public\s+service\s+commission"),
+    ("ssc", "staff selection commission",
+     r"staff\s+selection\s+commission"),
+    ("cbse", "central board secondary education",
+     r"central\s+board\s+of\s+secondary\s+education"),
+    ("icse", "indian certificate secondary education",
+     r"indian\s+certificate\s+of\s+secondary\s+education"),
+    ("lic", "life insurance corporation",
+     r"life\s+insurance\s+corporation(?:\s+of\s+india)?"),
+    ("sbi", "state bank india",
+     r"state\s+bank\s+of\s+india"),
+    # P41-EXTRACT-RAG: tech and everyday acronyms are how
+    # the user writes these (CPU/GPU/SSD/API/FAQ/WFH/IAS/
+    # HRA/CTC); the expansion is the same evidence spelled
+    # out. ram/rom/wifi stay out — a name, a rival reading
+    # and a coined brand word the short form cannot settle.
+    ("cpu", "central processing unit",
+     r"central\s+processing\s+unit"),
+    ("gpu", "graphics processing unit",
+     r"graphics\s+processing\s+unit"),
+    ("ssd", "solid state drive", r"solid[ -]state\s+drive"),
+    ("hdd", "hard disk drive", r"hard\s+disk\s+drive"),
+    ("api", "application programming interface",
+     r"application\s+programming\s+interface"),
+    ("sdk", "software development kit",
+     r"software\s+development\s+kit"),
+    ("url", "uniform resource locator",
+     r"uniform\s+resource\s+locator"),
+    ("faq", "frequently asked questions",
+     r"frequently\s+asked\s+questions?"),
+    ("wfh", "work from home", r"work\s+from\s+home"),
+    ("ceo", "chief executive officer",
+     r"chief\s+executive\s+officer"),
+    ("cfo", "chief financial officer",
+     r"chief\s+financial\s+officer"),
+    ("cto", "chief technology officer",
+     r"chief\s+technology\s+officer"),
+    ("ias", "indian administrative service",
+     r"indian\s+administrative\s+service"),
+    ("ips", "indian police service",
+     r"indian\s+police\s+service"),
+    ("ncert", "national council educational research training",
+     r"national\s+council\s+of\s+educational\s+research"
+     r"\s+and\s+training"),
+    ("hra", "house rent allowance",
+     r"house\s+rent\s+allowance"),
+    ("ctc", "cost company", r"cost\s+to\s+company"),
+    ("lpa", "lakhs per annum", r"lakhs?\s+per\s+annum"),
+    ("hdmi", "high definition multimedia interface",
+     r"high[ -]definition\s+multimedia\s+interface"),
+    ("diy", "do yourself", r"do\s+it\s+yourself"),
+    ("asap", "as soon possible", r"as\s+soon\s+as\s+possible"),
+    # P42-EXTRACT-RAG: network/app/medical and everyday
+    # acronyms are how the user writes these (SMS/VPN/DNS/
+    # SEO/CRM/ERP/IOT/NFC/LCD/DNA/HIV/ECG/MRI/VIP/RTO/PUC);
+    # the expansion is the same evidence spelled out.
+    # led/wan stay out — a common verb and a rival reading
+    # the short form cannot settle.
+    ("sms", "short message service",
+     r"short\s+message\s+service"),
+    ("vpn", "virtual private network",
+     r"virtual\s+private\s+network"),
+    ("lan", "local area network", r"local\s+area\s+network"),
+    ("dns", "domain name system", r"domain\s+name\s+system"),
+    ("seo", "search engine optimization",
+     r"search\s+engine\s+optimi[sz]ation"),
+    ("crm", "customer relationship management",
+     r"customer\s+relationship\s+management"),
+    ("erp", "enterprise resource planning",
+     r"enterprise\s+resource\s+planning"),
+    ("iot", "internet things", r"internet\s+of\s+things"),
+    ("nfc", "near field communication",
+     r"near[ -]field\s+communication"),
+    ("lcd", "liquid crystal display",
+     r"liquid\s+crystal\s+display"),
+    ("dna", "deoxyribonucleic acid",
+     r"deoxyribonucleic\s+acid"),
+    ("hiv", "human immunodeficiency virus",
+     r"human\s+immunodeficiency\s+virus"),
+    ("ecg", "electrocardiogram", r"electrocardiogram"),
+    ("mri", "magnetic resonance imaging",
+     r"magnetic\s+resonance\s+imaging"),
+    ("vip", "very important person",
+     r"very\s+important\s+person"),
+    ("rto", "regional transport office",
+     r"regional\s+transport\s+office"),
+    ("puc", "pollution control",
+     r"pollution\s+under\s+control"),
+    ("aka", "also known", r"also\s+known\s+as"),
+    ("fyi", "for your information",
+     r"for\s+your\s+information"),
+    ("ui", "user interface", r"user\s+interface"),
+    ("ux", "user experience", r"user\s+experience"),
+    # P43-EXTRACT-RAG: Indian everyday acronyms are how
+    # the user writes these (HSRP/RAC/UAN/ESIC/CGHS/BPL/
+    # EWS/OBC/GSTIN/NOC/CKYC/NPA/KCC/MGNREGA/PDS/PHC/CHC/
+    # IPD/NICU/EEG/USG/CBC/LFT/KFT/TSH/PMJAY); the
+    # expansion is the same evidence spelled out. sc/st/
+    # tan/din/fps/asha stay out — rival readings (saint/
+    # street, a colour, a noise, frames per second, a
+    # name) the short form cannot settle.
+    ("hsrp", "high security registration plate",
+     r"high[ -]security\s+registration\s+plate"),
+    ("rac", "reservation against cancellation",
+     r"reservation\s+against\s+cancellation"),
+    ("gnwl", "general waiting list",
+     r"general\s+waiting\s+list"),
+    ("uan", "universal account number",
+     r"universal\s+account\s+number"),
+    ("esic", "employees state insurance corporation",
+     r"employees\s+state\s+insurance\s+corporation"),
+    ("esi", "employees state insurance",
+     r"employees\s+state\s+insurance"),
+    ("cghs", "central government health scheme",
+     r"central\s+government\s+health\s+scheme"),
+    ("bpl", "below poverty line", r"below\s+poverty\s+line"),
+    ("apl", "above poverty line", r"above\s+poverty\s+line"),
+    ("ews", "economically weaker section",
+     r"economically\s+weaker\s+section"),
+    ("obc", "other backward classes",
+     r"other\s+backward\s+classes"),
+    ("gstin", "goods services tax identification number",
+     r"goods\s+and\s+services\s+tax\s+identification"
+     r"\s+number"),
+    ("llpin", "limited liability partnership identification number",
+     r"limited\s+liability\s+partnership\s+identification"
+     r"\s+number"),
+    ("noc", "no objection certificate",
+     r"no\s+objection\s+certificate"),
+    ("ckyc", "central know your customer",
+     r"central\s+know\s+your\s+customer"),
+    ("npa", "non performing asset",
+     r"non[ -]performing\s+asset"),
+    ("kcc", "kisan credit card", r"kisan\s+credit\s+card"),
+    ("mgnrega", "mahatma gandhi national rural employment guarantee act",
+     r"mahatma\s+gandhi\s+national\s+rural\s+employment"
+     r"\s+guarantee\s+act"),
+    ("nrega", "national rural employment guarantee act",
+     r"national\s+rural\s+employment\s+guarantee\s+act"),
+    ("pds", "public distribution system",
+     r"public\s+distribution\s+system"),
+    ("anm", "auxiliary nurse midwife",
+     r"auxiliary\s+nurse\s+midwife"),
+    ("phc", "primary health centre",
+     r"primary\s+health\s+cent(?:re|er)"),
+    ("chc", "community health centre",
+     r"community\s+health\s+cent(?:re|er)"),
+    ("ipd", "inpatient department",
+     r"in[ -]?patient\s+department"),
+    ("nicu", "neonatal intensive care unit",
+     r"neonatal\s+intensive\s+care\s+unit"),
+    ("picu", "paediatric intensive care unit",
+     r"p(?:ae|e)diatric\s+intensive\s+care\s+unit"),
+    ("hdu", "high dependency unit",
+     r"high\s+dependency\s+unit"),
+    ("eeg", "electroencephalogram", r"electroencephalogram"),
+    ("usg", "ultrasonography", r"ultrasonography"),
+    ("cbc", "complete blood count",
+     r"complete\s+blood\s+count"),
+    ("lft", "liver function test",
+     r"liver\s+function\s+test"),
+    ("kft", "kidney function test",
+     r"kidney\s+function\s+test"),
+    ("rft", "renal function test",
+     r"renal\s+function\s+test"),
+    ("tsh", "thyroid stimulating hormone",
+     r"thyroid\s+stimulating\s+hormone"),
+    ("pmjay", "pradhan mantri jan arogya yojana",
+     r"pradhan\s+mantri\s+jan\s+arogya\s+yojana"),
+    # P44-EXTRACT-RAG: Indian everyday acronyms are how
+    # the user writes these (IMPS/RTGS/MICR/TCS/HSN/CIN/
+    # ROC/MCA/UGC/AICTE/NAAC/NTA/CUET/CLAT/ICDS/NHM/NHAI/
+    # FCI/NABARD/SIDBI/DRDO/ONGC/BHEL/EPFO/PMAY/APY/IDV/
+    # NCB/RRB/IBPS/VPA/NACH/ECS); the expansion is the
+    # same evidence spelled out. gate/cat/mat stay out —
+    # rival readings (a gate, an animal, a mat) the short
+    # form cannot settle.
+    ("imps", "immediate payment service",
+     r"immediate\s+payment\s+service"),
+    ("rtgs", "real time gross settlement",
+     r"real[ -]time\s+gross\s+settlement"),
+    ("micr", "magnetic ink character recognition",
+     r"magnetic\s+ink\s+character\s+recognition"),
+    ("tcs", "tax collected source",
+     r"tax\s+collected\s+at\s+source"),
+    ("hsn", "harmonised system nomenclature",
+     r"harmoni[sz]ed\s+system(?:\s+of)?\s+nomenclature"),
+    ("cin", "corporate identification number",
+     r"corporate\s+identification\s+number"),
+    ("roc", "registrar companies",
+     r"registrar\s+of\s+companies"),
+    ("mca", "ministry corporate affairs",
+     r"ministry\s+of\s+corporate\s+affairs"),
+    ("ugc", "university grants commission",
+     r"university\s+grants\s+commission"),
+    ("aicte", "all india council technical education",
+     r"all\s+india\s+council\s+for\s+technical\s+education"),
+    ("naac", "national assessment accreditation council",
+     r"national\s+assessment\s+and\s+accreditation\s+council"),
+    ("nta", "national testing agency",
+     r"national\s+testing\s+agency"),
+    ("cuet", "common university entrance test",
+     r"common\s+university\s+entrance\s+test"),
+    ("clat", "common law admission test",
+     r"common\s+law\s+admission\s+test"),
+    ("icds", "integrated child development services",
+     r"integrated\s+child\s+development\s+services"),
+    ("nhm", "national health mission",
+     r"national\s+health\s+mission"),
+    ("nhai", "national highways authority india",
+     r"national\s+highways\s+authority\s+of\s+india"),
+    ("fci", "food corporation india",
+     r"food\s+corporation\s+of\s+india"),
+    ("nabard",
+     "national bank agriculture rural development",
+     r"national\s+bank\s+for\s+agriculture\s+and\s+rural"
+     r"\s+development"),
+    ("sidbi", "small industries development bank india",
+     r"small\s+industries\s+development\s+bank\s+of\s+india"),
+    ("drdo", "defence research development organisation",
+     r"defen[cs]e\s+research\s+and\s+development"
+     r"\s+organi[sz]ation"),
+    ("ongc", "oil natural gas corporation",
+     r"oil\s+and\s+natural\s+gas\s+corporation"),
+    ("bhel", "bharat heavy electricals limited",
+     r"bharat\s+heavy\s+electricals\s+limited"),
+    ("epfo", "employees provident fund organisation",
+     r"employees\s+provident\s+fund\s+organi[sz]ation"),
+    ("pmay", "pradhan mantri awas yojana",
+     r"pradhan\s+mantri\s+awas\s+yojana"),
+    ("apy", "atal pension yojana",
+     r"atal\s+pension\s+yojana"),
+    ("idv", "insured declared value",
+     r"insured\s+declared\s+value"),
+    ("ncb", "no claim bonus", r"no[ -]claim\s+bonus"),
+    ("rrb", "railway recruitment board",
+     r"railway\s+recruitment\s+board"),
+    ("ibps", "institute banking personnel selection",
+     r"institute\s+of\s+banking\s+personnel\s+selection"),
+    ("vpa", "virtual payment address",
+     r"virtual\s+payment\s+address"),
+    ("nach", "national automated clearing house",
+     r"national\s+automated\s+clearing\s+house"),
+    ("ecs", "electronic clearing service",
+     r"electronic\s+clearing\s+service"),
 )
 
 
@@ -1307,7 +1626,13 @@ def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spe
             r"(?i)\b(b|m)\.(tech|sc|com)\b",
             lambda m: m.group(1) + m.group(2), prepared)
     lowered = prepared.casefold()
-    for abbr, words, phrase in _ACRONYM_EXPANSIONS:
+    # P43-EXTRACT-RAG: longest phrase first — "goods and
+    # services tax" (GST) inside the GSTIN phrase appended
+    # "gst" mid-phrase and broke the longer match, so a
+    # GSTIN document never stated gstin.
+    for abbr, words, phrase in sorted(
+            _ACRONYM_EXPANSIONS,
+            key=lambda entry: len(entry[2]), reverse=True):
         if abbr in lowered:
             prepared = re.sub(
                 rf"(?i)\b{abbr}\b", f"{abbr} {words}", prepared)
@@ -1423,6 +1748,20 @@ def _prepare(text: str) -> str:  # noqa: PLR0912, PLR0915 — one branch per spe
                           "hall ticket admit card", prepared)
         prepared = re.sub(r"(?i)\badmit\s+card\b",
                           "admit card hall ticket", prepared)
+    # P39-EXTRACT-RAG: rakhi is Raksha Bandhan written
+    # short, and non-veg / non veg / non vegetarian /
+    # nonvegetarian are one word spelled four ways; each
+    # side states the other.
+    if "rakhi" in lowered or "raksha" in lowered:
+        prepared = re.sub(r"(?i)\brakhi\b",
+                          "rakhi raksha bandhan", prepared)
+        prepared = re.sub(r"(?i)\braksha\s+bandhan\b",
+                          "raksha bandhan rakhi", prepared)
+    if "non" in lowered:
+        prepared = re.sub(
+            r"(?i)\bnon[ -]?veg(?:etarian)?\b"
+            r"|\bnon\s+vegetarian\b",
+            "nonvegetarian", prepared)
     if any(ch.isdigit() for ch in prepared):
         prepared = _GLUED_UNIT_RE.sub(r"\1 \2", prepared)
     if any(mark in prepared for mark in _INVISIBLE_MARKS) or any(
@@ -1901,6 +2240,178 @@ _ALIAS_PAIRS = [
     ("mls", "millilitre"), ("mls", "milliliter"),
     ("ltrs", "litre"), ("ltrs", "liter"),
     ("w", "watt"), ("v", "volt"), ("voltage", "volt"),
+    # P39-EXTRACT-RAG: the renamed-place list continued
+    # (Gurgaon/Gurugram, Baroda/Vadodara, Vizag/
+    # Visakhapatnam), everyday shortenings (hosp/acct/capt),
+    # centigrade, the INR code beside rupees and lac beside
+    # lakh. col stays out — colonel/column/colony rival.
+    ("gurgaon", "gurugram"), ("baroda", "vadodara"),
+    ("cochin", "kochi"),
+    ("trivandrum", "thiruvananthapuram"),
+    ("mysore", "mysuru"), ("orissa", "odisha"),
+    ("pondicherry", "puducherry"),
+    ("vizag", "visakhapatnam"), ("gauhati", "guwahati"),
+    ("hubli", "hubballi"), ("belgaum", "belagavi"),
+    ("gulbarga", "kalaburagi"),
+    ("uttaranchal", "uttarakhand"),
+    ("hosp", "hospital"), ("acct", "account"),
+    ("capt", "captain"), ("centigrade", "celsius"),
+    ("inr", "rupee"), ("lac", "lakh"),
+    # P40-EXTRACT-RAG: the renamed-place list continued
+    # again (Aurangabad/Sambhajinagar — the full new name
+    # carries the alias token — Osmanabad/Dharashiv,
+    # Faizabad/Ayodhya, Ooty/Udhagamandalam), subject
+    # shortenings, and transliteration spellings of the
+    # same festival/food word. eng/bio stay out —
+    # English/biography are rival readings.
+    ("aurangabad", "sambhajinagar"),
+    ("osmanabad", "dharashiv"), ("faizabad", "ayodhya"),
+    ("simla", "shimla"), ("ooty", "udhagamandalam"),
+    ("tanjore", "thanjavur"),
+    ("tinnevelly", "tirunelveli"), ("cawnpore", "kanpur"),
+    ("dacca", "dhaka"), ("rangoon", "yangon"),
+    ("peking", "beijing"),
+    ("sci", "science"), ("chem", "chemistry"),
+    ("phy", "physics"), ("hist", "history"),
+    ("geo", "geography"), ("resv", "reservation"),
+    ("regn", "registration"),
+    ("navratri", "navaratri"), ("muharram", "moharam"),
+    ("biryani", "biriyani"), ("idli", "idly"),
+    ("sabzi", "sabji"),
+    # P41-EXTRACT-RAG: the renamed-place list continued
+    # (Kerala/Tamil old names, Benares, Burma/Siam/Formosa/
+    # Swaziland) and transliteration spellings of the same
+    # festival/food/name word. Holland stays out — a region,
+    # not the country's other name.
+    ("jubbulpore", "jabalpur"), ("quilon", "kollam"),
+    ("alleppey", "alappuzha"), ("calicut", "kozhikode"),
+    ("trichur", "thrissur"), ("palghat", "palakkad"),
+    ("cannanore", "kannur"), ("tuticorin", "thoothukudi"),
+    ("conjeevaram", "kanchipuram"),
+    ("trichinopoly", "tiruchirappalli"),
+    ("benares", "varanasi"), ("burma", "myanmar"),
+    ("siam", "thailand"), ("formosa", "taiwan"),
+    ("swaziland", "eswatini"),
+    ("koran", "quran"), ("mohammed", "muhammad"),
+    ("mohammad", "muhammad"), ("mecca", "makkah"),
+    ("medina", "madinah"), ("ramzan", "ramadan"),
+    ("hajj", "haj"), ("laxmi", "lakshmi"),
+    ("ganpati", "ganesh"), ("cauvery", "kaveri"),
+    ("dosai", "dosa"), ("sambhar", "sambar"),
+    ("poori", "puri"), ("parantha", "paratha"),
+    # P42-EXTRACT-RAG: the renamed-place list continued
+    # (Karnataka/Andhra/Kerala/Tamil/Bengal/Odisha/Assam/
+    # Bihar old names, Rhodesia/Abyssinia/Dahomey/
+    # Basutoland/Bechuanaland/Nyasaland, Constantinople/
+    # Smyrna/Angora) and river/food/festival
+    # transliteration spellings of the same word.
+    ("mangalore", "mangaluru"), ("shimoga", "shivamogga"),
+    ("tumkur", "tumakuru"), ("bellary", "ballari"),
+    ("bijapur", "vijayapura"), ("cuddapah", "kadapa"),
+    ("bezwada", "vijayawada"), ("cocanada", "kakinada"),
+    ("masulipatnam", "machilipatnam"),
+    ("tellicherry", "thalassery"), ("kasargod", "kasaragod"),
+    ("wynad", "wayanad"), ("chingleput", "chengalpattu"),
+    ("negapatam", "nagapattinam"),
+    ("ramnad", "ramanathapuram"), ("burdwan", "bardhaman"),
+    ("midnapore", "medinipur"), ("berhampore", "baharampur"),
+    ("balasore", "baleshwar"), ("keonjhar", "kendujhar"),
+    ("nowgong", "nagaon"), ("monghyr", "munger"),
+    ("purnea", "purnia"), ("brindavan", "vrindavan"),
+    ("rhodesia", "zimbabwe"), ("abyssinia", "ethiopia"),
+    ("dahomey", "benin"), ("basutoland", "lesotho"),
+    ("bechuanaland", "botswana"), ("nyasaland", "malawi"),
+    ("constantinople", "istanbul"), ("smyrna", "izmir"),
+    ("angora", "ankara"),
+    ("ganga", "ganges"), ("jumna", "yamuna"),
+    ("kistna", "krishna"), ("nerbudda", "narmada"),
+    ("satluj", "sutlej"), ("hugli", "hooghly"),
+    ("bagdad", "baghdad"), ("teheran", "tehran"),
+    ("baisakhi", "vaisakhi"), ("rasogolla", "rasgulla"),
+    ("burfi", "barfi"), ("laddoo", "laddu"),
+    ("jilapi", "jalebi"), ("halva", "halwa"),
+    ("chapatti", "chapati"), ("wada", "vada"),
+    ("oothappam", "uttapam"),
+    # P43-EXTRACT-RAG: the renamed-place list continued
+    # (MP/Gujarat/Rajasthan/UP/Goa old names, Leningrad's
+    # successors aside — Stalingrad/Batavia/Kampuchea/
+    # Byzantium/Edo/Canton) and food transliteration
+    # spellings of the same word. Karnavati (proposed,
+    # not official), Marwar/Mewar (regions) and
+    # saigon/ceylon/persia/holland (multi-word/historical,
+    # P41 record) stay out.
+    ("saugor", "sagar"), ("hoshangabad", "narmadapuram"),
+    ("bhilsa", "vidisha"), ("amdavad", "ahmedabad"),
+    ("bhaunagar", "bhavnagar"), ("junagarh", "junagadh"),
+    ("kotah", "kota"), ("ulwar", "alwar"),
+    ("bhurtpore", "bharatpur"), ("lakhnao", "lucknow"),
+    ("akbarabad", "agra"), ("bareli", "bareilly"),
+    ("muttra", "mathura"), ("dharmshala", "dharamshala"),
+    ("aijal", "aizawl"), ("pataliputra", "patna"),
+    ("tatanagar", "jamshedpur"), ("kataka", "cuttack"),
+    ("bhuvaneswar", "bhubaneswar"), ("orugallu", "warangal"),
+    ("indur", "nizamabad"), ("tirupathi", "tirupati"),
+    ("rajamahendravaram", "rajahmundry"),
+    ("madhurai", "madurai"), ("davanagere", "davangere"),
+    ("udipi", "udupi"), ("dharwar", "dharwad"),
+    ("bagalkote", "bagalkot"), ("panjim", "panaji"),
+    ("madgaon", "margao"), ("mapuca", "mapusa"),
+    ("karikal", "karaikal"), ("stalingrad", "volgograd"),
+    ("batavia", "jakarta"), ("kampuchea", "cambodia"),
+    ("byzantium", "istanbul"), ("edo", "tokyo"),
+    ("canton", "guangzhou"), ("katmandu", "kathmandu"),
+    ("thimpu", "thimphu"),
+    ("chhole", "chole"), ("daal", "dal"),
+    ("gobhi", "gobi"), ("mooli", "muli"),
+    ("pao", "pav"), ("missal", "misal"),
+    ("pohe", "poha"), ("uppuma", "upma"),
+    ("kheema", "keema"), ("kabab", "kebab"),
+    ("pakoda", "pakora"), ("bhajia", "bhajiya"),
+    ("rabdi", "rabri"), ("faluda", "falooda"),
+    ("chhas", "chaas"), ("sharbat", "sherbet"),
+    # P44-EXTRACT-RAG: the renamed-place list continued
+    # (Maharashtra/Gujarat/Rajasthan/Punjab/Haryana/
+    # Uttarakhand/Bihar/Bengal/Assam/Kerala/Tamil old
+    # names, Bangladesh renames, Tiflis/Erivan/Frunze/
+    # Stalinabad/Tsaritsyn, Kyiv/Kharkiv/Odesa/Lviv
+    # spellings, old China spellings, Danzig/Breslau/
+    # Konigsberg/Reval/Wilno/Cracow/Praha/Warszawa) and
+    # food transliteration spellings of the same word.
+    # Islamabad/Anantnag stays out — a rival capital.
+    ("sholapur", "solapur"), ("nasik", "nashik"),
+    ("ahmednagar", "ahilyanagar"), ("broach", "bharuch"),
+    ("cambay", "khambhat"), ("ajmere", "ajmer"),
+    ("jeypore", "jaipur"), ("ferozepore", "ferozepur"),
+    ("jullundur", "jalandhar"), ("hissar", "hisar"),
+    ("sonepat", "sonipat"), ("hardwar", "haridwar"),
+    ("mussorie", "mussoorie"), ("chapra", "chhapra"),
+    ("maldah", "malda"), ("srirampur", "serampore"),
+    ("sibsagar", "sivasagar"), ("coorg", "kodagu"),
+    ("kovai", "coimbatore"), ("kadalur", "cuddalore"),
+    ("ujjayini", "ujjain"), ("gwaliyar", "gwalior"),
+    ("nimach", "neemuch"), ("chittagong", "chattogram"),
+    ("comilla", "cumilla"), ("barisal", "barishal"),
+    ("jessore", "jashore"), ("tiflis", "tbilisi"),
+    ("erivan", "yerevan"), ("frunze", "bishkek"),
+    ("stalinabad", "dushanbe"), ("tsaritsyn", "volgograd"),
+    ("kiev", "kyiv"), ("kharkov", "kharkiv"),
+    ("odessa", "odesa"), ("lvov", "lviv"),
+    ("nanking", "nanjing"), ("chungking", "chongqing"),
+    ("amoy", "xiamen"), ("foochow", "fuzhou"),
+    ("tientsin", "tianjin"), ("mukden", "shenyang"),
+    ("danzig", "gdansk"), ("breslau", "wroclaw"),
+    ("konigsberg", "kaliningrad"), ("reval", "tallinn"),
+    ("wilno", "vilnius"), ("cracow", "krakow"),
+    ("praha", "prague"), ("warszawa", "warsaw"),
+    ("khichri", "khichdi"), ("alu", "aloo"),
+    ("pyaz", "pyaaz"), ("dhania", "dhaniya"),
+    ("amchoor", "amchur"), ("shira", "sheera"),
+    ("khir", "kheer"), ("sondesh", "sandesh"),
+    ("loochi", "luchi"), ("aviyal", "avial"),
+    ("aappam", "appam"), ("pittu", "puttu"),
+    ("ilish", "hilsa"), ("pulav", "pulao"),
+    ("kachauri", "kachori"), ("gujia", "gujiya"),
+    ("tahri", "tehri"),
     ("ok", "okay"), ("viz", "namely"),
     ("hrs", "hour"), ("yrs", "year"), ("mos", "month"),
     ("mins", "minute"), ("secs", "second"), ("g", "gram"),
@@ -2081,6 +2592,53 @@ _SPACE_COMPOUNDS = {
         "on|line", "take|away", "anti|virus",
         "micro|finance", "up|to", "pay|slip",
         "mark|sheet", "auto|rickshaw",
+        # P39-EXTRACT-RAG: log out beside log in (P36).
+        "log|out",
+        # P40-EXTRACT-RAG: sign in beside sign up, off line
+        # beside on line, and the everyday joined/spaced
+        # pairs a searcher types either way.
+        "sign|in", "back|up", "off|line", "cell|phone",
+        "smart|watch", "hand|bag", "sun|glasses",
+        "tooth|brush", "good|night", "good|morning",
+        "thank|you", "new|year",
+        # P41-EXTRACT-RAG: everyday joined/spaced pairs a
+        # searcher types either way (backpack/back pack,
+        # download/down load, checkout/check out).
+        "back|pack", "down|load", "chat|bot", "check|out",
+        "feed|back", "super|market", "earth|quake",
+        "play|ground", "work|place", "market|place",
+        # P42-EXTRACT-RAG: everyday joined/spaced pairs a
+        # searcher types either way (upload/up load,
+        # toothpaste/tooth paste, microwave/micro wave).
+        "up|load", "hair|cut", "tooth|paste", "sun|screen",
+        "lip|stick", "make|up", "hand|shake", "eye|brow",
+        "fore|head", "dish|washer", "micro|wave",
+        "book|shelf", "bed|sheet", "rain|coat",
+        "volley|ball", "chess|board", "wall|paper",
+        "wrist|watch",
+        # P43-EXTRACT-RAG: everyday joined/spaced pairs a
+        # searcher types either way (handwash/hand wash,
+        # buttermilk/butter milk, xray/x ray).
+        "hand|wash", "face|wash", "body|wash", "dish|wash",
+        "head|phone", "dust|bin", "dumb|bell",
+        "shuttle|cock", "suit|case", "band|aid",
+        "sauce|pan", "butter|milk", "jal|jeera",
+        "sugar|cane", "water|melon", "musk|melon",
+        "pine|apple", "beet|root", "wheat|grass", "x|ray",
+        # P44-EXTRACT-RAG: everyday joined/spaced pairs a
+        # searcher types either way (earphone/ear phone,
+        # powerbank/power bank, icecream/ice cream).
+        "ear|phone", "ear|bud", "power|bank", "mouse|pad",
+        "web|cam", "pen|drive", "memory|card", "sim|card",
+        "debit|card", "credit|card", "gift|card",
+        "boarding|pass", "id|card", "ration|card",
+        "pressure|cooker", "washing|machine",
+        "ceiling|fan", "table|fan", "exhaust|fan",
+        "water|purifier", "ice|cream", "cold|coffee",
+        "peanut|butter", "coconut|water", "lunch|box",
+        "tiffin|box", "story|book", "comic|book",
+        "hair|fall", "weight|loss", "blood|test",
+        "blood|sugar", "heart|rate",
     )
 }
 _SPACE_COMPOUND_JOINED = {
@@ -2135,6 +2693,12 @@ _PREFILTER_FORMS: dict[str, tuple[str, ...]] = {
     "admit": ("hall ticket", "Hall ticket"),
     "kmph": ("km/h", "KM/H", "kilometres per hour",
              "kilometers per hour"),
+    # P39-EXTRACT-RAG: document spellings of the folded
+    # non-veg / rakhi terms.
+    "nonvegetarian": ("non-veg", "non veg", "Non-veg",
+                      "non vegetarian", "Non vegetarian"),
+    "rakhi": ("raksha bandhan", "Raksha bandhan"),
+    "raksha": ("rakhi", "Rakhi"),
     "kilometres": ("kmph", "KMPH", "km/h"),
     "eg": ("e.g.", "e.g"),
     # P36-EXTRACT-RAG: document spellings of the form

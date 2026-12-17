@@ -11,7 +11,12 @@ import { apiDelete, apiFetch, apiPatch, apiPost, getApiBaseUrl } from '../../sha
 import { addResponseOutline, finalizeMarkdownRender, renderMarkdown } from '../../shared/markdown.js';
 import { validArtifactId, validArtifactRevisionId } from '../../shared/artifact_ids.js';
 import { PROVIDER_COLORS } from '../../shared/constants.js';
-import { isDataChartMime, renderDataChart } from './data_chart.js';
+// P40-PERF: the chart renderer (9.9 KB raw / ~3.1 KB gz) is only
+// needed when a message actually carries a chart artifact, so it
+// loads on first chart (the react/figure artifact precedent below)
+// instead of riding every first load. The mime check stays inline.
+const isDataChartMime = (mime) => mime === 'application/vnd.sangam.bar-chart+json'
+  || mime === 'application/vnd.sangam.line-chart+json';
 import { getSetting } from '../../shared/settings_store.js';
 
 const pendingChatActions = new WeakMap();
@@ -1097,14 +1102,39 @@ export function showArtifactInNode(node, artifact, { finalized = false, source =
 
   const contentEl = artifactEl.querySelector(".artifact-content");
   let chartData;
+  let chartPending = false;
   const mime = typeof artifact.mime === 'string' ? artifact.mime : '';
   if (contentEl && artifact.content !== undefined) {
     if (chart) {
       const previous = renderedCharts.get(contentEl);
-      if (previous?.content === artifact.content && previous.mime === mime) chartData = previous.chart;
+      if (previous?.content === artifact.content && previous.mime === mime) {
+        chartData = previous.chart;
+        if (previous.pending) {
+          chartPending = true;
+          if (finalized) {
+            previous.wire = () => wireArtifactActions(
+              artifactEl, artifact, { source, chart: previous.chart });
+          }
+        }
+      }
       else {
-        chartData = renderDataChart(contentEl, artifact.content);
-        renderedCharts.set(contentEl, { content: artifact.content, mime, chart: chartData });
+        // P40-PERF: lazy renderer; the content token guards a stale
+        // render landing after a newer artifact replaced this one.
+        chartPending = true;
+        const wanted = { content: artifact.content, mime, chart: null, pending: true, wire: null };
+        renderedCharts.set(contentEl, wanted);
+        import('./data_chart.js').then((mod) => {
+          if (renderedCharts.get(contentEl) !== wanted) return;
+          wanted.chart = mod.renderDataChart(contentEl, artifact.content);
+          wanted.pending = false;
+          if (wanted.wire) wanted.wire();
+          else if (finalized) wireArtifactActions(artifactEl, artifact, { source, chart: wanted.chart });
+        }).catch(() => {
+          wanted.pending = false;
+          if (renderedCharts.get(contentEl) === wanted) {
+            contentEl.textContent = 'Chart data is unavailable.';
+          }
+        });
       }
     } else if (artifact.type === 'react') {
       import('../../shared/react_artifact.js').then((mod) => {
@@ -1125,7 +1155,7 @@ export function showArtifactInNode(node, artifact, { finalized = false, source =
       contentEl.textContent = artifact.content;
     }
   }
-  if (finalized) wireArtifactActions(artifactEl, artifact, { source, chart: chartData });
+  if (finalized && !chartPending) wireArtifactActions(artifactEl, artifact, { source, chart: chartData });
 }
 
 /**
@@ -1927,6 +1957,12 @@ function buildMessageNode(msg, {
       const prompt = lastUser?.content?.trim() || '{{input.q}}';
       const name = `From chat: ${(lastUser?.content || 'answer').slice(0, 60)}`;
       finish = startChatAction(wfBtn);
+      // P40-AUTO-AGENT: one key per button intent, kept while the
+      // outcome is unknown so a retry cannot create it twice.
+      if (!wfBtn.dataset.intentKey) {
+        wfBtn.dataset.intentKey = globalThis.crypto?.randomUUID?.()
+          || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      }
       const res = await apiFetch('/workflows', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1934,11 +1970,13 @@ function buildMessageNode(msg, {
           name,
           definition: { nodes: [{ id: 'prompt', type: 'llm', config: { prompt } }], edges: [] },
           trigger: 'manual',
+          idempotency_key: wfBtn.dataset.intentKey,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `Workflow creation failed (${res.status})`);
-      showToast({ type: 'success', title: 'Workflow created', message: `"${name}" is ready in Work → Workflows.` });
+      delete wfBtn.dataset.intentKey;
+      showToast({ type: 'success', title: data.deduplicated ? 'Already created' : 'Workflow created', message: `"${name}" is ready in Work → Workflows.` });
       if (node.getClientRects().length && getActiveTabId() === initiatingTab) showToolSection('work', 'workflows');
     } catch (err) {
       showToast({ type: 'error', title: 'Workflow failed', message: err?.message || String(err) });

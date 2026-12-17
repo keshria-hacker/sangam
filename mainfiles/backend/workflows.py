@@ -3831,6 +3831,51 @@ async def ai_assist(mode: str, description: str,
 
             draft_definition = {**draft_definition,
                                 "edges": [_edge(e) for e in _edges]}
+        # P43-AUTO-AGENT weaker-model repair: numeric node ids and
+        # edge endpoints (steps numbered 1, 2, 3), cased/hyphenated
+        # step types ("Trigger", "http-fetch") and a config nested
+        # as a JSON string are shape slips, not new steps. Normalise
+        # only unambiguous forms — a type maps only when the
+        # normalised name is a real step type, a config only when it
+        # parses to an object — then full validation below decides.
+        # Still never saved, never activated.
+        _nodes = draft_definition.get("nodes")
+        if isinstance(_nodes, list):
+            def _node(node):
+                if not isinstance(node, dict):
+                    return node
+                node = dict(node)
+                if isinstance(node.get("id"), (int, float)) \
+                        and not isinstance(node.get("id"), bool):
+                    node["id"] = str(int(node["id"])) \
+                        if float(node["id"]).is_integer() \
+                        else str(node["id"])
+                if isinstance(node.get("type"), str):
+                    _type = node["type"].strip().lower() \
+                        .replace("-", "_").replace(" ", "_")
+                    if _type in NODE_TYPES:
+                        node["type"] = _type
+                if isinstance(node.get("config"), str):
+                    _config = _loads_tolerant(node["config"])
+                    if isinstance(_config, dict):
+                        node["config"] = _config
+                return node
+
+            draft_definition = {**draft_definition,
+                                "nodes": [_node(n) for n in _nodes]}
+        _edges = draft_definition.get("edges")
+        if isinstance(_edges, list):
+            def _endpoint(value):
+                if isinstance(value, (int, float)) \
+                        and not isinstance(value, bool):
+                    return str(int(value)) \
+                        if float(value).is_integer() else str(value)
+                return value
+
+            draft_definition = {**draft_definition, "edges": [
+                {**e, "from": _endpoint(e.get("from")),
+                 "to": _endpoint(e.get("to"))}
+                if isinstance(e, dict) else e for e in _edges]}
     # The draft must pass the same validation as a hand-built flow
     # before it ever reaches the canvas.
     validate_definition(draft_definition)
@@ -5526,32 +5571,7 @@ def parse_workflow_bundle(bundle: object) -> tuple[str, dict]:
     return name, definition
 
 
-def _version_id() -> str:
-    return uuid.uuid4().hex[:12]
-
-
-try:
-    from sqlalchemy import DateTime as _DateTime
-    from sqlalchemy import Integer as _Integer
-    from sqlalchemy import String as _String
-    from sqlalchemy import Text as _Text
-    from sqlalchemy.orm import Mapped as _Mapped
-    from sqlalchemy.orm import mapped_column as _mapped_column
-
-    from .database import Base as _Base
-
-    class WorkflowVersion(_Base):
-        """Previous definition snapshot taken on every update."""
-
-        __tablename__ = "workflow_versions"
-
-        id: _Mapped[str] = _mapped_column(_String(12), primary_key=True, default=_version_id)
-        workflow_id: _Mapped[str] = _mapped_column(_String(32), index=True)
-        user_id: _Mapped[str] = _mapped_column(_String(64), index=True)
-        version: _Mapped[int] = _mapped_column(_Integer, default=1)
-        name: _Mapped[str] = _mapped_column(_String(200), default="")
-        definition_json: _Mapped[str] = _mapped_column(_Text, default="{}")
-        created_at: _Mapped[datetime] = _mapped_column(
-            _DateTime, default=lambda: datetime.now(UTC).replace(tzinfo=None))
-except Exception:  # pragma: no cover - sqlalchemy always present in app
-    WorkflowVersion = None  # type: ignore[assignment]
+# P41-PERF: WorkflowVersion lives in backend.workflow_models (light
+# table module); re-exported here so importers are unchanged.
+from .workflow_models import WorkflowVersion  # noqa: F401,E402
+from .workflow_models import _version_id  # noqa: F401,E402 — historical name

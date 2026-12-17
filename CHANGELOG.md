@@ -1,5 +1,347 @@
 # Sangam changelog
 
+## Phase 44 (2026-12-17)
+- Spreadsheet: the database family (DAVERAGE/DCOUNT/
+  DCOUNTA/DGET/DMAX/DMIN/DPRODUCT/DSTDEV/DSTDEVP/
+  DSUM/DVAR/DVARP, with computed criteria evaluated
+  per record) and the matrix family (MMULT/
+  MINVERSE/MDETERM/MUNIT, spilling) — 16 functions,
+  KNOWN_FUNCTIONS 397→413, both engines,
+  LibreOffice-verified both directions. Detail:
+  `docs/planning/phase44/P44-OFFICE.md`.
+- Search/extraction: renamed places continued (Maharashtra/
+  Gujarat/Rajasthan/Punjab/Haryana/Uttarakhand/Bihar/Bengal/
+  Assam/Kerala/Tamil old names, Bangladesh renames, Tiflis/
+  Erivan/Frunze/Stalinabad/Tsaritsyn, Kyiv/Kharkiv/Odesa/
+  Lviv, old China spellings, Danzig/Breslau/Konigsberg/
+  Reval/Wilno/Cracow/Praha/Warszawa), food transliterations,
+  Indian everyday acronyms (IMPS/RTGS/MICR/TCS/HSN/CIN/ROC/
+  MCA/UGC/AICTE/NAAC/NTA/CUET/CLAT/ICDS/NHM/NHAI/FCI/NABARD/
+  SIDBI/DRDO/ONGC/BHEL/EPFO/PMAY/APY/IDV/NCB/RRB/IBPS/VPA/
+  NACH/ECS) and joined/spaced compounds folding; DC/scholarly
+  metadata identity (contributor/format/identifier/type,
+  book/series/edition, abstract/fulltext links stated never
+  fetched, report institution/patent country), multi-image
+  figures, dl>div definition structure, disabled fieldset/
+  option/optgroup and option value/label honesty, structured
+  job/course/book/dataset/person/organisation fields,
+  labelled-entry/bank-statement chunk context; citation
+  folding normalized, never exact. Detail:
+  `docs/planning/phase44/P44-EXTRACT-RAG.md`.
+- Automation/agent: custom-agent create, import, duplicate and
+  diary exactly-once (one claimed intent, pre-effect refusals,
+  exact text shown once, stored replays secret-scrubbed); share
+  rotate mints one token per intent and a replay cannot re-show
+  or kill the shown link; knowledge-source attach, import/
+  duplicate name allocation and agent version bumps serialise
+  instead of racing; concurrent message annotate upserts one
+  row instead of 500-ing the loser; crew worker saves no longer
+  fall back to a stale last-writer-wins overwrite. Detail:
+  `docs/planning/phase44/P44-AUTO-AGENT.md`.
+- UI round 37: Calendar/Email/Automations unseen-state honesty
+  (failed calendar navigation keeps the shown period labelled,
+  malformed rows normalised everywhere, email connect retry
+  retests the saved account instead of duplicating it, toolbar
+  siblings disable together, automations refresh/history keep
+  shown cards labelled with retry), calendar default-view
+  setting (settings 173→174), mobile 44px calendar/email/
+  automation targets at 360/390/430.
+  Detail: `docs/planning/phase44/P44-UI37.md`.
+- 8 new no-AI everyday tools (roti batch, chai cups,
+  paneer batch, dung cakes, handloom sarees, ration kit,
+  cooler water, dry-fruit boxes) — exact Decimal/paise
+  arithmetic on user-entered rates, plain refusals
+  (including no live ration price or entitlement), agent
+  exposure for all eight (password maker still excluded).
+  Detail: `docs/planning/phase44/P44-CREATIVE-EVERYDAY.md`.
+- Performance/mobile/stress: the Runs tab's 5 s crew-detail poll
+  (every worker's result + diff, re-rendered each tick) now
+  revalidates by ETag — unchanged crew answers 304/0 B, the
+  render and review-note drafts stay untouched, and the poll is
+  single-flight on slow links. Every conditional poll answer
+  (settings, approvals, plan, background turns, runs, monitor,
+  data-analysis, media jobs, crew) is serialised once instead of
+  twice (~a third less CPU per answer and per 304). The static
+  gzip cache compresses each file exactly once under concurrent
+  cold load with exact byte accounting (it double-counted
+  1.9–2.9 MB per 0.85 MB held, evicting early and re-paying
+  level-9 compression on warm reloads). Ops strip is
+  single-flight and skips identical repaints; `max-age`/SWR
+  declined again (freshness after a pull outranks one 304
+  request). First-load unchanged 440,908 B gz. Detail:
+  `docs/planning/phase44/P44-PERF-STRESS.md`.
+- Docs accuracy (P44-DOCS) vs the Phase 43-close tree:
+  ARCHITECTURE shared modules 32→33 (`settings_core.js`
+  row + lazy-schema note) and extension paragraph 41→49
+  theme tokens with current group counts, §12.1 Phase 42
+  milestone restored in sequence, TEST_EVIDENCE head
+  Phase 34→39 close-record label, repo-coverage standing
+  limits (QR pairing works on a real phone; tiny local
+  model live-tested; online providers/engines/Docker
+  still unexercised), coverage snapshot push-clause
+  de-duplicated + link-device retest truth, extension
+  CONTRACT settings pipeline names the `settings_core.js`
+  regeneration step, docs/DESIGN re-read. Shape
+  unchanged: 1,329 `/api` routes, 111 route modules, 184
+  tables, 636 test files (630 top-level), 157 frontend
+  JS, 173 settings, first-load 440,908 B gz, counts
+  729/4/0. Phase 38 is on GitHub (`5152b7be`) and pulled;
+  Phase 39–43 local only. Detail:
+  `docs/planning/phase44/P44-DOCS.md`.
+
+## Phase 43 (2026-12-17)
+- Spreadsheet: SUBTOTAL/AGGREGATE (filtered totals,
+  hidden-row and nested-subtotal rules,
+  ignore-errors array form), AMORDEGRC/AMORLINC
+  (French depreciation, closing the P42 leftover),
+  ISERR/ERROR.TYPE — 6 functions, KNOWN_FUNCTIONS
+  391→397, both engines, LibreOffice-verified both
+  directions; ROW/COLUMN of a range returns its
+  numbers as an array and error literals parse as
+  error values. Detail:
+  `docs/planning/phase43/P43-OFFICE.md`.
+- Search/extraction: renamed places continued (MP/
+  Gujarat/Rajasthan/UP/Goa old names, Stalingrad/Batavia/
+  Kampuchea/Byzantium/Edo/Canton), food transliterations,
+  Indian everyday acronyms (HSRP/RAC/UAN/ESIC/CGHS/BPL/
+  EWS/OBC/GSTIN/NOC/CKYC/NPA/KCC/MGNREGA/PDS/PHC/CHC/IPD/
+  NICU/EEG/USG/CBC/LFT/KFT/TSH/PMJAY; longest acronym
+  phrase matches first so GST cannot break GSTIN) and
+  joined/spaced compounds folding; scholarly/DC metadata
+  identity (arXiv/patent/report/dissertation/coverage/
+  relation/source/author institution), image-map area
+  links in markdown, `<menu>` list structure, checkbox/
+  radio value + unlabelled state, structured course/
+  product/restaurant fields, labelled-entry/bank-
+  statement chunk context; citation folding normalized,
+  never exact. Detail:
+  `docs/planning/phase43/P43-EXTRACT-RAG.md`.
+
+- Automation/agent: project spec create, chain converge, bug
+  create/fix/verify and idea create/advance exactly-once (one
+  claimed intent, pre-effect refusals, one chain mutation per
+  pipeline shared with engineering routes); a verified bug can
+  no longer be flipped by a later verdict; test-command output
+  secret-scrubbed at the source; Windows backslash test-command
+  paths split correctly; deferred-approval decisions apply
+  exactly once under a lock; weaker-model draft repair for
+  numeric ids, cased/hyphenated step types and string configs
+  (drafts still never saved or activated). Detail:
+  `docs/planning/phase43/P43-AUTO-AGENT.md`.
+- UI round 36: Analytics/Setup presets/Workspace presets honesty
+  (failed refresh keeps shown usage labelled, failed re-preview
+  keeps the earlier preview, apply/undo refresh failure named,
+  preset load retry), usage-screen default-range setting
+  (settings 172→173), mobile 44px analytics controls.
+  Detail: `docs/planning/phase43/P43-UI36-CUSTOM.md`.
+- 8 new no-AI everyday tools (samosa batch, kite batch,
+  leaf plates, broom batch, cotton wicks, jute bags,
+  metro card, filter candle) — exact Decimal/paise
+  arithmetic on user-entered rates, plain refusals
+  (including no live metro fare), agent exposure for all
+  eight (password maker still excluded). Detail:
+  `docs/planning/phase43/P43-CREATIVE-EVERYDAY.md`.
+- Performance/mobile/stress: the full settings schema (labels,
+  descriptions, categories for 172 settings) no longer loads on
+  first paint — a generated eager core (defaults, validation,
+  keys, output styles) replaces it and the schema loads with
+  the Settings page; first-load 452,886 -> 440,586 B gz
+  (headroom 2,114 -> 14,414 B, budget unchanged, same request
+  count). Phone polls (data-analysis, motion, chat background,
+  approvals) are single-flight on slow links instead of stacking
+  overlapping requests. Crew reruns are exactly-once per worker
+  (no two agents in one worktree) and rerun spend increments
+  atomically instead of overwriting from a stale row. Detail:
+  `docs/planning/phase43/P43-PERF-MOBILE-STRESS.md`.
+- Docs accuracy (P43-DOCS) vs the Phase 42-close tree:
+  runbook head + link-device status (QR pairing works on a
+  real phone; mobile-quality/laptop chat retests pending)
+  and repo-coverage pointer now Phase 39–42 local only,
+  README + docs/DESIGN line-spacing truth (`lineHeight`
+  shipped since P38-CUSTOMIZE, no longer "no choice yet"),
+  root DESIGN UI34-before-UI35 seam de-duplicated,
+  coverage snapshot Phase 42 clause added. Shape
+  unchanged: 1,329 `/api` routes, 111 route modules, 184
+  tables, 630 test files (624 top-level), 172 settings,
+  first-load 452,886 B gz, counts 729/4/0. Phase 38 is on
+  GitHub (`5152b7be`) and pulled; Phase 39–42 local only.
+
+## Phase 42 (2026-12-17)
+- Spreadsheet: bond-coupon family (PRICE/YIELD,
+  COUP*, DURATION/MDURATION, ACCRINT/ACCRINTM,
+  ODDF*/ODDL*, PRICEDISC/YIELDDISC/PRICEMAT/
+  YIELDMAT — 20 functions, KNOWN_FUNCTIONS
+  371→391) — both engines, LibreOffice-verified
+  both directions (ODDF* preserved there but not
+  calculable; documented Excel structure used).
+- Search/extraction: renamed places continued, river/food
+  transliterations, network/app/medical acronyms and
+  joined/spaced compounds folding; citation
+  volume/issue/pages/ISSN/ISBN/publisher/section
+  metadata, video chapter/description/default track
+  honesty, structured vehicle/book/person/event/software/
+  medical/place fields, agenda/day/diary/chat/timeline
+  chunk context; citation folding normalized, never exact.
+- Automation/agent: group-chat turn/redo, podcast
+  create/script, typed-decision ask/photo, two-axis code
+  review, media-graph run and engineering
+  create/advance/chain run/review/fix/finish exactly-once
+  with worst-case budget reserve before the claim and CAS
+  transitions; local/free models never cap-refused through
+  the single-call helper; secret-scrub siblings closed
+  (group/podcast/typed/engineering error text). Detail:
+  `docs/planning/phase42/P42-AUTO-AGENT.md`.
+- UI round 35: Learn/Image/Budgets honesty (progress/scope
+  failures named, typed milestone/vary words kept, re-run
+  fires once, 0 budget cap is a cap), code-lines-wrap
+  setting (172 settings), mobile 44px at 360/390/430px.
+  First-load 452,886 B gz; counts 729/4/0; local only.
+- 8 new no-AI everyday tools (banana dozen, papad packs,
+  idli plates, panipuri plates, masala packets, rakhi
+  batch, bangle sets, mango crate) — exact Decimal/paise
+  arithmetic on user-entered rates, plain refusals, agent
+  exposure for all eight (password maker still excluded).
+- Performance/stress: web search with no provider key is
+  bounded by one 10 s deadline (was 23 s worst, p50 10.4 s to
+  fail), slow failures fail fast plainly for 60 s, concurrent
+  identical searches share one upstream request;
+  `/openapi.json` generates exactly once and repeats serve
+  cached bytes/gzip with ETag/304 (schema byte-identical for this batch alone);
+  data-analysis run poll and motion watcher revalidate by
+  ETag.
+- Docs accuracy (P42-DOCS) vs the Phase 41-close tree:
+  ARCHITECTURE tree diagram (32 shared modules, 624 test
+  files / 618 top-level) and §12.1 supersedes pointer,
+  root DESIGN UI34 clause + message spacing, docs/DESIGN
+  re-read, coverage snapshot push clause de-duplicated.
+  Shape unchanged: 624 test files (618 top-level), 171
+  settings, first-load 452,594 B gz, counts 729/4/0.
+  Phase 38 is on GitHub (`5152b7be`) and pulled; Phase
+  39–41 local only. QR pairing works on a real phone;
+  laptop chat and mobile-quality retests still pending.
+- Milestone: 8,563 passed-equivalent / 0 genuine / 112
+  skipped of 8,700 collected, reconciled in 24 sections +
+  integration (raw 8,558 passed / 30 failed / 112 skipped:
+  25 known virtual-adapter LAN environment failures + 4
+  seam failures fixed and delta-verified + 1 split-run
+  artifact proven standalone; no single green full run
+  claimed); browser tabs 406 PASS + smoke 155 PASS, gates
+  green. Shape: 630 test files (624 top-level), 172
+  settings, first-load 452,886 B gz; counts 729/4/0.
+  Phase 38 pushed `5152b7be` and pulled; Phase 39–42
+  local only, no push.
+
+## Phase 41 (2026-12-17)
+
+- Spreadsheet: distribution family + DOLLAR/FIXED (75
+  functions, KNOWN_FUNCTIONS 296→371) — both engines,
+  LibreOffice-verified both directions.
+- Search/extraction: renamed places, acronyms,
+  transliterations/compounds folding; extraction honesty;
+  citation folding normalized, never exact.
+- Automation/agent: trigger/integration/budget
+  exactly-once, complete_text spend-family budget gates,
+  CAS transitions.
+- UI round 34: Studio/Polish/Notifications honesty,
+  message-spacing setting (171 settings), mobile 44px.
+- 8 new no-AI everyday tools (egg tray, tuition classes,
+  coconut sale, rangoli powder, mehndi cones, agarbatti
+  packs, diya batch, sugarcane juice).
+- Performance: extension-registry fsync storm 168→0,
+  disabled skill-pack re-enable bug fixed, startup
+  deferral, ETag conditional polls, media settle
+  exactly-once, crew worker merge.
+- Milestone: 8,501 passed-equivalent / 0 genuine / 112 skipped of 8,640 collected (raw
+  8,490/38/112: 25 virtual-LAN + 2 Ollama-environment + 11
+  seam failures fixed and delta-verified); tabs 406 +
+  smoke 155, gates green; counts 729/4/0.
+- Final shape: 624 test files (618 top-level), 171
+  settings, first-load 452,594 B gz, counts 729/4/0.
+  Phase 38 is on GitHub (`5152b7be`) and pulled; Phase
+  39–41 local only. QR pairing works on a real phone;
+  laptop chat and mobile-quality retests still pending.
+
+## Phase 40 (2026-12-17)
+
+- Spreadsheet: regression family (SLOPE/INTERCEPT/
+  CORREL/FORECAST/TREND/GROWTH/LINEST/LOGEST, COVAR
+  family, STANDARDIZE, FISHER pair), hyperbolic and
+  reciprocal trig, and the math/text tail (SQRTPI,
+  FACTDOUBLE, MULTINOMIAL, SERIESSUM, COMBINA,
+  PERMUTATIONA, ROMAN/ARABIC, BASE/DECIMAL, BIT*,
+  UNICHAR/UNICODE) — both engines, LibreOffice-verified
+  both directions, regression arrays spill.
+- Search/extraction depth continued; automation/workflow
+  create + AI-assist exactly-once with budget gate.
+- UI round 33: Voice/Media/Teams honesty, phone floors
+  completed, inspector panel width setting (170 settings).
+- 8 new no-AI everyday tools; conditional polls (ETag/304)
+  + hidden-tab guards, chart renderer lazy-loads.
+- Milestone: 8,429 passed-equivalent / 0 genuine /
+  112 skipped of 8,568 collected (raw 8,418/38/112: 25
+  virtual-LAN + 2 Ollama-environment + 11 seam failures
+  fixed); tabs 406 + smoke 155, gates green; counts 729/4/0.
+- Whole-night A-to-Z testing: white box 1,329 operations
+  0 server errors, black box 15 destinations 0 page
+  errors, conditional/utilization/memory/performance/
+  security/requirements measured; 3 defects fixed
+  (rate limiter double-counted signed-in browser
+  requests, limiter memory leak, over-long search query
+  now a plain message).
+- Live tiny local model (Ollama + qwen2.5:0.5b, 491 MB):
+  A-to-Z 54 checks, 49 pass, rest explained; agent and
+  automation runs now work on a local model, and a free
+  local model is priced known-zero so a budget cap never
+  refuses it.
+- Final shape: 618 test files (612 top-level), 170
+  settings, first-load 452,364 B gz, counts 729/4/0.
+  Phase 38 is on GitHub (`5152b7be`) and pulled; Phase
+  39–40 local only. QR pairing works on a real phone;
+  laptop chat and mobile-quality retests still pending.
+
+## Phase 39 (2026-12-16)
+
+- Spreadsheet: classic financial/statistical tail
+  (SKEW/KURT, DOLLARDE/FR, FVSCHEDULE, CUMIPMT,
+  TBILL family and more) — both engines, LibreOffice-
+  verified; IPMT type-1 first-period defect fixed.
+- Search/extraction: renamed places continued,
+  everyday acronyms, file-upload/link/caption/
+  frontmatter honesty, structured fields stated.
+- Image vary/upscale/inpaint/outpaint/edit/generate/
+  rerun exactly-once with budget gate; no duplicate
+  spend or attachment on retry.
+- UI round 32: Email/Calendar unseen-state honesty.
+  The "+" menu is the user's (Start-here/hidden),
+  saved themes capture the tab bar, letter spacing,
+  exact chat width; 168 settings.
+- 8 new no-AI everyday tools (laundry, generator,
+  tent hire, crochet, pickle, tractor, flour mill,
+  borewell).
+- Startup table-split deferral; email-send/ledger/
+  hunt/team/crawl races claimed exactly once.
+- Milestone: 8,344 passed-equivalent / 0 genuine /
+  112 skipped of 8,481; tabs 406 + smoke 155; counts
+  729/4/0. Phase 38 pushed 2026-12-16 (`5152b7be`) and
+  pulled by the owner; Phase 39 local only.
+- Late defect fixes (same evening, real laptop/phone
+  evidence): Auto chat now falls back to a working/local
+  model instead of dying on a dead online pick; plain
+  one-line model box ('Key linked', capabilities one step
+  deeper); calm composer with secondary controls behind
+  More; chat history survives an upgraded database;
+  background artwork everywhere (new Background shows
+  setting, 169 settings). Phone: 44px touch targets,
+  16px form text, calmer tab/Settings layout, artwork
+  first-load −54%, warm reloads revalidate (304) instead
+  of re-downloading, slower idle polling. QR pairing
+  works on a real phone (2026-12-16); mobile quality and
+  laptop chat retests still pending. Desktop-app
+  end-stage requirement recorded; packaging gate stands.
+  Delta: new tests 20 passed, neighbours 356 passed,
+  tabs 406 + smoke 155, first-load 453,796 B gz, 610
+  test files; counts 729/4/0.
+
 ## Phase 38 (2026-12-16)
 
 - Spreadsheet: A-variants, MIRR/EFFECT/NOMINAL, DAYS360
