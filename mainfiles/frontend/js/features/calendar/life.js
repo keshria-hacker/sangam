@@ -679,6 +679,14 @@ export function renderEverydaySection(container) {
           <option value="ration_kit">Ration kit (ration 5 people, rice 5 kg a person at ₹3 per kg)</option>
           <option value="cooler_water">Cooler water (cooler tank 40 litres, uses 5 litres an hour, run 12 hours)</option>
           <option value="dry_fruit_boxes">Dry-fruit boxes (dry fruit 10 kg, 250 g a box, sell ₹600 a box)</option>
+          <option value="clay_pot_batch">Clay pots (clay pots 100 kg clay, 4 kg clay a pot, sell ₹250 each)</option>
+          <option value="notebook_bundle">Notebook bundle (notebooks 40 students, 6 notebooks a student at ₹45 each)</option>
+          <option value="cycle_repair">Cycle repair (cycle repair parts ₹450, labour ₹200, discount 10 percent)</option>
+          <option value="milk_packets">Milk packets (milk packets 2 a day, 500 ml a packet, ₹30 a packet, 30 days)</option>
+          <option value="invitation_cards">Invitation cards (invitations 500 cards at ₹25 a card, envelopes ₹5 each)</option>
+          <option value="seed_packets">Seed packets (seed packets 20 packets, 400 seeds a packet, sprout 75 percent)</option>
+          <option value="vegetable_crates">Vegetable crates (vegetables 20 crates, 15 kg a crate, cost ₹600 a crate, sell ₹60 per kg)</option>
+          <option value="soap_bars">Soap bars (soap 5 kg base, 100 g a bar, sell ₹60 a bar)</option>
           <option value="regex">Test a pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">

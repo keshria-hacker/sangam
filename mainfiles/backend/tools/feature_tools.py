@@ -2053,7 +2053,24 @@ everyday_tool_tool = ToolDefinition(
         "water and refills (cooler_water, like 'cooler tank "
         "40 litres, uses 5 litres an hour, run 12 hours'), "
         "dry fruit boxes (dry_fruit_boxes, like 'dry fruit "
-        "10 kg, 250 g a box'); "
+        "10 kg, 250 g a box'), clay pots from clay "
+        "(clay_pot_batch, like 'clay pots 100 kg clay, 4 kg "
+        "clay a pot'), a notebook bundle for students "
+        "(notebook_bundle, like 'notebooks 40 students, 6 "
+        "notebooks a student at ₹45 each'), a cycle repair "
+        "estimate (cycle_repair, like 'cycle repair parts "
+        "₹450, labour ₹200'), milk packets a day "
+        "(milk_packets, like 'milk packets 2 a day, 500 ml "
+        "a packet, ₹30 a packet, 30 days'), invitation "
+        "cards with envelopes (invitation_cards, like "
+        "'invitations 500 cards at ₹25 a card'), seed "
+        "packets at the entered sprout rate (seed_packets, "
+        "like 'seed packets 20 packets, 400 seeds a packet, "
+        "sprout 75 percent'), vegetable crates bought a "
+        "crate and sold a kilo (vegetable_crates, like "
+        "'vegetables 20 crates, 15 kg a crate, cost ₹600 a "
+        "crate, sell ₹60 per kg'), soap bars from base "
+        "(soap_bars, like 'soap 5 kg base, 100 g a bar'); "
         "action=colour converts a colour, checks contrast and "
         "shows colour-vision simulations. Passwords and photos "
         "are never done in chat."),
@@ -2188,7 +2205,14 @@ everyday_tool_tool = ToolDefinition(
                                  "paneer_batch", "dung_cakes",
                                  "handloom_sarees",
                                  "ration_kit", "cooler_water",
-                                 "dry_fruit_boxes"]},
+                                 "dry_fruit_boxes",
+                                 "clay_pot_batch",
+                                 "notebook_bundle",
+                                 "cycle_repair", "milk_packets",
+                                 "invitation_cards",
+                                 "seed_packets",
+                                 "vegetable_crates",
+                                 "soap_bars"]},
         "mode": {"type": "string"},
         "other": {"type": "string", "maxLength": 200000},
         "colour": {"type": "string"},
