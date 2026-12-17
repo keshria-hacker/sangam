@@ -6072,8 +6072,21 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
   background:transparent;min-height:36px;padding:var(--space-2) var(--space-3)}
 .composer-more .pill-control:hover{background:var(--bg-hover)}
 .composer-more .settings-hint{display:flex;align-items:center;gap:var(--space-2)}
-.composer-meta{display:flex;align-items:center;gap:var(--space-3);flex-basis:100%;
+/* FIX3-WB: the meta line shares its row with the Format toggle
+   (appended after it by format_toolbar.js). flex-basis:100% forced
+   Format onto a third controls row alone — composer 152px desktop
+   (over the <150px compact pin), 222px mobile with Format squeezed
+   to a 14px sliver. flex:1 keeps counters right-aligned on the
+   same row; Format never shrinks. */
+.composer-meta{display:flex;align-items:center;gap:var(--space-3);flex:1 1 auto;min-width:0;
   justify-content:flex-end;font-size:var(--text-meta);color:var(--text-tertiary)}
+.composer-controls>[data-format-toggle]{flex:none}
+@media (max-width:640px){
+  /* FIX3-WB: the model selector shrinks (name ellipsises) so Send
+     stays on the first controls row instead of wrapping alone. */
+  .composer-controls .model-selector{flex:1 1 0;min-width:0}
+  .composer-controls .model-selector-btn{width:100%}
+}
 .composer-meta .token-counter{border-color:transparent;background:transparent;
   color:var(--text-tertiary);min-height:24px;padding:0 var(--space-2)}
 .composer-meta:not(:has(.composer-provider:not([hidden]))):not(:has([data-plan-pill]:not([hidden]))) .composer-usage{display:none}
@@ -6097,9 +6110,12 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 .chat-failed-turn:hover{color:var(--text-primary)}
 @media(max-width:640px){
   /* One calm row on phones: model + More keep their words, the
-     mode/tools/tune pills go icon-only (title + aria-label remain). */
+     mode/tools/tune pills go icon-only (title + aria-label remain).
+     FIX3-WB: Format keeps its word too — the Q2 rule above already
+     hides pill icons on phones, so hiding this span as well left an
+     empty 14px pill with neither icon nor label. */
   .composer-controls{flex-wrap:wrap}
-  .composer-controls>.pill-control:not(.composer-more-btn)>span{display:none}
+  .composer-controls>.pill-control:not(.composer-more-btn):not([data-format-toggle])>span{display:none}
   .composer-controls .model-provider{display:none}
 }
 
