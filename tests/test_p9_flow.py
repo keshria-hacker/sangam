@@ -87,12 +87,16 @@ def test_empty_chalk_scene_and_calm_transition():
 
 
 def test_flow_words_in_catalogue_full_packs():
-    i18n = _read("shared/i18n_catalogue.js")
+    # P51-PERF-MOBILE lazy split: English eager + one module per pack.
+    catalogue = _read("shared/i18n_catalogue.js")
+    packs = {f.stem: f.read_text(encoding="utf-8")
+             for f in (JS / "shared" / "i18n_packs").glob("*.js")}
     for key in ('"welcome_begin"', '"welcome_back"', '"welcome_tap_hint"'):
-        # English + 12 full scheduled packs + the CATALOGUE_KEYS list.
-        assert i18n.count(key) == 14, (key, i18n.count(key))
-    assert '"welcome_begin": "Begin"' in i18n
-    assert '"welcome_begin": "शुरू करें"' in i18n
+        # English + CATALOGUE_KEYS in the catalogue, 12 full packs.
+        assert catalogue.count(key) == 2, (key, catalogue.count(key))
+        assert sum(key in body for body in packs.values()) == 12, key
+    assert '"welcome_begin": "Begin"' in catalogue
+    assert '"welcome_begin": "शुरू करें"' in packs["hi"]
     welcome = _read("features/auth/welcome.js")
     for key in ("welcome_begin", "welcome_back", "welcome_tap_hint"):
         assert f"t('{key}')" in welcome

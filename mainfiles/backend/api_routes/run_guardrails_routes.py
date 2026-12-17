@@ -20,6 +20,7 @@ from contextlib import suppress
 import uuid
 from datetime import datetime, UTC
 
+from backend.conditional_json import conditional_json
 from backend.plan_annotation import apply_annotations
 from backend.run_board import EDITED_PREFIX
 from backend.run_events import publish_run_event
@@ -434,7 +435,8 @@ async def webhook_trigger(trigger_id: str, request: Request,
 # ------------------------------------------------------- permission inbox
 
 @router.get("/approvals/pending")
-async def list_pending_approvals(db: AsyncSession = Depends(get_db),
+async def list_pending_approvals(request: Request,
+                                 db: AsyncSession = Depends(get_db),
                                  user=Depends(get_current_user)):
     """The permission inbox: pending approval asks for this account,
     newest first. Rows are durable (AgentApproval) and survive a
@@ -456,14 +458,18 @@ async def list_pending_approvals(db: AsyncSession = Depends(get_db),
                 {r.run_id for r in rows if r.run_id}))
         )).scalars().all()
         titles = {r.id: r.title for r in runs}
-    return {"approvals": [
+    # P51-PERF-MOBILE: the Runs "Needs you" inbox refreshes on every
+    # live event; an unchanged pending set (args summaries can be
+    # large) now revalidates by ETag and answers 304/0 B. Payload
+    # shape unchanged; any change is a different ETag + full body.
+    return conditional_json(request, {"approvals": [
         {"id": r.id, "run_id": r.run_id,
          "run_title": titles.get(r.run_id or "", ""),
          "tool": r.tool, "args_summary": r.args_json,
          "status": r.status,
          "created_at": r.created_at.isoformat() if r.created_at else None}
         for r in rows
-    ]}
+    ]})
 
 
 class PlanAnnotationIn(BaseModel):

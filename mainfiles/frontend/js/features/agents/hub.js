@@ -99,9 +99,30 @@ async function wireDelegatePanel(bodyEl) {
   const status = panel.querySelector('[data-delegate-status]');
   const runsEl = panel.querySelector('[data-delegate-runs]');
 
+  let runsEtag = null;
+  let runsInFlight = false;
   async function refreshRuns() {
+    // P51-PERF-MOBILE: single-flight, hidden-aware, conditional —
+    // a locked phone no longer re-downloads the same run rows.
+    if (runsInFlight) return;
+    if (document.hidden && runsEtag) {
+      setTimeout(() => { if (panel.isConnected) refreshRuns(); }, 5000);
+      return;
+    }
+    runsInFlight = true;
     try {
-      const res = await apiFetch('/delegated-runs');
+      const res = await apiFetch('/delegated-runs', {
+        headers: runsEtag ? { 'X-Sangam-If-None-Match': runsEtag } : {},
+      });
+      if (res.status === 304) {
+        // Unchanged and something was running last we saw: keep the
+        // 5 s cadence until a changed answer says otherwise.
+        if (panel.isConnected) {
+          setTimeout(() => { if (panel.isConnected) refreshRuns(); }, 5000);
+        }
+        return;
+      }
+      runsEtag = res.headers.get('etag') || runsEtag;
       const data = await res.json();
       const runs = data.runs || [];
       runsEl.innerHTML = runs.length ? `<div class="lib-list">${runs.map((r) => `
@@ -117,7 +138,10 @@ async function wireDelegatePanel(bodyEl) {
         setTimeout(() => { if (panel.isConnected) refreshRuns(); }, 5000);
       }
     } catch {
+      runsEtag = null; // error render replaces the list; refetch full
       runsEl.innerHTML = '<p class="settings-hint">Could not load delegated tasks.</p>';
+    } finally {
+      runsInFlight = false;
     }
   }
 

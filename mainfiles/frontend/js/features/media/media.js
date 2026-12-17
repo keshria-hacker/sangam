@@ -355,6 +355,7 @@ function announceJobOutcome(statusEl, jobId, kind, jobStatus, error) {
 // announcing the outcome and clearing the pending marker then.
 function watchJob(bodyEl, statusEl, jobId) {
   let approvalAnnounced = false;
+  let jobEtag = null; // P51-PERF-MOBILE: unchanged job -> 304/0 B
   let pollInFlight = false;
   let failures = 0;
   let done = false;
@@ -369,9 +370,17 @@ function watchJob(bodyEl, statusEl, jobId) {
     if (document.hidden || pollInFlight) { schedule(); return; }
     pollInFlight = true;
     try {
-      const data = await (await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`)).json();
+      const res = await apiFetch(`/media-jobs/${encodeURIComponent(jobId)}`, {
+        headers: jobEtag ? { 'X-Sangam-If-None-Match': jobEtag } : {},
+      });
+      // 304 = job unchanged since the last poll: keep watching on
+      // the same cadence, nothing to announce or re-render.
+      const data = res.status === 304 ? null : await res.json();
+      if (res.status !== 304) jobEtag = res.headers.get('etag') || jobEtag;
       failures = 0; delay = 2000;
-      if (!data || typeof data.status !== 'string') {
+      if (res.status === 304) {
+        // unchanged; fall through to reschedule below
+      } else if (!data || typeof data.status !== 'string') {
         // Cannot see a job status at all (e.g. a fixture list
         // response): treat as terminal so the marker cannot stick
         // forever. Nothing to announce without a status.
@@ -381,7 +390,7 @@ function watchJob(bodyEl, statusEl, jobId) {
           loadJobs(bodyEl);
         }
       }
-      if (data.status === 'awaiting_approval' && !approvalAnnounced) {
+      if (data && data.status === 'awaiting_approval' && !approvalAnnounced) {
         // Paused for approval: not terminal — keep polling — but
         // announce once and re-render so the paused state is
         // visible in the list.
@@ -391,7 +400,7 @@ function watchJob(bodyEl, statusEl, jobId) {
           loadJobs(bodyEl);
         }
       }
-      if (TERMINAL_JOB_STATUSES.has(data.status)) {
+      if (data && TERMINAL_JOB_STATUSES.has(data.status)) {
         done = true;
         if (bodyEl.isConnected) {
           announceJobOutcome(statusEl, jobId, data.kind, data.status, data.error);

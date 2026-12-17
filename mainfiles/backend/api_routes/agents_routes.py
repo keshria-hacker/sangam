@@ -28,7 +28,8 @@ from backend.run_history import (
     replay_stream_events,
     step_to_dict,
 )
-from fastapi import Depends, HTTPException
+from backend.conditional_json import conditional_json
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
@@ -1818,7 +1819,8 @@ async def delegate_task(agent_id: str, payload: DelegateIn,  # noqa: PLR0912, PL
 
 
 @router.get("/delegated-runs")
-async def list_delegated_runs(db: AsyncSession = Depends(get_db),
+async def list_delegated_runs(request: Request,
+                              db: AsyncSession = Depends(get_db),
                               current_user=Depends(get_current_user)):
     from ..models import AgentRun
 
@@ -1826,9 +1828,11 @@ async def list_delegated_runs(db: AsyncSession = Depends(get_db),
         AgentRun.user_id == current_user.id,
         AgentRun.kind == "delegated").order_by(
         AgentRun.created_at.desc()).limit(20))).all()
-    return {"runs": [{
+    # P51-PERF-MOBILE: the Agents panel re-polls every 5 s while a
+    # delegated run works; unchanged rows revalidate to 304/0 B.
+    return conditional_json(request, {"runs": [{
         "id": r.id, "title": r.title, "status": r.status,
         "model": r.model, "tokens": r.tokens, "cost_usd": r.cost_usd,
         "error": r.error,
         "created_at": r.created_at.isoformat() if r.created_at else None,
-    } for r in rows]}
+    } for r in rows]})
