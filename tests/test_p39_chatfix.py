@@ -321,8 +321,12 @@ def test_composer_progressive_disclosure_more():
                    "chatTemporaryBtn", "runsBtn"):
         assert marker in more, marker
     primary = HTML[HTML.index('class="composer-controls"'):HTML.index('id="composerMoreBtn"')]
-    for marker in ("modelSelectorBtn", "modeBtn", "toolsBtn", "tuneBtn"):
-        assert marker in primary, marker
+    assert "modelSelectorBtn" in primary
+    # P46-CHAT: Abhishek judged the pill row clutter — Mode/Tools/
+    # Tune joined the secondary controls behind the one More.
+    for marker in ("modeBtn", "toolsBtn", "tuneBtn"):
+        assert marker in more, marker
+        assert marker not in primary, marker
     # P38 customization still governs: hide-rules exist for the moved
     # controls and the More group never resurrects a hidden control.
     for attr in ("show-sources", "show-background", "show-temporary",

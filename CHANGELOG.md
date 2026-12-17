@@ -1,5 +1,30 @@
 # Sangam changelog
 
+## Phase 46 (2026-12-17) — P46-CHAT
+- Chat streaming fixed at the root: provider replies were
+  buffered whole (`aiter_bytes(chunk_size=65536)` — httpx holds
+  bytes until 64 KiB/EOF) and arrived all at once; now tokens
+  stream as generated on every provider path incl. local/Ollama
+  and Auto fallback, structured-fallback prose streams with a
+  directive holdback, SSE declares no-buffering, frontend paints
+  per animation frame. Measured with qwen2.5:0.5b: before, all
+  deltas in one instant; after, first token then deltas spread
+  over generation; Chromium DOM grew in 11 samples, 0 page
+  errors.
+- One expandable Thinking/activity panel (Claude/ChatGPT
+  pattern): single pulsing dot, no typing dots, live honest
+  steps (model, routing, fallback, search, tools) plus provider
+  reasoning when given — never invented; expand/collapse
+  remembered; settles to "Done — Xs".
+- Calm chat: counters out of the header into the composer's
+  More ("Usage this hour"), ghost toolbar, tighter column
+  (820 px) and rhythm, failure link only after a real failure,
+  one-box composer (88 px) with quiet model picker and
+  Mode/Tools/Tune behind More, avatar photo URL fixed with
+  initials fallback. Honest ChatGPT/Claude/Muse benchmark and
+  Jarvis two-way requirement recorded in
+  `docs/planning/phase46/P46-CHAT.md`. Counts 729/4/0.
+
 ## Phase 45 (2026-12-17)
 - Seam-2 fix: Files keyboard focus is preserved across a
   reload — the inert freeze no longer drops focus to the page
