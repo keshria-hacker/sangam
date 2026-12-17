@@ -42,6 +42,7 @@ daily briefing is fed from the same queue.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -135,6 +136,14 @@ def validate_prefs(payload: Any) -> dict[str, Any]:
             prefs[key] = value
     if (prefs["quiet_start"] is None) != (prefs["quiet_end"] is None):
         raise ValueError("Set both quiet-hours times, or neither.")
+    if prefs["quiet_start"] is not None \
+            and prefs["quiet_start"] == prefs["quiet_end"]:
+        # FIX4-JARVIS: equal start/end was silently "no quiet hours"
+        # here but "quiet hours configured" in the night runner, so
+        # default night tasks were held forever. Refuse plainly.
+        raise ValueError(
+            "Quiet hours need different start and end times, or "
+            "neither for no quiet hours.")
     if "timezone" in payload:
         value = payload["timezone"]
         if not isinstance(value, str) or not value.strip():
@@ -192,7 +201,8 @@ async def save_prefs(db: Any, user_id: str, payload: Any) -> dict[str, Any]:
         settings_write_lock,
     )
 
-    prefs = validate_prefs(payload)
+    if not isinstance(payload, dict):
+        raise ValueError("Telling settings must be an object.")
     async with settings_write_lock(user_id):
         pref = await db.get(UserPreference, user_id)
         if pref is None:
@@ -202,6 +212,18 @@ async def save_prefs(db: Any, user_id: str, payload: Any) -> dict[str, Any]:
             blob = parse_settings_blob(pref.settings_json, for_write=True)
         except SettingsBlobCorrupt as exc:
             raise ValueError(str(exc)) from None
+        # FIX4-JARVIS: a partial save merges onto the current rules.
+        # Before, PUT {"enabled": false} silently reset quiet hours,
+        # timezone and every source toggle to defaults.
+        current = _prefs_from_blob(blob)
+        merged = {**current, **payload,
+                  "sources": {**current["sources"],
+                              **(payload.get("sources")
+                                 if isinstance(payload.get("sources"), dict)
+                                 else {})}}
+        if "sources" in payload and not isinstance(payload["sources"], dict):
+            merged["sources"] = payload["sources"]  # validator refuses
+        prefs = validate_prefs(merged)
         blob["telling"] = prefs
         pref.settings_json = json.dumps(blob)
         await db.commit()
@@ -248,6 +270,37 @@ def _deliver_after(prefs: dict, importance: str, now: datetime) -> datetime:
     return ends if inside and ends is not None else now
 
 
+def _dedupe_key(user_id: str, dedupe_key: str) -> str:
+    """Owner-prefixed dedupe key inside the 200-char column.
+
+    FIX4-JARVIS: plain truncation made two different long keys with
+    a shared 200-char prefix collide into one telling (the second
+    silently suppressed / overwriting the first's words). A hash
+    suffix keeps distinct keys distinct."""
+    full = f"{user_id}:{dedupe_key}"
+    if len(full) <= 200:
+        return full
+    digest = hashlib.sha256(full.encode("utf-8")).hexdigest()[:16]
+    return f"{full[:183]}:{digest}"
+
+
+def _is_deliverable(event: TellingEvent, prefs: dict,
+                    moment: datetime) -> bool:
+    """Whether a pending telling may be shown at ``moment``.
+
+    FIX4-JARVIS: the hold is decided by the quiet hours in force
+    NOW, not only by the ``deliver_after`` stamped at creation. A
+    telling created at 21:59 was shown all night once quiet hours
+    began, and one held for a quiet window he then shortened stayed
+    hidden until the old end. Urgent is always shown (speaking is
+    gated separately). ``deliver_after`` in the future only ever
+    meant a quiet hold, so outside quiet hours it no longer hides
+    the telling."""
+    if event.importance == "urgent":
+        return True
+    return not in_quiet_hours(prefs, moment)
+
+
 async def tell(  # noqa: PLR0913 — one telling's full identity
     db: Any, *, user_id: str, source: str, importance: str, title: str,
     body: str = "", dedupe_key: str, surface: str = "",
@@ -272,12 +325,20 @@ async def tell(  # noqa: PLR0913 — one telling's full identity
     if not prefs["sources"].get(source, True):
         return None, False, f"{source} tellings are switched off"
     moment = _naive_utc(now)
-    key = f"{user_id}:{dedupe_key}"[:200]
+    title = str(title or "")
+    body = str(body or "")
+    key = _dedupe_key(user_id, str(dedupe_key))
     existing = (await db.execute(
         select(TellingEvent).where(TellingEvent.dedupe_key == key)
     )).scalars().first()
     if existing is not None:
-        if existing.status == "pending":
+        upgraded = _RANK[importance] > _RANK.get(existing.importance, 0)
+        if existing.status == "pending" or upgraded:
+            # FIX4-JARVIS: an acknowledged telling that later becomes
+            # MORE important reopens — he acked the soft budget
+            # warning, not the hard-cap urgent that followed, and a
+            # reminder acked on its due day still goes urgent when a
+            # day overdue. Same-importance repeats stay acked.
             existing.repeat_count = (existing.repeat_count or 1) + 1
             existing.updated_at = moment
             # FIX3-CHAT: a repeat scan freshens the words — a calendar
@@ -286,15 +347,25 @@ async def tell(  # noqa: PLR0913 — one telling's full identity
             if existing.title != title[:200] or existing.body != body[:2000]:
                 existing.title = title[:200]
                 existing.body = body[:2000]
-            if _RANK[importance] > _RANK.get(existing.importance, 0):
+            if upgraded:
                 # The same thing got more important (e.g. a budget
-                # warning crossing the hard cap): raise it, and let
-                # urgent through quiet hours.
+                # warning crossing the hard cap): raise it, let
+                # urgent through quiet hours, and treat the raised
+                # level as freshly told (its own shown/spoken/one
+                # re-tell), not as an old telling due to escalate
+                # the moment it appears.
                 existing.importance = importance
                 existing.title = title[:200]
                 existing.body = body[:2000]
-                existing.deliver_after = min(
-                    existing.deliver_after, _deliver_after(prefs, importance, moment))
+                existing.status = "pending"
+                existing.acknowledged_at = None
+                existing.ack_via = ""
+                existing.escalated_at = None
+                existing.spoken = False
+                existing.shown_count = 0
+                existing.created_at = moment
+                existing.deliver_after = _deliver_after(
+                    prefs, importance, moment)
             await db.flush()
         return existing, False, ""
     event = TellingEvent(
@@ -380,6 +451,11 @@ async def acknowledge_all(
     db: Any, *, user_id: str, via: str = "digest",
     now: datetime | None = None, importance: str | None = None,
 ) -> int:
+    # FIX4-JARVIS: ack-all dismisses what he can see. Tellings held
+    # by quiet hours were acknowledged unseen, so the morning digest
+    # silently lost them.
+    prefs, _blob = await load_prefs(db, user_id)
+    moment = _naive_utc(now)
     rows = (await db.execute(select(TellingEvent).where(
         TellingEvent.user_id == user_id,
         TellingEvent.status == "pending",
@@ -387,6 +463,8 @@ async def acknowledge_all(
     count = 0
     for event in rows:
         if importance is not None and event.importance != importance:
+            continue
+        if not _is_deliverable(event, prefs, moment):
             continue
         event.status = "acknowledged"
         event.acknowledged_at = _naive_utc(now)
@@ -423,13 +501,19 @@ async def escalate_due(
         TellingEvent.status == "pending",
         TellingEvent.escalated_at.is_(None),
         TellingEvent.importance.in_(tuple(ESCALATE_AFTER)),
-        TellingEvent.deliver_after <= moment,
     ))).scalars().all()
     # The wait counts from when he could first see it: a telling held
-    # by quiet hours must not escalate the moment quiet ends.
+    # by quiet hours must not escalate the moment quiet ends. A
+    # deliver_after still in the future (quiet window since
+    # shortened) counts from now, never from the stale stamp;
+    # corrupt/None stamps degrade to the creation time.
+    def _base(row: TellingEvent) -> datetime:
+        created = row.created_at or moment
+        deliver = row.deliver_after or created
+        return max(created, min(deliver, moment))
+
     due = [row for row in rows
-           if max(row.created_at, row.deliver_after)
-           + ESCALATE_AFTER[row.importance] <= moment]
+           if _base(row) + ESCALATE_AFTER[row.importance] <= moment]
     for row in due:
         row.escalated_at = moment
         row.repeat_count = (row.repeat_count or 1) + 1
@@ -486,6 +570,11 @@ async def _resolve_stale_sources(db: Any, user_id: str, now: datetime) -> int:
         stale = False
         if ":reminder:" in key:
             entry_id, _, due = key.rsplit(":reminder:", 1)[-1].partition(":")
+            # FIX4-JARVIS: a hashed long dedupe key does not parse
+            # back to an entry/date — never close a telling on a
+            # parse that cannot be the real one.
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due or ""):
+                continue
             entry = await db.get(LifeEntry, entry_id) if entry_id else None
             stale = (entry is None or entry.user_id != user_id or entry.done
                      or entry.due_at is None
@@ -493,8 +582,13 @@ async def _resolve_stale_sources(db: Any, user_id: str, now: datetime) -> int:
                      or entry.due_at > now)
         elif ":calendar:" in key:
             event_id, _, starts = key.rsplit(":calendar:", 1)[-1].partition(":")
+            try:
+                datetime.fromisoformat(starts)
+            except (ValueError, TypeError):
+                continue
             event = await db.get(CalendarEvent, event_id) if event_id else None
             stale = (event is None or event.user_id != user_id
+                     or event.starts_at is None
                      or event.starts_at.isoformat() != starts
                      or event.starts_at <= now - timedelta(minutes=15))
         elif ":notif:" in key:
@@ -533,13 +627,38 @@ async def collect_sources(
         return counts
 
     async def _tell(source: str, importance: str, title: str, body: str,
-                    dedupe_key: str, surface: str) -> None:
-        _event, created, _reason = await tell(
+                    dedupe_key: str, surface: str) -> bool:
+        """True when this telling is live (created or still pending);
+        False when suppressed or already acknowledged. Paging below
+        uses it so acknowledged rows cannot starve newer sources."""
+        event, created, _reason = await tell(
             db, user_id=user_id, source=source, importance=importance,
             title=title, body=body, dedupe_key=dedupe_key,
             surface=surface, now=moment, prefs=prefs)
         if created:
             counts[source] += 1
+        return event is not None and event.status == "pending"
+
+    async def _page(query, *, batch: int, target: int, handle) -> None:
+        # FIX4-JARVIS: page past acknowledged/suppressed rows (bounded
+        # scan). A fixed first-N window starved every source past N
+        # already-acknowledged rows forever: 50 acked old reminders
+        # hid the 51st, newly due one.
+        live = scanned = offset = 0
+        while live < target and scanned < 500:
+            rows = (await db.execute(
+                query.offset(offset).limit(batch))).scalars().all()
+            if not rows:
+                break
+            offset += len(rows)
+            scanned += len(rows)
+            for row in rows:
+                if await handle(row):
+                    live += 1
+                    if live >= target:
+                        break
+            if len(rows) < batch:
+                break
 
     # Approvals waiting (the in-memory tray; decided ones resolve).
     from .agent_runtime.approval import CHANNEL
@@ -561,58 +680,69 @@ async def collect_sources(
     # already seen; acknowledged tellings dedupe away.
     from .models import Notification
 
-    notes = (await db.execute(select(Notification).where(
-        Notification.user_id == user_id,
-        Notification.read.is_(False),
-        Notification.created_at >= moment - BACKFILL_WINDOW,
-    ).order_by(Notification.created_at.desc()).limit(100))).scalars().all()
-    # FIX3-CHAT: newest first — oldest-first starved every notification
-    # past the first 100 unread forever (they were never reached).
-    for note in reversed(notes):
+    async def _note(note) -> bool:
         mapping = NOTIFICATION_TELLING.get(note.kind)
         if mapping is None:
-            continue
+            return False
         source, importance, surface = mapping
-        await _tell(source, importance, note.title, note.body or "",
-                    f"notif:{note.dedup_key}", surface)
+        return await _tell(source, importance, note.title,
+                           note.body or "",
+                           f"notif:{note.dedup_key}", surface)
+
+    # FIX3-CHAT: newest first — oldest-first starved every notification
+    # past the first 100 unread forever (they were never reached).
+    await _page(
+        select(Notification).where(
+            Notification.user_id == user_id,
+            Notification.read.is_(False),
+            Notification.created_at >= moment - BACKFILL_WINDOW,
+        ).order_by(Notification.created_at.desc()),
+        batch=100, target=100, handle=_note)
 
     # Reminders due (and other dated life entries as deadlines).
     from .life_models import LifeEntry
 
-    entries = (await db.execute(select(LifeEntry).where(
-        LifeEntry.user_id == user_id,
-        LifeEntry.done.is_(False),
-        LifeEntry.due_at.is_not(None),
-        LifeEntry.due_at <= moment,
-    ).order_by(LifeEntry.due_at).limit(50))).scalars().all()
-    for entry in entries:
+    async def _reminder(entry) -> bool:
         overdue = moment - entry.due_at
         importance = "urgent" if overdue >= timedelta(days=1) else "needs-you"
-        await _tell(
+        return await _tell(
             "reminder", importance,
             f"Reminder due: {entry.title or 'Reminder'}",
             entry.note or "This reminder is due.",
             f"reminder:{entry.id}:{entry.due_at.date().isoformat()}", "life")
 
+    await _page(
+        select(LifeEntry).where(
+            LifeEntry.user_id == user_id,
+            LifeEntry.done.is_(False),
+            LifeEntry.due_at.is_not(None),
+            LifeEntry.due_at <= moment,
+        ).order_by(LifeEntry.due_at),
+        batch=50, target=50, handle=_reminder)
+
     # Calendar starting soon.
     from .calendar_models import CalendarEvent
 
-    events = (await db.execute(select(CalendarEvent).where(
-        CalendarEvent.user_id == user_id,
-        CalendarEvent.starts_at > moment - timedelta(minutes=15),
-        CalendarEvent.starts_at <= moment + CALENDAR_SOON,
-    ).order_by(CalendarEvent.starts_at).limit(20))).scalars().all()
     zone = _zone(prefs.get("timezone"))
-    for event in events:
+
+    async def _calendar(event) -> bool:
         starts_local = event.starts_at.replace(tzinfo=UTC).astimezone(zone)
         minutes = max(0, int((event.starts_at - moment).total_seconds() // 60))
         when = "now" if minutes == 0 else f"in {minutes} minutes"
-        await _tell(
+        return await _tell(
             "calendar", "needs-you",
             f"Starting {when}: {event.title}",
             f"{starts_local.strftime('%H:%M')}"
             + (f" · {event.location}" if event.location else ""),
             f"calendar:{event.id}:{event.starts_at.isoformat()}", "calendar")
+
+    await _page(
+        select(CalendarEvent).where(
+            CalendarEvent.user_id == user_id,
+            CalendarEvent.starts_at > moment - timedelta(minutes=15),
+            CalendarEvent.starts_at <= moment + CALENDAR_SOON,
+        ).order_by(CalendarEvent.starts_at),
+        batch=20, target=20, handle=_calendar)
 
     # Budget warnings: soft cap crossed, 80% of hard, hard reached.
     try:
@@ -620,9 +750,20 @@ async def collect_sources(
 
         policy = await load_policy(db, user_id)
         spend = await spend_status(db, user_id, now=moment.replace(tzinfo=UTC))
+        live_budget_keys = set()
         for window in ("daily", "monthly"):
-            spent = float((spend.get(window) or {}).get("spent_usd") or 0)
-            soft, hard = policy.get(f"{window}_soft_usd"), policy.get(f"{window}_hard_usd")
+            # FIX4-JARVIS: the monthly warning dedupes per MONTH, not
+            # per day — acking it re-told him every morning all month.
+            period = (moment.date().isoformat() if window == "daily"
+                      else moment.strftime("%Y-%m"))
+            key = f"budget:{window}:{period}"
+            try:
+                spent = float((spend.get(window) or {}).get("spent_usd") or 0)
+                soft, hard = policy.get(f"{window}_soft_usd"), policy.get(f"{window}_hard_usd")
+                soft = float(soft) if soft is not None else None
+                hard = float(hard) if hard is not None else None
+            except (TypeError, ValueError):
+                continue  # corrupt cap/spend: no invented warning
             level = None
             if hard is not None and spent >= hard:
                 level = ("urgent", f"{window} budget cap reached",
@@ -637,11 +778,26 @@ async def collect_sources(
                          f"You have spent ${spent:.2f}, past your ${soft:.2f} "
                          f"{window} soft cap.")
             if level is not None:
+                live_budget_keys.add(_dedupe_key(user_id, key))
                 importance, title, body = level
                 await _tell(
                     "budget", importance, title.capitalize(), body,
-                    f"budget:{window}:{moment.date().isoformat()}",
-                    "settings")
+                    key, "settings")
+        # FIX4-JARVIS: a budget telling from a finished period (or a
+        # level that no longer applies) resolves instead of nagging
+        # forever beside its successor.
+        stale_budget = (await db.execute(select(TellingEvent).where(
+            TellingEvent.user_id == user_id,
+            TellingEvent.source == "budget",
+            TellingEvent.status == "pending"))).scalars().all()
+        for row in stale_budget:
+            if row.dedupe_key not in live_budget_keys:
+                row.status = "acknowledged"
+                row.acknowledged_at = moment
+                row.ack_via = "resolved"
+                row.updated_at = moment
+                counts["resolved"] += 1
+        await db.flush()
     except Exception:  # noqa: BLE001 — a budget read must not break telling
         logger.warning("telling budget scan failed", exc_info=True)
 
@@ -674,7 +830,8 @@ async def pending_events(db: Any, user_id: str) -> list[TellingEvent]:
         TellingEvent.user_id == user_id,
         TellingEvent.status == "pending",
     ).order_by(TellingEvent.created_at))).scalars().all()
-    return sorted(rows, key=lambda e: (-_RANK.get(e.importance, 0), e.created_at))
+    return sorted(rows, key=lambda e: (
+        -_RANK.get(e.importance, 0), e.created_at or datetime.min))
 
 
 def _plain_lines(events: list[TellingEvent]) -> list[str]:
@@ -705,8 +862,8 @@ async def digest(
         pending = []
     else:
         pending = [e for e in pending if prefs["sources"].get(e.source, True)]
-    deliverable = [e for e in pending if e.deliver_after <= moment]
-    held = [e for e in pending if e.deliver_after > moment]
+    deliverable = [e for e in pending if _is_deliverable(e, prefs, moment)]
+    held = [e for e in pending if not _is_deliverable(e, prefs, moment)]
     needs = [e for e in deliverable if e.importance in ("needs-you", "urgent")]
     info = [e for e in deliverable if e.importance == "info"]
     fresh = [e for e in deliverable if not e.shown_count]
@@ -775,8 +932,8 @@ async def what_needs_me(
         pending = []
     else:
         pending = [e for e in pending if prefs["sources"].get(e.source, True)]
-    deliverable = [e for e in pending if e.deliver_after <= moment]
-    held = [e for e in pending if e.deliver_after > moment]
+    deliverable = [e for e in pending if _is_deliverable(e, prefs, moment)]
+    held = [e for e in pending if not _is_deliverable(e, prefs, moment)]
     sections: dict[str, list[TellingEvent]] = {
         "approvals": [e for e in deliverable if e.source == "approval"],
         "failures": [e for e in deliverable
@@ -826,7 +983,7 @@ async def briefing_lines(
         pending = []
     else:
         pending = [e for e in pending if prefs["sources"].get(e.source, True)]
-    deliverable = [e for e in pending if e.deliver_after <= moment]
+    deliverable = [e for e in pending if _is_deliverable(e, prefs, moment)]
     if not deliverable:
         return ["What needs you:", "- Nothing needs you right now.", ""], 0
     lines = ["What needs you:"] + _plain_lines(deliverable[:10])

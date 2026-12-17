@@ -1,0 +1,252 @@
+"""FIX4-JARVIS: telling/undo/night/workflow/delegate/settings fixes.
+
+Fix-and-perfect round 4, phases stopped: no new features, only
+defects in the Jarvis systems (quiet hours, dedupe, escalation,
+ack; undo conflict/retention; night caps/report; workflow draft/
+activate/exactly-once; delegate; open_surface; settings-by-agent).
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+os.environ["TEST_MODE"] = "1"
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT / "mainfiles") not in sys.path:
+    sys.path.insert(0, str(_ROOT / "mainfiles"))
+
+
+def _db(tmp_path, monkeypatch, name="fix4.db"):
+    from backend.config import settings
+    from backend.database import (
+        Base,
+        _register_models,
+        get_engine,
+        reset_engine_for_testing,
+    )
+
+    monkeypatch.setattr(settings, "DATABASE_URL",
+                        f"sqlite+aiosqlite:///{tmp_path}/{name}")
+    reset_engine_for_testing()
+    _register_models()
+
+    async def _create_all():
+        from backend.database import AsyncSessionLocal
+        from backend.models import User
+
+        engine = get_engine()
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with AsyncSessionLocal() as db:
+            db.add(User(id="u1", username="fix4_user",
+                        password_salt="00", password_hash="x"))
+            db.add(User(id="u2", username="fix4_other",
+                        password_salt="00", password_hash="x"))
+            await db.commit()
+
+    asyncio.run(_create_all())
+    return "u1"
+
+
+def _run(coro):
+    return asyncio.run(coro)
+
+
+# --- telling ---------------------------------------------------------------
+
+def test_telling_quiet_hold_follows_current_prefs(tmp_path, monkeypatch):
+    """Created before quiet hours, shown during them (and the
+    reverse: held for a window since shortened) — the hold follows
+    the prefs in force now."""
+    from backend.database import AsyncSessionLocal
+    from backend.telling import digest, save_prefs, tell
+
+    owner = _db(tmp_path, monkeypatch)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            await save_prefs(db, owner, {
+                "quiet_start": "22:00", "quiet_end": "07:00",
+                "timezone": "UTC"})
+            await tell(db, user_id=owner, source="job",
+                       importance="needs-you", title="Job failed",
+                       dedupe_key="job:1",
+                       now=datetime(2026, 12, 17, 21, 59))
+            await db.commit()
+            during = await digest(db, user_id=owner,
+                                  now=datetime(2026, 12, 17, 23, 0))
+            assert during["needs_you"] == []
+            assert during["held_count"] == 1
+            # Quiet shortened to end 23:30: at 23:45 it shows even
+            # though deliver_after stamped the old 07:00 end for a
+            # telling created inside the old window.
+            await tell(db, user_id=owner, source="job",
+                       importance="info", title="Done",
+                       dedupe_key="job:2",
+                       now=datetime(2026, 12, 17, 23, 5))
+            await db.commit()
+            await save_prefs(db, owner, {"quiet_end": "23:30"})
+            after = await digest(db, user_id=owner,
+                                 now=datetime(2026, 12, 17, 23, 45))
+            assert len(after["needs_you"]) == 1
+            assert len(after["info"]) == 1
+            assert after["held_count"] == 0
+
+    _run(_go())
+
+
+def test_telling_acked_upgrades_to_urgent_reopens(tmp_path, monkeypatch):
+    from backend.database import AsyncSessionLocal
+    from backend.telling import acknowledge, digest, tell
+
+    owner = _db(tmp_path, monkeypatch)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            event, created, _ = await tell(
+                db, user_id=owner, source="budget",
+                importance="needs-you", title="Budget warning",
+                dedupe_key="budget:daily:2026-12-17",
+                now=datetime(2026, 12, 17, 10, 0))
+            assert created
+            await acknowledge(db, user_id=owner, event_id=event.id,
+                              now=datetime(2026, 12, 17, 10, 5))
+            # Same importance repeat: stays acknowledged.
+            again, created, _ = await tell(
+                db, user_id=owner, source="budget",
+                importance="needs-you", title="Budget warning",
+                dedupe_key="budget:daily:2026-12-17",
+                now=datetime(2026, 12, 17, 11, 0))
+            assert not created and again.status == "acknowledged"
+            # Crossing the hard cap is a new, urgent fact: reopens.
+            urgent, created, _ = await tell(
+                db, user_id=owner, source="budget",
+                importance="urgent", title="Budget cap reached",
+                dedupe_key="budget:daily:2026-12-17",
+                now=datetime(2026, 12, 17, 12, 0))
+            await db.commit()
+            assert urgent.status == "pending"
+            assert urgent.importance == "urgent"
+            assert urgent.acknowledged_at is None
+            payload = await digest(db, user_id=owner,
+                                   now=datetime(2026, 12, 17, 12, 1))
+            assert payload["counts"]["urgent"] == 1
+
+    _run(_go())
+
+
+def test_telling_partial_prefs_save_merges_and_equal_quiet_refused(
+        tmp_path, monkeypatch):
+    import pytest
+    from backend.database import AsyncSessionLocal
+    from backend.telling import load_prefs, save_prefs, validate_prefs
+
+    owner = _db(tmp_path, monkeypatch)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            await save_prefs(db, owner, {
+                "quiet_start": "21:00", "quiet_end": "06:00",
+                "timezone": "Asia/Kolkata",
+                "sources": {"budget": False}})
+            await save_prefs(db, owner, {"enabled": False})
+            prefs, _blob = await load_prefs(db, owner)
+            assert prefs["enabled"] is False
+            assert prefs["quiet_start"] == "21:00"
+            assert prefs["timezone"] == "Asia/Kolkata"
+            assert prefs["sources"]["budget"] is False
+            assert prefs["sources"]["job"] is True
+
+    _run(_go())
+    with pytest.raises(ValueError):
+        validate_prefs({"quiet_start": "22:00", "quiet_end": "22:00"})
+
+
+def test_telling_long_dedupe_keys_do_not_collide(tmp_path, monkeypatch):
+    from backend.database import AsyncSessionLocal
+    from backend.telling import tell
+
+    owner = _db(tmp_path, monkeypatch)
+    prefix = "notif:" + "x" * 220
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            _e1, c1, _ = await tell(
+                db, user_id=owner, source="job", importance="info",
+                title="One", dedupe_key=prefix + "a",
+                now=datetime(2026, 12, 17, 10, 0))
+            _e2, c2, _ = await tell(
+                db, user_id=owner, source="job", importance="info",
+                title="Two", dedupe_key=prefix + "b",
+                now=datetime(2026, 12, 17, 10, 1))
+            await db.commit()
+            assert c1 and c2
+
+    _run(_go())
+
+
+def test_telling_ack_all_leaves_quiet_held_unseen(tmp_path, monkeypatch):
+    from backend.database import AsyncSessionLocal
+    from backend.telling import acknowledge_all, save_prefs, tell
+
+    owner = _db(tmp_path, monkeypatch)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            await save_prefs(db, owner, {
+                "quiet_start": "22:00", "quiet_end": "07:00",
+                "timezone": "UTC"})
+            await tell(db, user_id=owner, source="job",
+                       importance="info", title="Held",
+                       dedupe_key="job:held",
+                       now=datetime(2026, 12, 17, 23, 0))
+            await tell(db, user_id=owner, source="job",
+                       importance="urgent", title="Urgent",
+                       dedupe_key="job:urgent",
+                       now=datetime(2026, 12, 17, 23, 0))
+            await db.commit()
+            count = await acknowledge_all(
+                db, user_id=owner, now=datetime(2026, 12, 17, 23, 5))
+            await db.commit()
+            assert count == 1  # only the visible urgent one
+
+    _run(_go())
+
+
+def test_telling_reminders_page_past_acknowledged(tmp_path, monkeypatch):
+    """50 acknowledged old reminders must not hide the 51st due one."""
+    from backend.database import AsyncSessionLocal
+    from backend.life_models import LifeEntry
+    from backend.telling import collect_sources, pending_events
+
+    owner = _db(tmp_path, monkeypatch)
+    moment = datetime(2026, 12, 17, 12, 0)
+
+    async def _go():
+        async with AsyncSessionLocal() as db:
+            for i in range(51):
+                db.add(LifeEntry(
+                    id=f"life{i:03d}", user_id=owner, kind="reminder",
+                    title=f"R{i}", note="", done=False,
+                    due_at=moment - timedelta(hours=51 - i),
+                    created_at=moment, updated_at=moment))
+            await db.commit()
+            await collect_sources(db, user_id=owner, now=moment)
+            await db.commit()
+            pending = await pending_events(db, owner)
+            assert len(pending) == 50
+            # Acknowledge all 50, collect again: the 51st surfaces.
+            for event in pending:
+                event.status = "acknowledged"
+            await db.commit()
+            counts = await collect_sources(db, user_id=owner, now=moment)
+            await db.commit()
+            assert counts["reminder"] == 1
+            pending = await pending_events(db, owner)
+            assert [e.title for e in pending] == ["Reminder due: R50"]
+
+    _run(_go())
