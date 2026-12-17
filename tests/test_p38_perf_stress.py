@@ -197,8 +197,15 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # 2,334 / tables 184 unchanged, verified by structural
     # diff vs the Phase 44-close spec (only those fields,
     # bodies and endpoint descriptions moved).
+    # Re-based at the Phase 46 seam: P46-AUTO-AGENT added
+    # idempotency_key fields to project create/task/member/
+    # plan-item/pack-to-chat/glossary/handoff schemas (plus an
+    # optional body on grill finish and an X-Idempotency-Key
+    # header on project import); paths 2,334 / tables 184
+    # unchanged (backend diff vs Phase 45 close shows only
+    # those schema fields moving the spec).
     assert hashlib.sha256(blob).hexdigest() == (
-        "53b272ce412171bcfd3521236e7c503b9224bc9cec3bdca2e87957b4929807a3")
+        "d0a606d9fcec8506f177e11b4dc5ebdd339b2759957d41fb6cb6ab4ccedc8a23")
     assert len(Base.metadata.tables) == 184
 
 
