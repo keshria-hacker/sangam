@@ -995,6 +995,30 @@ def create_app() -> FastAPI:
                 details={"errors": errors}),
         )
 
+    # FIX2-REL: a pydantic ValidationError raised inside a handler
+    # (a model constructed from raw user input, e.g. PaginationParams
+    # before its offset clamp) is a client-input problem, not a 500.
+    # Same plain 422 envelope as RequestValidationError; only
+    # loc/msg/type per error, never the submitted value.
+    from pydantic import ValidationError as _PydanticValidationError
+
+    @app.exception_handler(_PydanticValidationError)
+    async def pydantic_validation_handler(request: Request, exc: _PydanticValidationError):
+        from .contracts import correlation_id_for, http_error_body
+
+        errors = [
+            {"loc": list(err.get("loc", ())), "msg": err.get("msg", ""),
+             "type": err.get("type", "")}
+            for err in exc.errors()
+        ]
+        return JSONResponse(
+            status_code=422,
+            content=http_error_body(
+                422, "Request validation failed",
+                correlation_id=correlation_id_for(request),
+                details={"errors": errors}),
+        )
+
     # D-STAB14-8: a bad/missing MASTER_KEY is a server misconfiguration,
     # not a per-request failure — it must surface as a named 503, not a
     # generic 500. EncryptionError's messages name the misconfiguration
