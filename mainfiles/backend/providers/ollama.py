@@ -166,6 +166,11 @@ _DETAILS_CACHE_MAX = 64
 _details_cache: dict[tuple[str, str], tuple[float, dict]] = {}
 
 
+def reset_model_details_cache() -> None:
+    """Forget cached /api/show documents (tests; model swaps)."""
+    _details_cache.clear()
+
+
 async def read_model_details(client: httpx.AsyncClient, base_url: str, model: str) -> dict:
     """Read capability metadata for one installed model."""
     key = (base_url, model)

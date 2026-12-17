@@ -1029,8 +1029,8 @@ def create_app() -> FastAPI:
     # not a per-request failure — it must surface as a named 503, not a
     # generic 500. EncryptionError's messages name the misconfiguration
     # ("MASTER_KEY not set. Generate one with: ..." /
-    # "Invalid MASTER_KEY: Fernet key must be 32 url-safe
-    # base64-encoded bytes.") and carry no key material, so they are
+    # "Invalid MASTER_KEY (not a valid Fernet key): Fernet key
+    # must be 32 url-safe base64-encoded bytes.") and carry no key material, so they are
     # safe to return. Without this handler the RequestLoggingMiddleware
     # 500 path swallows the cause (verified live: PUT provider key with
     # run_smoke.sh's placeholder key answered 500 "Internal server

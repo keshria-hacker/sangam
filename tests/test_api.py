@@ -796,6 +796,8 @@ class ChatManagementTests(unittest.TestCase):
         mock_db = _make_mock_db()
         mock_result = MagicMock()
         mock_result.scalar_one_or_none = MagicMock(return_value=None)
+        # FIX2-REL tolerant loader reads explicit columns via one_or_none.
+        mock_result.one_or_none = MagicMock(return_value=None)
         mock_db.execute.return_value = mock_result
 
         async def test():

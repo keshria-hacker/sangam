@@ -388,7 +388,9 @@ def verify_team_specialist_retries(page, url):
     expect(left.get_by_role('status')).to_have_text('failed')
     expect(left_retry).to_be_enabled()
     expect(left).to_contain_text('Partial left observation')
-    expect(left.locator('[data-specialist-error]')).to_have_text('Fixture retry unavailable')
+    # FIX3-SCREENS-SMOOTH: 5xx detail never reaches the screen;
+    # the plain 503 wording shows instead.
+    expect(left.locator('[data-specialist-error]')).to_have_text('Sangam is not ready for that yet. Try again in a moment.')
     expect(pending).to_have_attribute('data-workspace-pending-action', '')
     left_retry.press('Enter')
     page.evaluate("finishTeamRetry(1, {output:'Right recovered', elapsed_s:1})")
@@ -2752,7 +2754,7 @@ def verify_files_recovery(page, url):
     page.evaluate("finishRead(1, {detail:'Projects unavailable'}, 503)")
     expect(files.get_by_role('button', name='Refresh files')).to_be_visible()
     page.evaluate("finishRead(0, {detail:'Files unavailable'}, 503)")
-    expect(status).to_contain_text('Files unavailable')
+    expect(status).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
     filename = files.get_by_role('searchbox', name='Search files')
     filename.fill('draft search')
     files.get_by_role('button', name='Retry loading files').press('Enter')
@@ -2846,7 +2848,7 @@ def verify_files_recovery(page, url):
     next_files.press('Enter')
     page.evaluate("finishRead(16, {detail:'Page unavailable'}, 503)")
     expect(files.get_by_role('list')).to_contain_text('keyset-first.txt')
-    expect(status).to_contain_text('Page unavailable')
+    expect(status).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
     files.get_by_role('button', name='Retry loading files').press('Enter')
     assert page.evaluate('fileCalls[16].url.search === fileCalls[17].url.search')
     page.evaluate("""finishRead(17, {files:[{id:'second',filename:'keyset-second.txt',size_bytes:1,
@@ -2922,7 +2924,7 @@ def verify_project_deletion_review(page, url):
         trigger.press('Enter')
         dialog = page.get_by_role('dialog', name='Delete project')
         expect(dialog.get_by_role('button', name='Cancel')).to_be_focused()
-        expect(dialog.get_by_role('status')).to_contain_text('Review unavailable')
+        expect(dialog.get_by_role('status')).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
         dialog.get_by_role('button', name='Retry deletion review').press('Enter')
         field = dialog.get_by_role('textbox', name='Type the project name')
         submit = dialog.get_by_role('button', name='Permanently delete project')
@@ -3038,7 +3040,7 @@ def verify_project_member_drafts(page, url):
     page.wait_for_function('projectWrites.length === 1')
     assert page.evaluate("new URL(projectWrites[0].url, window.location.href).searchParams.get('project_id')") == 'first'
     page.evaluate("projectWrites[0].resolve(Response.json({detail:'Fixture upload error'}, {status:503}))")
-    expect(root.locator('[data-project-upload] [role="status"]')).to_have_text('Fixture upload error')
+    expect(root.locator('[data-project-upload] [role="status"]')).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
     expect(upload).to_be_focused()
     assert file.evaluate('node => node.files[0].name') == 'local-draft.txt'
     upload.press('Enter')
@@ -3715,7 +3717,7 @@ def verify_workflow_drafts(page, url):
         expect(replay).to_be_disabled()
         expect(run_btn).to_be_disabled()
         pending_replays[0].fulfill(status=503, json={'detail': 'Replay fixture unavailable'})
-        expect(first_history).to_contain_text('Replay fixture unavailable')
+        expect(first_history).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
         expect(replay).to_be_enabled()
         with page.expect_request('**/workflows/wf-one/runs/wfr-one/replay'):
             replay.click()
@@ -4741,7 +4743,7 @@ def verify_runlog_approval_decision(page, url):
         }''')
         log = page.locator('#approvalLog')
         log.get_by_role('button', name='Deny').press('Enter')
-        expect(log.get_by_role('status')).to_contain_text('Approval service is unavailable')
+        expect(log.get_by_role('status')).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
         expect(log.get_by_role('button', name='Deny')).to_be_focused()
         log.get_by_role('button', name='Deny').press('Enter')
         expect(log.get_by_role('status')).to_have_text('Denied')
@@ -5275,7 +5277,7 @@ def verify_live_activity(page, url):
         assert not detail_requests
         summary = history.locator('summary[aria-label="Details for Completed Review"]')
         summary.press('Enter')
-        expect(history).to_contain_text('Details fixture unavailable')
+        expect(history).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
         history.get_by_role('button', name='Retry run details').press('Enter')
         expect(summary).to_be_focused()
         expect(history).to_contain_text('Reviewed <draft> · done')
@@ -6157,7 +6159,7 @@ def verify_writing_preview_ordering(page, url):
     expect(settings.locator('[data-qp-out]')).to_be_empty()
     preview.press('Enter')
     page.evaluate("finishCheck(3, {detail:'Fixture error'}, 503)")
-    expect(status).to_contain_text('Fixture error')
+    expect(status).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
     retry = settings.get_by_role('button', name='Retry check')
     retry.press('Enter')
     assert page.evaluate('checkCalls[4].body.text') == 'Later draft'
@@ -7806,7 +7808,7 @@ def verify_chat_comparison_metadata(page, url):
     expect(current.locator('summary')).to_have_text('earlier.txt')
     expect(current.locator('pre')).to_have_text('The prior file text.')
     other.locator('summary').press('Enter')
-    expect(other.get_by_role('status')).to_contain_text('File temporarily unavailable')
+    expect(other.get_by_role('status')).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
     other.get_by_role('button', name='Retry preview').press('Enter')
     expect(other.locator('pre')).to_have_text('The replacement file text.')
     expect(other.locator('summary')).to_be_focused()
@@ -10032,7 +10034,7 @@ def verify_knowledge_state(page, url):
     })))''')
     a.get_by_role('button', name='Fixture document.txt').click()
     document = a.get_by_role('dialog', name='Fixture document.txt')
-    expect(document.get_by_role('status')).to_have_text('Preview temporarily unavailable')
+    expect(document.get_by_role('status')).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
     document.get_by_role('button', name='Retry preview').press('Enter')
     expect(document.locator('pre')).to_have_text('Stored document excerpt.')
     expect(document.locator('pre')).to_be_focused()

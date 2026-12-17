@@ -204,8 +204,10 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # instant-command schemas); paths 2,374 / tables 188
     # unchanged, structural diff vs Phase 50-close spec shows
     # only those fields (+1,271 B served).
+    # FIX3 seam re-base: GET /chats gained the honoured `limit`
+    # query param (FIX3-PERF); paths/tables unchanged.
     assert hashlib.sha256(blob).hexdigest() == (
-        "aee57c29406781080d5d5ac5a41be3a16270eb3d45ea960c9c81c4cc39960cf4")
+        "59283cad9ae9f28a149180cb07e4fb0c5fcd2d68588f51a274fc1e0f00ef820d")
     assert len(Base.metadata.tables) == 188
 
 
@@ -225,7 +227,7 @@ def test_openapi_served_cached_bytes_etag_gzip():
     # schema; cached bytes still byte-identical serving.
     # Phase 45 seam: +5,560 B of P45-AUTO notebook
     # idempotency_key schema (see hash pin above).
-    assert len(plain.content) == 2384876  # P51-AUTO idempotency/expected_* fields (+2,009 B vs Phase 50 close (P51-AUTO fields + warm param)); hash re-based at Phase 51 seam
+    assert len(plain.content) == 2385650  # FIX3 seam: +774 B chats `limit` param (FIX3-PERF); was 2,384,876 at Phase 51 seam
     etag = plain.headers["etag"]
     again = client.get("/openapi.json", headers={
         "Accept-Encoding": "identity", "If-None-Match": etag})

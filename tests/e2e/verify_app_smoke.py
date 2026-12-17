@@ -163,7 +163,7 @@ def verify_code_document_action(page):
     route_pattern = f'**/api/chats/{chat_id}/messages/*/code-document'
     page.route(route_pattern, lambda route: route.fulfill(status=503, json={'detail': 'Fixture unavailable'}))
     open_code.press('Enter')
-    expect(page.locator('.code-document-status')).to_have_text('Could not save code. Fixture unavailable')
+    expect(page.locator('.code-document-status')).to_have_text('Could not save code. Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
     page.unroute(route_pattern)
     with page.expect_response(lambda response: response.url.endswith('/code-document')
                               and response.request.method == 'POST') as saved:
@@ -1742,7 +1742,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             original_route = '**/api/files/*/download'
             page.route(original_route, lambda route: route.fulfill(status=503, json={'detail': 'Download fixture unavailable'}))
             original.press('Enter')
-            expect(row.get_by_role('status')).to_contain_text('Download fixture unavailable')
+            expect(row.get_by_role('status')).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
             expect(original).to_be_focused()
             page.unroute(original_route)
             with page.expect_download() as files_original:
@@ -1799,7 +1799,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(files_tab).to_have_attribute('aria-selected', 'true')
             delete_file.focus()
             deleting[0].fulfill(status=503, json={'detail': 'Temporary service outage'})
-            expect(files_panel.locator('[data-file-action-status]')).to_have_text('Temporary service outage')
+            expect(files_panel.locator('[data-file-action-status]')).to_have_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
             expect(original).to_be_visible()
             expect(delete_file).to_be_focused()
             with page.expect_request(lambda request: request.method == 'DELETE' and '/api/files/' in request.url):
@@ -2592,7 +2592,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 assert preset_warnings and 'leave submitted server requests running' in preset_warnings[0].lower(), preset_warnings
                 preset_requests[0].fulfill(status=503, json={'detail': 'Fixture voice unavailable'})
                 expect(settings.locator('[data-preset-status]')).to_have_text(
-                    'Could not apply Studio. Fixture voice unavailable')
+                    'Could not apply Studio. Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
                 expect(apply_studio).to_be_enabled()
                 expect(settings.get_by_text('Last applied', exact=True)).to_have_count(0)
             finally:
@@ -3396,7 +3396,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.get_by_role(
                 'tabpanel', name='Image attachment, shown beside current tab')).to_be_focused()
             attachment_view = page.locator('.chat-attachment-view')
-            expect(attachment_view.get_by_role('status')).to_contain_text('Preview temporarily unavailable')
+            expect(attachment_view.get_by_role('status')).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
             page.unroute(attachment_route)
             with page.expect_response(attachment_route) as image_response:
                 attachment_view.get_by_role('button', name='Retry preview').press('Enter')
@@ -5740,7 +5740,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.route('**/api/artifacts/*/diff?*', lambda route: route.fulfill(
                 status=503, json={'detail': 'Comparison temporarily unavailable'}))
             show_changes.press('Enter')
-            expect(comparison.get_by_role('status')).to_contain_text('Comparison temporarily unavailable')
+            expect(comparison.get_by_role('status')).to_contain_text('Sangam is not ready for that yet. Try again in a moment.')  # FIX3: 5xx detail plain
             expect(show_changes).to_be_focused()
             page.unroute('**/api/artifacts/*/diff?*')
             show_changes.press('Enter')

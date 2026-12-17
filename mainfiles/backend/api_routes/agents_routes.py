@@ -1497,14 +1497,17 @@ def _agent_run_shape(agent) -> tuple[int, float]:
     """
     import math
 
+    from ..tolerant_types import is_junk_number  # noqa: PLC0415
+
     raw_steps = agent.max_steps
-    if isinstance(raw_steps, bool) or not isinstance(raw_steps, int):
+    if is_junk_number(raw_steps) or isinstance(raw_steps, bool) \
+            or not isinstance(raw_steps, int):
         raise ValueError(  # noqa: TRY004 — plain settings error, caught by caller
             "This agent's step limit is not a valid number, so "
             "the task was not started. Fix it in the agent "
             "settings.")
     raw_cost = agent.cost_budget
-    if isinstance(raw_cost, bool) \
+    if is_junk_number(raw_cost) or isinstance(raw_cost, bool) \
             or not isinstance(raw_cost, (int, float)) \
             or not math.isfinite(float(raw_cost)) \
             or float(raw_cost) < 0:

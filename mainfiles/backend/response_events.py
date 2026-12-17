@@ -300,7 +300,7 @@ _SECRET_PATTERNS = [
     # P33-AUTO-AGENT: labelled siblings (access_key/passcode/
     # verification_code/…) rode through this canonical set while
     # the workflow scrubber already knew them.
-    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesssignature|secret|password|passwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code|(?:recovery|backup)[_\-]?phrase)\s*[:=]\s*['\"]?)[^\s,'\";]{4,}['\"]?"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesssignature|secret|password|passwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code|(?:recovery|backup)[_\-]?phrase)\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}(['\"]?)"),
     # JWT-shaped tokens (three base64url segments, long middle segment).
     # FIX3-REL: shapes the memory-defense list already knew but the
     # canonical scrub missed, plus quoted-JSON assignments (provider

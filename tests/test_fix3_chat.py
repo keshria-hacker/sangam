@@ -59,7 +59,7 @@ def test_telling_disabled_or_source_off_never_speaks_or_shows(tmp_path, monkeypa
     Session = _db(tmp_path, monkeypatch)
 
     async def run():
-        from backend.telling import digest, save_prefs, tell, validate_prefs
+        from backend.telling import digest, tell, validate_prefs
 
         async with Session() as db:
             prefs = validate_prefs({"quiet_start": None, "quiet_end": None,
@@ -215,7 +215,11 @@ def test_undo_stuck_undoing_recovers_and_note_conflict_guard(tmp_path, monkeypat
     async def run():
         from backend.quick_note_models import QuickNote
         from backend.undo_journal import (
-            UndoError, journal_add, list_entries, note_snapshot, state_fingerprint,
+            UndoError,
+            journal_add,
+            list_entries,
+            note_snapshot,
+            state_fingerprint,
             undo_entry,
         )
 
@@ -254,10 +258,12 @@ def test_undo_setting_after_guard_and_night_requeue_caps(tmp_path, monkeypatch):
     Session = _db(tmp_path, monkeypatch)
 
     async def run():
-        from backend.models import UserPreference
-        from backend.night import queue_item, save_prefs as save_night
-        from backend.undo_journal import UndoError, journal_add, undo_entry
         import json as _json
+
+        from backend.models import UserPreference
+        from backend.night import queue_item
+        from backend.night import save_prefs as save_night
+        from backend.undo_journal import UndoError, journal_add, undo_entry
 
         async with Session() as db:
             db.add(UserPreference(user_id="u1", settings_json=_json.dumps(

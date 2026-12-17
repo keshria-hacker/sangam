@@ -168,13 +168,58 @@ class TolerantDate(TypeDecorator):
 # the stock processors hand the string back — int()/float()/
 # arithmetic downstream then 500 the surface (measured 12 list
 # endpoints). Same read-side-only treatment as timestamps.
+#
+# FIX3 seam: unparseable/non-finite numeric junk reads as a marked
+# zero (JunkInt/JunkFloat), not a plain 0. List/display surfaces
+# stay total exactly as before (the marker is an int/float subclass
+# equal to 0), but spend-cap checks — where 0 means "no cap" —
+# can still tell corruption from a real zero and fail closed,
+# which the plain-0 reading silently broke (corrupt hard-stop caps
+# stopped firing). Recoverable numeric text ("8", "1.5") parses to
+# a plain number: that is legacy spelling, not corruption.
+class JunkInt(int):
+    """Stored integer junk, read as 0 but recognisable as corrupt.
+
+    Not equal to a plain 0: corruption is not a real zero, and the
+    inequality is what makes assigning a plain 0 over it dirty in
+    SQLAlchemy, so fixing a corrupt cap back to 0 actually heals
+    the stored text instead of silently keeping it.
+    """
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, JunkInt) and int(self) == int(other)
+
+    def __ne__(self, other: object) -> bool:
+        return not self.__eq__(other)
+
+    __hash__ = int.__hash__
+
+
+class JunkFloat(float):
+    """Stored float junk, read as 0.0 but recognisable as corrupt.
+
+    Same not-equal-to-plain-zero rule as JunkInt (see there).
+    """
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, JunkFloat) and float(self) == float(other)
+
+    def __ne__(self, other: object) -> bool:
+        return not self.__eq__(other)
+
+    __hash__ = float.__hash__
+
+
+def is_junk_number(value: object) -> bool:
+    return isinstance(value, (JunkInt, JunkFloat))
+
 def _parse_int(value: object) -> int:  # noqa: PLR0911
     if isinstance(value, bool):
         return int(value)
     if isinstance(value, int):
         return value
     if isinstance(value, float):
-        return int(value) if _math.isfinite(value) else 0
+        return int(value) if _math.isfinite(value) else JunkInt(0)
     if isinstance(value, str):
         text = value.strip()
         try:
@@ -184,9 +229,9 @@ def _parse_int(value: object) -> int:  # noqa: PLR0911
         try:
             number = float(text)
         except ValueError:
-            return 0
-        return int(number) if _math.isfinite(number) else 0
-    return 0
+            return JunkInt(0)
+        return int(number) if _math.isfinite(number) else JunkInt(0)
+    return JunkInt(0)
 
 
 def _parse_float(value: object) -> float:
@@ -198,12 +243,12 @@ def _parse_float(value: object) -> float:
         try:
             number = float(value.strip())
         except ValueError:
-            return 0.0
+            return JunkFloat(0.0)
     else:
-        return 0.0
+        return JunkFloat(0.0)
     # Stored Inf/NaN would poison sums and emit invalid JSON
     # (Infinity) that breaks the whole surface in the browser.
-    return number if _math.isfinite(number) else 0.0
+    return number if _math.isfinite(number) else JunkFloat(0.0)
 
 
 _TRUE_WORDS = frozenset({"1", "true", "t", "yes", "y", "on"})

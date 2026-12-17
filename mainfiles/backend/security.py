@@ -25,7 +25,11 @@ def _get_fernet() -> Fernet:
     try:
         return Fernet(master_key.encode())
     except Exception as e:
-        raise EncryptionError(f"Invalid MASTER_KEY: {e}") from e
+        # FIX3 seam: no "MASTER_KEY: <word>" shape — the secret scrub
+        # redacts the word after a labelled colon, which ate "Fernet"
+        # and split detail from error.message.
+        raise EncryptionError(
+            f"Invalid MASTER_KEY (not a valid Fernet key): {e}") from e
 
 
 def encrypt_field(plaintext: str) -> bytes:

@@ -160,7 +160,10 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # (1827,1835)->(1829,1837), accent/font (2022,2039)->(2024,2041),
 # OLED 5388->5392; exact brace spans verified by scanning, hex
 # total still 138, rgba total still 97, same waived/scrims.
-TOKEN_RANGES = [(18, 140), (143, 210), (213, 284), (389, 394), (474, 481), (1829, 1837), (2024, 2041), (5392, 5392)]
+# FIX3 seam re-base: fix-round CSS insertions shifted preview/QR/OLED
+# lines +1 and scrims after 2938 +1; same literals/values, hex total
+# still 138, rgba total still 97, verified by scanning.
+TOKEN_RANGES = [(18, 140), (143, 210), (213, 284), (389, 394), (474, 481), (1829, 1837), (2024, 2041), (5393, 5393)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -244,9 +247,9 @@ WAIVED_HEX = [  # P49 milestone re-base: same 11 literals; P49 CSS moved diagram
     (1881, "#556781"),  # D-FIN-4-1 diagram strokes
     (1882, "#556781"),  # D-FIN-4-1 diagram edge strokes
     (1883, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (4456, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (4457, "#fff"),   # D-FIN-4-2 React preview frame
-    (4959, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (4457, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (4458, "#fff"),   # D-FIN-4-2 React preview frame
+    (4960, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -310,11 +313,11 @@ WAIVED_SCRIMS = [  # P49 milestone re-base: same 9 scrims/values; P49 CSS moved 
     (764, "rgba(0,0,0,.5)"),    # gallery icon button
     (1119, "rgba(10,10,12,.6)"),  # sidebar scrim
     (1297, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2938, "rgba(0,0,0,.55)"),   # file-preview dialog backdrop
-    (3118, "rgba(10,10,12,.6)"),  # modal overlay
-    (3263, "rgba(10,10,12,.6)"),  # confirm overlay
-    (3273, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
-    (4447, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
+    (2939, "rgba(0,0,0,.55)"),   # file-preview dialog backdrop
+    (3119, "rgba(10,10,12,.6)"),  # modal overlay
+    (3264, "rgba(10,10,12,.6)"),  # confirm overlay
+    (3274, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (4448, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
 ]
 
 
@@ -393,4 +396,4 @@ def test_card_radius_split_distribution_is_pinned():
     # sidebar-minimal round.)
     text = CSS.read_text(encoding="utf-8")
     assert text.count("var(--radius-10)") == 28  # P7-19: +4; P8: +1; P10: +3; P11: +2; P12: +1; P15: +1 review card; P17: +1 plan review card; P38 milestone: +1 composer square radius tokenised
-    assert text.count("var(--radius-12)") == 13  # P7-19: +3 tokenised P7 surfaces
+    assert text.count("var(--radius-12)") == 14  # P7-19: +3 tokenised P7 surfaces; FIX3 seam re-base: +1 tokenised site in fix rounds, verified by scan

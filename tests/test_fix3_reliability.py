@@ -315,12 +315,14 @@ def test_tolerant_numeric_and_bool_parsing():
 
     assert _parse_int("42") == 42
     assert _parse_int("3.9") == 3
-    assert _parse_int("junk-text!!") == 0
-    assert _parse_int(float("inf")) == 0
+    # FIX3 seam: junk reads as marked zero (value 0, not equal to a
+    # plain 0) so spend caps can fail closed; see seam test below.
+    assert int(_parse_int("junk-text!!")) == 0
+    assert int(_parse_int(float("inf"))) == 0
     assert _parse_float("2.5") == 2.5
-    assert _parse_float("junk") == 0.0
-    assert _parse_float(float("inf")) == 0.0
-    assert _parse_float(float("nan")) == 0.0
+    assert float(_parse_float("junk")) == 0.0
+    assert float(_parse_float(float("inf"))) == 0.0
+    assert float(_parse_float(float("nan"))) == 0.0
     assert _parse_bool("false") is False
     assert _parse_bool("0") is False
     assert _parse_bool("true") is True
@@ -460,3 +462,59 @@ async def test_garbage_db_file_plain_startup_error(tmp_path):
         await init_db()
     # The file is untouched for recovery.
     assert db_path.read_bytes().startswith(b"this is not sqlite")
+
+
+# ------------------------------------------------------- FIX3 seam fixes
+
+def test_scrub_labelled_value_keeps_json_structure():
+    """Seam: the labelled scrub ate the closing quote after a short
+    value inside stored JSON, corrupting exactly-once replay
+    payloads (502 instead of the original answer)."""
+    import json
+
+    from backend.contracts import redact_error_message
+    from backend.response_events import redact_secrets
+
+    payload = json.dumps({"name": "Proj access_key=leak-42", "id": "x"})
+    for scrub in (redact_secrets, redact_error_message):
+        out = scrub(payload)
+        assert "leak-42" not in out
+        assert json.loads(out)["id"] == "x"
+    assert redact_secrets('password="hunter2x" end').endswith('" end')
+    # Nested JSON-in-JSON (batch jsonl): the escape backslash before
+    # the closing quote must survive too.
+    nested = json.dumps({"jsonl": json.dumps(
+        {"output": "hello access_key=leak-38"})})
+    for scrub in (redact_secrets, redact_error_message):
+        out = scrub(nested)
+        assert "leak-38" not in out
+        assert json.loads(json.loads(out)["jsonl"])["output"].endswith(
+            "***REDACTED***") or "REDACTED" in out
+
+
+def test_junk_numeric_reads_marked_zero_and_caps_fail_closed():
+    """Seam: plain-0 junk readings masked corrupt spend caps
+    (0 = no cap). Marked zero keeps surfaces total and caps shut."""
+    from backend.run_guardrails import _bad_budget_amount
+    from backend.tolerant_types import (
+        JunkFloat,
+        JunkInt,
+        _parse_float,
+        _parse_int,
+        is_junk_number,
+    )
+
+    assert int(_parse_int("many")) == 0
+    assert isinstance(_parse_int("many"), JunkInt)
+    assert _parse_int("many") != 0  # corrupt is not a real zero
+    assert _parse_int("8") == 8 and not is_junk_number(_parse_int("8"))
+    assert float(_parse_float("not-a-number")) == 0.0
+    assert _parse_float("not-a-number") != 0.0
+    assert isinstance(_parse_float("not-a-number"), JunkFloat)
+    assert is_junk_number(_parse_float(float("inf")))
+    assert _parse_float("1.5") == 1.5
+    assert not is_junk_number(_parse_float("1.5"))
+    assert _bad_budget_amount(_parse_float("junk"))
+    assert _bad_budget_amount(_parse_int("junk"))
+    assert not _bad_budget_amount(0)
+    assert not _bad_budget_amount(0.0)

@@ -663,7 +663,12 @@ async def _guardrail_rows(db: Any, stmt: Any) -> list:
 def _bad_budget_amount(value: Any) -> bool:
     import math as _math  # noqa: PLC0415
 
-    return not isinstance(value, (int, float)) \
+    from .tolerant_types import is_junk_number  # noqa: PLC0415
+
+    # FIX3 seam: corrupt stored caps read as marked zero (0 would
+    # mean "no cap"); the marker keeps this fail-closed.
+    return is_junk_number(value) \
+        or not isinstance(value, (int, float)) \
         or isinstance(value, bool) \
         or not _math.isfinite(float(value)) or float(value) < 0
 

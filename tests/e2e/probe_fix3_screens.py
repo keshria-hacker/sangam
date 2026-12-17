@@ -5,11 +5,25 @@ screens, autofocus, typed-word survival, double-submit, error
 honesty, slow state.
 Run: .venv-linux/bin/python -u tests/e2e/probe_fix3_screens.py
 """
+
 from __future__ import annotations
-import functools, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+
+import functools
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
 from contextlib import suppress
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
 from cryptography.fernet import Fernet
 from playwright.sync_api import sync_playwright
 
@@ -27,30 +41,75 @@ model_discovery._ollama_reachable = AsyncMock(return_value=False)
 import uvicorn; uvicorn.run('backend.main:app', host='127.0.0.1', port={port})
 """
 
-FEATURES = ["home","work","create","knowledge","library","settings",
- "work.agents","work.code","work.workflows","work.activity","work.artifacts","work.security",
- "work.engineering","work.calendar","work.email","work.automations","work.night","work.devqa",
- "create.documents","create.diagrams","create.image","create.voice","create.design","create.poster",
- "create.media","create.studio","create.data",
- "knowledge.files","knowledge.research","knowledge.projects","settings.models",
- "library.skills","library.mcp","library.extensions","library.templates","library.reference"]
+FEATURES = [
+    "home",
+    "work",
+    "create",
+    "knowledge",
+    "library",
+    "settings",
+    "work.agents",
+    "work.code",
+    "work.workflows",
+    "work.activity",
+    "work.artifacts",
+    "work.security",
+    "work.engineering",
+    "work.calendar",
+    "work.email",
+    "work.automations",
+    "work.night",
+    "work.devqa",
+    "create.documents",
+    "create.diagrams",
+    "create.image",
+    "create.voice",
+    "create.design",
+    "create.poster",
+    "create.media",
+    "create.studio",
+    "create.data",
+    "knowledge.files",
+    "knowledge.research",
+    "knowledge.projects",
+    "settings.models",
+    "library.skills",
+    "library.mcp",
+    "library.extensions",
+    "library.templates",
+    "library.reference",
+]
+
 
 class Quiet(SimpleHTTPRequestHandler):
-    def log_message(self,*a): pass
-    def copyfile(self,s,o):
-        with suppress(BrokenPipeError,ConnectionAbortedError,ConnectionResetError):
-            super().copyfile(s,o)
+    def log_message(self, *a):
+        pass
 
-def api(base,path,data=None,token=None,method=None):
-    req=urllib.request.Request(base+path,data=json.dumps(data).encode() if data is not None else None,
-        headers={"Content-Type":"application/json",**({"Authorization":f"Bearer {token}"} if token else {})},
-        method=method or ("POST" if data is not None else "GET"))
-    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    def copyfile(self, s, o):
+        with suppress(BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            super().copyfile(s, o)
+
+
+def api(base, path, data=None, token=None, method=None):
+    req = urllib.request.Request(
+        base + path,
+        data=json.dumps(data).encode() if data is not None else None,
+        headers={
+            "Content-Type": "application/json",
+            **({"Authorization": f"Bearer {token}"} if token else {}),
+        },
+        method=method or ("POST" if data is not None else "GET"),
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(req,timeout=30) as r: return r.status,json.loads(r.read() or b"{}")
+        with opener.open(req, timeout=30) as r:
+            return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
-        try: return e.code,json.loads(e.read() or b"{}")
-        except Exception: return e.code,{}
+        try:
+            return e.code, json.loads(e.read() or b"{}")
+        except Exception:
+            return e.code, {}
+
 
 METRICS = r"""() => {
   const vis = el => { const r=el.getBoundingClientRect(), s=getComputedStyle(el);
@@ -92,64 +151,126 @@ METRICS = r"""() => {
   };
 }"""
 
+
 def main():
     with tempfile.TemporaryDirectory(prefix="sangam-fix3-") as tmp:
-        snap=Path(tmp)
-        paths=subprocess.check_output(["git","ls-files","-z","mainfiles"],cwd=ROOT).decode().split("\0")
-        new=subprocess.check_output(["git","ls-files","--others","--exclude-standard","-z","mainfiles/frontend/js","mainfiles/backend"],cwd=ROOT).decode().split("\0")
-        paths.extend(p for p in new if p.endswith((".py",".js")))
-        for rel in filter(None,dict.fromkeys(paths)):
-            src=ROOT/rel
+        snap = Path(tmp)
+        paths = (
+            subprocess.check_output(["git", "ls-files", "-z", "mainfiles"], cwd=ROOT)
+            .decode()
+            .split("\0")
+        )
+        new = (
+            subprocess.check_output(
+                [
+                    "git",
+                    "ls-files",
+                    "--others",
+                    "--exclude-standard",
+                    "-z",
+                    "mainfiles/frontend/js",
+                    "mainfiles/backend",
+                ],
+                cwd=ROOT,
+            )
+            .decode()
+            .split("\0")
+        )
+        paths.extend(p for p in new if p.endswith((".py", ".js")))
+        for rel in filter(None, dict.fromkeys(paths)):
+            src = ROOT / rel
             if src.is_file():
-                d=snap/rel; d.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(src,d)
-        frontend=ThreadingHTTPServer(("127.0.0.1",0),functools.partial(Quiet,directory=str(snap/"mainfiles/frontend")))
-        threading.Thread(target=frontend.serve_forever,daemon=True).start()
-        with socket.socket() as s: s.bind(("127.0.0.1",0)); port=s.getsockname()[1]
-        furl=f"http://127.0.0.1:{frontend.server_port}"; falias=f"http://localhost:{frontend.server_port}"
-        burl=f"http://127.0.0.1:{port}"
-        bcwd=snap/"backend-cwd"; bcwd.mkdir()
-        env={k:v for k,v in os.environ.items() if k.upper() in {"PATH","HOME","TEMP","TMP"}}
-        env.update(TEST_MODE="1",SANGAM_MOCK_PROVIDER="1",PYTHONUNBUFFERED="1",
-            PYTHONPATH=str(snap/"mainfiles"),MASTER_KEY=Fernet.generate_key().decode(),
+                d = snap / rel
+                d.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, d)
+        frontend = ThreadingHTTPServer(
+            ("127.0.0.1", 0), functools.partial(Quiet, directory=str(snap / "mainfiles/frontend"))
+        )
+        threading.Thread(target=frontend.serve_forever, daemon=True).start()
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        furl = f"http://127.0.0.1:{frontend.server_port}"
+        falias = f"http://localhost:{frontend.server_port}"
+        burl = f"http://127.0.0.1:{port}"
+        bcwd = snap / "backend-cwd"
+        bcwd.mkdir()
+        env = {k: v for k, v in os.environ.items() if k.upper() in {"PATH", "HOME", "TEMP", "TMP"}}
+        env.update(
+            TEST_MODE="1",
+            SANGAM_MOCK_PROVIDER="1",
+            PYTHONUNBUFFERED="1",
+            PYTHONPATH=str(snap / "mainfiles"),
+            MASTER_KEY=Fernet.generate_key().decode(),
             DATABASE_URL=f"sqlite+aiosqlite:///{snap}/test.db",
-            ALLOWED_ORIGINS=json.dumps([furl,falias]),FEATURE_MCP="false",
-            OLLAMA_AUTO_START="false",VOICE_TTS_ENGINE="none",VOICE_STT_ENGINE="none",IMAGE_GEN_ENGINE="none")
-        log=open("/tmp/fix3-backend.log","w")
-        proc=subprocess.Popen([sys.executable,"-u","-c",BOOT.format(port=port)],cwd=bcwd,env=env,stdout=log,stderr=subprocess.STDOUT)
+            ALLOWED_ORIGINS=json.dumps([furl, falias]),
+            FEATURE_MCP="false",
+            OLLAMA_AUTO_START="false",
+            VOICE_TTS_ENGINE="none",
+            VOICE_STT_ENGINE="none",
+            IMAGE_GEN_ENGINE="none",
+        )
+        # Handle lives until the finally below closes it.
+        log = Path("/tmp/fix3-backend.log").open("w")  # noqa: SIM115
+        proc = subprocess.Popen(
+            [sys.executable, "-u", "-c", BOOT.format(port=port)],
+            cwd=bcwd,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
         try:
-            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            deadline=time.monotonic()+120
-            while time.monotonic()<deadline:
-                if proc.poll() is not None: raise RuntimeError(f"backend exited {proc.returncode}")
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            deadline = time.monotonic() + 120
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    raise RuntimeError(f"backend exited {proc.returncode}")
                 try:
-                    with opener.open(burl+"/api/health",timeout=1) as r:
-                        if r.status==200: break
-                except Exception: time.sleep(0.5)
-            else: raise RuntimeError("startup timeout")
-            return run(furl,burl)
+                    with opener.open(burl + "/api/health", timeout=1) as r:
+                        if r.status == 200:
+                            break
+                except Exception:
+                    time.sleep(0.5)
+            else:
+                raise RuntimeError("startup timeout")
+            return run(furl, burl)
         finally:
             if proc.poll() is None:
                 proc.terminate()
-                with suppress(subprocess.TimeoutExpired): proc.wait(timeout=10)
-            log.close(); frontend.shutdown()
+                with suppress(subprocess.TimeoutExpired):
+                    proc.wait(timeout=10)
+            log.close()
+            frontend.shutdown()
 
-CHECKS=[]
-def check(name,ok,detail=""):
-    CHECKS.append((name,ok,detail)); print(f"{'PASS' if ok else 'FAIL'} {name} {detail}")
+
+CHECKS = []
+
+
+def check(name, ok, detail=""):
+    CHECKS.append((name, ok, detail))
+    print(f"{'PASS' if ok else 'FAIL'} {name} {detail}")
+
 
 SCREENS = FEATURES
 
-def _login(page,furl):
-    page.goto(furl,wait_until="domcontentloaded",timeout=60000)
+
+def _login(page, furl):
+    page.goto(furl, wait_until="domcontentloaded", timeout=60000)
     page.wait_for_timeout(1000)
-    page.get_by_role("button",name="Begin").click(); page.wait_for_timeout(500)
+    page.get_by_role("button", name="Begin").click()
+    page.wait_for_timeout(500)
     page.locator("#authUsername").fill("fix3probe")
     page.locator("#authPassword").fill("Probe-Test-Password-123")
-    page.locator("#authSubmit").click(); page.wait_for_timeout(2500)
+    page.locator("#authSubmit").click()
+    page.wait_for_timeout(2500)
 
-def _show(page,feat,wait=1700):
-    page.evaluate(f"async () => {{ const m=await import('/js/features/tabs/tabs.js'); window.__cls=0; m.showTool({json.dumps(feat)}); }}")
+
+def _show(page, feat, wait=1700):
+    page.evaluate(
+        f"async () => {{ const m=await import('/js/features/tabs/tabs.js'); window.__cls=0; m.showTool({json.dumps(feat)}); }}"
+    )
     page.wait_for_timeout(wait)
+
 
 METRICS2 = r"""() => {
   const vis = el => el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})
@@ -244,123 +365,184 @@ DEEP = r"""() => {
     textHead:text.slice(0,220)};
 }"""
 
-def sweep(page, label, wait=1500):
-    out={}
+
+def sweep(page, label, wait=1500):  # noqa: PLR0912 - one flag per defect class
+    out = {}
     for feat in SCREENS:
         _show(page, feat, wait)
-        m=page.evaluate(DEEP)
-        out[feat]=m
-        flags=[]
-        if m['overflow']>1: flags.append(f"OVERFLOW {m['overflow']} {m['overflowEls'][:3]}")
-        if m['cls']>=0.1: flags.append(f"CLS {m['cls']}")
-        if m['smallAllCount']: flags.append(f"SMALL {m['smallAllCount']} {m['smallAll'][:5]}")
-        if m['unnamed']: flags.append(f"UNNAMED {m['unnamed'][:4]}")
-        if m['unlabeled']: flags.append(f"UNLABELED {m['unlabeled'][:4]}")
-        if m['smallFont']: flags.append(f"SMALLFONT {m['smallFont'][:4]}")
-        if m['dupIds']: flags.append(f"DUPID {m['dupIds']}")
-        if m['layoutAnim']: flags.append(f"LAYOUTANIM {m['layoutAnim']}")
-        if m['dbl']: flags.append(f"DBLANIM {m['dbl']}")
-        if m['rawHits']: flags.append(f"RAW {m['rawHits']}")
-        if m['len']<50: flags.append(f"THIN len={m['len']} {m['textHead']}")
-        print(f"[{label}] {feat} cls={m['cls']} len={m['len']} focus={m['focus']} head='{m['heading']}' tab='{m['selectedTab']}' title='{m['docTitle']}'")
-        for f in flags: print(f"    !! {f}")
-        if m['infinite']: print(f"    inf-anim {m['infinite']}")
+        m = page.evaluate(DEEP)
+        out[feat] = m
+        flags = []
+        if m["overflow"] > 1:
+            flags.append(f"OVERFLOW {m['overflow']} {m['overflowEls'][:3]}")
+        if m["cls"] >= 0.1:
+            flags.append(f"CLS {m['cls']}")
+        if m["smallAllCount"]:
+            flags.append(f"SMALL {m['smallAllCount']} {m['smallAll'][:5]}")
+        if m["unnamed"]:
+            flags.append(f"UNNAMED {m['unnamed'][:4]}")
+        if m["unlabeled"]:
+            flags.append(f"UNLABELED {m['unlabeled'][:4]}")
+        if m["smallFont"]:
+            flags.append(f"SMALLFONT {m['smallFont'][:4]}")
+        if m["dupIds"]:
+            flags.append(f"DUPID {m['dupIds']}")
+        if m["layoutAnim"]:
+            flags.append(f"LAYOUTANIM {m['layoutAnim']}")
+        if m["dbl"]:
+            flags.append(f"DBLANIM {m['dbl']}")
+        if m["rawHits"]:
+            flags.append(f"RAW {m['rawHits']}")
+        if m["len"] < 50:
+            flags.append(f"THIN len={m['len']} {m['textHead']}")
+        print(
+            f"[{label}] {feat} cls={m['cls']} len={m['len']} focus={m['focus']} head='{m['heading']}' tab='{m['selectedTab']}' title='{m['docTitle']}'"
+        )
+        for f in flags:
+            print(f"    !! {f}")
+        if m["infinite"]:
+            print(f"    inf-anim {m['infinite']}")
     return out
 
-INIT = ("window.__cls=0;window.__shifts=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())"
-  "if(!e.hadRecentInput){window.__cls+=e.value;"
-  "window.__shifts.push({v:Math.round(e.value*1000)/1000,s:(e.sources||[]).slice(0,3).map(s=>{try{const n=s.node;return (n?.className||n?.tagName||'?').toString().slice(0,45)+' | '+(n?.innerText||'').trim().replace(/\\s+/g,' ').slice(0,35)+' | prev='+(s.previousRect?Math.round(s.previousRect.y)+','+Math.round(s.previousRect.height):'')+' cur='+(s.currentRect?Math.round(s.currentRect.y)+','+Math.round(s.currentRect.height):'')}catch(x){return '?'}})});}})"
-  ".observe({type:'layout-shift',buffered:true});}catch(e){}"
-  "window.__long=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push(Math.round(e.duration));})"
-  ".observe({type:'longtask',buffered:true});}catch(e){}")
+
+INIT = (
+    "window.__cls=0;window.__shifts=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())"
+    "if(!e.hadRecentInput){window.__cls+=e.value;"
+    "window.__shifts.push({v:Math.round(e.value*1000)/1000,s:(e.sources||[]).slice(0,3).map(s=>{try{const n=s.node;return (n?.className||n?.tagName||'?').toString().slice(0,45)+' | '+(n?.innerText||'').trim().replace(/\\s+/g,' ').slice(0,35)+' | prev='+(s.previousRect?Math.round(s.previousRect.y)+','+Math.round(s.previousRect.height):'')+' cur='+(s.currentRect?Math.round(s.currentRect.y)+','+Math.round(s.currentRect.height):'')}catch(x){return '?'}})});}})"
+    ".observe({type:'layout-shift',buffered:true});}catch(e){}"
+    "window.__long=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__long.push(Math.round(e.duration));})"
+    ".observe({type:'longtask',buffered:true});}catch(e){}"
+)
 
 
-
-def run(furl,burl):
-    api(burl,"/api/auth/register",{"username":"fix3probe","password":"Probe-Test-Password-123"})
+def run(furl, burl):
+    api(
+        burl, "/api/auth/register", {"username": "fix3probe", "password": "Probe-Test-Password-123"}
+    )
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(args=["--no-sandbox"])
-        def ctx_new(vp,mobile=False,route=None):
-            ctx=browser.new_context(viewport=vp,has_touch=mobile,is_mobile=mobile,service_workers="block")
-            page=ctx.new_page(); errs=[]
-            page.on("pageerror",lambda e: errs.append(str(e)[:160]))
-            page.route("**/*", route or (lambda route: route.continue_()
-                if route.request.url.startswith((furl+"/",burl+"/")) else route.abort()))
-            ctx.add_init_script(f"localStorage.setItem('sangam-api-base',{json.dumps(burl+'/api')});"+INIT)
-            return ctx,page,errs
+        browser = pw.chromium.launch(args=["--no-sandbox"])
+
+        def ctx_new(vp, mobile=False, route=None):
+            ctx = browser.new_context(
+                viewport=vp, has_touch=mobile, is_mobile=mobile, service_workers="block"
+            )
+            page = ctx.new_page()
+            errs = []
+            page.on("pageerror", lambda e: errs.append(str(e)[:160]))
+            page.route(
+                "**/*",
+                route
+                or (
+                    lambda route: (
+                        route.continue_()
+                        if route.request.url.startswith((furl + "/", burl + "/"))
+                        else route.abort()
+                    )
+                ),
+            )
+            ctx.add_init_script(
+                f"localStorage.setItem('sangam-api-base',{json.dumps(burl + '/api')});" + INIT
+            )
+            return ctx, page, errs
+
         # CLS on worst screens, fresh page each (reload), both viewports
-        worst=["home","library","library.mcp","library.reference","work.workflows",
-               "work.activity","work.devqa","knowledge.files","work.security","work.night"]
-        for vpname,vp,mobile in [("desktop",{"width":1280,"height":900},False),
-                                  ("mobile",{"width":390,"height":844},True)]:
-            ctx,page,errs=ctx_new(vp,mobile)
-            _login(page,furl)
+        worst = [
+            "home",
+            "library",
+            "library.mcp",
+            "library.reference",
+            "work.workflows",
+            "work.activity",
+            "work.devqa",
+            "knowledge.files",
+            "work.security",
+            "work.night",
+        ]
+        for vpname, vp, mobile in [
+            ("desktop", {"width": 1280, "height": 900}, False),
+            ("mobile", {"width": 390, "height": 844}, True),
+        ]:
+            ctx, page, errs = ctx_new(vp, mobile)
+            _login(page, furl)
             for feat in worst:
-                page.reload(wait_until="domcontentloaded"); page.wait_for_timeout(1500)
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_timeout(1500)
                 page.evaluate("window.__cls=0;window.__shifts=[]")
-                _show(page,feat,2600)
-                cls=page.evaluate("Math.round(window.__cls*1000)/1000")
+                _show(page, feat, 2600)
+                cls = page.evaluate("Math.round(window.__cls*1000)/1000")
                 print(f"  cls {vpname} {feat} {cls}")
-                check(f"CLS {vpname} {feat} < 0.25", cls<0.25, str(cls))
+                check(f"CLS {vpname} {feat} < 0.25", cls < 0.25, str(cls))
             # all screens open, no doc overflow (mobile also small targets outside body)
-            bad=[]
+            bad = []
             for feat in SCREENS:
-                _show(page,feat,900)
-                m=page.evaluate(DEEP)
-                if m['overflow']>1 or m['len']<50: bad.append((feat,m['overflow'],m['len']))
-                if mobile and feat=="home":
-                    small=[x for x in m['smallAll'] if x['z']!='body']
-                    print("  mobile chrome small:",small)
-            check(f"{vpname}: all {len(SCREENS)} screens open, no overflow", not bad, json.dumps(bad)[:300])
-            real=[e for e in errs if "sandboxed" not in e]
+                _show(page, feat, 900)
+                m = page.evaluate(DEEP)
+                if m["overflow"] > 1 or m["len"] < 50:
+                    bad.append((feat, m["overflow"], m["len"]))
+                if mobile and feat == "home":
+                    small = [x for x in m["smallAll"] if x["z"] != "body"]
+                    print("  mobile chrome small:", small)
+            check(
+                f"{vpname}: all {len(SCREENS)} screens open, no overflow",
+                not bad,
+                json.dumps(bad)[:300],
+            )
+            real = [e for e in errs if "sandboxed" not in e]
             check(f"{vpname}: no page errors", not real, "; ".join(real[:3]))
             ctx.close()
         # Mobile composer targets + tab close
-        ctx,page,errs=ctx_new({"width":390,"height":844},True)
-        _login(page,furl); page.wait_for_timeout(1200)
-        t=page.evaluate(r"""() => {const g=s=>{const el=document.querySelector(s);
+        ctx, page, errs = ctx_new({"width": 390, "height": 844}, True)
+        _login(page, furl)
+        page.wait_for_timeout(1200)
+        t = page.evaluate(r"""() => {const g=s=>{const el=document.querySelector(s);
             if(!el)return null;const r=el.getBoundingClientRect();
             return {w:Math.round(r.width),h:Math.round(r.height)};};
           return {format:g('[data-format-toggle]'),token:g('.token-counter'),
                   textarea:g('.composer-textarea'),composer:g('.composer')};}""")
-        print("  mobile composer targets",t)
-        check("mobile Format pill >=44 wide", t['format'] and t['format']['w']>=44, str(t))
-        check("mobile token counter >=44 tall", t['token'] and t['token']['h']>=44, str(t))
-        check("mobile composer textarea >=44 tall", t['textarea'] and t['textarea']['h']>=44, str(t))
-        _show(page,"home",1200)
-        tc=page.evaluate(r"""() => {const el=document.querySelector('.tab .tab-close');
+        print("  mobile composer targets", t)
+        check("mobile Format pill >=44 wide", t["format"] and t["format"]["w"] >= 44, str(t))
+        check("mobile token counter >=44 tall", t["token"] and t["token"]["h"] >= 44, str(t))
+        check(
+            "mobile composer textarea >=44 tall", t["textarea"] and t["textarea"]["h"] >= 44, str(t)
+        )
+        _show(page, "home", 1200)
+        tc = page.evaluate(r"""() => {const el=document.querySelector('.tab .tab-close');
           if(!el)return null;const r=el.getBoundingClientRect();
           const strip=document.querySelector('.tab-strip').getBoundingClientRect();
           return {w:Math.round(r.width),h:Math.round(r.height),stripH:Math.round(strip.height)};}""")
-        print("  mobile tab-close",tc)
-        check("mobile tab close 44x44", tc and tc['w']>=44 and tc['h']>=44, str(tc))
+        print("  mobile tab-close", tc)
+        check("mobile tab close 44x44", tc and tc["w"] >= 44 and tc["h"] >= 44, str(tc))
         ctx.close()
         # Tab switch: scroll restore, section top, title, focus steal, typed search, switch timing
-        ctx,page,errs=ctx_new({"width":1280,"height":900})
-        _login(page,furl)
-        _show(page,"library.extensions",2200)
+        ctx, page, errs = ctx_new({"width": 1280, "height": 900})
+        _login(page, furl)
+        _show(page, "library.extensions", 2200)
         page.evaluate("() => {document.querySelector('.tool-view-body').scrollTop=1500;}")
         page.wait_for_timeout(300)
-        before=page.evaluate("document.querySelector('.tool-view-body').scrollTop")
-        _show(page,"home",900)
-        title_home=page.evaluate("document.title")
-        _show(page,"library.extensions",1200)
-        after=page.evaluate("document.querySelector('.tool-view-body').scrollTop")
+        before = page.evaluate("document.querySelector('.tool-view-body').scrollTop")
+        _show(page, "home", 900)
+        title_home = page.evaluate("document.title")
+        _show(page, "library.extensions", 1200)
+        after = page.evaluate("document.querySelector('.tool-view-body').scrollTop")
         print(f"  scroll restore before={before} after={after} title_home={title_home}")
-        check("per-tab scroll restored", abs(after-before)<60, f"{before}->{after}")
-        check("document title names tool tab", "Library" in page.evaluate("document.title"), page.evaluate("document.title"))
+        check("per-tab scroll restored", abs(after - before) < 60, f"{before}->{after}")
+        check(
+            "document title names tool tab",
+            "Library" in page.evaluate("document.title"),
+            page.evaluate("document.title"),
+        )
         check("document title names Overview", "Overview" in title_home, title_home)
         # section change starts at top
-        _show(page,"work.agents",1600)
+        _show(page, "work.agents", 1600)
         page.evaluate("() => {document.querySelector('.tool-view-body').scrollTop=1200;}")
         page.wait_for_timeout(250)
-        _show(page,"work.calendar",1400)
-        top=page.evaluate("document.querySelector('.tool-view-body').scrollTop")
-        check("section change starts at top", top<80, str(top))
+        _show(page, "work.calendar", 1400)
+        top = page.evaluate("document.querySelector('.tool-view-body').scrollTop")
+        check("section change starts at top", top < 80, str(top))
         # focus steal guard
         page.evaluate("() => document.getElementById('mainTab')?.click()")
         page.wait_for_timeout(700)
-        foc=page.evaluate(r"""async () => {
+        foc = page.evaluate(r"""async () => {
           const ta=document.querySelector('#messageInput');
           ta.focus(); ta.value='draft words';
           ta.dispatchEvent(new Event('input',{bubbles:true}));
@@ -368,27 +550,37 @@ def run(furl,burl):
           await new Promise(r=>setTimeout(r,400));
           return {focus:document.activeElement?.id,draft:ta.value,title:document.title};
         }""")
-        print("  focus-steal",foc)
-        check("showTool lands focus on tool title, draft kept",
-              foc['focus']=='toolViewTitle' and foc['draft']=='draft words', str(foc))
+        print("  focus-steal", foc)
+        check(
+            "showTool lands focus on tool title, draft kept",
+            foc["focus"] == "toolViewTitle" and foc["draft"] == "draft words",
+            str(foc),
+        )
         page.evaluate("() => document.getElementById('mainTab')?.click()")
         page.wait_for_timeout(600)
-        back=page.evaluate("() => ({focus:document.activeElement?.id,"
-                           "caret:document.querySelector('#messageInput')?.selectionStart})")
-        check("returning to Chat restores composer caret",
-              back['focus']=='messageInput' and back['caret']==11, str(back))
+        back = page.evaluate(
+            "() => ({focus:document.activeElement?.id,"
+            "caret:document.querySelector('#messageInput')?.selectionStart})"
+        )
+        check(
+            "returning to Chat restores composer caret",
+            back["focus"] == "messageInput" and back["caret"] == 11,
+            str(back),
+        )
         # typed settings search survives
-        _show(page,"settings.models",1800)
+        _show(page, "settings.models", 1800)
         page.evaluate(r"""() => {const i=document.querySelector('#spSearchInput');
           i.focus(); i.value='FIX3SEARCH'; i.dispatchEvent(new Event('input',{bubbles:true}));}""")
         page.wait_for_timeout(400)
-        _show(page,"home",800); _show(page,"settings.models",1200)
-        kept=page.evaluate("document.querySelector('#spSearchInput')?.value")
-        check("typed settings search survives tab switch", kept=="FIX3SEARCH", str(kept))
+        _show(page, "home", 800)
+        _show(page, "settings.models", 1200)
+        kept = page.evaluate("document.querySelector('#spSearchInput')?.value")
+        check("typed settings search survives tab switch", kept == "FIX3SEARCH", str(kept))
         # switch timing library (content-visibility)
-        for feat in SCREENS: _show(page,feat,350)
+        for feat in SCREENS:
+            _show(page, feat, 350)
         page.wait_for_timeout(1200)
-        timings=page.evaluate(r"""async () => {
+        timings = page.evaluate(r"""async () => {
           const m=await import('/js/features/tabs/tabs.js'); const out={};
           for(const f of ['library.skills','library.extensions','library.reference','settings','work.calendar']){
             window.__long=[]; const t0=performance.now(); m.showTool(f);
@@ -396,30 +588,54 @@ def run(furl,burl):
             out[f]={ms:Math.round(performance.now()-t0),long:window.__long.slice()};
           } return out;
         }""")
-        print("  switch timings",timings)
-        check("library.skills switch < 300ms", timings['library.skills']['ms']<300, str(timings['library.skills']))
-        check("library.extensions switch < 300ms", timings['library.extensions']['ms']<300, str(timings['library.extensions']))
+        print("  switch timings", timings)
+        check(
+            "library.skills switch < 300ms",
+            timings["library.skills"]["ms"] < 300,
+            str(timings["library.skills"]),
+        )
+        check(
+            "library.extensions switch < 300ms",
+            timings["library.extensions"]["ms"] < 300,
+            str(timings["library.extensions"]),
+        )
         ctx.close()
+
         # Error plainness: 500 detail never verbatim
         def err_route(route):
-            u=route.request.url
+            u = route.request.url
             if "/api/" in u and "/api/auth" not in u and "/api/health" not in u:
-                route.fulfill(status=500,content_type="application/json",
-                    body=json.dumps({"detail":"simulated raw detail"}))
-            elif u.startswith((furl+"/",burl+"/")): route.continue_()
-            else: route.abort()
-        ctx,page,errs=ctx_new({"width":1280,"height":900},route=err_route)
-        _login(page,furl)
-        for feat in ["work.agents","work.activity","work.calendar","work.night","knowledge.files"]:
-            _show(page,feat,1400)
-            text=page.evaluate("() => document.body.innerText")
-            check(f"error {feat}: no raw 500 detail, plain words present",
-                  "simulated raw detail" not in text and "could not" in text.lower())
+                route.fulfill(
+                    status=500,
+                    content_type="application/json",
+                    body=json.dumps({"detail": "simulated raw detail"}),
+                )
+            elif u.startswith((furl + "/", burl + "/")):
+                route.continue_()
+            else:
+                route.abort()
+
+        ctx, page, errs = ctx_new({"width": 1280, "height": 900}, route=err_route)
+        _login(page, furl)
+        for feat in [
+            "work.agents",
+            "work.activity",
+            "work.calendar",
+            "work.night",
+            "knowledge.files",
+        ]:
+            _show(page, feat, 1400)
+            text = page.evaluate("() => document.body.innerText")
+            check(
+                f"error {feat}: no raw 500 detail, plain words present",
+                "simulated raw detail" not in text and "could not" in text.lower(),
+            )
         ctx.close()
         browser.close()
-    failed=[c for c in CHECKS if not c[1]]
-    print(f"\n{len(CHECKS)-len(failed)}/{len(CHECKS)} PASS")
+    failed = [c for c in CHECKS if not c[1]]
+    print(f"\n{len(CHECKS) - len(failed)}/{len(CHECKS)} PASS")
     return 1 if failed else 0
 
-if __name__=="__main__":
+
+if __name__ == "__main__":
     raise SystemExit(main())

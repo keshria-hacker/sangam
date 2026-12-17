@@ -74,6 +74,7 @@ function whenSectionReady(tabId, select) {
   const tab = openTabs.find((item) => item.id === tabId);
   if (!tab) return;
   clearTimeout(tab.sectionTimer);
+  cancelAnimationFrame(tab.sectionTimer);
   let attempts = 0;
   const attempt = () => {
     const mount = document.getElementById(`tabbody-${tabId}`);

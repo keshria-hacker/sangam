@@ -5,11 +5,25 @@ screens, autofocus, typed-word survival, double-submit, error
 honesty, slow state.
 Run: .venv-linux/bin/python -u tests/e2e/probe_fix2_screens.py
 """
+
 from __future__ import annotations
-import functools, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
+
+import functools
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
 from contextlib import suppress
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
 from cryptography.fernet import Fernet
 from playwright.sync_api import sync_playwright
 
@@ -27,30 +41,75 @@ model_discovery._ollama_reachable = AsyncMock(return_value=False)
 import uvicorn; uvicorn.run('backend.main:app', host='127.0.0.1', port={port})
 """
 
-FEATURES = ["home","work","create","knowledge","library","settings",
- "work.agents","work.code","work.workflows","work.activity","work.artifacts","work.security",
- "work.engineering","work.calendar","work.email","work.automations","work.night","work.devqa",
- "create.documents","create.diagrams","create.image","create.voice","create.design","create.poster",
- "create.media","create.studio","create.data",
- "knowledge.files","knowledge.research","knowledge.projects","settings.models",
- "library.skills","library.mcp","library.extensions","library.templates","library.reference"]
+FEATURES = [
+    "home",
+    "work",
+    "create",
+    "knowledge",
+    "library",
+    "settings",
+    "work.agents",
+    "work.code",
+    "work.workflows",
+    "work.activity",
+    "work.artifacts",
+    "work.security",
+    "work.engineering",
+    "work.calendar",
+    "work.email",
+    "work.automations",
+    "work.night",
+    "work.devqa",
+    "create.documents",
+    "create.diagrams",
+    "create.image",
+    "create.voice",
+    "create.design",
+    "create.poster",
+    "create.media",
+    "create.studio",
+    "create.data",
+    "knowledge.files",
+    "knowledge.research",
+    "knowledge.projects",
+    "settings.models",
+    "library.skills",
+    "library.mcp",
+    "library.extensions",
+    "library.templates",
+    "library.reference",
+]
+
 
 class Quiet(SimpleHTTPRequestHandler):
-    def log_message(self,*a): pass
-    def copyfile(self,s,o):
-        with suppress(BrokenPipeError,ConnectionAbortedError,ConnectionResetError):
-            super().copyfile(s,o)
+    def log_message(self, *a):
+        pass
 
-def api(base,path,data=None,token=None,method=None):
-    req=urllib.request.Request(base+path,data=json.dumps(data).encode() if data is not None else None,
-        headers={"Content-Type":"application/json",**({"Authorization":f"Bearer {token}"} if token else {})},
-        method=method or ("POST" if data is not None else "GET"))
-    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    def copyfile(self, s, o):
+        with suppress(BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            super().copyfile(s, o)
+
+
+def api(base, path, data=None, token=None, method=None):
+    req = urllib.request.Request(
+        base + path,
+        data=json.dumps(data).encode() if data is not None else None,
+        headers={
+            "Content-Type": "application/json",
+            **({"Authorization": f"Bearer {token}"} if token else {}),
+        },
+        method=method or ("POST" if data is not None else "GET"),
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(req,timeout=30) as r: return r.status,json.loads(r.read() or b"{}")
+        with opener.open(req, timeout=30) as r:
+            return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
-        try: return e.code,json.loads(e.read() or b"{}")
-        except Exception: return e.code,{}
+        try:
+            return e.code, json.loads(e.read() or b"{}")
+        except Exception:
+            return e.code, {}
+
 
 METRICS = r"""() => {
   const vis = el => { const r=el.getBoundingClientRect(), s=getComputedStyle(el);
@@ -92,64 +151,126 @@ METRICS = r"""() => {
   };
 }"""
 
+
 def main():
     with tempfile.TemporaryDirectory(prefix="sangam-fix2-") as tmp:
-        snap=Path(tmp)
-        paths=subprocess.check_output(["git","ls-files","-z","mainfiles"],cwd=ROOT).decode().split("\0")
-        new=subprocess.check_output(["git","ls-files","--others","--exclude-standard","-z","mainfiles/frontend/js","mainfiles/backend"],cwd=ROOT).decode().split("\0")
-        paths.extend(p for p in new if p.endswith((".py",".js")))
-        for rel in filter(None,dict.fromkeys(paths)):
-            src=ROOT/rel
+        snap = Path(tmp)
+        paths = (
+            subprocess.check_output(["git", "ls-files", "-z", "mainfiles"], cwd=ROOT)
+            .decode()
+            .split("\0")
+        )
+        new = (
+            subprocess.check_output(
+                [
+                    "git",
+                    "ls-files",
+                    "--others",
+                    "--exclude-standard",
+                    "-z",
+                    "mainfiles/frontend/js",
+                    "mainfiles/backend",
+                ],
+                cwd=ROOT,
+            )
+            .decode()
+            .split("\0")
+        )
+        paths.extend(p for p in new if p.endswith((".py", ".js")))
+        for rel in filter(None, dict.fromkeys(paths)):
+            src = ROOT / rel
             if src.is_file():
-                d=snap/rel; d.parent.mkdir(parents=True,exist_ok=True); shutil.copy2(src,d)
-        frontend=ThreadingHTTPServer(("127.0.0.1",0),functools.partial(Quiet,directory=str(snap/"mainfiles/frontend")))
-        threading.Thread(target=frontend.serve_forever,daemon=True).start()
-        with socket.socket() as s: s.bind(("127.0.0.1",0)); port=s.getsockname()[1]
-        furl=f"http://127.0.0.1:{frontend.server_port}"; falias=f"http://localhost:{frontend.server_port}"
-        burl=f"http://127.0.0.1:{port}"
-        bcwd=snap/"backend-cwd"; bcwd.mkdir()
-        env={k:v for k,v in os.environ.items() if k.upper() in {"PATH","HOME","TEMP","TMP"}}
-        env.update(TEST_MODE="1",SANGAM_MOCK_PROVIDER="1",PYTHONUNBUFFERED="1",
-            PYTHONPATH=str(snap/"mainfiles"),MASTER_KEY=Fernet.generate_key().decode(),
+                d = snap / rel
+                d.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, d)
+        frontend = ThreadingHTTPServer(
+            ("127.0.0.1", 0), functools.partial(Quiet, directory=str(snap / "mainfiles/frontend"))
+        )
+        threading.Thread(target=frontend.serve_forever, daemon=True).start()
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        furl = f"http://127.0.0.1:{frontend.server_port}"
+        falias = f"http://localhost:{frontend.server_port}"
+        burl = f"http://127.0.0.1:{port}"
+        bcwd = snap / "backend-cwd"
+        bcwd.mkdir()
+        env = {k: v for k, v in os.environ.items() if k.upper() in {"PATH", "HOME", "TEMP", "TMP"}}
+        env.update(
+            TEST_MODE="1",
+            SANGAM_MOCK_PROVIDER="1",
+            PYTHONUNBUFFERED="1",
+            PYTHONPATH=str(snap / "mainfiles"),
+            MASTER_KEY=Fernet.generate_key().decode(),
             DATABASE_URL=f"sqlite+aiosqlite:///{snap}/test.db",
-            ALLOWED_ORIGINS=json.dumps([furl,falias]),FEATURE_MCP="false",
-            OLLAMA_AUTO_START="false",VOICE_TTS_ENGINE="none",VOICE_STT_ENGINE="none",IMAGE_GEN_ENGINE="none")
-        log=open("/tmp/fix2-backend.log","w")
-        proc=subprocess.Popen([sys.executable,"-u","-c",BOOT.format(port=port)],cwd=bcwd,env=env,stdout=log,stderr=subprocess.STDOUT)
+            ALLOWED_ORIGINS=json.dumps([furl, falias]),
+            FEATURE_MCP="false",
+            OLLAMA_AUTO_START="false",
+            VOICE_TTS_ENGINE="none",
+            VOICE_STT_ENGINE="none",
+            IMAGE_GEN_ENGINE="none",
+        )
+        # Handle lives until the finally below closes it.
+        log = Path("/tmp/fix2-backend.log").open("w")  # noqa: SIM115
+        proc = subprocess.Popen(
+            [sys.executable, "-u", "-c", BOOT.format(port=port)],
+            cwd=bcwd,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
         try:
-            opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            deadline=time.monotonic()+120
-            while time.monotonic()<deadline:
-                if proc.poll() is not None: raise RuntimeError(f"backend exited {proc.returncode}")
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            deadline = time.monotonic() + 120
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    raise RuntimeError(f"backend exited {proc.returncode}")
                 try:
-                    with opener.open(burl+"/api/health",timeout=1) as r:
-                        if r.status==200: break
-                except Exception: time.sleep(0.5)
-            else: raise RuntimeError("startup timeout")
-            return run(furl,burl)
+                    with opener.open(burl + "/api/health", timeout=1) as r:
+                        if r.status == 200:
+                            break
+                except Exception:
+                    time.sleep(0.5)
+            else:
+                raise RuntimeError("startup timeout")
+            return run(furl, burl)
         finally:
             if proc.poll() is None:
                 proc.terminate()
-                with suppress(subprocess.TimeoutExpired): proc.wait(timeout=10)
-            log.close(); frontend.shutdown()
+                with suppress(subprocess.TimeoutExpired):
+                    proc.wait(timeout=10)
+            log.close()
+            frontend.shutdown()
 
-CHECKS=[]
-def check(name,ok,detail=""):
-    CHECKS.append((name,ok,detail)); print(f"{'PASS' if ok else 'FAIL'} {name} {detail}")
+
+CHECKS = []
+
+
+def check(name, ok, detail=""):
+    CHECKS.append((name, ok, detail))
+    print(f"{'PASS' if ok else 'FAIL'} {name} {detail}")
+
 
 SCREENS = FEATURES
 
-def _login(page,furl):
-    page.goto(furl,wait_until="domcontentloaded",timeout=60000)
+
+def _login(page, furl):
+    page.goto(furl, wait_until="domcontentloaded", timeout=60000)
     page.wait_for_timeout(1000)
-    page.get_by_role("button",name="Begin").click(); page.wait_for_timeout(500)
+    page.get_by_role("button", name="Begin").click()
+    page.wait_for_timeout(500)
     page.locator("#authUsername").fill("fix2probe")
     page.locator("#authPassword").fill("Probe-Test-Password-123")
-    page.locator("#authSubmit").click(); page.wait_for_timeout(2500)
+    page.locator("#authSubmit").click()
+    page.wait_for_timeout(2500)
 
-def _show(page,feat,wait=1700):
-    page.evaluate(f"async () => {{ const m=await import('/js/features/tabs/tabs.js'); window.__cls=0; m.showTool({json.dumps(feat)}); }}")
+
+def _show(page, feat, wait=1700):
+    page.evaluate(
+        f"async () => {{ const m=await import('/js/features/tabs/tabs.js'); window.__cls=0; m.showTool({json.dumps(feat)}); }}"
+    )
     page.wait_for_timeout(wait)
+
 
 METRICS2 = r"""() => {
   const vis = el => el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})
@@ -171,114 +292,179 @@ METRICS2 = r"""() => {
     focus:document.activeElement?.id||document.activeElement?.tagName||''};
 }"""
 
-def run(furl,burl):
-    api(burl,"/api/auth/register",{"username":"fix2probe","password":"Probe-Test-Password-123"})
+
+def run(furl, burl):
+    api(
+        burl, "/api/auth/register", {"username": "fix2probe", "password": "Probe-Test-Password-123"}
+    )
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(args=["--no-sandbox"])
-        for vpname,vp,mobile in [("desktop",{"width":1280,"height":900},False),
-                                  ("mobile",{"width":390,"height":844},True)]:
-            ctx=browser.new_context(viewport=vp,has_touch=mobile,is_mobile=mobile,service_workers="block")
-            page=ctx.new_page(); errs=[]
-            page.on("pageerror",lambda e: errs.append(str(e)[:160]))
-            page.route("**/*",lambda route: route.continue_()
-                if route.request.url.startswith((furl+"/",burl+"/")) else route.abort())
-            ctx.add_init_script(f"localStorage.setItem('sangam-api-base',{json.dumps(burl+'/api')});"
+        browser = pw.chromium.launch(args=["--no-sandbox"])
+        for vpname, vp, mobile in [
+            ("desktop", {"width": 1280, "height": 900}, False),
+            ("mobile", {"width": 390, "height": 844}, True),
+        ]:
+            ctx = browser.new_context(
+                viewport=vp, has_touch=mobile, is_mobile=mobile, service_workers="block"
+            )
+            page = ctx.new_page()
+            errs = []
+            page.on("pageerror", lambda e, _errs=errs: _errs.append(str(e)[:160]))
+            page.route(
+                "**/*",
+                lambda route: (
+                    route.continue_()
+                    if route.request.url.startswith((furl + "/", burl + "/"))
+                    else route.abort()
+                ),
+            )
+            ctx.add_init_script(
+                f"localStorage.setItem('sangam-api-base',{json.dumps(burl + '/api')});"
                 "window.__cls=0;try{new PerformanceObserver(l=>{for(const e of l.getEntries())"
-                "if(!e.hadRecentInput)window.__cls+=e.value;}).observe({type:'layout-shift',buffered:true});}catch(e){}")
-            _login(page,furl)
-            bad=[]; first_focus={}
+                "if(!e.hadRecentInput)window.__cls+=e.value;}).observe({type:'layout-shift',buffered:true});}catch(e){}"
+            )
+            _login(page, furl)
+            bad = []
+            first_focus = {}
             for feat in SCREENS:
-                _show(page,feat)
-                m=page.evaluate(METRICS2)
-                first_focus[feat]=page.evaluate("() => document.activeElement?.tagName")
-                if m["overflow"]>1 or m["len"]<50: bad.append((feat,m))
+                _show(page, feat)
+                m = page.evaluate(METRICS2)
+                first_focus[feat] = page.evaluate("() => document.activeElement?.tagName")
+                if m["overflow"] > 1 or m["len"] < 50:
+                    bad.append((feat, m))
                 if mobile and (m["smallCount"] or m["sliver"]):
-                    bad.append((feat,{"small":m["small"],"sliver":m["sliver"]}))
-                if feat in ("home","library.skills","work.night","work.calendar"):
+                    bad.append((feat, {"small": m["small"], "sliver": m["sliver"]}))
+                if feat in ("home", "library.skills", "work.night", "work.calendar"):
                     print(f"  cls {vpname} {feat} {m['cls']}")
-                    limit={"home":0.5,"library.skills":0.35,"work.night":0.2,"work.calendar":0.2}[feat]
-                    check(f"CLS {vpname} {feat} < {limit}", m["cls"]<limit, str(m["cls"]))
-            check(f"{vpname}: all {len(SCREENS)} screens open, no overflow"
-                  + (", 44px floor, no sliver fields" if mobile else ""),
-                  not bad, json.dumps(bad)[:600])
-            real=[e for e in errs if "sandboxed" not in e]
-            check(f"{vpname}: no page errors (sandboxed-preview console excluded)",
-                  not real, "; ".join(real[:3]))
+                    limit = {
+                        "home": 0.5,
+                        "library.skills": 0.35,
+                        "work.night": 0.2,
+                        "work.calendar": 0.2,
+                    }[feat]
+                    check(f"CLS {vpname} {feat} < {limit}", m["cls"] < limit, str(m["cls"]))
+            check(
+                f"{vpname}: all {len(SCREENS)} screens open, no overflow"
+                + (", 44px floor, no sliver fields" if mobile else ""),
+                not bad,
+                json.dumps(bad)[:600],
+            )
+            real = [e for e in errs if "sandboxed" not in e]
+            check(
+                f"{vpname}: no page errors (sandboxed-preview console excluded)",
+                not real,
+                "; ".join(real[:3]),
+            )
             # Auto-focus: desktop lands in the prompt, phone must not.
-            for feat in ("create.image","work.code","create.design"):
-                focus=first_focus.get(feat)
-                check(f"{vpname} {feat} autofocus {'on' if not mobile else 'off (no keyboard pop)'}",
-                      (focus=="TEXTAREA") != mobile, str(focus))
+            for feat in ("create.image", "work.code", "create.design"):
+                focus = first_focus.get(feat)
+                check(
+                    f"{vpname} {feat} autofocus {'on' if not mobile else 'off (no keyboard pop)'}",
+                    (focus == "TEXTAREA") != mobile,
+                    str(focus),
+                )
             ctx.close()
 
         # Typed words survive tab switches; double-submit fires once.
-        ctx=browser.new_context(viewport={"width":1280,"height":900},service_workers="block")
-        page=ctx.new_page()
-        posts={"projects":0}
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+        page = ctx.new_page()
+        posts = {"projects": 0}
+
         def count_posts(req):
-            if req.method=="POST" and req.url.rstrip("/").endswith("/api/projects"):
-                posts["projects"]+=1
-        page.on("request",count_posts)
-        page.route("**/*",lambda route: route.continue_()
-            if route.request.url.startswith((furl+"/",burl+"/")) else route.abort())
-        ctx.add_init_script(f"localStorage.setItem('sangam-api-base',{json.dumps(burl+'/api')});")
-        _login(page,furl)
-        _show(page,"knowledge.projects",2500)
+            if req.method == "POST" and req.url.rstrip("/").endswith("/api/projects"):
+                posts["projects"] += 1
+
+        page.on("request", count_posts)
+        page.route(
+            "**/*",
+            lambda route: (
+                route.continue_()
+                if route.request.url.startswith((furl + "/", burl + "/"))
+                else route.abort()
+            ),
+        )
+        ctx.add_init_script(f"localStorage.setItem('sangam-api-base',{json.dumps(burl + '/api')});")
+        _login(page, furl)
+        _show(page, "knowledge.projects", 2500)
         page.evaluate("""() => { const i=document.querySelector('[data-project-editor] input[maxlength="80"]');
           i.value='Fix2 typed project'; i.dispatchEvent(new Event('input',{bubbles:true})); }""")
-        _show(page,"work.workflows",1500); _show(page,"knowledge.projects",800)
-        kept=page.evaluate("""() => document.querySelector('[data-project-editor] input[maxlength="80"]').value""")
-        check("typed project name survives tab switch", kept=="Fix2 typed project", kept)
+        _show(page, "work.workflows", 1500)
+        _show(page, "knowledge.projects", 800)
+        kept = page.evaluate(
+            """() => document.querySelector('[data-project-editor] input[maxlength="80"]').value"""
+        )
+        check("typed project name survives tab switch", kept == "Fix2 typed project", kept)
         page.evaluate("""() => { const b=document.querySelector('[data-project-editor] button');
           b.click(); b.click(); }""")
         page.wait_for_timeout(2500)
-        check("project save double-click posts once", posts["projects"]==1, str(posts))
+        check("project save double-click posts once", posts["projects"] == 1, str(posts))
         ctx.close()
 
         # Error honesty: Library + Projects name the screen, plainly.
-        ctx=browser.new_context(viewport={"width":1280,"height":900},service_workers="block")
-        page=ctx.new_page()
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+        page = ctx.new_page()
+
         def err_route(route):
-            u=route.request.url
+            u = route.request.url
             if "/api/extensions" in u or "/api/projects" in u:
-                route.fulfill(status=500,content_type="application/json",
-                    body=json.dumps({"detail":"simulated raw detail"}))
-            elif u.startswith((furl+"/",burl+"/")): route.continue_()
-            else: route.abort()
-        page.route("**/*",err_route)
-        ctx.add_init_script(f"localStorage.setItem('sangam-api-base',{json.dumps(burl+'/api')});")
-        _login(page,furl)
-        _show(page,"library.skills",2500)
-        text=page.evaluate("() => document.body.innerText")
-        check("Library Skills error names Skills, no raw detail",
-              "Could not load Skills just now" in text and "simulated raw detail" not in text)
-        _show(page,"knowledge.projects",2500)
-        text=page.evaluate("() => document.body.innerText")
-        check("Projects error is plain-first, no raw detail",
-              "Could not load projects just now" in text and "simulated raw detail" not in text)
+                route.fulfill(
+                    status=500,
+                    content_type="application/json",
+                    body=json.dumps({"detail": "simulated raw detail"}),
+                )
+            elif u.startswith((furl + "/", burl + "/")):
+                route.continue_()
+            else:
+                route.abort()
+
+        page.route("**/*", err_route)
+        ctx.add_init_script(f"localStorage.setItem('sangam-api-base',{json.dumps(burl + '/api')});")
+        _login(page, furl)
+        _show(page, "library.skills", 2500)
+        text = page.evaluate("() => document.body.innerText")
+        check(
+            "Library Skills error names Skills, no raw detail",
+            "Could not load Skills just now" in text and "simulated raw detail" not in text,
+        )
+        _show(page, "knowledge.projects", 2500)
+        text = page.evaluate("() => document.body.innerText")
+        check(
+            "Projects error is plain-first, no raw detail",
+            "Could not load projects just now" in text and "simulated raw detail" not in text,
+        )
         ctx.close()
 
         # Slow state: Library says Loading and is aria-busy, not fake-empty.
-        ctx=browser.new_context(viewport={"width":1280,"height":900},service_workers="block")
-        page=ctx.new_page()
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+        page = ctx.new_page()
+
         def slow_route(route):
             if "/api/extensions" in route.request.url:
                 time.sleep(3)
-            if route.request.url.startswith((furl+"/",burl+"/")): route.continue_()
-            else: route.abort()
-        page.route("**/*",slow_route)
-        ctx.add_init_script(f"localStorage.setItem('sangam-api-base',{json.dumps(burl+'/api')});")
-        _login(page,furl)
-        page.evaluate("async () => { const m=await import('/js/features/tabs/tabs.js'); m.showTool('library.skills'); }")
+            if route.request.url.startswith((furl + "/", burl + "/")):
+                route.continue_()
+            else:
+                route.abort()
+
+        page.route("**/*", slow_route)
+        ctx.add_init_script(f"localStorage.setItem('sangam-api-base',{json.dumps(burl + '/api')});")
+        _login(page, furl)
+        page.evaluate(
+            "async () => { const m=await import('/js/features/tabs/tabs.js'); m.showTool('library.skills'); }"
+        )
         page.wait_for_timeout(1200)
-        slow=page.evaluate("""() => ({text:document.body.innerText.includes('Loading'),
+        slow = page.evaluate("""() => ({text:document.body.innerText.includes('Loading'),
           busy:document.querySelector('#libraryBody')?.getAttribute('aria-busy')})""")
-        check("slow Library shows Loading + aria-busy", slow["text"] and slow["busy"]=="true", str(slow))
+        check(
+            "slow Library shows Loading + aria-busy",
+            slow["text"] and slow["busy"] == "true",
+            str(slow),
+        )
         ctx.close()
         browser.close()
-    failed=[c for c in CHECKS if not c[1]]
-    print(f"\n{len(CHECKS)-len(failed)}/{len(CHECKS)} PASS")
+    failed = [c for c in CHECKS if not c[1]]
+    print(f"\n{len(CHECKS) - len(failed)}/{len(CHECKS)} PASS")
     return 1 if failed else 0
 
-if __name__=="__main__":
+
+if __name__ == "__main__":
     raise SystemExit(main())

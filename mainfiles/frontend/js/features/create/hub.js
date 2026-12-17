@@ -1675,25 +1675,43 @@ export async function renderCreateHub(bodyEl) {
   // to Media jobs — 'media-track' opens the media sub-view and then
   // selects its Track tab (the media panel mounts async, so poll for
   // the tab button the same way tabs.js polls for a section).
+  // FIX3 seam: section intent is last-one-wins. Frame-fast section
+  // polling (FIX3-SCREENS-SMOOTH) let a stale studio poll click
+  // Pipeline mode after the person had already re-opened Media,
+  // hiding the Create job form; and re-opening Media itself must
+  // land on the single-job form, not whatever mode was last used.
+  let sectionIntent = 0;
   registerSectionActivator('create', bodyEl, (section) => {
+    const intent = ++sectionIntent;
+    const pollMode = (mode) => {
+      let attempts = 0;
+      const tryMode = () => {
+        if (intent !== sectionIntent) return;
+        const button = sections.get('media')
+          ?.querySelector(`[data-media-mode="${mode}"]`);
+        if (button) { button.click(); return; }
+        if (++attempts <= 25) setTimeout(tryMode, 120);
+      };
+      tryMode();
+    };
     // P7-UI-2: Pipeline merged into Media — old deep links (palette
     // create.studio, 'studio', 'pipeline') land on the Media lane in
     // Pipeline mode instead of a separate sub-tab.
     if (section === 'studio' || section === 'pipeline') {
       show('media');
-      let attempts = 0;
-      const tryMode = () => {
-        const button = sections.get('media')?.querySelector('[data-media-mode="pipeline"]');
-        if (button) { button.click(); return; }
-        if (++attempts <= 25) setTimeout(tryMode, 120);
-      };
-      tryMode();
+      pollMode('pipeline');
+      return;
+    }
+    if (section === 'media') {
+      show('media');
+      pollMode('single');
       return;
     }
     if (section === 'media-track') {
       show('media');
       let attempts = 0;
       const tryTrack = () => {
+        if (intent !== sectionIntent) return;
         const panel = sections.get('media');
         const gallery = panel?.querySelector('[data-mj-gallery]');
         if (gallery) { gallery.scrollIntoView({ block: 'start' }); return; }

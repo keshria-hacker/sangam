@@ -664,11 +664,11 @@ def test_current_shape_pointers_match_measured_tree():
     # P33-DOCS: the pointers the Phase 32 consolidation missed must
     # not lag again (ARCH schema section + runbook Alembic/tables sat
     # at Phase 30, audit/design/credits pointers at Phase 31).
-    assert "71 revisions, single head `p48night1a2b3`" in arch
+    assert "72 revisions, single head `f3undo1a2b3`" in arch  # FIX3 seam
     assert "full 188-table metadata" in arch
     assert "69 revisions, single head `p47tell1a2b3`" not in arch
     assert "71 Alembic revisions, 188 tables" in runbook
-    assert "single head `p48night1a2b3`) is a verified mirror" in runbook
+    assert "single head `f3undo1a2b3`) is a verified mirror" in runbook  # FIX3 seam
     assert "p47tell1a2b3" not in runbook
     # P34-DOCS/P35-DOCS: same lag class each phase (frozen-audit and
     # repo-coverage pointers, notices/register/design/credits sat a
@@ -707,7 +707,7 @@ def test_current_shape_pointers_match_measured_tree():
     resume = _doc("docs/planning/RESUME.md")
     # P37-CREATIVE-EVERYDAY: Phase 36 close moved the RESUME
     # pointer; the pin follows the measured current section.
-    assert "Phase 51 COMPLETE section at the end" in resume
+    assert "Fix-and-perfect round 3 COMPLETE section at the end" in resume  # FIX3 seam
     assert "~10,000 lines" in _doc("AGENTS.md")
     # P36-DOCS: Phase 35-close sweep — DESIGN round ranges must
     # include UI28, ARCH §15 heading/TOC must name Phase 35 (not
@@ -792,8 +792,8 @@ def test_current_shape_pointers_match_measured_tree():
     # Phase 39; CODEX head pointer current; push state 39-40 local.
     assert "Phase 41 P41-DOCS" in docs_design
     codex = _doc("docs/planning/CODEX_PROGRESS.md")
-    assert codex.splitlines()[2].startswith("Updated 2026-12-17")
-    assert "Phase 51 COMPLETE" in codex.splitlines()[2]
+    assert codex.splitlines()[2].startswith("Updated 2026-12-18")  # FIX3 seam
+    assert "Fix-and-perfect round 3 COMPLETE" in codex.splitlines()[2]  # FIX3 seam
     assert "Phase 45–51 local only" in readme
     assert "Phase 45–51 local only" in coverage
     assert "style.css:5392" in docs_design
@@ -920,7 +920,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "push till Phase 44 instructed" not in resume.splitlines()[2]
     assert "push till Phase 44 instructed" not in codex.splitlines()[2]
     assert "448,426 B" in readme and "448,426 B" in arch
-    assert "Phase 51 COMPLETE section at the end" in resume
+    assert "Fix-and-perfect round 3 COMPLETE section at the end" in resume  # FIX3 seam
     assert "## Phase 47 COMPLETE (2026-12-17)" in codex
     assert "Phase 47 COMPLETE (2026-12-17)" in changelog
     # P47-REQ-L: given-links inventory 114 -> 116 (Open Ultron
@@ -1073,7 +1073,7 @@ def test_current_shape_pointers_match_measured_tree():
         docs_design.index("Phase 51 close")
     assert "Recent Additions (Phase 51 to Phase 6 onwards" in arch
     assert "See RESUME Phase 51" in arch
-    assert "Phase 51 COMPLETE section at the end (shape 1,352" in resume
+    assert "Fix-and-perfect round 3 COMPLETE section at the end (shape 1,352" in resume  # FIX3 seam
     assert "Phase 51 Jarvis automation/extensions tools" in coverage
     assert "(Phase 51: 94 tools / 1,352 routes" in req
     assert "LANDED IN CODE Phase 51 (owner retest pending)" in req
