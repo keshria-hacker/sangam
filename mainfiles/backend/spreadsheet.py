@@ -1455,6 +1455,375 @@ def _guard(value):
     return value
 
 
+# P45-OFFICE: engineering conversions. Base values are
+# two's complement at a fixed width (binary 10 bits,
+# octal 30, hex 40), so a full-width value with its
+# top bit set is negative and a negative answer is
+# always 10 characters.
+_BASE_WIDTHS = {"BIN": (2, 10), "OCT": (8, 30),
+                "HEX": (16, 40)}
+_BASE_CONVERSIONS = {
+    "BIN2DEC": ("BIN", "DEC"), "BIN2HEX": ("BIN", "HEX"),
+    "BIN2OCT": ("BIN", "OCT"), "DEC2BIN": ("DEC", "BIN"),
+    "DEC2HEX": ("DEC", "HEX"), "DEC2OCT": ("DEC", "OCT"),
+    "HEX2BIN": ("HEX", "BIN"), "HEX2DEC": ("HEX", "DEC"),
+    "HEX2OCT": ("HEX", "OCT"), "OCT2BIN": ("OCT", "BIN"),
+    "OCT2DEC": ("OCT", "DEC"), "OCT2HEX": ("OCT", "HEX"),
+}
+
+# CONVERT units: name -> (group, factor to the group
+# base, prefix power or None). A metric prefix scales
+# by its multiplier to the power (km2 is a square
+# kilometre, km3 a cubic one); None refuses prefixes.
+# Factors are the exact definitions; LibreOffice
+# 24.2.7.2 carries slightly stale constants for a
+# few units (lbm, slug, atm, psi, BTU, eV, ly/pc
+# neighbours) and wrong ones for flb (the
+# foot-poundal) and MTON — Excel/exact wins, the
+# deviations are recorded in the P45 record. pond
+# and acre are LibreOffice spellings Excel does not
+# document; they calculate here and in LibreOffice.
+_CONVERT_UNITS = {
+    # mass, base gram
+    "g": ("mass", 1, 1), "sg": ("mass", 14593.902937206362, None),
+    "lbm": ("mass", 453.59237, None),
+    "u": ("mass", 1.66053906660e-24, 1),
+    "ozm": ("mass", 28.349523125, None),
+    "grain": ("mass", 0.06479891, None),
+    "cwt": ("mass", 45359.237, None),
+    "shweight": ("mass", 45359.237, None),
+    "uk_cwt": ("mass", 50802.34544, None),
+    "lcwt": ("mass", 50802.34544, None),
+    "hweight": ("mass", 50802.34544, None),
+    "stone": ("mass", 6350.29318, None),
+    "ton": ("mass", 907184.74, None),
+    "uk_ton": ("mass", 1016046.9088, None),
+    "LTON": ("mass", 1016046.9088, None),
+    "brton": ("mass", 1016046.9088, None),
+    # distance, base metre
+    "m": ("distance", 1, 1), "mi": ("distance", 1609.344, None),
+    "Nmi": ("distance", 1852, None),
+    "in": ("distance", 0.0254, None),
+    "ft": ("distance", 0.3048, None),
+    "yd": ("distance", 0.9144, None),
+    "ang": ("distance", 1e-10, 1),
+    "ell": ("distance", 1.143, None),
+    "ly": ("distance", 9.460528e15, 1),
+    "parsec": ("distance", 3.08567785708313e16, 1),
+    "pc": ("distance", 3.08567785708313e16, 1),
+    "Picapt": ("distance", 0.000352777777777778, None),
+    "Pica": ("distance", 0.000352777777777778, None),
+    "pica": ("distance", 0.00423333333333333, None),
+    "survey_mi": ("distance", 1609.34721869444, None),
+    # time, base second
+    "yr": ("time", 31557600, None),
+    "day": ("time", 86400, None), "d": ("time", 86400, None),
+    "hr": ("time", 3600, None),
+    "mn": ("time", 60, None), "min": ("time", 60, None),
+    "sec": ("time", 1, 1), "s": ("time", 1, 1),
+    # pressure, base pascal
+    "Pa": ("pressure", 1, 1), "p": ("pressure", 1, 1),
+    "atm": ("pressure", 101325, 1),
+    "at": ("pressure", 101325, 1),
+    "mmHg": ("pressure", 133.322387415, 1),
+    "psi": ("pressure", 6894.757293168361, None),
+    "Torr": ("pressure", 133.32236842105263, None),
+    # force, base newton
+    "N": ("force", 1, 1), "dyn": ("force", 1e-5, 1),
+    "dy": ("force", 1e-5, 1),
+    "lbf": ("force", 4.4482216152605, None),
+    "pond": ("force", 0.00980665, 1),
+    # energy, base joule
+    "J": ("energy", 1, 1), "e": ("energy", 1e-7, 1),
+    "c": ("energy", 4.184, 1), "cal": ("energy", 4.1868, 1),
+    "eV": ("energy", 1.602176634e-19, 1),
+    "ev": ("energy", 1.602176634e-19, 1),
+    "HPh": ("energy", 2684519.537696173, None),
+    "hh": ("energy", 2684519.537696173, None),
+    "Wh": ("energy", 3600, 1), "wh": ("energy", 3600, 1),
+    "flb": ("energy", 1.3558179483314003, None),
+    "BTU": ("energy", 1055.05585262, None),
+    "btu": ("energy", 1055.05585262, None),
+    # power, base watt
+    "HP": ("power", 745.6998715822702, None),
+    "h": ("power", 745.6998715822702, None),
+    "PS": ("power", 735.49875, None),
+    "W": ("power", 1, 1), "w": ("power", 1, 1),
+    # magnetism, base tesla
+    "T": ("magnetism", 1, 1), "ga": ("magnetism", 0.0001, 1),
+    # temperature is affine; factor is unused except
+    # for a prefixed kelvin (kK verified).
+    "C": ("temperature", 1, None),
+    "cel": ("temperature", 1, None),
+    "F": ("temperature", 1, None),
+    "fah": ("temperature", 1, None),
+    "K": ("temperature", 1, 1),
+    "kel": ("temperature", 1, 1),
+    "Rank": ("temperature", 1, None),
+    "Reau": ("temperature", 1, None),
+    # volume, base litre
+    "tsp": ("volume", 0.00492892159375, None),
+    "tspm": ("volume", 0.005, None),
+    "tbs": ("volume", 0.01478676478125, None),
+    "oz": ("volume", 0.0295735295625, None),
+    "cup": ("volume", 0.2365882365, None),
+    "pt": ("volume", 0.473176473, None),
+    "us_pt": ("volume", 0.473176473, None),
+    "uk_pt": ("volume", 0.56826125, None),
+    "qt": ("volume", 0.946352946, None),
+    "uk_qt": ("volume", 1.1365225, None),
+    "gal": ("volume", 3.785411784, None),
+    "uk_gal": ("volume", 4.54609, None),
+    "l": ("volume", 1, 1), "L": ("volume", 1, 1),
+    "lt": ("volume", 1, 1),
+    "ang3": ("volume", 1e-27, 3),
+    "ang^3": ("volume", 1e-27, 3),
+    "barrel": ("volume", 158.987294928, None),
+    "bushel": ("volume", 35.23907016688, None),
+    "ft3": ("volume", 28.316846592, None),
+    "ft^3": ("volume", 28.316846592, None),
+    "in3": ("volume", 0.016387064, None),
+    "in^3": ("volume", 0.016387064, None),
+    "ly3": ("volume", 8.467322986064371e50, None),
+    "ly^3": ("volume", 8.467322986064371e50, None),
+    "m3": ("volume", 1000, 3), "m^3": ("volume", 1000, 3),
+    "mi3": ("volume", 4168181825440.58, None),
+    "mi^3": ("volume", 4168181825440.58, None),
+    "yd3": ("volume", 764.554857984, None),
+    "yd^3": ("volume", 764.554857984, None),
+    "Nmi3": ("volume", 6352182208000, None),
+    "Nmi^3": ("volume", 6352182208000, None),
+    "Picapt3": ("volume", 4.3903956618655686e-08, None),
+    "Picapt^3": ("volume", 4.3903956618655686e-08, None),
+    "Pica3": ("volume", 4.3903956618655686e-08, None),
+    "Pica^3": ("volume", 4.3903956618655686e-08, None),
+    "GRT": ("volume", 2831.6846592, None),
+    "regton": ("volume", 2831.6846592, None),
+    "MTON": ("volume", 1132.67386368, None),
+    # area, base square metre
+    "uk_acre": ("area", 4046.8564224, None),
+    "us_acre": ("area", 4046.87260987425, None),
+    "acre": ("area", 4046.8564224, None),
+    "ang2": ("area", 1e-20, 2), "ang^2": ("area", 1e-20, 2),
+    "ar": ("area", 100, 1),
+    "ft2": ("area", 0.09290304, None),
+    "ft^2": ("area", 0.09290304, None),
+    "ha": ("area", 10000, None),
+    "in2": ("area", 0.00064516, None),
+    "in^2": ("area", 0.00064516, None),
+    "ly2": ("area", 8.9501590038784e31, None),
+    "ly^2": ("area", 8.9501590038784e31, None),
+    "m2": ("area", 1, 2), "m^2": ("area", 1, 2),
+    "Morgen": ("area", 2500, None),
+    "mi2": ("area", 2589988.110336, None),
+    "mi^2": ("area", 2589988.110336, None),
+    "Nmi2": ("area", 3429904, None),
+    "Nmi^2": ("area", 3429904, None),
+    "Picapt2": ("area", 1.2445216049382715e-07, None),
+    "Picapt^2": ("area", 1.2445216049382715e-07, None),
+    "Pica2": ("area", 1.2445216049382715e-07, None),
+    "Pica^2": ("area", 1.2445216049382715e-07, None),
+    "yd2": ("area", 0.83612736, None),
+    "yd^2": ("area", 0.83612736, None),
+    # information, base bit
+    "bit": ("information", 1, 1),
+    "byte": ("information", 8, 1),
+    # speed, base metre per second
+    "admkn": ("speed", 0.5144444, None),
+    "kn": ("speed", 0.5144444444444445, None),
+    "m/h": ("speed", 1 / 3600, 1),
+    "m/hr": ("speed", 1 / 3600, 1),
+    "m/s": ("speed", 1, 1), "m/sec": ("speed", 1, 1),
+    "mph": ("speed", 0.44704, None),
+}
+_CONVERT_PREFIXES = {
+    "Y": 1e24, "Z": 1e21, "E": 1e18, "P": 1e15,
+    "T": 1e12, "G": 1e9, "M": 1e6, "k": 1e3, "h": 1e2,
+    "da": 1e1, "e": 1e1, "d": 1e-1, "c": 1e-2,
+    "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12,
+    "f": 1e-15, "a": 1e-18, "z": 1e-21, "y": 1e-24,
+}
+_CONVERT_BINARY_PREFIXES = {
+    "Yi": 2 ** 80, "Zi": 2 ** 70, "Ei": 2 ** 60,
+    "Pi": 2 ** 50, "Ti": 2 ** 40, "Gi": 2 ** 30,
+    "Mi": 2 ** 20, "ki": 2 ** 10,
+}
+
+
+def _convert_unit(text):
+    """(group, factor, base name) for a CONVERT unit,
+    prefixes included; unknown is #N/A (Excel;
+    LibreOffice Err:502, verified). Exact spellings
+    win first, so "min" is a minute, "c" a calorie
+    and "h" horsepower, while "ms"/"cm"/"hm" read
+    their prefixes."""
+    if text in _CONVERT_UNITS:
+        group, factor, _power = _CONVERT_UNITS[text]
+        return group, factor, text
+    for prefixes, binary in (
+            (_CONVERT_BINARY_PREFIXES, True),
+            (_CONVERT_PREFIXES, False)):
+        for prefix in sorted(prefixes, key=len,
+                             reverse=True):
+            if not text.startswith(prefix):
+                continue
+            rest = text[len(prefix):]
+            if rest not in _CONVERT_UNITS:
+                continue
+            group, factor, power = _CONVERT_UNITS[rest]
+            if power is None:
+                continue
+            if binary and group != "information":
+                continue
+            return group, factor * prefixes[prefix] ** power, \
+                rest
+    raise _CellError("#N/A")
+
+
+def _convert_temperature(number, from_unit, to_unit):
+    """Temperature through Celsius; only the kelvin
+    takes a prefix (kK, verified)."""
+    _group, from_factor, from_base = from_unit
+    _group, to_factor, to_base = to_unit
+    if from_base in ("C", "cel"):
+        celsius = number
+    elif from_base in ("F", "fah"):
+        celsius = (number - 32) * 5 / 9
+    elif from_base in ("K", "kel"):
+        celsius = number * from_factor - 273.15
+    elif from_base == "Rank":
+        celsius = number * 5 / 9 - 273.15
+    else:  # Reau
+        celsius = number * 1.25
+    if to_base in ("C", "cel"):
+        return celsius
+    if to_base in ("F", "fah"):
+        return celsius * 9 / 5 + 32
+    if to_base in ("K", "kel"):
+        return (celsius + 273.15) / to_factor
+    if to_base == "Rank":
+        return (celsius + 273.15) * 9 / 5
+    return celsius / 1.25
+
+
+# Complex numbers ride as text ("3+4i", "3+4j"), the
+# Excel way. Parsing is strict: no spaces, suffix i
+# or j only, scientific notation in either part.
+_COMPLEX_NUM = r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?"
+_COMPLEX_RE = re.compile(
+    rf"^(?P<real>[+-]?{_COMPLEX_NUM})?"
+    rf"(?P<imag>[+-](?:{_COMPLEX_NUM})?[ij])?$")
+_COMPLEX_IMAG_RE = re.compile(
+    rf"^(?P<coeff>[+-]?(?:{_COMPLEX_NUM})?)(?P<suffix>[ij])$")
+
+
+def _parse_complex(value):
+    """(real, imag, suffix or None) for an IM*
+    argument; anything else is #NUM! (Excel;
+    LibreOffice Err:502, verified)."""
+    if value is None or value is _MISSING:
+        return 0.0, 0.0, None
+    if isinstance(value, bool):
+        return (1.0 if value else 0.0), 0.0, None
+    if isinstance(value, (int, float)):
+        return float(value), 0.0, None
+    if not isinstance(value, str) or not value:
+        raise _CellError("#NUM!")
+    match = _COMPLEX_IMAG_RE.match(value)
+    if match:
+        coeff = match.group("coeff")
+        imag = 1.0 if coeff in ("", "+") else \
+            -1.0 if coeff == "-" else float(coeff)
+        return 0.0, imag, match.group("suffix")
+    match = _COMPLEX_RE.match(value)
+    if not match or (match.group("real") is None
+                     and match.group("imag") is None):
+        raise _CellError("#NUM!")
+    real = float(match.group("real")) \
+        if match.group("real") else 0.0
+    imag_text = match.group("imag")
+    if not imag_text:
+        return real, 0.0, None
+    coeff = imag_text[:-1]
+    imag = 1.0 if coeff == "+" else \
+        -1.0 if coeff == "-" else float(coeff)
+    return real, imag, imag_text[-1]
+
+
+def _complex_number_text(value):
+    """15 significant digits, plain between 1e-4 and
+    1e15 and scientific outside — the COMPLEX
+    spelling verified against LibreOffice. Built
+    from the .14e form so the JS mirror, built from
+    toExponential(14), answers character for
+    character alike."""
+    if value == 0:
+        return "0"
+    sign = "-" if value < 0 else ""
+    mantissa, exponent = format(abs(value), ".14e") \
+        .split("e")
+    exponent = int(exponent)
+    digits = mantissa.replace(".", "").rstrip("0") or "0"
+    if -4 <= exponent < 15:
+        if exponent >= len(digits) - 1:
+            plain = digits + "0" * (
+                exponent - len(digits) + 1)
+        elif exponent >= 0:
+            plain = digits[:exponent + 1] + "." \
+                + digits[exponent + 1:]
+        else:
+            plain = "0." + "0" * (-exponent - 1) + digits
+        return sign + plain
+    head = digits[0] + ("." + digits[1:]
+                        if len(digits) > 1 else "")
+    return (f"{sign}{head}e"
+            f"{'+' if exponent >= 0 else '-'}"
+            f"{abs(exponent):02d}")
+
+
+def _complex_text(real, imag, suffix):
+    if imag == 0:
+        return _complex_number_text(real)
+    if real == 0:
+        if imag == 1:
+            return suffix
+        if imag == -1:
+            return "-" + suffix
+        return _complex_number_text(imag) + suffix
+    coeff = "" if abs(imag) == 1 else \
+        _complex_number_text(abs(imag))
+    return (_complex_number_text(real)
+            + ("+" if imag > 0 else "-") + coeff + suffix)
+
+
+def _complex_result(real, imag, suffix):
+    if not (math.isfinite(real) and math.isfinite(imag)):
+        raise _CellError("#NUM!")
+    return _complex_text(real, imag, suffix)
+
+
+def _complex_divide(a, b, c, d):
+    if c == 0 and d == 0:
+        raise _CellError("#NUM!")
+    scale = c * c + d * d
+    return (a * c + b * d) / scale, (b * c - a * d) / scale
+
+
+def _sinh(value):
+    try:
+        return math.sinh(value)
+    except OverflowError:
+        return math.inf if value > 0 else -math.inf
+
+
+def _cosh(value):
+    try:
+        return math.cosh(value)
+    except OverflowError:
+        return math.inf
+
+
+
 # P30-OFFICE: daily-driver formula parity. Excel/LibreOffice
 # wildcard patterns (* any run, ? one character, ~ escapes the
 # next character) drive SEARCH, COUNTIF-style criteria and exact
@@ -7950,6 +8319,268 @@ class _Evaluator:
                       if name.startswith("DSTDEV")
                       else variance)
 
+    def _p45_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
+        # P45-OFFICE: the engineering conversions
+        # recorded in P44 — BIN2DEC/HEX2DEC/OCT2DEC and
+        # kin, CONVERT, COMPLEX and the IM* complex
+        # family. Semantics verified against
+        # LibreOffice 24.2.7.2; where Excel and
+        # LibreOffice differ, Excel wins: invalid
+        # digits, out-of-range values and bad places
+        # are #NUM! (LibreOffice Err:502), an unknown
+        # or incompatible CONVERT unit is #N/A
+        # (Err:502), CONVERT factors are the exact
+        # definitions (LibreOffice carries slightly
+        # stale constants for a few units, and its
+        # flb/MTON factors are wrong), and a complex
+        # coefficient of 1 is omitted (LibreOffice
+        # writes 2+1i from IMSQRT/IMPOWER). IMDIV is
+        # Excel's quotient; IMQUOTIENT and IMCOTH are
+        # not Excel/LibreOffice functions (#NAME?
+        # there, verified) and calculate in Sangam
+        # only. Everything else is pre-2007 and rides
+        # bare in XLSX and ODS (verified, the
+        # IMSINH/IMCOSH/IMTAN/IMCOT/IMSEC/IMCSC/
+        # IMSECH/IMCSCH group included: bare
+        # calculates in LibreOffice, _xlfn. reads
+        # #NAME? there).
+        def arity(lo, hi=None):
+            if not lo <= len(args) <= (lo if hi is None else hi):
+                raise _CellError("#VALUE!")
+
+        def scalar(i):
+            return self.scalar(args[i], sheet_idx)
+
+        # ---- base conversions ----
+        if name in _BASE_CONVERSIONS:
+            src, dst = _BASE_CONVERSIONS[name]
+            arity(1, 2 if dst != "DEC" else 1)
+            places = None
+            if len(args) == 2:
+                raw_places = scalar(1)
+                if raw_places is not _MISSING:
+                    if isinstance(raw_places, bool):
+                        raise _CellError("#NUM!")
+                    places = int(_to_number(raw_places))
+                    if not 1 <= places <= 10:
+                        raise _CellError("#NUM!")
+            if src == "DEC":
+                value = int(_to_number(scalar(0)))
+            else:
+                raw = scalar(0)
+                if isinstance(raw, bool):
+                    text = "1" if raw else "0"
+                elif isinstance(raw, (int, float)):
+                    if raw < 0 or int(raw) != raw:
+                        raise _CellError("#NUM!")
+                    text = str(int(raw))
+                elif isinstance(raw, str):
+                    text = raw
+                elif raw is None or raw is _MISSING:
+                    text = ""
+                else:
+                    raise _CellError("#NUM!")
+                base, width = _BASE_WIDTHS[src]
+                digits = "0123456789ABCDEF"[:base]
+                if len(text) > 10 or any(
+                        char not in digits
+                        for char in text.upper()):
+                    raise _CellError("#NUM!")
+                unsigned = int(text, base) if text else 0
+                # A full-width value whose top bit is set
+                # is negative (two's complement).
+                value = unsigned - (1 << width) \
+                    if unsigned >= (1 << (width - 1)) \
+                    else unsigned
+            if dst == "DEC":
+                return value
+            base, width = _BASE_WIDTHS[dst]
+            low, high = -(1 << (width - 1)), \
+                (1 << (width - 1)) - 1
+            if not low <= value <= high:
+                raise _CellError("#NUM!")
+            digits = "0123456789ABCDEF"
+            if value < 0:
+                # Negative answers are always the full
+                # 10-character two's complement; places
+                # is validated above but ignored here
+                # (verified).
+                rest = value + (1 << width)
+                out = ""
+                for _ in range(10):
+                    out = digits[rest % base] + out
+                    rest //= base
+                return out
+            out = digits[0] if value == 0 else ""
+            rest = value
+            while rest:
+                out = digits[rest % base] + out
+                rest //= base
+            if places is not None:
+                if places < len(out):
+                    raise _CellError("#NUM!")
+                out = out.rjust(places, "0")
+            return out
+
+        # ---- CONVERT ----
+        if name == "CONVERT":
+            arity(3)
+            number = _to_number(scalar(0))
+            units = []
+            for i in (1, 2):
+                raw = scalar(i)
+                if not isinstance(raw, str):
+                    raise _CellError("#N/A")
+                units.append(_convert_unit(raw))
+            (from_group, from_factor, _from_base), \
+                (to_group, to_factor, _to_base) = units
+            if from_group != to_group:
+                raise _CellError("#N/A")
+            if from_group == "temperature":
+                return _guard(_convert_temperature(
+                    number, units[0], units[1]))
+            return _guard(number * from_factor / to_factor)
+
+        # ---- COMPLEX and the IM* family ----
+        if name == "COMPLEX":
+            arity(2, 3)
+            real = _to_number(scalar(0))
+            imag = _to_number(scalar(1))
+            suffix = "i"
+            if len(args) == 3:
+                raw = scalar(2)
+                if raw is not _MISSING:
+                    if raw not in ("i", "j"):
+                        raise _CellError("#VALUE!")
+                    suffix = raw
+            return _complex_text(real, imag, suffix)
+
+        def complex_arg(i):
+            return _parse_complex(scalar(i))
+
+        if name in ("IMSUM", "IMPRODUCT"):
+            if not args:
+                raise _CellError("#VALUE!")
+            parts = [complex_arg(i)
+                     for i in range(len(args))]
+            suffix = next(
+                (s for _r, _i, s in parts if s), "i")
+            if name == "IMSUM":
+                real = sum(r for r, _i, _s in parts)
+                imag = sum(i for _r, i, _s in parts)
+            else:
+                real, imag = 1.0, 0.0
+                for r, i, _s in parts:
+                    real, imag = real * r - imag * i, \
+                        real * i + imag * r
+            return _complex_result(real, imag, suffix)
+
+        if name in ("IMSUB", "IMDIV", "IMQUOTIENT"):
+            arity(2)
+            (a, b, suffix_a), (c, d, suffix_b) = \
+                complex_arg(0), complex_arg(1)
+            suffix = suffix_a or suffix_b or "i"
+            if name == "IMSUB":
+                return _complex_result(
+                    a - c, b - d, suffix)
+            return _complex_result(
+                *_complex_divide(a, b, c, d), suffix)
+
+        if name == "IMPOWER":
+            arity(2)
+            a, b, suffix = complex_arg(0)
+            power = _to_number(scalar(1))
+            if a == 0 and b == 0:
+                if power <= 0:
+                    raise _CellError("#NUM!")
+                return _complex_result(0, 0, suffix or "i")
+            radius = math.hypot(a, b) ** power
+            angle = power * math.atan2(b, a)
+            return _complex_result(
+                radius * math.cos(angle),
+                radius * math.sin(angle), suffix or "i")
+
+        arity(1)
+        a, b, suffix = complex_arg(0)
+        suffix = suffix or "i"
+        if name == "IMABS":
+            return _guard(math.hypot(a, b))
+        if name == "IMREAL":
+            return _guard(a)
+        if name == "IMAGINARY":
+            return _guard(b)
+        if name == "IMARGUMENT":
+            if a == 0 and b == 0:
+                raise _CellError("#NUM!")
+            return math.atan2(b, a)
+        if name == "IMCONJUGATE":
+            return _complex_result(a, -b, suffix)
+        if name == "IMEXP":
+            scale = math.exp(a) if a < 710 else math.inf
+            return _complex_result(
+                scale * math.cos(b), scale * math.sin(b),
+                suffix)
+        if name in ("IMLN", "IMLOG10", "IMLOG2"):
+            if a == 0 and b == 0:
+                raise _CellError("#NUM!")
+            radius = math.hypot(a, b)
+            angle = math.atan2(b, a)
+            if name == "IMLN":
+                return _complex_result(
+                    math.log(radius), angle, suffix)
+            if name == "IMLOG10":
+                return _complex_result(
+                    math.log10(radius),
+                    angle / math.log(10), suffix)
+            return _complex_result(
+                math.log2(radius), angle / math.log(2),
+                suffix)
+        if name == "IMSQRT":
+            radius = math.hypot(a, b)
+            real = math.sqrt((radius + a) / 2)
+            imag = math.sqrt((radius - a) / 2)
+            if b < 0:
+                imag = -imag
+            return _complex_result(real, imag, suffix)
+        # Trig and hyperbolic family, via sin/cos and
+        # sinh/cosh pairs so both engines take the
+        # same steps.
+        def pair(kind):
+            if kind == "sin":
+                return (math.sin(a) * _cosh(b),
+                        math.cos(a) * _sinh(b))
+            if kind == "cos":
+                return (math.cos(a) * _cosh(b),
+                        -math.sin(a) * _sinh(b))
+            if kind == "sinh":
+                return (_sinh(a) * math.cos(b),
+                        _cosh(a) * math.sin(b))
+            return (_cosh(a) * math.cos(b),
+                    _sinh(a) * math.sin(b))
+
+        shapes = {
+            "IMSIN": ("sin", None), "IMCOS": ("cos", None),
+            "IMSINH": ("sinh", None),
+            "IMCOSH": ("cosh", None),
+            "IMTAN": ("sin", "cos"),
+            "IMCOT": ("cos", "sin"),
+            "IMSEC": (None, "cos"),
+            "IMCSC": (None, "sin"),
+            "IMSECH": (None, "cosh"),
+            "IMCSCH": (None, "sinh"),
+            "IMCOTH": ("cosh", "sinh"),
+        }
+        top, bottom = shapes[name]
+        if bottom is None:
+            real, imag = pair(top)
+            return _complex_result(real, imag, suffix)
+        num_r, num_i = (1.0, 0.0) if top is None \
+            else pair(top)
+        den_r, den_i = pair(bottom)
+        return _complex_result(
+            *_complex_divide(num_r, num_i, den_r, den_i),
+            suffix)
+
     def _everyday_call(self, name, args, sheet_idx):  # noqa: PLR0912,PLR0911,PLR0915 — one branch per function shape
         # P37-OFFICE dotted spellings that are the P36
         # function under its modern name, exactly.
@@ -8238,6 +8869,24 @@ class _Evaluator:
                 "DSTDEVP", "DSUM", "DVAR", "DVARP",
                 "MMULT", "MINVERSE", "MDETERM", "MUNIT"):
             return self._p44_call(name, args, sheet_idx)
+        if name in (
+                # P45-OFFICE: the engineering
+                # conversions recorded in P44 — see
+                # _p45_call.
+                "BIN2DEC", "BIN2HEX", "BIN2OCT",
+                "DEC2BIN", "DEC2HEX", "DEC2OCT",
+                "HEX2BIN", "HEX2DEC", "HEX2OCT",
+                "OCT2BIN", "OCT2DEC", "OCT2HEX",
+                "CONVERT", "COMPLEX", "IMABS",
+                "IMAGINARY", "IMREAL", "IMARGUMENT",
+                "IMCONJUGATE", "IMEXP", "IMLN",
+                "IMLOG10", "IMLOG2", "IMPOWER",
+                "IMPRODUCT", "IMDIV", "IMQUOTIENT",
+                "IMSUB", "IMSUM", "IMSIN", "IMCOS",
+                "IMTAN", "IMSINH", "IMCOSH", "IMSEC",
+                "IMCSC", "IMCOT", "IMSECH", "IMCSCH",
+                "IMCOTH", "IMSQRT"):
+            return self._p45_call(name, args, sheet_idx)
         if name in ("RANK", "RANK.AVG"):
             arity(2, 3)
             value = num(0)
@@ -10786,6 +11435,24 @@ KNOWN_FUNCTIONS = frozenset({
     "DMIN", "DPRODUCT", "DSTDEV", "DSTDEVP", "DSUM",
     "DVAR", "DVARP", "MMULT", "MINVERSE", "MDETERM",
     "MUNIT",
+    # P45-OFFICE: the engineering conversions
+    # recorded in P44 — base conversions, CONVERT,
+    # COMPLEX and the IM* family, IMDIV included.
+    # IMQUOTIENT/IMCOTH are not Excel/LibreOffice
+    # functions (#NAME? there, verified) and
+    # calculate in Sangam only; the rest are
+    # pre-2007 and ride bare in XLSX and ODS
+    # (verified).
+    "BIN2DEC", "BIN2HEX", "BIN2OCT", "DEC2BIN",
+    "DEC2HEX", "DEC2OCT", "HEX2BIN", "HEX2DEC",
+    "HEX2OCT", "OCT2BIN", "OCT2DEC", "OCT2HEX",
+    "CONVERT", "COMPLEX", "IMABS", "IMAGINARY",
+    "IMREAL", "IMARGUMENT", "IMCONJUGATE", "IMEXP",
+    "IMLN", "IMLOG10", "IMLOG2", "IMPOWER",
+    "IMPRODUCT", "IMDIV", "IMQUOTIENT", "IMSUB",
+    "IMSUM", "IMSIN", "IMCOS", "IMTAN", "IMSINH",
+    "IMCOSH", "IMSEC", "IMCSC", "IMCOT", "IMSECH",
+    "IMCSCH", "IMCOTH", "IMSQRT",
 })
 
 
@@ -10900,6 +11567,24 @@ _EVERYDAY_FUNCTIONS = frozenset({
     "DMIN", "DPRODUCT", "DSTDEV", "DSTDEVP", "DSUM",
     "DVAR", "DVARP", "MMULT", "MINVERSE", "MDETERM",
     "MUNIT",
+    # P45-OFFICE: the engineering conversions
+    # recorded in P44 — base conversions, CONVERT,
+    # COMPLEX and the IM* family, IMDIV included.
+    # IMQUOTIENT/IMCOTH are not Excel/LibreOffice
+    # functions (#NAME? there, verified) and
+    # calculate in Sangam only; the rest are
+    # pre-2007 and ride bare in XLSX and ODS
+    # (verified).
+    "BIN2DEC", "BIN2HEX", "BIN2OCT", "DEC2BIN",
+    "DEC2HEX", "DEC2OCT", "HEX2BIN", "HEX2DEC",
+    "HEX2OCT", "OCT2BIN", "OCT2DEC", "OCT2HEX",
+    "CONVERT", "COMPLEX", "IMABS", "IMAGINARY",
+    "IMREAL", "IMARGUMENT", "IMCONJUGATE", "IMEXP",
+    "IMLN", "IMLOG10", "IMLOG2", "IMPOWER",
+    "IMPRODUCT", "IMDIV", "IMQUOTIENT", "IMSUB",
+    "IMSUM", "IMSIN", "IMCOS", "IMTAN", "IMSINH",
+    "IMCOSH", "IMSEC", "IMCSC", "IMCOT", "IMSECH",
+    "IMCSCH", "IMCOTH", "IMSQRT",
 })
 
 def _yearfrac(start: date, end: date, basis: int) -> float:
