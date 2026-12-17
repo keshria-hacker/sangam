@@ -54,6 +54,22 @@
   (including no live ration price or entitlement), agent
   exposure for all eight (password maker still excluded).
   Detail: `docs/planning/phase44/P44-CREATIVE-EVERYDAY.md`.
+- Performance/mobile/stress: the Runs tab's 5 s crew-detail poll
+  (every worker's result + diff, re-rendered each tick) now
+  revalidates by ETag — unchanged crew answers 304/0 B, the
+  render and review-note drafts stay untouched, and the poll is
+  single-flight on slow links. Every conditional poll answer
+  (settings, approvals, plan, background turns, runs, monitor,
+  data-analysis, media jobs, crew) is serialised once instead of
+  twice (~a third less CPU per answer and per 304). The static
+  gzip cache compresses each file exactly once under concurrent
+  cold load with exact byte accounting (it double-counted
+  1.9–2.9 MB per 0.85 MB held, evicting early and re-paying
+  level-9 compression on warm reloads). Ops strip is
+  single-flight and skips identical repaints; `max-age`/SWR
+  declined again (freshness after a pull outranks one 304
+  request). First-load unchanged 440,908 B gz. Detail:
+  `docs/planning/phase44/P44-PERF-STRESS.md`.
 
 ## Phase 43 (2026-12-17)
 - Spreadsheet: SUBTOTAL/AGGREGATE (filtered totals,
