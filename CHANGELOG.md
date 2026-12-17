@@ -1,5 +1,17 @@
 # Sangam changelog
 
+## Phase 45 (2026-12-17)
+- Spreadsheet: the engineering conversions — the
+  12 base conversions (BIN2DEC…OCT2HEX, two's
+  complement, places rules), CONVERT (full unit
+  table with metric/binary prefixes and affine
+  temperature), COMPLEX and the IM* complex family
+  (IMABS…IMSQRT, IMDIV included; IMQUOTIENT/IMCOTH
+  calculate in Sangam only) — 41 functions,
+  KNOWN_FUNCTIONS 413→454, both engines,
+  LibreOffice-verified both directions. Detail:
+  `docs/planning/phase45/P45-OFFICE.md`.
+
 ## Phase 44 (2026-12-17)
 - Spreadsheet: the database family (DAVERAGE/DCOUNT/
   DCOUNTA/DGET/DMAX/DMIN/DPRODUCT/DSTDEV/DSTDEVP/

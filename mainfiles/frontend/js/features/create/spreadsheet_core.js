@@ -953,6 +953,336 @@ function toBool(value) {
   throw new CellError('#VALUE!');
 }
 
+
+// P45-OFFICE: engineering conversions, mirroring
+// backend/spreadsheet.py exactly. Base values are
+// two's complement at a fixed width (binary 10
+// bits, octal 30, hex 40). CONVERT factors are the
+// exact definitions (LibreOffice carries slightly
+// stale constants for a few units and wrong ones
+// for flb/MTON); pond/acre are LibreOffice
+// spellings. A metric prefix scales by its
+// multiplier to the unit's power (km2/km3);
+// power null refuses prefixes.
+const BASE_WIDTHS = { BIN: [2, 10], OCT: [8, 30],
+  HEX: [16, 40] };
+const BASE_CONVERSIONS = {
+  BIN2DEC: ['BIN', 'DEC'], BIN2HEX: ['BIN', 'HEX'],
+  BIN2OCT: ['BIN', 'OCT'], DEC2BIN: ['DEC', 'BIN'],
+  DEC2HEX: ['DEC', 'HEX'], DEC2OCT: ['DEC', 'OCT'],
+  HEX2BIN: ['HEX', 'BIN'], HEX2DEC: ['HEX', 'DEC'],
+  HEX2OCT: ['HEX', 'OCT'], OCT2BIN: ['OCT', 'BIN'],
+  OCT2DEC: ['OCT', 'DEC'], OCT2HEX: ['OCT', 'HEX'],
+};
+const CONVERT_UNITS = {
+  "g": ["mass", 1, 1],
+  "sg": ["mass", 14593.902937206361, null],
+  "lbm": ["mass", 453.59237, null],
+  "u": ["mass", 1.6605390666e-24, 1],
+  "ozm": ["mass", 28.349523125, null],
+  "grain": ["mass", 0.06479891, null],
+  "cwt": ["mass", 45359.237, null],
+  "shweight": ["mass", 45359.237, null],
+  "uk_cwt": ["mass", 50802.34544, null],
+  "lcwt": ["mass", 50802.34544, null],
+  "hweight": ["mass", 50802.34544, null],
+  "stone": ["mass", 6350.29318, null],
+  "ton": ["mass", 907184.74, null],
+  "uk_ton": ["mass", 1016046.9088, null],
+  "LTON": ["mass", 1016046.9088, null],
+  "brton": ["mass", 1016046.9088, null],
+  "m": ["distance", 1, 1],
+  "mi": ["distance", 1609.344, null],
+  "Nmi": ["distance", 1852, null],
+  "in": ["distance", 0.0254, null],
+  "ft": ["distance", 0.3048, null],
+  "yd": ["distance", 0.9144, null],
+  "ang": ["distance", 1e-10, 1],
+  "ell": ["distance", 1.143, null],
+  "ly": ["distance", 9460528000000000.0, 1],
+  "parsec": ["distance", 3.08567785708313e+16, 1],
+  "pc": ["distance", 3.08567785708313e+16, 1],
+  "Picapt": ["distance", 0.000352777777777778, null],
+  "Pica": ["distance", 0.000352777777777778, null],
+  "pica": ["distance", 0.00423333333333333, null],
+  "survey_mi": ["distance", 1609.34721869444, null],
+  "yr": ["time", 31557600, null],
+  "day": ["time", 86400, null],
+  "d": ["time", 86400, null],
+  "hr": ["time", 3600, null],
+  "mn": ["time", 60, null],
+  "min": ["time", 60, null],
+  "sec": ["time", 1, 1],
+  "s": ["time", 1, 1],
+  "Pa": ["pressure", 1, 1],
+  "p": ["pressure", 1, 1],
+  "atm": ["pressure", 101325, 1],
+  "at": ["pressure", 101325, 1],
+  "mmHg": ["pressure", 133.322387415, 1],
+  "psi": ["pressure", 6894.757293168361, null],
+  "Torr": ["pressure", 133.32236842105263, null],
+  "N": ["force", 1, 1],
+  "dyn": ["force", 1e-05, 1],
+  "dy": ["force", 1e-05, 1],
+  "lbf": ["force", 4.4482216152605, null],
+  "pond": ["force", 0.00980665, 1],
+  "J": ["energy", 1, 1],
+  "e": ["energy", 1e-07, 1],
+  "c": ["energy", 4.184, 1],
+  "cal": ["energy", 4.1868, 1],
+  "eV": ["energy", 1.602176634e-19, 1],
+  "ev": ["energy", 1.602176634e-19, 1],
+  "HPh": ["energy", 2684519.537696173, null],
+  "hh": ["energy", 2684519.537696173, null],
+  "Wh": ["energy", 3600, 1],
+  "wh": ["energy", 3600, 1],
+  "flb": ["energy", 1.3558179483314003, null],
+  "BTU": ["energy", 1055.05585262, null],
+  "btu": ["energy", 1055.05585262, null],
+  "HP": ["power", 745.6998715822702, null],
+  "h": ["power", 745.6998715822702, null],
+  "PS": ["power", 735.49875, null],
+  "W": ["power", 1, 1],
+  "w": ["power", 1, 1],
+  "T": ["magnetism", 1, 1],
+  "ga": ["magnetism", 0.0001, 1],
+  "C": ["temperature", 1, null],
+  "cel": ["temperature", 1, null],
+  "F": ["temperature", 1, null],
+  "fah": ["temperature", 1, null],
+  "K": ["temperature", 1, 1],
+  "kel": ["temperature", 1, 1],
+  "Rank": ["temperature", 1, null],
+  "Reau": ["temperature", 1, null],
+  "tsp": ["volume", 0.00492892159375, null],
+  "tspm": ["volume", 0.005, null],
+  "tbs": ["volume", 0.01478676478125, null],
+  "oz": ["volume", 0.0295735295625, null],
+  "cup": ["volume", 0.2365882365, null],
+  "pt": ["volume", 0.473176473, null],
+  "us_pt": ["volume", 0.473176473, null],
+  "uk_pt": ["volume", 0.56826125, null],
+  "qt": ["volume", 0.946352946, null],
+  "uk_qt": ["volume", 1.1365225, null],
+  "gal": ["volume", 3.785411784, null],
+  "uk_gal": ["volume", 4.54609, null],
+  "l": ["volume", 1, 1],
+  "L": ["volume", 1, 1],
+  "lt": ["volume", 1, 1],
+  "ang3": ["volume", 1e-27, 3],
+  "ang^3": ["volume", 1e-27, 3],
+  "barrel": ["volume", 158.987294928, null],
+  "bushel": ["volume", 35.23907016688, null],
+  "ft3": ["volume", 28.316846592, null],
+  "ft^3": ["volume", 28.316846592, null],
+  "in3": ["volume", 0.016387064, null],
+  "in^3": ["volume", 0.016387064, null],
+  "ly3": ["volume", 8.467322986064371e+50, null],
+  "ly^3": ["volume", 8.467322986064371e+50, null],
+  "m3": ["volume", 1000, 3],
+  "m^3": ["volume", 1000, 3],
+  "mi3": ["volume", 4168181825440.58, null],
+  "mi^3": ["volume", 4168181825440.58, null],
+  "yd3": ["volume", 764.554857984, null],
+  "yd^3": ["volume", 764.554857984, null],
+  "Nmi3": ["volume", 6352182208000, null],
+  "Nmi^3": ["volume", 6352182208000, null],
+  "Picapt3": ["volume", 4.3903956618655686e-08, null],
+  "Picapt^3": ["volume", 4.3903956618655686e-08, null],
+  "Pica3": ["volume", 4.3903956618655686e-08, null],
+  "Pica^3": ["volume", 4.3903956618655686e-08, null],
+  "GRT": ["volume", 2831.6846592, null],
+  "regton": ["volume", 2831.6846592, null],
+  "MTON": ["volume", 1132.67386368, null],
+  "uk_acre": ["area", 4046.8564224, null],
+  "us_acre": ["area", 4046.87260987425, null],
+  "acre": ["area", 4046.8564224, null],
+  "ang2": ["area", 1e-20, 2],
+  "ang^2": ["area", 1e-20, 2],
+  "ar": ["area", 100, 1],
+  "ft2": ["area", 0.09290304, null],
+  "ft^2": ["area", 0.09290304, null],
+  "ha": ["area", 10000, null],
+  "in2": ["area", 0.00064516, null],
+  "in^2": ["area", 0.00064516, null],
+  "ly2": ["area", 8.9501590038784e+31, null],
+  "ly^2": ["area", 8.9501590038784e+31, null],
+  "m2": ["area", 1, 2],
+  "m^2": ["area", 1, 2],
+  "Morgen": ["area", 2500, null],
+  "mi2": ["area", 2589988.110336, null],
+  "mi^2": ["area", 2589988.110336, null],
+  "Nmi2": ["area", 3429904, null],
+  "Nmi^2": ["area", 3429904, null],
+  "Picapt2": ["area", 1.2445216049382715e-07, null],
+  "Picapt^2": ["area", 1.2445216049382715e-07, null],
+  "Pica2": ["area", 1.2445216049382715e-07, null],
+  "Pica^2": ["area", 1.2445216049382715e-07, null],
+  "yd2": ["area", 0.83612736, null],
+  "yd^2": ["area", 0.83612736, null],
+  "bit": ["information", 1, 1],
+  "byte": ["information", 8, 1],
+  "admkn": ["speed", 0.5144444, null],
+  "kn": ["speed", 0.5144444444444445, null],
+  "m/h": ["speed", 0.0002777777777777778, 1],
+  "m/hr": ["speed", 0.0002777777777777778, 1],
+  "m/s": ["speed", 1, 1],
+  "m/sec": ["speed", 1, 1],
+  "mph": ["speed", 0.44704, null],
+};
+const CONVERT_PREFIXES = {
+  Y: 1e24, Z: 1e21, E: 1e18, P: 1e15, T: 1e12,
+  G: 1e9, M: 1e6, k: 1e3, h: 1e2, da: 1e1, e: 1e1,
+  d: 1e-1, c: 1e-2, m: 1e-3, u: 1e-6, n: 1e-9,
+  p: 1e-12, f: 1e-15, a: 1e-18, z: 1e-21, y: 1e-24,
+};
+const CONVERT_BINARY_PREFIXES = {
+  Yi: 2 ** 80, Zi: 2 ** 70, Ei: 2 ** 60, Pi: 2 ** 50,
+  Ti: 2 ** 40, Gi: 2 ** 30, Mi: 2 ** 20, ki: 2 ** 10,
+};
+function convertUnit(text) {
+  // [group, factor, base name]; unknown is #N/A.
+  // Exact spellings win first ("min" a minute, "c"
+  // a calorie, "h" horsepower).
+  if (Object.hasOwn(CONVERT_UNITS, text)) {
+    const [group, factor] = CONVERT_UNITS[text];
+    return [group, factor, text];
+  }
+  for (const [prefixes, binary] of [
+    [CONVERT_BINARY_PREFIXES, true],
+    [CONVERT_PREFIXES, false]]) {
+    const ordered = Object.keys(prefixes)
+      .sort((x, y) => y.length - x.length);
+    for (const prefix of ordered) {
+      if (!text.startsWith(prefix)) continue;
+      const rest = text.slice(prefix.length);
+      if (!Object.hasOwn(CONVERT_UNITS, rest)) continue;
+      const [group, factor, power] = CONVERT_UNITS[rest];
+      if (power === null) continue;
+      if (binary && group !== 'information') continue;
+      return [group, factor * prefixes[prefix] ** power,
+        rest];
+    }
+  }
+  throw new CellError('#N/A');
+}
+function convertTemperature(number, fromUnit, toUnit) {
+  const [, fromFactor, fromBase] = fromUnit;
+  const [, toFactor, toBase] = toUnit;
+  let celsius;
+  if (fromBase === 'C' || fromBase === 'cel') {
+    celsius = number;
+  } else if (fromBase === 'F' || fromBase === 'fah') {
+    celsius = (number - 32) * 5 / 9;
+  } else if (fromBase === 'K' || fromBase === 'kel') {
+    celsius = number * fromFactor - 273.15;
+  } else if (fromBase === 'Rank') {
+    celsius = number * 5 / 9 - 273.15;
+  } else {
+    celsius = number * 1.25;
+  }
+  if (toBase === 'C' || toBase === 'cel') return celsius;
+  if (toBase === 'F' || toBase === 'fah') {
+    return celsius * 9 / 5 + 32;
+  }
+  if (toBase === 'K' || toBase === 'kel') {
+    return (celsius + 273.15) / toFactor;
+  }
+  if (toBase === 'Rank') return (celsius + 273.15) * 9 / 5;
+  return celsius / 1.25;
+}
+// Complex numbers ride as text ("3+4i", "3+4j").
+// Parsing is strict: no spaces, suffix i or j only.
+const COMPLEX_NUM = '(?:\\d+\\.?\\d*|\\.\\d+)'
+  + '(?:[eE][+-]?\\d+)?';
+const COMPLEX_RE = new RegExp(
+  `^([+-]?${COMPLEX_NUM})?`
+  + `([+-](?:${COMPLEX_NUM})?[ij])?$`);
+const COMPLEX_IMAG_RE = new RegExp(
+  `^([+-]?(?:${COMPLEX_NUM})?)([ij])$`);
+function parseComplex(value) {
+  if (value === null || value === undefined
+      || value === MISSING) return [0, 0, null];
+  if (typeof value === 'boolean') {
+    return [value ? 1 : 0, 0, null];
+  }
+  if (typeof value === 'number') return [value, 0, null];
+  if (typeof value !== 'string' || !value) {
+    throw new CellError('#NUM!');
+  }
+  let match = COMPLEX_IMAG_RE.exec(value);
+  if (match) {
+    const coeff = match[1];
+    const imag = coeff === '' || coeff === '+' ? 1
+      : coeff === '-' ? -1 : Number(coeff);
+    return [0, imag, match[2]];
+  }
+  match = COMPLEX_RE.exec(value);
+  if (!match || (match[1] === undefined
+      && match[2] === undefined)) {
+    throw new CellError('#NUM!');
+  }
+  const real = match[1] ? Number(match[1]) : 0;
+  if (!match[2]) return [real, 0, null];
+  const coeff = match[2].slice(0, -1);
+  const imag = coeff === '+' ? 1
+    : coeff === '-' ? -1 : Number(coeff);
+  return [real, imag, match[2].slice(-1)];
+}
+function complexNumberText(value) {
+  // 15 significant digits, plain between 1e-4 and
+  // 1e15, scientific outside; built from
+  // toExponential(14) like the Python .14e form.
+  if (value === 0) return '0';
+  const sign = value < 0 ? '-' : '';
+  const [mantissa, expText] = Math.abs(value)
+    .toExponential(14).split('e');
+  const exponent = Number(expText);
+  const digits = mantissa.replace('.', '')
+    .replace(/0+$/, '') || '0';
+  if (exponent >= -4 && exponent < 15) {
+    let plain;
+    if (exponent >= digits.length - 1) {
+      plain = digits
+        + '0'.repeat(exponent - digits.length + 1);
+    } else if (exponent >= 0) {
+      plain = `${digits.slice(0, exponent + 1)}.`
+        + digits.slice(exponent + 1);
+    } else {
+      plain = `0.${'0'.repeat(-exponent - 1)}${digits}`;
+    }
+    return sign + plain;
+  }
+  const head = digits[0]
+    + (digits.length > 1 ? `.${digits.slice(1)}` : '');
+  return `${sign}${head}e${exponent >= 0 ? '+' : '-'}`
+    + String(Math.abs(exponent)).padStart(2, '0');
+}
+function complexText(real, imag, suffix) {
+  if (imag === 0) return complexNumberText(real);
+  if (real === 0) {
+    if (imag === 1) return suffix;
+    if (imag === -1) return `-${suffix}`;
+    return complexNumberText(imag) + suffix;
+  }
+  const coeff = Math.abs(imag) === 1 ? ''
+    : complexNumberText(Math.abs(imag));
+  return complexNumberText(real)
+    + (imag > 0 ? '+' : '-') + coeff + suffix;
+}
+function complexResult(real, imag, suffix) {
+  if (!Number.isFinite(real) || !Number.isFinite(imag)) {
+    throw new CellError('#NUM!');
+  }
+  return complexText(real, imag, suffix);
+}
+function complexDivide(a, b, c, d) {
+  if (c === 0 && d === 0) throw new CellError('#NUM!');
+  const scale = c * c + d * d;
+  return [(a * c + b * d) / scale,
+    (b * c - a * d) / scale];
+}
+
 // P30-OFFICE daily-driver formula parity, mirroring
 // backend/spreadsheet.py: wildcards, criteria, lookups.
 function compareValues(op, left, right) {
@@ -6301,6 +6631,256 @@ class Evaluator {
     return guard(name.startsWith('DSTDEV')
       ? Math.sqrt(variance) : variance);
   }
+  p45Call(name, args, sheetIdx) {
+    // P45-OFFICE: the engineering conversions
+    // recorded in P44 — base conversions, CONVERT,
+    // COMPLEX and the IM* family, mirroring Python
+    // _p45_call exactly, including where Excel wins
+    // over LibreOffice (#NUM!/#N/A codes, exact
+    // CONVERT factors, a complex coefficient of 1
+    // omitted). IMQUOTIENT/IMCOTH calculate in
+    // Sangam only (#NAME? in Excel/LibreOffice).
+    const arity = (lo, hi = lo) => {
+      if (args.length < lo || args.length > hi) {
+        throw new CellError('#VALUE!');
+      }
+    };
+    const scalar = (i) => this.scalar(args[i], sheetIdx);
+    if (Object.hasOwn(BASE_CONVERSIONS, name)) {
+      const [src, dst] = BASE_CONVERSIONS[name];
+      arity(1, dst !== 'DEC' ? 2 : 1);
+      let places = null;
+      if (args.length === 2) {
+        const rawPlaces = scalar(1);
+        if (rawPlaces !== MISSING) {
+          if (typeof rawPlaces === 'boolean') {
+            throw new CellError('#NUM!');
+          }
+          places = Math.trunc(toNumber(rawPlaces));
+          if (places < 1 || places > 10) {
+            throw new CellError('#NUM!');
+          }
+        }
+      }
+      let value;
+      if (src === 'DEC') {
+        value = Math.trunc(toNumber(scalar(0)));
+      } else {
+        const raw = scalar(0);
+        let text;
+        if (typeof raw === 'boolean') {
+          text = raw ? '1' : '0';
+        } else if (typeof raw === 'number') {
+          if (raw < 0 || Math.trunc(raw) !== raw) {
+            throw new CellError('#NUM!');
+          }
+          text = String(raw);
+        } else if (typeof raw === 'string') {
+          text = raw;
+        } else if (raw === null || raw === undefined
+            || raw === MISSING) {
+          text = '';
+        } else {
+          throw new CellError('#NUM!');
+        }
+        const [base, width] = BASE_WIDTHS[src];
+        const digits = '0123456789ABCDEF'.slice(0, base);
+        if (text.length > 10
+            || ![...text.toUpperCase()]
+              .every((ch) => digits.includes(ch))) {
+          throw new CellError('#NUM!');
+        }
+        const unsigned = text
+          ? parseInt(text, base) : 0;
+        value = unsigned >= 2 ** (width - 1)
+          ? unsigned - 2 ** width : unsigned;
+      }
+      if (dst === 'DEC') return value;
+      const [base, width] = BASE_WIDTHS[dst];
+      const low = -(2 ** (width - 1));
+      const high = 2 ** (width - 1) - 1;
+      if (value < low || value > high) {
+        throw new CellError('#NUM!');
+      }
+      if (value < 0) {
+        // Full 10-character two's complement; places
+        // validated above but ignored (verified).
+        return (value + 2 ** width).toString(base)
+          .toUpperCase().padStart(10, '0');
+      }
+      let out = value.toString(base).toUpperCase();
+      if (places !== null) {
+        if (places < out.length) {
+          throw new CellError('#NUM!');
+        }
+        out = out.padStart(places, '0');
+      }
+      return out;
+    }
+    if (name === 'CONVERT') {
+      arity(3);
+      const number = toNumber(scalar(0));
+      const units = [1, 2].map((i) => {
+        const raw = scalar(i);
+        if (typeof raw !== 'string') {
+          throw new CellError('#N/A');
+        }
+        return convertUnit(raw);
+      });
+      const [[fromGroup, fromFactor],
+        [toGroup, toFactor]] = units;
+      if (fromGroup !== toGroup) {
+        throw new CellError('#N/A');
+      }
+      if (fromGroup === 'temperature') {
+        return guard(convertTemperature(
+          number, units[0], units[1]));
+      }
+      return guard(number * fromFactor / toFactor);
+    }
+    if (name === 'COMPLEX') {
+      arity(2, 3);
+      const real = toNumber(scalar(0));
+      const imag = toNumber(scalar(1));
+      let suffix = 'i';
+      if (args.length === 3) {
+        const raw = scalar(2);
+        if (raw !== MISSING) {
+          if (raw !== 'i' && raw !== 'j') {
+            throw new CellError('#VALUE!');
+          }
+          suffix = raw;
+        }
+      }
+      return complexText(real, imag, suffix);
+    }
+    const complexArg = (i) => parseComplex(scalar(i));
+    if (name === 'IMSUM' || name === 'IMPRODUCT') {
+      if (!args.length) throw new CellError('#VALUE!');
+      const parts = args.map((_, i) => complexArg(i));
+      const suffix = (parts.find((p) => p[2]) || [])[2]
+        || 'i';
+      let real;
+      let imag;
+      if (name === 'IMSUM') {
+        real = parts.reduce((sum, p) => sum + p[0], 0);
+        imag = parts.reduce((sum, p) => sum + p[1], 0);
+      } else {
+        real = 1;
+        imag = 0;
+        for (const [r, i] of parts) {
+          [real, imag] = [real * r - imag * i,
+            real * i + imag * r];
+        }
+      }
+      return complexResult(real, imag, suffix);
+    }
+    if (['IMSUB', 'IMDIV', 'IMQUOTIENT'].includes(name)) {
+      arity(2);
+      const [a, b, suffixA] = complexArg(0);
+      const [c, d, suffixB] = complexArg(1);
+      const suffix = suffixA || suffixB || 'i';
+      if (name === 'IMSUB') {
+        return complexResult(a - c, b - d, suffix);
+      }
+      return complexResult(
+        ...complexDivide(a, b, c, d), suffix);
+    }
+    if (name === 'IMPOWER') {
+      arity(2);
+      const [a, b, suffix0] = complexArg(0);
+      const suffix = suffix0 || 'i';
+      const power = toNumber(scalar(1));
+      if (a === 0 && b === 0) {
+        if (power <= 0) throw new CellError('#NUM!');
+        return complexResult(0, 0, suffix);
+      }
+      const radius = Math.hypot(a, b) ** power;
+      const angle = power * Math.atan2(b, a);
+      return complexResult(
+        radius * Math.cos(angle),
+        radius * Math.sin(angle), suffix);
+    }
+    arity(1);
+    const [a, b, suffix0] = complexArg(0);
+    const suffix = suffix0 || 'i';
+    if (name === 'IMABS') return guard(Math.hypot(a, b));
+    if (name === 'IMREAL') return guard(a);
+    if (name === 'IMAGINARY') return guard(b);
+    if (name === 'IMARGUMENT') {
+      if (a === 0 && b === 0) {
+        throw new CellError('#NUM!');
+      }
+      return Math.atan2(b, a);
+    }
+    if (name === 'IMCONJUGATE') {
+      return complexResult(a, -b, suffix);
+    }
+    if (name === 'IMEXP') {
+      const scale = Math.exp(a);
+      return complexResult(
+        scale * Math.cos(b), scale * Math.sin(b),
+        suffix);
+    }
+    if (['IMLN', 'IMLOG10', 'IMLOG2'].includes(name)) {
+      if (a === 0 && b === 0) {
+        throw new CellError('#NUM!');
+      }
+      const radius = Math.hypot(a, b);
+      const angle = Math.atan2(b, a);
+      if (name === 'IMLN') {
+        return complexResult(
+          Math.log(radius), angle, suffix);
+      }
+      if (name === 'IMLOG10') {
+        return complexResult(
+          Math.log10(radius), angle / Math.log(10),
+          suffix);
+      }
+      return complexResult(
+        Math.log2(radius), angle / Math.log(2), suffix);
+    }
+    if (name === 'IMSQRT') {
+      const radius = Math.hypot(a, b);
+      const real = Math.sqrt((radius + a) / 2);
+      let imag = Math.sqrt((radius - a) / 2);
+      if (b < 0) imag = -imag;
+      return complexResult(real, imag, suffix);
+    }
+    const pair = (kind) => {
+      if (kind === 'sin') {
+        return [Math.sin(a) * Math.cosh(b),
+          Math.cos(a) * Math.sinh(b)];
+      }
+      if (kind === 'cos') {
+        return [Math.cos(a) * Math.cosh(b),
+          -Math.sin(a) * Math.sinh(b)];
+      }
+      if (kind === 'sinh') {
+        return [Math.sinh(a) * Math.cos(b),
+          Math.cosh(a) * Math.sin(b)];
+      }
+      return [Math.cosh(a) * Math.cos(b),
+        Math.sinh(a) * Math.sin(b)];
+    };
+    const shapes = {
+      IMSIN: ['sin', null], IMCOS: ['cos', null],
+      IMSINH: ['sinh', null], IMCOSH: ['cosh', null],
+      IMTAN: ['sin', 'cos'], IMCOT: ['cos', 'sin'],
+      IMSEC: [null, 'cos'], IMCSC: [null, 'sin'],
+      IMSECH: [null, 'cosh'], IMCSCH: [null, 'sinh'],
+      IMCOTH: ['cosh', 'sinh'],
+    };
+    const [top, bottom] = shapes[name];
+    if (bottom === null) {
+      const [real, imag] = pair(top);
+      return complexResult(real, imag, suffix);
+    }
+    const [numR, numI] = top === null ? [1, 0] : pair(top);
+    const [denR, denI] = pair(bottom);
+    return complexResult(
+      ...complexDivide(numR, numI, denR, denI), suffix);
+  }
   everydayCall(name0, args, sheetIdx) {
     // P37-OFFICE dotted spellings that are the P36
     // function under its modern name, exactly.
@@ -6573,6 +7153,19 @@ class Evaluator {
       'DVAR', 'DVARP', 'MMULT', 'MINVERSE', 'MDETERM',
       'MUNIT'].includes(name)) {
       return this.p44Call(name, args, sheetIdx);
+    }
+    if (['BIN2DEC', 'BIN2HEX', 'BIN2OCT', 'DEC2BIN',
+      'DEC2HEX', 'DEC2OCT', 'HEX2BIN', 'HEX2DEC',
+      'HEX2OCT', 'OCT2BIN', 'OCT2DEC', 'OCT2HEX',
+      'CONVERT', 'COMPLEX', 'IMABS', 'IMAGINARY',
+      'IMREAL', 'IMARGUMENT', 'IMCONJUGATE', 'IMEXP',
+      'IMLN', 'IMLOG10', 'IMLOG2', 'IMPOWER',
+      'IMPRODUCT', 'IMDIV', 'IMQUOTIENT', 'IMSUB',
+      'IMSUM', 'IMSIN', 'IMCOS', 'IMTAN', 'IMSINH',
+      'IMCOSH', 'IMSEC', 'IMCSC', 'IMCOT', 'IMSECH',
+      'IMCSCH', 'IMCOTH', 'IMSQRT'].includes(name)) {
+      // P45-OFFICE: engineering conversions.
+      return this.p45Call(name, args, sheetIdx);
     }
     if (name === 'RANK' || name === 'RANK.AVG') {
       arity(2, 3);
@@ -9010,7 +9603,20 @@ const EVERYDAY_FUNCTIONS = new Set(['PRODUCT', 'SUMSQ',
   'DAVERAGE', 'DCOUNT', 'DCOUNTA', 'DGET', 'DMAX',
   'DMIN', 'DPRODUCT', 'DSTDEV', 'DSTDEVP', 'DSUM',
   'DVAR', 'DVARP', 'MMULT', 'MINVERSE', 'MDETERM',
-  'MUNIT']);
+  'MUNIT',
+  // P45-OFFICE: engineering conversions (see
+  // p45Call). IMQUOTIENT/IMCOTH calculate in
+  // Sangam only; the rest ride bare in files.
+  'BIN2DEC', 'BIN2HEX', 'BIN2OCT', 'DEC2BIN',
+  'DEC2HEX', 'DEC2OCT', 'HEX2BIN', 'HEX2DEC',
+  'HEX2OCT', 'OCT2BIN', 'OCT2DEC', 'OCT2HEX',
+  'CONVERT', 'COMPLEX', 'IMABS', 'IMAGINARY',
+  'IMREAL', 'IMARGUMENT', 'IMCONJUGATE', 'IMEXP',
+  'IMLN', 'IMLOG10', 'IMLOG2', 'IMPOWER',
+  'IMPRODUCT', 'IMDIV', 'IMQUOTIENT', 'IMSUB',
+  'IMSUM', 'IMSIN', 'IMCOS', 'IMTAN', 'IMSINH',
+  'IMCOSH', 'IMSEC', 'IMCSC', 'IMCOT', 'IMSECH',
+  'IMCSCH', 'IMCOTH', 'IMSQRT']);
 
 const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'ROW', 'COLUMN', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT',
@@ -9119,7 +9725,20 @@ const KNOWN_FUNCTIONS = new Set(['IF', 'IFERROR', 'ISERROR',
   'DAVERAGE', 'DCOUNT', 'DCOUNTA', 'DGET', 'DMAX',
   'DMIN', 'DPRODUCT', 'DSTDEV', 'DSTDEVP', 'DSUM',
   'DVAR', 'DVARP', 'MMULT', 'MINVERSE', 'MDETERM',
-  'MUNIT']);
+  'MUNIT',
+  // P45-OFFICE: engineering conversions (see
+  // p45Call). IMQUOTIENT/IMCOTH calculate in
+  // Sangam only; the rest ride bare in files.
+  'BIN2DEC', 'BIN2HEX', 'BIN2OCT', 'DEC2BIN',
+  'DEC2HEX', 'DEC2OCT', 'HEX2BIN', 'HEX2DEC',
+  'HEX2OCT', 'OCT2BIN', 'OCT2DEC', 'OCT2HEX',
+  'CONVERT', 'COMPLEX', 'IMABS', 'IMAGINARY',
+  'IMREAL', 'IMARGUMENT', 'IMCONJUGATE', 'IMEXP',
+  'IMLN', 'IMLOG10', 'IMLOG2', 'IMPOWER',
+  'IMPRODUCT', 'IMDIV', 'IMQUOTIENT', 'IMSUB',
+  'IMSUM', 'IMSIN', 'IMCOS', 'IMTAN', 'IMSINH',
+  'IMCOSH', 'IMSEC', 'IMCSC', 'IMCOT', 'IMSECH',
+  'IMCSCH', 'IMCOTH', 'IMSQRT']);
 
 /** [stored formula, null] or [null, plain error]; the stored
  * form drops the leading "=", as imported rules carry it. */
