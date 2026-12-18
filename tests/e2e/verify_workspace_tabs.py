@@ -12680,17 +12680,17 @@ def verify_ui_polish_typography_reading(page, url):
             }''')
             assert m['bodyFont'] == 15, m
             assert abs(m['bodyLine'] - 1.55) < 0.02, m
-            # msgFont 14 (was 14.5): D-P0X-1 rounds the half-pixel literal
-            # to --text-body (14px); the .msg-content rule is tokenized.
-            assert m['msgFont'] == 14, m
-            assert abs(m['msgLine'] - 1.7) < 0.02, m
+            # FIX12 one reading size: user bubble --text-base (15px)
+            # at 1.55, matching assistant prose scale.
+            assert m['msgFont'] == 15, m
+            assert abs(m['msgLine'] - 1.55) < 0.02, m
             assert abs(m['respFont'] - expected_resp) < 0.15, m
             assert abs(m['respLine'] - 1.7) < 0.02, m
             assert m['h2Font'] > m['respFont'], m
             assert m['timeFont'] == 11, m
             assert m['actionFont'] == 12, m
             assert m['gap'] == '18px', m  # P46-CHAT tighter rhythm (was 24px)
-            assert m['actionsMargin'] == '10px', m
+            assert m['actionsMargin'] == '6px', m  # FIX12 quiet actions, --space-3
             assert (m['colPadTop'], m['colPadRight'], m['colPadBottom']) == tuple(expected_pad.split()), m
             assert m['headerFont'] == 17, m
             if width == 1280:
