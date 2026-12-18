@@ -766,11 +766,11 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
         # placeholder cannot be refilled.
         try:
             snapshot_def = json.loads(previous_definition)
-        except ValueError:
+        except (ValueError, RecursionError):
             snapshot_def = None
         try:
             current_def = json.loads(wf.definition_json or "{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             current_def = {}
         merged = (_merge_redacted(snapshot_def, current_def)
                   if isinstance(snapshot_def, dict) else None)

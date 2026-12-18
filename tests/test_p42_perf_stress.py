@@ -210,7 +210,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # router (FIX5-SEC); paths/tables unchanged, only that
     # operation's auth param left; fix5 route descriptions grew.
     assert hashlib.sha256(blob).hexdigest() == (
-        "54666b58350228dc71fd2e0ccb9c047677298434c473dcfe3f78b8522d592bb3")
+        "ecf2535fb4324c4ec291f106c128990f5a2e9e6a84c5bd2d325cc3ecc9d35ca7")  # FIX7 seam re-base: structural diff vs base is only the change-password description (credential revocation) on /api + /api/v1; paths 2,374 unchanged
     assert len(Base.metadata.tables) == 188
 
 
@@ -232,7 +232,7 @@ def test_openapi_served_cached_bytes_etag_gzip():
     # schema; cached bytes still byte-identical serving.
     # Phase 45 seam: +5,560 B of P45-AUTO notebook
     # idempotency_key schema (see hash pin above).
-    assert len(plain.content) == 2388529  # FIX6 seam: +540 B /models cache docstring + refresh param
+    assert len(plain.content) == 2388485  # FIX7 seam: measured merged; change-password description delta only
     etag = plain.headers["etag"]
     again = client.get("/openapi.json", headers={
         "Accept-Encoding": "identity", "If-None-Match": etag})

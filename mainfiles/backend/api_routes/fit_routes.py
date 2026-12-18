@@ -226,7 +226,7 @@ async def advisor_providers(db: AsyncSession = Depends(get_db),
     probed so the UI can report a benchmark as unavailable honestly
     instead of attempting a doomed run."""
     hardware = await _cached_hardware()
-    benchmarks = await _latest_benchmarks(db, user_id=user_id)
+    benchmarks = await _latest_benchmarks(db, user_id=user.id)
     try:
         live = await llm.list_models(db, user_id=user.id)
     except Exception:

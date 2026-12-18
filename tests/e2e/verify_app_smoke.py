@@ -1626,7 +1626,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             print('PASS: isolated backend startup, registration, UI login and default Chat', flush=True)
             page.locator('#messageInput').fill('Preserve this unsent draft')
             file_route = '**/api/files'
-            page.route(file_route, lambda route: route.fulfill(json={'file_id': 'early-file', 'size_bytes': 5}))
+            page.route(file_route, lambda route: route.fulfill(json={'file_id': 'e1b2c3d4e5f6', 'size_bytes': 5}))
             page.locator('#fileInput').set_input_files({
                 'name': 'early.txt', 'mimeType': 'text/plain', 'buffer': b'early',
             })
@@ -2398,7 +2398,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             }''', target_model)
             page.route(routing_route, lambda route: route.fulfill(json={'matched': True, 'model_id': target_model}))
             files_chat.fill('Keep this draft on the selected provider')
-            page.route(file_route, lambda route: route.fulfill(json={'file_id': 'routing-file', 'size_bytes': 12}))
+            page.route(file_route, lambda route: route.fulfill(json={'file_id': 'b0b2c3d4e5f6', 'size_bytes': 12}))
             try:
                 page.locator('#fileInput').set_input_files({
                     'name': 'routing-note.txt', 'mimeType': 'text/plain', 'buffer': b'Routing note',

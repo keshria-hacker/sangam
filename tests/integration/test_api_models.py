@@ -156,7 +156,7 @@ class ProviderModelIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 ("installed", True), ("offline", False), ("malformed", False), ("empty", True),
             ):
                 with self.subTest(mode=mode):
-                    response = await self.client.get(f"{self.ROUTE}/models", headers=headers)
+                    response = await self.client.get(f"{self.ROUTE}/models", headers={**headers, "x-sangam-refresh": "1"})  # FIX7 seam: explicit refresh probes live; the 30 s fresh cache would otherwise serve the installed-mode catalogue for every mode
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(response.headers.get("X-Sangam-Incomplete-Providers"),
                                      None if expected_complete else "ollama")

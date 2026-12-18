@@ -273,7 +273,7 @@ def test_hf_download_stops_at_published_size(tmp_path, monkeypatch):
 
     monkeypatch.setattr(
         local_engines.httpx, "stream",
-        lambda *a, **k: _FakeStreamResponse([b"GGUF" + b"x" * 100]))
+        lambda *_a, **_k: _FakeStreamResponse([b"GGUF" + b"x" * 100]))
     with pytest.raises(ValueError, match="published size"):
         local_engines.download_hf_file(
             "owner/repo", "model.gguf", tmp_path, expected_size=10)

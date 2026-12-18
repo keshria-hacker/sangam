@@ -95,5 +95,5 @@ def test_heading_order_no_h2_to_h4_skip():
     assert "<h3>Tool catalog</h3>" in library
     assert "<h3>Document templates</h3>" in library
     # Nested library titles sit one level below, not two.
-    assert "<h4>Stack suggestions for this workspace</h4>" in library
+    assert "<h4>Suggested skills for this workspace</h4>" in library  # FIX7-SCREENS plain words
     assert "<h5>" not in library

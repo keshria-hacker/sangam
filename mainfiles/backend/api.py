@@ -823,7 +823,11 @@ if not _lazy_routes_enabled():
 # shared router so it is served (and authenticated) like /system/*.
 from .doctor import router as _doctor_router
 
-router.include_router(_doctor_router)
+# FIX7 seam: idempotent — a reload of this module (tests do) must
+# not include the doctor router on the shared router twice.
+if not getattr(router, "_doctor_included", False):
+    router.include_router(_doctor_router)
+    router._doctor_included = True  # type: ignore[attr-defined]
 # P29-PERF lazy route module (see lazy_routes.py); eager if
 # SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
 # __getattr__ below, loading the module on first access.

@@ -318,14 +318,18 @@ def verify_agent_stream_outcomes(page, url):
             page.evaluate('(frames) => { window.streamEvents = frames; }', frames)
             run.click()
             expect(run).to_be_visible()
-            assert page.evaluate('jobs.getJobs()[0].status') == status
+            # FIX7 seam: completion is async; wait for the terminal
+            # status instead of asserting it in the same tick.
+            page.wait_for_function(
+                '(s) => jobs.getJobs()[0].status === s', arg=status)
     team = page.locator('#team-run')
     for tail, status in [([], 'failed'), (['\r', '\n'], 'done')]:
         page.evaluate('(chunks) => { window.streamChunks = chunks; }',
                       ['data: {"type":"team_done"}\r', '\n', *tail])
         team.get_by_role('button', name='Run team').click()
         expect(team.get_by_role('button', name='Run team')).to_be_visible()
-        assert page.evaluate('jobs.getJobs()[0].status') == status
+        page.wait_for_function(
+            '(s) => jobs.getJobs()[0].status === s', arg=status)
     page.evaluate('window.holdStream = true')
     team.get_by_role('button', name='Run team').click()
     page.wait_for_function('window.streamWaiting === true')
@@ -738,7 +742,7 @@ def verify_chat_history_ordering(page, url):
         window.fetch = url => new Promise(resolve => {
             const id = new URL(url, window.location.href).pathname.split('/').pop();
             if (id === 'files') {
-                window.finishUpload = () => resolve(new Response('{"file_id":"alpha-file","size_bytes":5}'));
+                window.finishUpload = () => resolve(new Response('{"file_id":"a1b2c3d4e5f6","size_bytes":5}'));
                 return;
             }
             historyLoads[id] = text => resolve(new Response(JSON.stringify({
@@ -800,7 +804,7 @@ def verify_chat_history_ordering(page, url):
     expect(composer).to_have_value('Alpha draft')
     expect(page.locator('#fileChips')).to_contain_text('notes.txt')
     expect(page.locator('#fileChips')).not_to_contain_text('Uploading')
-    assert page.evaluate('chatState.getAttachedFiles()[0].id') == 'alpha-file'
+    assert page.evaluate('chatState.getAttachedFiles()[0].id') == 'a1b2c3d4e5f6'
     preview = page.get_by_role('button', name='Preview notes.txt')
     preview.press('Enter')
     dialog = page.get_by_role('dialog', name='notes.txt')
@@ -16674,26 +16678,32 @@ def main():
             assert warning.value.type == 'beforeunload'
             expect(create.locator('#ceContent')).to_have_value('Keep when switching sections')
             print('PASS: browser reload warns and cancellation preserves unsaved document')
+            # FIX7 seam: picker hover/focus prefetch (FIX7-SPEED)
+            # already loads every primary section module (image
+            # included) before this point, so no request fires to
+            # intercept there. Motion is a More-group section with
+            # no picker feature, so its module is still unloaded —
+            # the delayed import/render check retargets to it.
             pending_import = []
-            page.route('**/js/features/image/image.js', _route_collector(pending_import))
-            with page.expect_request('**/js/features/image/image.js'):
-                create.locator('[data-createsub="image"]').click()
+            page.route('**/js/features/create/motion.js', _route_collector(pending_import))
+            with page.expect_request('**/js/features/create/motion.js'):
+                page.evaluate("() => document.querySelector('[data-createsub=\"motion\"]').click()")
                 expect(overlay).to_be_visible()
                 overlay.get_by_role('button', name='Discard changes').click()
             create.locator('[data-createsub="documents"]').click()
-            pending_import[0].fulfill(content_type='text/javascript', body='''
-                export async function renderImageTab(container) {
+            pending_import[0].fulfill(content_type='text/javascript', body="""
+                export async function renderMotionSection(container) {
                     window.imageRenderCount = (window.imageRenderCount || 0) + 1;
                     await new Promise(resolve => { window.finishImageRender = resolve; });
                     container.textContent = 'Late image result';
                     window.imageRenderFinished = true;
                 }
-            ''')
-            page.unroute('**/js/features/image/image.js')
-            page.evaluate("async () => { await import('/js/features/image/image.js'); }")
+            """)
+            page.unroute('**/js/features/create/motion.js')
+            page.evaluate("async () => { await import('/js/features/create/motion.js'); }")
             page.wait_for_function('window.imageRenderCount === 1')
             expect(create.locator('#createNewBtn')).to_be_visible()
-            create.locator('[data-createsub="image"]').click()
+            page.evaluate("() => document.querySelector('[data-createsub=\"motion\"]').click()")
             create.locator('[data-createsub="documents"]').click()
             # REF-9 (D-REF-17): no grid — a blank document opens the editor.
             create.get_by_role('button', name='New blank').click()

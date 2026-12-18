@@ -38,8 +38,8 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 def _db_client(tmp_path, monkeypatch, db_name):
     import backend.calendar_events  # noqa: F401
-    import backend.crew  # noqa: F401
     import backend.crawl_models  # noqa: F401
+    import backend.crew  # noqa: F401
     import backend.distribution  # noqa: F401
     import backend.email_inbox  # noqa: F401
     import backend.goal_models  # noqa: F401
@@ -285,7 +285,7 @@ def test_import_external_failure_leaves_no_orphan_file_or_chunks(
     from backend import rag as rag_module
     monkeypatch.setattr(
         rag_module, "delete_document_chunks",
-        lambda file_id: deleted_chunks.append(file_id))
+        deleted_chunks.append)
 
     def boom_index(*args, **kwargs):
         raise RuntimeError("index store unavailable")

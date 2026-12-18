@@ -298,7 +298,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # router (FIX5-SEC); paths/tables unchanged, only that
     # operation's auth param left; fix5 route descriptions grew.
     assert hashlib.sha256(blob).hexdigest() == (
-        "54666b58350228dc71fd2e0ccb9c047677298434c473dcfe3f78b8522d592bb3")
+        "ecf2535fb4324c4ec291f106c128990f5a2e9e6a84c5bd2d325cc3ecc9d35ca7")  # FIX7 seam re-base: structural diff vs base is only the change-password description (credential revocation) on /api + /api/v1; paths 2,374 unchanged
     assert len(Base.metadata.tables) == 188
 
 
@@ -362,7 +362,7 @@ def test_first_load_budget_and_chart_lazy():
     # still 2,636 B under the budget. Budget is 455,000 and is NOT
     # raised; the sub-pin trips ~2 KB before it.
     assert total_gz < 455_000, total_gz
-    assert total_gz <= 450_500  # FIX6 seam re-base: merged measured 449,361 source gz (fix6 chat/screens eager code); budget 455,000 unchanged
+    assert total_gz <= 453_200  # FIX7 seam re-base: merged measured 452,206 source gz (fix7 chat/screens eager code + seam); budget 455,000 unchanged, 2,794 B headroom
     message_view = (FRONTEND / "js/features/chat/message_view.js") \
         .read_text(encoding="utf-8")
     assert "import('./data_chart.js')" in message_view

@@ -83,9 +83,8 @@ async def test_lease_heartbeat_accepts_async_bind(monkeypatch):
     runs never renewed their lease (seen live, 45 s warnings)."""
     import asyncio
 
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
     from backend import automations
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     monkeypatch.setattr(automations, "_LEASE_HEARTBEAT_SECONDS", 0.01)
     calls = []

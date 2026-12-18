@@ -258,7 +258,7 @@ export async function streamChatCompletion(body, signal, contentType = 'applicat
  * @param {ReadableStream} stream - Response body stream
  * @returns {AsyncGenerator<{event: string, data: string}>}
  */
-export async function* parseSSE(stream) {
+export async function* parseSSE(stream, { acceptFinalFrame = false } = {}) {
   const reader = stream.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: false });
   let buffer = '';
@@ -307,13 +307,19 @@ export async function* parseSSE(stream) {
     }
 
     if (buffer.trim()) {
-      // FIX7-CHAT: a final frame missing only its blank line is a
-      // complete frame, not an interruption; a cut-off heartbeat
-      // comment is nothing at all. Only real garbage is an error.
+      // FIX7-CHAT: a cut-off heartbeat comment is nothing at all.
+      // FIX7 seam: a final data frame missing its blank line is
+      // accepted only where the caller opts in (chat, whose
+      // terminal content validates itself); agent/team/code
+      // streams rely on the missing terminator to detect a
+      // truncated run, so the default stays strict.
       const lines = buffer.split('\n').filter((line) => line.trim());
+      const commentOnly = lines.every((line) => line.startsWith(':'));
       const wellFormed = lines.every((line) => line.startsWith(':')
         || /^(event|data|id|retry):/.test(line));
-      if (wellFormed) {
+      if (commentOnly) {
+        // heartbeat tail: nothing to yield
+      } else if (wellFormed && acceptFinalFrame) {
         const parsed = parseFrame(buffer);
         if (parsed.data || parsed.event !== 'message') yield parsed;
       } else {

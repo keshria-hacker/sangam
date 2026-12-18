@@ -86,7 +86,7 @@ def test_first_load_headroom_reclaimed():
     # reclaimed ~3.1 KB but P40-UI33 eager settings/CSS added back;
     # merged tree measures 452,364 B gz (2,636 B headroom, budget
     # unchanged). Bound trips ~2 KB before the budget.
-    assert total_gz <= 450_500  # FIX6 seam re-base: merged measured 449,361 source gz (fix6 chat/screens eager code); budget 455,000 unchanged
+    assert total_gz <= 453_200  # FIX7 seam re-base: merged measured 452,206 source gz (fix7 chat/screens eager code + seam); budget 455,000 unchanged, 2,794 B headroom
 
 
 def test_lazy_entry_points_still_wired():

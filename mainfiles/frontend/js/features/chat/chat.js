@@ -2440,7 +2440,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         autoscroll?.noteNewContent();
       };
       try {
-        for await (const { event, data } of parseSSE(response.body)) {
+        for await (const { event, data } of parseSSE(response.body, { acceptFinalFrame: true })) {
           if (controller.signal.aborted || getChatHistoryLoad() !== history) break;
           if (event === 'token') {
             try {
@@ -4291,7 +4291,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         },
       });
 
-      for await (const { event, data } of parseSSE(stream)) {
+      for await (const { event, data } of parseSSE(stream, { acceptFinalFrame: true })) {
         if (isStale()) break;
         if (event === 'status') {
           try {

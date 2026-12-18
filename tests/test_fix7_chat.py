@@ -161,7 +161,7 @@ def test_trailing_plain_error_after_saved_reply_is_ignored():
     showed 'No reply' until reload."""
     src = _read(CHAT)
     block = src[src.index("if (event === 'error') {",
-                          src.index("for await (const { event, data } of parseSSE(stream))")):]
+                          src.index("for await (const { event, data } of parseSSE(stream, { acceptFinalFrame: true }))")):]
     block = block[:block.index("continue;")]
     assert "replySaved" in block and "terminal" in block, block
 
