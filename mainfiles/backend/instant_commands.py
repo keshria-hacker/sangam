@@ -188,13 +188,24 @@ def _normalise_word_numbers(low: str) -> str:
     allowed = (set(_ONES) | set(_TENS) | set(_SCALES) |
                {"and", "plus", "minus", "times", "divided",
                 "multiplied", "by", "to", "the", "power", "of",
-                "percent", "a", "an"})
-    if not tokens or not any(t in _ONES or t in _TENS for t in tokens) \
+                "percent", "a", "an", "point"})
+    # FIX14-E2E: 'a thousand plus a hundred' has no ones/tens word,
+    # so the old guard rejected it whole; 'five point five' and a
+    # leading 'minus five' are equally ordinary spoken sums.
+    has_number = any(t in _ONES or t in _TENS or t == "point"
+                     for t in tokens) or any(
+        tokens[k] in ("a", "an") and k + 1 < len(tokens)
+        and tokens[k + 1] in _SCALES for k in range(len(tokens))) or (
+        tokens[:1] == ["minus"] and len(tokens) > 1)
+    if not tokens or not has_number \
             or any(t not in allowed and not re.fullmatch(
                 r"-?[0-9][0-9,]*(?:\.[0-9]+)?%?", t) for t in tokens):
         return low
-    out, i = [], 0
+    out, i, negate = [], 0, False
     while i < len(tokens):
+        if i == 0 and tokens[i] == "minus":
+            negate, i = True, 1
+            continue
         if tokens[i] in ("a", "an") and i + 1 < len(tokens) \
                 and tokens[i + 1] in _SCALES:
             tokens[i] = "one"
@@ -202,11 +213,29 @@ def _normalise_word_numbers(low: str) -> str:
             parsed = _word_number(tokens, i)
             if parsed is None:
                 return low
-            out.append(str(parsed[0]))
-            i = parsed[1]
+            value, i = str(parsed[0]), parsed[1]
+        elif re.fullmatch(r"[0-9][0-9,]*", tokens[i]):
+            value, i = tokens[i].replace(",", ""), i + 1
         else:
             out.append(tokens[i])
             i += 1
+            continue
+        if i < len(tokens) and tokens[i] == "point":
+            digits, j = [], i + 1
+            while j < len(tokens) and (
+                    (tokens[j] in _ONES and _ONES[tokens[j]] <= 9)
+                    or re.fullmatch(r"[0-9]", tokens[j])):
+                digits.append(str(_ONES[tokens[j]])
+                              if tokens[j] in _ONES else tokens[j])
+                j += 1
+            if not digits:
+                return low
+            value = f"{value}." + "".join(digits)
+            i = j
+        out.append(("-" if negate else "") + value)
+        negate = False
+    if negate:
+        return low
     return f"{match.group(1)} " + " ".join(out)
 
 
@@ -330,7 +359,14 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "date"}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
-               "what happened", "status digest"):
+               "what happened", "status digest",
+               # FIX14-E2E: the spoken forms with a time word fell
+               # through to the model ('what needs me today').
+               "what needs me today", "what needs me now",
+               "what needs my attention today",
+               "anything need me today", "briefing",
+               "morning briefing", "give me my briefing",
+               "what is due today", "what's due today"):
         return {"command": "what_needs_me"}
     if re.fullmatch(
             r"(turn (the )?volume (up|down)|volume (up|down)|"
@@ -719,6 +755,30 @@ def _due_at(due: dict[str, Any],
     return local.astimezone(UTC).replace(tzinfo=None)
 
 
+def _spoken_result(exact: str) -> str:
+    """FIX14-E2E: the calculator's exact fraction is right for a
+    tool result, wrong read aloud — '5.5 + 1 = 13/2'. A terminating
+    decimal is spoken as the decimal; a repeating one keeps the
+    exact fraction with a plain approximation beside it."""
+    from fractions import Fraction  # noqa: PLC0415 — lazy, rare path
+
+    try:
+        value = Fraction(exact)
+    except (ValueError, ZeroDivisionError):
+        return exact
+    if value.denominator == 1:
+        return str(value.numerator)
+    rest = value.denominator
+    for prime in (2, 5):
+        while rest % prime == 0:
+            rest //= prime
+    if rest == 1:
+        text = f"{float(value):.10f}".rstrip("0").rstrip(".")
+        return text
+    approx = f"{float(value):.4f}".rstrip("0").rstrip(".")
+    return f"{approx} (exactly {exact})"
+
+
 def _result(command: str, message: str, **extra: Any) -> dict:
     return {"handled": True, "command": command,
             "message": message, "model_used": False, **extra}
@@ -784,7 +844,8 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             return _result(command, f"I cannot calculate that: {exc}")
         return _result(
             command,
-            f"{answer['expression']} = {answer['exact_result']}.")
+            f"{answer['expression']} = "
+            f"{_spoken_result(answer['exact_result'])}.")
     if command == "open_surface":
         from .capability_manifest import SURFACES  # noqa: PLC0415 — lazy: keep instant import light
 
