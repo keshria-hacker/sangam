@@ -680,10 +680,15 @@ async function submitAuthForm(event) {
     markKnownUser();
     hideAuthOverlay();
     initSettingsAccount(data.username);
-    // Carry the welcome language choice into the account when the
+    // Carry the welcome language choice into a NEW account when the
     // settings schema has that option; otherwise it stays stored on
     // this device until its pack lands (honest, never dropped).
-    setSetting('language', storedWelcomeLang());
+    // FIX14-E2E: never on a returning login — the welcome default
+    // (navigator language, persisted on first paint) overwrote the
+    // account's saved language (hi -> en) on every fresh-device
+    // sign-in. The saved account language is the source of truth;
+    // Settings is where a returning user changes it.
+    if (registering) setSetting('language', storedWelcomeLang());
     initDraftRecovery(data.username);
     initDocumentDraftRecovery(data.username);
     initTunePresetAccount(data.username);
