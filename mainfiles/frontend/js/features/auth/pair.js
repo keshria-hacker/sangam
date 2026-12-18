@@ -59,11 +59,15 @@ export function renderPairPage() {
         <p>${secret
           ? 'You scanned the pairing code. Give this device a name, then approve it on your laptop — no password needed.'
           : 'On your laptop open Settings → Devices and start a pairing, then type the 6-digit code here.'}</p>
-        <label for="pairDeviceName">Device name</label>
-        <input id="pairDeviceName" type="text" autocomplete="off" maxlength="200">
-        ${secret ? '' : `<label for="pairCode">6-digit code</label>
-        <input id="pairCode" type="text" inputmode="numeric" autocomplete="one-time-code"
-               pattern="[0-9]{6}" maxlength="6" placeholder="123456">`}
+        <div class="auth-field">
+          <label for="pairDeviceName">Device name</label>
+          <input id="pairDeviceName" type="text" autocomplete="off" maxlength="200">
+        </div>
+        ${secret ? '' : `<div class="auth-field">
+          <label for="pairCode">6-digit code</label>
+          <input id="pairCode" type="text" inputmode="numeric" autocomplete="one-time-code"
+                 pattern="[0-9]{6}" maxlength="6" placeholder="123456">
+        </div>`}
         ${fingerprint ? `<p class="auth-note">Laptop certificate fingerprint ends
           <code>…${fingerprint.replace(/[^a-z0-9]/gi, '')}</code> — if your browser warned
           about the certificate, check it matches before continuing.</p>` : ''}

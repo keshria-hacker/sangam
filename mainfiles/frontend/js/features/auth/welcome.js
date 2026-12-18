@@ -255,7 +255,9 @@ export function initWelcomePanel(root, { registering, startAtSignin = false } = 
       main.className = 'auth-welcome-namaste';
       main.textContent = 'नमस्ते · Namaste';
       greetingEl.append(main);
-      if (own !== 'नमस्ते' && own !== 'नमस्ते'.normalize()) {
+      // English needs no second greeting: "Namaste · Hello" said the
+      // same thing twice. Other languages keep their own beside it.
+      if (code !== 'en' && own !== 'नमस्ते' && own !== 'नमस्ते'.normalize()) {
         const side = document.createElement('span');
         side.className = 'auth-welcome-own';
         side.lang = code;
