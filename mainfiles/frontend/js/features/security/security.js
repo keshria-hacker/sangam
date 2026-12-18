@@ -251,8 +251,8 @@ export async function renderSecurityPage(bodyEl) {
           ${judgeHtml ? `<div data-judge="${escapeHtml(r.id)}" role="region" aria-label="Browser judge verdict for ${escapeHtml(r.target)}">${judgeHtml}</div>` : ''}
           ${replayHtml ? `<div data-replay="${escapeHtml(r.id)}" role="region" aria-label="Browser replay report for ${escapeHtml(r.target)}">${replayHtml}</div>` : ''}
           <div data-downloads="${escapeHtml(r.id)}" role="region" aria-label="Downloads for ${escapeHtml(r.target)}">
-            <button type="button" class="btn" data-show-downloads="${escapeHtml(r.id)}" aria-expanded="false" aria-label="Show downloads for ${escapeHtml(r.target)}">Show downloads</button>
-            <div data-downloads-list="${escapeHtml(r.id)}" hidden></div>
+            <button type="button" class="btn" data-show-downloads="${escapeHtml(r.id)}" aria-expanded="false" aria-controls="security-downloads-${escapeHtml(r.id)}" aria-label="Show downloads for ${escapeHtml(r.target)}">Show downloads</button>
+            <div data-downloads-list="${escapeHtml(r.id)}" id="security-downloads-${escapeHtml(r.id)}" hidden></div>
           </div>
         </article>`;
       })).then((parts) => parts.join(''));

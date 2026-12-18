@@ -116,6 +116,13 @@ export function wireSectionTabs(tabList, host, key, activate, options = {}) {
  *  Returns sync(activeId), called by the owner's show(). */
 export function wireMoreGroup(tabList, moreBtn, getId) {
   const secondary = [...tabList.querySelectorAll('[data-tab-group="more"]')];
+  // FIX10-UI: aria-expanded must name the grouped tabs it controls.
+  for (const tab of secondary) {
+    if (!tab.id) tab.id = `sg-more-tab-${++nextSectionTabListId}-${getId(tab)}`;
+  }
+  if (secondary.length) {
+    moreBtn.setAttribute('aria-controls', secondary.map((t) => t.id).join(' '));
+  }
   const label = moreBtn.querySelector('[data-more-label]') || moreBtn;
   const setExpanded = (open) => {
     tabList.dataset.expanded = String(open);

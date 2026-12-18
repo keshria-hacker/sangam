@@ -470,10 +470,10 @@ function openTabPicker(fromEnd = false) {
           <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span class="tab-picker-page-text"><span>${esc(def.i18nKey ? tr(def.i18nKey) : def.title)}</span>${pageNames(tool) ? `<small>${esc(pageNames(tool))}</small>` : ''}</span>
         </button>`).join('')}
       ${current ? groupHtml(current, `In ${GROUP_LABELS[current.dest] || current.dest}`) : ''}
-      <button type="button" class="tab-picker-all" data-picker-all aria-expanded="false">
+      <button type="button" class="tab-picker-all" data-picker-all aria-expanded="false" aria-controls="tabPickerOthers">
         <i class="fa-solid fa-chevron-down" aria-hidden="true"></i><span>All features</span>
       </button>
-      <div data-picker-others hidden>
+      <div data-picker-others id="tabPickerOthers" hidden>
         ${others.map((g) => groupHtml(g, GROUP_LABELS[g.dest] || g.dest)).join('')}
       </div>
       <p class="tab-picker-empty" data-picker-empty role="status" hidden>No feature matches. Try another word, or press Ctrl+P.</p>

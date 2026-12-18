@@ -1785,6 +1785,7 @@ function wireCustomActions(node, msg) {
 
 // P50-UI43: one More menu open; outside press closes it.
 let openMessageMenu = null;
+let messageMenuNumber = 0;
 function closeOtherMessageMenus(except) {
   if (openMessageMenu && openMessageMenu.node !== except) openMessageMenu.close();
 }
@@ -1798,6 +1799,9 @@ function wireMessageActions(node) {
   const trigger = node.querySelector('.msg-more-btn');
   const menu = node.querySelector('.msg-more-menu');
   if (!trigger || !menu) return null;
+  // FIX10-UI: aria-expanded named nothing it controlled.
+  if (!menu.id) menu.id = `msg-more-menu-${++messageMenuNumber}`;
+  trigger.setAttribute('aria-controls', menu.id);
   const setOpen = (open) => {
     if (open) closeOtherMessageMenus(node);
     menu.classList.toggle('hidden', !open);
