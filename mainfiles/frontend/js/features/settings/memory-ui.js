@@ -51,7 +51,7 @@ export function renderMemorySection(host) {
       ${FILTERS.map((f) => `<button class="btn-secondary btn-sm" type="button" data-mem-filter="${f.id}" aria-pressed="${f.id === 'all'}">${f.label}</button>`).join('')}
     </div>
     <div class="memory-controls">
-      <input class="provider-key-input flex-1" data-mem-search placeholder="Search memories…" aria-label="Search memories">
+      <input type="search" enterkeyhint="search" class="provider-key-input flex-1" data-mem-search placeholder="Search memories…" aria-label="Search memories">
       <button class="btn-secondary btn-sm" type="button" data-mem-tidy>Tidy up</button>
     </div>
     <div class="memory-controls">

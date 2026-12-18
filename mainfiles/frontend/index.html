@@ -151,7 +151,7 @@ if (location.protocol === 'file:') {
       <!-- D-SB-12: the rail nav (#railNav, Overview/Work/Create/
            Knowledge/Library) is gone — the destinations live in the
            command palette (Ctrl+P) and the top-bar workspace tabs. -->
-      <nav class="chat-history" id="chatHistory" aria-label="Chat history" data-i18n-aria="chat_history">
+      <nav class="chat-history" id="chatHistory" tabindex="0" aria-label="Chat history" data-i18n-aria="chat_history">
         <!-- Populated by JS -->
       </nav>
 
@@ -299,7 +299,7 @@ if (location.protocol === 'file:') {
     </div>
 
     <!-- Chat scroll region -->
-    <div class="chat-scroll" id="chatScroll">
+    <div class="chat-scroll" id="chatScroll" tabindex="0" role="region" aria-label="Conversation">
       <div class="chat-column" id="chatColumn">
 
         <!-- Welcome screen (shown when no messages) -->
@@ -345,7 +345,7 @@ if (location.protocol === 'file:') {
         </div>
 
         <!-- Messages render here -->
-        <div class="messages" id="messages" aria-live="polite" aria-relevant="additions"></div>
+        <div class="messages" id="messages" tabindex="-1" aria-live="polite" aria-relevant="additions"></div>
 
         <!-- Loading skeleton (chat switch) -->
         <div class="skeleton-wrap hidden" id="skeletonWrap">
@@ -461,7 +461,7 @@ if (location.protocol === 'file:') {
             <div class="model-dropdown" id="modelDropdown" role="group" aria-label="Choose a model">
               <div class="model-dropdown-search">
                 <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                <input type="text" id="modelSearch" placeholder="Search models or providers…" data-i18n-placeholder="search_models" aria-label="Search models or providers" data-i18n-aria="search_models">
+                <input type="search" id="modelSearch" enterkeyhint="search" placeholder="Search models or providers…" data-i18n-placeholder="search_models" aria-label="Search models or providers" data-i18n-aria="search_models">
                 <button class="search-clear hidden" id="modelSearchClear" aria-label="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
               </div>
               <div class="model-connection-status" id="connPulse" role="status">Checking providers…</div>
@@ -644,7 +644,7 @@ if (location.protocol === 'file:') {
       <!-- P23-UI-COMPACT: no duplicate title bar; heading sr-only, Close split floats in-page. -->
       <h2 id="toolViewTitle" class="sr-only" tabindex="-1">Tool</h2>
       <button type="button" class="btn-secondary btn-sm tool-split-close hidden" id="toolViewSplitClose">Close split</button>
-      <div class="tool-view-body" id="toolViewBody">
+      <div class="tool-view-body" id="toolViewBody" tabindex="0" role="region" aria-label="Main content">
       </div>
     </div>
     <div id="documentsSplitDrop" class="documents-split-drop hidden" aria-hidden="true">Drop to open beside</div>

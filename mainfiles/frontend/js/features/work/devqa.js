@@ -871,8 +871,8 @@ export function renderDevQaPage(bodyEl) {
       show('#dqTemplates', (list.length ? list.slice(0, 24).map((t, i) => `
       <div class="kn-mem-row"><strong>${escapeHtml(t.label)}</strong>
       <p class="settings-hint">${escapeHtml(t.desc)}</p>
-      <button type="button" class="btn-secondary btn-sm" data-copy-starter="${i}">Copy definition</button>
-      <details><summary>Starter graph (JSON)</summary><pre>${escapeHtml(JSON.stringify(t.definition, null, 2))}</pre></details></div>`).join('')
+      <button type="button" class="btn-secondary btn-sm" data-copy-starter="${i}" aria-label="Copy definition of ${escapeHtml(t.label)}">Copy definition</button>
+      <details><summary aria-label="Starter graph (JSON) for ${escapeHtml(t.label)}">Starter graph (JSON)</summary><pre>${escapeHtml(JSON.stringify(t.definition, null, 2))}</pre></details></div>`).join('')
       : EMPTY('No starter templates are available right now.'))
       + capNote(Math.min(24, list.length), list.length, 'starters'));
       root.querySelectorAll('[data-copy-starter]').forEach((btn) => {

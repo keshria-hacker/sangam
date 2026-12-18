@@ -439,7 +439,7 @@ export function renderEverydaySection(container) {
       <label><input type="checkbox" name="symbols" checked> Symbols</label>
       <label><input type="checkbox" name="avoid_ambiguous"> Avoid look-alike letters</label>
       <button type="submit" class="btn-secondary btn-sm">Make a password</button>
-      <input type="text" data-ev-password-out readonly aria-label="New password"
+      <input type="text" data-ev-password-out readonly autocomplete="off" spellcheck="false" aria-label="New password"
         placeholder="New password appears here">
       <button type="button" class="btn-secondary btn-sm" data-ev-password-copy>Copy</button>
       <span data-ev-password-note role="status"></span>
@@ -455,7 +455,7 @@ export function renderEverydaySection(container) {
       </select>
       <input type="text" name="qr_text" placeholder="Text, link, or Wi-Fi name"
         aria-label="QR text or Wi-Fi name" maxlength="500" required>
-      <input type="text" name="qr_password" placeholder="Wi-Fi password (Wi-Fi only)"
+      <input type="password" name="qr_password" autocomplete="off" placeholder="Wi-Fi password (Wi-Fi only)"
         aria-label="Wi-Fi password" maxlength="200">
       <button type="submit" class="btn-secondary btn-sm">Make QR code</button>
       <button type="button" class="btn-secondary btn-sm" data-ev-qr-download>Download picture</button>

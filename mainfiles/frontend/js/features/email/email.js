@@ -126,7 +126,18 @@ export async function renderEmailPage(bodyEl) {
   const $ = (sel) => bodyEl.querySelector(sel);
 
   async function loadAccounts() {
-    const data = await json('/email/accounts');
+    // FIX8-UIUX: this had no catch, so one failed accounts request
+    // aborted refresh() — folders/messages never loaded and Drafts
+    // sat on "Loading drafts…" forever, though drafts work without
+    // an account. Say so plainly and let the rest load.
+    let data;
+    try {
+      data = await json('/email/accounts');
+    } catch (err) {
+      showToast({ type: 'error', title: 'Your mail account could not be loaded',
+        message: `${err?.message || String(err)} Drafts below still work.` });
+      data = { accounts: [] };
+    }
     state.accounts = data.accounts || [];
     state.guidance = data.app_password_guidance || '';
     if (!state.accountId && state.accounts.length) {
@@ -909,10 +920,13 @@ export async function renderEmailPage(bodyEl) {
   }
 
   async function refresh() {
+    // Drafts are local and independent of the account: load them
+    // alongside, not after three account requests in a row.
+    const drafts = loadDrafts();
     await loadAccounts();
     await loadFolders();
     await loadMessages();
-    await loadDrafts();
+    await drafts;
   }
 
   // P39-UI32: switching account/folder left the previous message

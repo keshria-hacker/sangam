@@ -192,6 +192,11 @@ function fixProse(root) {
     toggle.type = 'button';
     toggle.className = 'sg-prose-toggle';
     toggle.textContent = 'Show details';
+    // FIX8-UIUX: several identical "Show details" buttons on one
+    // screen are indistinguishable in a screen-reader button list;
+    // name each by the sentence it expands (visible words first).
+    toggle.setAttribute('aria-label',
+      `Show details: ${lead.replace(/…$/, '').slice(0, 80)}`);
     toggle.setAttribute('aria-expanded', 'false');
     toggle.setAttribute('aria-controls', id);
     toggle.addEventListener('click', () => {
@@ -357,9 +362,40 @@ function fixRawJson(root) {
   }
 }
 
+/**
+ * FIX8-UIUX field semantics: on phones, autocapitalise/autocorrect
+ * silently mangle code, commands, paths, hosts, model ids, URLs and
+ * keys ("hello.py" -> "Hello.py", a test command capitalised), and
+ * spellcheck underlines them in red. Measured across screens:
+ * code/path/URL/command fields shipped with all three on. Exact-value
+ * fields opt out here, once, instead of per-template; prose fields
+ * (notes, messages, names) are untouched. Search fields also get
+ * the search return key.
+ */
+const EXACT_VALUE = /(api key|token|secret|password|username|\burl\b|endpoint|host|model id|provider model|\bcode\b|command|file name|path|folder|domain)/i;
+function fixFieldSemantics(root) {
+  for (const field of root.querySelectorAll('input, textarea')) {
+    if (field.dataset.sgSemantics) continue;
+    const type = field.type || 'text';
+    if (['hidden', 'checkbox', 'radio', 'file', 'color', 'range'].includes(type)) continue;
+    const hint = `${field.placeholder || ''} ${field.getAttribute('aria-label') || ''} ${field.name || ''} ${field.id || ''}`;
+    const exact = ['url', 'email', 'password'].includes(type) || EXACT_VALUE.test(hint);
+    if (exact) {
+      if (!field.hasAttribute('autocapitalize')) field.setAttribute('autocapitalize', 'off');
+      if (!field.hasAttribute('autocorrect')) field.setAttribute('autocorrect', 'off');
+      if (!field.hasAttribute('spellcheck')) field.setAttribute('spellcheck', 'false');
+    }
+    if (type === 'search' && !field.hasAttribute('enterkeyhint')) {
+      field.setAttribute('enterkeyhint', 'search');
+    }
+    field.dataset.sgSemantics = '1';
+  }
+}
+
 export function enhanceSurface(root) {
   if (!root || !root.querySelectorAll) return;
   fixLabels(root);
+  fixFieldSemantics(root);
   fixLoading(root);
   fixProse(root);
   fixDuplicateTitle(root);
