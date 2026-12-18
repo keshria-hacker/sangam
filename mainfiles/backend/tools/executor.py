@@ -142,7 +142,7 @@ class ToolExecutor:
         self.max_retries = max_retries
         self.retry_backoff_base = retry_backoff_base
 
-    def _mutation_lock(self, tool_name: str, arguments: dict) -> asyncio.Lock | None:
+    def _mutation_lock(self, tool_name: str, arguments: dict) -> tuple[str, asyncio.Lock] | None:
         if tool_name not in _MUTATING_FILE_TOOLS:
             return None
         path = arguments.get("path")
@@ -171,7 +171,15 @@ class ToolExecutor:
         if lock is None:
             lock = asyncio.Lock()
             self._mutation_locks[key] = lock
-        return lock
+        return key, lock
+
+    def _release_mutation_lock(self, key: str, lock) -> None:
+        """Forget an idle mutation lock (FIX5-REL): the dict
+        otherwise grew one entry per file path ever mutated,
+        forever, in a long-lived desktop process."""
+        if (not lock.locked() and not getattr(lock, "_waiters", None)
+                and self._mutation_locks.get(key) is lock):
+            self._mutation_locks.pop(key, None)
 
     async def execute(self, tool_call: ToolCall) -> ToolResult:
         """Execute one call: before-hooks, then the handler, then after-hooks.
@@ -470,11 +478,15 @@ class ToolExecutor:
         while True:
             attempts += 1
             try:
-                lock = self._mutation_lock(tool_call.name, tool_call.arguments)
-                if lock is not None:
-                    async with lock:
-                        return await self._execute_with_timeout(
-                            tool_def.handler, tool_call.arguments)
+                found = self._mutation_lock(tool_call.name, tool_call.arguments)
+                if found is not None:
+                    lock_key, lock = found
+                    try:
+                        async with lock:
+                            return await self._execute_with_timeout(
+                                tool_def.handler, tool_call.arguments)
+                    finally:
+                        self._release_mutation_lock(lock_key, lock)
                 return await self._execute_with_timeout(
                     tool_def.handler, tool_call.arguments)
             except RETRYABLE_EXCEPTIONS as exc:
