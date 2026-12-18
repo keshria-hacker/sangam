@@ -39,7 +39,7 @@ def test_loading_placeholders_one_summary_not_pileup():
         or "setAttribute('role', 'status')" in surface
     assert "LOADING_ANNOUNCE_MS" in surface
     # Dedicated outcome status lines keep their role, uncounted.
-    assert "const dedicated = el.role === 'status'" in surface
+    assert "const dedicated = el.role === 'status'" in surface  # FIX5-SCREENS aria-live too
 
 
 def test_loading_only_selects_disabled_until_options_arrive():

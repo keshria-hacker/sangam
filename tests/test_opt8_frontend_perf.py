@@ -81,7 +81,10 @@ def test_serve_frontend_gzips_text_assets():
         assert resp.status == 200
         assert resp.getheader("Content-Encoding") == "gzip"
         assert resp.getheader("Vary") == "Accept-Encoding"
-        assert gzip.decompress(body) == (FRONTEND / "css" / "style.css").read_bytes()
+        # FIX3-PERF: served CSS is comment-stripped (source keeps its
+        # rationale comments; wire 83,786 -> 59,552 B gz measured).
+        assert gzip.decompress(body) == serve_frontend._strip_css_comments(
+            (FRONTEND / "css" / "style.css").read_bytes())
         # gzip -6 lands within a few hundred bytes of gzip -9 (41,030 B at
         # OPT-8; 46,403 B after the polish round grew style.css; 50,557 B
         # measured 2026-12-10 after the P3-58/61/62 CSS growth; 52,403 B
@@ -151,7 +154,10 @@ def test_serve_frontend_index_is_no_store_and_compressed():
         assert resp.status == 200
         assert resp.getheader("Content-Encoding") == "gzip"
         assert resp.getheader("Cache-Control") == "no-store, must-revalidate"
-        assert gzip.decompress(body) == (FRONTEND / "index.html").read_bytes()
+        # FIX4-SPEED: served index.html is comment-stripped (source
+        # keeps its rationale comments; 13,458 -> 10,545 B gz).
+        assert gzip.decompress(body) == serve_frontend._strip_html_comments(
+            (FRONTEND / "index.html").read_bytes())
 
 
 def test_serve_frontend_honours_if_modified_since():

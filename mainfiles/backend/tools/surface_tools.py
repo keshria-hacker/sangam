@@ -179,6 +179,15 @@ def _coerce_setting_value(key: str, value: Any) -> tuple[bool, Any]:
     entry = SETTINGS_TABLE[key]
     kind = entry["type"]
     coerced = value
+    # FIX4-JARVIS: a boolean is not a number (True stored as 1), and
+    # NaN/Infinity from a weak model ("nan") must never be stored.
+    if kind == "number" and isinstance(value, bool):
+        return False, None
+    if kind == "number" and isinstance(value, float):
+        import math
+
+        if not math.isfinite(value):
+            return False, None
     if kind == "boolean" and isinstance(value, str):
         lowered = value.strip().lower()
         if lowered in ("true", "on", "yes", "1"):
@@ -189,6 +198,10 @@ def _coerce_setting_value(key: str, value: Any) -> tuple[bool, Any]:
         try:
             number = float(value.strip())
         except ValueError:
+            return False, None
+        import math
+
+        if not math.isfinite(number):
             return False, None
         coerced = int(number) if number.is_integer() else number
     elif kind == "select" and isinstance(value, str):
@@ -414,6 +427,13 @@ async def switch_model_handler(model: str) -> dict[str, Any]:
     lowered = wanted.lower()
     chosen = None
     note = ""
+    if lowered in ("auto", "automatic", "default", "sangam picks"):
+        # FIX4-JARVIS: the tool promises "auto" but no branch handled
+        # it — it fell through to a name search and errored. Auto is
+        # the empty defaultModel (Sangam picks per chat).
+        from types import SimpleNamespace
+
+        chosen = SimpleNamespace(id="", name="Auto (Sangam picks)")
     if lowered in _LOCAL_WORDS or lowered == "the local model":
         from ..providers.registry import (
             init_provider_registry,
@@ -478,7 +498,7 @@ async def switch_model_handler(model: str) -> dict[str, Any]:
             owner_id, "defaultModel", chosen.id)
     except (SettingsBlobCorrupt, ValueError) as exc:
         return {"error": str(exc)}
-    provider = _model_provider(chosen)
+    provider = _model_provider(chosen) if chosen.id else ""
     # P48-UNDO: journal the previous default model.
     undo_journal_id = None
     if (previous or "") != chosen.id:
@@ -500,7 +520,9 @@ async def switch_model_handler(model: str) -> dict[str, Any]:
         "previous_model_id": previous or "",
         "message": (f"Switched to {chosen.name}. New chats will "
                     f"use it, and this chat uses it from your next "
-                    f"message.{note}"),
+                    f"message.{note}" if chosen.id else
+                    "Switched to Auto — Sangam picks the model for "
+                    "each new chat."),
         "visible_action": {
             "kind": "model_switched", "model_id": chosen.id,
             "model_name": str(chosen.name),

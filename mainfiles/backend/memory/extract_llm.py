@@ -155,6 +155,16 @@ async def complete_text(
     model_id = await default_model_id(db, user_id=user_id)
     if not model_id:
         return None
+    # P51-FIX: background extraction on a tiny local model must not
+    # generate 2,000 tokens behind the user's next message (measured
+    # 146 s of queued generation on qwen2.5:0.5b). Cap it; the JSON
+    # facts payload fits comfortably.
+    if "ollama" in model_id:
+        from ..providers.ollama import ollama_model_size_b
+
+        size = ollama_model_size_b(model_id)
+        if size is not None and size <= 2.0:
+            max_tokens = min(max_tokens, 512)
     parts: list[str] = []
     async for chunk in stream_completion(
         model_id, messages, db, temperature=0.2, max_tokens=max_tokens,
@@ -423,6 +433,19 @@ async def extract_chat_memories_llm(
     turns = _turns_from_messages(turns_source)
     if not turns:
         return {"facts": [], "saved": [], "model_used": False, "recipient": None}
+    # P51-FIX: a trivial turn ("hi") has no durable facts, but the
+    # extraction model call still queued ahead of the user's next
+    # message on a local model. Skip it; heuristic extraction and
+    # explicit "remember ..." turns are unaffected.
+    user_text = " ".join(
+        str(turn.get("content") or "") for turn in turns
+        if turn.get("role") == "user").strip()
+    if len(user_text) <= 12 and not any(
+            word in user_text.lower() for word in (
+                "remember", "prefer", "always", "never", "my name",
+                "i am", "i'm", "live in", "work as")):
+        return {"facts": [], "saved": [], "model_used": False,
+                "recipient": None, "skipped": "trivial_turn"}
     if recalled is None:
         last_user = next((t["content"] for t in reversed(turns) if t["role"] == "user"), "")
         try:

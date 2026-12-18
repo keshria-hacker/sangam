@@ -24,20 +24,44 @@ const ACTIONS = [
   { id: 'table', label: 'Table', icon: 'fa-table' },
 ];
 
-/** Pure formatter (exported for tests): returns {text, start, end}. */
+/** Pure formatter (exported for tests): returns {text, start, end}.
+ * FIX7-CHAT: formatting toggles — Bold on bold text unwraps it,
+ * Heading/List/Quote on already-prefixed lines removes the prefix
+ * instead of stacking another, and a selected URL becomes the
+ * link target, not the label. */
 export function applyFormat(text, start, end, action) {
   const selected = text.slice(start, end);
   const wrap = (before, after, placeholder) => {
+    // Selection includes the markers: **word** selected whole.
+    if (selected.length > before.length + after.length
+        && selected.startsWith(before) && selected.endsWith(after)) {
+      const body = selected.slice(before.length, selected.length - after.length);
+      return { text: text.slice(0, start) + body + text.slice(end),
+               start, end: start + body.length };
+    }
+    // Markers sit just outside the selection: **|word|** selected.
+    if (text.slice(start - before.length, start) === before
+        && text.slice(end, end + after.length) === after) {
+      return { text: text.slice(0, start - before.length) + selected
+                 + text.slice(end + after.length),
+               start: start - before.length, end: end - before.length };
+    }
     const body = selected || placeholder;
     const next = text.slice(0, start) + before + body + after + text.slice(end);
     return { text: next, start: start + before.length,
              end: start + before.length + body.length };
   };
-  const linePrefix = (prefix) => {
+  const linePrefix = (prefix, stripRe) => {
     const lineStart = text.lastIndexOf('\n', start - 1) + 1;
     const block = text.slice(lineStart, end) || 'text';
-    const prefixed = block.split('\n')
-      .map((line, i) => (typeof prefix === 'function' ? prefix(i) : prefix) + line)
+    const lines = block.split('\n');
+    const allPrefixed = lines.every((line) => !line.trim() || stripRe.test(line));
+    const prefixed = lines
+      .map((line, i) => {
+        if (allPrefixed) return line.replace(stripRe, '');
+        return (typeof prefix === 'function' ? prefix(i) : prefix)
+          + line.replace(stripRe, '');
+      })
       .join('\n');
     return { text: text.slice(0, lineStart) + prefixed + text.slice(end),
              start: lineStart, end: lineStart + prefixed.length };
@@ -49,15 +73,21 @@ export function applyFormat(text, start, end, action) {
     case 'code': return wrap('`', '`', 'code');
     case 'code-block': return wrap('\n```\n', '\n```\n', 'code');
     case 'link': {
+      // FIX7-CHAT: a selected URL is the target.
+      if (/^https?:\/\/\S+$/.test(selected.trim())) {
+        const url = selected.trim();
+        const next = `${text.slice(0, start)}[link text](${url})${text.slice(end)}`;
+        return { text: next, start: start + 1, end: start + 10 };
+      }
       const label = selected || 'link text';
       const next = `${text.slice(0, start)}[${label}](url)${text.slice(end)}`;
       const urlStart = start + label.length + 3;
       return { text: next, start: urlStart, end: urlStart + 3 };
     }
-    case 'heading': return linePrefix('## ');
-    case 'quote': return linePrefix('> ');
-    case 'list': return linePrefix('- ');
-    case 'numbered': return linePrefix((i) => `${i + 1}. `);
+    case 'heading': return linePrefix('## ', /^#{1,6}\s+/);
+    case 'quote': return linePrefix('> ', /^>\s?/);
+    case 'list': return linePrefix('- ', /^[-*+]\s+/);
+    case 'numbered': return linePrefix((i) => `${i + 1}. `, /^\d+[.)]\s+/);
     case 'table': {
       const table = '\n| Column | Column |\n| --- | --- |\n| Cell | Cell |\n';
       return { text: text.slice(0, start) + table + text.slice(end),
@@ -121,6 +151,8 @@ export function initFormatToolbar(textarea, signal) {
   }
 
   textarea.addEventListener('keydown', (event) => {
+    // FIX6-CHAT: never rewrite the textarea mid-IME-composition.
+    if (event.isComposing || event.keyCode === 229) return;
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     const action = { b: 'bold', i: 'italic', e: 'code' }[event.key.toLowerCase()];
     if (!action) return;

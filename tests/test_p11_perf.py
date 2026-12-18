@@ -173,8 +173,12 @@ def test_static_response_gzip_roundtrip_and_304():
     assert resp.status_code == 200
     assert resp.headers["content-encoding"] == "gzip"
     raw = (FRONTEND / "css/style.css").read_bytes()
-    assert gzip.decompress(resp.body) == raw
-    assert len(resp.body) == len(gzip.compress(raw, compresslevel=9,
+    # FIX3-PERF: served CSS is comment-stripped before compression.
+    from backend.frontend_static import strip_css_comments
+
+    stripped = strip_css_comments(raw)
+    assert gzip.decompress(resp.body) == stripped
+    assert len(resp.body) == len(gzip.compress(stripped, compresslevel=9,
                                                mtime=0))
     again = static_file_response(
         "css/style.css", accept_encoding="gzip", query_string="v=8",

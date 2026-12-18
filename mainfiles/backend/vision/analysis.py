@@ -43,6 +43,13 @@ def analyze_image(data: bytes) -> dict:
         raise ValueError("Pillow is not installed for image analysis.") from exc
     try:
         with Image.open(io.BytesIO(data)) as img:
+            # FIX7-SEC: declared-pixel cap before load() inflates a
+            # crafted image (decompression bomb), matching the other
+            # local image paths (everyday/poster/pixel_rag: 40 MP).
+            if img.width * img.height > 40_000_000:
+                raise ValueError(
+                    f"Image is too large to analyse "
+                    f"({img.width}x{img.height}; at most 40 megapixels).")
             img.load()
             fmt = img.format
             width, height = img.size

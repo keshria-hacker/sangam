@@ -114,7 +114,13 @@ async function handleResponse(response, authorization, signal) {
       503: 'Sangam is not ready for that yet. Try again in a moment.',
     };
     const raw = typeof detail?.message === 'string' ? detail.message : detail;
-    const generic = typeof raw !== 'string' || !raw.trim()
+    // FIX3-SCREENS-SMOOTH: a 5xx detail is server-internal wording
+    // ("simulated raw detail" in probes; stack-flavoured text in
+    // life) and reached beginners verbatim on every Work screen.
+    // 5xx always speaks plainly; the detail stays on error.detail
+    // for developer depth. Authored 4xx messages still win.
+    const generic = response.status >= 500
+      || typeof raw !== 'string' || !raw.trim()
       || ['Request validation failed', 'Internal Server Error',
         'Internal server error', 'Not found', 'Not Found',
         'Method Not Allowed', response.statusText].includes(raw.trim());
@@ -252,31 +258,39 @@ export async function streamChatCompletion(body, signal, contentType = 'applicat
  * @param {ReadableStream} stream - Response body stream
  * @returns {AsyncGenerator<{event: string, data: string}>}
  */
-export async function* parseSSE(stream) {
+export async function* parseSSE(stream, { acceptFinalFrame = false } = {}) {
   const reader = stream.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: false });
   let buffer = '';
 
   function parseFrame(frame) {
     let eventType = 'message';
-    let data = '';
+    const dataLines = [];
 
     frame.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').forEach((line) => {
       if (!line || line.startsWith(':')) return;
       if (line.startsWith('event:')) {
         eventType = line.slice(6).trim();
       } else if (line.startsWith('data:')) {
-        data += (data ? '\n' : '') + line.slice(5).replace(/^ /, '');
+        // FIX7-CHAT: keep empty data lines — joining with a
+        // conditional newline dropped a leading empty line.
+        dataLines.push(line.slice(5).replace(/^ /, ''));
       }
     });
 
-    return { event: eventType, data };
+    return { event: eventType, data: dataLines.join('\n') };
   }
 
+  let finished = false;
   try {
     while (true) {
       const { value, done } = await reader.read();
+      if (done) finished = true;
       buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      // FIX7-CHAT: a BOM before the first frame made its event line
+      // unrecognisable, so the frame fell through as a legacy
+      // message and raw JSON landed in the reply.
+      if (buffer.charCodeAt(0) === 0xFEFF) buffer = buffer.slice(1);
       // A CR at the end of a chunk may be the first half of CRLF.
       const trailingCR = !done && buffer.endsWith('\r');
       const complete = trailingCR ? buffer.slice(0, -1) : buffer;
@@ -293,10 +307,30 @@ export async function* parseSSE(stream) {
     }
 
     if (buffer.trim()) {
-      // Surface an interrupted final frame as a normalized stream error.
-      yield { event: 'error', data: 'The response stream ended unexpectedly.' };
+      // FIX7-CHAT: a cut-off heartbeat comment is nothing at all.
+      // FIX7 seam: a final data frame missing its blank line is
+      // accepted only where the caller opts in (chat, whose
+      // terminal content validates itself); agent/team/code
+      // streams rely on the missing terminator to detect a
+      // truncated run, so the default stays strict.
+      const lines = buffer.split('\n').filter((line) => line.trim());
+      const commentOnly = lines.every((line) => line.startsWith(':'));
+      const wellFormed = lines.every((line) => line.startsWith(':')
+        || /^(event|data|id|retry):/.test(line));
+      if (commentOnly) {
+        // heartbeat tail: nothing to yield
+      } else if (wellFormed && acceptFinalFrame) {
+        const parsed = parseFrame(buffer);
+        if (parsed.data || parsed.event !== 'message') yield parsed;
+      } else {
+        yield { event: 'error', data: 'The response stream ended unexpectedly.' };
+      }
     }
   } finally {
+    // FIX4-CHAT-VOICE: an early break (chat switch, superseded
+    // generation) must cancel the underlying stream — releasing the
+    // lock alone left the server generating (and spending) unseen.
+    if (!finished) { try { await reader.cancel(); } catch { /* already closed */ } }
     reader.releaseLock();
   }
 }

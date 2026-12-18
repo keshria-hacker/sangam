@@ -192,17 +192,27 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
 
     # Note: keep the user's own words/case for the saved text.
     match = re.match(
-        r"(?:note|make a note|take a note|create a note|"
+        r"(note|make a note|take a note|create a note|"
         r"save a note|note that|remember that)"
-        r"(?:\s+saying|\s+that)?[:\s]+(.+)$",
+        r"(?:\s+saying|\s+that)?([:\s]+)(.+)$",
         raw, flags=re.IGNORECASE)
-    if match and match.group(1).strip(" ."):
-        return {"command": "note",
-                "text": match.group(1).strip()[:2000]}
+    if match and match.group(3).strip(" ."):
+        text = match.group(3).strip()
+        # FIX6-JARVIS: "create a note about cats" saved a note
+        # whose text was "about cats". The filler goes, unless a
+        # colon made the words verbatim ("note: about cats").
+        if ":" not in match.group(2) and "note" in match.group(1).lower():
+            filler = re.match(r"(?:about|on|regarding)\s+(.+)$",
+                              text, flags=re.IGNORECASE)
+            if filler:
+                text = filler.group(1).strip()
+        return {"command": "note", "text": text[:2000]}
 
     match = re.match(r"remind me (?:to\s+)?(.+)$", raw,
                      flags=re.IGNORECASE)
-    if match and match.group(1).strip(" ."):
+    # FIX7-JARVIS: "remind me to" saved a reminder titled "to".
+    if match and match.group(1).strip(" .").lower() != "to" \
+            and match.group(1).strip(" ."):
         return _parse_reminder(match.group(1).strip())
 
     # Open surface: reuse the one manifest grammar; pure only —
@@ -224,7 +234,54 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     title and no due time is invented.
     """
     title = rest.rstrip(".").strip()
+    # FIX7-JARVIS: "…in 30 minutes please" kept "please" in the
+    # title and lost the time entirely.
+    title = re.sub(r"\s+please$", "", title, flags=re.IGNORECASE)
     due: dict[str, Any] = {"kind": "none"}
+
+    # FIX6-JARVIS: leading time phrases ("remind me in 2 hours to
+    # call", "remind me tomorrow to call") saved a no-time
+    # reminder titled with the whole phrase. Same grammar, front.
+    lead = re.match(
+        r"in\s+(\d{1,4})\s*(minutes?|mins?|hours?|hrs?|days?)"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    if lead:
+        amount = int(lead.group(1))
+        unit = lead.group(2).lower()
+        minutes = amount * (1 if unit.startswith("min") else
+                            60 if unit.startswith(("hour", "hr"))
+                            else 60 * 24)
+        if not 1 <= minutes <= 60 * 24 * 366:
+            return None
+        return {"command": "reminder",
+                "title": lead.group(3).strip()[:200],
+                "due": {"kind": "in_minutes", "minutes": minutes}}
+    lead = re.match(
+        r"(tomorrow|today)(?:\s+at\s+(\d{1,2})(?::(\d{2}))?"
+        r"\s*(am|pm)?)?\s+to\s+(.+)$", title, flags=re.IGNORECASE)
+    if lead:
+        hour = int(lead.group(2)) if lead.group(2) else 9
+        minute = int(lead.group(3) or 0)
+        hour = _hour24(hour, lead.group(4))
+        if hour is None or minute >= 60:
+            return None
+        return {"command": "reminder",
+                "title": lead.group(5).strip()[:200],
+                "due": {"kind": "day_at",
+                        "day": lead.group(1).lower(),
+                        "hour": hour, "minute": minute}}
+    lead = re.match(
+        r"at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        hour = _hour24(int(lead.group(1)), lead.group(3))
+        minute = int(lead.group(2) or 0)
+        if hour is None or minute >= 60:
+            return None
+        return {"command": "reminder",
+                "title": lead.group(4).strip()[:200],
+                "due": {"kind": "next_at", "hour": hour,
+                        "minute": minute}}
 
     match = re.search(
         r"\s+in\s+(\d{1,4})\s*(minutes?|mins?|hours?|hrs?|days?)$",
@@ -238,6 +295,10 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
         if 1 <= minutes <= 60 * 24 * 366:
             due = {"kind": "in_minutes", "minutes": minutes}
             title = title[:match.start()].strip()
+        else:
+            # FIX6-JARVIS: a stated-but-invalid time saved a
+            # no-time reminder that would never announce.
+            return None
     if due["kind"] == "none":
         match = re.search(
             r"\s+(tomorrow|today)(?:\s+at\s+"
@@ -252,6 +313,8 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                        "day": match.group(1).lower(),
                        "hour": hour, "minute": minute}
                 title = title[:match.start()].strip()
+            elif match.group(2):
+                return None  # stated time is invalid (FIX6-JARVIS)
     if due["kind"] == "none":
         match = re.search(
             r"\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)$",
@@ -263,9 +326,34 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                 due = {"kind": "next_at", "hour": hour,
                        "minute": minute}
                 title = title[:match.start()].strip()
+            else:
+                return None  # stated time is invalid (FIX6-JARVIS)
     if not title:
         return None
+    if due["kind"] == "none" and _UNSUPPORTED_TIME_RE.search(title):
+        # FIX7-JARVIS: a stated time this grammar cannot honour
+        # ("on Friday", "tonight", "in 2 weeks", "at 17:00",
+        # "tomorrow morning") saved a no-time reminder that would
+        # never announce, while the reply claimed no time was
+        # given. Fall through to the model instead (FIX6 rule).
+        return None
     return {"command": "reminder", "title": title[:200], "due": due}
+
+
+# Time phrases a person plainly stated that the instant grammar
+# does not parse. Weekday names only count with a time preposition
+# or at the end, so "call Friday's client" stays a plain reminder.
+_UNSUPPORTED_TIME_RE = re.compile(
+    r"(?:\btonight\b|\bnext\s+(?:week|month|year)\b"
+    r"|\bin\s+(?:a|an|one)\s+(?:minute|hour|day|week)\b"
+    r"|\bin\s+\d+\s*(?:weeks?|months?|seconds?|secs?)\b"
+    r"|\bat\s+\d{1,2}:\d{2}\b(?!\s*(?:am|pm)\b)"
+    r"|\b(?:tomorrow|today)\s+(?:morning|afternoon|evening|night)\b"
+    r"|\bon\s+(?:monday|tuesday|wednesday|thursday|friday|"
+    r"saturday|sunday)\b"
+    r"|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|"
+    r"sunday)\s+(?:morning|afternoon|evening|night)\b)",
+    re.IGNORECASE)
 
 
 def _hour24(hour: int, meridiem: str | None) -> int | None:
@@ -297,6 +385,11 @@ def _due_at(due: dict[str, Any],
                                   minute=int(due["minute"]),
                                   second=0, microsecond=0)
         if due.get("day") == "tomorrow":
+            local += timedelta(days=1)
+        elif local <= now_local:
+            # FIX5-JARVIS: "today at 9 am" said at noon created a
+            # past-due reminder that told immediately; next_at
+            # already rolled forward — day_at now does too.
             local += timedelta(days=1)
     elif kind == "next_at":
         local = now_local.replace(hour=int(due["hour"]),

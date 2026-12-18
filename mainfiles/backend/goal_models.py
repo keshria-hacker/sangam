@@ -28,11 +28,15 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, desc, select
+from sqlalchemy import ForeignKey, desc, select
+from .tolerant_types import TolerantString as String  # FIX4-REL
+from .tolerant_types import TolerantText as Text  # FIX4-REL
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .tolerant_types import TolerantDateTime as DateTime  # FIX3-REL
+from .tolerant_types import TolerantInteger as Integer  # FIX3-REL
 
 GOAL_STATUSES = ("planned", "active", "done", "cancelled")
 TASK_STATUSES = ("backlog", "todo", "in_progress", "in_review", "blocked",

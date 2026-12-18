@@ -157,7 +157,8 @@ class HealthCheckTests(unittest.TestCase):
                 response = client.get("/health")
                 self.assertEqual(response.status_code, 503)
                 body = response.json()
-                self.assertIn("error:", body.get("database"))
+                self.assertEqual(body.get("database"), "error")  # FIX4 seam: plain, raw DB text never leaks
+                self.assertNotIn("DB connection failed", str(body))
 
     @patch("backend.database.engine")
     def test_health_check_ollama_connected(self, mock_engine):
@@ -307,7 +308,7 @@ class SecurityHeadersTests(unittest.TestCase):
                 # Check other headers
                 self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
                 self.assertEqual(response.headers["X-Frame-Options"], "DENY")
-                self.assertEqual(response.headers["X-XSS-Protection"], "1; mode=block")
+                self.assertEqual(response.headers["X-XSS-Protection"], "0")  # FIX6-SEC: legacy auditor off
                 self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")
                 self.assertIn("Permissions-Policy", response.headers)
 
@@ -667,7 +668,7 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
                 self.assertEqual(response.headers["X-Frame-Options"], "DENY")
-                self.assertEqual(response.headers["X-XSS-Protection"], "1; mode=block")
+                self.assertEqual(response.headers["X-XSS-Protection"], "0")  # FIX6-SEC: legacy auditor off
                 self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")
                 self.assertIn("Permissions-Policy", response.headers)
 
@@ -775,7 +776,8 @@ class HealthCheckTestsNew(unittest.TestCase):
             response = client.get("/health")
             self.assertEqual(response.status_code, 503)
             body = response.json()
-            self.assertIn("error: DB error", body["database"])
+            self.assertEqual(body["database"], "error")  # FIX4 seam: plain, raw DB text never leaks
+            self.assertNotIn("DB error", str(body))
             self.assertEqual(body["status"], "degraded")
 
     @patch("backend.database.engine")

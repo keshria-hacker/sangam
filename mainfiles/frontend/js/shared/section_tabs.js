@@ -64,6 +64,12 @@ export function wireSectionTabs(tabList, host, key, activate, options = {}) {
     if (!tabList.contains(event.relatedTarget)) setTabStop(selected);
   });
 
+  // FIX5-SCREENS: sections share one scroller, so a section switch
+  // kept the previous section's scrollTop (clamped) — opening a
+  // section landed mid-page, and returning lost your place. Save
+  // each section's place; a first visit starts at its top, a return
+  // restores it.
+  const scrollBySection = new Map();
   return {
     panel: (id) => panels.get(id),
     select(id) {
@@ -75,6 +81,8 @@ export function wireSectionTabs(tabList, host, key, activate, options = {}) {
       }
       const previous = panels.get(selected.dataset[key]);
       const moveFocus = previous.contains(document.activeElement);
+      const scroller = tabList.closest('.tool-view-body');
+      if (scroller) scrollBySection.set(selected.dataset[key], scroller.scrollTop);
       selected = next;
       for (const tab of tabs) {
         const active = tab === next;
@@ -82,8 +90,18 @@ export function wireSectionTabs(tabList, host, key, activate, options = {}) {
         tab.setAttribute('aria-selected', String(active));
         panels.get(tab.dataset[key]).hidden = !active;
       }
+      if (scroller) scroller.scrollTop = scrollBySection.get(id) || 0;
       setTabStop(selected);
       if (moveFocus) selected.focus();
+      // Top-level section strips name the screen (document title);
+      // nested strips (Agents inside Work) must not rename it.
+      const panelAncestor = tabList.closest('[role="tabpanel"]');
+      if (!panelAncestor || panelAncestor.classList.contains('tool-tab-body')) {
+        tabList.dispatchEvent(new CustomEvent('sangam:section-selected', {
+          bubbles: true,
+          detail: { id, label: next.textContent.trim().replace(/\s+/g, ' ') },
+        }));
+      }
     },
   };
 }

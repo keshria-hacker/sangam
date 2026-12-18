@@ -198,8 +198,19 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # header on project import); paths 2,334 / tables 184
     # unchanged (backend diff vs Phase 45 close shows only
     # those schema fields moving the spec).
+    # Re-based at the Phase 51 seam: P51-AUTO-AGENT added
+    # idempotency_key/expected_* CAS fields (artifact, glossary,
+    # project membership/source-settings, grill/diagnose,
+    # instant-command schemas); paths 2,374 / tables 188
+    # unchanged, structural diff vs Phase 50-close spec shows
+    # only those fields (+1,271 B served).
+    # FIX3 seam re-base: GET /chats gained the honoured `limit`
+    # query param (FIX3-PERF); paths/tables unchanged.
+    # FIX5 seam re-base: shared-agent card moved to the public
+    # router (FIX5-SEC); paths/tables unchanged, only that
+    # operation's auth param left; fix5 route descriptions grew.
     assert hashlib.sha256(blob).hexdigest() == (
-        "296e6cee227be5e4e1399a5c32c66082fba65f9d7fdf4df6239931ef358e6e51")
+        "ecf2535fb4324c4ec291f106c128990f5a2e9e6a84c5bd2d325cc3ecc9d35ca7")  # FIX7 seam re-base: structural diff vs base is only the change-password description (credential revocation) on /api + /api/v1; paths 2,374 unchanged
     assert len(Base.metadata.tables) == 188
 
 
@@ -209,7 +220,9 @@ def test_openapi_served_cached_bytes_etag_gzip():
     from starlette.responses import JSONResponse
 
     spec = app.openapi()
-    client = TestClient(app, raise_server_exceptions=False)
+    client = TestClient(app, raise_server_exceptions=False,
+                        base_url="http://127.0.0.1",
+                        client=("127.0.0.1", 50000))  # FIX5-SEC loopback-only docs
     plain = client.get("/openapi.json",
                        headers={"Accept-Encoding": "identity"})
     assert plain.status_code == 200
@@ -219,7 +232,7 @@ def test_openapi_served_cached_bytes_etag_gzip():
     # schema; cached bytes still byte-identical serving.
     # Phase 45 seam: +5,560 B of P45-AUTO notebook
     # idempotency_key schema (see hash pin above).
-    assert len(plain.content) == 2382867  # P46-AUTO idempotency fields (+4,780 B); hash re-based at seam 7b3274d3
+    assert len(plain.content) == 2388485  # FIX7 seam: measured merged; change-password description delta only
     etag = plain.headers["etag"]
     again = client.get("/openapi.json", headers={
         "Accept-Encoding": "identity", "If-None-Match": etag})

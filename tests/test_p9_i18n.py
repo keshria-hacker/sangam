@@ -22,11 +22,18 @@ RTL = {"ur", "sd", "ks", "ar"}
 
 
 def _catalogue():
-    src = (_ROOT / "mainfiles/frontend/js/shared/i18n_catalogue.js").read_text(encoding="utf-8")
+    # P51-PERF-MOBILE lazy split: English stays eager in
+    # i18n_catalogue.js, every other pack is its own lazy module.
+    shared = _ROOT / "mainfiles/frontend/js/shared"
     packs = {}
-    for code, body in re.findall(r"^  (\w+): \{\n(.*?)^  \},", src, re.S | re.M):
-        packs[code] = dict(re.findall(r'^    "([^"]+)": ("(?:[^"\\]|\\.)*"),', body, re.M))
-        packs[code] = {k: json.loads(v) for k, v in packs[code].items()}
+    en_src = (shared / "i18n_catalogue.js").read_text(encoding="utf-8")
+    en_body = re.search(r"export const EN = \{\n(.*?)\n\};", en_src, re.S).group(1)
+    packs["en"] = {k: json.loads(v) for k, v in
+                   re.findall(r'^  "([^"]+)": ("(?:[^"\\]|\\.)*"),', en_body, re.M)}
+    for pack_file in sorted((shared / "i18n_packs").glob("*.js")):
+        body = pack_file.read_text(encoding="utf-8")
+        packs[pack_file.stem] = {k: json.loads(v) for k, v in
+                                 re.findall(r'^  "([^"]+)": ("(?:[^"\\]|\\.)*"),', body, re.M)}
     return packs
 
 
@@ -153,22 +160,22 @@ globalThis.CustomEvent = class {{ constructor(type, init) {{ this.type = type; t
 const m = await import('file://{i18n_path}');
 const assert = (cond, msg) => {{ if (!cond) throw new Error(msg); }};
 // Fallback chain: core pack translates greeting, rest falls back to English.
-m.setLang('sat');
+m.setLang('sat'); await m.ensureLang('sat');
 assert(m.t('greeting') === 'ᱡᱚᱦᱟᱨ', 'santali greeting');
 assert(m.t('cat_general') === 'General', 'english fallback');
 assert(m.t('no_such_key') === 'no_such_key', 'key fallback');
 // Full pack + interpolation + plural.
-m.setLang('hi');
+m.setLang('hi'); await m.ensureLang('hi');
 assert(m.t('new_chat') === 'नई चैट', 'hindi new_chat');
 assert(m.t('chats_count', {{ count: 1 }}) === '१ चैट' || m.t('chats_count', {{ count: 1 }}).includes('चैट'), 'plural one');
 assert(m.t('partly_translated', {{ percent: 27 }}).includes('27'), 'interpolation');
 // RTL + lang/dir/script attributes + local persistence.
-m.setLang('ur');
+m.setLang('ur'); await m.ensureLang('ur');
 assert(m.isRtl() && attrs.dir === 'rtl' && attrs.lang === 'ur-IN' && attrs['data-script'] === 'nastaliq', 'urdu rtl');
 assert(store.get('sangam:language') === 'ur', 'local persistence');
-m.setLang('ks');
+m.setLang('ks'); await m.ensureLang('ks');
 assert(attrs.dir === 'rtl', 'kashmiri rtl');
-m.setLang('ta');
+m.setLang('ta'); await m.ensureLang('ta');
 assert(attrs.dir === 'ltr' && attrs.lang === 'ta-IN', 'tamil ltr');
 // Coverage honesty.
 const cov = m.packCoverage();
@@ -182,7 +189,7 @@ store.delete('sangam:language');
 assert(m.resolveInitialLang('en', ['ml-IN', 'en']) === 'ml', 'browser scheduled language');
 assert(m.resolveInitialLang(null, ['fr-FR']) === 'en', 'english last resort');
 // Label overrides still win; reply-language follow; Intl formatting.
-m.setLang('hi');
+m.setLang('hi'); await m.ensureLang('hi');
 m.setLabelOverrides(JSON.stringify({{ new_chat: 'मेरी चैट' }}));
 assert(m.t('new_chat') === 'मेरी चैट', 'label override wins');
 m.setLabelOverrides('{{}}');

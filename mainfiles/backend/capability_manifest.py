@@ -231,6 +231,11 @@ TOOL_SURFACE: dict[str, str] = {
     "list_automations": "work.automations",
     "set_automation_enabled": "work.automations",
     "delete_automation": "work.automations",
+    # P51-JARVIS automation depth + extensions status.
+    "update_automation": "work.automations",
+    "run_automation_now": "work.automations",
+    "list_automation_runs": "work.automations",
+    "list_extensions": "library.extensions",
     # P47-WORKFLOW-AGENT (merged): workflow graph tools.
     "get_workflow": "work.workflows",
     "create_workflow": "work.workflows",
@@ -449,7 +454,9 @@ def resolve_setting_key(raw: str) -> str | None:
     # accept the key with different case ("FontSize", "fontsize").
     squashed = lowered.replace(" ", "")
     for known in READABLE_SETTINGS:
-        if known.lower() == squashed:
+        # FIX5-JARVIS: "lan_enabled"/"LAN enabled" missed
+        # LAN_ENABLED (underscores kept on the known side only).
+        if known.lower().replace("_", "") == squashed:
             return known
     return None
 
@@ -473,7 +480,10 @@ for _sid, _info in SURFACES.items():
         # First surface wins an alias; ids themselves always resolve.
         _ALIAS_TO_SURFACE.setdefault(_alias, _sid)
 
-_OPEN_VERBS = r"(?:open|show|go to|take me to|launch|bring up)"
+# FIX5-JARVIS: "show me the calendar" / "open up image" — the
+# two most natural phrasings — fell through to the model.
+_OPEN_VERBS = (r"(?:open(?:\s+up)?|show(?:\s+me)?|go to|"
+               r"take me to|launch|bring up)")
 _OPEN_RE = re.compile(
     r"^\s*(?:please\s+)?(?:sangam[,\s]+)?" + _OPEN_VERBS +
     r"\s+(?:the\s+|my\s+)?(?P<what>[a-z][a-z .&-]*?)"
@@ -488,10 +498,42 @@ def resolve_surface(raw: str) -> str | None:
     if not isinstance(raw, str):
         return None
     key = re.sub(r"\s+", " ", raw.strip().lower().replace("_", " "))
+    # FIX7-JARVIS: an exact alias wins before the suffix strip —
+    # "start page" is home's alias, and stripping "page" first
+    # left "start", which resolves nowhere.
+    if key in _ALIAS_TO_SURFACE:
+        return _ALIAS_TO_SURFACE[key]
     key = re.sub(r"\s+(tab|page|section|surface|screen)$", "", key)
     if raw.strip() in SURFACES:
         return raw.strip()
+    # FIX4-JARVIS: weak models write create_image / work_night for
+    # the dotted surface ids.
+    dotted = re.sub(r"\s+(tab|page|section|surface|screen)$", "",
+                    raw.strip().lower()).replace("_", ".")
+    dotted = re.sub(r"\s+", ".", dotted)
+    if dotted in SURFACES:
+        return dotted
     return _ALIAS_TO_SURFACE.get(key)
+
+
+_OPEN_PREFIX_RE = re.compile(
+    r"^\s*(?:please\s+)?(?:sangam[,\s]+)?" + _OPEN_VERBS +
+    r"\s+(?:the\s+|my\s+)?(?P<rest>.+?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _open_candidates() -> list[tuple[str, str]]:
+    """(spoken form, surface id), longest first."""
+    forms: dict[str, str] = {}
+    for sid, info in SURFACES.items():
+        for form in (sid, sid.replace(".", " "), sid.replace(".", "_"),
+                     info["title"].lower(), *info["aliases"]):
+            forms.setdefault(form.lower(), sid)
+    return sorted(forms.items(), key=lambda item: -len(item[0]))
+
+
+_OPEN_CANDIDATES = _open_candidates()
 
 
 def parse_open_intent(text: str) -> dict[str, Any] | None:
@@ -501,16 +543,43 @@ def parse_open_intent(text: str) -> dict[str, Any] | None:
     is the whole request (no model needed), otherwise ``rest`` is the
     remaining instruction for the model. None when the text is not an
     open intent for a known surface (never guess a destination).
+
+    FIX7-JARVIS: the longest known alias wins. The old lazy regex
+    split aliases that contain "and" ("video and audio",
+    "quality and checks") into a surface plus a model "rest", so a
+    pure open spent a model call on the word "audio".
     """
     if not isinstance(text, str) or len(text) > 500:
         return None
-    match = _OPEN_RE.match(text.strip())
+    match = _OPEN_PREFIX_RE.match(text.strip())
     if not match:
         return None
-    surface_id = resolve_surface(match.group("what"))
-    if surface_id is None:
-        return None
-    rest = (match.group("rest") or "").strip()
-    rest = re.sub(r"^(?:and|then|,)\s+", "", rest,
-                  flags=re.IGNORECASE).strip(" .!")
-    return {"surface_id": surface_id, "pure": not rest, "rest": rest}
+    remainder = match.group("rest").strip().rstrip(".!").strip()
+    lowered = remainder.lower()
+    for form, surface_id in _OPEN_CANDIDATES:
+        if not lowered.startswith(form):
+            continue
+        tail = remainder[len(form):]
+        if tail and not tail[0].isspace() and tail[0] != ",":
+            continue
+        tail = tail.strip()
+        # Optional "tab/page/…" suffix after the surface name.
+        tail = re.sub(r"^(?:tab|page|section|surface|screen)\b\s*",
+                      "", tail, flags=re.IGNORECASE).strip()
+        if not tail or tail.lower() == "please":
+            return {"surface_id": surface_id, "pure": True, "rest": ""}
+        rest_match = re.match(r"^(?:and|then|,)\s+(.+)$", tail,
+                              flags=re.IGNORECASE | re.DOTALL)
+        if not rest_match:
+            continue
+        rest = rest_match.group(1).strip()
+        # "and then create…" — both joiners go, not just the first.
+        rest = re.sub(r"^(?:and|then)\s+", "", rest,
+                      flags=re.IGNORECASE).strip(" .!")
+        if rest.lower().endswith(" please"):
+            rest = rest[:-len(" please")].strip(" .!")
+        if rest:
+            return {"surface_id": surface_id, "pure": False,
+                    "rest": rest}
+        return {"surface_id": surface_id, "pure": True, "rest": ""}
+    return None

@@ -93,7 +93,7 @@ def test_no_route_shadowed_in_served_order():
     from backend.lazy_routes import ensure_all
 
     ensure_all()
-    assert len(router.routes) == 1283  # +2 P29 design-guide routes  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # +2 P29 design-guide routes  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     for route in routes:
         concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
@@ -349,7 +349,8 @@ def test_lazy_modules_have_no_public_routes():
                  "devices_routes", "artifacts_routes",
                  # P34-PERF: runs public WS, prefix-covered
                  # by "runs" (pinned in test_p34_perf_stress.py).
-                 "runs_routes", "providers_routes"}  # P35-PERF: public /health prefix-covered
+                 "runs_routes", "providers_routes",  # P35-PERF: public /health prefix-covered
+                 "agents_routes"}  # FIX5-SEC: shared-agent card, "agents" prefix-covered
     for module, _prefixes in LAZY_ROUTE_MODULES:
         source = (routes_dir / f"{module}.py").read_text(encoding="utf-8")
         if module not in public_ok:
