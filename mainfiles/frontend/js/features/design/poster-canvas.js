@@ -276,8 +276,10 @@ export async function renderPosterSection(bodyEl) {
     <div class="poster-studio">
       <p class="poster-start">Everything stays on this device until you save.</p>
       <div class="poster-topbar">
-        <input type="text" class="provider-key-input poster-title" data-poster-title
-               value="${escapeHtml(title)}" aria-label="Poster name" maxlength="200">
+        <label class="poster-field poster-title-field">Poster name
+          <input type="text" class="provider-key-input poster-title" data-poster-title
+                 value="${escapeHtml(title)}" aria-label="Poster name" maxlength="200">
+        </label>
         <label class="poster-field">Size
           <select class="provider-key-input" data-poster-size aria-label="Poster size">
             ${PRESETS.map((p) => `<option value="${p.id}"${p.id === preset.id ? ' selected' : ''}>${escapeHtml(p.label)}</option>`).join('')}

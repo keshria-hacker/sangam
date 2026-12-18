@@ -136,7 +136,7 @@ function renderResult(container, result) {
   player.preload = 'metadata';
   player.src = video.url;
   player.setAttribute('data-motion-video', '');
-  player.style.maxWidth = '100%';
+  player.className = 'media-result-video';
   container.appendChild(player);
   const meta = el('<p class="settings-hint"></p>');
   meta.textContent = `Engine: ${result.engine || 'unknown'} · ${video.duration_s ?? '?'}s · `
@@ -201,16 +201,16 @@ export async function renderMotionSection(bodyEl) {
       </div>
       <p class="settings-hint" data-motion-engines>Checking engines…</p>
       <button class="btn-secondary btn-sm" type="button" data-motion-load-retry hidden>Try checking again</button>
-      <label>Template
+      <label class="motion-field">Template
         <select class="provider-key-input" data-motion-template aria-label="Starter template">
           <option value="">Blank scene…</option>
         </select>
       </label>
-      <label>Title
+      <label class="motion-field">Title
         <input type="text" class="provider-key-input" data-motion-title
           placeholder="Fourier series builds a square wave" aria-label="Scene title">
       </label>
-      <label>Scene code
+      <label class="motion-field">Scene code
         <textarea class="provider-key-input" data-motion-code rows="18"
           spellcheck="false" aria-label="Manim scene code"
           placeholder="from manim import *\n\n\nclass MyScene(Scene):\n    def construct(self):\n        ..."></textarea>
@@ -221,15 +221,15 @@ export async function renderMotionSection(bodyEl) {
         <div data-motion-steps></div>
         <button class="btn-secondary btn-sm" type="button" data-motion-add-step>Add step</button>
       </div>
-      <label>Quality
+      <label class="motion-field motion-quality">Quality
         <select class="provider-key-input" data-motion-quality aria-label="Render quality">
           <option value="low">Low (480p, fastest)</option>
           <option value="medium" selected>Medium (720p)</option>
           <option value="high">High (1080p)</option>
         </select>
       </label>
-      <div>
-        <button class="btn" type="button" data-motion-render>Render video</button>
+      <div class="motion-actions">
+        <button class="btn-primary" type="button" data-motion-render>Render video</button>
         <button class="btn-secondary" type="button" data-motion-send-chat disabled>Send video to chat</button>
       </div>
       <p class="settings-hint" data-motion-status role="status"></p>

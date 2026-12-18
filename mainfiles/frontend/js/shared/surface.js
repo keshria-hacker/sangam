@@ -14,7 +14,7 @@ const PANEL_SELECTOR = [
 ].join(',');
 const EMPTY_SELECTOR = [
   '.sg-empty', '.analytics-empty', '.memory-empty', '.hub-empty',
-  '.ds-preview-empty', '.kn-search-empty',
+  '.kn-search-empty',
 ].join(',');
 const PROSE_SELECTOR = '.settings-hint, .sp-setting-desc';
 // P14-UI7: creation verbs only. Utility verbs (search/check/record/

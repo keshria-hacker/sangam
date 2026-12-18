@@ -96,9 +96,11 @@ export function renderDesignTab(bodyEl) {
       <div class="ds-main">
         <div class="ds-brief-row">
           <textarea id="dsBrief" rows="2" placeholder="Describe the page, e.g. a coffee subscription site" aria-label="Design brief"></textarea>
-          <button class="btn-primary" id="dsGenerate" type="button"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Generate</button>
-          <button class="btn-secondary" id="dsNew" type="button" title="Start a new design project"><i class="fa-solid fa-plus" aria-hidden="true"></i> New</button>
-          <button class="btn-secondary hidden" id="dsStop" type="button"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
+          <div class="ds-brief-actions">
+            <button class="btn-secondary" id="dsNew" type="button" title="Start a new design project"><i class="fa-solid fa-plus" aria-hidden="true"></i> New</button>
+            <button class="btn-secondary hidden" id="dsStop" type="button"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
+            <button class="btn-primary" id="dsGenerate" type="button"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Generate</button>
+          </div>
         </div>
         <div class="ds-examples" role="group" aria-label="Try an example brief">
           <span class="settings-hint">Try an example:</span>
@@ -142,7 +144,7 @@ export function renderDesignTab(bodyEl) {
               <option value="1280">Desktop (1280 px)</option>
             </select>
           </label>
-          <div>
+          <div class="ds-preview-actions">
             <button class="icon-btn" id="dsRefresh" title="Refresh preview" aria-label="Refresh preview" disabled><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
             <button class="icon-btn" id="dsOpen" title="Open in new window" aria-label="Open in new window" disabled><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i></button>
             <button class="icon-btn" id="dsDownload" title="Download HTML" aria-label="Download HTML" disabled><i class="fa-solid fa-download" aria-hidden="true"></i></button>
