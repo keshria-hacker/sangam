@@ -124,7 +124,13 @@ async def list_runs(db: AsyncSession = Depends(get_db),
     from sqlalchemy import func
 
     params = PaginationParams(limit=limit, offset=offset)
-    base = select(AgentRun).where(AgentRun.user_id == user.id)
+    # FIX18-SPEED: light columns — steps_json (unbounded Text) was
+    # loaded for every listed run although the list never returns it.
+    base = select(
+        AgentRun.id, AgentRun.kind, AgentRun.title, AgentRun.model,
+        AgentRun.status, AgentRun.tokens, AgentRun.cost_usd,
+        AgentRun.error, AgentRun.created_at,
+    ).where(AgentRun.user_id == user.id)
     if kind:
         base = base.where(AgentRun.kind == kind)
     if q:
@@ -132,7 +138,7 @@ async def list_runs(db: AsyncSession = Depends(get_db),
     total = (await db.execute(
         select(func.count()).select_from(base.subquery()))).scalar() or 0
     stmt = base.order_by(desc(AgentRun.created_at)).limit(params.limit).offset(params.offset)
-    runs = (await db.execute(stmt)).scalars().all()
+    runs = (await db.execute(stmt)).all()
     items = [
         {"id": r.id, "kind": r.kind, "title": r.title, "model": r.model,
          "status": r.status, "tokens": r.tokens, "cost_usd": r.cost_usd,

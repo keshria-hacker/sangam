@@ -462,28 +462,28 @@ async def list_pending_approvals(request: Request,
     restart; ownership comes from the run they belong to, so rows
     with no run link are never listed (they cannot be attributed).
     """
+    # FIX18-SPEED: light columns + one JOIN — the old shape loaded
+    # full AgentRun entities (steps_json/error Text) for id+title.
     rows = (await db.execute(
-        select(AgentApproval).where(
+        select(
+            AgentApproval.id, AgentApproval.run_id, AgentApproval.tool,
+            AgentApproval.args_json, AgentApproval.status,
+            AgentApproval.created_at,
+            AgentRun.title.label("run_title"),
+        )
+        .join(AgentRun, AgentRun.id == AgentApproval.run_id)
+        .where(
             AgentApproval.status == "pending",
-            AgentApproval.run_id.is_not(None),
-            AgentApproval.run_id.in_(
-                select(AgentRun.id).where(AgentRun.user_id == user.id)),
+            AgentRun.user_id == user.id,
         ).order_by(desc(AgentApproval.created_at))
-    )).scalars().all()
-    titles: dict[str, str] = {}
-    if rows:
-        runs = (await db.execute(
-            select(AgentRun).where(AgentRun.id.in_(
-                {r.run_id for r in rows if r.run_id}))
-        )).scalars().all()
-        titles = {r.id: r.title for r in runs}
+    )).all()
     # P51-PERF-MOBILE: the Runs "Needs you" inbox refreshes on every
     # live event; an unchanged pending set (args summaries can be
     # large) now revalidates by ETag and answers 304/0 B. Payload
     # shape unchanged; any change is a different ETag + full body.
     return conditional_json(request, {"approvals": [
         {"id": r.id, "run_id": r.run_id,
-         "run_title": titles.get(r.run_id or "", ""),
+         "run_title": r.run_title or "",
          "tool": r.tool, "args_summary": r.args_json,
          "status": r.status,
          "created_at": r.created_at.isoformat() if r.created_at else None}
