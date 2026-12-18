@@ -1081,24 +1081,23 @@ export function openToolTab(tool) {
     const section = feat.id.slice(feat.dest.length + 1);
     const destTab = openTabs.find((t) => t.tool === feat.dest);
     if (destTab) {
-      // FIX3-SCREENS-SMOOTH: a different section starts at its top.
-      // The shared scroller kept the previous section's scrollTop
-      // (clamped), so opening Calendar from deep in Agents landed
-      // mid-page. Same section re-open keeps the person's place.
-      const sectionChanged = destTab.section && destTab.section !== section;
+      // FIX5-SCREENS: per-section scroll is saved/restored by
+      // wireSectionTabs select() (first visit top, return restores
+      // your place). Resetting the scroller here first would make
+      // select() save 0 as the outgoing section's place.
       destTab.section = section;
+      destTab.sectionTitle = feat.title;
       switchTab(destTab.id);
-      if (sectionChanged) {
-        destTab.scrollTop = 0;
-        const body = $('#toolViewBody');
-        if (body && !besideTabId) body.scrollTop = 0;
-      }
       activateSection(destTab.id, feat.dest, section);
       return destTab.id;
     }
     const tabId = openToolTab(feat.dest);
     const created = openTabs.find((t) => t.id === tabId);
-    if (created) created.section = section;
+    if (created) {
+      created.section = section;
+      created.sectionTitle = feat.title;
+      if (activeTabId === tabId) document.title = `${feat.title} — Sangam`;
+    }
     if (tabId) activateSection(tabId, feat.dest, section);
     return tabId;
   }
@@ -1468,9 +1467,31 @@ function closeSplit() {
 
 let savedChatTitle = null;
 let savedTypingFocus = null;
+// FIX5-SCREENS: caret place per tab, not only the composer. Typing
+// in a tool search field, switching tabs and returning dropped
+// focus to <body> and lost the caret (the words survived).
+const savedFocusByTab = new Map();
 export function switchTab(tabId) {
   if (tabId !== 'main' && !openTabs.some((t) => t.id === tabId)) return;
-  if (activeTabId !== tabId) {
+  const changed = activeTabId !== tabId;
+  if (changed) {
+    const active = document.activeElement;
+    const editable = active && (active.isContentEditable
+      || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName))
+      && !active.closest('[role="dialog"]');
+    const outgoingView = activeTabId === 'main'
+      ? document.getElementById('chatView')
+      : document.getElementById(`tabbody-${activeTabId}`);
+    if (editable && outgoingView?.contains(active)) {
+      savedFocusByTab.set(activeTabId, {
+        el: active,
+        start: active.selectionStart ?? null,
+        end: active.selectionEnd ?? null,
+      });
+    } else {
+      // Left from a button/title: no caret place to hand back.
+      savedFocusByTab.delete(activeTabId);
+    }
     clearTimeout(openTabs.find((tab) => tab.id === activeTabId)?.sectionTimer);
     cancelAnimationFrame(openTabs.find((tab) => tab.id === activeTabId)?.sectionTimer);
     besideTabId = tabId === besideTabId ? activeTabId : null;
@@ -1499,7 +1520,10 @@ export function switchTab(tabId) {
   }
   renderToolPanes();
   renderTabStrip();
-  if (!besideTabId) {
+  // FIX5-SCREENS: re-opening the active tab (section switch inside
+  // it) must not reset the scroller to the tab's saved place before
+  // wireSectionTabs saves the outgoing section's place.
+  if (changed && !besideTabId) {
     const body = $('#toolViewBody');
     const incoming = openTabs.find((tab) => tab.id === tabId);
     if (body && incoming) body.scrollTop = incoming.scrollTop || 0;
@@ -1508,19 +1532,24 @@ export function switchTab(tabId) {
   // nothing) while a tool tab was open — a stale label in the tab
   // strip, history and task switcher. Tool tabs name themselves;
   // returning to Chat restores the chat's own title.
-  if (isMain) {
-    if (savedChatTitle) document.title = savedChatTitle;
-    if (savedTypingFocus?.el?.isConnected) {
-      const { el, start, end } = savedTypingFocus;
-      savedTypingFocus = null;
-      el.focus({ preventScroll: true });
-      if (start != null && el.setSelectionRange) {
-        try { el.setSelectionRange(start, end); } catch { /* input type has no caret */ }
-      }
-    }
-  } else {
+  if (isMain && savedChatTitle) document.title = savedChatTitle;
+  if (!isMain) {
     const tab = openTabs.find((t) => t.id === tabId);
-    if (tab) document.title = `${tab.title} — Sangam`;
+    // FIX5-SCREENS: name the open section (Files), not only its
+    // destination (Knowledge), in the browser tab / task switcher.
+    if (tab) document.title = `${tab.sectionTitle || tab.title} — Sangam`;
+  }
+  const savedFocus = changed
+    ? (savedFocusByTab.get(tabId) || (isMain ? savedTypingFocus : null))
+    : null;
+  if (savedFocus?.el?.isConnected) {
+    savedFocusByTab.delete(tabId);
+    if (isMain) savedTypingFocus = null;
+    const { el, start, end } = savedFocus;
+    el.focus({ preventScroll: true });
+    if (start != null && el.setSelectionRange) {
+      try { el.setSelectionRange(start, end); } catch { /* input type has no caret */ }
+    }
   }
   document.dispatchEvent(new CustomEvent('sangam:tab-changed', {
     detail: { tabId, destination: getActiveViewTool() || 'chat' },
@@ -1604,6 +1633,18 @@ export function initTabs() {
   initPanelDivider();
   document.addEventListener('sangam:settings-changed', (event) => {
     if (['panelSide', 'panelWidth', '*'].includes(event.detail?.key)) renderToolPanes();
+  });
+  // FIX5-SCREENS: an in-page section click names the screen too.
+  // Only the active tab's own strip counts; a hidden tab rendering
+  // its default section must not rename the visible screen.
+  document.addEventListener('sangam:section-selected', (event) => {
+    const panel = event.target.closest?.('.tool-tab-body');
+    if (!panel || panel.id !== `tabbody-${activeTabId}`) return;
+    const tab = openTabs.find((t) => t.id === activeTabId);
+    if (!tab || !event.detail?.label) return;
+    tab.section = event.detail.id;
+    tab.sectionTitle = event.detail.label;
+    document.title = `${tab.sectionTitle} — Sangam`;
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || !besideTabId || document.querySelector('dialog[open]')) return;
