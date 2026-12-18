@@ -148,11 +148,32 @@ view. See `docs/planning/RESUME.md` for the goal model; the API contract is
 
 ## ⚡ Quick Start
 
+**You need:** Python 3.11–3.14 (from python.org; on Windows tick
+"Add python.exe to PATH"), a modern browser, and an internet
+connection for the first start only (packages install once into a
+local `venv` folder). No API key is needed to open Sangam or to use
+documents, automations, diagrams and the other no-AI tools.
+
 ```bash
 git clone https://github.com/keshria-hacker/sangam.git
 cd sangam
 python start.py        # creates .env, venv, installs deps, launches both servers
 ```
+
+On Windows you can instead double-click `start.bat`; on Linux/macOS
+`./start.sh` does the same. Keep that window open while you use
+Sangam; your browser opens by itself when Sangam is ready (first
+start takes longer). The first screen is a welcome page — tap
+**Begin**, then create your local account (username + a password of
+10+ characters with upper, lower and a digit). That account lives
+only on this computer. To chat with a model, either run a local
+model with [Ollama](https://ollama.com) (free, e.g.
+`ollama pull qwen2.5:0.5b`) or add a provider key in
+**Settings → Provider API Keys**; with no model, chat says so in
+plain words and everything else still works.
+
+Evaluating / demonstrating Sangam? Follow the short, honest demo
+script in [`docs/planning/fix7/FIX7-SUBMIT.md`](docs/planning/fix7/FIX7-SUBMIT.md).
 
 | Service | Address |
 |---|---|
@@ -210,10 +231,10 @@ docker compose -f docker-compose.all.yml up -d
   during a push, that is also normal: the GitHub permission offers
   only **Ask** and **Deny** (there is no Allow setting to switch
   on), so each chunk of the one push asks once. Plain detail:
-  `docs/OPERATOR_RUNBOOK.md` §10. Latest push state: Phase 44
-  is on GitHub (remote `805c5ee4`, pushed 2026-12-17), was
-  pulled to the owner's laptop and retested there; Phase 45–51
-  are local only.
+  `docs/OPERATOR_RUNBOOK.md` §10. Latest push state: Phase 50
+  is on GitHub (remote `bf07a074`, pushed 2026-12-17) and was
+  pulled and retested on the owner's laptop; the fix-and-perfect
+  rounds after Phase 50 are local only until the owner says push.
 - **Run the tests safely:** from the Sangam folder,
   `venv\Scripts\python.exe -m pytest tests -v`. Since the Phase 23
   Windows QA fix, tests are forced onto a temporary in-memory database
@@ -454,7 +475,7 @@ To restore a conversation, open the command palette with Ctrl+P or Cmd+P and cho
 ```bash
 # from the repo root
 venv\Scripts\python.exe -m pytest tests -v          # full suite (Windows; tests are forced onto temporary in-memory data and refuse live data — see "On a Windows laptop" above)
-.venv-linux/bin/python scripts/run_isolated_tests.py --cached-embeddings --scratch-dir /dev/shm/sangam-suite   # full suite (Linux; plain `pytest tests` fails at collection in this shell — use the isolated runner)
+venv/bin/python scripts/run_isolated_tests.py --cached-embeddings --scratch-dir /dev/shm/sangam-suite   # full suite (Linux; plain `pytest tests` fails at collection in this shell — use the isolated runner)
 node --experimental-vm-modules scripts/check_frontend_modules.mjs   # frontend parse+link
 ```
 

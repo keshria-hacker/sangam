@@ -346,7 +346,10 @@ def open_url(tls: bool = False) -> str:
 
 def build_commands(python_exe: str, lan: bool = False, tls: bool = False):
     host = "0.0.0.0" if lan else "127.0.0.1"
-    backend_cmd = [python_exe, "-m", "uvicorn", "backend.main:app", "--host", host, "--port", str(BACKEND_PORT)]
+    # FIX7-SUBMIT: --log-level warning keeps the start window calm for a
+    # demo (no per-request INFO flood); errors still show, and the
+    # one-line "Sangam is running" banner prints from the backend.
+    backend_cmd = [python_exe, "-m", "uvicorn", "backend.main:app", "--host", host, "--port", str(BACKEND_PORT), "--log-level", "warning"]
     if tls:
         backend_cmd += ["--ssl-certfile", str(CERT_FILE), "--ssl-keyfile", str(KEY_FILE)]
     # OPT-8: the frontend is served by scripts/serve_frontend.py (stdlib-only,
@@ -443,7 +446,22 @@ def wait_for_ready(backend_proc, frontend_proc, tls: bool = False,
         sleep_fn(0.25)
 
 
+def check_python_version(version=None) -> None:
+    """Plain stop on an unsupported Python (pyproject: >=3.11,<3.15).
+
+    Without this, an old Python created the venv and then failed deep
+    inside pip with a wall of resolver errors on first open."""
+    v = version or sys.version_info
+    if not (3, 11) <= (v[0], v[1]) < (3, 15):
+        _print_error(
+            f"Sangam needs Python 3.11 to 3.14; this is Python {v[0]}.{v[1]}.",
+            "Install Python 3.12 from python.org (tick \"Add python.exe "
+            "to PATH\" on Windows), then run start again.")
+        raise SystemExit(1)
+
+
 def main() -> None:
+    check_python_version()
     python_exe = ensure_virtualenv()
     install_requirements(python_exe)
     ensure_env_file()

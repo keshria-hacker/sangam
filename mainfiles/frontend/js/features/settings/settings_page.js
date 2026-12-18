@@ -494,7 +494,7 @@ export function renderSettingsPage(bodyEl) {
 
   bodyEl.innerHTML = `
     <div class="sp-page">
-      <aside class="sp-sidebar">
+      <aside class="sp-sidebar" aria-label="Settings list">
         <div class="sp-search">
           <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
           <input type="search" id="spSearchInput" class="provider-key-input" placeholder="Search settings…" aria-label="Search settings" aria-controls="spList">

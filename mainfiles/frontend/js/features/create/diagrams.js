@@ -198,7 +198,7 @@ export async function renderDiagramsSection(bodyEl) {
         </div>
         <div class="diag-stage">
           <div class="diagrams-preview-row">
-            <div class="diagrams-preview" data-diag-preview><p class="settings-hint">Live preview appears here.</p></div>
+            <div class="diagrams-preview" data-diag-preview role="img" aria-label="Diagram preview. The words beside it list every box and arrow."><p class="settings-hint">Live preview appears here.</p></div>
             <div data-diag-tweaks></div>
           </div>
           <div class="diagrams-editor-actions">

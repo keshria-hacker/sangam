@@ -185,6 +185,20 @@ def select_tools(
     # Deterministic: best score first, name as the tiebreak.
     scored.sort(key=lambda item: (-item[1], item[0]))
     selected = [name for name, _ in scored[:cap]]
+    # FIX7-CUSTOMER: a tool whose EVERY name token appears in the
+    # request ("create a daily automation" -> create_automation) is
+    # almost certainly the one the customer means; embedding rank
+    # alone dropped it when the sentence carried extra text, and the
+    # assistant then could not do the asked thing at all. Force such
+    # exact-name tools into the selection (best score first among
+    # them), displacing the lowest-ranked non-exact picks.
+    exact = [name for name, _ in scored
+             if _name_token_bonus(str(query or ""), name)
+             >= _NAME_TOKEN_WEIGHT - 1e-9]
+    if exact:
+        keep = exact[:cap]
+        selected = keep + [n for n in selected
+                           if n not in keep][:cap - len(keep)]
     return {"selected": selected,
             "scores": {name: round(score, 4) for name, score in scored},
             "narrowed": True, "fallback": False, "offered": offered}
