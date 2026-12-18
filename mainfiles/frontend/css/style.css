@@ -179,37 +179,37 @@ html{transition:background var(--dur-med) var(--ease);}
   --code-block-btn-hover-bg:rgba(0,0,0,.06);
 
   /* Semantic color — WCAG AA compliant */
-  --success:#1C752A; /* AA on chalk paper (was 4.47:1) */
+  --success:#176324; /* AA on chalk paper (was 4.47:1) */
   --success-soft:rgba(28,117,42,.13);
-  --warning:#965F19;
+  --warning:#7F4F12;
   --warning-soft:rgba(150,95,25,.14);
-  --danger:#B23333;
-  --danger-rgb:178,51,51;
+  --danger:#A02C2C;
+  --danger-rgb:160,44,44;
   --danger-soft:rgba(178,51,51,.11);
   --danger-strong:#A63636;
   --on-danger:#FFF9F8;
-  --info:#2D6AAB; /* AA on chalk paper (was 4.45:1) */
+  --info:#235A90; /* AA on chalk paper (was 4.45:1) */
   --info-soft:rgba(45,106,171,.13);
-  --reasoning:#7752CE;
+  --reasoning:#6240B0;
   --reasoning-soft:rgba(119,82,206,.12);
 
   /* Syntax highlighting (github-light palette) */
   --hljs-color:#24292e;
-  --hljs-keyword:#d73a49;
+  --hljs-keyword:#B4233A;
   --hljs-string:#032f62;
   --hljs-number:#005cc5;
-  --hljs-comment:#6a737d;
+  --hljs-comment:#57606A;
   --hljs-title:#6f42c1;
   --hljs-type:#005cc5;
   --hljs-attr:#005cc5;
-  --hljs-variable:#e36209;
+  --hljs-variable:#9A4A08;
   --hljs-built_in:#005cc5;
-  --hljs-meta:#6a737d;
-  --hljs-doctag:#d73a49;
+  --hljs-meta:#57606A;
+  --hljs-doctag:#B4233A;
 }
 
 /* ---------- INK — dark theme ---------- */
-[data-theme="dark"]{
+[data-theme="dark"],[data-theme="oled"]{
   /* The same amber signal is softened for the charcoal theme. */
   --accent:#DFA66B; /* chalk marigold on ink paper */
   --logo-filter:brightness(0) invert(1);
@@ -473,13 +473,16 @@ a{color:var(--accent);}
 }
 
 /* High contrast mode support */
-@media (prefers-contrast: high) {
+@media (prefers-contrast: more) {
   :root {
     --border: currentColor;
     --border-strong: currentColor;
     --border-soft: currentColor;
     --focus-ring: currentColor;
   }
+  [data-theme="light"]{ --text-secondary:#3D362A; --text-tertiary:#3D362A; }
+  [data-theme="dark"],[data-theme="oled"]{
+    --text-secondary:#E4DAC6; --text-tertiary:#E4DAC6; }
 }
 
 /* Keyboard focus styles for message elements */
@@ -2026,13 +2029,15 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 :root:not([data-high-contrast])[data-accent="blue"]{
   --accent:#255C9E; --accent-rgb:37,92,158; --accent-soft:#1F4A81; --on-accent:#FFFFFF;
 }
-:root[data-theme="dark"]:not([data-high-contrast])[data-accent="blue"]{
+:root[data-theme="dark"]:not([data-high-contrast])[data-accent="blue"],
+:root[data-theme="oled"]:not([data-high-contrast])[data-accent="blue"]{
   --accent:#8EC0FF; --accent-rgb:142,192,255; --accent-soft:#B4D6FF; --on-accent:#101B2F;
 }
 :root:not([data-high-contrast])[data-accent="teal"]{
   --accent:#006B62; --accent-rgb:0,107,98; --accent-soft:#00564E; --on-accent:#FFFFFF;
 }
-:root[data-theme="dark"]:not([data-high-contrast])[data-accent="teal"]{
+:root[data-theme="dark"]:not([data-high-contrast])[data-accent="teal"],
+:root[data-theme="oled"]:not([data-high-contrast])[data-accent="teal"]{
   --accent:#72DEC8; --accent-rgb:114,222,200; --accent-soft:#A2EEDC; --on-accent:#122520;
 }
 :root[data-font-family="system"]{
@@ -6845,9 +6850,28 @@ select,textarea{
 }
 /* Skip link slid from top:-100% (a whole page-height travel);
    it now rests just above the viewport and settles in place. */
-.skip-link{top:10px;transform:translate(-50%,-300%);}
+.skip-link{top:10px;transform:translate(-50%,-300%);min-height:44px;display:inline-flex;align-items:center;}
 .skip-link:focus{transform:translate(-50%,0);}
 .auth-welcome-greeting{font-size:var(--text-body);font-weight:400;}
 
 /* FIX8-UIUX: focus ring for keyboard-focusable scrollers. */
 .tool-view-body:focus-visible,.chat-scroll:focus-visible,.chat-history:focus-visible,.diagrams-preview:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px;}
+
+/* FIX9-UI: printing printed the whole app chrome (sidebar, tabs,
+   composer) on paper-coloured ground with body overflow hidden, so
+   a chat or settings page clipped to one screenful. Print is the
+   content only, black on white, scrollers expanded. */
+@media print{
+  @page{margin:14mm;}
+  :root{--print-paper:#fff;--print-ink:#000;}
+  html,body{height:auto;overflow:visible;background:var(--print-paper);color:var(--print-ink);}
+  .sidebar,.sidebar-toggle,.sidebar-scrim,.tab-strip,.approval-strip,
+  .telling-strip,#composer,.toast-container,.skip-link,.modal-overlay,
+  .chat-compare-bar,.inspector-panel,.auth-overlay{display:none!important;}
+  .app-shell,.main-panel,.chat-view,.chat-scroll,.tool-view,
+  .tool-view-body,.settings-body{position:static!important;display:block!important;
+    height:auto!important;max-height:none!important;overflow:visible!important;}
+  .tool-view.hidden,.chat-view.hidden{display:none!important;}
+  body *{box-shadow:none!important;text-shadow:none!important;}
+  a{color:var(--print-ink);text-decoration:underline;}
+}

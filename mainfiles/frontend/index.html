@@ -75,7 +75,7 @@ if (location.protocol === 'file:') {
 
 <!-- ============ MOBILE TOPBAR ============ -->
 <header class="mobile-topbar" inert>
-  <button class="icon-btn" id="mobileSidebarToggle" aria-label="Open menu" data-i18n-aria="open_menu" aria-controls="sidebar" aria-expanded="false">
+  <button class="icon-btn" id="mobileSidebarToggle" title="Open menu" aria-label="Open menu" data-i18n-aria="open_menu" data-i18n-title="open_menu" aria-controls="sidebar" aria-expanded="false">
     <i class="fa-solid fa-bars" aria-hidden="true"></i>
   </button>
   <div class="mobile-brand">
@@ -743,7 +743,7 @@ if (location.protocol === 'file:') {
       <p>Enter your username to get a one-time reset token.</p>
     </div>
     <label for="authForgotUsername">Username</label>
-    <input id="authForgotUsername" name="username" minlength="1" required>
+    <input id="authForgotUsername" name="username" autocomplete="username" minlength="1" required>
     <p class="auth-error hidden" id="authForgotError" role="alert"></p>
     <button class="auth-submit" id="authForgotSubmit" type="button">Send reset token</button>
     <div class="auth-token-box hidden" id="authTokenBox">
@@ -764,12 +764,12 @@ if (location.protocol === 'file:') {
       <p>Enter the reset token and your new password.</p>
     </div>
     <label for="authResetToken">Reset token</label>
-    <input id="authResetToken" required>
+    <input id="authResetToken" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
     <label for="authResetPassword">New password</label>
     <input id="authResetPassword" type="password" autocomplete="new-password" minlength="10" required>
     <p class="auth-note">Password needs at least 10 characters, including an uppercase letter, a lowercase letter, and a digit.</p>
     <label for="authResetConfirm">Confirm new password</label>
-    <input id="authResetConfirm" type="password" minlength="10" required>
+    <input id="authResetConfirm" type="password" autocomplete="new-password" minlength="10" required>
     <p class="auth-error hidden" id="authResetError" role="alert"></p>
     <p class="auth-success hidden" id="authResetSuccess" role="status"></p>
     <button class="auth-submit" id="authResetSubmit" type="button">Reset password</button>

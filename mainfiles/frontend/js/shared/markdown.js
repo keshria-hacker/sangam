@@ -695,6 +695,13 @@ export function openExternalMarkdownLinks(html) {
     rel.add('noopener');
     rel.add('noreferrer');
     link.setAttribute('rel', [...rel].join(' '));
+    // FIX9-UI: a new tab must not surprise screen-reader users.
+    if (!/new tab|new window/i.test(link.textContent || '')) {
+      const note = document.createElement('span');
+      note.className = 'sr-only';
+      note.textContent = ' (opens in new tab)';
+      link.appendChild(note);
+    }
   }
   return template.innerHTML;
 }

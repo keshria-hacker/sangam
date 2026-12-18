@@ -29,7 +29,7 @@ export function applyAppearance() {
   // Browser chrome follows the paper/ink ground (was static near-black
   // over the light paper theme on phones).
   document.querySelector('meta[name="theme-color"]')?.setAttribute(
-    'content', effective === 'light' ? '#F3EDE0' : '#1C1A17');
+    'content', effective === 'light' ? '#F3EDE0' : effective === 'oled' ? '#000000' : '#1C1A17');
   root.dataset.accent = getSetting('accentColor');
   root.dataset.fontFamily = getSetting('fontFamily');
 
