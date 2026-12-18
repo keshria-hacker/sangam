@@ -33,16 +33,16 @@ export function renderVoiceStudio(bodyEl) {
               <option value="0.75">0.75×</option><option value="1" selected>1×</option>
               <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
             </select></label>
-          <button class="btn-primary" id="vsSpeak" type="button">Speak</button>
-          <button class="btn-secondary" id="vsStop" type="button">Stop</button>
           <button class="btn-secondary" id="vsClean" type="button">Clean for reading</button>
+          <button class="btn-secondary" id="vsStop" type="button" disabled>Stop</button>
+          <button class="btn-primary" id="vsSpeak" type="button">Speak</button>
         </div>
         <p class="settings-hint" id="vsCount" role="status"></p>
         <p class="settings-hint hidden" id="vsVoiceNote" role="status"></p>
         <p class="settings-hint">Clean for reading removes markdown and links so they are not read aloud. One reading holds up to 8,000 characters.</p>
         <p id="vsTtsStatus" role="status"></p>
         <audio id="vsAudio" controls class="hidden"></audio>
-        <div class="vs-controls">
+        <div class="vs-controls vs-download-row hidden">
           <a id="vsDownloadAudio" class="btn-secondary hidden" download="sangam-voice.wav">Download audio</a>
         </div>
       </section>
@@ -85,7 +85,9 @@ export function renderVoiceStudio(bodyEl) {
   const textEl = bodyEl.querySelector('#vsTtsText');
   const ttsStatus = bodyEl.querySelector('#vsTtsStatus');
   const speakBtn = bodyEl.querySelector('#vsSpeak');
+  const stopBtn = bodyEl.querySelector('#vsStop');
   const audioEl = bodyEl.querySelector('#vsAudio');
+  audioEl.addEventListener('ended', () => { stopBtn.disabled = true; });
   let audioUrl = '';
   let synthesis;
   let transcription;
@@ -174,6 +176,7 @@ export function renderVoiceStudio(bodyEl) {
   const downloadAudio = bodyEl.querySelector('#vsDownloadAudio');
   function releaseAudio() {
     downloadAudio.classList.add('hidden');
+    downloadAudio.closest('.vs-download-row')?.classList.add('hidden');
     downloadAudio.removeAttribute('href');
     if (!audioUrl) return;
     audioEl.pause();
@@ -201,6 +204,7 @@ export function renderVoiceStudio(bodyEl) {
     const request = new AbortController();
     synthesis = request;
     speakBtn.disabled = true;
+    stopBtn.disabled = false;
     ttsStatus.textContent = 'Preparing audio…';
     syncRequests();
     try {
@@ -226,6 +230,7 @@ export function renderVoiceStudio(bodyEl) {
       downloadAudio.href = audioUrl;
       downloadAudio.download = `sangam-voice.${ext}`;
       downloadAudio.classList.remove('hidden');
+      downloadAudio.closest('.vs-download-row')?.classList.remove('hidden');
       completed = submitted;
       syncDraft();
       ttsStatus.textContent = 'Audio ready.';
@@ -237,6 +242,7 @@ export function renderVoiceStudio(bodyEl) {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
         utter.rate = Number(bodyEl.querySelector('#vsSpeed')?.value || 1);
+        utter.onend = utter.onerror = () => { stopBtn.disabled = true; };
         window.speechSynthesis.speak(utter);
         completed = submitted; syncDraft();
         ttsStatus.textContent = 'No voice engine connected, so your browser is reading this aloud. Connect a voice engine in Settings for downloadable audio.';
@@ -246,10 +252,14 @@ export function renderVoiceStudio(bodyEl) {
     } finally {
       synthesis = null;
       speakBtn.disabled = false;
+      // Stop stays live only while audio is playing or the browser
+      // is reading; a finished/failed request has nothing to stop.
+      if (!audioUrl && !window.speechSynthesis?.speaking) stopBtn.disabled = true;
       syncRequests();
     }
   });
-  bodyEl.querySelector('#vsStop').addEventListener('click', () => {
+  stopBtn.addEventListener('click', () => {
+    stopBtn.disabled = true;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     if (synthesis) {
       synthesis.abort();

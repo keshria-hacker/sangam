@@ -45,7 +45,7 @@ export async function renderMediaTab(bodyEl, { initialTab = 'create' } = {}) {
   // The old Create/Track inner tab row is gone — tracking is the
   // gallery on the same surface. initialTab='track' scrolls to it.
   bodyEl.innerHTML = `
-    <div class="library sg-lane">
+    <div class="sg-lane">
       <div data-media-panel="create"></div>
       <div data-media-panel="local-edit"></div>
       <div data-media-panel="ref2"></div>
@@ -479,14 +479,14 @@ async function loadJobs(bodyEl) {
         // P16-CAPABILITY: render by the real type — a trimmed video
         // is a video player, a GIF/poster is a picture, sound is audio.
         const mime = r.mime_type || '';
-        if (mime.startsWith('video/')) resultHtml = `<br><video controls src="${escapeHtml(r.url)}" style="max-width:100%"></video>`;
-        else if (mime.startsWith('image/')) resultHtml = `<br><img src="${escapeHtml(r.url)}" alt="Edited picture" class="media-result-img">`;
-        else resultHtml = `<br><audio controls src="${escapeHtml(r.url)}"></audio>`;
+        if (mime.startsWith('video/')) resultHtml = `<video class="media-result-video" controls src="${escapeHtml(r.url)}"></video>`;
+        else if (mime.startsWith('image/')) resultHtml = `<img src="${escapeHtml(r.url)}" alt="Edited picture" class="media-result-img">`;
+        else resultHtml = `<audio class="media-result-audio" controls src="${escapeHtml(r.url)}"></audio>`;
         if (r.operation_label) resultHtml += `<br>${escapeHtml(r.operation_label)} — done on this computer.`;
         if (r.note) resultHtml += `<br>${escapeHtml(r.note)}`;
         resultHtml += `<br><a href="${escapeHtml(r.url)}" download>Download result</a>`;
       }
-      if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<br><img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`).join('');
+      if (j.status === 'succeeded' && r.images) resultHtml = r.images.map((im) => `<img src="${escapeHtml(im.url || '')}" alt="Generated image" class="media-result-img">`).join('');
       if (j.status === 'failed' && j.error) resultHtml = `<br>Error: ${escapeHtml(j.error.slice(0, 200))}`;
       if (j.status === 'cancelled') resultHtml = `<br>Cancelled — completed work was kept.`;
       return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(j.kind)}</strong><span class="kn-chip">${escapeHtml(j.status)}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot">
@@ -566,6 +566,7 @@ function renderRef2Panel(bodyEl, panel, goTrack) {
   panel.innerHTML = `
       <section class="sg-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title">Save from a link, or make a storyboard film</h3></div>
+        <h4 class="sg-subhead">Save from a link</h4>
         <p class="settings-hint" data-r2-fetch-note>Checking this computer…</p>
         <label class="settings-hint">Link to a video or audio page
           <input data-r2-url class="provider-key-input" type="url"
@@ -583,6 +584,7 @@ function renderRef2Panel(bodyEl, panel, goTrack) {
             </select></label>
           <button class="btn-primary" data-r2-fetch>Save on this computer</button>
         </div>
+        <h4 class="sg-subhead">Storyboard film</h4>
         <p class="settings-hint" data-r2-story-note></p>
         <label class="settings-hint">Storyboard — one scene per line: Title | words | seconds
           <textarea data-r2-scenes class="sg-prompt-box" rows="4"

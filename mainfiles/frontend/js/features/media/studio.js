@@ -80,7 +80,7 @@ export async function renderStudioSection(container) {
       <textarea id="genPrompt" class="sg-prompt-box" rows="3" aria-label="What to generate"
         placeholder="Describe the video or track…"></textarea>
       <textarea id="genLyrics" class="create-ed-input" rows="2" aria-label="Lyrics (music only)"
-        placeholder="Lyrics (music only, optional)"></textarea>
+        placeholder="Lyrics (music only, optional)" hidden></textarea>
       <div class="sg-prompt-row">
         <select id="genKind" class="provider-key-input" aria-label="Generate video or music">
           <option value="video">Video</option>
@@ -92,7 +92,7 @@ export async function renderStudioSection(container) {
           placeholder="Provider base URL (optional)">
         <input id="genKey" class="provider-key-input" type="password" autocomplete="off"
           aria-label="Your provider API key" placeholder="Your provider API key">
-        <button class="btn-secondary" id="genCreate">Generate</button>
+        <button class="btn-primary" id="genCreate">Generate</button>
       </div>
       <p class="settings-hint">Your key is used for this job only and is never stored — so retrying a failed job needs the key entered again. Generation happens at your provider and can take minutes; the job keeps running if you leave this tab.</p>
       <div id="genResult" role="status"></div>
@@ -414,6 +414,9 @@ export async function renderStudioSection(container) {
     genStatus.textContent = `${line('Video', st.video)} ${line('Music', st.music)}`;
   }).catch(() => { if (container.isConnected) genStatus.textContent = 'Could not check generation setup.'; });
 
+  select('#genKind').addEventListener('change', (event) => {
+    select('#genLyrics').hidden = event.target.value !== 'music';
+  });
   select('#genCreate').addEventListener('click', async () => {
     const kind = select('#genKind').value;
     const prompt = select('#genPrompt').value.trim();
@@ -448,8 +451,8 @@ export async function renderStudioSection(container) {
             const blob = await (await apiFetch(`/media/${encodeURIComponent(r.media_id)}`)).blob();
             const url = URL.createObjectURL(blob);
             genResult.innerHTML = kind === 'video'
-              ? `<video controls src="${url}" style="max-width:100%"></video>`
-              : `<audio controls src="${url}"></audio>`;
+              ? `<video class="media-result-video" controls src="${url}"></video>`
+              : `<audio class="media-result-audio" controls src="${url}"></audio>`;
             btn.disabled = false;
             container.removeAttribute('data-workspace-pending-action');
             return;
