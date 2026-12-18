@@ -104,6 +104,8 @@ def _clean_for_tts(text: str) -> str:
 
     text = re.sub(r"```[\s\S]*?(?:```|$)", " [code omitted] ", text)
     text = re.sub(r"~~~[\s\S]*?(?:~~~|$)", " [code omitted] ", text)
+    # FIX9-CHAT: <mailto:…> vanished into the HTML strip below.
+    text = re.sub(r"<mailto:([^>\s]+)>", r"\1", text, flags=re.I)
     text = re.sub(r"<([\w.+-]+@[\w-]+(?:\.[\w-]+)+)>", r"\1", text)
     text = re.sub(r"<https?://[^>\s]+>", "link", text)
     text = re.sub(r"<[^>]+>", " ", text)
@@ -130,9 +132,13 @@ def _clean_for_tts(text: str) -> str:
                   r"\1", text)
     text = re.sub(r"!?\[([^\]]+)\]\[[^\]]*\]", r"\1", text)
     text = re.sub(r"\$\$([^$]+)\$\$", r"\1", text)
+    # FIX9-CHAT: "$5 and $10" / "$5. Tax is $1." paired as maths
+    # and both dollar signs vanished. A body starting with a
+    # digit is money, not maths.
     text = re.sub(r"\$([^$\n]+)\$",
                   lambda m: m.group(1)
                   if re.search(r"[A-Za-z\\^_{}]", m.group(1))
+                  and not m.group(1)[:1].isdigit()
                   else m.group(0), text)
     text = re.sub(r"https?://\S+", "link", text)
     text = text.replace("|", ", ")
@@ -178,18 +184,32 @@ def synthesize(text: str, voice_id: str | None = None,
         raise VoiceError(
             "No TTS engine available. Install `kokoro` or set VOICE_OPENAI_BASE_URL."
         )
+    # FIX9-CHAT: a non-finite/absurd speed never reaches an engine.
+    import math as _math
+
+    if not isinstance(speed, (int, float)) or isinstance(speed, bool) \
+            or not _math.isfinite(speed) or speed <= 0:
+        speed = None
+    else:
+        speed = min(2.0, max(0.5, float(speed)))
     try:
         # P8-MEDIA-1: speed goes only to engines that accept it
         # (kokoro / OpenAI-compat); others keep their natural pace and
         # the route reports speed_applied=false instead of pretending.
         if speed and _accepts(engine.synthesize, "speed"):  # type: ignore[union-attr]
-            return engine.synthesize(cleaned, voice_id, speed=speed)  # type: ignore[union-attr]
-        return engine.synthesize(cleaned, voice_id)  # type: ignore[union-attr]
+            audio, mime = engine.synthesize(cleaned, voice_id, speed=speed)  # type: ignore[union-attr]
+        else:
+            audio, mime = engine.synthesize(cleaned, voice_id)  # type: ignore[union-attr]
     except VoiceError:
         raise
     except Exception as exc:  # noqa: BLE001
         logger.warning("TTS synthesis failed: %s", exc)
         raise VoiceError(f"Speech synthesis failed: {exc}") from exc
+    # FIX9-CHAT: empty/non-bytes audio is a plain failure here,
+    # not a silent no-sound success downstream.
+    if not isinstance(audio, (bytes, bytearray)) or not audio:
+        raise VoiceError("Speech synthesis failed: the engine returned no audio.")
+    return bytes(audio), mime if isinstance(mime, str) and mime else "audio/wav"
 
 
 def transcribe(audio: bytes, filename: str = "audio.webm",
@@ -219,7 +239,9 @@ def transcribe(audio: bytes, filename: str = "audio.webm",
     except Exception as exc:  # noqa: BLE001
         logger.warning("STT transcription failed: %s", exc)
         raise VoiceError(f"Transcription failed: {exc}") from exc
-    if not text.strip():
+    # FIX9-CHAT: a non-string engine return is a plain VoiceError,
+    # never an AttributeError leaking as a 500.
+    if not isinstance(text, str) or not text.strip():
         raise VoiceError("No speech detected in the audio.")
     return text.strip()
 
@@ -260,7 +282,7 @@ def transcribe_with_language(
     except Exception as exc:  # noqa: BLE001
         logger.warning("STT transcription failed: %s", exc)
         raise VoiceError(f"Transcription failed: {exc}") from exc
-    if not (text or "").strip():
+    if not isinstance(text, str) or not text.strip():
         raise VoiceError("No speech detected in the audio.")
     return text.strip(), _normalize_language(language)
 
@@ -272,7 +294,7 @@ def _normalize_language(language: str | None) -> str | None:
     reports words ("english"). Only the server's own report is mapped —
     an unrecognised value passes through unchanged, never invented.
     """
-    if not language:
+    if not isinstance(language, str) or not language.strip():
         return None
     code = language.strip().lower()
     _WORDS = {

@@ -184,6 +184,8 @@ export function cleanForSpeech(text) {
     .replace(/```[\s\S]*$/g, ' [code omitted] ')
     .replace(/~~~[\s\S]*?(?:~~~|$)/g, ' [code omitted] ')
     // FIX8-CHAT: autolinks keep their words.
+    // FIX9-CHAT: <mailto:…> vanished into the HTML strip below.
+    .replace(/<mailto:([^>\s]+)>/gi, '$1')
     .replace(/<([\w.+-]+@[\w-]+(?:\.[\w-]+)+)>/g, '$1')
     .replace(/<https?:\/\/[^>\s]+>/g, 'link')
     .replace(/<[^>]+>/g, ' ')
@@ -216,8 +218,10 @@ export function cleanForSpeech(text) {
     .replace(/!?\[([^\]]+)\]\[[^\]]*\]/g, '$1')
     // Maths delimiters unspoken (currency untouched).
     .replace(/\$\$([^$]+)\$\$/g, '$1')
+    // FIX9-CHAT: "$5 and $10" paired as maths and both dollar
+    // signs vanished; a body starting with a digit is money.
     .replace(/\$([^$\n]+)\$/g, (m, body) => (
-      /[A-Za-z\\^_{}]/.test(body) ? body : m))
+      /[A-Za-z\\^_{}]/.test(body) && !/^\d/.test(body) ? body : m))
     // FIX5-CHAT-VOICE: bare URLs, table pipes and snake_case were
     // spoken raw ("h t t p s colon slash slash…", "user underscore
     // name"). Say them like a person would.
@@ -282,20 +286,30 @@ async function browserSpeak(text, token, node) {
       }
       setSpeechState('idle');
     };
-    for (const chunk of chunks) {
-      const utter = new SpeechSynthesisUtterance(chunk);
-      utter.rate = rate;
-      utter.onend = () => {
-        remaining -= 1;
-        if (remaining <= 0) settle(false);
-      };
-      utter.onerror = (e) => {
-        if (e.error === 'interrupted' || e.error === 'canceled') {
+    try {
+      for (const chunk of chunks) {
+        const utter = new SpeechSynthesisUtterance(chunk);
+        utter.rate = rate;
+        utter.onend = () => {
           remaining -= 1;
           if (remaining <= 0) settle(false);
-        } else settle(true);
-      };
-      window.speechSynthesis.speak(utter);
+        };
+        utter.onerror = (e) => {
+          if (e.error === 'interrupted' || e.error === 'canceled') {
+            remaining -= 1;
+            if (remaining <= 0) settle(false);
+          } else settle(true);
+        };
+        window.speechSynthesis.speak(utter);
+      }
+    } catch {
+      // FIX9-CHAT: speak()/utterance construction throwing
+      // mid-queue left queued utterances speaking and the resume
+      // watchdog running after the state went idle.
+      if (token === speechToken) {
+        try { window.speechSynthesis.cancel(); } catch { /* noop */ }
+      }
+      settle(true);
     }
   } catch {
     if (token === speechToken) setSpeechState('idle');
@@ -564,8 +578,9 @@ export async function toggleRecording() {
   // the prompt cancels the pending start.
   dictStarting = true;
   const startToken = ++dictStartToken;
+  let stream = null;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     if (startToken !== dictStartToken) {
       stream.getTracks().forEach((t) => t.stop());
       return;
@@ -575,8 +590,15 @@ export async function toggleRecording() {
     const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
     recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     const currentRecorder = recorder;
-    recorder.ondataavailable = (e) => { if (e.data.size) recordChunks.push(e.data); };
+    // FIX9-CHAT: a discarded recorder's late data/stop must not
+    // contaminate or steal the recording that replaced it (the
+    // discarded audio landed in the next transcript).
+    recorder.ondataavailable = (e) => {
+      if (recorder !== currentRecorder) return;
+      if (e.data.size) recordChunks.push(e.data);
+    };
     recorder.onstop = () => {
+      if (recorder !== currentRecorder) return;
       stream.getTracks().forEach((t) => t.stop());
       if (recordStream === stream) recordStream = null;
       clearInterval(recordTimer);
@@ -614,6 +636,11 @@ export async function toggleRecording() {
       }
     }, 500);
   } catch (err) {
+    // FIX9-CHAT: constructor/start throwing after getUserMedia
+    // left the mic stream open with no recorder.
+    stream?.getTracks().forEach((t) => t.stop());
+    if (recordStream === stream) recordStream = null;
+    recorder = null;
     if (startToken === dictStartToken) {
       // FIX5-CHAT-VOICE: plain words, not the browser's raw
       // DOMException text.
@@ -664,7 +691,14 @@ async function sendForTranscription(retryBlob = null) {
   const blob = retryBlob || new Blob(recordChunks, { type: recorder?.mimeType || 'audio/webm' });
   recordChunks = [];
   recorder = null;
-  if (!blob.size) { setDictState('idle'); return; }
+  if (!blob.size) {
+    // FIX9-CHAT: an empty take must not strand a waiting callback
+    // or target for the next dictation to inherit.
+    dictCallback = null;
+    dictTarget = null;
+    setDictState('idle');
+    return;
+  }
   lastBlob = blob; // keep for retry
   setDictState('transcribing');
   const input = document.getElementById('messageInput');
@@ -673,7 +707,12 @@ async function sendForTranscription(retryBlob = null) {
   if (input) input.placeholder = 'Transcribing…';
   try {
     const form = new FormData();
-    form.append('file', blob, 'dictation.webm');
+    // FIX9-CHAT: Safari records mp4 — the filename must match the
+    // blob or engines that sniff by extension reject/misread it.
+    const ext = blob.type.includes('mp4') ? 'm4a'
+      : blob.type.includes('ogg') ? 'ogg'
+        : blob.type.includes('wav') ? 'wav' : 'webm';
+    form.append('file', blob, `dictation.${ext}`);
     // P16-REF2: cleanup + your words (kept on this device only).
     form.append('cleanup', 'true');
     try {
@@ -683,9 +722,15 @@ async function sendForTranscription(retryBlob = null) {
     const res = await apiFetch('/voice/stt', { method: 'POST', body: form }, false);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || `Transcription failed (${res.status})`);
+      throw new Error(typeof err?.detail === 'string' && err.detail
+        ? err.detail : `Transcription failed (${res.status})`);
     }
     const { text } = await res.json();
+    // FIX9-CHAT: a non-string transcript must never be inserted
+    // as "[object Object]" — and auto-sent in a voice session.
+    if (typeof text !== 'string') {
+      throw new Error('Transcription returned no text');
+    }
     // FIX3-CHAT: cancelled/superseded while transcribing — the old
     // transcript must not land in a new dictation/composer (and
     // auto-send) after Stop.
