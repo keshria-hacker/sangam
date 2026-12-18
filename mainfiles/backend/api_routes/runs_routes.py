@@ -819,6 +819,20 @@ async def _ws_first_message_user(websocket: WebSocket):
     return None
 
 
+async def _ws_close_quietly(websocket: WebSocket, code: int) -> None:
+    """Close a refused socket without ever raising.
+
+    FIX9-E2E: when the client had already disconnected (browser
+    context closed / session revoked while the first-message auth
+    wait timed out), ``websocket.close()`` raised inside uvicorn's
+    websockets protocol (AttributeError: transfer_data_task) and
+    the server log carried an ASGI Traceback for a routine refused
+    socket. Refusing a dead socket is not an error worth a traceback.
+    """
+    with suppress(Exception):
+        await websocket.close(code=code)
+
+
 # On public_router: the protected router's bind_tool_owner dependency
 # needs an HTTP Request; this socket does its own session auth below.
 @public_router.websocket("/runs/events/ws")
@@ -861,7 +875,7 @@ async def run_events_ws(websocket: WebSocket):
         if not origin_host or (
             origin_host != host and origin.rstrip("/").lower() not in allowed
         ):
-            await websocket.close(code=4403)
+            await _ws_close_quietly(websocket, 4403)
             return
     token = websocket.cookies.get(AUTH_COOKIE_NAME)
     if not token:
@@ -873,7 +887,7 @@ async def run_events_ws(websocket: WebSocket):
     if user is None:
         user = await _ws_first_message_user(websocket)
         if user is None:
-            await websocket.close(code=4401)
+            await _ws_close_quietly(websocket, 4401)
             return
     queue = run_event_hub.subscribe(user.id)
     try:
