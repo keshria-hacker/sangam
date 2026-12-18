@@ -4,6 +4,7 @@ import { setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { getModels, getSelectedModel } from '../../core/state.js';
 import { createProjectPlan } from './project_plan.js';
+import { rememberedCount, rememberCount } from '../../shared/surface.js';
 import { orderedProjectSources, SOURCE_PRIORITY } from './project_sources.js';
 
 // SG-0093 (D-WS2-6/8): the task lifecycle, shared with the Agents
@@ -36,7 +37,7 @@ export async function renderProjectsWorkspace(body) {
       <label><input type="checkbox" data-show-shared> Show projects shared with me</label>
       <!-- P4-A4 (F-P2-24): a small list of existing projects above the form —
            the select alone hid what exists. Clicking a name opens it. -->
-      <ul data-project-list></ul>
+      <ul data-project-list>${'<li class="sg-skel-row" aria-hidden="true"></li>'.repeat(rememberedCount('projects', 1))}</ul>
       <form data-project-editor class="field-stack">
         <label>Name <input class="provider-key-input" maxlength="80" required></label>
         <label>Chat instructions <textarea class="provider-key-input" rows="4" maxlength="2000"></textarea></label>
@@ -463,7 +464,9 @@ export async function renderProjectsWorkspace(body) {
     // P4-A4 (F-P2-24): the list above the form — name + one line (the
     // first line of its instructions). Clicking a name opens it through
     // the select's own change path, draft guard included.
-    projectList.replaceChildren(...rows.map((project) => {
+    if (!needle) rememberCount('projects', Math.min(rows.length, 6));
+    const shownRows = rows.slice(0, 6);
+    projectList.replaceChildren(...shownRows.map((project) => {
       const item = document.createElement('li');
       const open = document.createElement('button');
       open.type = 'button';
@@ -482,6 +485,12 @@ export async function renderProjectsWorkspace(body) {
       item.append(' ', line);
       return item;
     }));
+    if (rows.length > shownRows.length) {
+      const more = document.createElement('li');
+      more.className = 'settings-hint';
+      more.textContent = `And ${rows.length - shownRows.length} more — search above to find one.`;
+      projectList.append(more);
+    }
     if (!rows.length) {
       const empty = document.createElement('li');
       empty.className = 'settings-hint';

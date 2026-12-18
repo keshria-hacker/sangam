@@ -95,3 +95,15 @@ def test_plain_words_no_jargon_labels():
     assert "Fix loop bound" not in runs
     assert "Mask (inpaint)" not in read("js/features/image/image.js")
     assert "Dry-route preview" not in read("js/features/agents/hub.js")
+
+
+def test_files_projects_selects_and_list_reserved():
+    assert "[data-file-scope],[data-upload-project]{width:14rem" in CSS
+    assert "[data-project-list]{min-height:1.7rem;}" in CSS
+    projects = read("js/features/knowledge/projects.js")
+    assert "rememberedCount('projects', 1)" in projects
+    assert "rows.slice(0, 6)" in projects
+
+
+def test_touch_fields_16px():
+    assert "@media (pointer:coarse){\n  input,select,textarea{font-size:16px;}" in CSS
