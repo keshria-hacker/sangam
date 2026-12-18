@@ -339,6 +339,18 @@ _SECRET_PATTERNS = [
     re.compile(r"r8_[A-Za-z0-9]{20,}"),
     re.compile(r"xai-[A-Za-z0-9_\-]{20,}"),
     re.compile(r"pplx-[A-Za-z0-9_\-]{20,}"),
+    # FIX5-SEC: shapes the FIX4 sweep recorded as remaining —
+    # CLI password flags (sshpass -p / mysql -p<pass> attached /
+    # --password <value> space form), a long ?key= query value
+    # (short values like key=theme survive), a bare Fernet key
+    # (43 urlsafe chars + =; git SHAs/content hashes have no =),
+    # and age secret keys.
+    re.compile(r"(?i)(sshpass\s+-p\s*)[^\s]+"),
+    re.compile(r"(?i)(\b(?:mysql|mariadb|mysqldump|mariadb-dump)\b[^\r\n]*?\s-p)[^\s]+"),
+    re.compile(r"(?i)(--(?:password|passwd|passphrase|token|api[-_]?key|secret)(?:=|\s+))[^\s]{4,}"),
+    re.compile(r"([?&]key=)[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"(?<![A-Za-z0-9_\-])[A-Za-z0-9_\-]{43}=(?![A-Za-z0-9_\-=])"),
+    re.compile(r"AGE-SECRET-KEY-1[A-Z0-9]{20,}"),
 ]
 
 

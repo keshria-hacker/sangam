@@ -132,6 +132,18 @@ _SECRET_PATTERNS = [
     re.compile(r"r8_[A-Za-z0-9]{20,}"),
     re.compile(r"xai-[A-Za-z0-9_\-]{20,}"),
     re.compile(r"pplx-[A-Za-z0-9_\-]{20,}"),
+    # FIX5-SEC: shapes the FIX4 sweep recorded as remaining —
+    # CLI password flags (sshpass -p / mysql -p<pass> attached /
+    # --password <value> space form), a long ?key= query value
+    # (short values like key=theme survive), a bare Fernet key
+    # (43 urlsafe chars + =; git SHAs/content hashes have no =),
+    # and age secret keys.
+    re.compile(r"(?i)(sshpass\s+-p\s*)[^\s]+"),
+    re.compile(r"(?i)(\b(?:mysql|mariadb|mysqldump|mariadb-dump)\b[^\r\n]*?\s-p)[^\s]+"),
+    re.compile(r"(?i)(--(?:password|passwd|passphrase|token|api[-_]?key|secret)(?:=|\s+))[^\s]{4,}"),
+    re.compile(r"([?&]key=)[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"(?<![A-Za-z0-9_\-])[A-Za-z0-9_\-]{43}=(?![A-Za-z0-9_\-=])"),
+    re.compile(r"AGE-SECRET-KEY-1[A-Z0-9]{20,}"),
 ]
 
 
@@ -202,6 +214,17 @@ def http_error_code(status_code: int) -> str:
     return _HTTP_ERROR_CODES.get(status_code, "http_error")
 
 
+def _redact_detail(value: Any) -> Any:
+    """Recursively secret-scrub strings in a structured detail."""
+    if isinstance(value, str):
+        return redact_error_message(value)
+    if isinstance(value, dict):
+        return {k: _redact_detail(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact_detail(v) for v in value]
+    return value
+
+
 def http_error_body(status_code: int, detail: Any,
                     correlation_id: str | None = None,
                     details: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -227,8 +250,18 @@ def http_error_body(status_code: int, detail: Any,
     keeps the status-mapped code and ``str(detail)`` as the message.
     An explicit ``details`` argument (the validation handler's
     ``{"errors": [...]}``) overrides the dict-derived details.
+
+    FIX5-SEC: ``detail`` is redacted with the same secret scrub
+    as the envelope message. It used to ride verbatim while only
+    ``error.message`` was scrubbed, so any handler whose detail
+    carried a credential (a provider error echoing a key, a
+    labelled token) leaked it in the legacy field the frontend
+    actually reads — the scrub was decorative. Dict details are
+    redacted recursively (keys and non-string values untouched,
+    so ``detail.code`` / ``detail.unvalidated`` keep working).
     """
     if isinstance(detail, dict):
+        detail = _redact_detail(detail)
         message = detail.get("message") or detail.get("error") or str(detail)
         if not isinstance(message, str):
             message = str(message)
@@ -237,13 +270,16 @@ def http_error_body(status_code: int, detail: Any,
         derived_details: dict[str, Any] = detail
     else:
         message, code = ("" if detail is None else str(detail)), http_error_code(status_code)
+        detail = redact_error_message(message) if detail is not None else detail
+        message = detail or ""
         derived_details = {}
     return {
         "detail": detail,
         "request_id": correlation_id,
         **error_envelope(code, message,
                          correlation_id=correlation_id,
-                         details=details if details is not None else derived_details),
+                         details=(_redact_detail(details) if details is not None
+                                  else derived_details)),
     }
 
 
