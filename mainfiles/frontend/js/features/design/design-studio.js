@@ -626,6 +626,7 @@ export function renderDesignTab(bodyEl) {
     logEl.querySelector('.no-results').textContent = 'Refine the saved prototype or start a new design.';
     showCompletedPreview();
   }
-  if (briefEl.getClientRects().length) briefEl.focus();
+  // FIX2-SCREENS: fine pointer only (phone keyboard would cover the tab).
+  if (matchMedia('(pointer:fine)').matches && briefEl.getClientRects().length) briefEl.focus();
   return dispose;
 }

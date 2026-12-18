@@ -11,7 +11,7 @@ import { applyAppearance, initAppearance } from './features/settings/appearance.
 import { initElements as initAuthElements, initializeAuth, setStartApplicationCallback, initAuth, logout } from './features/auth/auth.js';
 import { initTabs, openToolTab, showTool, showToolSub, registerTabRenderer, takeRememberedChatId, getChatWorkspaceActions, getActiveTabId, openChatWorkspace } from './features/tabs/tabs.js';
 import { trapFocus } from './shared/focus_trap.js';
-import { resolveInitialLang, setLang } from './shared/i18n.js';
+import { ensureLang, resolveInitialLang, setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
 import { bindingDisplayParts, getEffectiveShortcuts, matchShortcutEvent } from './shared/shortcuts.js';
 // SG-0175 (D-EXT-6): registers the built-in palette contributions
@@ -536,8 +536,18 @@ export async function startApplication() {
     }
   } catch { /* landing preference is best-effort */ }
 
-  // i18n: apply the language setting
-  try { setLang(resolveInitialLang(getSetting('language'), navigator.languages)); } catch {}
+  // i18n: apply the language setting. P51-PERF-MOBILE: non-English
+  // packs load on demand; wait briefly for the chosen pack so labels
+  // do not flash English, but never hang boot on a flaky link — a
+  // late pack re-applies itself in setLang.
+  try {
+    const initialLang = resolveInitialLang(getSetting('language'), navigator.languages);
+    await Promise.race([
+      ensureLang(initialLang),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+    setLang(initialLang);
+  } catch {}
 
   // PWA: register the service worker. Failure is recorded (Devices
   // diagnostics reads it) instead of swallowed — over LAN HTTP there
@@ -559,8 +569,11 @@ export async function startApplication() {
 
   // Load providers and models from backend
   try {
-    await loadProvidersAndModels();
-    await sidebarLoadChatList();
+    // FIX4-SPEED: models and the chat list are independent reads
+    // (both swallow their own errors: handleLoadError / quiet
+    // retry), so boot overlaps them instead of paying both
+    // latencies in series before the first chat can open.
+    await Promise.all([loadProvidersAndModels(), sidebarLoadChatList()]);
     elements.backendDownState?.classList.add('hidden');
     const rememberedChat = takeRememberedChatId();
     const messageLink = /^#chat=([a-f0-9]{12})(?:&message=([a-f0-9]{12}))?$/.exec(window.location.hash);

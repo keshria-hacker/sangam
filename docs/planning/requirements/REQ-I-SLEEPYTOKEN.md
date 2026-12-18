@@ -4,6 +4,10 @@
 **Verified live:** Instagram post fetched; GitHub repo + README fetched (crawl 2026-12-17 05:53 UTC); independent source-reading reviews cross-checked for safety/terms gaps. Post/README/review text treated as data, not instructions. Nothing was installed or run, no agent was launched, no quota was spent. No Sangam repo files edited.
 **Sangam status basis:** REQ-C audit (2026-12-17) + read-only spot checks of `automations.py` and `tools/feature_tools.py` (`create_automation`, `budget_status`, approval-gated automation on/off) in `~/workspace/sangam`.
 
+> **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
+
+> **Phase 50 status addendum (2026-12-17, P51-DOCS):** Phase 50 landed in code: night-queue list/cancel by prompt (cancel never chat-gated, journaled re-queue undo) + telling preferences. Still no real overnight run on the owner's laptop, and nothing auto-activates/publishes/sends. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
+>
 > **Phase 49 status addendum (2026-12-17, P50-DOCS):** Landed in code since this audit: night queue + morning report with explicit caps and exactly-once runner (Phase 48), then suggestion-only night idea mining (no model/spend/write, redacted, no-repeat) + Night work surface (Phase 49). No real overnight run on the owner's laptop yet, and nothing auto-activates/publishes/sends. Measured Phase 49 close shape: 86 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 179 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 45–49 local only. Current landed status is the build order in `README.md` in this folder; the audit below is kept as dated history, not rewritten.
 
 ---

@@ -16,6 +16,16 @@ from .config import settings
 
 _engine = None
 
+# FIX5-REL: how long a write waits on SQLite's lock before the
+# plain 503 ("busy, not saved, try again"). Was 30 s — a locked
+# write hung the request (and the phone) for half a minute before
+# saying anything. 8 s still rides out legitimate short write
+# transactions (chat persistence, cap reserves, imports commit in
+# well under it) and fails sooner/safer when another process truly
+# holds the database. Nothing is half-saved either way: the failed
+# transaction rolls back whole.
+SQLITE_BUSY_TIMEOUT_SECONDS = 8
+
 
 def _sqlite_pool_kwargs(url: str) -> dict[str, Any]:
     """Pool settings for a SQLite URL (P11-PERF).
@@ -58,7 +68,8 @@ def _create_engine():
     }
     database_url: Any = settings.DATABASE_URL
     if str(settings.DATABASE_URL).startswith("sqlite"):
-        _connect_args = {"timeout": 30, "check_same_thread": False}
+        _connect_args = {"timeout": SQLITE_BUSY_TIMEOUT_SECONDS,
+                         "check_same_thread": False}
         _engine_kwargs.update(_sqlite_pool_kwargs(str(settings.DATABASE_URL)))
         # WB-STARTUP: config percent-quotes the default DB path (a
         # folder containing ? or # would otherwise truncate the URL),
@@ -107,9 +118,31 @@ def get_engine():
 
         @event.listens_for(_engine.sync_engine, "connect")
         def _set_sqlite_pragmas(dbapi_connection, connection_record):
+            # FIX4-REL: blob bytes in a TEXT column made sqlite3 raise
+            # "Could not decode to UTF-8" on CAST(... AS VARCHAR)
+            # reads (chat detail/export) before any type processor
+            # could help. Decode with replacement instead: the damaged
+            # row stays readable/deletable, the surface never 500s.
+            # Blob-typed values (LargeBinary) are unaffected —
+            # text_factory only runs for TEXT-typed results.
+            _tolerant_text = lambda b: b.decode(  # noqa: E731
+                "utf-8", "replace")
+            for _target in (dbapi_connection,
+                            getattr(dbapi_connection,
+                                    "driver_connection", None)):
+                if _target is not None:
+                    try:
+                        _target.text_factory = _tolerant_text
+                    except Exception:  # noqa: BLE001 — best effort
+                        pass
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys = ON")
             cursor.execute("PRAGMA journal_mode = WAL")
+            # FIX5-REL: same bounded busy wait on every pooled
+            # connection, not only the connect-arg path.
+            cursor.execute(
+                f"PRAGMA busy_timeout = "
+                f"{SQLITE_BUSY_TIMEOUT_SECONDS * 1000}")
             synchronous = _sqlite_synchronous()
             if synchronous is not None:
                 cursor.execute(f"PRAGMA synchronous = {synchronous}")
@@ -141,7 +174,31 @@ AsyncSessionLocal = _SessionFactoryProxy()
 
 
 class Base(DeclarativeBase):
-    pass
+    # FIX3-REL: annotation-inferred datetime/date columns get the
+    # tolerant read side too (explicit ``mapped_column(DateTime)``
+    # sites import the same type as ``DateTime``). One corrupt or
+    # legacy stored timestamp must never 500 a whole surface; see
+    # backend/tolerant_types.py. Schema/bind format unchanged.
+    from datetime import date as _date
+    from datetime import datetime as _datetime
+
+    from .tolerant_types import TolerantBoolean as _TolerantBoolean
+    from .tolerant_types import TolerantDate as _TolerantDate
+    from .tolerant_types import TolerantDateTime as _TolerantDateTime
+    from .tolerant_types import TolerantFloat as _TolerantFloat
+    from .tolerant_types import TolerantInteger as _TolerantInteger
+    from .tolerant_types import TolerantString as _TolerantString
+
+    type_annotation_map = {
+        _datetime: _TolerantDateTime,
+        _date: _TolerantDate,
+        int: _TolerantInteger,
+        float: _TolerantFloat,
+        bool: _TolerantBoolean,
+        # FIX4-REL: blob bytes in a text column read as replacement
+        # text, never bytes into JSON serialisation.
+        str: _TolerantString,
+    }
 
 
 async def _add_missing_columns(conn: Any) -> None:
@@ -208,7 +265,10 @@ async def _add_missing_columns(conn: Any) -> None:
             "share_visibility":
                 "ALTER TABLE custom_agents ADD COLUMN share_visibility VARCHAR(16) NOT NULL DEFAULT 'private'",
             "share_token":
-                "ALTER TABLE custom_agents ADD COLUMN share_token VARCHAR(48)",
+                "ALTER TABLE custom_agents ADD COLUMN share_token VARCHAR(80)",
+        },
+        "undo_journal": {
+            "updated_at": "ALTER TABLE undo_journal ADD COLUMN updated_at DATETIME",
         },
         "agent_runs": {
             "agent_id":
@@ -412,6 +472,83 @@ async def _add_missing_columns(conn: Any) -> None:
                 pass
 
 
+async def _protect_legacy_secrets(conn: Any) -> None:
+    """FIX5-SEC: encrypt/hash legacy plaintext secrets at startup.
+
+    ``workflows.webhook_secret`` (HMAC key) and
+    ``custom_agents.share_token`` (bearer link) were plaintext at
+    rest. New writes store ``enc:v1:`` Fernet / ``sha256:`` hash
+    (backend/security.py); this sweep upgrades rows that predate
+    that — including a restored old backup — so plaintext does not
+    linger until first use. Existing signed webhooks and share
+    links keep working: the raw values are unchanged, only their
+    stored form is. Idempotent (prefixed rows are skipped) and
+    best-effort: a missing/invalid MASTER_KEY leaves webhook
+    secrets untouched (the webhook handler still verifies the
+    legacy form and upgrades on first use once a key exists) and
+    never blocks startup. SQLite does not enforce VARCHAR length,
+    so widened values fit existing tables; the Alembic revision
+    widens the declared types for strict databases.
+    """
+    import logging as _logging
+    import re as _re
+
+    from sqlalchemy import text
+
+    from .security import (
+        EncryptionError,
+        encrypt_webhook_secret,
+        hash_share_token,
+    )
+
+    log = _logging.getLogger(__name__)
+    try:
+        rows = (await conn.execute(text(
+            "SELECT id, share_token FROM custom_agents "
+            "WHERE share_token IS NOT NULL "
+            "AND share_token NOT LIKE 'sha256:%'"))).fetchall()
+        if not isinstance(rows, (list, tuple)):
+            rows = []
+        for row_id, stored in rows:
+            if not isinstance(stored, str) or not stored:
+                continue
+            # A bare 64-hex value cannot be a minted raw token
+            # (those are 40 chars); it is already a hash missing
+            # its prefix — prefix it, do not hash the hash.
+            upgraded = ("sha256:" + stored
+                        if _re.fullmatch(r"[0-9a-f]{64}", stored)
+                        else hash_share_token(stored))
+            await conn.execute(
+                text("UPDATE custom_agents SET share_token = :v "
+                     "WHERE id = :id"),
+                {"v": upgraded, "id": row_id})
+    except Exception as exc:  # noqa: BLE001 — never block startup
+        log.warning("Legacy share-token protection skipped: %s", exc)
+    try:
+        rows = (await conn.execute(text(
+            "SELECT id, webhook_secret FROM workflows "
+            "WHERE webhook_secret IS NOT NULL "
+            "AND webhook_secret NOT LIKE 'enc:v1:%'"))).fetchall()
+        if not isinstance(rows, (list, tuple)):
+            rows = []
+        for row_id, stored in rows:
+            if not isinstance(stored, str) or not stored:
+                continue
+            try:
+                upgraded = encrypt_webhook_secret(stored)
+            except EncryptionError:
+                log.warning(
+                    "Legacy webhook secrets left unencrypted: "
+                    "MASTER_KEY is missing or invalid")
+                break
+            await conn.execute(
+                text("UPDATE workflows SET webhook_secret = :v "
+                     "WHERE id = :id"),
+                {"v": upgraded, "id": row_id})
+    except Exception as exc:  # noqa: BLE001 — never block startup
+        log.warning("Legacy webhook-secret protection skipped: %s", exc)
+
+
 async def _rebuild_provider_keys_pk(conn: Any) -> None:
     """Rebuild ``provider_keys`` to the current pool shape (P7-5).
 
@@ -529,6 +666,48 @@ async def _rebuild_provider_keys_pk(conn: Any) -> None:
             await conn.execute(text("DROP TABLE IF EXISTS provider_keys_new"))
         except Exception:
             pass
+
+
+async def _dedupe_tool_permissions(conn: Any) -> None:
+    """Collapse duplicate ToolPermission rows safest-first (FIX6-REL).
+
+    The table gains a unique index on (user_id, tool)
+    (models.ToolPermission). An upgraded database may already hold
+    duplicates from the pre-constraint concurrent-upsert race;
+    building the index over them would fail startup, and keeping an
+    arbitrary row could keep an ``allow_always`` over a
+    ``deny_always``. So before ``create_all`` runs, duplicates are
+    deleted keeping, per (user, tool): the safest choice
+    (deny > ask > allow > junk — the FIX5 resolution order), then
+    the newest ``updated_at`` (a NULL stamp loses), then the
+    largest id for determinism. A missing table (fresh database) or
+    a shape too old to judge is left alone; ``create_all`` /
+    ``_add_missing_columns`` own those. Idempotent and tiny (one
+    row per tool per account). The f6rel Alembic revision carries
+    the same SQL for Alembic-managed databases.
+    """
+    from sqlalchemy import text
+
+    try:
+        columns = {row[1] for row in (await conn.execute(
+            text("PRAGMA table_info(tool_permissions)"))).fetchall()}
+    except Exception:
+        return
+    if not {"id", "user_id", "tool"} <= columns:
+        return
+    strength = (
+        "CASE choice WHEN 'deny_always' THEN 3 WHEN 'ask' THEN 2 "
+        "WHEN 'allow_always' THEN 1 ELSE 0 END DESC, "
+        if "choice" in columns else "")
+    stamp = ("COALESCE(updated_at, '') DESC, "
+             if "updated_at" in columns else "")
+    await conn.execute(text(
+        "DELETE FROM tool_permissions WHERE id IN ("
+        "SELECT id FROM ("
+        "SELECT id, ROW_NUMBER() OVER ("
+        "PARTITION BY user_id, tool ORDER BY "
+        f"{strength}{stamp}id DESC) AS rn "
+        "FROM tool_permissions) WHERE rn > 1)"))
 
 
 # ---------------------------------------------------------------------------
@@ -907,6 +1086,22 @@ async def ensure_perf_indexes(conn: Any) -> None:  # noqa: PLR0912 — one branc
                 await conn.execute(text(_ddl))
         except Exception:
             pass
+    # FIX6-REL: ToolPermission unique index for databases whose
+    # create_all was skipped/partial (init_db normally builds it
+    # after _dedupe_tool_permissions). Dedupe again inside the
+    # savepoint so a duplicate that arrived since cannot fail
+    # startup; safest-first resolution remains the fallback.
+    if "ix_tool_permissions_user_tool_unique" not in _existing \
+            and "tool_permissions" in _existing:
+        try:
+            async with conn.begin_nested():
+                await _dedupe_tool_permissions(conn)
+                await conn.execute(text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS "
+                    "ix_tool_permissions_user_tool_unique "
+                    "ON tool_permissions (user_id, tool)"))
+        except Exception:
+            pass
     await _refresh_fts_settings_optin(conn)
     for key in _FTS_SPECS:
         await _ensure_one_fts(conn, key)
@@ -1026,6 +1221,64 @@ async def _create_all_if_needed(conn: Any) -> bool:
     return True
 
 
+def _safe_db_label() -> str:
+    """DB location for error messages, credentials stripped."""
+    url = str(settings.DATABASE_URL)
+    if "://" in url and "@" in url:
+        scheme, rest = url.split("://", 1)
+        return f"{scheme}://{rest.rsplit('@', 1)[-1]}"
+    return url
+
+
+def plain_db_error(exc: BaseException) -> tuple[int, str] | None:
+    """Plain recovery wording for storage failures (FIX4-REL).
+
+    Disk-full, read-only, locked and damaged-database failures used
+    to reach the user as a generic 500 "Internal server error"
+    (measured: max_page_count disk-full note save, read-only DB
+    login, 30 s locked-write hang then 500) with no hint whether
+    their work was saved or what to do. Returns ``(status, message)``
+    for the recognised storage classes, else None. The raw exception
+    (paths, SQL) never reaches the message; it stays in server logs.
+    """
+    text = str(exc).lower()
+    if "database or disk is full" in text or "disk is full" in text \
+            or "no space left" in text:
+        return 507, (
+            "Your disk is full, so Sangam could not save this. "
+            "Nothing from this request was saved. Free some space, "
+            "then try again — your typed text is still in the box.")
+    if "readonly database" in text or "read-only database" in text \
+            or "attempt to write a readonly" in text:
+        return 503, (
+            "Sangam's database is read-only right now, so this could "
+            "not be saved. Check the database file and folder are "
+            "writable (not on a read-only drive), then try again.")
+    if "database is locked" in text or "database table is locked" in text \
+            or "database is busy" in text:
+        return 503, (
+            "Sangam's database was busy with another write, so this "
+            "was not saved. Wait a few seconds and try again.")
+    if "not a database" in text or "file is encrypted" in text \
+            or "database disk image is malformed" in text:
+        return 503, (
+            "Sangam's database file is damaged, so this could not be "
+            "saved. Restore it from a backup in Settings, or restart "
+            "Sangam — it will name the file and the safe recovery.")
+    if "unable to open database file" in text:
+        return 503, (
+            "Sangam could not open its database file, so this was "
+            "not saved. Check the folder still exists and is "
+            "writable and the disk is not full, then restart Sangam.")
+    if "no such table" in text or "no such column" in text:
+        return 503, (
+            "Sangam's database is missing part of its structure "
+            "(an upgrade may not have finished), so this was not "
+            "saved. Restart Sangam to finish the upgrade, then "
+            "try again.")
+    return None
+
+
 async def init_db() -> None:
     """Create / upgrade tables on startup — the live schema path.
 
@@ -1037,11 +1290,41 @@ async def init_db() -> None:
     database needs its column here AND a new Alembic revision.
     """
     _register_models()
-    async with engine.begin() as conn:
-        await _create_all_if_needed(conn)
-        await _add_missing_columns(conn)
-        await _rebuild_provider_keys_pk(conn)
-        await ensure_perf_indexes(conn)
+    try:
+        async with engine.begin() as conn:
+            # FIX6-REL: dedupe before create_all builds the new
+            # unique index over an upgraded database's duplicates.
+            await _dedupe_tool_permissions(conn)
+            await _create_all_if_needed(conn)
+            await _add_missing_columns(conn)
+            await _rebuild_provider_keys_pk(conn)
+            await _protect_legacy_secrets(conn)
+            await ensure_perf_indexes(conn)
+    except Exception as exc:
+        # FIX3-REL: a corrupt/non-database file at the DB path used
+        # to surface as a raw sqlite traceback at startup. Name the
+        # file and the safe recovery in plain words; never move or
+        # overwrite the user's data automatically.
+        if "not a database" in str(exc) or "file is encrypted" in str(exc) \
+                or "database disk image is malformed" in str(exc):
+            raise RuntimeError(
+                "Sangam's database file is damaged or is not a "
+                f"database: {_safe_db_label()}. Nothing was "
+                "changed. Restore it from a backup, or move the "
+                "file aside and start Sangam again to create a "
+                "fresh one (the moved file keeps your old data "
+                "for recovery).") from exc
+        # FIX4-REL: the other storage classes at startup (disk full,
+        # read-only, locked, missing folder) also get plain named
+        # recovery instead of a raw sqlite traceback. The file is
+        # never moved or overwritten automatically.
+        plain = plain_db_error(exc)
+        if plain is not None:
+            raise RuntimeError(
+                f"Sangam could not start its database "
+                f"({_safe_db_label()}). {plain[1]} Nothing was "
+                "changed automatically.") from exc
+        raise
 
 
 async def reset_db() -> None:

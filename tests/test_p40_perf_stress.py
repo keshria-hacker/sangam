@@ -286,8 +286,19 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # header on project import); paths 2,334 / tables 184
     # unchanged (backend diff vs Phase 45 close shows only
     # those schema fields moving the spec).
+    # Re-based at the Phase 51 seam: P51-AUTO-AGENT added
+    # idempotency_key/expected_* CAS fields (artifact, glossary,
+    # project membership/source-settings, grill/diagnose,
+    # instant-command schemas); paths 2,374 / tables 188
+    # unchanged, structural diff vs Phase 50-close spec shows
+    # only those fields (+1,271 B served).
+    # FIX4 seam re-base: merged measured 436,313 source gz (fix4 eager chat/screens code; served wire 324,215 after JS/HTML comment-strip, -20%); budget 455,000 unchanged
+    # query param (FIX3-PERF); paths/tables unchanged.
+    # FIX5 seam re-base: shared-agent card moved to the public
+    # router (FIX5-SEC); paths/tables unchanged, only that
+    # operation's auth param left; fix5 route descriptions grew.
     assert hashlib.sha256(blob).hexdigest() == (
-        "296e6cee227be5e4e1399a5c32c66082fba65f9d7fdf4df6239931ef358e6e51")
+        "ecf2535fb4324c4ec291f106c128990f5a2e9e6a84c5bd2d325cc3ecc9d35ca7")  # FIX7 seam re-base: structural diff vs base is only the change-password description (credential revocation) on /api + /api/v1; paths 2,374 unchanged
     assert len(Base.metadata.tables) == 188
 
 
@@ -300,8 +311,8 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1283, len(router.routes)
-assert len(public_router.routes) == 17, len(public_router.routes)
+assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
+assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card, len(public_router.routes)
 assert len(Base.metadata.tables) == 188
 print("kill-switch-ok")
 """
@@ -351,7 +362,7 @@ def test_first_load_budget_and_chart_lazy():
     # still 2,636 B under the budget. Budget is 455,000 and is NOT
     # raised; the sub-pin trips ~2 KB before it.
     assert total_gz < 455_000, total_gz
-    assert total_gz < 454_800  # P50 seam: measured 454,510; budget 455,000 unchanged, total_gz
+    assert total_gz <= 453_200  # FIX7 seam re-base: FIX7 final measured 453,064 source gz (UIUX/submit/customer + final seam); budget 455,000 unchanged, 1,936 B headroom
     message_view = (FRONTEND / "js/features/chat/message_view.js") \
         .read_text(encoding="utf-8")
     assert "import('./data_chart.js')" in message_view

@@ -21,6 +21,7 @@ import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTa
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { fillPromptVariables, renderPromptVariables } from '../../shared/prompt_variables.js';
+import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -241,11 +242,17 @@ function renderTab(bodyEl, state) {
     const error = document.createElement('p');
     error.className = 'settings-hint';
     error.setAttribute('role', 'alert');
-    error.textContent = `Could not load extensions: ${state.loadError}`;
+    // FIX2-SCREENS: name the section the person opened — Skills and
+    // Tool servers share this load, and "extensions" on those tabs
+    // read as the wrong screen failing. Plain words first; the
+    // server detail stays one line deeper in the title.
+    const sectionLabel = TABS.find((t) => t.id === state.activeTab)?.label || 'Library';
+    error.textContent = `Could not load ${sectionLabel} just now. Your saved work is safe — try again.`;
+    error.title = state.loadError;
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'btn-secondary btn-sm';
-    retry.textContent = 'Retry loading extensions';
+    retry.textContent = 'Try again';
     retry.addEventListener('click', () => loadExtensions(bodyEl, state));
     wrap.append(error, retry);
   } else if (state.activeTab === 'skills') renderSkills(wrap, state);
@@ -422,19 +429,19 @@ function renderSkills(wrap, state) {
       <h3><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Skill recommendations and repository inventory</h3>
       <div id="libRecommend" class="lib-section"><p class="settings-hint">Loading recommendations…</p></div>
       <div id="libStackSuggest" class="lib-section">
-        <h4>Stack suggestions for this workspace</h4>
+        <h4>Suggested skills for this workspace</h4>
         <p class="settings-hint">Suggest-only — nothing installs until you click Install.</p>
-        <button class="btn-secondary btn-sm" id="libStackDetectBtn" type="button">Detect stack</button>
+        <button class="btn-secondary btn-sm" id="libStackDetectBtn" type="button">Check my tools</button>
         <div id="libStackResult" role="status"></div>
       </div>
       <div id="libDiscovery" class="lib-section"><p class="settings-hint">Loading discovered skills…</p></div>
       <details class="advanced-section" data-lib-advanced>
         <summary>Advanced skill tools</summary>
         <div class="lib-section">
-          <h4>Install dry-run preview</h4>
-          <p class="settings-hint">Preview a local skill directory (server path) without writing anything.</p>
-          <input class="provider-key-input" id="libDryRunSource" placeholder="Server path to a skill directory" aria-label="Dry-run source path">
-          <button class="btn-secondary btn-sm" id="libDryRunBtn" type="button">Dry-run preview</button>
+          <h4>Preview an install first</h4>
+          <p class="settings-hint">Look at a skill folder on this computer before installing — nothing is written.</p>
+          <input class="provider-key-input" id="libDryRunSource" placeholder="Folder path on this computer" aria-label="Skill folder to preview">
+          <button class="btn-secondary btn-sm" id="libDryRunBtn" type="button">Preview first (nothing installed)</button>
           <div id="libDryRunResult"></div>
         </div>
       </details>
@@ -1081,7 +1088,7 @@ function wireDryRunPreview(wrap) {
       out.innerHTML = `<p class="settings-hint">Would install ${escapeHtml(data.name)} (${data.file_count} files) to ${escapeHtml(data.destination)} — nothing written.</p>
         <ul class="lib-risks">${data.files.map((f) => `<li>${escapeHtml(f.path)} — ${escapeHtml(String(f.sha256).slice(0, 12))}… (${f.size} bytes)</li>`).join('')}</ul>`;
     } catch (err) {
-      out.innerHTML = `<p class="team-error">Dry-run failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      out.innerHTML = `<p class="team-error">Preview failed: ${escapeHtml(err?.message || String(err))}</p>`;
     } finally {
       btn.disabled = false;
     }
@@ -1604,7 +1611,10 @@ async function loadMyPrompts(container) {
   const state = { q: '', category: '', editing: null };
   const knownCategories = new Set();
   let promptsSeq = 0;
+  // FIX6: keep the "My prompts" heading (the loader used to
+  // replace it, so the section lost its name and shrank 29px).
   container.innerHTML = `
+    <h3>My prompts</h3>
     <div class="lib-prompt-controls">
       <input type="search" class="provider-key-input" data-prompt-search placeholder="Search my prompts…" aria-label="Search my prompts">
       <select class="provider-key-input" data-prompt-category aria-label="Filter by category">
@@ -1623,7 +1633,7 @@ async function loadMyPrompts(container) {
         <button type="button" class="btn-secondary btn-sm" data-prompt-cancel>Cancel</button>
       </div>
     </form>
-    <div class="lib-grid" data-prompt-list><p class="settings-hint">Loading…</p></div>`;
+    <div class="lib-grid" data-prompt-list>${skeletonCards(rememberedCount('my-prompts', 0), 'Loading your prompts…')}</div>`;
 
   const search = container.querySelector('[data-prompt-search]');
   const categorySel = container.querySelector('[data-prompt-category]');
@@ -1672,6 +1682,7 @@ async function loadMyPrompts(container) {
         ...categories.map((c) => new Option(c, c)),
       );
       categorySel.value = current;
+      if (!state.q && !state.category) rememberCount('my-prompts', Math.min(prompts.length, 9));
       if (!prompts.length) {
         list.innerHTML = (state.q || state.category)
           ? '<p class="settings-hint">No prompts match that search or category. Clear them to see all your prompts.</p>'
@@ -1690,7 +1701,7 @@ async function loadMyPrompts(container) {
             <button class="btn-secondary btn-sm" data-prompt-use data-prompt-action aria-label="Use prompt ${escapeHtml(p.title)} in chat">Use in chat</button>
             <button class="btn-secondary btn-sm" data-prompt-copy data-prompt-action aria-label="Copy prompt ${escapeHtml(p.title)}">Copy</button>
             <button class="btn-secondary btn-sm" data-prompt-edit data-prompt-action aria-label="Edit prompt ${escapeHtml(p.title)}">Edit</button>
-            <button class="btn-secondary btn-sm hub-danger" data-prompt-del data-prompt-action aria-label="Delete prompt ${escapeHtml(p.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+            <button class="btn-secondary btn-sm hub-danger" data-prompt-del data-prompt-action title="Delete prompt" aria-label="Delete prompt ${escapeHtml(p.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
           </div>
         </div>`).join('');
       syncRovingTabStops(list, '[data-prompt-action]');

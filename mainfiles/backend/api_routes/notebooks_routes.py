@@ -300,7 +300,10 @@ async def _full_source_text(
         return "\n".join(f"{m.role}: {m.content}" for m in rows), None
     if source.kind == "note":
         row = await db.get(NotebookNote, source.ref)
-        if row is None:
+        # FIX4-SEC: owner check on dereference, like the file/chat
+        # branches above — a source row pointing at another
+        # account's note (legacy/imported data) must not read it.
+        if row is None or row.user_id != source.user_id:
             return None, "Note not found."
         return row.content or "", None
     if source.ingest_status == "failed":
@@ -708,7 +711,8 @@ async def add_notebook_source(
     # kind=note: ref must be a note in this notebook.
     if payload.kind == "note":
         note = await db.get(NotebookNote, payload.ref)
-        if note is None or note.notebook_id != notebook.id:
+        if note is None or note.notebook_id != notebook.id \
+                or note.user_id != user.id:
             raise HTTPException(status_code=404, detail="Note not found in this notebook")
     if payload.kind == "url" and not (
             payload.ref.startswith("http://")

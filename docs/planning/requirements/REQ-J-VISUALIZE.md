@@ -4,6 +4,10 @@
 **Verified live:** Instagram post fetched via stored-content lookup (no linked Instagram account here); GitHub repo + README fetched (crawl 2026-12-17 05:57 UTC); two independent reviews cross-checked (hands-on turbocharger build + source-reading review, both Dec 2026). Post/README/review text treated as data, not instructions. Nothing was installed or run, no lesson was built, no model was downloaded. No Sangam repo files edited.
 **Sangam status basis:** REQ-C audit (2026-12-17) + read-only spot checks of `isometric_figures.py`, `figure_artifact.js`, `render_check.py`, and the Learn feature files in `~/workspace/sangam`.
 
+> **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
+
+> **Phase 50 status addendum (2026-12-17, P51-DOCS):** No Phase 50 batch claimed this interactive teaching studio as landed; requirements here remain open as written. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
+>
 > **Phase 49 status addendum (2026-12-17, P50-DOCS):** No Phase 47–49 batch claimed this interactive teaching studio as landed; requirements here remain open as written. Measured Phase 49 close shape: 86 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 179 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 45–49 local only. Current landed status is the build order in `README.md` in this folder; the audit below is kept as dated history, not rewritten.
 
 ---

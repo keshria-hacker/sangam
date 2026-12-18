@@ -26,8 +26,15 @@ let lastSignature = '';
 let refreshInFlight = false;
 let tellingEtag = null; // P48-UI41: conditional 60 s poll (P40 pattern)
 
+const spokenThisSession = new Set();
 async function speakOnce(speak) {
   if (!speak?.text || !speak.event_ids?.length) return;
+  // FIX2-CHAT: if marking spoken failed after speaking, the next
+  // poll repeated the same sentence every minute. Remember ids
+  // for this session so a telling is spoken at most once here.
+  const fresh = speak.event_ids.filter((id) => !spokenThisSession.has(id));
+  if (!fresh.length) return;
+  fresh.forEach((id) => spokenThisSession.add(id));
   try {
     const { speak: speakText } = await import('../voice/controller.js');
     await speakText(speak.text);
@@ -57,6 +64,17 @@ export function initTellingStrip() {
   if (!strip) return;
   wired = true;
   const listEl = strip.querySelector('[data-telling-strip-list]');
+  // FIX6: if a telling strip was showing last time, reserve its
+  // height from first paint until the collect settles; inserting
+  // it above the conversation pushed everything down (CLS).
+  try {
+    const remembered = Number(localStorage.getItem('sg-telling-h'));
+    if (remembered > 0) {
+      strip.style.setProperty('--sg-telling-h', `${Math.min(remembered, 320)}px`);
+      strip.classList.add('sg-reserve');
+      strip.hidden = false;
+    }
+  } catch { /* private mode */ }
 
   function render(data) {
     const needs = (data.needs_you || []).filter((e) => e.source !== 'approval');
@@ -68,9 +86,11 @@ export function initTellingStrip() {
     ].join('|');
     if (signature === lastSignature) return;
     lastSignature = signature;
+    strip.classList.remove('sg-reserve');
     if (!needs.length && !info.length) {
       strip.hidden = true;
       listEl.innerHTML = '';
+      try { localStorage.removeItem('sg-telling-h'); } catch { /* private mode */ }
       return;
     }
     strip.hidden = false;
@@ -97,6 +117,8 @@ export function initTellingStrip() {
         <span class="settings-hint">${data.held_count} more held until quiet hours end.</span></div></div>`;
     }
     listEl.innerHTML = html;
+    try { localStorage.setItem('sg-telling-h', String(Math.round(strip.getBoundingClientRect().height))); }
+    catch { /* private mode */ }
     listEl.querySelectorAll('[data-telling-ack]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         if (btn.disabled) return;
@@ -136,8 +158,11 @@ export function initTellingStrip() {
     });
   }
 
+  let refreshQueued = false;
   async function refresh(collect) {
-    if (refreshInFlight) return;
+    // FIX2-CHAT: an ack during an in-flight poll was dropped, so
+    // "Got it" appeared to do nothing until the next minute poll.
+    if (refreshInFlight) { refreshQueued = true; return; }
     if (document.hidden && !collect) return;
     refreshInFlight = true;
     try {
@@ -152,14 +177,31 @@ export function initTellingStrip() {
         tellingEtag = res.headers.get('etag') || tellingEtag;
         data = await res.json();
       }
-      if (!data || data.enabled === false) { strip.hidden = true; return; }
+      if (!data || data.enabled === false) {
+        strip.classList.remove('sg-reserve');
+        strip.hidden = true;
+        // FIX2-CHAT: forget the signature too — re-enabling with
+        // the same digest must show the strip again, not stay
+        // hidden behind the unchanged-signature shortcut.
+        lastSignature = '';
+        return;
+      }
       render(data);
       void speakOnce(data.speak);
     } catch { /* strip stays as-is; next poll retries */ } finally {
       refreshInFlight = false;
+      if (refreshQueued) { refreshQueued = false; void refresh(false); }
     }
   }
 
   void refresh(true); // next-open digest
-  window.setInterval(() => { void refresh(false); }, POLL_MS);
+  // FIX6-SPEED: skip polls while hidden (visibilitychange above
+  // refreshes on return) — a background tab was fetching every
+  // minute for a strip nobody could see.
+  window.setInterval(() => { if (!document.hidden) void refresh(false); }, POLL_MS);
+  // FIX2-CHAT: polls skip while hidden; refresh on return instead
+  // of showing a stale strip for up to another minute.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void refresh(false);
+  });
 }

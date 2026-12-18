@@ -300,6 +300,9 @@ SETTINGS_TABLE: dict[str, dict] = {
     # P50-UI43: message action labels (mirrors settings_schema.js).
     "messageActionLabels": {"type": "select", "default": "words",
                             "options": ["words", "icons"]},
+    # P51-UI44: quote style (mirrors settings_schema.js).
+    "quoteStyle": {"type": "select", "default": "quote",
+                   "options": ["quote", "plain"]},
 }
 
 

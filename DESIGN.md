@@ -159,12 +159,12 @@ move, Enter to edit, Escape to close) with focus restored after
 re-renders (UI round 15); keep dialogs truly modal — Tab stays
 inside, focus returns on close (UI round 16); when a form needs
 something first, mark and focus the exact field instead of only
-showing a message (UI rounds 17–43); a submit that spends or
+showing a message (UI rounds 17–44); a submit that spends or
 changes something fires once and always re-enables, including
 email/calendar/routing/distribution double-send paths (UI rounds
 18–39); unseen states tell the truth — no silent returns, stuck
 loaders, or uncapped lists without a showing-note, and a capped
-list says how many it is showing (UI rounds 19–43, incl. approvals/
+list says how many it is showing (UI rounds 19–44, incl. approvals/
 group/podcast/settings-security/life/devices/theme, setup/profile/
 personalization/eval-suites/quality-loop and watched folders/everyday/
 library/actions-filters; home/doctor/notifications/inspector/
@@ -236,7 +236,13 @@ never re-renders unseen reasoning, one More menu open at a time
 (outside press closes, arrows move), empty replies never fake-copy
 or fake-save, feedback cannot double-toggle, message edit is
 IME-safe, auto-scroll-off still marks new text below, and
-load-older/routing/custom-action/panel failures say so); one calm
+load-older/routing/custom-action/panel failures say so; Chat UI44 —
+Thinking Hide never paints reasoning and Expand never auto-collapses,
+version-pager actions use the version on screen (server actions say
+use-this-version first), Workflow/Ask-other-models use this reply's
+prompt not the latest, empty quote/download and dead branch clicks
+say why, save-as-prompt fires once, follow-up chips never go stale
+or double-send, quality check/rewrite never race or fake-copy; P51-FIX — the composer More panel is a compact grouped menu floating above the composer (Next reply / This chat, two columns, one column on phones, outside-click/Escape closes), never an inline row growing the composer; usage/token counters live in the quiet meta line under the controls, and the previous failure's link never floats over a live reply); one calm
 message at a time when no model is set up, plain activity first with developer depth one click deeper, and
 plain-name "Start here" discovery in the "+" picker (Q1/Q2 refinement); no duplicate page-title
 bar under the tab strip — the tab names the page (Phase 23); the tab
@@ -259,7 +265,8 @@ one setting away) and how many recent chats Home lists
 (`homeRecentChats`, UI41) and what Copy puts on the clipboard
 (`copyMessageFormat`, UI42 — Markdown as written, or plain text
 as shown) and message action labels (`messageActionLabels`, UI43
-— icon and word by default, icon only for a tighter row) are
+— icon and word by default, icon only for a tighter row) and quote
+style (`quoteStyle`, UI44 — quote marks by default, plain words) are
 plain Appearance/Chat
 settings, and the details/inspector panel width is the user's
 (240–560px, UI33; phones still stack it full-width); verify in a

@@ -78,6 +78,12 @@ _SECRET_KEY_SEGMENTS = frozenset({
     "jwt", "signature", "salt", "keystore",
     # P28-AUTO-AGENT: payment-card segments (see workflows).
     "cvv", "cvc",
+    # FIX7-JARVIS: one-time/recovery codes, signed/share/magic
+    # links and financial identifiers rode through both scrubbers
+    # (a recovery_code or signed_url is itself the credential).
+    # Identifiers that are not secrets (client_id, public_key,
+    # key_id) stay readable for judgement.
+    "iban", "ssn",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -86,7 +92,16 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "databaseurl", "redisurl", "mongodburl",
                       # P28-AUTO-AGENT licence/payment compounds.
                       "licensekey", "activationkey", "productkey",
-                      "cardnumber")
+                      "cardnumber",
+                      # FIX7-JARVIS code/link/uri compounds.
+                      "recoverycode", "backupcode",
+                      "verificationcode", "onetimecode",
+                      "securitycode", "oauthcode", "signedurl",
+                      "presignedurl", "shareurl", "magiclink",
+                      "resetlink", "mongodburi", "connectionuri",
+                      "serviceaccountkey", "accesskeyid",
+                      "accountnumber", "routingnumber",
+                      "socialsecuritynumber")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -118,6 +133,10 @@ _SECRET_IN_TEXT_RES = (
     re.compile(r"(?i)(authorization\s*=\s*)([^\s\"',}&]+)"),
     re.compile(r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(Authorization\s*:\s*)(\S+(?:\s+\S+)?)"),
+    # FIX7-JARVIS: JSON-quoted "Authorization": "Token …" — the
+    # journal scrub knew it, the preview did not.
+    re.compile(r'(?i)("authorization"\s*:\s*")'
+               r'(?:token|apikey|api-key)\s+[^"]+(")'),
     re.compile(r"(?i)\b(Cookie|Set-Cookie)(\s*:\s*)([^\n\r]+)"),
 )
 _URL_USERINFO_RE = re.compile(r"(://[^\s/:@]+:)([^\s/@]+)(@)")
@@ -142,14 +161,21 @@ def _scrub_preview_text(text: str) -> str:
     text = redact_secrets(text)
     text = _URL_USERINFO_RE.sub(r"\1[redacted]\3", text)
     for pattern in _SECRET_IN_TEXT_RES:
-        if pattern.groups == 3:
-            text = pattern.sub(
-                lambda m: m.group(1) + m.group(2) + "[redacted]", text)
-        else:
-            text = pattern.sub(
-                lambda m: m.group(1)
-                + ("" if m.group(1)[-1:] in " \t" else " ")
-                + "[redacted]", text)
+        # FIX3-REL: the canonical scrub now keeps the label
+        # (api_key=***REDACTED***); do not re-redact its marker
+        # into a different spelling downstream.
+        def _sub(m, _groups=pattern.groups):  # noqa: ANN001, ANN202
+            if "REDACTED" in m.group(_groups):
+                return m.group(0)
+            if _groups == 3:
+                return m.group(1) + m.group(2) + "[redacted]"
+            if m.group(2) == '"':
+                return m.group(1) + "[redacted]" + m.group(2)
+            return (m.group(1)
+                    + ("" if m.group(1)[-1:] in " \t" else " ")
+                    + "[redacted]")
+
+        text = pattern.sub(_sub, text)
     return text
 
 
@@ -194,7 +220,10 @@ class AsyncApprovalChannel:
         # decisions could both read "pending" and both apply (last
         # writer wins on a delete/publish/spend gate). One lock
         # makes the decision apply exactly once.
-        self._lock = threading.Lock()
+        # FIX6-JARVIS: RLock — tray() reads via pending() under
+        # the same lock that defer/decide mutate under; plain
+        # iteration raced eviction (dict changed size).
+        self._lock = threading.RLock()
 
     def defer(self, run_id: str, tool: str, args: dict | None = None,
               call_id: str | None = None,
@@ -225,7 +254,9 @@ class AsyncApprovalChannel:
     def pending(self, run_id: str | None = None,
                 owner_id: str | None = None,
                 *, filter_owner: bool = False) -> list[DeferredApproval]:
-        items = [i for i in self._items.values() if i.status == "pending"]
+        with self._lock:
+            items = [i for i in self._items.values()
+                     if i.status == "pending"]
         if run_id is not None:
             items = [i for i in items if i.run_id == run_id]
         if filter_owner:
@@ -233,7 +264,8 @@ class AsyncApprovalChannel:
         return items
 
     def get(self, approval_id: str) -> DeferredApproval | None:
-        return self._items.get(approval_id)
+        with self._lock:
+            return self._items.get(approval_id)
 
     def decide(self, approval_id: str, approved: bool,  # noqa: PLR0913 — owner scope
                source: str = "chat", reason: str = "",
@@ -269,18 +301,21 @@ class AsyncApprovalChannel:
         item.status = "approved" if approved else "denied"
         item.decision = "allow" if approved else "deny"
         item.source = source
-        item.reason = (reason or "")[:500]
+        # FIX7-JARVIS: the reason is tray output; a labelled
+        # secret in it rode there unscrubbed (preview precedent).
+        item.reason = _scrub_preview_text(reason or "")[:500]
         return {"ok": True, "id": item.id, "status": item.status,
                 "decision": item.decision, "source": source}
 
     def tray(self, owner_id: str | None = None,
              *, filter_owner: bool = False) -> list[dict]:
         """The 'Needs you' tray: pending items first, then decided."""
-        pending = [i.to_dict() for i in self.pending(
-            owner_id=owner_id, filter_owner=filter_owner)]
-        decided = [i.to_dict() for i in self._items.values()
-                   if i.status != "pending"
-                   and (not filter_owner or i.owner_id == owner_id)]
+        with self._lock:
+            pending = [i.to_dict() for i in self.pending(
+                owner_id=owner_id, filter_owner=filter_owner)]
+            decided = [i.to_dict() for i in self._items.values()
+                       if i.status != "pending"
+                       and (not filter_owner or i.owner_id == owner_id)]
         return pending + decided
 
 

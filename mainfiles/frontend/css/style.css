@@ -469,6 +469,7 @@ a{color:var(--accent);}
   }
   .msg-phase-status .thinking-dot { animation: none; }
   .surface-highlight { transition: none; }  /* P47 surface highlight */
+  .sg-skel-card, .sg-skel-row, .sg-skel-note, .sg-skeleton-line { animation: none; }
 }
 
 /* High contrast mode support */
@@ -599,7 +600,7 @@ a{color:var(--accent);}
 /* Voice */
 .speak-msg-btn.speaking{color:var(--danger);}
 .dict-timer{font-size:var(--text-meta); font-weight:600; color:var(--danger); min-width:28px; text-align:center;}
-".dict-cancel{color:var(--danger);}
+.dict-cancel{color:var(--danger);}
 /* P47-VOICE caption bar: calm paper strip, plain words, one row. */
 .voice-caption{display:flex; gap:var(--space-4); align-items:center; justify-content:space-between; flex-wrap:wrap; padding:var(--space-3) var(--space-4); margin:var(--space-2) 0; background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
 .voice-caption[hidden]{display:none;}
@@ -663,7 +664,8 @@ a{color:var(--accent);}
 .run-board [data-board-stage][data-board-status="interrupted"]{color:var(--danger);}
 .run-board [data-board-gate]{border-top:1px solid var(--border-soft); margin-top:var(--space-5); padding-top:var(--space-5);}
 .run-board [data-board-gate] textarea{width:100%; margin-block:var(--space-3);}
-.ca-iter{display:flex; align-items:baseline; gap:var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
+.ca-iter{display:flex; align-items:baseline; gap:var(--space-4); font-size:var(--text-meta); color:var(--text-secondary); flex:none;}
+.ca-iter select{flex:none; width:7rem;}
 /* D-POL-2 (R-11): baseline alignment so the TDD tag sits on the
    text baseline instead of floating above the checkbox line. */
 /* D-P4-A3 (F-P2-19): the tag still rode high — the global .settings-hint
@@ -1917,7 +1919,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .chat-queue{display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-3) var(--space-6) 0;}
 .chat-queue[hidden]{display:none;}
 .chat-queue-item{display:flex; align-items:center; gap:var(--space-4); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-md); padding:var(--space-2) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
-.chat-queue-item span{flex:1; min-width:0; overflow-wrap:anywhere;}
+.chat-queue-item span{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .chat-queue-item button{min-height:32px; padding:var(--space-1) var(--space-4); border:1px solid var(--border-soft); border-radius:var(--radius-pill); background:var(--bg-elevated); color:var(--text-secondary); font-size:var(--text-meta); cursor:pointer; flex:0 0 auto;}
 .chat-queue-item button:hover{color:var(--text-primary); border-color:var(--border-strong);}
 @media (pointer:coarse){.chat-queue-item button{min-height:44px;}}
@@ -2318,7 +2320,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .msg-phase-status.connecting i{animation:phasePulse 1.2s var(--ease) infinite;}
 .msg-phase-status.thinking i{animation:thinkBrain 1.2s var(--ease) infinite;}
 .msg-phase-status.writing i{animation:none;}
-@keyframes phasePulse{0%,100%{opacity:.5; transform:scale(1);} 50%{opacity:1; transform:scale(1.1);}}
+/* P51-FIX: one calm opacity pulse, no scale bounce. */
+@keyframes phasePulse{0%,100%{opacity:.55;} 50%{opacity:1;}}
 
 .msg-thinking-elapsed{font-size:var(--text-label); color:var(--text-tertiary); font-weight:500; margin-left:var(--space-2);}
 
@@ -2353,8 +2356,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 }
 .thinking-badge i{animation:thinkBrain 1.2s var(--ease) infinite;}
 @keyframes thinkBrain{
-  0%,100%{opacity:.6; transform:scale(1);}
-  50%{opacity:1; transform:scale(1.08);}
+  0%,100%{opacity:.6;}
+  50%{opacity:1;}
 }
 
 /* ---------- Tool calls ---------- */
@@ -3618,7 +3621,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .badge.inv-both{background:var(--warning-soft); color:var(--warning);}
 .badge.src{background:var(--bg-elevated-2); color:var(--text-secondary);}
 
-.skills-detail p{margin-bottom:var(--space-7); color:var(--text-secondary); font-size:var(--text-body);}
+.skills-detail p{margin-bottom:var(--space-7); color:var(--text-secondary); font-size:var(--text-input-mobile);}
 .skills-detail h4{font-size:var(--text-meta); margin:var(--space-8) 0 var(--space-3); color:var(--text-tertiary); text-transform:uppercase; letter-spacing:.04em;}
 .skills-detail .pi{display:flex; flex-direction:column; gap:var(--space-2); margin-bottom:var(--space-5);}
 .skills-detail .pi label{display:flex; flex-direction:column; gap:var(--space-2); font-size:var(--text-meta);}
@@ -4084,7 +4087,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .inspector-panel.hidden{display:none;}
 .inspector-header{display:flex; align-items:center; justify-content:space-between;
   padding:var(--space-6) var(--space-7); border-bottom:1px solid var(--border-soft);}
-.inspector-header h3{margin:0; font-size:var(--text-body);}
+.inspector-header h3{margin:0; font-size:var(--text-input-mobile);}
 .inspector-body{flex:1; overflow-y:auto; padding:var(--space-6) var(--space-7);}
 .insp-section{margin-bottom:var(--space-9);}
 .insp-section h4{margin:0 0 var(--space-4); font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary);}
@@ -4158,7 +4161,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .kn-node{stroke:var(--surface-raised); stroke-width:2;} .kn-node-hit{fill:transparent; cursor:pointer;} .kn-node:focus-visible{stroke:var(--accent); stroke-width:3; outline:none;}
 .kn-node.selected{stroke:var(--text-primary); stroke-width:3;}
 .kn-label{fill:var(--text-secondary); font-size:var(--text-xs); pointer-events:none;}
-.kn-loading{fill:var(--text-tertiary); font-size:var(--text-body);}
+.kn-loading{fill:var(--text-tertiary); font-size:var(--text-input-mobile);}
 .kn-tooltip{position:absolute; background:var(--bg-elevated); border:1px solid var(--border);
   border-radius:var(--radius-sm); padding:var(--space-3) var(--space-5); font-size:var(--text-meta); color:var(--text-primary); z-index:var(--z-tooltip); pointer-events:none;}
 .kn-detail{width:300px; min-width:300px; background:var(--surface-raised); border:1px solid var(--border-soft);
@@ -4306,7 +4309,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 #studioDiagram, #studioDub{min-height:88px;}
 .hub-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:var(--space-6);}
 .hub-card{background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-12); padding:var(--space-7); display:flex; flex-direction:column; gap:var(--space-4);}
-.hub-card-head{display:flex; align-items:flex-start; gap:var(--space-4); font-size:var(--text-body);}
+.hub-card-head{display:flex; align-items:flex-start; gap:var(--space-4); font-size:var(--text-input-mobile);}
 .hub-card-head strong{min-width:0; overflow-wrap:anywhere;}
 .hub-card-head i{color:var(--accent);}
 /* P8-AGENT-2 workspace-agent avatar: initials disc, preset colours. */
@@ -5311,7 +5314,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 .sg-prompt-box{width:100%; box-sizing:border-box; resize:vertical;
   background:var(--surface-sunken); color:var(--text-primary);
   border:1px solid var(--border-soft); border-radius:var(--radius-md);
-  padding:var(--space-6); font:inherit; font-size:var(--text-body);}
+  padding:var(--space-6); font:inherit; font-size:var(--text-input-mobile);}
 .sg-prompt-box:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px;}
 .sg-prompt-row{display:flex; gap:var(--space-5); align-items:center; flex-wrap:wrap;}
 .sg-prompt-row .btn-primary{margin-left:auto;}
@@ -6054,9 +6057,69 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
    the row (model, mode, tools, tune, More); everything else is one
    click deeper in .composer-more. P38 show-* rules above still win:
    a control hidden by setting stays hidden inside More. */
-.composer-more{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);flex-basis:100%;padding-top:var(--space-2)}
+/* P51-FIX: More is a compact grouped menu floating above the
+   composer, not an inline row that grows the composer by a third
+   of the screen (owner laptop photo). Counters live in the quiet
+   .composer-meta line below, never in this menu. */
+.composer-more{position:absolute;right:0;bottom:calc(100% + 8px);z-index:var(--z-overlay-low);
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-1);width:min(400px,92vw);
+  max-height:min(52dvh,360px);overflow:auto;padding:var(--space-3);
+  background:var(--surface-raised);border:1px solid var(--border);
+  border-radius:var(--radius-12);box-shadow:var(--shadow-3)}
 .composer-more[hidden]{display:none}
-.composer-more .token-counter{margin-left:auto}
+.composer-more-group{grid-column:1/-1;margin:var(--space-2) var(--space-2) var(--space-1);
+  font-size:var(--text-label);color:var(--text-tertiary);letter-spacing:.02em}
+.composer-more .pill-control,.composer-more .query-mode-toggle{
+  width:100%;justify-content:flex-start;text-align:left;border-color:transparent;
+  background:transparent;min-height:36px;padding:var(--space-2) var(--space-3)}
+.composer-more .pill-control:hover{background:var(--bg-hover)}
+.composer-more .settings-hint{display:flex;align-items:center;gap:var(--space-2)}
+/* FIX3-WB: the meta line shares its row with the Format toggle
+   (appended after it by format_toolbar.js). flex-basis:100% forced
+   Format onto a third controls row alone — composer 152px desktop
+   (over the <150px compact pin), 222px mobile with Format squeezed
+   to a 14px sliver. flex:1 keeps counters right-aligned on the
+   same row; Format never shrinks. */
+.composer-meta{display:flex;align-items:center;gap:var(--space-3);flex:1 1 auto;min-width:0;
+  justify-content:flex-end;font-size:var(--text-meta);color:var(--text-tertiary)}
+.composer-controls>[data-format-toggle]{flex:none}
+@media (max-width:640px){
+  /* FIX3-WB: the model selector shrinks (name ellipsises) so Send
+     stays on the first controls row instead of wrapping alone. */
+  .composer-controls .model-selector{flex:1 1 0;min-width:0}
+  .composer-controls .model-selector-btn{width:100%}
+}
+.composer-meta .token-counter{border-color:transparent;background:transparent;
+  color:var(--text-tertiary);min-height:24px;padding:0 var(--space-2)}
+.composer-meta:not(:has(.composer-provider:not([hidden]))):not(:has([data-plan-pill]:not([hidden]))) .composer-usage{display:none}
+@media (pointer:coarse){.composer-more .pill-control,.composer-more .query-mode-toggle{min-height:44px}}
+/* Sub-popovers (Mode/Tools/Tune) expand inside the menu, full
+   width, so nothing is clipped or pushed off-screen. */
+.composer-more-down{bottom:auto;top:calc(100% + 8px)}
+.composer-more-left{right:auto;left:0}
+.composer-more [hidden]{display:none}
+.composer-more>*{min-width:0}
+.composer-more [data-chat-field="chatWorkspaceToolSelection"]{grid-column:1/-1}
+.composer-more .composer-popover{position:static;grid-column:1/-1;
+  min-width:0;max-width:none;box-shadow:none;margin-top:var(--space-2)}
+.composer-more .composer-popover-wrap{display:contents}
+/* FIX4-CHAT-VOICE: keep two columns on phones — one column made
+   More 360px tall (43% of a phone screen, the owner's complaint);
+   two columns halve it and every label still fits. */
+@media (max-width:640px){.composer-more{grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:min(360px,94vw)}
+  /* FIX5-CHAT-VOICE: mobile composer was 150px — the meta line
+     ("Sends to Ollama" + counters, duplicating the model button)
+     wrapped onto its own row above Format. Hide the duplicate
+     provider words on phones so counters share Format's row. */
+  .composer-meta .composer-provider{display:none}
+  .composer-meta{flex:0 1 auto;margin-left:auto;order:7}
+  .composer-controls{gap:var(--space-2)}
+  .composer-controls .model-selector{flex:1 1 110px;min-width:110px}
+  body .composer-controls>[data-format-toggle].pill-control{order:6;min-height:28px;
+    padding-top:var(--space-1);padding-bottom:var(--space-1)}
+  /* Settled controls are now 78px; the FIX4 CLS reserve (94px)
+     would leave a blank band. Reserve the new settled height. */
+  .composer-controls{min-height:4.875rem}}
 .composer-more-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:0 0 auto}
 .composer-more-dot[hidden]{display:none}
 .model-option-check{color:var(--accent);margin-left:auto;flex:0 0 auto}
@@ -6065,9 +6128,12 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 .chat-failed-turn:hover{color:var(--text-primary)}
 @media(max-width:640px){
   /* One calm row on phones: model + More keep their words, the
-     mode/tools/tune pills go icon-only (title + aria-label remain). */
+     mode/tools/tune pills go icon-only (title + aria-label remain).
+     FIX3-WB: Format keeps its word too — the Q2 rule above already
+     hides pill icons on phones, so hiding this span as well left an
+     empty 14px pill with neither icon nor label. */
   .composer-controls{flex-wrap:wrap}
-  .composer-controls .pill-control:not(.composer-more-btn)>span{display:none}
+  .composer-controls>.pill-control:not(.composer-more-btn):not([data-format-toggle])>span{display:none}
   .composer-controls .model-provider{display:none}
 }
 
@@ -6335,3 +6401,448 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .msg-edit-actions button{min-width:44px;min-height:44px;}
   .clarify-btn{min-height:44px;}
 }
+/* P51-UI44: chat chips/rows touch floors. */
+@media (pointer:coarse){
+  .chat-followup-chip,.chat-branch-row,.floating-quick-actions button{min-height:44px;}
+  .file-chip-remove,.file-chip-preview{min-width:44px;min-height:44px;}
+}
+
+/* FIX2-SCREENS (whole-app black-box sweep, 2026-12-18): the 44px
+   coarse-pointer floor was applied screen by screen (P39-P51) and
+   still missed plain .btn buttons (Security tool toggles 36px,
+   Saved-outputs actions 34px), Poster colour swatches (32px) and
+   most tool-body form controls (40px on every screen measured).
+   One floor for the whole tool body; desktop unchanged. */
+@media (pointer:coarse){
+  /* The floor is functional, so it wins outright (P40 form-text
+     precedent): measured specificity losses left inputs at 40px
+     (.tool-tab-body input:not(...) chain) and plain .btn at 36px.
+     Textareas keep their taller 72px rule. */
+  .tool-tab-body button,
+  .tool-tab-body summary,
+  .tool-tab-body :is(select,input:not([type="checkbox"]):not([type="radio"]):not([type="range"])){min-height:44px !important;}
+  .tool-tab-body .poster-swatch{min-width:44px;}
+  .tool-tab-body label:has(> input[type="checkbox"]){min-height:44px;}
+}
+/* FIX2-SCREENS: flex form rows squeezed inputs to slivers on phones
+   (Voice select 22px, Studio pipeline fields 30-36px, Home sync
+   fields 24-69px, Workflow name 52px at 390px). Fields wrap to a
+   usable width instead of shrinking. */
+@media (max-width:760px){
+  .sg-prompt-row :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea),
+  .kn-mem-controls :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){flex:1 1 10rem;min-width:0;}
+  .vs-controls{flex-wrap:wrap;}
+  .vs-controls :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea){flex:1 1 10rem;min-width:0;}
+}
+/* FIX2-SCREENS: layout shift on first open (measured CLS Home
+   0.39 desktop / 0.71 mobile, Library Skills 0.56/0.58, Night
+   0.24/0.33, Calendar 0.25/0.20, Reference mobile 0.24). Async
+   sections reserve close to their settled fresh height so content
+   below does not jump; the 200px Home loading block collapsed to
+   a one-line empty state. Reserves are minimums only. */
+.home-recent .loading,.home-cards .loading{height:auto;min-height:3.5rem;}
+#homeEveryday{min-height:24rem;}
+#homeStarts{min-height:15.5rem;}
+#libRecommend{min-height:10.5rem;}
+#libDiscovery{min-height:21rem;}
+[data-night-caps]{min-height:25rem;}
+[data-night-suggestions]{min-height:8rem;}
+[data-night-queue]{min-height:7rem;}
+[data-night-report]{min-height:5rem;}
+[data-cal-body]{min-height:40rem;}
+@media (max-width:430px){
+  #homeEveryday{min-height:25rem;}
+  #homeStarts{min-height:45rem;}
+  [data-cal-body]{min-height:28rem;}
+}
+/* FIX2-SCREENS: remaining phone slivers after the row fix — bare
+   selects clipped to 42-62px (Agents, Studio episodes, Code
+   lookup) and a colour input squeezed to 6px (Calendar lists). */
+@media (max-width:760px){
+  .tool-tab-body select{min-width:min(7rem,100%);}
+  .tool-tab-body input[type="color"]{min-width:44px;flex:none;}
+}
+
+/* FIX3-SCREENS-SMOOTH (fix-and-perfect round 3): measured in Chromium
+   fresh/filled/error/slow, desktop 1280 + mobile 390. */
+/* The shared tool scroller (and chat/settings scrollers) changed width
+   by the scrollbar's 8px when async content made it scrollable,
+   rewrapping text under the reader. Reserve the gutter always. */
+.tool-view-body,.chat-scroll,.settings-body,.chat-history{scrollbar-gutter:stable;}
+/* Library/Reference/Extensions card walls (48k-60k chars of text,
+   8k-26k px tall) laid out in full on every tab switch: Skills switch
+   measured 499ms with a 469ms long task, Extensions 304ms. Off-screen
+   cards skip layout/paint until scrolled near; intrinsic size keeps
+   the scrollbar honest. */
+.lib-card,.sg-card{content-visibility:auto;contain-intrinsic-size:auto 11rem;}
+/* CLS reserves, loading-state only (:has the lone loading line), so a
+   settled or search-filtered list never keeps a blank tail. Reserve
+   past one viewport where the settled list is taller than the screen:
+   sections below then sit off-screen and cannot shift in view.
+   Measured first-open CLS before: Library 0.53, MCP mobile 0.65,
+   Reference 0.37, Workflows mobile 0.39, DevQA mobile 0.27,
+   Files mobile 0.33, Activity 0.14-0.16, Home 0.16/0.32. */
+#libSkillList:has(>p:only-child){min-height:min(78rem,115dvh);}
+[data-ref-list]:has(>p:only-child){min-height:115dvh;}
+[data-mcp-catalogue]:has(>p:only-child){min-height:min(40rem,110dvh);}
+[data-mcp-mine]:has(>p:only-child){min-height:4rem;}
+#wfTemplates:has(>p:only-child){min-height:min(52rem,115dvh);}
+#wfList{min-height:3.5rem;}
+#dqTemplates{min-height:min(28rem,110dvh);}
+#needsYou{min-height:3.5rem;}
+#liveRuns{min-height:9rem;}
+#opsStrip{min-height:2.5rem;}
+[data-email-drafts]:has(>p:only-child){min-height:6rem;}
+#homeRecent,#homeSuggestions{min-height:3.5rem;}
+/* Home setup banner inserted 133px (desktop) / 303px (mobile) above
+   settled content. Reserve only until the check settles and only
+   when no cached answer exists (home.js sets data-setup-known). */
+#homeSetup:not([data-setup-settled]):not([data-setup-known="linked"]){min-height:8.5rem;}
+@media (max-width:760px){
+  #homeSetup:not([data-setup-settled]):not([data-setup-known="linked"]){min-height:19rem;}
+}
+/* Coarse-pointer targets outside the tool body (round 2 floored the
+   body only): tab close measured 40px tall with its hit halo clipped
+   by the strip, composer Format pill squeezed to 14px wide, token
+   counter 24px tall, composer textarea 32px tall on phones. */
+@media (pointer:coarse){
+  .tab .tab-close{width:44px;height:44px;min-width:44px;min-height:44px;}
+  .composer-controls .pill-control{min-width:44px;flex:none;}
+  /* 44px hit area without growing the composer: negative block
+     margins absorb the extra height into the meta row's padding. */
+  .composer-meta .token-counter{min-height:44px;margin-top:calc(var(--space-5) * -1);margin-bottom:calc(var(--space-5) * -1);}
+  .composer-textarea{min-height:44px;}
+}
+/* Send button keyboard focus was invisible while empty (outline:none
+   base + no shadow in the disabled-looking state). */
+.send-btn:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px;}
+/* FIX3: opening the first tool tab grew the strip by 3px on phones
+   (44px close + tab padding vs the pinned Chat tab), shifting the
+   whole app down (measured CLS 0.13-0.17 from that alone). Coarse
+   tabs are exactly 44px tall with no vertical padding, close or not. */
+@media (pointer:coarse){
+  .tab{height:44px;min-height:44px;padding-top:0;padding-bottom:0;}
+  .library-tab{min-height:44px;}
+}
+@media (max-width:760px){
+  [data-night-caps]{min-height:29rem;}
+}
+/* FIX3: every history message ran fadeUp on chat open (and again as
+   content-visibility rendered it during scroll-up) — the whole
+   conversation shimmered instead of the one new message arriving.
+   Only the newest message animates. */
+.msg{animation:none;}
+.messages .msg:last-child{animation:fadeUp var(--dur-med) var(--ease);}
+/* FIX3: Knowledge header async text (stats chips, tool-servers line)
+   inserted above the open panel and pushed it 79px on phones
+   (Files CLS 0.30-0.37). Reserve their settled height. */
+#knStats{min-height:2rem;}
+#knMcp{min-height:1.5em;}
+@media (max-width:760px){
+  #knMcp{min-height:4.5em;}
+}
+/* FIX3: Knowledge lazy mounts (Files/Research/Projects) grew from a
+   one-line loading note and pushed the sections below them through
+   the viewport (Files CLS 0.30-0.37 mobile). Reserve while loading. */
+[data-kn-mount]:has(>p:only-child){min-height:min(42rem,110dvh);}
+@media (min-width:761px){
+  [data-kn-mount]:has(>p:only-child){min-height:24rem;}
+}
+
+/* FIX4-SCREENS-CLS (fix-and-perfect round 4): fresh-page CLS measured
+   on all 36 screens desktop 1280 + mobile 390. Worst remaining:
+   Security 0.135 desktop, Night 0.114 mobile, Email 0.102 desktop,
+   Workflows 0.100 mobile, Activity 0.089 mobile, Files 0.082 mobile,
+   Knowledge 0.078 mobile, Image 0.075 mobile, Settings 0.070 desktop,
+   Automations 0.070 desktop, Home 0.067 desktop, Templates 0.06,
+   Diagrams 0.059 desktop, mobile chat 0.092. Reserves below are
+   loading-state only (:has the lone loading line) or settled-height
+   minimums, so settled/filtered screens keep no blank tail. */
+/* Mobile composer: controls wrap 46px -> 94px when the model pill and
+   provider meta populate ~0.5s after open, growing the composer
+   102 -> 150px and shifting the whole chat (CLS 0.051 alone).
+   Reserve the settled two-row height from first paint. */
+@media (min-width:641px) and (max-width:760px){
+  .composer-controls{min-height:5.875rem;align-content:flex-start;}
+}
+/* FIX5-CHAT-VOICE: at phone widths the settled controls are 78px
+   (meta shares Format's slim row), so the reserve follows. */
+@media (max-width:640px){
+  .composer-controls{min-height:4.875rem;align-content:flex-start;}
+}
+/* Knowledge: the section tab row is assembled after first paint and
+   pushed the open panel down 79px on phones (CLS 0.053 on every
+   Knowledge screen). The shell now renders a same-height reserve
+   that assembly removes; stats chips settle at 65px on phones,
+   taller than the round-3 2rem reserve. */
+.kn-tabs-reserve{height:2.5rem;}
+@media (pointer:coarse){
+  .kn-tabs-reserve{height:2.75rem;}
+  #knStats{min-height:4.1rem;}
+}
+/* Security catalog settles ~1,543px tall on phones from a one-line
+   loading note, pushing New run / Past checks through the viewport
+   (desktop CLS 0.135). Reserve past one viewport while loading. */
+#secCatalog:has(>p:only-child){min-height:min(60rem,110dvh);}
+#secAllowList:has(>p:only-child),#secRuns:has(>p:only-child){min-height:3.5rem;}
+/* Email: message list loading -> empty state grew the layout 43px
+   and pushed Drafts down (desktop CLS 0.102); status lines insert
+   text above panels. Reserve list + status line heights. */
+[data-email-list]:has(>p:only-child){min-height:9rem;}
+[data-email-list-status],[data-email-drafts-status],[data-email-count]{min-height:1.2em;}
+.email-nav select{width:min(11rem,100%);flex:none;}
+@media (min-width:761px){.email-toolbar,.email-nav{flex-wrap:nowrap;}}
+/* Settings About body loading -> 266px desktop / 369px mobile pushed
+   Shortcuts down (CLS 0.070 desktop). */
+[data-about-body]:has(>p:only-child){min-height:16.6rem;}
+@media (max-width:760px){
+  [data-about-body]:has(>p:only-child){min-height:23rem;}
+}
+/* Home: everyday section settles 486px desktop (reserve was 24rem);
+   suggested starts settle taller than the 15.5rem desktop reserve. */
+#homeEveryday{min-height:30.4rem;}
+@media (min-width:761px){
+  #homeStarts{min-height:15.5rem;}
+  #homeStarts:has(>.loading:only-child){min-height:15.5rem;}
+}
+/* Night: scheduler line inserts 37px desktop / 74px mobile above the
+   caps section. Reserve its settled height from first paint. */
+[data-night-scheduler]{min-height:2.4rem;}
+@media (max-width:760px){
+  [data-night-scheduler]{min-height:4.7rem;}
+}
+/* Activity: Needs-you / live-runs / ops strip settle at different
+   heights than their loading lines (mobile CLS 0.089). */
+#needsYou:has(>p:only-child){min-height:3.5rem;}
+#liveRuns:has(>p:only-child){min-height:9rem;}
+#opsStrip{min-height:2.5rem;}
+@media (max-width:760px){
+  #opsStrip{min-height:2.5rem;}
+}
+/* Workflows: list loading -> empty state and template cards settle
+   far below the fold; keep sections below off-screen while loading
+   (mobile CLS 0.100). */
+#wfList:has(>p:only-child){min-height:4.4rem;}
+@media (max-width:760px){
+  #wfList:has(>p:only-child){min-height:6rem;}
+}
+/* Templates / Automations: async sections bounce as each leg lands
+   (CLS 0.05-0.07). Loading-state reserves near settled height. */
+#libMyPrompts:has(>.loading:only-child){min-height:6.5rem;}
+@media (max-width:760px){#libMyPrompts:has(>.loading:only-child){min-height:10.2rem;}}
+/* Diagrams: builder controls insert above the editor (CLS 0.059
+   desktop). Reserve the editor row while it is empty. */
+.diagrams-editor-row:empty{min-height:11.25rem;}
+/* Image: engine line inserts above the gallery (mobile CLS 0.075). */
+#studioStyle{min-width:min(10rem,100%);}
+.image-studio-form .image-gen-row{min-height:2.75rem;}
+/* Engineering: pipeline list loading -> empty (mobile bounce). */
+#engList:has(>p:only-child){min-height:3.5rem;}
+/* Knowledge Files mount: desktop reserve 24rem overshot the settled
+   panel and bounced sections up (desktop CLS 0.077). */
+@media (min-width:761px){
+  [data-kn-mount]:has(>p:only-child){min-height:min(42rem,110dvh);}
+}
+/* Email layout oscillated 417<->423px as list/count legs landed,
+   shifting Drafts 6px (CLS 0.116 from that alone, desktop). */
+@media (min-width:761px){.email-layout{min-height:26.45rem;}}
+
+/* FIX5-SCREENS (fix-and-perfect round 5): CLS toward <0.05, measured
+   fresh-page desktop 1280 + mobile 390, normal and 700ms-delayed API.
+   The big win is in surface.js (enhance before paint); these are the
+   remaining measured bounces. Reserves are loading-state or settled
+   minimums, so settled screens keep no large blank tail. */
+/* Knowledge header (mobile): stats chips arrived with width and
+   wrapped to a new row, pushing tabs + panel down 58px (slow-API
+   CLS 0.041). Give the stats their own row from first paint; the
+   round-4 height reserve then holds the whole header. */
+@media (max-width:760px){
+  #knStats{flex:1 1 100%;}
+}
+/* Files mount: generic 110dvh reserve (672px) overshot the settled
+   empty Files panel (about 343px desktop / 563px mobile after the
+   status line stopped skeletonising), so Ask/Add sections bounced
+   into view (desktop CLS 0.048-0.082). Reserve the settled height
+   for Files only; other mounts have nothing below them. */
+[data-kn-mount="files"]:has(>p:only-child){min-height:35.5rem;}
+@media (min-width:761px){
+  [data-kn-mount="files"]:has(>p:only-child){min-height:21.5rem;}
+}
+/* Files project status settles empty; keep one plain line reserved
+   so "Loading projects…" does not collapse the form below it. */
+[data-project-status]{min-height:1.2em;}
+/* Image availability (mobile): "Check again" appearing wrapped the
+   row and pushed the gallery down 45px (slow-API CLS 0.069). Keep
+   text and button on one row and reserve the settled two/three-line
+   height. */
+@media (max-width:760px){
+  .image-studio-form .image-avail-row{flex-wrap:nowrap;min-height:3.6rem;}
+  .image-avail-row #studioStatusRetry{flex:none;}
+}
+/* Diagrams catalogue picker: chips settle about 328px tall in the
+   desktop controls column from a 62px skeleton, pushing the editor
+   down 266px (slow-API CLS 0.034). Reserve while loading. */
+@media (min-width:761px){
+  [data-diag-picker]:has(>p:only-child){min-height:20.5rem;}
+}
+/* Auth slow-start: the still-starting sentence stretched the loading
+   card 226px -> 644px (CLS 0.032 on a slow backend). Fix the card
+   width and reserve the wrapped message height. */
+.auth-loading{width:min(92vw,26rem);box-sizing:border-box;}
+.auth-loading-sub{min-height:2.8em;}
+/* Diagrams stage: preview re-render grew the panel (119px) and the
+   async Tweaks panel inserted below it (62px), bouncing Save/Open
+   actions on every open and while typing (mobile CLS 0.050). A
+   fixed-height preview scrolls inside; Tweaks/status reserve their
+   settled height. */
+.diag-stage .diagrams-preview{height:18rem;}
+.diag-stage [data-diag-tweaks]{min-height:3.9rem;}
+[data-diag-saved-status]{min-height:1.2em;}
+
+/* FIX6-SCREENS (fix-and-perfect round 6): filled-account CLS.
+   Measured filled+slow: Home 0.333 (12 note cards grew the notes
+   list 19px -> 411px and pushed everything below off screen).
+   Reserves below match the settled layout; skeleton cards/rows
+   are shaped like the content they stand in for, and loaders
+   remember how many rows settled last time so a returning
+   account reserves its own shape, not the empty state's. */
+/* Icon font swap: a glyph's fallback width differs from the real
+   glyph, so tab labels and buttons shifted ~14px when the subset
+   font landed. One fixed icon box everywhere keeps rows still. */
+i.fa-solid,i.fa-regular,i.fa-brands{width:1.25em;text-align:center;}
+/* Knowledge header: stats chips arriving pushed Export 312px
+   right. Stats take the free space; Export stays pinned. */
+.kn-stats{flex:1 1 auto;min-width:0;}
+/* Welcome: caption + shloka are filled by JS after first paint
+   and pushed Begin down. Reserve their settled lines. */
+.auth-welcome-figure figcaption{min-height:1.2em;}
+.auth-welcome-shloka{min-height:7.5rem;}
+.auth-card--returning .auth-welcome-shloka,.auth-card--plain .auth-welcome-shloka{min-height:0;}
+/* Skeleton shapes matching settled cards/rows. */
+.sg-skel-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(16rem,100%),1fr));gap:var(--space-6);}
+.sg-skel-card{height:10rem;border:1px solid var(--border-soft);border-radius:var(--radius-md);
+  background:var(--surface-sunken);opacity:.55;animation:sg-skeleton-pulse 2.2s var(--ease) infinite alternate;}
+.sg-skel-rows{display:flex;flex-direction:column;gap:var(--space-4);}
+.sg-skel-row{height:2.75rem;border-radius:var(--radius-sm);
+  background:var(--surface-sunken);opacity:.55;animation:sg-skeleton-pulse 2.2s var(--ease) infinite alternate;}
+.sg-skel-note{height:5.1rem;border:1px solid var(--border-soft);border-radius:var(--radius-md);
+  background:var(--surface-sunken);opacity:.55;animation:sg-skeleton-pulse 2.2s var(--ease) infinite alternate;}
+/* Home notes/activity: capped first page (5 notes, 6 activity
+   lines) with skeleton notes shaped like settled cards. */
+[data-qn-list] .sg-skel-rows{margin-top:var(--space-4);}
+[data-activity] .sg-skel-row{height:1.15rem;}
+[data-activity] .sg-skel-rows{gap:var(--space-2);}
+@media (max-width:760px){.sg-skel-note{height:6.2rem;}}
+/* Composer: the model name arriving grew the selector 26px and
+   pushed attach/mic/More/send sideways. Reserve its width. */
+@media (min-width:641px){
+  .composer-controls .model-selector-btn{min-width:9.5rem;justify-content:flex-start;}
+}
+/* Telling strip: a remembered strip reserves its height from
+   first paint until the collect settles, instead of inserting
+   above the conversation and pushing it down. */
+.telling-strip.sg-reserve{min-height:var(--sg-telling-h,3.5rem);}
+/* Activity: crew list starts as an empty div, then the empty
+   state lands 66px tall and pushes Start-a-team down in 6px
+   steps with the ops strip skeleton. Reserve settled heights. */
+[data-crew-list]{min-height:3.2rem;}
+#opsStrip{min-height:2.4rem;}
+@media (max-width:760px){
+  [data-crew-list]{min-height:4.2rem;}
+  #opsStrip{min-height:2.6rem;}
+  #needsYou:has(>p:only-child){min-height:3.6rem;}
+}
+/* Agents: My-agents loading line -> empty state grew the panel
+   76px and pushed Delegate down. Reserve the empty height;
+   filled accounts get remembered skeleton cards instead. */
+#hubMine:has(>.settings-hint:only-child){min-height:5.5rem;}
+/* Security: allowlist reserve overshot the one-line empty state
+   on desktop (56px reserved, 19px settled) and bounced Scope
+   check up; scope output reserves its one plain line. */
+@media (min-width:761px){
+  #secAllowList:has(>p:only-child),#secRuns:has(>p:only-child){min-height:1.4rem;}
+}
+#secScopeOut{min-height:1.6rem;}
+/* Image availability: settled words wrap to four lines on a
+   phone (74px) from the one-line checking note; reserve them. */
+.image-avail-row{min-height:2.4rem;align-items:flex-start;}
+@media (max-width:760px){
+  .image-studio-form .image-avail-row{min-height:4.8rem;}
+}
+/* Home setup banner: known-no-model banner paints first, then
+   the providers check re-renders it 17px shorter and shifts
+   everything below. Reserve the settled banner height. */
+#homeSetup[data-setup-known="none"]{min-height:8.5rem;}
+@media (max-width:760px){#homeSetup[data-setup-known="none"]{min-height:16.5rem;}}
+/* Auth loading dots grew the centred line each step and shifted
+   the words sideways; reserve the dots' width. */
+.auth-loading-text::after{display:inline-block;width:1.1em;text-align:left;}
+/* Active tab bolding grew the tab 14px and shifted its label and
+   the + button; background, border and accent icon already mark
+   the active tab without a width change. */
+.tab-active{font-weight:500;}
+/* Projects: project select widened when options landed and the
+   list line inserted above the form (fresh CLS 0.024). Reserve
+   the select width and the list line. */
+[data-project-list]{min-height:1.7rem;}
+.library>label>select.provider-key-input{min-width:14rem;}
+/* Skills: search status arriving shrank the toolbar and pulled
+   the card grid up 62px (fresh CLS 0.024). Reserve its height. */
+.lib-toolbar{min-height:2.8rem;align-items:center;}
+[data-search-status]{min-height:1.2em;}
+/* Touch screens: 12px field text is hard to read and makes
+   phones zoom on focus. Fields use 16px on coarse pointers;
+   44px target heights already reserve the taller line. */
+@media (pointer:coarse){
+  input,select,textarea{font-size:var(--text-input-mobile);}
+}
+/* Files/Projects: project selects widened to the longest project
+   name when options landed, wrapping the toolbar and pushing
+   sections down (filled Files CLS 0.166, Projects 0.105). */
+[data-file-scope],[data-upload-project]{width:14rem;max-width:100%;}
+.library>label>select.provider-key-input{width:16rem;max-width:100%;}
+[data-project-list] .sg-skel-row{list-style:none;margin-bottom:var(--space-3);}
+/* Sidebar chat rows were 37px tall on phones with a filled
+   history; touch rows are 44px. */
+@media (pointer:coarse){
+  .chat-item{min-height:44px;}
+}
+/* Knowledge graph/memory rows: filled chat rows were 18px tall
+   on phones. Touch rows are 44px. */
+@media (pointer:coarse){
+  .kn-graph-text button,.kn-mem-list button,.kn-mem-list a{min-height:44px;}
+}
+
+/* FIX7-UIUX: measured accessibility repairs (probe_fix7_uiux.py).
+   Placeholder words used the browser default grey:
+   4.38:1 on light fields, 3.48:1 on sunken fields, 3.26/2.84:1 in
+   dark — below AA everywhere. The tertiary text token measures
+   5.72:1 (light, sunken) and 5.38:1 (dark, sunken). */
+::placeholder{color:var(--text-tertiary);opacity:1;}
+/* Field boundaries were hairline --border (1.27–1.41:1 against the
+   paper): a low-vision user could not find the box to type in.
+   A warm pencil mix reaches >=3:1 (WCAG non-text) in both themes
+   without turning every panel border heavy. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+select,textarea{
+  border-color:color-mix(in srgb,var(--text-tertiary) 60%,var(--border));
+}
+/* Sign-in measured 40px tall and Forgot password 40px at 360px;
+   the primary action on the first screen meets the 44px floor. */
+.auth-submit{min-height:44px;}
+.auth-forgot-link .auth-link-btn{min-height:44px;}
+/* The composer Format pill is deliberately 28px tall on phones so
+   the collapsed composer stays one calm row (owner-approved);
+   give it a 44px hit area with a halo instead of growing the row,
+   the same pattern as the tab close button. */
+@media (pointer:coarse){
+  .composer-controls>[data-format-toggle].pill-control{position:relative;}
+  .composer-controls>[data-format-toggle].pill-control::after{
+    content:"";position:absolute;inset:-8px 0;}
+  .format-bar-btn{min-width:44px;min-height:44px;}
+}
+/* Skip link slid from top:-100% (a whole page-height travel);
+   it now rests just above the viewport and settles in place. */
+.skip-link{top:10px;transform:translate(-50%,-300%);}
+.skip-link:focus{transform:translate(-50%,0);}
+.auth-welcome-greeting{font-size:var(--text-body);font-weight:400;}

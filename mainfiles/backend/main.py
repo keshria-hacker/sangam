@@ -2,6 +2,7 @@
 main.py — application entrypoint. Run with:
     uvicorn main:app --reload --port 8001
 """
+import os
 import re
 import sys
 import time
@@ -33,6 +34,12 @@ from .middleware.request_id import RequestIDMiddleware
 from .ratelimit import RateLimitMiddleware
 from .security import EncryptionError
 from .skills.api_skills import router as skills_router
+# FIX6 seam: hook-approval + security tables must register with
+# Base.metadata at import (188 tables); deferring their modules
+# dropped 6 tables from fresh-DB create_all. Self import cost is
+# ~27 ms; the heavy tool/skill machinery stays lazy.
+from . import hooks as _hooks  # noqa: F401
+from . import security_guardrails as _security_guardrails  # noqa: F401
 
 # Configure loguru for production-ready structured logs.
 # P9-PERF: enqueue=True moves formatting + sink I/O to loguru's
@@ -70,7 +77,11 @@ logger.remove()
 _add_log_sink(
     sys.stdout,
     format="<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level>",
-    level="INFO",
+    # FIX7-SUBMIT: the console a person watches stays calm — warnings
+    # and errors only (per-request INFO lines flooded the demo/start
+    # window); the file sink below keeps full DEBUG detail, and
+    # SANGAM_LOG_LEVEL=INFO restores the verbose console.
+    level=os.environ.get("SANGAM_LOG_LEVEL", "WARNING").upper(),
     colorize=True,
     diagnose=False,
     backtrace=False,
@@ -161,17 +172,23 @@ def startup_banner(env: dict | None = None) -> str:
             "press Ctrl+C here to stop it.")
 
 
-def _warm_first_chat_paths(delay_seconds: float = 5.0) -> None:
+def _warm_first_chat_paths(delay_seconds: float = 1.0) -> None:
     """Warm the first chat turn's lazy imports in the background.
 
     WB-STARTUP profile: the first message after opening Sangam paid
     memory recall opening Chroma (~6.7 s cumulative here), the RAG
     client and tiktoken encoding load (~1.3 s) before the first
     token, even for a brand-new account with no memories. Those
-    imports are deliberately lazy at startup; warming them a few
-    seconds after the banner — while the user is on the welcome /
+    imports are deliberately lazy at startup; warming them just
+    after the banner — while the user is on the welcome /
     sign-in screen — keeps startup fast and makes the first chat
     behave like every later one (0.26-0.61 s measured warm).
+    FIX2-PERF: delay 5 s -> 1 s. A user who signs in and sends
+    "hi" quickly reached the first chat before the 5 s delay plus
+    the multi-second Chroma open had finished, so the warm-up raced
+    the first message instead of preceding it; starting at 1 s
+    spends the CPU during welcome/sign-in (light) rather than
+    during the first reply (heavy).
     Best-effort per part; never raises.
     """
     import time as _time
@@ -196,6 +213,15 @@ def _warm_first_chat_paths(delay_seconds: float = 5.0) -> None:
         _get_encoding_for_model("default")
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"Tokenizer warm-up skipped: {exc}")
+    try:
+        # FIX6-SPEED: tool machinery (builtin registry + executor +
+        # hooks) left the startup import; warm it here, during
+        # welcome/sign-in, so the first tool-capable chat turn does
+        # not pay it inline. Plain chat never waits on this.
+        from .tools import builtin as _builtin_tools  # noqa: F401
+        from .tools import executor as _tool_executor  # noqa: F401
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"Tool warm-up skipped: {exc}")
     logger.debug("First-chat paths warmed")
 
 
@@ -319,7 +345,7 @@ class RequestLoggingMiddleware:
                     (b"x-request-id", request_id.encode("latin-1")),
                     (b"x-process-time", f"{process_time:.4f}".encode()),
                     (b"x-content-type-options", b"nosniff"),
-                    (b"x-xss-protection", b"1; mode=block"),
+                    (b"x-xss-protection", b"0"),
                 ]
                 if b"x-frame-options" not in present:
                     headers.append((b"x-frame-options", b"DENY"))
@@ -403,7 +429,7 @@ class RequestLoggingMiddleware:
         response.headers["X-Process-Time"] = f"{process_time:.4f}"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["X-XSS-Protection"] = "0"
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
 
@@ -449,8 +475,13 @@ def create_app() -> FastAPI:
         for origin in _os.environ.get("SANGAM_EXTRA_ORIGINS", "").split(",")
         if origin.strip() and "*" not in origin
     ]
-    _cors_origins = list(dict.fromkeys([*settings.ALLOWED_ORIGINS, *_extra_origins]))
-    _csp_connect = " ".join(["'self'", "http://127.0.0.1:8001", "http://localhost:8001", "ws:", *_extra_origins])
+    # FIX6-SEC: a wildcard in ALLOWED_ORIGINS is dropped the same
+    # way (SG-0152): with allow_credentials, a reflected wildcard
+    # would let any site call the API with the owner's cookies.
+    _cors_origins = list(dict.fromkeys([
+        origin for origin in
+        [*settings.ALLOWED_ORIGINS, *_extra_origins]
+        if isinstance(origin, str) and "*" not in origin]))
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # D-OPT9-7: a fresh startup reports only its own skipped
@@ -612,10 +643,16 @@ def create_app() -> FastAPI:
                     _startup_warning("MCP servers", exc)
             # Phase 3: workflow scheduler loop (opt-in via env, off in tests).
 
-            from .workflows import start_workflow_scheduler
+            # FIX7-REL: guarded like every sibling step — this was
+            # the one unguarded step, so its failure killed every
+            # reconcile and loop after it in this background task.
+            try:
+                from .workflows import start_workflow_scheduler
 
-            app.state.deferred_loop_tasks.append(
-                    _asyncio.create_task(start_workflow_scheduler()))
+                app.state.deferred_loop_tasks.append(
+                        _asyncio.create_task(start_workflow_scheduler()))
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("workflow scheduler", exc)
             # P3-3: run-trigger scheduler loop (opt-in via
             # SANGAM_RUN_TRIGGERS=1, off by default — no silent scheduled
             # runs). Best-effort — startup never fails on it.
@@ -679,6 +716,37 @@ def create_app() -> FastAPI:
                                 "marked interrupted.", _interrupted_crews)
             except Exception as exc:  # noqa: BLE001
                 _startup_warning("crew recovery", exc)
+            # FIX6-REL: backup runs left ``running`` by a crash are
+            # marked failed the same way (stale window inside, so a
+            # live backup in another process is never falsely
+            # failed). Best-effort — startup never fails on it.
+            try:
+                from .backup_jobs import reconcile_stale_backup_runs
+                from .database import AsyncSessionLocal as _BackupSession
+
+                async with _BackupSession() as _backup_db:
+                    _stale_backups = await reconcile_stale_backup_runs(
+                        _backup_db)
+                if _stale_backups:
+                    logger.info("{} unfinished backup(s) from last time "
+                                "were marked interrupted.", _stale_backups)
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("backup recovery", exc)
+            # FIX7-REL: media/crawl/automation rows left pending or
+            # running by a crash settle the same way (stale window
+            # inside; fresh and checkpoint-paused rows untouched).
+            # Best-effort — startup never fails on it.
+            try:
+                from .database import AsyncSessionLocal as _JobSession
+                from .job_recovery import reconcile_stale_jobs
+
+                async with _JobSession() as _job_db:
+                    _stale_jobs = await reconcile_stale_jobs(_job_db)
+                if _stale_jobs:
+                    logger.info("{} unfinished job(s) from last time "
+                                "were marked interrupted.", _stale_jobs)
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("job recovery", exc)
             # P7-8: calendar reminder + subscription-refresh loop
             # (minutely; off in TEST_MODE, where tests drive it directly).
             try:
@@ -773,14 +841,22 @@ def create_app() -> FastAPI:
                     and _os.environ.get("SANGAM_FIRST_CHAT_WARM") != "0"):
                 app.state.first_chat_warm_task = _asyncio.create_task(
                     _asyncio.to_thread(_warm_first_chat_paths))
+                # FIX6-SPEED: preload the saved default local model
+                # now, at backend start — earlier than the frontend
+                # app-open warm by a whole page load + sign-in.
+                from .providers.ollama import warm_saved_default_local_model
+
+                app.state.local_model_warm_task = _asyncio.create_task(
+                    warm_saved_default_local_model())
         except Exception as exc:  # noqa: BLE001
             _startup_warning("first-chat warm-up", exc)
         # print(), not logger: the banner is user-facing console
         # output, and the log redactor (rightly) redacts IPv4
         # addresses in log records — through the logger the address
         # to open came out as http://[REDACTED]:8001.
+        # FIX7-SUBMIT: exactly one banner line on the console (the old
+        # logger.info twin printed "Sangam is running" twice).
         print(startup_banner(), flush=True)
-        logger.info("Sangam is running.")
         yield
         # P41-PERF: stop the deferred startup + every loop it started.
         if app.state.deferred_startup_task is not None:
@@ -828,18 +904,25 @@ def create_app() -> FastAPI:
         as the ``response.headers[...] = ...`` assignments did.
         """
 
-        _CSP = (
-            "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; "
-            "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
-            "img-src 'self' data: blob:; "
-            "font-src 'self' data:; "
-            "connect-src " + _csp_connect + "; "
-            "object-src 'none'; "
-            "frame-ancestors 'none'; "
-            "base-uri 'self'; "
-            "form-action 'self'"
-        ).encode("latin-1")
+        # FIX6-SEC: one shared builder with the static fast path
+        # (lan_pairing.app_content_security_policy) — no cdnjs, no
+        # 'unsafe-eval', no bare ws:; docs paths get DOCS_CSP.
+        from .lan_pairing import (
+            DOCS_CSP as _DOCS_CSP_TEXT,
+        )
+        from .lan_pairing import (
+            PERMISSIONS_POLICY as _PP_TEXT,
+        )
+        from .lan_pairing import _is_docs_path as _is_docs
+
+        _docs_path = staticmethod(_is_docs)
+        from .lan_pairing import (
+            app_content_security_policy as _build_csp,
+        )
+
+        _CSP = _build_csp(_extra_origins).encode("latin-1")
+        _DOCS_CSP = _DOCS_CSP_TEXT.encode("latin-1")
+        _PERMISSIONS_POLICY = _PP_TEXT.encode("latin-1")
 
         def __init__(self, app) -> None:
             self.app = app
@@ -853,11 +936,12 @@ def create_app() -> FastAPI:
                 if message["type"] == "http.response.start":
                     forced = {
                         b"x-content-type-options": b"nosniff",
-                        b"x-xss-protection": b"1; mode=block",
-                        b"permissions-policy": (
-                            b"accelerometer=(), camera=(), geolocation=(self), "
-                            b"gyroscope=(), magnetometer=(), microphone=(), "
-                            b"payment=(), usb=()"),
+                        # FIX6-SEC: the legacy XSS auditor is gone
+                        # from modern browsers and "1; mode=block"
+                        # was itself exploitable in old ones; 0 is
+                        # the current guidance (CSP does the work).
+                        b"x-xss-protection": b"0",
+                        b"permissions-policy": self._PERMISSIONS_POLICY,
                     }
                     # HSTS - only in production
                     if settings.ENV == "production":
@@ -870,7 +954,10 @@ def create_app() -> FastAPI:
                     present = {k.lower() for k, _v in headers}
                     headers += list(forced.items())
                     if b"content-security-policy" not in present:
-                        headers.append((b"content-security-policy", self._CSP))
+                        csp = (self._DOCS_CSP
+                               if self._docs_path(scope.get("path", ""))
+                               else self._CSP)
+                        headers.append((b"content-security-policy", csp))
                     if b"x-frame-options" not in present:
                         headers.append((b"x-frame-options", b"DENY"))
                     if b"referrer-policy" not in present:
@@ -916,7 +1003,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-History-Cursor", "Content-Disposition", "ETag"],  # P40-PERF: polling ETags readable cross-origin (desktop :5500 -> :8001)
+        expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-Models-Stale", "X-Sangam-History-Cursor", "Content-Disposition", "ETag"],  # P40-PERF: polling ETags readable cross-origin (desktop :5500 -> :8001)
     )
 
     # P5-B: gzip JSON responses (chat list/history are 22-150 KB
@@ -995,12 +1082,36 @@ def create_app() -> FastAPI:
                 details={"errors": errors}),
         )
 
+    # FIX2-REL: a pydantic ValidationError raised inside a handler
+    # (a model constructed from raw user input, e.g. PaginationParams
+    # before its offset clamp) is a client-input problem, not a 500.
+    # Same plain 422 envelope as RequestValidationError; only
+    # loc/msg/type per error, never the submitted value.
+    from pydantic import ValidationError as _PydanticValidationError
+
+    @app.exception_handler(_PydanticValidationError)
+    async def pydantic_validation_handler(request: Request, exc: _PydanticValidationError):
+        from .contracts import correlation_id_for, http_error_body
+
+        errors = [
+            {"loc": list(err.get("loc", ())), "msg": err.get("msg", ""),
+             "type": err.get("type", "")}
+            for err in exc.errors()
+        ]
+        return JSONResponse(
+            status_code=422,
+            content=http_error_body(
+                422, "Request validation failed",
+                correlation_id=correlation_id_for(request),
+                details={"errors": errors}),
+        )
+
     # D-STAB14-8: a bad/missing MASTER_KEY is a server misconfiguration,
     # not a per-request failure — it must surface as a named 503, not a
     # generic 500. EncryptionError's messages name the misconfiguration
     # ("MASTER_KEY not set. Generate one with: ..." /
-    # "Invalid MASTER_KEY: Fernet key must be 32 url-safe
-    # base64-encoded bytes.") and carry no key material, so they are
+    # "Invalid MASTER_KEY (not a valid Fernet key): Fernet key
+    # must be 32 url-safe base64-encoded bytes.") and carry no key material, so they are
     # safe to return. Without this handler the RequestLoggingMiddleware
     # 500 path swallows the cause (verified live: PUT provider key with
     # run_smoke.sh's placeholder key answered 500 "Internal server
@@ -1014,6 +1125,88 @@ def create_app() -> FastAPI:
             status_code=503,
             content=http_error_body(503, str(exc),
                                     correlation_id=correlation_id_for(request)),
+        )
+
+    # FIX4-REL: storage failures and write conflicts are user-actionable
+    # states, not generic 500s. Measured before: disk-full save,
+    # read-only login and a locked write (after a 30 s hang) all
+    # answered 500 "Internal server error"; 7 of 8 concurrent
+    # same-username registrations 500'd on the unique race. Plain
+    # recovery wording, whether it saved, no raw SQL/paths. Routes
+    # that handle these errors themselves are unaffected — handlers
+    # only see what escapes a route.
+    from sqlalchemy.exc import IntegrityError as _IntegrityError
+    from sqlalchemy.exc import OperationalError as _OperationalError
+
+    @app.exception_handler(_OperationalError)
+    async def operational_error_handler(request: Request, exc: _OperationalError):
+        from .contracts import correlation_id_for, http_error_body
+        from .database import plain_db_error
+
+        logger.warning("Database operational error on {} {}: {}",
+                       request.method, request.url.path, exc)
+        plain = plain_db_error(exc)
+        status, message = plain if plain is not None else (
+            503, "Sangam's database could not complete this, so it "
+                 "was not saved. Try again; if it keeps happening, "
+                 "restart Sangam.")
+        # FIX5-REL: a locked/busy database is retryable soon; say
+        # when, so clients (and the phone) back off instead of
+        # hammering or hanging. The busy wait itself is bounded
+        # (database.SQLITE_BUSY_TIMEOUT_SECONDS, was 30 s).
+        headers = ({"Retry-After": "5"}
+                   if "was busy with another write" in message else None)
+        return JSONResponse(
+            status_code=status,
+            content=http_error_body(
+                status, message,
+                correlation_id=correlation_id_for(request)),
+            headers=headers,
+        )
+
+    @app.exception_handler(_IntegrityError)
+    async def integrity_error_handler(request: Request, exc: _IntegrityError):
+        from .contracts import correlation_id_for, http_error_body
+
+        logger.warning("Database integrity conflict on {} {}: {}",
+                       request.method, request.url.path, exc)
+        return JSONResponse(
+            status_code=409,
+            content=http_error_body(
+                409, "That already exists or conflicts with something "
+                     "already saved, so nothing new was saved. "
+                     "Refresh and try again.",
+                correlation_id=correlation_id_for(request)),
+        )
+
+    @app.exception_handler(OSError)
+    async def os_error_handler(request: Request, exc: OSError):
+        # Only the storage classes get plain wording; every other
+        # OSError keeps the generic 500 path (re-raised into the
+        # logging middleware) so real bugs stay loud.
+        import errno as _errno
+
+        from .contracts import correlation_id_for, http_error_body
+
+        if exc.errno in (_errno.ENOSPC, _errno.EDQUOT):
+            status, message = 507, (
+                "Your disk is full, so Sangam could not save this. "
+                "Nothing from this request was saved. Free some "
+                "space, then try again.")
+        elif exc.errno == _errno.EROFS:
+            status, message = 503, (
+                "The disk Sangam saves to is read-only right now, "
+                "so this could not be saved. Make it writable, "
+                "then try again.")
+        else:
+            raise exc
+        logger.warning("Storage OSError on {} {}: {}",
+                       request.method, request.url.path, exc)
+        return JSONResponse(
+            status_code=status,
+            content=http_error_body(
+                status, message,
+                correlation_id=correlation_id_for(request)),
         )
 
     # Add CSRF validation middleware (after CORS, before protected routes).
@@ -1046,6 +1239,18 @@ def create_app() -> FastAPI:
 
     app.add_middleware(CsrfMiddleware)
 
+    # FIX6-SEC: whole-app Host validation, outermost (added last):
+    # a DNS-rebinding name is refused 400 before CSRF, the LAN gate,
+    # static serving or routing. Loopback/LAN-IP/hostname/Tailscale
+    # shapes pass with no configuration; a custom public hostname
+    # passes only when the operator named it (SANGAM_ALLOWED_HOSTS,
+    # SANGAM_EXTRA_ORIGINS, or ALLOWED_ORIGINS). See lan_pairing.
+    from .lan_pairing import HostValidationMiddleware, allowed_hosts_from_env
+
+    app.add_middleware(
+        HostValidationMiddleware,
+        allowed=allowed_hosts_from_env(
+            _extra_origins, settings.ALLOWED_ORIGINS))
 
     # D-P4-E4-1: /health and / are registered BEFORE the included
     # routers, so the readiness probe matches without walking
@@ -1053,8 +1258,27 @@ def create_app() -> FastAPI:
     # fast while the router warm-up runs in the background.
     # --- Enhanced Health Endpoint ---
     @app.get("/health")
-    async def health_check():
-        """Comprehensive health check with dependency status."""
+    async def health_check(request: Request = None):
+        """Comprehensive health check with dependency status.
+
+        FIX5-SEC: the detailed body (version, feature flags,
+        extension/MCP inventory, circuit breakers, database and
+        Ollama state) is loopback-only (peer + Host, so a
+        DNS-rebinding site cannot read it either). Any other
+        caller — a LAN device with LAN on, a pairing/health
+        probe — gets plain liveness, the same shape as
+        /api/health, with no dependency detail and no database
+        probe to hammer. The laptop/launcher probe is loopback
+        and keeps the full readiness answer.
+        """
+        from .lan_pairing import is_trusted_loopback
+
+        client_host = request.client.host if request and request.client else None
+        host_header = request.headers.get("host") if request else None
+        if not is_trusted_loopback(client_host, host_header):
+            return JSONResponse(
+                content={"status": "ok", "app": settings.APP_NAME},
+                status_code=200)
         from sqlalchemy import text
 
         from .database import engine
@@ -1086,7 +1310,11 @@ def create_app() -> FastAPI:
                 await conn.execute(text("SELECT 1"))
             checks["database"] = "connected"
         except Exception as exc:
-            checks["database"] = f"error: {exc}"
+            # FIX4-REL: /health is unauthenticated; the raw exception
+            # can carry the database path/URL. Plain state here, the
+            # detail stays in server logs.
+            logger.warning("Health database check failed: {}", exc)
+            checks["database"] = "error"
             checks["status"] = "degraded"
 
         # Check Ollama (if configured) — OPT-3 (D-OPT3-3): serve the
@@ -1135,7 +1363,15 @@ def create_app() -> FastAPI:
         # API clients (Accept without text/html) keep the JSON info.
         if "text/html" in (request.headers.get("accept") or ""):
             return _frontend_file_response("index.html", request)
-        return {"app": settings.APP_NAME, "status": "running", "docs": "/docs"}
+        # FIX5-SEC: do not advertise the loopback-only docs
+        # surface to LAN/rebinding callers.
+        from .lan_pairing import is_trusted_loopback
+
+        client_host = request.client.host if request.client else None
+        if is_trusted_loopback(client_host, request.headers.get("host")):
+            return {"app": settings.APP_NAME, "status": "running",
+                    "docs": "/docs"}
+        return {"app": settings.APP_NAME, "status": "running"}
 
     # Public endpoints first (no auth required)
     app.include_router(public_router, prefix=settings.API_PREFIX)

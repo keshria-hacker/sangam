@@ -134,6 +134,16 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
 
   async function runCommand(command) {
     if (!command) return;
+    // FIX7-CHAT: the caret may have moved since the menu opened
+    // (click / arrows). Slicing from the stale token start to the
+    // new caret deleted the draft between them — refuse instead.
+    const caret = textarea.selectionStart ?? textarea.value.length;
+    const token = tokenStart >= 0 ? textarea.value.slice(tokenStart, caret) : '';
+    if (!/^\/[a-zA-Z0-9-]*$/.test(token)
+        || (tokenStart > 0 && !/\s/.test(textarea.value[tokenStart - 1]))) {
+      close();
+      return;
+    }
     if (command.available && !command.available()) {
       close();
       return;
@@ -167,7 +177,8 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   textarea.addEventListener('input', () => {
     const pos = textarea.selectionStart ?? textarea.value.length;
     const beforeCursor = textarea.value.slice(0, pos);
-    const match = /(?:^|\s)\/([a-z0-9-]*)$/.exec(beforeCursor);
+    // FIX7-CHAT: capitals count too — /Image closed the menu.
+    const match = /(?:^|\s)\/([a-zA-Z0-9-]*)$/.exec(beforeCursor);
     if (!match) { close(); return; }
     tokenStart = pos - match[1].length - 1;
     const query = match[1].toLowerCase();
@@ -177,7 +188,10 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   }, { signal });
 
   textarea.addEventListener('keydown', (e) => {
-    if (e.isComposing || menu.classList.contains('hidden')) return;
+    // FIX6-CHAT: keyCode 229 = IME candidate key on browsers where
+    // isComposing is already false; Enter there confirms the
+    // candidate, it does not run a slash command.
+    if (e.isComposing || e.keyCode === 229 || menu.classList.contains('hidden')) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopImmediatePropagation();
       active = (active + 1) % items.length; render();
