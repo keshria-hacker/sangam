@@ -113,6 +113,14 @@ export function initComposerTriggers(textarea, signal, {
   function replaceToken(text) {
     const value = textarea.value;
     const pos = textarea.selectionStart ?? value.length;
+    // FIX7-CHAT: stale caret guard, same as the slash menu — the
+    // token must still end at the caret or nothing is replaced.
+    const found = matchTrigger(value.slice(0, pos));
+    if (!found || !current || found.start !== current.start
+        || found.trigger !== current.trigger) {
+      close();
+      return false;
+    }
     const before = value.slice(0, current.start);
     const after = value.slice(pos);
     textarea.value = before + text + after;
@@ -120,17 +128,20 @@ export function initComposerTriggers(textarea, signal, {
     textarea.setSelectionRange(next, next);
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
     textarea.focus();
+    return true;
   }
 
   function run(item) {
     if (!item || !current) return;
     const trigger = current.trigger;
-    if (item.kind === 'model' && onModel) { replaceToken(''); onModel(item.id); }
-    else if (item.kind === 'url' && onUrl) { replaceToken(''); onUrl(item.id); }
-    else if (trigger === ':') replaceToken(item.id);
-    else if (trigger === '$') replaceToken(`Use the ${item.id} skill: `);
-    else if (trigger === '#') replaceToken(`[knowledge: ${item.id}] `);
-    else replaceToken(`@${item.id} `);
+    let replaced;
+    if (item.kind === 'model' && onModel) { replaced = replaceToken(''); if (replaced) onModel(item.id); }
+    else if (item.kind === 'url' && onUrl) { replaced = replaceToken(''); if (replaced) onUrl(item.id); }
+    else if (trigger === ':') replaced = replaceToken(item.id);
+    else if (trigger === '$') replaced = replaceToken(`Use the ${item.id} skill: `);
+    else if (trigger === '#') replaced = replaceToken(`[knowledge: ${item.id}] `);
+    else replaced = replaceToken(`@${item.id} `);
+    if (!replaced) return;
     if (onReference && item.kind !== 'model') onReference(item);
     close();
   }

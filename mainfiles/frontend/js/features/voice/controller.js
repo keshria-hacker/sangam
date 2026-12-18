@@ -45,6 +45,10 @@ export function getSpeakingNode() { return speakingNode; }
 export function splitSpeechChunks(text, max = 3500) {
   const clean = String(text || '').trim();
   if (!clean) return [];
+  // FIX7-CHAT: a non-positive cap looped forever; a cut at the cap
+  // could split a surrogate pair (emoji read as replacement chars).
+  if (!Number.isFinite(max) || max < 1) max = 3500;
+  max = Math.floor(max);
   const chunks = [];
   let rest = clean;
   while (rest.length > max) {
@@ -52,8 +56,11 @@ export function splitSpeechChunks(text, max = 3500) {
     let cut = Math.max(window.lastIndexOf('. '), window.lastIndexOf('! '),
       window.lastIndexOf('? '), window.lastIndexOf('\n'));
     if (cut < max * 0.4) cut = window.lastIndexOf(' ');
-    if (cut <= 0) cut = max;
-    else cut += 1;
+    if (cut <= 0) {
+      cut = max;
+      const code = rest.charCodeAt(cut - 1);
+      if (code >= 0xD800 && code <= 0xDBFF && cut > 1) cut -= 1;
+    } else cut += 1;
     chunks.push(rest.slice(0, cut).trim());
     rest = rest.slice(cut).trim();
   }
@@ -65,10 +72,18 @@ let currentAudioResolve = null;
 
 /** Speak text. If already speaking this node, toggles to stop. */
 export async function speak(text, node = null) {
-  if (!text || !text.trim()) return;
+  if (typeof text !== 'string' || !text.trim()) return;
   // Toggle: clicking speak on the active node stops it
   if (node && node === speakingNode && isSpeaking()) {
     stopSpeaking();
+    return;
+  }
+  // FIX7-CHAT: decide there is something to say BEFORE stopping
+  // whatever is playing — a code-only reply silenced the current
+  // speech and then said nothing.
+  const chunks = splitSpeechChunks(cleanForSpeech(text));
+  if (!chunks.length) {
+    showToast({ type: 'info', title: 'Nothing to read aloud' });
     return;
   }
   stopSpeaking();
@@ -80,11 +95,6 @@ export async function speak(text, node = null) {
   const speedSetting = getSetting('voiceSpeed');
   const speed = typeof speedSetting === 'number' && speedSetting > 0
     ? Math.min(2, Math.max(0.5, speedSetting)) : null;
-  const chunks = splitSpeechChunks(cleanForSpeech(text));
-  if (!chunks.length) {
-    showToast({ type: 'info', title: 'Nothing to read aloud' });
-    return;
-  }
   setSpeechState('fetching', node);
 
   // FIX5-CHAT-VOICE: prefetch the next chunk while this one plays,
@@ -126,15 +136,25 @@ export async function speak(text, node = null) {
       setSpeechState('speaking', node);
       await new Promise((resolve) => {
         currentAudioResolve = resolve;
-        const done = () => {
+        let settled = false;
+        const done = (failed) => {
+          if (settled) return;
+          settled = true;
           URL.revokeObjectURL(url);
           if (currentAudio === audio) currentAudio = null;
           if (currentAudioResolve === resolve) currentAudioResolve = null;
+          // FIX7-CHAT: playback refusal (autoplay policy) or a
+          // decode error ended read-aloud silently. Say so plainly
+          // — unless Stop/supersede already moved the token on.
+          if (failed && token === speechToken) {
+            showToast({ type: 'error', title: 'Reading aloud could not start',
+              message: 'Tap the speaker button again to hear this reply.' });
+          }
           resolve();
         };
-        audio.onended = done;
-        audio.onerror = done;
-        audio.play().catch(done);
+        audio.onended = () => done(false);
+        audio.onerror = () => done(true);
+        audio.play().catch(() => done(true));
       });
     } catch (err) {
       if (err?.name === 'AbortError' || token !== speechToken) return;
@@ -164,8 +184,20 @@ export function cleanForSpeech(text) {
     .replace(/```[\s\S]*$/g, ' [code omitted] ')
     .replace(/~~~[\s\S]*?(?:~~~|$)/g, ' [code omitted] ')
     .replace(/<[^>]+>/g, ' ')
+    // FIX7-CHAT: entities, task boxes, rules, footnote markers and
+    // bare www. addresses were spoken raw ('amp', 'bracket space
+    // bracket', 'dash dash dash').
+    .replace(/&(?:amp|lt|gt|quot|apos|nbsp|#39|#x27);/gi, (m) => ({
+      '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"',
+      '&apos;': "'", '&#39;': "'", '&#x27;': "'", '&nbsp;': ' ',
+    }[m.toLowerCase()] || ' '))
     .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+/gm, '')
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, ' ')
+    .replace(/^\[\^[^\]]+\]:\s*/gm, '')
+    .replace(/\[\^[^\]]+\]/g, '')
+    .replace(/\bwww\.[^\s)]+/g, 'link')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -195,7 +227,10 @@ async function browserSpeak(text, token, node) {
     try {
       const { getSetting } = await import('../../shared/settings_store.js');
       const speed = getSetting('voiceSpeed');
-      if (typeof speed === 'number' && speed > 0) rate = speed;
+      // FIX7-CHAT: clamp like the server path (0.5-2).
+      if (typeof speed === 'number' && Number.isFinite(speed) && speed > 0) {
+        rate = Math.min(2, Math.max(0.5, speed));
+      }
     } catch { /* use default rate */ }
     // FIX3-CHAT: Stop during the settings import must not be
     // followed by speech starting anyway.
@@ -447,7 +482,11 @@ function startBrowserDictation() {
       { detail: { text: (finalText + interim).trim() } }));
   };
   rec.onerror = (e) => {
-    if (browserRec === rec) browserRec = null;
+    // FIX7-CHAT: a stale recognition's error (aborted, then a new
+    // dictation started) idled the NEW session, cleared its
+    // callback, or delivered old words to a new approval.
+    if (browserRec !== rec) return;
+    browserRec = null;
     setDictState('idle');
     // FIX4-CHAT-VOICE: words already heard are the user's — an
     // error after a final result delivers them instead of dropping
@@ -518,6 +557,7 @@ export async function toggleRecording() {
     recordStream = stream;
     const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
     recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    const currentRecorder = recorder;
     recorder.ondataavailable = (e) => { if (e.data.size) recordChunks.push(e.data); };
     recorder.onstop = () => {
       stream.getTracks().forEach((t) => t.stop());
@@ -528,6 +568,9 @@ export async function toggleRecording() {
     // FIX5-CHAT-VOICE: a recorder/track failure settles the state
     // plainly instead of leaving 'recording' (and the mic) stuck.
     recorder.onerror = () => {
+      // FIX7-CHAT: a discarded recorder's late error must not kill
+      // the recording that replaced it.
+      if (recorder !== currentRecorder) return;
       clearInterval(recordTimer);
       stream.getTracks().forEach((t) => t.stop());
       if (recordStream === stream) recordStream = null;

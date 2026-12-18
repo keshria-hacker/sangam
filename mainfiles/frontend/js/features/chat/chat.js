@@ -1985,7 +1985,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   /**
    * Handle file selection and upload.
    */
-  async function handleFileSelection(fileList) {
+  function handleFileSelection(fileList) {
     const accepted = [];
     let rejected = 0;
     let emptyFiles = 0;
@@ -1998,8 +1998,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     let fileCount = getAttachedFiles().filter((file) => !file.isImage && !file.isAudio && !file.mediaId).length;
     const model = getWorkspaceModel();
     let duplicateFiles = 0;
+    // FIX7-CHAT: name+size alone called a different file a
+    // duplicate; lastModified tells two same-sized files apart
+    // while picking the same file twice still matches.
     const attachedKeys = new Set(getAttachedFiles().map(
-      (file) => `${file.name}\n${file.size}`));
+      (file) => `${file.name}\n${file.size}\n${file.lastModified || ''}`));
 
     Array.from(fileList).forEach((file) => {
       const name = extOf(file.name) ? file.name
@@ -2010,7 +2013,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (!file.size) { emptyFiles++; return; }
       // FIX6-CHAT: picking/pasting the same file twice uploaded and
       // sent it twice.
-      const dupKey = `${name}\n${file.size}`;
+      const dupKey = `${name}\n${file.size}\n${file.lastModified || ''}`;
       if (attachedKeys.has(dupKey)) { duplicateFiles++; return; }
       attachedKeys.add(dupKey);
       if (isAudio && audioCount >= MAX_CHAT_FILES) { extraAudio++; return; }
@@ -2036,10 +2039,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (emptyFiles) showToast({ type: 'error', title: 'Empty file skipped', message: `${emptyFiles} file(s) had nothing in them.` });
     if (duplicateFiles) showToast({ type: 'info', title: 'Already attached', message: `${duplicateFiles} file(s) were already attached and were not added again.` });
 
-    if (!accepted.length) return;
+    if (!accepted.length) return 0;
     const pending = accepted.map(({ file, name, ext, isImage, isAudio }) => {
       const localId = `local_${Math.random().toString(36).slice(2, 9)}`;
-      const placeholder = { localId, id: null, name, size: file.size, ext, isImage, isAudio, uploading: true };
+      const placeholder = { localId, id: null, name, size: file.size, ext, isImage, isAudio, uploading: true, lastModified: file.lastModified || '' };
       if (isAudio) {
         placeholder.audioFile = file;
         placeholder.uploading = false;
@@ -2055,7 +2058,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
     // FIX6-CHAT: uploads run in parallel — ten attachments used to
     // pay ten serial round-trips before Send could proceed.
-    await Promise.all(pending.map(async ({ file, placeholder }) => {
+    void Promise.all(pending.map(async ({ file, placeholder }) => {
       if (placeholder.isAudio) return;
       const retained = () => getAttachedFiles().includes(placeholder)
         || [...composerDrafts.values()].some((draft) => draft.files.includes(placeholder));
@@ -2068,7 +2071,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           try {
             const bitmap = await createImageBitmap(file);
             try {
-              const maxW = Number(getSetting('imageMaxWidth')) || 1600;
+              const maxW = Math.min(8192, Math.max(64,
+                Number(getSetting('imageMaxWidth')) || 1600));
               if (bitmap.width > maxW) {
                 const canvas = document.createElement('canvas');
                 canvas.width = maxW;
@@ -2083,7 +2087,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           } catch { /* compression is best-effort; original uploads */ }
         }
         const form = new FormData();
-        form.append('file', uploadFile, placeholder.name);
+        // FIX7-CHAT: compressed JPEG bytes went up under the .png
+        // name; the uploaded name must match the actual bytes.
+        form.append('file', uploadFile, uploadFile.name || placeholder.name);
         const endpoint = placeholder.isImage ? '/media/upload' : '/files';
         const res = await apiFetch(endpoint, { method: 'POST', body: form });
         const data = await res.json();
@@ -2092,7 +2098,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (data.kind !== 'image' || !/^[a-f0-9]{12}$/.test(data.id)) throw new Error('The uploaded image could not be identified.');
           placeholder.mediaId = data.id;
           placeholder.uploadedImage = { ...data, requires_vision: true };
-        } else placeholder.id = data.file_id;
+        } else {
+          // FIX7-CHAT: like images, a file upload without a real
+          // id is a failure — marking the chip done sent the
+          // message silently without the file.
+          if (!/^[a-f0-9]{12}$/.test(data.file_id || '')) {
+            throw new Error('The uploaded file could not be identified.');
+          }
+          placeholder.id = data.file_id;
+        }
         Object.assign(placeholder, { size: data.size_bytes ?? file.size, uploading: false });
         if (!placeholder.previewBlob && typeof data.preview === 'string' && data.preview.trim()) {
           placeholder.previewText = data.preview.slice(0, 400);
@@ -2110,6 +2124,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         showToast({ type: 'error', title: `Upload failed: ${placeholder.name}`, message: err.message });
       }
     }));
+    // FIX7-CHAT: callers (large paste) need the accepted count
+    // synchronously, before deciding to swallow the paste.
+    return accepted.length;
   }
 
   async function transcribeAttachment(file) {
@@ -2412,7 +2429,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         for await (const { event, data } of parseSSE(response.body)) {
           if (controller.signal.aborted || getChatHistoryLoad() !== history) break;
           if (event === 'token') {
-            try { reply.content += JSON.parse(data).text || ''; } catch { /* keep streaming */ }
+            try {
+              const parsed = JSON.parse(data);
+              // FIX7-CHAT: a non-string token entered the reply as
+              // '[object Object]'.
+              if (typeof parsed.text === 'string') reply.content += parsed.text;
+            } catch { /* keep streaming */ }
             if (!writing && reply.content.trim()) {
               writing = true;
               setThinkingPhase(node, 'writing');
@@ -3976,8 +3998,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
     let collected = '';
     let streamRenderFrame = null;
+    let streamPaintTimer = null;
     const paintStream = () => {
+      if (streamRenderFrame !== null) cancelAnimationFrame(streamRenderFrame);
       streamRenderFrame = null;
+      if (streamPaintTimer !== null) {
+        clearTimeout(streamPaintTimer);
+        streamPaintTimer = null;
+      }
       if (isStale()) return;
       const responseEl = typingNode.querySelector('.assistant-response');
       if (responseEl) {
@@ -4103,8 +4131,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // still appear as they arrive (a frame is ~16ms), but a
           // fast local model no longer forces a full markdown
           // re-render per token on a weak laptop.
-          if (streamRenderFrame === null) {
+          if (streamRenderFrame === null && streamPaintTimer === null) {
             streamRenderFrame = requestAnimationFrame(paintStream);
+            // FIX7-CHAT: rAF never fires in a hidden tab — paint on
+            // a timer there so the reply is current when shown.
+            streamPaintTimer = setTimeout(paintStream, 300);
           }
         },
         reasoningDelta: (text) => {
@@ -4269,7 +4300,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         }
         if (event === 'error') {
           // Older clients also receive a plain-text copy of the canonical error.
-          streamError ||= data;
+          // FIX7-CHAT: a trailing copy after the reply was saved
+          // ([DONE] seen / terminal end) must not turn a complete,
+          // saved reply into 'No reply' until reload.
+          if (!replySaved && !responseController.terminal) streamError ||= data;
           continue;
         }
         if (event === 'chat_id') {
@@ -4460,8 +4494,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (aborted || streamError) responseController?.flush();
       // P46 milestone seam: a stream that finishes inside one frame
       // still paints (and counts) its reply before metrics report.
-      if (streamRenderFrame !== null) {
-        cancelAnimationFrame(streamRenderFrame);
+      if (streamRenderFrame !== null || streamPaintTimer !== null) {
+        if (streamRenderFrame !== null) cancelAnimationFrame(streamRenderFrame);
         paintStream();
       }
       if (!isStale()) streamMetrics?.report(responseController, aborted);
@@ -5618,11 +5652,18 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         Number(getSetting('pasteLargeTextThreshold')) || 8000);
       if (getSetting('pasteLargeTextAsFile') !== false && !event.shiftKey
           && pastedText.length > threshold && !clipboard.files.length) {
-        event.preventDefault();
         const file = new File([pastedText], 'pasted-text.txt', { type: 'text/plain' });
-        handleFileSelection([file]);
-        showToast({ type: 'info', title: 'Large paste attached as a file',
-          message: `${pastedText.length.toLocaleString()} characters. Shift+paste keeps it inline.` });
+        // FIX7-CHAT: only swallow the paste once the file really
+        // attached — a refused attachment (full/duplicate) used to
+        // eat the pasted words while claiming 'attached'.
+        if (handleFileSelection([file])) {
+          event.preventDefault();
+          showToast({ type: 'info', title: 'Large paste attached as a file',
+            message: `${pastedText.length.toLocaleString()} characters. Shift+paste keeps it inline.` });
+        } else {
+          showToast({ type: 'info', title: 'Pasted inline instead',
+            message: 'The paste could not be attached as a file, so the words went into the message box.' });
+        }
         return;
       }
       const files = clipboard.files.length ? [...clipboard.files]

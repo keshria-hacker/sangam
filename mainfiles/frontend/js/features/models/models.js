@@ -462,10 +462,12 @@ export function renderModelList(filter = '') {
   restoreFocus();
 }
 
-function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', choose }) {
+function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', choose, choices = null }) {
   const terms = filter.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const grouped = new Map();
-  getModels()
+  // FIX7-CHAT: the workspace picker passes its pinned-first order;
+  // re-reading getModels() here threw that order away.
+  (choices || getModels())
     .filter((m) => {
       const info = getProviderInfo(m.provider);
       const fields = [m.name, m.id, m.litellm_id, info.label, ...getModelCapabilityLabels(m)]
@@ -605,7 +607,7 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
     }
     if (choices.length) {
       appendModelChoices(list, search.value, {
-        selectedId: selectedId(),
+        selectedId: selectedId(), choices,
         choose(model) {
           choose(model.id);
           dialog?.close();

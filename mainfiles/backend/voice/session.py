@@ -103,7 +103,10 @@ WAKE_WORD = {
 
 def is_sensitive_tool(tool: str | None) -> bool:
     """True when voice alone must not approve this tool."""
-    name = (tool or "").strip()
+    # FIX7-CHAT: normalise case and any namespace prefix
+    # ('mcp.delete_file', 'Delete_Note') — a spoken yes must not
+    # slip past the sensitive gate on spelling.
+    name = (tool or "").strip().lower().rsplit(".", 1)[-1]
     return name in _SENSITIVE_EXPLICIT or name.startswith(_SENSITIVE_PREFIXES)
 
 

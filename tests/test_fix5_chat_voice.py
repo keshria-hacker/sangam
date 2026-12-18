@@ -407,7 +407,7 @@ def test_clean_for_speech_plain_words():
     """snake_case, bare URLs and table pipes were spoken raw."""
     src = _read(VOICE)
     clean = src[src.index("export function cleanForSpeech"):]
-    clean = clean[:1200]
+    clean = clean[:2400]  # FIX7: function grew (entities/tasks)
     assert "https?" in clean
     assert "|" in clean
 

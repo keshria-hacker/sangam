@@ -395,7 +395,24 @@ export function addThinkingStatus(node, text) {
   // FIX5-CHAT-VOICE: while expanded and being read, keep far more
   // steps — trimming removed the oldest under the reader's eyes.
   const cap = section.querySelector('details')?.open ? 200 : 30;
-  while (list.children.length > cap) list.firstElementChild.remove();
+  while (list.children.length > cap) {
+    // FIX7-CHAT: trimming was silent — expanding Thinking on a
+    // long run showed only the tail as if it were the whole story.
+    const marker = list.querySelector('.msg-thinking-omitted');
+    const firstReal = marker ? list.children[1] : list.firstElementChild;
+    if (!firstReal) break;
+    firstReal.remove();
+    const omitted = Number(section.dataset.omittedSteps || 0) + 1;
+    section.dataset.omittedSteps = String(omitted);
+    if (!marker) {
+      const note = document.createElement('li');
+      note.className = 'msg-thinking-omitted';
+      note.textContent = `Earlier steps omitted (${omitted})`;
+      list.prepend(note);
+    } else {
+      marker.textContent = `Earlier steps omitted (${omitted})`;
+    }
+  }
 }
 
 export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {

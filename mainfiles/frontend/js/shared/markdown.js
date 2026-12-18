@@ -321,8 +321,10 @@ function preprocessKaTeX(markdown) {
  * Converts ```mermaid blocks to divs that Mermaid.js can render.
  */
 function preprocessMermaid(markdown) {
-  // Split by code blocks to find mermaid blocks
-  const codeBlockRegex = /```(\w+)?\n([\s\S]*?)```/g;
+  // Split by code blocks to find mermaid blocks.
+  // FIX7-CHAT: CRLF replies, ```Mermaid capitals and ~~~ fences
+  // rendered as plain code instead of a diagram.
+  const codeBlockRegex = /(```|~~~)[ \t]*(\w+)?[ \t]*\r?\n([\s\S]*?)\1/g;
   const parts = [];
   let lastIndex = 0;
 
@@ -331,11 +333,11 @@ function preprocessMermaid(markdown) {
     // Add text before the code block
     parts.push(markdown.slice(lastIndex, match.index));
 
-    const lang = match[1] || '';
-    const content = match[2];
+    const lang = match[2] || '';
+    const content = match[3];
 
     // If it's a mermaid block, convert to a div
-    if (lang.trim() === 'mermaid') {
+    if (lang.trim().toLowerCase() === 'mermaid') {
       // Escape HTML in content to prevent XSS
       const escapedContent = escapeHtml(content);
       parts.push(`<div class="mermaid-diagram">${escapedContent}</div>`);
@@ -400,8 +402,10 @@ export function renderMarkdownStream(markdown) {
   let processed = preprocessKaTeX(markdown);
   processed = preprocessMermaid(processed);
 
-  // Convert to HTML using marked
-  const html = marked.parse(processed);
+  // Convert to HTML using marked. FIX7-CHAT: footnotes render
+  // during streaming too — raw [^1] swapping to a footnote at the
+  // final render jumped the layout.
+  const html = parseWithFootnotes(processed);
 
   // Sanitize HTML to prevent XSS (more permissive for streaming), then
   // classify every rendered image exactly as parseMarkdown does, then

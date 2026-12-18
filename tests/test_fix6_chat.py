@@ -306,7 +306,7 @@ def test_attachment_uploads_parallel_and_duplicates_skipped():
     """Ten attachments uploaded one round-trip at a time; picking the
     same file twice uploaded and sent it twice."""
     chat = _read(CHAT)
-    assert "await Promise.all(pending.map" in chat
+    assert "Promise.all(pending.map" in chat
     assert "already attached" in chat.lower()
 
 

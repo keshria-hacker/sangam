@@ -108,7 +108,12 @@ function now() {
  * @param {Function} options.onFlush - Optional callback fired after each batched flush
  */
 export function createResponseController(handlers = {}, options = {}) {
-  const batchWindowMs = options.batchWindowMs ?? DEFAULT_BATCH_WINDOW_MS;
+  // FIX7-CHAT: batchWindowMs was accepted but never used, and rAF
+  // never fires in a hidden tab — buffered tokens sat unrendered
+  // until the tab was shown. It is now a real timer fallback.
+  const batchWindowMs = Number.isFinite(options.batchWindowMs)
+    ? Math.min(1000, Math.max(0, options.batchWindowMs))
+    : DEFAULT_BATCH_WINDOW_MS;
   const onFlush = options.onFlush ?? (() => {});
 
   // Stream buffers — accumulate deltas between rAF flushes
@@ -156,6 +161,7 @@ export function createResponseController(handlers = {}, options = {}) {
   // SG-0554: ids of rAF callbacks still pending, so destroy()/flush()
   // can cancel them instead of letting them fire into a dead controller.
   const pendingRafIds = new Set();
+  const pendingTimers = new Set();
 
   function emit(name, payload) {
     const handler = handlers[name];
@@ -186,6 +192,8 @@ export function createResponseController(handlers = {}, options = {}) {
   function cancelPendingFlushes() {
     for (const id of pendingRafIds) cancelRaf(id);
     pendingRafIds.clear();
+    for (const id of pendingTimers) clearTimeout(id);
+    pendingTimers.clear();
     textBufferScheduled = false;
     reasoningBufferScheduled = false;
     toolInputBufferScheduled = false;
@@ -195,47 +203,54 @@ export function createResponseController(handlers = {}, options = {}) {
    * Schedule a buffered flush via requestAnimationFrame.
    * Coalesces multiple rapid deltas into a single DOM update.
    */
+  // FIX7-CHAT: whichever fires first — the animation frame or the
+  // batch-window timer — flushes; the other is cancelled. In a
+  // hidden tab only the timer ever fires.
+  function scheduleFlush(setScheduled, work) {
+    setScheduled(true);
+    let done = false;
+    let timer = null;
+    const run = () => {
+      if (done) return;
+      done = true;
+      if (timer !== null) { clearTimeout(timer); pendingTimers.delete(timer); }
+      setScheduled(false);
+      timedFlush(work);
+    };
+    scheduleRaf(run);
+    timer = setTimeout(run, batchWindowMs);
+    pendingTimers.add(timer);
+  }
+
   function scheduleTextFlush() {
     if (textBufferScheduled) return;
-    textBufferScheduled = true;
-    scheduleRaf(() => {
-      textBufferScheduled = false;
-      timedFlush(() => {
-        if (textBuffer.length > 0) {
-          emit("textDelta", textBuffer);
-          textBuffer = "";
-          bufferOrder.splice(bufferOrder.indexOf("text"), 1);
-        }
-        onFlush("text");
-      });
+    scheduleFlush((v) => { textBufferScheduled = v; }, () => {
+      if (textBuffer.length > 0) {
+        emit("textDelta", textBuffer);
+        textBuffer = "";
+        bufferOrder.splice(bufferOrder.indexOf("text"), 1);
+      }
+      onFlush("text");
     });
   }
 
   function scheduleReasoningFlush() {
     if (reasoningBufferScheduled) return;
-    reasoningBufferScheduled = true;
-    scheduleRaf(() => {
-      reasoningBufferScheduled = false;
-      timedFlush(() => {
-        if (reasoningBuffer.length > 0) {
-          emit("reasoningDelta", reasoningBuffer);
-          reasoningBuffer = "";
-          bufferOrder.splice(bufferOrder.indexOf("reasoning"), 1);
-        }
-        onFlush("reasoning");
-      });
+    scheduleFlush((v) => { reasoningBufferScheduled = v; }, () => {
+      if (reasoningBuffer.length > 0) {
+        emit("reasoningDelta", reasoningBuffer);
+        reasoningBuffer = "";
+        bufferOrder.splice(bufferOrder.indexOf("reasoning"), 1);
+      }
+      onFlush("reasoning");
     });
   }
 
   function scheduleToolInputFlush() {
     if (toolInputBufferScheduled) return;
-    toolInputBufferScheduled = true;
-    scheduleRaf(() => {
-      toolInputBufferScheduled = false;
-      timedFlush(() => {
-        flushToolInput();
-        onFlush("tool_input");
-      });
+    scheduleFlush((v) => { toolInputBufferScheduled = v; }, () => {
+      flushToolInput();
+      onFlush("tool_input");
     });
   }
 
@@ -289,6 +304,9 @@ export function createResponseController(handlers = {}, options = {}) {
   function flush() {
     if (destroyed) return;
     flushBuffers();
+    // FIX7-CHAT: a scheduled flush whose buffer was already drained
+    // (tool_end) must not fire onFlush after finalization.
+    cancelPendingFlushes();
     // FIX6-CHAT: only a caller flush (terminal/abort) finalizes —
     // text_end/reasoning_end flush buffers mid-stream and used to
     // mark the controller finalized while the reply continued.
@@ -445,6 +463,7 @@ export function createResponseController(handlers = {}, options = {}) {
         emit("messageStart", event);
         break;
       case RESPONSE_EVENT_TYPES.TEXT_START:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         if (textOpen) {
           emit("warning", "Ignored duplicate text_start event.");
           return;
@@ -485,6 +504,7 @@ export function createResponseController(handlers = {}, options = {}) {
         emit("textEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.REASONING_START:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         if (reasoningOpen) {
           emit("warning", "Ignored duplicate reasoning_start event.");
           return;
@@ -521,6 +541,7 @@ export function createResponseController(handlers = {}, options = {}) {
         emit("reasoningEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.TOOL_START:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         // Backend emits tool_call_id; older events used tool_id — accept
         // both, or input deltas never flush (currentToolId stays null).
         const startKey = event.metadata?.tool_call_id || event.metadata?.tool_id || event.metadata?.id || null;
@@ -554,32 +575,39 @@ export function createResponseController(handlers = {}, options = {}) {
           emit("warning", "Ignored tool_end without tool_start.");
           return;
         }
-        flushToolInput();
+        flushBuffers(); // FIX7-CHAT: text/tool input in arrival order
         toolOpen = false;
         currentToolId = null;
         emit("toolEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.TOOL_RESULT:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         emit("toolResult", event);
         break;
       case RESPONSE_EVENT_TYPES.CITATION:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         emit("citation", event);
         break;
       case RESPONSE_EVENT_TYPES.CLARIFICATION_REQUEST:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         emit("clarification", event);
         break;
       case RESPONSE_EVENT_TYPES.ARTIFACT_START:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         emit("artifactStart", event);
         break;
       case RESPONSE_EVENT_TYPES.ARTIFACT_DELTA:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         if (typeof event.content === "string" && event.content) {
           emit("artifactDelta", event);
         }
         break;
       case RESPONSE_EVENT_TYPES.ARTIFACT_END:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         emit("artifactEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.MEDIA_START:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         if (mediaOpen) {
           emit("warning", "Ignored duplicate media_start event.");
           return;
@@ -589,6 +617,7 @@ export function createResponseController(handlers = {}, options = {}) {
         emit("mediaStart", { kind: currentMediaKind, metadata: event.metadata || {}, event });
         break;
       case RESPONSE_EVENT_TYPES.MEDIA_DELTA:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         if (!mediaOpen) {
           emit("warning", "Ignored media_delta outside a media block.");
           return;
@@ -598,6 +627,7 @@ export function createResponseController(handlers = {}, options = {}) {
         }
         break;
       case RESPONSE_EVENT_TYPES.MEDIA_END:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         if (!mediaOpen) {
           emit("warning", "Ignored media_end without media_start.");
           return;
@@ -612,6 +642,7 @@ export function createResponseController(handlers = {}, options = {}) {
         currentMediaKind = null;
         break;
       case RESPONSE_EVENT_TYPES.USAGE:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         emit("usage", event.usage || {}, event);
         break;
       case RESPONSE_EVENT_TYPES.MESSAGE_END:
@@ -641,6 +672,7 @@ export function createResponseController(handlers = {}, options = {}) {
         break;
       default:
         // Forward compatibility: future non-rendered event types are safe no-ops.
+        flushBuffers();
         emit("unknown", event);
         break;
     }
