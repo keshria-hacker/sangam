@@ -395,11 +395,46 @@ function fixClampedTitles(root) {
   }
 }
 
+
+/* FIX9-UI: DESIGN law is title + aria-label on icon-only controls;
+   measured 16-18 title-less icon buttons on Skills/Extensions.
+   Mirror the accessible name into title, tracking it so a toggle
+   whose name flips (Disable -> Enable) never keeps a stale title. */
+function fixIconTitles(root) {
+  for (const el of root.querySelectorAll('button')) {
+    const visibleText = [...el.childNodes]
+      .filter((n) => !(n.nodeType === 1 && n.classList.contains('sr-only')))
+      .map((n) => n.textContent || '').join('').trim();
+    if (visibleText) continue;
+    const label = el.getAttribute('aria-label');
+    if (!label) continue;
+    if (!el.title || el.title === el.dataset.sgIconTitle) {
+      el.title = label;
+      el.dataset.sgIconTitle = label;
+    }
+  }
+}
+
+/* FIX9-UI: links that open a new tab say so for screen readers. */
+function fixNewTabNotes(root) {
+  for (const el of root.querySelectorAll('a[target="_blank"]')) {
+    if (el.dataset.sgNewTab) continue;
+    el.dataset.sgNewTab = '1';
+    if (/new tab|new window/i.test(el.textContent || '')) continue;
+    const note = document.createElement('span');
+    note.className = 'sr-only';
+    note.textContent = ' (opens in new tab)';
+    el.appendChild(note);
+  }
+}
+
 export function enhanceSurface(root) {
   if (!root || !root.querySelectorAll) return;
   fixLabels(root);
   fixFieldSemantics(root);
   fixClampedTitles(root);
+  fixIconTitles(root);
+  fixNewTabNotes(root);
   fixLoading(root);
   fixProse(root);
   fixDuplicateTitle(root);

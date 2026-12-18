@@ -1179,7 +1179,7 @@ function citationMarkup(citation, index) {
     <span class="citation-title">${title}</span>
     ${anchor ? `<button type="button" class="btn-secondary btn-sm citation-passage-btn" data-test-id="citation-passage-btn">Open passage<span class="sr-only"> in ${title}</span></button>` : ''}
     ${excerpt && !anchor ? `<button type="button" class="btn-secondary btn-sm citation-paragraphs-btn" data-test-id="citation-paragraphs-btn">Read paragraphs<span class="sr-only"> from ${title}</span></button>` : ''}
-    ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title}</span></a>` : ''}
+    ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title} (opens in new tab)</span></a>` : ''}
     ${excerpt ? `<details class="citation-preview"><summary>Preview source<span class="sr-only"> ${title}</span></summary><p>${escapeHtml(excerpt.slice(0, 2400))}</p></details>` : ''}`;
 }
 
@@ -1329,7 +1329,7 @@ function promptSourcesMarkup(sources) {
       const url = webLink(source.url);
       const label = promptSourceLabel(source);
       return `<li><span class="prompt-source-type">${label}</span>
-        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${title}</a>` : title}
+        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${title}<span class="sr-only"> (opens in new tab)</span></a>` : title}
       </li>`;
     }).join('')}</ul>
   </details>`;

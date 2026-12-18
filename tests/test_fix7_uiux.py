@@ -46,7 +46,7 @@ def test_format_pill_hit_halo_and_format_bar_targets():
 
 
 def test_skip_link_no_page_height_travel():
-    assert ".skip-link{top:10px;transform:translate(-50%,-300%);}" in CSS
+    assert ".skip-link{top:10px;transform:translate(-50%,-300%);min-height:44px;" in CSS  # FIX9 seam: 44px floor added
     assert ".skip-link:focus{transform:translate(-50%,0);}" in CSS
 
 

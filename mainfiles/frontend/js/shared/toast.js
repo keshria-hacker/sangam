@@ -47,7 +47,7 @@ export function showToast({ type = 'info', title = '', message = '', duration = 
       ${title ? `<strong>${escapeHtml(title)}</strong>` : ''}
       ${message ? `<span>${escapeHtml(message)}</span>` : ''}
     </div>
-    <button class="toast-close" type="button" aria-label="Dismiss notification"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    <button class="toast-close" type="button" title="Dismiss notification" aria-label="Dismiss notification"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     <div class="toast-bar"></div>
   `);
 

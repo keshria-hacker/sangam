@@ -377,7 +377,7 @@ function renderMessage() {
         .find((value) => typeof value === 'string' && value.trim());
       return `<div class="insp-ev-item"><strong>${title}</strong>
         ${label ? `<span>${label(source)}</span>` : ''}
-        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title}</span></a>` : ''}
+        ${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Open source<span class="sr-only"> ${title} (opens in new tab)</span></a>` : ''}
         ${excerpt ? `<details class="citation-preview"><summary>Preview source<span class="sr-only"> ${title}</span></summary><p>${escapeHtml(excerpt.slice(0, 2400))}</p></details>` : ''}
       </div>`;
     }).join('') + (entries.length > 20 ? `<p class="settings-hint">Showing the first 20 of ${entries.length}.</p>` : '') + '</div>' : '';
