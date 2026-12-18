@@ -719,12 +719,31 @@ def parse_changelog(text: str, limit: int = _CHANGELOG_ENTRIES_LIMIT) -> list[di
     return entries[:limit]
 
 
+# FIX10-PERF: CHANGELOG.md is ~700 KB and only the first 6 entries
+# are served, yet every GET /about read + splitlined the whole
+# file on the event loop. Cache the parsed entries keyed by
+# (mtime_ns, size): an edited changelog is picked up on the next
+# request, an unchanged one costs one stat.
+_changelog_cache: tuple[tuple[int, int], list[dict]] | None = None
+
+
 def _read_changelog_entries() -> list[dict]:
+    global _changelog_cache
+    path = PROJECT_ROOT / "CHANGELOG.md"
     try:
-        text = (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        stat = path.stat()
+    except OSError:
+        return []
+    key = (stat.st_mtime_ns, stat.st_size)
+    if _changelog_cache is not None and _changelog_cache[0] == key:
+        return _changelog_cache[1]
+    try:
+        text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return []
-    return parse_changelog(text)
+    entries = parse_changelog(text)
+    _changelog_cache = (key, entries)
+    return entries
 
 
 def _changelog_available() -> bool:
@@ -747,7 +766,11 @@ async def about():
     ``documents`` entries are served in-app by ``GET /about/doc/{id}``.
     """
     payload = _version_payload()
-    payload["changelog"] = _read_changelog_entries()
+    # FIX10-PERF: first call reads/parses ~700 KB; keep it off-loop.
+    import asyncio
+
+    payload["changelog"] = await asyncio.to_thread(
+        _read_changelog_entries)
     payload["changelog_available"] = _changelog_available()
     payload["documents"] = [
         {"id": doc_id, "title": title, "path": path}
@@ -763,7 +786,7 @@ async def about():
 @router.get("/about/doc/{name}")
 async def about_document(name: str):
     """Serve one allowlisted About document as plain text (SG-0173)."""
-    from fastapi.responses import PlainTextResponse
+    from fastapi.responses import FileResponse
 
     entry = ABOUT_DOCUMENTS.get(name)
     if entry is None:
@@ -772,11 +795,11 @@ async def about_document(name: str):
     resolved = (PROJECT_ROOT / path).resolve()
     if PROJECT_ROOT.resolve() not in resolved.parents and resolved != PROJECT_ROOT.resolve():
         raise HTTPException(status_code=404, detail="Unknown document")
-    try:
-        text = resolved.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        raise HTTPException(status_code=404, detail="Document unavailable") from None
-    return PlainTextResponse(text)
+    if not resolved.is_file():
+        raise HTTPException(status_code=404, detail="Document unavailable")
+    # FIX10-PERF: stream from a threadpool instead of reading up to
+    # ~700 KB (CHANGELOG.md) whole on the event loop per request.
+    return FileResponse(resolved, media_type="text/plain; charset=utf-8")
 
 
 # ---------------------------------------------------------------------------

@@ -19,11 +19,14 @@ step:
 
 - In-process: one ``threading.RLock`` per resolved path, so threads in
   this process (two concurrent HTTP requests) cannot interleave.
-- Cross-process: an ``fcntl.flock`` exclusive lock on a ``<path>.lock``
-  sidecar, so the hook-monitor CLI process and the server cannot
-  interleave either. Unix-only by nature; where ``fcntl`` is
-  unavailable the thread lock still applies and the cross-process
-  half is skipped (documented, not silent — see ``_flock``).
+- Cross-process: an exclusive lock on a ``<path>.lock`` sidecar
+  (``fcntl.flock`` on Unix, ``msvcrt.locking`` on Windows —
+  FIX10-PERF: Windows has no ``fcntl``, so the cross-process half
+  silently vanished on the owner's laptop and the CLI-vs-server
+  lost-update race was back), so the hook-monitor CLI process and
+  the server cannot interleave either. Where neither primitive
+  exists the thread lock still applies and the cross-process half
+  is skipped (documented, not silent).
 - Inside both locks the file is re-read fresh, the caller's mutation
   runs against that fresh state, and the result is written to a
   unique tmp file in the same directory + ``fsync`` + ``os.replace``
@@ -59,6 +62,35 @@ try:
     import fcntl
 except ImportError:  # pragma: no cover - non-Unix platforms
     fcntl = None  # type: ignore[assignment]
+
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - non-Windows platforms
+    msvcrt = None  # type: ignore[assignment]
+
+
+def _file_lock(fd: int) -> None:
+    """Take the exclusive cross-process lock on an open lock-file fd.
+
+    ``msvcrt.locking`` locks a byte range from the current position
+    and, in ``LK_LOCK`` mode, retries for ~10 s before raising —
+    the stores' critical sections are milliseconds, so a timeout
+    here means a wedged holder; the caller degrades to the thread
+    lock rather than failing the write.
+    """
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    elif msvcrt is not None:  # pragma: no cover - Windows only
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+
+
+def _file_unlock(fd: int) -> None:
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    elif msvcrt is not None:  # pragma: no cover - Windows only
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
 
 # Per-path process-wide locks, keyed by resolved absolute path.
 _registry_lock = threading.Lock()
@@ -201,11 +233,11 @@ def atomic_update(
     with lock:
         lock_path = store_path.with_name(store_path.name + ".lock")
         lock_fd = None
-        if fcntl is not None:
+        if fcntl is not None or msvcrt is not None:
             try:
                 store_path.parent.mkdir(parents=True, exist_ok=True)
                 lock_fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)
-                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+                _file_lock(lock_fd)
             except OSError:
                 # Read-only directory, deleted parent, etc.: degrade to
                 # the thread lock alone rather than failing the write.
@@ -235,7 +267,7 @@ def atomic_update(
         finally:
             if lock_fd is not None:
                 try:
-                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                    _file_unlock(lock_fd)
                 except OSError:
                     pass
                 finally:

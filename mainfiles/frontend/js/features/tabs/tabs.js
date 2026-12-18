@@ -31,7 +31,11 @@ import {
   discardWorkspaceDocumentDrafts, hasWorkspaceDocumentDrafts,
 } from '../create/document_drafts.js';
 import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS, prefetchFeature } from './features.js';
-import { observeSurface } from '../../shared/surface.js';
+// FIX10-PERF: shared/surface.js (7.7 KB gz) is only needed when a
+// non-chat tab first mounts, so it is dynamic-imported in mountTab
+// (in parallel with the tab's own renderer) instead of riding the
+// first load. mountTab awaits it before rendering, so the surface
+// observer is still installed before the first mutation paints.
 import { t as tr } from '../../shared/i18n.js';
 import { escapeHtml } from '../../shared/utils.js';
 
@@ -1296,8 +1300,17 @@ async function mountTab(tab) {
   // Settings and feature tabs) get the shared composition layer —
   // one-line explanations + Show details, one primary per panel,
   // designed empty/loading states. Chat and attachment views keep
-  // their own internals untouched.
-  if (tab.tool !== CHAT_WORKSPACE && !tab.attachment) observeSurface(container);
+  // their own internals untouched. FIX10-PERF: the layer loads
+  // lazily (see the import note at the top); the promise starts now
+  // so it fetches in parallel with the tab renderer, and renderTool
+  // awaits it before rendering so composition still precedes paint.
+  // A failed load degrades to the uncomposed surface, never a
+  // tab that cannot open.
+  const surfaceReady = (tab.tool !== CHAT_WORKSPACE && !tab.attachment)
+    ? import('../../shared/surface.js')
+      .then((m) => m.observeSurface(container))
+      .catch(() => {})
+    : null;
   if (tab.tool === CHAT_WORKSPACE) {
     try {
       const { mountChatWorkspace } = await import('../chat/chat.js');
@@ -1348,6 +1361,8 @@ async function mountTab(tab) {
     try {
       const render = tab.attachment ? (await import('../chat/attachment_view.js')).renderChatAttachment
         : tab.isFeature ? await getFeatureRenderer(tab.featId) : renderers[tab.tool];
+      // FIX10-PERF: observer installed before the render mutations.
+      if (surfaceReady) await surfaceReady;
       if (!container.isConnected) return;
       if (typeof render !== 'function') throw new Error('This workspace is temporarily unavailable.');
       loading.remove();

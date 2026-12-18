@@ -207,9 +207,62 @@ def ensure_virtualenv() -> str:
     return get_python_executable()
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Replace *path* with *text* atomically, preserving its mode.
+
+    FIX10-PERF: .env holds MASTER_KEY and the user's provider keys;
+    the old plain write_text truncated it first, so a crash or a
+    full disk mid-write destroyed the only copy — and with it every
+    encrypted key in the database. Tmp file in the same folder +
+    fsync + os.replace: readers and crashes see the old complete
+    file or the new one, never a torn one.
+    """
+    import tempfile
+
+    try:
+        mode = path.stat().st_mode & 0o7777
+    except OSError:
+        mode = None
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if mode is not None:
+            try:
+                os.chmod(tmp_name, mode)
+            except OSError:
+                pass
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def install_requirements(python_exe: str) -> None:
-    fingerprint = hashlib.sha256(REQ_FILE.read_bytes()).hexdigest()
-    if REQUIREMENTS_MARKER.exists() and REQUIREMENTS_MARKER.read_text(encoding="utf-8") == fingerprint:
+    try:
+        fingerprint = hashlib.sha256(REQ_FILE.read_bytes()).hexdigest()
+    except OSError as exc:
+        _print_error(
+            "Sangam's package list (requirements.txt) could not be read.",
+            f"{exc}\nThe Sangam folder looks incomplete — copy or "
+            "download it again, keeping your .env and data, then run "
+            "start again.")
+        raise SystemExit(1) from exc
+    # FIX10-PERF: a marker torn by a crash/full disk (or saved in a
+    # legacy encoding) used to crash the launcher with a bare
+    # UnicodeDecodeError before Sangam even started. An unreadable
+    # marker simply means "install again" — pip is idempotent.
+    try:
+        marker = REQUIREMENTS_MARKER.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        marker = None
+    if marker == fingerprint:
         return
     print("Installing Sangam's packages (first start, or after an update)...")
     try:
@@ -221,7 +274,12 @@ def install_requirements(python_exe: str) -> None:
             f"{exc}\nThis step needs an internet connection the first time. "
             "Check the connection, then run start again — nothing is lost.")
         raise SystemExit(1) from exc
-    REQUIREMENTS_MARKER.write_text(fingerprint, encoding="utf-8")
+    try:
+        _atomic_write_text(REQUIREMENTS_MARKER, fingerprint)
+    except OSError:
+        # The packages installed fine; a marker that cannot be
+        # written only costs a repeat pip run next start.
+        pass
 
 
 def ensure_env_file() -> None:
@@ -240,15 +298,55 @@ def ensure_env_file() -> None:
 
     # utf-8-sig: a .env saved by Windows Notepad can carry a BOM,
     # which otherwise glues itself to the first variable name and the
-    # key is silently ignored (WB-STARTUP).
-    lines = ENV_FILE.read_text(encoding="utf-8-sig").splitlines()
-    has_real_value = any(
-        line.strip().startswith("MASTER_KEY=")
-        and not line.strip().startswith("#")
-        and line.split("=", 1)[1].strip().strip("\"'")
-        for line in lines
-    )
-    if has_real_value:
+    # key is silently ignored (WB-STARTUP). FIX10-PERF: Notepad's
+    # other save option, "ANSI" (cp1252), used to crash the launcher
+    # with a bare UnicodeDecodeError — and would crash the backend's
+    # utf-8-sig dotenv read too. Decode cp1252 as the rescue and
+    # rewrite the file as UTF-8 below, values unchanged.
+    raw = ENV_FILE.read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+        needs_transcode = False
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
+        needs_transcode = True
+    lines = text.splitlines()
+
+    def _master_key_value(line: str) -> str | None:
+        """The value of a MASTER_KEY assignment line, else None.
+
+        Accepts the shapes dotenv accepts: optional ``export``,
+        spaces around ``=``. Comments are not assignments."""
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            return None
+        if stripped.startswith("export "):
+            stripped = stripped[len("export "):].lstrip()
+        name, sep, value = stripped.partition("=")
+        if not sep or name.strip() != "MASTER_KEY":
+            return None
+        return value.strip().strip("\"'")
+
+    assignments = [(i, _master_key_value(line))
+                   for i, line in enumerate(lines)]
+    assignments = [(i, v) for i, v in assignments if v is not None]
+    # dotenv keeps the LAST assignment: a real key followed by a
+    # stray empty MASTER_KEY= line reads as empty in the backend,
+    # so "any real value" is not enough (FIX10-PERF).
+    if assignments and assignments[-1][1]:
+        if needs_transcode:
+            _atomic_write_text(ENV_FILE, "\n".join(lines) + "\n")
+            print("Converted .env to UTF-8 (it was saved in a legacy "
+                  "Windows encoding); your keys are unchanged.")
+        return
+    if any(value for _i, value in assignments):
+        # An earlier real key is shadowed by a later empty line:
+        # drop the empty assignments, keep the real key.
+        drop = {i for i, value in assignments if not value}
+        lines = [line for i, line in enumerate(lines) if i not in drop]
+        _atomic_write_text(ENV_FILE, "\n".join(lines) + "\n")
+        print("Removed an empty MASTER_KEY line in .env that was "
+              "hiding your real key.")
         return
 
     # Generate a fresh Fernet key and write it into .env automatically so a
@@ -260,14 +358,17 @@ def ensure_env_file() -> None:
     # it here crashed the very first open (WB-STARTUP, reproduced).
     new_key = base64.urlsafe_b64encode(os.urandom(32)).decode()
 
-    if any(line.strip().startswith("MASTER_KEY=") for line in lines):
+    if assignments:
+        # Every existing assignment is empty (checked above); point
+        # them all at the new key so no later line shadows it.
+        empty = {i for i, _v in assignments}
         lines = [
-            f"MASTER_KEY={new_key}" if line.strip().startswith("MASTER_KEY=") else line
-            for line in lines
+            f"MASTER_KEY={new_key}" if i in empty else line
+            for i, line in enumerate(lines)
         ]
     else:
         lines.append(f"MASTER_KEY={new_key}")
-    ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _atomic_write_text(ENV_FILE, "\n".join(lines) + "\n")
     print("Generated a new MASTER_KEY in .env (used to encrypt provider API keys at rest).")
 
 CERT_FILE = ROOT / "mainfiles" / "config" / "lan-cert" / "cert.pem"

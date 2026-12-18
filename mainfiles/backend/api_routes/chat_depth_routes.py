@@ -219,7 +219,7 @@ async def cancel_background_turn(turn_id: str, db: AsyncSession = Depends(get_db
 
 
 # ------------------------------------------------------------- fork tree
-def _chat_node(chat: Chat, depth: int, current_id: str) -> dict:
+def _chat_node(chat, depth: int, current_id: str) -> dict:
     return {
         "id": chat.id,
         "title": chat.title,
@@ -232,6 +232,40 @@ def _chat_node(chat: Chat, depth: int, current_id: str) -> dict:
     }
 
 
+# FIX10-PERF: the fork tree walked ancestors one query per level
+# (up to 50) and descendants one query per depth (up to 50 more),
+# loading full Chat rows (summary/instructions text included) for
+# a seven-column answer. Two recursive CTEs now fetch exactly the
+# node columns: ancestors in one query, descendants in one.
+# Semantics preserved: visibility ends the ancestor walk, cycles
+# stop both walks (path guard), 50-ancestor / 50-depth caps, and
+# the 500-node cap is applied level-by-level exactly as the old
+# breadth-first loop applied it (a level that crosses 500 is
+# included whole; the next level is not fetched into the answer).
+_TREE_COLUMNS = ("id, title, model, parent_chat_id, "
+                 "forked_from_message_id, created_at, updated_at")
+_TREE_VISIBLE = (
+    "((c.project_id IS NULL AND (c.owner_id IS NULL "
+    "OR c.owner_id = :uid)) OR (c.project_id IS NOT NULL AND EXISTS "
+    "(SELECT 1 FROM projects p WHERE p.id = c.project_id "
+    "AND p.user_id = :uid)))")
+
+
+def _tree_row(row):
+    from types import SimpleNamespace
+
+    from ..tolerant_types import parse_stored_datetime
+
+    return SimpleNamespace(
+        id=row[0], title=row[1], model=row[2], parent_chat_id=row[3],
+        forked_from_message_id=row[4],
+        created_at=parse_stored_datetime(row[5])
+        if row[5] is not None else None,
+        updated_at=parse_stored_datetime(row[6])
+        if row[6] is not None else None,
+        depth=row[7])
+
+
 @router.get("/chats/{chat_id}/tree")
 async def chat_tree(chat_id: str, db: AsyncSession = Depends(get_db),
                     current_user=Depends(get_current_user)):
@@ -239,44 +273,66 @@ async def chat_tree(chat_id: str, db: AsyncSession = Depends(get_db),
     every visible descendant. Cycle-safe, depth-capped, and only
     chats the caller can see appear (a parent they cannot see ends
     the ancestor walk honestly)."""
+    from sqlalchemy import text
+
     chat = await _visible_chat(db, chat_id, current_user.id)
-    ancestors: list[Chat] = []
-    seen = {chat.id}
-    cursor = chat
-    while cursor.parent_chat_id and cursor.parent_chat_id not in seen \
-            and len(ancestors) < 50:
-        parent = await db.scalar(select(Chat).where(
-            Chat.id == cursor.parent_chat_id,
-            visible_chat_scope(current_user.id)))
-        if parent is None:
-            break
-        ancestors.append(parent)
-        seen.add(parent.id)
-        cursor = parent
-    root = ancestors[-1] if ancestors else chat
-    # Descendants of the root (breadth-first over visible chats).
-    nodes: dict[str, tuple[Chat, int]] = {root.id: (root, 0)}
-    frontier = [root.id]
-    for depth in range(1, 51):
-        if not frontier or len(nodes) >= 500:
-            break
-        children = list(await db.scalars(select(Chat).where(
-            Chat.parent_chat_id.in_(frontier),
-            visible_chat_scope(current_user.id))
-            .order_by(Chat.created_at, Chat.id)))
-        frontier = []
-        for child in children:
-            if child.id not in nodes:
-                nodes[child.id] = (child, depth)
-                frontier.append(child.id)
-    ordered = sorted(nodes.values(),
-                     key=lambda item: (item[1], item[0].created_at or datetime.min,
-                                       item[0].id))
+    params = {"uid": current_user.id, "start": chat.id}
+    ancestor_rows = (await db.execute(text(
+        f"WITH RECURSIVE anc({_TREE_COLUMNS}, depth, path) AS ("
+        f" SELECT {_TREE_COLUMNS}, 0, ',' || id || ',' FROM chats"
+        "  WHERE id = :start"
+        " UNION ALL"
+        f" SELECT c.id, c.title, c.model, c.parent_chat_id,"
+        "  c.forked_from_message_id, c.created_at, c.updated_at,"
+        "  anc.depth + 1, anc.path || c.id || ','"
+        "  FROM chats c JOIN anc ON c.id = anc.parent_chat_id"
+        "  WHERE anc.depth < 50"
+        "   AND instr(anc.path, ',' || c.id || ',') = 0"
+        f"   AND {_TREE_VISIBLE})"
+        f" SELECT {_TREE_COLUMNS}, depth FROM anc"
+        " WHERE depth > 0 ORDER BY depth"), params)).all()
+    ancestors = [_tree_row(row) for row in ancestor_rows]
+    root_id = ancestors[-1].id if ancestors else chat.id
+    descendant_rows = (await db.execute(text(
+        f"WITH RECURSIVE des({_TREE_COLUMNS}, depth, path) AS ("
+        f" SELECT {_TREE_COLUMNS}, 0, ',' || id || ',' FROM chats"
+        "  WHERE id = :start"
+        " UNION ALL"
+        " SELECT c.id, c.title, c.model, c.parent_chat_id,"
+        "  c.forked_from_message_id, c.created_at, c.updated_at,"
+        "  des.depth + 1, des.path || c.id || ','"
+        "  FROM chats c JOIN des ON c.parent_chat_id = des.id"
+        "  WHERE des.depth < 50"
+        "   AND instr(des.path, ',' || c.id || ',') = 0"
+        f"   AND {_TREE_VISIBLE})"
+        f" SELECT {_TREE_COLUMNS}, depth FROM des ORDER BY depth"),
+        {"uid": current_user.id, "start": root_id})).all()
+    # Level-by-level 500-node cap, as the old BFS applied it.
+    nodes: list = []
+    level: list = []
+    level_depth = 0
+    for row in descendant_rows:
+        node = _tree_row(row)
+        if node.depth != level_depth:
+            if len(nodes) >= 500:
+                level = []
+                break
+            nodes.extend(level)
+            level = []
+            level_depth = node.depth
+        level.append(node)
+    else:
+        if len(nodes) < 500 or level_depth == 0:
+            nodes.extend(level)
+    ordered = sorted(
+        nodes,
+        key=lambda n: (n.depth, n.created_at or datetime.min, n.id))
     return {
-        "root_id": root.id,
+        "root_id": root_id,
         "current_id": chat.id,
-        "ancestors": [_chat_node(c, 0, chat.id) for c in reversed(ancestors)],
-        "nodes": [_chat_node(c, depth, chat.id) for c, depth in ordered],
+        "ancestors": [_chat_node(c, 0, chat.id)
+                      for c in reversed(ancestors)],
+        "nodes": [_chat_node(c, c.depth, chat.id) for c in ordered],
     }
 
 

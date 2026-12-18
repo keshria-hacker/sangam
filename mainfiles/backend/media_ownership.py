@@ -74,6 +74,31 @@ logger = logging.getLogger(__name__)
 _MEDIA_ID = re.compile(r"[a-f0-9]{12}")
 _MEDIA_DIR_NAME = "media"
 
+# FIX10-PERF: a sidecar is a few hundred bytes by design. Reading
+# one whole however large a corrupt/planted file grew was an
+# unbounded memory load on every claim/serve check.
+_MAX_SIDECAR_BYTES = 1024 * 1024
+
+# FIX10-PERF: one claim lock per media id. The claim was
+# read-check-replace with no serialisation, so two accounts
+# claiming the same legacy sidecar concurrently both saw
+# "ownerless", both wrote, both got success + an audit row —
+# last writer silently won the ownership record. Sangam is a
+# single-process desktop app, so an in-process lock per id is
+# the whole critical section (the annotate-race precedent,
+# CrossLoopLock included). Locks are only created for sidecars
+# that exist, so the registry cannot grow on junk ids.
+_claim_locks: dict[str, Any] = {}
+
+
+def _claim_lock(media_id: str):
+    from .single_call_once import CrossLoopLock
+
+    lock = _claim_locks.get(media_id)
+    if lock is None:
+        lock = _claim_locks[media_id] = CrossLoopLock()
+    return lock
+
 
 def _sidecar_path(media_id: str) -> Path:
     # Mirrors ``api_routes/media_routes._sidecar_path`` (importing
@@ -94,8 +119,14 @@ def get_sidecar_record(media_id: str) -> dict | None:
     if not isinstance(media_id, str) or not _MEDIA_ID.fullmatch(media_id):
         return None
     try:
-        data = json.loads(_sidecar_path(media_id).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        with _sidecar_path(media_id).open("rb") as fh:
+            raw = fh.read(_MAX_SIDECAR_BYTES + 1)
+        if len(raw) > _MAX_SIDECAR_BYTES:
+            return None
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        # RecursionError: a deeply-nested planted sidecar used to
+        # 500 the claim/serve path instead of reading as malformed.
         return None
     return data if isinstance(data, dict) else None
 
@@ -125,6 +156,19 @@ async def claim_media_sidecar(db: Any, media_id: str, owner_id: str | None) -> d
     """
     if db is None or not owner_id or not media_id:
         return None
+    # FIX10-PERF: serialise claims of the same sidecar (see
+    # _claim_locks). The existence pre-check bounds lock creation
+    # to real sidecars; the locked body re-reads the record, so a
+    # claim that landed while this call waited is seen and the
+    # loser returns None instead of overwriting the winner.
+    if get_sidecar_record(media_id) is None:
+        return None
+    async with _claim_lock(media_id):
+        return await _claim_media_sidecar_locked(db, media_id, owner_id)
+
+
+async def _claim_media_sidecar_locked(
+        db: Any, media_id: str, owner_id: str) -> dict | None:
     try:
         from .security_guardrails import audit_row
 
@@ -137,7 +181,10 @@ async def claim_media_sidecar(db: Any, media_id: str, owner_id: str | None) -> d
         legacy = existing is None
         if legacy:
             path = _sidecar_path(media_id)
-            original = path.read_bytes()
+            with path.open("rb") as fh:
+                original = fh.read(_MAX_SIDECAR_BYTES + 1)
+            if len(original) > _MAX_SIDECAR_BYTES:
+                return None
             claimed = dict(record)
             claimed["owner_id"] = owner_id
             payload = json.dumps(claimed).encode("utf-8")
