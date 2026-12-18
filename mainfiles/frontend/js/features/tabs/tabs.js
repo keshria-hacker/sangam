@@ -912,6 +912,12 @@ function initTabKeyboard() {
     tabs[next].focus();
     // Activate on focus (automatic activation)
     tabs[next].click();
+    // FIX11-UI: activating Chat restores the saved composer caret,
+    // which threw an arrow-key journey out of the strip (Home landed
+    // in the composer). Arrow/Home/End navigation keeps focus on the
+    // tab (strip re-renders on switch, so re-query); a mouse click
+    // or Enter still restores the caret place.
+    strip.querySelectorAll('[role="tab"]')[next]?.focus();
   });
 }
 
