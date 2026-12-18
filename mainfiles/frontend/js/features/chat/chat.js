@@ -2956,7 +2956,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // FIX8-CHAT: temporary chat never writes/reads outside itself;
     // refuse plainly, keep the draft (read-only commands still work).
     if (temporaryMode && text && !files.length && !source) {
-      let blocked = /^(?:hey\s+)?(?:sangam[,!\s]+)?(?:please\s+)?(?:(?:make|take|create|save) a note|take note|note(?: that)?\b|remember that|remind me\b|(?:set (?:a )?)?timer for\b|undo\b|what needs (?:me|my attention)|(?:anything|does anything) need me|what happened|status digest|(?:turn (?:on|off) )?spoken replies(?: (?:on|off))?|speak replies|mute replies|(?:speak|read|stop speaking|stop reading|don't speak|do not speak) (?:replies|responses|answers))/i
+      let blocked = /^(?:please\s+)?(?:hey\s+)?(?:sangam[,!\s]+)?(?:please\s+)?(?:(?:make|take|create|save) a note|take note|note(?: that)?\b|remember that|remind me\b|(?:set (?:a )?)?timer for\b|undo\b|what needs (?:me|my attention)|(?:anything|does anything) need me|what happened|status digest|(?:turn (?:on|off) )?spoken replies(?: (?:on|off))?|speak replies|mute replies|(?:speak|read|stop speaking|stop reading|don't speak|do not speak) (?:replies|responses|answers))/i
         .test(text) || /^\/spec(\s|$)/.test(text);
       if (!blocked) {
         try {

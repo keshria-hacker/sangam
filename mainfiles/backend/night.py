@@ -149,7 +149,12 @@ def validate_prefs(payload: Any) -> dict[str, Any]:
         raise ValueError("Night settings must be an object.")  # noqa: TRY004 — ValueError is the 422 contract
     unknown = set(payload) - set(DEFAULT_PREFS)
     if unknown:
-        raise ValueError(f"Unknown night setting(s): {', '.join(sorted(unknown))}.")
+        # FIX11-CHAT: non-string keys crashed sorted() with
+        # TypeError, escaping _prefs_from_blob's fail-closed salvage
+        # (telling FIX10 parity).
+        raise ValueError("Unknown night setting(s): "
+                         + ", ".join(sorted(str(k) for k in unknown))
+                         + ".")
     prefs = dict(DEFAULT_PREFS)
     if "enabled" in payload:
         if not isinstance(payload["enabled"], bool):

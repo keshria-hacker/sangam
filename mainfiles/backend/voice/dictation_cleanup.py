@@ -113,7 +113,9 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     # '“ sangam ”'); the pronoun I is capitalised like writing.
     cleaned = re.sub(r"“\s+", "“", cleaned)
     cleaned = re.sub(r"\s+”", "”", cleaned)
-    cleaned = re.sub(r"\bi(?='|\s|$|[.,!?;:])", "I", cleaned)
+    # FIX11-CHAT: "i.e." mid-sentence became "I.e." — the i of an
+    # abbreviation is not the pronoun.
+    cleaned = re.sub(r"\bi(?='|\s|$|[.,!?;:](?![A-Za-z]))", "I", cleaned)
     # Capitalise sentence starts (never inside your-words output at
     # position 0 if the user chose lowercase — first letter only when
     # the word is not a custom replacement is unknowable; plain rule).

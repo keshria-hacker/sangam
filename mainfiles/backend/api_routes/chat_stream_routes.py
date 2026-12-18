@@ -3035,6 +3035,15 @@ async def temporary_chat_stream(
     messages = payload.messages
     if messages[-1].role != "user":
         raise HTTPException(status_code=422, detail="The final chat message must be from the user")
+    # FIX11-CHAT: attachment parts were silently dropped from the
+    # wire, so the model answered about an image it never saw.
+    # Temporary chat is text-only by design — say so plainly.
+    if any(m.parts or m.saved_image_message_id for m in messages):
+        raise HTTPException(
+            status_code=422,
+            detail="Temporary chat is text-only, so attachments "
+                   "cannot be sent here. Turn Temporary off to "
+                   "send them in a saved chat.")
     # P7-6: auto/combo/alias resolves inside stream_completion.
     from ..auto_routing import is_virtual_model as _is_virtual
 

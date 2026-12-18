@@ -18,7 +18,7 @@ import { apiDelete, apiPost } from '../../shared/http.js';
 import { getSetting } from '../../shared/settings_store.js';
 
 const CANDIDATE_RE = new RegExp(
-  '^(?:hey\\s+)?(?:sangam[,!\\s]+)?(?:please\\s+)?(?:'
+  '^(?:please\\s+)?(?:hey\\s+)?(?:sangam[,!\\s]+)?(?:please\\s+)?(?:'
   + 'instant (?:help|commands)|what can you do without a model'
   + '|what works without a model|commands without a model'
   + '|stop(?: talking| speaking)?|be quiet|quiet'
@@ -36,9 +36,9 @@ const CANDIDATE_RE = new RegExp(
   + '|what(?:\'s| is) the time|what time is it|tell me the time'
   + '|can you tell me the time|could you tell me the time'
   + '|can you tell me what time it is|can you tell me the date'
-  + '|time|current time'
+  + '|time(?: is it)?|current time(?: is it)?|today(?: is it)?'
   + '|what(?:\'s| is) (?:today\'?s date|the date|today)'
-  + '|what day is it|what is the date today|today\'?s date|the date'
+  + '|what day is it|what is the date today|today\'?s date|the date(?: is it)?'
   + '|what needs me|what needs my attention|anything need me'
   + '|does anything need me|what happened|status digest'
   + '|turn (?:the )?volume (?:up|down)|volume (?:up|down)'
@@ -84,7 +84,7 @@ function instantIntentKey(text) {
 export async function tryInstantCommand(text) {
   const trimmed = String(text || '').trim();
   if (/^(?:please\s+)?undo( that| it)?(?:\s+(?:please|now))*[.!?]?$/i.test(
-    trimmed.replace(/^(?:hey\s+)?sangam[,!\s]+/i, '')) && lastUndo) {
+    trimmed.replace(/^(?:please\s+)?(?:hey\s+)?sangam[,!\s]+(?:please\s+)?/i, '')) && lastUndo) {
     return runInstantUndo();
   }
   let result;
