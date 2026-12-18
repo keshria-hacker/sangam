@@ -6533,3 +6533,96 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 @media (min-width:761px){
   [data-kn-mount]:has(>p:only-child){min-height:24rem;}
 }
+
+/* FIX4-SCREENS-CLS (fix-and-perfect round 4): fresh-page CLS measured
+   on all 36 screens desktop 1280 + mobile 390. Worst remaining:
+   Security 0.135 desktop, Night 0.114 mobile, Email 0.102 desktop,
+   Workflows 0.100 mobile, Activity 0.089 mobile, Files 0.082 mobile,
+   Knowledge 0.078 mobile, Image 0.075 mobile, Settings 0.070 desktop,
+   Automations 0.070 desktop, Home 0.067 desktop, Templates 0.06,
+   Diagrams 0.059 desktop, mobile chat 0.092. Reserves below are
+   loading-state only (:has the lone loading line) or settled-height
+   minimums, so settled/filtered screens keep no blank tail. */
+/* Mobile composer: controls wrap 46px -> 94px when the model pill and
+   provider meta populate ~0.5s after open, growing the composer
+   102 -> 150px and shifting the whole chat (CLS 0.051 alone).
+   Reserve the settled two-row height from first paint. */
+@media (max-width:760px){
+  .composer-controls{min-height:5.875rem;align-content:flex-start;}
+}
+/* Knowledge: the section tab row is assembled after first paint and
+   pushed the open panel down 79px on phones (CLS 0.053 on every
+   Knowledge screen). The shell now renders a same-height reserve
+   that assembly removes; stats chips settle at 65px on phones,
+   taller than the round-3 2rem reserve. */
+.kn-tabs-reserve{height:2.5rem;}
+@media (pointer:coarse){
+  .kn-tabs-reserve{height:2.75rem;}
+  #knStats{min-height:4.1rem;}
+}
+/* Security catalog settles ~1,543px tall on phones from a one-line
+   loading note, pushing New run / Past checks through the viewport
+   (desktop CLS 0.135). Reserve past one viewport while loading. */
+#secCatalog:has(>p:only-child){min-height:min(60rem,110dvh);}
+#secAllowList:has(>p:only-child),#secRuns:has(>p:only-child){min-height:3.5rem;}
+/* Email: message list loading -> empty state grew the layout 43px
+   and pushed Drafts down (desktop CLS 0.102); status lines insert
+   text above panels. Reserve list + status line heights. */
+[data-email-list]:has(>p:only-child){min-height:9rem;}
+[data-email-list-status],[data-email-drafts-status],[data-email-count]{min-height:1.2em;}
+.email-nav select{width:min(11rem,100%);flex:none;}
+@media (min-width:761px){.email-toolbar,.email-nav{flex-wrap:nowrap;}}
+/* Settings About body loading -> 266px desktop / 369px mobile pushed
+   Shortcuts down (CLS 0.070 desktop). */
+[data-about-body]:has(>p:only-child){min-height:16.6rem;}
+@media (max-width:760px){
+  [data-about-body]:has(>p:only-child){min-height:23rem;}
+}
+/* Home: everyday section settles 486px desktop (reserve was 24rem);
+   suggested starts settle taller than the 15.5rem desktop reserve. */
+#homeEveryday{min-height:30.4rem;}
+@media (min-width:761px){
+  #homeStarts{min-height:15.5rem;}
+  #homeStarts:has(>.loading:only-child){min-height:15.5rem;}
+}
+/* Night: scheduler line inserts 37px desktop / 74px mobile above the
+   caps section. Reserve its settled height from first paint. */
+[data-night-scheduler]{min-height:2.4rem;}
+@media (max-width:760px){
+  [data-night-scheduler]{min-height:4.7rem;}
+}
+/* Activity: Needs-you / live-runs / ops strip settle at different
+   heights than their loading lines (mobile CLS 0.089). */
+#needsYou:has(>p:only-child){min-height:3.5rem;}
+#liveRuns:has(>p:only-child){min-height:9rem;}
+#opsStrip{min-height:2.5rem;}
+@media (max-width:760px){
+  #opsStrip{min-height:2.5rem;}
+}
+/* Workflows: list loading -> empty state and template cards settle
+   far below the fold; keep sections below off-screen while loading
+   (mobile CLS 0.100). */
+#wfList:has(>p:only-child){min-height:4.4rem;}
+@media (max-width:760px){
+  #wfList:has(>p:only-child){min-height:6rem;}
+}
+/* Templates / Automations: async sections bounce as each leg lands
+   (CLS 0.05-0.07). Loading-state reserves near settled height. */
+#libMyPrompts:has(>.loading:only-child){min-height:6.5rem;}
+@media (max-width:760px){#libMyPrompts:has(>.loading:only-child){min-height:10.2rem;}}
+/* Diagrams: builder controls insert above the editor (CLS 0.059
+   desktop). Reserve the editor row while it is empty. */
+.diagrams-editor-row:empty{min-height:11.25rem;}
+/* Image: engine line inserts above the gallery (mobile CLS 0.075). */
+#studioStyle{min-width:min(10rem,100%);}
+.image-studio-form .image-gen-row{min-height:2.75rem;}
+/* Engineering: pipeline list loading -> empty (mobile bounce). */
+#engList:has(>p:only-child){min-height:3.5rem;}
+/* Knowledge Files mount: desktop reserve 24rem overshot the settled
+   panel and bounced sections up (desktop CLS 0.077). */
+@media (min-width:761px){
+  [data-kn-mount]:has(>p:only-child){min-height:min(42rem,110dvh);}
+}
+/* Email layout oscillated 417<->423px as list/count legs landed,
+   shifting Drafts 6px (CLS 0.116 from that alone, desktop). */
+@media (min-width:761px){.email-layout{min-height:26.45rem;}}
