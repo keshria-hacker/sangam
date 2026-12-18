@@ -204,7 +204,7 @@ export async function renderVoiceSettings(host) {
       <input type="url" data-voice-engine-url class="provider-key-input" placeholder="http://127.0.0.1:8000" value="${escapeHtml(engineUrl)}" aria-label="Local speech engine base URL">
       <button type="button" class="btn-secondary btn-sm" data-voice-engine-test>Test connection</button>
     </div>
-    <p class="settings-hint" data-voice-engine-status>Checking engine…</p>
+    <p class="settings-hint" data-voice-engine-status role="status">Checking engine…</p>
     ${!ttsEngine && !sttEngine ? '<p class="settings-hint">No voice engine installed. Install <code>kokoro</code> + <code>faster-whisper</code>, or point VOICE_OPENAI_BASE_URL at an OpenAI-compatible voice server, or run a local speech engine and set its URL above.</p>' : ''}`;
 
   const statusEl = host.querySelector('[data-voice-engine-status]');

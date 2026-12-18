@@ -135,7 +135,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       <div class="sheet-toolbar sheet-import-row" role="toolbar" aria-label="Import">
         <label class="btn-secondary btn-sm sheet-import-label">
           Import CSV, Excel or ODS
-          <input type="file" class="sheet-import" accept=".csv,.tsv,.xlsx,.ods" hidden>
+          <input type="file" class="sheet-import sr-only" accept=".csv,.tsv,.xlsx,.ods">
         </label>
       </div>
       <div class="sheet-toolbar sheet-toolbar-2" role="toolbar" aria-label="Charts, sort and print">

@@ -332,7 +332,7 @@ async function wireTeamMailboxBoard(bodyEl) {
       const rows = data.agents || [];
       const modelList = await loadModels();
       monitorEl.innerHTML = rows.length ? `<table class="tm-monitor-table">
-        <thead><tr><th>Agent</th><th>State</th><th>Tokens</th><th>Context</th><th>Model</th><th></th></tr></thead>
+        <thead><tr><th scope="col">Agent</th><th scope="col">State</th><th scope="col">Tokens</th><th scope="col">Context</th><th scope="col">Model</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${rows.map((row) => `
           <tr data-tm-agent-row="${escapeHtml(row.agent_id)}">
             <td><strong>${escapeHtml(row.role || row.agent_id)}</strong></td>

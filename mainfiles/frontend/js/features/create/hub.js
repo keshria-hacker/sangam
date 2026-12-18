@@ -356,8 +356,8 @@ function showRenderCheck(resultEl, reportEl, data) {
   if (!table) { reportEl.innerHTML = ''; return; }
   const widths = [...new Set(table.map((row) => row.width))].sort((x, y) => y - x);
   const rules = [...new Set(table.map((row) => row.rule))];
-  reportEl.innerHTML = `<table class="render-check-table"><thead><tr><th>Rule</th>${widths.map((w) => `<th>${w}px</th>`).join('')}</tr></thead><tbody>${
-    rules.map((rule) => `<tr><th>${escapeHtml(rule)}</th>${widths.map((w) => {
+  reportEl.innerHTML = `<table class="render-check-table"><thead><tr><th scope="col">Rule</th>${widths.map((w) => `<th scope="col">${w}px wide</th>`).join('')}</tr></thead><tbody>${
+    rules.map((rule) => `<tr><th scope="row">${escapeHtml(rule)}</th>${widths.map((w) => {
       const row = table.find((r) => r.rule === rule && r.width === w);
       const status = row?.status || 'PASS';
       const title = (row?.findings || []).join('; ');

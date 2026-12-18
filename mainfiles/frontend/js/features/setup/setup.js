@@ -212,7 +212,11 @@ export async function maybeShowFirstRunSetup() {
     if (Array.isArray(keys)) providerOptions = keys;
   } catch { /* fall back to the known provider list */ }
   if (!providerOptions.length) {
-    providerOptions = ['openai', 'anthropic', 'gemini', 'deepseek', 'groq', 'mistral', 'openrouter', 'together', 'nvidia'].map((pid) => ({ provider_id: pid, label: pid }));
+    const names = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini',
+      deepseek: 'DeepSeek', groq: 'Groq', mistral: 'Mistral',
+      openrouter: 'OpenRouter', together: 'Together', nvidia: 'NVIDIA' };
+    providerOptions = Object.entries(names)
+      .map(([pid, label]) => ({ provider_id: pid, label }));
   }
 
   const panel = document.createElement('div');
@@ -224,12 +228,12 @@ export async function maybeShowFirstRunSetup() {
     </div>
     <p class="setup-step-label" id="setupStepLabel">Step 1 of 2 — choose how to connect</p>
     <h2 id="setupGreeting">Let's get your first answer</h2>
-    <p class="settings-hint">Sangam is your private AI workspace. This takes under two minutes — every part is skippable.</p>
+    <p class="settings-hint">Sangam is your all-in-one AI workspace on this device. Every part here is skippable.</p>
     <div class="setup-personal" id="setupPersonal">
       <label>Your name <input type="text" id="setupName" class="provider-key-input" maxlength="80" autocomplete="name" placeholder="What should Sangam call you?"></label>
       <label>Language <select id="setupLang" class="provider-key-input" aria-label="Language"></select></label>
       <label>Theme <select id="setupTheme" class="provider-key-input" aria-label="Theme">
-        <option value="light">Paper (light)</option><option value="dark">Ink (dark)</option><option value="system">System</option>
+        <option value="light">Paper (light)</option><option value="dark">Ink (dark)</option><option value="system">System</option><option value="contrast">High contrast</option><option value="oled">OLED black</option>
       </select></label>
       <button type="button" class="btn-secondary" id="setupFirstPrompt"></button>
     </div>
@@ -259,8 +263,8 @@ export async function maybeShowFirstRunSetup() {
     langSelect.append(opt);
   }
   langSelect.value = storedWelcomeLang();
-  themeSelect.value = ['dark', 'light', 'system'].includes(getSetting('theme'))
-    ? getSetting('theme') : 'dark';
+  themeSelect.value = ['dark', 'light', 'system', 'contrast', 'oled']
+    .includes(getSetting('theme')) ? getSetting('theme') : 'light';
   const paintSetupWords = () => {
     const code = langSelect.value;
     const name = nameInput.value.trim();
@@ -363,6 +367,9 @@ export async function maybeShowFirstRunSetup() {
       body.querySelector('#setupBack').addEventListener('click', renderStep1);
       const saveBtn = body.querySelector('#setupSaveKey');
       const keyInput = body.querySelector('#setupKey');
+      keyInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); saveBtn.click(); }
+      });
       saveBtn.addEventListener('click', async () => {
         if (saveBtn.disabled) return;
         const pid = providerSelect.value;
@@ -442,7 +449,7 @@ export async function maybeShowFirstRunSetup() {
           const data = await res.json().catch(() => ({}));
           const models = data.models || data || [];
           if (res.ok && Array.isArray(models) && models.length) {
-            showToast({ type: 'success', title: 'Ollama ready', message: `${models.length} local model(s) found.` });
+            showToast({ type: 'success', title: 'Ollama ready', message: `${models.length} local ${models.length === 1 ? 'model' : 'models'} found.` });
             markDone();
           } else if (res.ok) {
             status.textContent = 'Ollama is reachable but has no models yet. Download one in Sangam (Settings → Model Fit), or pull one with `ollama pull llama3.1`, then check again.';

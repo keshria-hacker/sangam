@@ -411,10 +411,10 @@ export async function openOverview({ chatId, onChanged }) {
             ${c.model ? `<span class="settings-hint">${escapeHtml(c.model)}</span>` : ''}
             <p>${escapeHtml(c.excerpt || '')}</p>
             <span class="settings-hint">${[
-              c.versions ? `${c.versions} earlier version(s)` : '',
-              c.citations ? `${c.citations} citation(s)` : '',
-              c.tool_calls ? `${c.tool_calls} tool call(s)` : '',
-              c.artifacts ? `${c.artifacts} artifact(s)` : '',
+              c.versions ? `${c.versions} earlier ${c.versions === 1 ? 'version' : 'versions'}` : '',
+              c.citations ? `${c.citations} ${c.citations === 1 ? 'citation' : 'citations'}` : '',
+              c.tool_calls ? `${c.tool_calls} tool ${c.tool_calls === 1 ? 'call' : 'calls'}` : '',
+              c.artifacts ? `${c.artifacts} ${c.artifacts === 1 ? 'artifact' : 'artifacts'}` : '',
               c.has_media ? 'media' : '',
             ].filter(Boolean).join(' · ')}</span>
             <button type="button" class="btn-secondary btn-sm" data-ov-fav="${escapeHtml(c.message_id)}" aria-pressed="${Boolean(c.favourite)}">${c.favourite ? 'Favourite' : 'Mark favourite'}</button>

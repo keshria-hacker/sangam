@@ -239,7 +239,7 @@ function renderRouteList(bodyEl) {
       <span class="route-kw">${escapeHtml(r.keywords)}</span>
       <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
       <span class="route-model">${escapeHtml(r.model_id)}</span>
-      <label class="switch"><input type="checkbox" data-i="${i}" aria-label="Enable rule for ${escapeHtml(r.keywords)}"${ruleEnabled(r) ? ' checked' : ''}>
+      <label class="switch"><input type="checkbox" data-i="${i}" aria-label="Rule for ${escapeHtml(r.keywords)} on"${ruleEnabled(r) ? ' checked' : ''}>
         <span class="switch-track"><span class="switch-thumb"></span></span></label>
       ${iconAction('edit', 'Edit rule', 'fa-pen')}
       ${iconAction('earlier', 'Move rule earlier', 'fa-arrow-up', i === 0)}

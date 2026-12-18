@@ -74,7 +74,7 @@ export const EN = {
   "welcome_signin_btn": "Sign in",
   "welcome_begin": "Begin",
   "welcome_back": "Back to welcome",
-  "welcome_tap_hint": "Tap anywhere or press Enter to continue",
+  "welcome_tap_hint": "Click or tap anywhere, or press Enter, to continue",
   "sign_in": "Sign in",
   "sign_out": "Sign out",
   "create_account": "Create account",

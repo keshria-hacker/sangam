@@ -93,7 +93,7 @@ export function wireSettingsPortability(body, refresh) {
     fileInput.value = '';
     const current = () => request === read && !signal?.aborted && importButton.getClientRects().length > 0;
     try {
-      if (file.size > MAX_IMPORT_BYTES) throw new Error('Choose a settings JSON file under 256 KiB.');
+      if (file.size > MAX_IMPORT_BYTES) throw new Error('Choose a settings JSON file under 256 KB.');
       let values;
       try { values = JSON.parse(await file.text()); }
       catch { throw new Error('Choose a valid settings JSON file.'); }

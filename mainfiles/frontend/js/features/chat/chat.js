@@ -1369,7 +1369,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       content.textContent = text;
       content.hidden = !text;
       status.textContent = file.previewText ? 'Excerpt from extracted document text.'
-        : text ? (file.previewTruncated ? 'Showing the first 4 KiB.' : 'Text preview.') : 'This file is empty.';
+        : text ? (file.previewTruncated ? 'Showing the first 4 KB.' : 'Text preview.') : 'This file is empty.';
     } catch {
       if (dialog.open) status.textContent = 'The local file preview could not be read.';
     }
@@ -1459,14 +1459,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     btn.setAttribute('aria-expanded', String(Boolean(chatNotebookPickerPanel && !chatNotebookPickerPanel.hidden)));
     const scopedFolders = chatWatchedScope?.length || 0;
     btn.title = chatAttachedNoteIds.length
-      ? `Knowledge sources — ${chatAttachedNoteIds.length} note(s) attached to the next message`
+      ? `Knowledge sources — ${chatAttachedNoteIds.length} ${chatAttachedNoteIds.length === 1 ? 'note' : 'notes'} attached to the next message`
       : scopedFolders
-      ? `Knowledge sources — this question may use ${scopedFolders} watched folder(s)${notebookId ? ' plus the picked notebook' : ''}`
+      ? `Knowledge sources — this question may use ${scopedFolders} watched ${scopedFolders === 1 ? 'folder' : 'folders'}${notebookId ? ' plus the picked notebook' : ''}`
       : notebookId
-        ? `Notebook sources — ${excludedSourceIds.length} source(s) excluded from this chat`
+        ? `Notebook sources — ${excludedSourceIds.length} ${excludedSourceIds.length === 1 ? 'source' : 'sources'} excluded from this chat`
         : 'Knowledge sources — choose which notebook and watched-folder sources this question may use';
-    btn.setAttribute('aria-label', scopedFolders || notebookId
-      ? 'Knowledge sources (scoped for this question)' : 'Knowledge sources');
+    // FIX18-CONTENT: the count/scope was title-only; the name says it.
+    btn.setAttribute('aria-label', btn.title);
     btn.style.setProperty('--sources-excluded',
       excludedSourceIds.length || scopedFolders ? '#D97757' : 'transparent');
   }
@@ -2064,13 +2064,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       accepted.push({ file, name, ext, isImage, isAudio });
     });
 
-    if (rejected) showToast({ type: 'error', title: 'Unsupported file type', message: `${rejected} file(s) skipped.` });
+    if (rejected) showToast({ type: 'error', title: 'Unsupported file type', message: `${rejected} ${rejected === 1 ? 'file was' : 'files were'} skipped.` });
     if (blockedImages) showToast({ type: 'info', title: 'Choose a model that accepts Chat images' });
     if (extraImages) showToast({ type: 'info', title: 'Up to 10 media attachments per message' });
     if (extraFiles) showToast({ type: 'info', title: 'Up to 10 files per message' });
     if (extraAudio) showToast({ type: 'info', title: 'Up to 10 audio attachments per message' });
-    if (emptyFiles) showToast({ type: 'error', title: 'Empty file skipped', message: `${emptyFiles} file(s) had nothing in them.` });
-    if (duplicateFiles) showToast({ type: 'info', title: 'Already attached', message: `${duplicateFiles} file(s) were already attached and were not added again.` });
+    if (emptyFiles) showToast({ type: 'error', title: 'Empty file skipped', message: `${emptyFiles} ${emptyFiles === 1 ? 'file' : 'files'} had nothing in ${emptyFiles === 1 ? 'it' : 'them'}.` });
+    if (duplicateFiles) showToast({ type: 'info', title: 'Already attached', message: `${duplicateFiles} ${duplicateFiles === 1 ? 'file was' : 'files were'} already attached and ${duplicateFiles === 1 ? 'was' : 'were'} not added again.` });
 
     if (!accepted.length) return 0;
     const pending = accepted.map(({ file, name, ext, isImage, isAudio }) => {
@@ -3190,7 +3190,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         return;
       }
       if (recording.ext !== 'wav' || !CHAT_WAV_MIMES.has(audioFile.type) || !audioFile.size || audioFile.size > MAX_CHAT_WAV_BYTES) {
-        showToast({ type: 'info', title: 'Use a PCM WAV up to 2 MiB and 60 seconds, or transcribe the recording' });
+        showToast({ type: 'info', title: 'Use a WAV file up to 2 MB and 60 seconds, or transcribe the recording' });
         return;
       }
     }

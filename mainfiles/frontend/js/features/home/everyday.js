@@ -38,7 +38,7 @@ export async function renderEverydaySection(container) {
       <div class="sg-prompt-row">
         <button type="button" class="btn-secondary btn-sm" data-qn-export>Export notes</button>
         <label class="btn-secondary btn-sm">Import notes
-          <input type="file" data-qn-import accept="application/json,.json" hidden></label>
+          <input type="file" data-qn-import accept="application/json,.json" class="sr-only"></label>
       </div>
       <div data-qn-undo></div>
       <div data-qn-list>${skeletonRows(rememberedCount('home-notes', 2), 'sg-skel-note', 'Loading notes…')}</div>

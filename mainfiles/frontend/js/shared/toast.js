@@ -17,7 +17,10 @@ const VISIBLE_TOASTS = new Map(); // dedupKey -> toast element
  * @param {string} [options.message] - Toast message
  * @param {number} [options.duration=4200] - Auto-dismiss duration in ms
  */
-export function showToast({ type = 'info', title = '', message = '', duration = 4200 }) {
+export function showToast({ type = 'info', title = '', message = '', duration }) {
+  // FIX18-CONTENT: a long error vanished in the same 4.2s as "Saved".
+  duration ??= Math.min(12000, Math.max(4200,
+    2500 + (title.length + message.length) * 45));
   const container = $(`#${TOAST_CONTAINER_ID}`);
   if (!container) {
     console.warn('Toast container not found');

@@ -219,7 +219,7 @@ function serverHtml(s) {
         </ul>
       </div>
       <label class="switch" title="${s.enabled ? 'Disable' : 'Enable'}">
-        <input type="checkbox" data-server-enabled aria-label="${s.enabled ? 'Disable' : 'Enable'} ${escapeHtml(s.name)}" ${s.enabled ? 'checked' : ''}>
+        <input type="checkbox" data-server-enabled aria-label="${escapeHtml(s.name)} on" ${s.enabled ? 'checked' : ''}>
         <span class="switch-track"><span class="switch-thumb"></span></span>
       </label>
       <button type="button" class="btn-secondary btn-sm" data-server-action data-server-test aria-label="Test call to ${escapeHtml(s.name)}">Test call</button>
