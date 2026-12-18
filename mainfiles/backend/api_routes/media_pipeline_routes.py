@@ -26,6 +26,7 @@ Routes:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from pathlib import Path
@@ -237,8 +238,28 @@ class DesignSystemIn(BaseModel):
     css_source_name: str | None = None
 
 
+# FIX9-SPEED: a stored contract is bounded on read. The create
+# route's body tier is 8 MiB, so 16 MiB is generous headroom; a
+# larger file is corrupt/planted and reads as damaged instead of
+# loading whole into memory on every list.
+_DESIGN_FILE_MAX_BYTES = 16 * 1024 * 1024
+
+
+def _read_design_file(path: Path):
+    with path.open("rb") as fh:
+        raw = fh.read(_DESIGN_FILE_MAX_BYTES + 1)
+    if len(raw) > _DESIGN_FILE_MAX_BYTES:
+        raise ValueError("design system file too large")
+    return json.loads(raw.decode("utf-8"))
+
+
 @router.post("/design-systems")
 async def create_design_system(payload: DesignSystemIn, user=Depends(get_current_user)):
+    # FIX9-SPEED: CSS rebuild + validate + atomic write off-loop.
+    return await asyncio.to_thread(_create_design_system, payload, user)
+
+
+def _create_design_system(payload: DesignSystemIn, user):
     if payload.css_source:
         contract = rebuild_from_css(payload.css_source,
                                     payload.css_source_name or "css-source",
@@ -266,7 +287,7 @@ def _load_design_system(sid: str, user) -> dict:
     # P26-PERF/STRESS: a corrupt stored contract degrades plainly,
     # like the list endpoint skipping it — never an unhandled 500.
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = _read_design_file(path)
     except (ValueError, OSError, RecursionError) as exc:
         raise HTTPException(
             status_code=422,
@@ -286,10 +307,16 @@ def _load_design_system(sid: str, user) -> dict:
 
 @router.get("/design-systems")
 async def list_design_systems(user=Depends(get_current_user)):
+    # FIX9-SPEED: glob + read + parse of every stored contract
+    # ran on the event loop; it is threadpool work now.
+    return await asyncio.to_thread(_list_design_systems, user.id)
+
+
+def _list_design_systems(user_id: str):
     out = []
-    for path in sorted(_design_dir().glob(f"{user.id}-*.json")):
+    for path in sorted(_design_dir().glob(f"{user_id}-*.json")):
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = _read_design_file(path)
         except (ValueError, OSError, RecursionError):
             # P27-PERF: deeply-nested stored JSON recurses in the
             # parser; skip it like any other corrupt file.
@@ -316,6 +343,11 @@ async def import_design_guide(payload: ImportGuideIn,
     findings (unsafe content, no tokens) in plain words; warnings
     (missing sections, low contrast) save with the findings returned.
     """
+    return await asyncio.to_thread(
+        _import_design_guide, payload, user)
+
+
+def _import_design_guide(payload, user):
     result = parse_design_markdown(payload.markdown, payload.name)
     if not payload.save:
         return {**result, "saved": False}
@@ -347,10 +379,10 @@ async def export_design_system(sid: str, format: str = "css",
         raise HTTPException(
             status_code=422,
             detail="Choose an export format: css, json or markdown.")
-    contract = _load_design_system(sid, user)
+    contract = await asyncio.to_thread(_load_design_system, sid, user)
     media_type, filename = _EXPORT_MEDIA[format]
     return Response(
-        content=export_contract(contract, format),
+        content=await asyncio.to_thread(export_contract, contract, format),
         media_type=media_type,
         headers={"Content-Disposition":
                  f'attachment; filename="{filename}"'})
@@ -363,8 +395,9 @@ class CritiqueIn(BaseModel):
 @router.post("/design-systems/{sid}/critique")
 async def critique_design_system(sid: str, payload: CritiqueIn,
                                  user=Depends(get_current_user)):
-    contract = _load_design_system(sid, user)
-    findings = critique_prototype(payload.html, contract)
+    contract = await asyncio.to_thread(_load_design_system, sid, user)
+    findings = await asyncio.to_thread(
+        critique_prototype, payload.html, contract)
     return {"findings": findings, "contract": contract["name"]}
 
 
@@ -375,15 +408,18 @@ class TransformIn(BaseModel):
 @router.post("/design-systems/{sid}/transform")
 async def transform_design_system(sid: str, payload: TransformIn,
                                   user=Depends(get_current_user)):
-    contract = _load_design_system(sid, user)
-    try:
-        out = transform_contract(contract, payload.operation)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    out["contract"]["id"] = sid
-    atomic_write_text(_design_dir() / f"{sid}.json",
-                      json.dumps(out["contract"]))
-    return out
+    def _transform():
+        contract = _load_design_system(sid, user)
+        try:
+            out = transform_contract(contract, payload.operation)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        out["contract"]["id"] = sid
+        atomic_write_text(_design_dir() / f"{sid}.json",
+                          json.dumps(out["contract"]))
+        return out
+
+    return await asyncio.to_thread(_transform)
 
 
 # ---------------------------------------------------------------- graph

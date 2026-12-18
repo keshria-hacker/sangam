@@ -44,7 +44,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import desc, select, update
+from sqlalchemy import delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .undo_journal_models import UndoJournalEntry
@@ -360,24 +360,25 @@ async def journal_add(db: AsyncSession, user_id: str, *, action: str,
     db.add(entry)
     await db.flush()
     # Retention, in the same transaction: keep the newest entries.
-    stale = (await db.execute(
-        select(UndoJournalEntry.id)
-        .where(UndoJournalEntry.user_id == user_id)
-        .order_by(desc(UndoJournalEntry.created_at),
-                  desc(UndoJournalEntry.id))
-        .offset(MAX_ENTRIES_PER_USER))).scalars().all()
-    for stale_id in stale:
-        if stale_id == entry.id:
-            # FIX4-JARVIS: same-timestamp ties order by random id, so
-            # the entry just added could prune itself and the caller
-            # would offer an Undo id that no longer exists.
-            continue
-        row = await db.get(UndoJournalEntry, stale_id)
-        # P49-UNDO: never prune an entry whose undo is in flight —
-        # deleting it mid-restore would orphan the exactly-once
-        # claim. The cap may be exceeded by in-flight entries only.
-        if row is not None and row.status != "undoing":
-            await db.delete(row)
+    # FIX9-SPEED: one bulk DELETE over a subquery (was a db.get —
+    # full payload_json — plus a delete per stale row, so a journal
+    # far past the cap cost hundreds of queries on every add).
+    # FIX4-JARVIS: the entry just added is excluded (same-timestamp
+    # ties order by random id, so it could otherwise prune itself
+    # and the caller would offer an Undo id that no longer exists).
+    # P49-UNDO: never prune an entry whose undo is in flight —
+    # deleting it mid-restore would orphan the exactly-once claim.
+    # The cap may be exceeded by in-flight entries only.
+    stale = (select(UndoJournalEntry.id)
+             .where(UndoJournalEntry.user_id == user_id)
+             .order_by(desc(UndoJournalEntry.created_at),
+                       desc(UndoJournalEntry.id))
+             .offset(MAX_ENTRIES_PER_USER))
+    await db.execute(
+        delete(UndoJournalEntry).where(
+            UndoJournalEntry.id.in_(stale),
+            UndoJournalEntry.id != entry.id,
+            UndoJournalEntry.status != "undoing"))
     return entry
 
 

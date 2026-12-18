@@ -597,10 +597,10 @@ function openTabPicker(fromEnd = false) {
   else searchInput.focus();
 }
 
-// OPT-8: the feature-flag cache lives in shared/features.js now — the old
-// local getFeatures() had no callers and its cache was never invalidated.
-// Re-exported so existing importers keep working.
-export { getFeatures, invalidateFeatureCache } from '../../shared/features.js';
+// OPT-8: the feature-flag cache lives in shared/features.js.
+// FIX9-SPEED: the re-export of getFeatures/invalidateFeatureCache
+// from here had no importers and dragged shared/features.js into
+// the first-load graph; feature modules import it directly.
 
 let draggedTabId = null;
 let closeTabActions = null;

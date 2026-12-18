@@ -357,22 +357,29 @@ async def import_memories(payload: list[MemoryImportRow],
             status_code=422,
             detail="Imported memories owned by another account cannot be restored here.",
         )
+    # FIX9-SPEED: project ownership for the whole import in one
+    # query (was one query per project-scoped row, up to 1,000).
+    owned_projects: set[str] = set()
+    project_ids = list(dict.fromkeys(
+        row.project_id for row in payload
+        if row.scope == "project" and row.project_id))
+    if project_ids:
+        from sqlalchemy import select as _select
+
+        from ..models import Project
+
+        owned_projects = set((await db.scalars(_select(Project.id).where(
+            Project.id.in_(project_ids),
+            Project.user_id == user.id))).all())
     imported: list[str] = []
     legacy_count = 0
     for row in payload:
         # Project scope only restores into a project the importer
         # owns; otherwise it honestly lands as personal.
         restore_scope, restore_project = row.scope, row.project_id
-        if restore_scope == "project":
-            from sqlalchemy import select as _select
-
-            from ..models import Project
-
-            owned = await db.scalar(_select(Project.id).where(
-                Project.id == restore_project,
-                Project.user_id == user.id)) if restore_project else None
-            if not owned:
-                restore_scope, restore_project = "personal", ""
+        if restore_scope == "project" \
+                and restore_project not in owned_projects:
+            restore_scope, restore_project = "personal", ""
         if restore_scope == "chat":
             restore_scope = "personal"  # chat ids never re-link on import
         record = await save_memory(

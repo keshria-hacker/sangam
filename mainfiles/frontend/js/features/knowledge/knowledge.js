@@ -26,6 +26,27 @@ import { showToast } from '../../shared/toast.js';
 // definitive answer — a deliberate re-run still runs, a lost
 // response retried by hand re-shows the original instead of
 // spending again. Copied per lazy module (learn.js precedent).
+// FIX9-SPEED: code-graph payloads (domains ~7 MB, diagnosis,
+// review) answer conditional 304s, but this view never sent the
+// ETag, so every open re-shipped the whole body (the FIX8
+// recorded remainder). Cache etag + parsed data per path for
+// this account; a 304 reuses the parsed copy, any change ships
+// the full body in the same response.
+const graphPayloadCache = new Map();
+async function graphJson(path) {
+  const account = getSettingsAccount();
+  const cached = graphPayloadCache.get(path);
+  const usable = cached && cached.account === account ? cached : null;
+  const res = await apiFetch(path, {
+    headers: usable ? { 'X-Sangam-If-None-Match': usable.etag } : {},
+  });
+  if (res.status === 304 && usable) return usable.data;
+  const data = await res.json();
+  const etag = res.headers.get('etag');
+  if (etag) graphPayloadCache.set(path, { etag, data, account });
+  else graphPayloadCache.delete(path);
+  return data;
+}
 const intentKeys = new Map();
 function intentKey(slot, scope) {
   const current = intentKeys.get(slot);
@@ -793,7 +814,7 @@ async function showDomainView(bodyEl) {
   panel.classList.remove('hidden');
   panel.innerHTML = '<p class="settings-hint" role="status">Loading domain view…</p>';
   try {
-    const data = await (await apiFetch('/code-graph/domains')).json();
+    const data = await graphJson('/code-graph/domains');
     const cols = (data.view?.columns || []).map((col) => {
       const d = col.domain || {};
       const allNodes = col.nodes || [];
@@ -892,7 +913,7 @@ async function runGraphReview(bodyEl) {
   knowledgeStates.get(bodyEl).teachView = 'review';
   panel.innerHTML = '<p class="settings-hint" role="status">Reviewing graph…</p>';
   try {
-    const report = await (await apiFetch('/code-graph/review')).json();
+    const report = await graphJson('/code-graph/review');
     const findings = (report.findings || []).map((f) => `<li>
         <strong>${escapeHtml(f.type)}</strong> <small>(${escapeHtml(f.severity || '')})</small>
         <p>${escapeHtml(f.detail || '')}</p>
@@ -919,7 +940,7 @@ async function runArchitectureDiagnosis(bodyEl) {
   knowledgeStates.get(bodyEl).teachView = 'diagnosis';
   panel.innerHTML = '<p class="settings-hint" role="status">Diagnosing architecture…</p>';
   try {
-    const report = await (await apiFetch('/code-graph/diagnosis')).json();
+    const report = await graphJson('/code-graph/diagnosis');
     const sum = report.summary || {};
     const cycles = (report.cycles || []).map((c) => `<li>
         <strong>Dependency cycle</strong> <small>(${escapeHtml(String(c.size))} files)</small>
