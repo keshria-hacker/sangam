@@ -788,6 +788,13 @@ def create_app() -> FastAPI:
                     and _os.environ.get("SANGAM_FIRST_CHAT_WARM") != "0"):
                 app.state.first_chat_warm_task = _asyncio.create_task(
                     _asyncio.to_thread(_warm_first_chat_paths))
+                # FIX6-SPEED: preload the saved default local model
+                # now, at backend start — earlier than the frontend
+                # app-open warm by a whole page load + sign-in.
+                from .providers.ollama import warm_saved_default_local_model
+
+                app.state.local_model_warm_task = _asyncio.create_task(
+                    warm_saved_default_local_model())
         except Exception as exc:  # noqa: BLE001
             _startup_warning("first-chat warm-up", exc)
         # print(), not logger: the banner is user-facing console

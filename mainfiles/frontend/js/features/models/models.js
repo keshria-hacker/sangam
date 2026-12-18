@@ -688,16 +688,23 @@ export function renderProviderFilters() {
  * Select a model and update UI.
  */
 let lastWarmedLocalModel = '';
+let lastWarmedLocalAt = 0;
 // P51-FIX: warm a selected local model in the background so the
 // first message does not pay its cold load (47 s for "hi" on the
 // owner's laptop). Fire-and-forget; the backend single-flights it.
 // FIX2-CHAT: shared by the pinned and workspace-tab pickers.
+// FIX6-SPEED: the same model may warm again after 10 minutes —
+// keep-alive is 30 minutes, so a long-idle tab used to find the
+// model unloaded with no re-warm ever sent in that session.
+const REWARM_AFTER_MS = 10 * 60 * 1000;
 export function warmLocalModel(model) {
   if (model?.provider === 'ollama' && model.name
-      && model.name !== lastWarmedLocalModel) {
+      && (model.name !== lastWarmedLocalModel
+        || Date.now() - lastWarmedLocalAt > REWARM_AFTER_MS)) {
     lastWarmedLocalModel = model.name;
+    lastWarmedLocalAt = Date.now();
     apiFetch(`/models/ollama?warm=${encodeURIComponent(model.name)}`)
-      .catch(() => { lastWarmedLocalModel = ''; });
+      .catch(() => { lastWarmedLocalModel = ''; lastWarmedLocalAt = 0; });
   }
 }
 export function selectModel(model, opts = {}) {
@@ -761,6 +768,10 @@ function updateProviderLabels() {
  * Open model dropdown.
  */
 export function openModelDropdown() {
+  // FIX6-SPEED: opening the picker is a strong "about to chat"
+  // signal — re-warm the selected local model (expiry-gated in
+  // warmLocalModel, single-flighted on the backend).
+  warmLocalModel(getSelectedModel());
   elements.modelSelector.classList.add('open');
   elements.modelSelectorBtn.setAttribute('aria-expanded', 'true');
   elements.modelSearch.value = '';
