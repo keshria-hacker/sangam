@@ -339,8 +339,16 @@ async def _learn_once(user, *, scope: str, label: str,  # noqa: PLR0912, PLR0913
         raise HTTPException(status_code=400, detail=error) from exc
     except Exception as exc:  # noqa: BLE001 — recorded, then plain
         from ..contracts import redact_error_message
+        from ..llm import InvalidModelIdError
 
         status, error = "error", redact_error_message(str(exc))
+        # FIX17-BACKEND: an unusable model id is client input, not
+        # a provider outage — plain 422, not 502.
+        if isinstance(exc, InvalidModelIdError):
+            raise HTTPException(
+                status_code=422,
+                detail=(f"That model is not available ({model_id}). "
+                        "Pick a model in Settings and try again.")) from exc
         raise HTTPException(status_code=502, detail=error) from exc
     finally:
         if release_guard is not None:

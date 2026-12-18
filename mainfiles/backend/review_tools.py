@@ -23,6 +23,71 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+
+# FIX17-BACKEND: shape guards. These cores are fed from AnyIn route
+# bodies and model/tool arguments, so wrong shapes (a dict where a
+# list belongs, "bogus" where a count belongs) are ordinary client
+# input. They used to crash with AttributeError/TypeError/
+# ValueError-from-int() deep inside and surface as a bare 500;
+# now they refuse plainly with ValueError, which the routes map
+# to 422 (the devqa _need_* contract).
+def _need_str(value: Any, field: str) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be text")
+    return value
+
+
+def _need_dicts(value: Any, field: str) -> list[dict]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(
+            isinstance(row, dict) for row in value):
+        raise ValueError(f"{field} must be a list of objects")
+    return value
+
+
+def _need_int(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{field} must be a whole number")
+    return value
+
+
+def _need_count(value: Any, field: str) -> int:
+    """A count field inside a supplied record: absent means 0, a
+    whole number (or its plain spelling) is taken, anything else
+    is refused instead of crashing int()."""
+    if value is None or value == "":
+        return 0
+    if isinstance(value, bool):
+        raise ValueError(f"{field} must be a whole number")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            pass
+    raise ValueError(f"{field} must be a whole number")
+
+
+def _need_score(value: Any, field: str) -> float:
+    if value is None or value == "":
+        return 0.0
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError(f"{field} must be a number")
+    try:
+        score = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{field} must be a number") from None
+    if score != score or score in (float("inf"), float("-inf")):
+        raise ValueError(f"{field} must be a finite number")
+    return score
+
+
 # ---------------------------------------------------------------- A3 RAG dx
 
 def rag_diagnosis(*, query: str, chunks: list[dict], answer: str = "",  # noqa: PLR0911 — one return per failure stage, readable
@@ -36,6 +101,10 @@ def rag_diagnosis(*, query: str, chunks: list[dict], answer: str = "",  # noqa: 
     """
     from .hybrid_retrieval import query_term_coverage  # noqa: PLC0415 — lazy: keeps module light / avoids cycle
 
+    query = _need_str(query, "query")
+    answer = _need_str(answer, "answer")
+    expected_source = _need_str(expected_source, "expected_source")
+    chunks = _need_dicts(chunks, "chunks")
     findings: list[dict[str, Any]] = []
     if not chunks:
         return {"stage": "retrieval", "confidence": "high",
@@ -43,7 +112,7 @@ def rag_diagnosis(*, query: str, chunks: list[dict], answer: str = "",  # noqa: 
                               "detail": "Retrieval returned nothing for the query.",
                               "fix": "Check indexing/coverage for this source; widen top_k or fix the query rewrite."}],
                 "evidence": {"chunk_count": 0}}
-    scores = [float(c.get("score") or 0.0) for c in chunks]
+    scores = [_need_score(c.get("score"), "chunks[].score") for c in chunks]
     texts = [str(c.get("text") or "") for c in chunks]
     coverages = [query_term_coverage(query, t) for t in texts]
     sources = [str(c.get("filename") or c.get("source") or "") for c in chunks]
@@ -108,6 +177,8 @@ def anonymize_reviews(reviews: list[dict], *, seed: int = 0) -> list[dict]:
     """Letter-label reviews with a per-seed shuffle so position/letter does
     not identify the author. Returns [{label, text, author}] — author is
     for the caller's regrouping only and must not be shown to reviewers."""
+    reviews = _need_dicts(reviews, "reviews")
+    seed = _need_int(seed, "seed")
     order = list(range(len(reviews)))
     # Deterministic shuffle (seeded) — no RNG state, reproducible in tests.
     for i in range(len(order) - 1, 0, -1):
@@ -132,7 +203,10 @@ def regroup_panel(reviews: list[dict], rebuttals: list[dict]) -> dict[str, Any]:
     and UPHOLD is CONTESTED — look there first. `reviews` are the round-1
     anonymized list (label/author/text with numbered findings);
     `rebuttals` are [{author, text}]."""
-    label_author = {r["label"]: r["author"] for r in reviews}
+    reviews = _need_dicts(reviews, "reviews")
+    rebuttals = _need_dicts(rebuttals, "rebuttals")
+    label_author = {str(r.get("label") or ""): str(r.get("author") or "unknown")
+                    for r in reviews}
     by_finding: dict[str, dict[str, Any]] = {}
     unreadable = []
     for reb in rebuttals:
@@ -173,7 +247,10 @@ def classify_release(dep: str, current: str, latest: str,
                      notes: str = "") -> dict[str, Any]:
     """Impact-rank one dependency release; routine patch/minor noise with
     no signal is filtered (needs_attention False)."""
-    text = (notes or "").lower()
+    dep = _need_str(dep, "dependency")
+    current = _need_str(current, "current")
+    latest = _need_str(latest, "latest")
+    text = _need_str(notes, "notes").lower()
     signals = [name for name, _w, words in _RELEASE_SIGNALS
                if words and any(w in text for w in words)]
     cur, lat = _version_tuple(current), _version_tuple(latest)
@@ -197,6 +274,7 @@ def _version_tuple(v: str) -> tuple[int, ...]:
 
 
 def release_brief(items: list[dict]) -> dict[str, Any]:
+    items = _need_dicts(items, "releases")
     ranked = sorted((classify_release(
         str(i.get("dependency") or ""), str(i.get("current") or ""),
         str(i.get("latest") or ""), str(i.get("notes") or ""))
@@ -226,6 +304,13 @@ def _chain_hash(entry: dict, prev_hash: str) -> str:
 
 def chain_append(chain: list[dict], *, actor: str, action: str,
                  detail: str = "", at: str = "") -> dict[str, Any]:
+    chain = _need_dicts(chain, "chain")
+    actor = _need_str(actor, "append.actor")
+    action = _need_str(action, "append.action")
+    detail = _need_str(detail, "append.detail")
+    at = _need_str(at, "append.at")
+    if chain and not isinstance(chain[-1].get("hash"), str):
+        raise ValueError("chain's last entry has no hash to append to")
     prev = chain[-1]["hash"] if chain else _GENESIS
     entry = {"seq": len(chain), "actor": actor, "action": action,
              "detail": detail[:500], "at": at, "prev_hash": prev}
@@ -234,8 +319,15 @@ def chain_append(chain: list[dict], *, actor: str, action: str,
 
 
 def chain_verify(chain: list[dict]) -> dict[str, Any]:
+    if chain is None:
+        chain = []
+    if not isinstance(chain, list):
+        raise ValueError("chain must be a list of objects")
     prev = _GENESIS
     for i, entry in enumerate(chain):
+        if not isinstance(entry, dict):
+            return {"valid": False, "broken_at": i,
+                    "reason": "entry is not an object"}
         if entry.get("seq") != i or entry.get("prev_hash") != prev:
             return {"valid": False, "broken_at": i,
                     "reason": "sequence or prev_hash mismatch"}
@@ -252,6 +344,8 @@ def score_skill_text(text: str, criteria: list[dict]) -> dict[str, Any]:
     """Binary criteria over skill text: {name, must_contain|must_not_contain}.
     Deterministic — the same checks the proposal is judged by, shown to the
     human approver. No model score is fabricated."""
+    text = _need_str(text, "text")
+    criteria = _need_dicts(criteria, "criteria")
     results = []
     for c in criteria:
         needle = str(c.get("must_contain") or c.get("must_not_contain") or "")
@@ -269,6 +363,8 @@ def skill_proposal(current: str, proposed: str,
                    criteria: list[dict]) -> dict[str, Any]:
     """Proposal-only verdict: keep only if the proposed text scores strictly
     better; applying is a separate explicit human-approved call."""
+    current = _need_str(current, "current")
+    proposed = _need_str(proposed, "proposed")
     before, after = score_skill_text(current, criteria), score_skill_text(proposed, criteria)
     # P30-PERF: line_diff, not difflib — current/proposed are
     # caller-supplied and uncapped here, and difflib is quadratic
@@ -301,6 +397,8 @@ _CREEP_KINDS = [
 def scope_creep(diff: str, intent: str) -> dict[str, Any]:  # noqa: PLR0912 — flag rules are the feature
     """Diff vs stated intent → per-file keep / split / justify."""
     from .hybrid_retrieval import tokenize  # noqa: PLC0415 — lazy: keeps module light / avoids cycle
+    diff = _need_str(diff, "diff")
+    intent = _need_str(intent, "intent")
     intent_terms = set(tokenize(intent))
     files: dict[str, dict[str, Any]] = {}
     current = None
@@ -364,6 +462,11 @@ def commit_history(repo_path: str, file_path: str,
                    *, limit: int = 50) -> dict[str, Any]:
     """Why a file exists: introducing commit, timeline, co-changes, intent
     signals. Read-only, local git only, no network."""
+    repo_path = _need_str(repo_path, "repo")
+    file_path = _need_str(file_path, "file")
+    limit = _need_int(limit, "limit")
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
     repo = Path(repo_path).expanduser().resolve()
     if not (repo / ".git").exists():
         raise ValueError("not a git repository (no .git directory)")
@@ -419,11 +522,18 @@ _BACKPORTS = {"dataclasses", "typing", "enum34", "futures", "pathlib2",
 
 
 def parse_manifest(text: str, kind: str = "requirements") -> list[dict]:
+    text = _need_str(text, "manifest")
+    kind = _need_str(kind, "kind") or "requirements"
     deps = []
     if kind == "package.json":
         data = json.loads(text or "{}")
+        if not isinstance(data, dict):
+            raise ValueError("package.json manifest must be a JSON object")
         for section in ("dependencies", "devDependencies"):
-            for name, spec in (data.get(section) or {}).items():
+            entries = data.get(section) or {}
+            if not isinstance(entries, dict):
+                raise ValueError(f"package.json {section} must be an object")
+            for name, spec in entries.items():
                 deps.append({"name": name, "spec": str(spec),
                              "section": section})
         return deps
@@ -513,19 +623,28 @@ def stalled_audit(projects: list[dict], *, now_days: int = 0,
     named repos): cause signals, pulse ranking, one recommendation.
     Each project: {name, last_activity_days_ago, commits, has_deploy_config,
     has_readme, recent_subjects[], successor_started_days_after?}"""
+    projects = _need_dicts(projects, "projects")
+    stall_days = _need_int(stall_days, "stall_days")
     audited = []
     for p in projects:
-        idle = int(p.get("last_activity_days_ago") or 0)
-        subjects = " ".join(p.get("recent_subjects") or []).lower()
+        idle = _need_count(p.get("last_activity_days_ago"),
+                           "projects[].last_activity_days_ago")
+        raw_subjects = p.get("recent_subjects") or []
+        if not isinstance(raw_subjects, list) or not all(
+                isinstance(x, str) for x in raw_subjects):
+            raise ValueError(
+                "projects[].recent_subjects must be a list of text")
+        subjects = " ".join(raw_subjects).lower()
         causes = [name for name, words in _CAUSE_SIGNALS
                   if any(w in subjects for w in words)]
         if p.get("successor_started_days_after") is not None \
-                and int(p["successor_started_days_after"]) <= 7:
+                and _need_count(p["successor_started_days_after"],
+                                "projects[].successor_started_days_after") <= 7:
             causes.append("shiny-object")
-        commits = int(p.get("commits") or 0)
+        commits = _need_count(p.get("commits"), "projects[].commits")
         if commits >= 20 and p.get("has_readme") and not p.get("has_deploy_config"):
             causes.append("deploy-fear")
-        if int(p.get("files") or 0) >= 100 and not p.get("has_deploy_config"):
+        if _need_count(p.get("files"), "projects[].files") >= 100 and not p.get("has_deploy_config"):
             causes.append("scope-explosion")
         if not causes:
             causes.append("slow-fade")
@@ -562,13 +681,15 @@ def reader_pass(text: str, audience: str = "") -> dict[str, Any]:
     + attention signals. Report-only — this never rewrites a word. A model
     simulation, when configured, is layered on by the route and labelled
     simulated."""
-    passages = [p.strip() for p in re.split(r"\n\s*\n", text or "") if p.strip()]
-    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    text = _need_str(text, "text")
+    audience = _need_str(audience, "audience")
+    passages = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     title = lines[0].lstrip("# ").strip()[:160] if lines else ""
     headings = [ln.lstrip("# ").strip() for ln in lines if ln.startswith("#")]
     skim = {"title": title, "headings": headings[:12],
             "first_lines": lines[1:4],
-            "word_count": len((text or "").split())}
+            "word_count": len(text.split())}
     attention = []
     for i, p in enumerate(passages):
         words = len(p.split())
@@ -672,7 +793,9 @@ def token_report(payload: Any) -> dict[str, Any]:
 def dashboard_spec(title: str, panels: list[dict]) -> dict[str, Any]:
     """Validate a dashboard spec (chart/KPI/table panels) for rendering as
     ONE artifact in the existing artifact system — no second canvas."""
-    if not (title or "").strip():
+    title = _need_str(title, "title")
+    panels = _need_dicts(panels, "panels")
+    if not title.strip():
         raise ValueError("dashboard needs a title")
     if not panels or len(panels) > 12:
         raise ValueError("dashboard needs 1-12 panels")
@@ -685,13 +808,14 @@ def dashboard_spec(title: str, panels: list[dict]) -> dict[str, Any]:
         if kind == "chart":
             from .artifact_capability import chart_from_rows  # noqa: PLC0415 — lazy: keeps module light / avoids cycle
             panel["chart"] = chart_from_rows(
-                panel["title"], list(p.get("rows") or []),
+                panel["title"], _need_dicts(p.get("rows"), "panels[].rows"),
                 str(p.get("chart_kind") or "bar"))
         elif kind == "kpi":
             panel["value"] = str(p.get("value") or "")[:80]
             panel["label"] = str(p.get("label") or "")[:120]
         else:
-            panel["rows"] = [dict(r) for r in (p.get("rows") or [])][:50]
+            panel["rows"] = [dict(r) for r in
+                             _need_dicts(p.get("rows"), "panels[].rows")][:50]
         clean.append(panel)
     return {"title": title.strip()[:200], "panels": clean}
 

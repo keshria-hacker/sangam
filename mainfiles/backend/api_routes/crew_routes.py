@@ -222,6 +222,13 @@ async def decompose_crew_task(payload: DecomposeIn,
         result = await decompose_task(payload.task, model_id, db,
                                       user_id=user.id)
     except Exception as exc:  # noqa: BLE001 — a failed split is a 502, not a crash
+        from ..llm import InvalidModelIdError
+
+        if isinstance(exc, InvalidModelIdError):
+            raise HTTPException(
+                status_code=422,
+                detail=(f"That model is not available ({model_id}). "
+                        "Pick a model in Settings and try again.")) from exc
         raise HTTPException(status_code=502,
                             detail=f"Decomposition failed: {exc}") from exc
     finally:

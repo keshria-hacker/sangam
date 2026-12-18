@@ -482,6 +482,12 @@ def chunk_markdown(markdown: str, strategy: str = "paragraph",
     _need_str(strategy, "strategy")
     _need_int(max_chars, "max_chars")
     _need_int(overlap, "overlap")
+    # FIX17-BACKEND: bounds for every strategy, not only "fixed" —
+    # paragraph/heading silently ignored a negative cap.
+    if max_chars <= 0:
+        raise ValueError("max_chars must be positive")
+    if overlap < 0:
+        raise ValueError("overlap must not be negative")
     if not text.strip():
         return []
     if strategy == "heading":
@@ -489,8 +495,6 @@ def chunk_markdown(markdown: str, strategy: str = "paragraph",
         chunks = [p.strip() for p in parts if p.strip()]
         return chunks or [text]
     if strategy == "fixed":
-        if max_chars <= 0:
-            raise ValueError("max_chars must be positive")
         step = max(1, max_chars - max(0, overlap))
         return [text[i:i + max_chars] for i in range(0, len(text), step)]
     if strategy == "paragraph":

@@ -28,6 +28,7 @@ from ..rag import chunk_text, delete_document_chunks, get_indexed_chunk, index_d
 from ..schemas import FileUploadOut
 from .common import (
     ALLOWED_MIME_TYPES,
+    content_disposition,
     file_text_matches,
     router,
     validate_upload_file,
@@ -321,13 +322,16 @@ async def _serve_original_upload(record: UploadedFile, *, inline: bool) -> FileR
         # No `filename=` argument: Starlette would turn that into
         # `Content-Disposition: attachment`. The header below keeps the
         # inline disposition so the browser renders instead of downloading.
-        # The filename is sanitised to [a-zA-Z0-9._-] at upload/rename, so
-        # it is safe to quote here.
+        # FIX17-BACKEND: through the shared safe helper — upload/
+        # rename sanitise today, but a legacy/corrupt row with a
+        # Hindi or quote/CRLF filename made the view 422/500 on
+        # header encoding instead of serving the file.
         return FileResponse(
             path, media_type=media_type,
             headers={
                 "Cache-Control": "private, no-store",
-                "Content-Disposition": f'inline; filename="{record.filename}"',
+                "Content-Disposition": content_disposition(
+                    record.filename, "inline"),
                 "X-Content-Type-Options": "nosniff",
             },
         )

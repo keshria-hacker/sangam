@@ -476,6 +476,16 @@ async def _stream_with_resilience(
             return
 
 
+class InvalidModelIdError(ValueError):
+    """The requested model id cannot name a provider model.
+
+    FIX17-BACKEND: a typed refusal so routes can answer a plain
+    422 ("pick a model") instead of dressing a client-input
+    problem as a 502/503 provider failure. Still a ValueError,
+    so existing broad handlers keep working.
+    """
+
+
 async def stream_completion(
     model_id: str,
     messages: list[dict],
@@ -520,7 +530,7 @@ async def stream_completion(
     else:
         config = registry.get_config(provider_id)
         if not config:
-            raise ValueError(f"Unknown provider: {provider_id}")
+            raise InvalidModelIdError(f"Unknown provider: {provider_id}")
         # Pass API key to provider constructor for validation
         provider = provider_class(config, api_key)
 
@@ -559,16 +569,22 @@ async def stream_completion(
 
 def _resolve_model(model_id: str) -> tuple[str, str]:
     """Parse app-side model ID (provider::litellm_id) into components."""
+    if not isinstance(model_id, str) or not model_id.strip() \
+            or any(ch.isspace() for ch in model_id):
+        raise InvalidModelIdError(f"Invalid model ID format: {model_id}")
     if "::" not in model_id:
         if model_id.startswith("ollama:") and (name := model_id.removeprefix("ollama:")):
             return "ollama", f"ollama/{name}"
-        raise ValueError(f"Invalid model ID format: {model_id}")
+        raise InvalidModelIdError(f"Invalid model ID format: {model_id}")
     provider_id, litellm_id = model_id.split("::", 1)
+    if not provider_id or not litellm_id:
+        raise InvalidModelIdError(f"Invalid model ID format: {model_id}")
     if provider_id == "mock":
         from .mock_provider import mock_enabled
 
         if not mock_enabled():
-            raise ValueError("The mock provider requires explicit test mode.")
+            raise InvalidModelIdError(
+                "The mock provider requires explicit test mode.")
     return provider_id, litellm_id
 
 
@@ -774,7 +790,7 @@ async def stream_response_events(
     else:
         config = registry.get_config(provider_id)
         if not config:
-            raise ValueError(f"Unknown provider: {provider_id}")
+            raise InvalidModelIdError(f"Unknown provider: {provider_id}")
         provider = provider_class(config, api_key)
     claude_native = provider_id == "anthropic" and bool(anthropic.anthropic_chat_efforts(litellm_id))
     deepseek_native = provider_id == "deepseek" and deepseek_chat_slug(litellm_id) is not None
