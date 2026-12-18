@@ -291,3 +291,34 @@ def test_session_cookie_secure_over_https(tmp_path, monkeypatch):
     auth_cookie = next(c for c in r.headers.get_list("set-cookie")
                        if c.startswith("sangam_session="))
     assert "Secure" in auth_cookie and "SameSite=strict" in auth_cookie
+
+
+def test_concurrent_first_registers_create_one_account(tmp_path, monkeypatch):
+    from backend.config import settings
+    from backend.database import Base, get_engine, reset_engine_for_testing
+    from backend.main import create_app
+    from httpx import ASGITransport, AsyncClient
+
+    monkeypatch.setattr(settings, "DATABASE_URL",
+                        f"sqlite+aiosqlite:///{tmp_path}/a.db")
+    reset_engine_for_testing()
+
+    async def _create():
+        async with get_engine().begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+    asyncio.run(_create())
+    app = create_app()
+
+    async def race():
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport,
+                               base_url="http://testserver") as client:
+            return await asyncio.gather(*(
+                client.post("/api/auth/register",
+                            json={"username": name,
+                                  "password": "StrongPass123!"})
+                for name in ("racer_one", "racer_two")))
+
+    responses = asyncio.run(race())
+    assert sorted(r.status_code for r in responses) == [201, 403]

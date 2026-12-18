@@ -5,6 +5,7 @@ based auth.  When a cookie is present both are checked — the cookie takes
 priority so the frontend never needs to manage tokens in JS for browser
 sessions.
 """
+import asyncio
 import hashlib
 import hmac
 import secrets
@@ -399,8 +400,22 @@ async def auth_status(db: AsyncSession = Depends(get_db)):
     return AuthStatusOut(registration_open=not bool(user_count))
 
 
+# FIX6-SEC: first-account registration is check-then-insert; two
+# concurrent registers (different usernames) could both read
+# count=0 and both create an account, breaking the single-user
+# invariant the whole app assumes. Sangam serves from one process,
+# so a process lock around check+create closes the race.
+_register_lock = asyncio.Lock()
+
+
 @router.post("/register", response_model=AuthTokenOut, status_code=status.HTTP_201_CREATED)
 async def register(credentials: AuthCredentialsIn, response: Response, db: AsyncSession = Depends(get_db), request: Request = None):
+    async with _register_lock:
+        return await _register_first_account(
+            credentials, response, db, request)
+
+
+async def _register_first_account(credentials, response, db, request):
     user_count = await db.scalar(select(func.count()).select_from(User))
     if user_count:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="An account already exists. Please sign in.")
