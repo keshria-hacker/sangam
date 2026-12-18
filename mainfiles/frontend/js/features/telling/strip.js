@@ -179,7 +179,10 @@ export function initTellingStrip() {
   }
 
   void refresh(true); // next-open digest
-  window.setInterval(() => { void refresh(false); }, POLL_MS);
+  // FIX6-SPEED: skip polls while hidden (visibilitychange above
+  // refreshes on return) — a background tab was fetching every
+  // minute for a strip nobody could see.
+  window.setInterval(() => { if (!document.hidden) void refresh(false); }, POLL_MS);
   // FIX2-CHAT: polls skip while hidden; refresh on return instead
   // of showing a stale strip for up to another minute.
   document.addEventListener('visibilitychange', () => {

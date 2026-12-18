@@ -293,13 +293,57 @@ async def list_models(db: Any, *, incomplete: set[str] | None = None, user_id: s
     return models
 
 
+# FIX6-SPEED: provider reachability was probed live (one HTTP
+# request per linked provider + Ollama) on every boot and every
+# routing-status read. Cache 30 s per user, fingerprinted by the
+# keys themselves (hashed) so adding/removing a key re-probes at
+# once; concurrent callers share one probe round.
+_STATUS_CACHE_TTL_SECONDS = 30.0
+_status_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_status_inflight: dict[str, asyncio.Task] = {}
+
+
+def reset_provider_status_cache() -> None:
+    """Forget cached reachability (tests)."""
+    _status_cache.clear()
+
+
 async def list_provider_status(db: Any, *, user_id: str | None = None) -> list[dict[str, Any]]:
     """Return only providers currently reachable with keys."""
-    from .model_discovery import _ollama_reachable
-
     _ensure_initialized()
-
     keys = await get_db_keys(db, user_id=user_id)
+    import hashlib as _hashlib
+
+    from .key_resolver import get_static_env_key as _env_key
+
+    material = repr((
+        user_id, sorted(keys.items()),
+        sorted((pid, _env_key(pid)) for pid in (
+            "openai", "anthropic", "nvidia", "together", "groq",
+            "openrouter", "deepseek", "mistral", "gemini", "gateway")
+            if _env_key(pid)),
+        settings.OLLAMA_BASE_URL,
+    ))
+    cache_key = _hashlib.sha256(material.encode()).hexdigest()
+    cached = _status_cache.get(cache_key)
+    if cached is not None and monotonic() - cached[0] < _STATUS_CACHE_TTL_SECONDS:
+        return [dict(row) for row in cached[1]]
+    task = _status_inflight.get(cache_key)
+    if task is None or task.done():
+        task = asyncio.get_running_loop().create_task(
+            _probe_provider_status(keys))
+        _status_inflight[cache_key] = task
+        task.add_done_callback(
+            lambda _t, k=cache_key: _status_inflight.pop(k, None))
+    statuses = await asyncio.shield(task)
+    if len(_status_cache) >= 8 and cache_key not in _status_cache:
+        _status_cache.clear()
+    _status_cache[cache_key] = (monotonic(), [dict(r) for r in statuses])
+    return [dict(row) for row in statuses]
+
+
+async def _probe_provider_status(keys: dict[str, str]) -> list[dict[str, Any]]:
+    from .model_discovery import _ollama_reachable
 
     async def probe(pid: str) -> dict[str, str] | None:
         api_key = keys.get(pid) or get_static_env_key(pid)
