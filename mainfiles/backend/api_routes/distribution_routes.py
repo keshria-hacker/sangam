@@ -1327,6 +1327,88 @@ async def _preceding_user_prompt(db: AsyncSession, message: Message) -> str | No
     return None
 
 
+async def _preceding_user_prompts(
+        db: AsyncSession, messages: list[Message]) -> dict[str, str | None]:
+    """Batched ``_preceding_user_prompt`` for dataset build (FIX10).
+
+    The per-message version cost one query per rated reply — at
+    the 500-case limit, up to 1,000 feedback messages plus 1,000
+    annotations meant ~2,000 prompt queries (plus 2-3 ownership
+    queries per annotation). One window-function query per
+    200-target chunk now returns each target's five newest user
+    messages, and the same first-non-empty rule picks the prompt,
+    so results are identical including the five-row window.
+    """
+    from sqlalchemy.orm import aliased
+
+    prompts: dict[str, str | None] = {m.id: None for m in messages}
+    if not messages:
+        return prompts
+    target = aliased(Message)
+    ids = list(prompts)
+    for start in range(0, len(ids), 200):
+        chunk = ids[start:start + 200]
+        ranked = select(
+            target.id.label("target_id"),
+            Message.id.label("candidate_id"),
+            Message.content.label("content"),
+            func.row_number().over(
+                partition_by=target.id,
+                order_by=(desc(Message.created_at),
+                          desc(Message.id))).label("rn"),
+        ).join(target, and_(
+            Message.chat_id == target.chat_id,
+            Message.role == "user",
+            Message.created_at <= target.created_at,
+        )).where(target.id.in_(chunk)).subquery()
+        rows = (await db.execute(
+            select(ranked.c.target_id, ranked.c.candidate_id,
+                   ranked.c.content)
+            .where(ranked.c.rn <= 5)
+            .order_by(ranked.c.target_id, ranked.c.rn))).all()
+        for target_id, candidate_id, content in rows:
+            if prompts[target_id] is None \
+                    and candidate_id != target_id \
+                    and (content or "").strip():
+                prompts[target_id] = content
+    return prompts
+
+
+async def _owned_assistant_messages(
+        db: AsyncSession, message_ids: list[str],
+        user_id: str) -> dict[str, Message]:
+    """Batched ``_owned_assistant_message`` (FIX10): the owned
+    subset of ``message_ids``, in at most two queries instead of
+    2-3 per id. Ownership rule unchanged: chat owner, or a
+    project chat in a project the caller owns."""
+    wanted = list(dict.fromkeys(message_ids))
+    if not wanted:
+        return {}
+    rows = (await db.execute(
+        select(Message, Chat.owner_id, Chat.project_id)
+        .outerjoin(Chat, Chat.id == Message.chat_id)
+        .where(Message.id.in_(wanted),
+               Message.role == "assistant"))).all()
+    owned: dict[str, Message] = {}
+    project_candidates: dict[str, tuple[Message, str]] = {}
+    for message, owner_id, project_id in rows:
+        if owner_id == user_id:
+            owned[message.id] = message
+        elif project_id:
+            project_candidates[message.id] = (message, project_id)
+    if project_candidates:
+        owned_projects = set((await db.execute(
+            select(Project.id).where(
+                Project.id.in_({pid for _m, pid
+                                in project_candidates.values()}),
+                Project.user_id == user_id))).scalars())
+        for message_id, (message, project_id) in \
+                project_candidates.items():
+            if project_id in owned_projects:
+                owned[message_id] = message
+    return owned
+
+
 @router.post("/distribution/eval-loop/datasets", status_code=201)
 async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three annotation sources merged in one pass
                         db: AsyncSession = Depends(get_db),
@@ -1348,8 +1430,11 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
             .where(Message.role == "assistant", Message.feedback.in_(feedback_values),
                    Chat.owner_id == user.id)
             .order_by(desc(Message.created_at)).limit(payload.limit * 2))).scalars().all()
+        # FIX10-PERF: prompts for every candidate in a few batched
+        # queries, not one query per rated reply.
+        prompts = await _preceding_user_prompts(db, list(messages))
         for message in messages:
-            prompt = await _preceding_user_prompt(db, message)
+            prompt = prompts.get(message.id)
             if not prompt:
                 skipped_no_prompt += 1
                 continue
@@ -1365,6 +1450,27 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
             select(RunAnnotation).where(RunAnnotation.user_id == user.id,
                                         RunAnnotation.rating.in_(list(wanted)))
             .order_by(desc(RunAnnotation.updated_at)).limit(payload.limit * 2))).scalars().all()
+        # FIX10-PERF: batch the per-annotation lookups (owned
+        # message, its prompt, workbench run) instead of 3-4
+        # queries per annotation. Case insertion order and the
+        # dedupe/correction rules below are unchanged.
+        owned_messages = await _owned_assistant_messages(
+            db,
+            [ann.target_id for ann in annotations
+             if ann.target_type == "chat_turn"
+             and ("chat_message", ann.target_id) not in cases],
+            user.id)
+        prompts.update(await _preceding_user_prompts(
+            db, [m for mid, m in owned_messages.items()
+                 if mid not in prompts]))
+        runs = {}
+        run_ids = [ann.target_id for ann in annotations
+                   if ann.target_type == "workbench_run"]
+        if run_ids:
+            runs = {run.id: run for run in (await db.execute(
+                select(WorkbenchRun).where(
+                    WorkbenchRun.id.in_(list(dict.fromkeys(run_ids))),
+                    WorkbenchRun.user_id == user.id))).scalars()}
         for ann in annotations:
             if ann.target_type == "chat_turn":
                 key = ("chat_message", ann.target_id)
@@ -1372,11 +1478,10 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
                     if ann.note and not cases[key]["correction"]:
                         cases[key]["correction"] = ann.note[:4000]
                     continue
-                try:
-                    message = await _owned_assistant_message(db, ann.target_id, user.id)
-                except HTTPException:
+                message = owned_messages.get(ann.target_id)
+                if message is None:
                     continue
-                prompt = await _preceding_user_prompt(db, message)
+                prompt = prompts.get(message.id)
                 if not prompt:
                     skipped_no_prompt += 1
                     continue
@@ -1386,8 +1491,8 @@ async def build_dataset(payload: DatasetBuildIn,  # noqa: PLR0912 — three anno
                     "rating": int(ann.rating), "source_kind": "chat_message",
                     "source_id": message.id}
             elif ann.target_type == "workbench_run":
-                run = await db.get(WorkbenchRun, ann.target_id)
-                if run is None or run.user_id != user.id:
+                run = runs.get(ann.target_id)
+                if run is None:
                     continue
                 try:
                     legs = json.loads(run.results_json or "[]")

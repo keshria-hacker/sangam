@@ -2535,8 +2535,13 @@ async def _run_node(
             raise WorkflowError(f"file not found in workspace: {config['path']}")
         # P13-STRESS: read only the cap (+1 to report truncation) —
         # read_bytes()[:cap] loaded a huge file whole first.
-        with path.open("rb") as handle:
-            raw = handle.read(262_145)
+        # FIX10-PERF: off the event loop (a workflow run must not
+        # stall chat streaming).
+        def _read_capped() -> bytes:
+            with path.open("rb") as handle:
+                return handle.read(262_145)
+
+        raw = await asyncio.to_thread(_read_capped)
         # P24-AUTO-AGENT: UTF-16/BOM files (Windows defaults) decode
         # as written, not as UTF-8 mojibake.
         from .automations import decode_workspace_text
@@ -2550,27 +2555,40 @@ async def _run_node(
             for_write=True)
         content = render_template(config.get("content", ""),
                                   run_input, node_outputs)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # P15-AUTO-AGENT: writing the same bytes again is recognised
-        # as the same intent and skipped (mtime and all) instead of
-        # rewriting the file on every retry/resume.
         encoded = content.encode("utf-8")
-        if path.is_file() and path.stat().st_size == len(encoded) \
-                and path.read_bytes() == encoded:
+
+        # FIX10-PERF: dedupe compare + atomic write off the event
+        # loop. The compare reads the existing file whole when its
+        # size matches the new content — with a multi-MB template
+        # that was a multi-MB read + write on the loop per run.
+        def _write_deduped() -> bool:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # P15-AUTO-AGENT: writing the same bytes again is
+            # recognised as the same intent and skipped (mtime and
+            # all) instead of rewriting on every retry/resume.
+            if path.is_file() and path.stat().st_size == len(encoded) \
+                    and path.read_bytes() == encoded:
+                return True
+            # P13-STRESS: atomic replace — a disk-full/crash
+            # mid-write must not truncate the previous file.
+            tmp_path = path.with_name(
+                f".{path.name}.tmp-{uuid.uuid4().hex[:8]}")
+            try:
+                # P24-AUTO-AGENT: binary write — text mode on
+                # Windows translates \n to \r\n, so the bytes on
+                # disk never matched the dedupe comparison or the
+                # reported count.
+                tmp_path.write_bytes(encoded)
+                os.replace(tmp_path, path)
+            except BaseException:
+                tmp_path.unlink(missing_ok=True)
+                raise
+            return False
+
+        deduplicated = await asyncio.to_thread(_write_deduped)
+        if deduplicated:
             return {"path": config["path"], "bytes": len(encoded),
                     "deduplicated": True}
-        # P13-STRESS: atomic replace — a disk-full/crash mid-write
-        # must not truncate the previous file.
-        tmp_path = path.with_name(f".{path.name}.tmp-{uuid.uuid4().hex[:8]}")
-        try:
-            # P24-AUTO-AGENT: binary write — text mode on Windows
-            # translates \n to \r\n, so the bytes on disk never
-            # matched the dedupe comparison or the reported count.
-            tmp_path.write_bytes(encoded)
-            os.replace(tmp_path, path)
-        except BaseException:
-            tmp_path.unlink(missing_ok=True)
-            raise
         return {"path": config["path"], "bytes": len(encoded)}
     if ntype == "knowledge_search":
         # Search your own saved knowledge/memory; no files chosen means

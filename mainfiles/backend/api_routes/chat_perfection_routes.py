@@ -24,7 +24,7 @@ import zipfile
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -451,7 +451,8 @@ async def upload_avatar(file: UploadFile = File(...),
     # existing photo before writing, so a disk-full left no avatar.
     existing = _avatar_file(current_user.id)
     target = _avatar_dir() / f"{current_user.id}.{ext}"
-    atomic_write_bytes(target, data)
+    # FIX10-PERF: fsync'd write off the event loop.
+    await asyncio.to_thread(atomic_write_bytes, target, data)
     if existing is not None and existing != target:
         existing.unlink(missing_ok=True)
     await _set_avatar_marker(db, current_user.id, "photo")
@@ -465,9 +466,12 @@ async def get_avatar(current_user=Depends(get_current_user)):
         raise HTTPException(status_code=404, detail="No avatar photo.")
     media = {"png": "image/png", "jpg": "image/jpeg",
              "gif": "image/gif", "webp": "image/webp"}[path.suffix[1:]]
-    return Response(path.read_bytes(), media_type=media,
-                    headers={"Cache-Control": "private, no-store",
-                             "X-Content-Type-Options": "nosniff"})
+    # FIX10-PERF: FileResponse streams from a threadpool; the old
+    # read_bytes loaded up to 2 MB on the event loop on every
+    # profile render (no-store, so it is fetched often).
+    return FileResponse(path, media_type=media,
+                        headers={"Cache-Control": "private, no-store",
+                                 "X-Content-Type-Options": "nosniff"})
 
 
 @router.delete("/user/profile/avatar")

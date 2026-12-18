@@ -586,7 +586,19 @@ async def _check_value(auto: Any, db: Any, check: dict,
             raise RuntimeError(f"File check: no such file: {check['path']}")
         if candidate.stat().st_size > MAX_CHECK_BYTES:
             raise RuntimeError("File check: file exceeds the 2 MB check limit.")
-        return decode_workspace_text(candidate.read_bytes())
+        # FIX10-PERF: read+decode (up to 2 MB) off the event loop —
+        # file checks run on the automation poll, so this stalled
+        # every chat stream on each tick. The read is capped at
+        # MAX+1: the stat above is a TOCTOU check, and a file that
+        # grows between stat and read must not load whole.
+        def _read_check_file() -> bytes:
+            with candidate.open("rb") as fh:
+                return fh.read(MAX_CHECK_BYTES + 1)
+
+        raw_bytes = await asyncio.to_thread(_read_check_file)
+        if len(raw_bytes) > MAX_CHECK_BYTES:
+            raise RuntimeError("File check: file exceeds the 2 MB check limit.")
+        return decode_workspace_text(raw_bytes)
     # internal: owner-scoped counts + latest row id, so both a count
     # change and a same-count replacement register as a change.
     from sqlalchemy import func, select

@@ -577,8 +577,12 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
     try:
         # P27-PERF: never read a huge previous file whole just to
         # diff it; the diff is capped at 2,000 chars regardless.
+        # FIX10-PERF: the read (and the fsync'd write below) run
+        # off the event loop — a tool call must not stall chat
+        # streaming for every other tab.
         if existed and target.stat().st_size <= 2 * 1024 * 1024:
-            previous = target.read_text(encoding="utf-8")
+            previous = await asyncio.to_thread(
+                target.read_text, encoding="utf-8")
             previous_exact = previous
         else:
             previous = ""
@@ -594,7 +598,8 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
     try:
         # P22-PERF: atomic overwrite — truncate-first write_text
         # destroys the user's file if the disk fills mid-write.
-        atomic_write_text(target, content, encoding="utf-8")
+        await asyncio.to_thread(
+            atomic_write_text, target, content, encoding="utf-8")
     except OSError as exc:
         return {"error": f"Write failed: {exc}"}
     result = {"ok": True, "path": str(target), "size": len(content),
@@ -652,10 +657,28 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
         return {"error": f"Access denied: path outside workspace root: {path}"}
     if not target.is_file():
         return {"error": f"File not found: {path}"}
+    # FIX10-PERF: edit_file read the target whole with no size
+    # bound, on the event loop — pointing it at a huge file (a log,
+    # a database, a model) loaded it all into memory and froze
+    # every stream. Cap at 16 MiB (far above any source file) and
+    # read/write off-loop. The capped read also closes the
+    # stat-then-grow race.
+    def _read_capped() -> str:
+        with target.open("rb") as fh:
+            raw = fh.read(16 * 1024 * 1024 + 1)
+        if len(raw) > 16 * 1024 * 1024:
+            raise OverflowError
+        return raw.decode("utf-8")
+
     try:
-        content = target.read_text(encoding="utf-8")
+        content = await asyncio.to_thread(_read_capped)
+    except OverflowError:
+        return {"error": f"File is too large to edit as text "
+                          f"(over 16 MB): {path}"}
     except UnicodeDecodeError:
         return {"error": f"File is not valid UTF-8 text: {path}"}
+    except OSError as exc:
+        return {"error": f"Could not read file: {exc}"}
     if not old_text:
         # FIX5-JARVIS: "" is "in" every file and replace("", x, 1)
         # prepended x — a weak model's empty old_text silently
@@ -670,7 +693,8 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
     count = content.count(old_text)
     new_content = content.replace(old_text, new_text, 1)
     try:
-        atomic_write_text(target, new_content, encoding="utf-8")
+        await asyncio.to_thread(
+            atomic_write_text, target, new_content, encoding="utf-8")
     except OSError as exc:
         return {"error": f"Write failed: {exc}"}
     # SG-0088 (D-WS2-3): the replaced hunk as a unified diff, so the
