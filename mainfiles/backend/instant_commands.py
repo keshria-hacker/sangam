@@ -107,7 +107,111 @@ def _strip_prefix(text: str) -> str:
     return text.strip()
 
 
+_ONES = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4,
+         "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+         "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
+         "fourteen": 14, "fifteen": 15, "sixteen": 16,
+         "seventeen": 17, "eighteen": 18, "nineteen": 19}
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+         "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+_SCALES = {"crore": 10_000_000, "lakh": 100_000,
+           "thousand": 1_000, "hundred": 100}
+
+
+def _word_number(tokens: list[str], i: int) -> tuple[int, int] | None:
+    """Parse an English number phrase at tokens[i] ('one hundred
+    and five', 'twenty-one', 'five lakh'); return (value, next_i)
+    or None. Strict: a malformed phrase ('five five') is not a
+    number, so ordinary chat is never hijacked."""
+    def under_hundred(j: int) -> tuple[int, int] | None:
+        if j < len(tokens) and tokens[j] in _TENS:
+            value, j = _TENS[tokens[j]], j + 1
+            if j < len(tokens) and tokens[j] in _ONES \
+                    and 1 <= _ONES[tokens[j]] <= 9:
+                value += _ONES[tokens[j]]
+                j += 1
+            return value, j
+        if j < len(tokens) and tokens[j] in _ONES:
+            return _ONES[tokens[j]], j + 1
+        return None
+
+    def under_thousand(j: int) -> tuple[int, int] | None:
+        head = under_hundred(j)
+        if head and head[0] < 10 and head[1] < len(tokens) \
+                and tokens[head[1]] == "hundred":
+            value, j = head[0] * 100, head[1] + 1
+            if j < len(tokens) and tokens[j] == "and":
+                j += 1
+            tail = under_hundred(j)
+            if tail:
+                value += tail[0]
+                j = tail[1]
+            return value, j
+        return head
+
+    total, j, seen = 0, i, False
+    for scale_word in ("crore", "lakh", "thousand"):
+        group = under_thousand(j)
+        if group and group[1] < len(tokens) \
+                and tokens[group[1]] == scale_word:
+            total += group[0] * _SCALES[scale_word]
+            j, seen = group[1] + 1, True
+            if j < len(tokens) and tokens[j] == "and":
+                j += 1
+    tail = under_thousand(j)
+    if tail:
+        total += tail[0]
+        j, seen = tail[1], True
+    if not seen or j == i:
+        return None
+    # A number word immediately after means the phrase was
+    # malformed ('five five', 'ten twenty') — refuse it whole.
+    if j < len(tokens) and (tokens[j] in _ONES or tokens[j] in _TENS
+                            or tokens[j] in _SCALES):
+        return None
+    return total, j
+
+
+def _normalise_word_numbers(low: str) -> str:
+    """'calculate five plus three' -> 'calculate 5 plus 3'.
+
+    FIX13-E2E: voice transcription spells numbers out, so spoken
+    sums fell through to the model and a no-model user got no
+    answer. Only inside a calculate/what-is arithmetic shape:
+    every token must be a number word, an operator word, percent
+    or of — anything else returns the input unchanged."""
+    match = re.fullmatch(
+        r"(calculate|compute|what is|what's)\s+(.+)", low)
+    if not match:
+        return low
+    tokens = match.group(2).replace("-", " ").split()
+    allowed = (set(_ONES) | set(_TENS) | set(_SCALES) |
+               {"and", "plus", "minus", "times", "divided",
+                "multiplied", "by", "to", "the", "power", "of",
+                "percent", "a", "an"})
+    if not tokens or not any(t in _ONES or t in _TENS for t in tokens) \
+            or any(t not in allowed and not re.fullmatch(
+                r"-?[0-9][0-9,]*(?:\.[0-9]+)?%?", t) for t in tokens):
+        return low
+    out, i = [], 0
+    while i < len(tokens):
+        if tokens[i] in ("a", "an") and i + 1 < len(tokens) \
+                and tokens[i + 1] in _SCALES:
+            tokens[i] = "one"
+        if tokens[i] in _ONES or tokens[i] in _TENS:
+            parsed = _word_number(tokens, i)
+            if parsed is None:
+                return low
+            out.append(str(parsed[0]))
+            i = parsed[1]
+        else:
+            out.append(tokens[i])
+            i += 1
+    return f"{match.group(1)} " + " ".join(out)
+
+
 def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
+    low = _normalise_word_numbers(low)
     # FIX12-E2E: spoken arithmetic is how voice users ask — "what
     # is 15% of 200", "7 times 8", "100 divided by 4", "1,000 plus
     # 500" all fell through to the model, so a no-model user got no
