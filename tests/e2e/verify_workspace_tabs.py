@@ -14673,8 +14673,17 @@ def verify_theme_tokens(page, url):
         # FIN-3 (D-FIN-3-4): a legacy theme (no accent field) applies
         # without touching the preset — Teal survives a mode switch.
         # P7-UI-2: import/export + token editor are collapsed details.
-        root.locator('.studio-import-export summary').click()
-        root.locator('[data-token-editor] summary').click()
+        # Layout can shift under the click point (debounced save
+        # re-render); click until the disclosure is actually open,
+        # as a user would. Token editor was opened above, so only
+        # open it if a re-render closed it.
+        for _attempt in range(3):
+            if page.evaluate("document.querySelector('.studio-import-export').open"):
+                break
+            root.locator('.studio-import-export summary').click()
+        expect(root.locator('.studio-import-export')).to_have_attribute('open', '')
+        if not page.evaluate("document.querySelector('[data-token-editor]').open"):
+            root.locator('[data-token-editor] summary').click()
         root.locator('[data-import-paste]').fill(json.dumps({
             'kind': 'sangam-theme', 'version': 1, 'name': 'Legacy plain',
             'theme': 'dark', 'tokens': {}}))
