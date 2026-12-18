@@ -42,7 +42,7 @@ from typing import Any
 
 
 from .database import AsyncSessionLocal
-from .http_client import async_client  # P9-PERF: shared SSL context
+from .http_client import async_client, capped_response_text
 
 # P40-PERF: tables live in the light automation_integration_models module (startup
 # registration must not compile this module); re-exported
@@ -165,10 +165,11 @@ async def _http_post_default(url: str, json_body: dict,
     """
 
     async with async_client(
-            timeout=POST_TIMEOUT_SECONDS) as client:
-        response = await client.post(
-            url, json=json_body, headers=headers or {})
-        return response.status_code, response.text[:2000]
+            timeout=POST_TIMEOUT_SECONDS) as client, client.stream(
+            "POST", url, json=json_body,
+            headers=headers or {}) as response:
+        return (response.status_code,
+                await capped_response_text(response))
 
 
 # Module-level transport so tests can stub it without a live server;

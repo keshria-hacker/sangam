@@ -872,22 +872,31 @@ _DEVANAGARI_FALLBACKS = (
     ("C:/Windows/Fonts/mangal.ttf", "C:/Windows/Fonts/mangalb.ttf"),
 ) + _SYSTEM_FALLBACKS
 
+# FIX8-REL: bounded LRU — size (8-800) x export scale (1-3) x
+# weight x face made thousands of Pillow fonts cached for the
+# process life on a weak laptop.
+_FONT_CACHE_MAX = 128
 _font_cache: dict = {}
 
 
 def _load_font(path, size: int, weight: int | None = None):
     """Cached Pillow font; variable faces get a real weight instance."""
     key = (str(path), size, weight)
-    if key not in _font_cache:
-        from PIL import ImageFont  # noqa: PLC0415
-
-        font = ImageFont.truetype(str(path), size)
-        if weight is not None:
-            # Fixed face / old FreeType: keep the default instance.
-            with contextlib.suppress(Exception):
-                font.set_variation_by_axes([weight])
+    if key in _font_cache:
+        font = _font_cache.pop(key)
         _font_cache[key] = font
-    return _font_cache[key]
+        return font
+    from PIL import ImageFont  # noqa: PLC0415
+
+    font = ImageFont.truetype(str(path), size)
+    if weight is not None:
+        # Fixed face / old FreeType: keep the default instance.
+        with contextlib.suppress(Exception):
+            font.set_variation_by_axes([weight])
+    _font_cache[key] = font
+    while len(_font_cache) > _FONT_CACHE_MAX:
+        _font_cache.pop(next(iter(_font_cache)))
+    return font
 
 
 def _covered(text: str, coverage) -> bool:

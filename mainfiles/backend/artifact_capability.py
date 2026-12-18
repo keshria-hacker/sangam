@@ -193,8 +193,10 @@ def regenerate_content(artifact_type: str, current_content: str, *,
         if rows is not None:
             title = "Chart"
             try:
-                title = json.loads(current_content or "{}").get("title") or "Chart"
-            except ValueError:
+                parsed = json.loads(current_content or "{}")
+                if isinstance(parsed, dict):
+                    title = parsed.get("title") or "Chart"
+            except (ValueError, TypeError, RecursionError):
                 pass
             return json.dumps(chart_from_rows(title, rows), ensure_ascii=False)
         return json.dumps(validate_chart_content(current_content or ""), ensure_ascii=False)

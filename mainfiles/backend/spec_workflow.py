@@ -548,16 +548,26 @@ async def list_project_specs(db: AsyncSession, project_id: str,
                Artifact.user_id == user_id, Artifact.type == "spec")
         .order_by(Artifact.created_at, Artifact.id))
     artifacts = list(rows.scalars().all())
+    # FIX8-PERF: latest version per artifact in one batched query
+    # (narrow columns, newest first, first row per artifact wins —
+    # same tie-breaks as the old per-artifact LIMIT 1), and chain
+    # state for every pipeline in one IN query below. Was 1 + 2
+    # queries per artifact/pipeline.
+    latest_content: dict[str, str] = {}
+    if artifacts:
+        version_rows = (await db.execute(
+            select(ArtifactVersion.artifact_id, ArtifactVersion.content)
+            .where(ArtifactVersion.artifact_id.in_(
+                [art.id for art in artifacts]))
+            .order_by(ArtifactVersion.version.desc(),
+                      ArtifactVersion.created_at.desc(),
+                      ArtifactVersion.id.desc()))).all()
+        for artifact_id, content in version_rows:
+            latest_content.setdefault(artifact_id, content or "")
     grouped: dict[str | None, dict] = {}
     order: list[str | None] = []
     for art in artifacts:
-        ver = await db.scalar(
-            select(ArtifactVersion)
-            .where(ArtifactVersion.artifact_id == art.id)
-            .order_by(ArtifactVersion.version.desc(),
-                      ArtifactVersion.created_at.desc(),
-                      ArtifactVersion.id.desc()).limit(1))
-        content = ver.content if ver else ""
+        content = latest_content.get(art.id, "")
         pid = pipeline_id_from_artifact(content)
         stage = "unknown"
         for candidate in SPEC_STAGE_TITLES:
@@ -573,20 +583,35 @@ async def list_project_specs(db: AsyncSession, project_id: str,
             {"artifact_id": art.id, "title": art.title, "stage": stage})
         if entry["title"] is None and stage in SPEC_STAGE_TITLES:
             entry["title"] = art.title.rsplit(f" — {stage}", 1)[0]
+    chains: dict[str, list] = {}
+    pids = [pid for pid in order if pid]
+    if pids:
+        chain_rows = (await db.execute(
+            select(SpecChainArtifact).where(
+                SpecChainArtifact.pipeline_id.in_(pids))
+            .order_by(SpecChainArtifact.position))).scalars().all()
+        for chain_row in chain_rows:
+            chains.setdefault(chain_row.pipeline_id, []).append(chain_row)
     out: list[dict] = []
     for pid in order:
         entry = grouped[pid]
         if entry["title"] is None:
             entry["title"] = entry["artifacts"][0]["title"]
         if pid:
-            chain = await list_chain(db, pid)
+            chain = chains.get(pid, [])
             stages = [c.stage for c in chain]
-            report = await latest_convergence_report(db, pid)
+            reports = [c for c in chain if c.stage == "converge-report"]
+            convergence = None
+            if reports:
+                text = reports[-1].artifact or ""
+                convergence = ("converged"
+                               if "- Status: Converged" in text
+                               else "not-converged")
             entry["state"] = {
                 "current_stage": stages[-1] if stages else None,
                 "finished": "finish" in stages,
                 "stages": stages,
-                "convergence": (report["status"] if report else None),
+                "convergence": convergence,
             }
         out.append(entry)
     return out

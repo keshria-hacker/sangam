@@ -631,7 +631,7 @@ async def code_agent_debt(user=Depends(get_current_user)):
     scan never writes anything; resolving is a code-agent run with
     the item's ``resolve_task``.
     """
-    return harvest_debt(_get_workspace_root())
+    return await run_in_threadpool(harvest_debt, _get_workspace_root())
 
 
 class ChatAgentIn(BaseModel):

@@ -535,10 +535,19 @@ async def acknowledge_all(
 
 
 async def mark_spoken(db: Any, *, user_id: str, event_ids: list[str]) -> int:
+    # FIX8-PERF: one IN lookup for the batch (was a db.get per id on
+    # the voice path); duplicate ids still count once, owner scope
+    # unchanged.
+    ids = list(dict.fromkeys(str(event_id) for event_id in event_ids[:50]))
+    if not ids:
+        return 0
+    rows = (await db.execute(select(TellingEvent).where(
+        TellingEvent.id.in_(ids),
+        TellingEvent.user_id == user_id,
+    ))).scalars().all()
     count = 0
-    for event_id in event_ids[:50]:
-        event = await db.get(TellingEvent, str(event_id))
-        if event is not None and event.user_id == user_id and not event.spoken:
+    for event in rows:
+        if not event.spoken:
             event.spoken = True
             count += 1
     await db.flush()
@@ -623,10 +632,13 @@ async def _resolve_stale_sources(db: Any, user_id: str, now: datetime) -> int:
         TellingEvent.source.in_(("reminder", "calendar", "job",
                                  "automation")),
     ))).scalars().all()
-    closed = 0
+    # FIX8-PERF: parse every key first, then one batched IN lookup
+    # per source kind (chunked under SQLite's variable limit). This
+    # runs on the phone poll path; it was one db.get per pending
+    # telling (46 SQL for 30 reminders measured).
+    parsed: list[tuple[Any, str, str, str]] = []
     for row in rows:
         key = row.dedupe_key
-        stale = False
         if ":reminder:" in key:
             entry_id, _, due = key.rsplit(":reminder:", 1)[-1].partition(":")
             # FIX4-JARVIS: a hashed long dedupe key does not parse
@@ -635,26 +647,66 @@ async def _resolve_stale_sources(db: Any, user_id: str, now: datetime) -> int:
             # FIX5-JARVIS: new keys carry the exact due instant
             # (same-day reschedule after ack re-tells); old
             # date-only keys still parse.
-            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", due or ""):
-                due_match = lambda e: e.due_at.date().isoformat() == due  # noqa: E731
-            else:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due or ""):
                 try:
                     datetime.fromisoformat(due)
                 except (ValueError, TypeError):
                     continue
-                due_match = lambda e: e.due_at.isoformat() == due  # noqa: E731
-            entry = await db.get(LifeEntry, entry_id) if entry_id else None
-            stale = (entry is None or entry.user_id != user_id or entry.done
-                     or entry.due_at is None
-                     or not due_match(entry)
-                     or entry.due_at > now)
+            parsed.append((row, "reminder", entry_id, due))
         elif ":calendar:" in key:
             event_id, _, starts = key.rsplit(":calendar:", 1)[-1].partition(":")
             try:
                 datetime.fromisoformat(starts)
             except (ValueError, TypeError):
                 continue
-            event = await db.get(CalendarEvent, event_id) if event_id else None
+            parsed.append((row, "calendar", event_id, starts))
+        elif ":notif:" in key:
+            parsed.append((row, "notif",
+                           key.rsplit(":notif:", 1)[-1], ""))
+
+    async def _by_id(model, ids):
+        found = {}
+        unique = [i for i in dict.fromkeys(ids) if i]
+        for start in range(0, len(unique), 500):
+            chunk = unique[start:start + 500]
+            for item in (await db.execute(select(model).where(
+                    model.id.in_(chunk)))).scalars().all():
+                found[item.id] = item
+        return found
+
+    entries = await _by_id(
+        LifeEntry, [p[2] for p in parsed if p[1] == "reminder"])
+    events = await _by_id(
+        CalendarEvent, [p[2] for p in parsed if p[1] == "calendar"])
+    notes: dict[str, Any] = {}
+    dedups = [p[2] for p in parsed if p[1] == "notif"]
+    for start in range(0, len(dedups), 500):
+        chunk = dedups[start:start + 500]
+        if not chunk:
+            continue
+        for note in (await db.execute(select(Notification).where(
+                Notification.user_id == user_id,
+                Notification.dedup_key.in_(chunk)))).scalars().all():
+            notes.setdefault(note.dedup_key, note)
+
+    closed = 0
+    for row, kind, source_id, stamp in parsed:
+        key = row.dedupe_key
+        stale = False
+        if kind == "reminder":
+            due = stamp
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", due or ""):
+                due_match = lambda e, d=due: e.due_at.date().isoformat() == d  # noqa: E731
+            else:
+                due_match = lambda e, d=due: e.due_at.isoformat() == d  # noqa: E731
+            entry = entries.get(source_id) if source_id else None
+            stale = (entry is None or entry.user_id != user_id or entry.done
+                     or entry.due_at is None
+                     or not due_match(entry)
+                     or entry.due_at > now)
+        elif kind == "calendar":
+            starts = stamp
+            event = events.get(source_id) if source_id else None
             occurrence = datetime.fromisoformat(starts)
             # FIX5-JARVIS: a recurring occurrence start never
             # equals the series start, so its telling resolved
@@ -664,11 +716,8 @@ async def _resolve_stale_sources(db: Any, user_id: str, now: datetime) -> int:
                      or (not event.recurrence_json
                          and event.starts_at.isoformat() != starts)
                      or occurrence <= now - timedelta(minutes=15))
-        elif ":notif:" in key:
-            dedup = key.rsplit(":notif:", 1)[-1]
-            note = (await db.execute(select(Notification).where(
-                Notification.user_id == user_id,
-                Notification.dedup_key == dedup))).scalars().first()
+        elif kind == "notif":
+            note = notes.get(source_id)
             # FIX6-JARVIS: a deleted/pruned inbox row left its
             # needs-you telling pending forever. Source gone =
             # resolved — but only when the key really parses back
