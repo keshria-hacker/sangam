@@ -6104,7 +6104,20 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 /* FIX4-CHAT-VOICE: keep two columns on phones — one column made
    More 360px tall (43% of a phone screen, the owner's complaint);
    two columns halve it and every label still fits. */
-@media (max-width:640px){.composer-more{grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:min(360px,94vw)}}
+@media (max-width:640px){.composer-more{grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:min(360px,94vw)}
+  /* FIX5-CHAT-VOICE: mobile composer was 150px — the meta line
+     ("Sends to Ollama" + counters, duplicating the model button)
+     wrapped onto its own row above Format. Hide the duplicate
+     provider words on phones so counters share Format's row. */
+  .composer-meta .composer-provider{display:none}
+  .composer-meta{flex:0 1 auto;margin-left:auto;order:7}
+  .composer-controls{gap:4px}
+  .composer-controls .model-selector{flex:1 1 110px;min-width:110px}
+  body .composer-controls>[data-format-toggle].pill-control{order:6;min-height:28px;
+    padding-top:2px;padding-bottom:2px}
+  /* Settled controls are now 78px; the FIX4 CLS reserve (94px)
+     would leave a blank band. Reserve the new settled height. */
+  .composer-controls{min-height:4.875rem}}
 .composer-more-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:0 0 auto}
 .composer-more-dot[hidden]{display:none}
 .model-option-check{color:var(--accent);margin-left:auto;flex:0 0 auto}
@@ -6547,8 +6560,13 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
    provider meta populate ~0.5s after open, growing the composer
    102 -> 150px and shifting the whole chat (CLS 0.051 alone).
    Reserve the settled two-row height from first paint. */
-@media (max-width:760px){
+@media (min-width:641px) and (max-width:760px){
   .composer-controls{min-height:5.875rem;align-content:flex-start;}
+}
+/* FIX5-CHAT-VOICE: at phone widths the settled controls are 78px
+   (meta shares Format's slim row), so the reserve follows. */
+@media (max-width:640px){
+  .composer-controls{min-height:4.875rem;align-content:flex-start;}
 }
 /* Knowledge: the section tab row is assembled after first paint and
    pushed the open panel down 79px on phones (CLS 0.053 on every

@@ -460,3 +460,11 @@ def test_temporary_stream_error_plain_words():
     src = (BE / "api_routes" / "chat_stream_routes.py").read_text(encoding="utf-8")
     temp = src[src.index("async def temporary_chat_stream"):]
     assert "could not reach the model" in temp
+
+
+def test_mobile_composer_meta_not_own_row():
+    """Probe-measured: mobile composer 150px because the meta line
+    wrapped above Format. Provider words duplicate the model
+    button on phones."""
+    css = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+    assert ".composer-meta .composer-provider{display:none}" in css
