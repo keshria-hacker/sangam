@@ -685,16 +685,21 @@ export function renderProviderFilters() {
  * Select a model and update UI.
  */
 let lastWarmedLocalModel = '';
+let lastWarmedAt = 0;
 // P51-FIX: warm a selected local model in the background so the
 // first message does not pay its cold load (47 s for "hi" on the
 // owner's laptop). Fire-and-forget; the backend single-flights it.
 // FIX2-CHAT: shared by the pinned and workspace-tab pickers.
 export function warmLocalModel(model) {
+  // FIX6-CHAT: the latch expires — Ollama unloads after keep-alive,
+  // so reselecting the same model later must warm it again.
   if (model?.provider === 'ollama' && model.name
-      && model.name !== lastWarmedLocalModel) {
+      && (model.name !== lastWarmedLocalModel
+        || Date.now() - lastWarmedAt > 10 * 60 * 1000)) {
     lastWarmedLocalModel = model.name;
+    lastWarmedAt = Date.now();
     apiFetch(`/models/ollama?warm=${encodeURIComponent(model.name)}`)
-      .catch(() => { lastWarmedLocalModel = ''; });
+      .catch(() => { lastWarmedLocalModel = ''; lastWarmedAt = 0; });
   }
 }
 export function selectModel(model, opts = {}) {

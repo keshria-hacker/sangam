@@ -265,7 +265,9 @@ function preprocessKaTeX(markdown) {
   let processed = markdown;
 
   // Split by code blocks to avoid processing math inside them
-  const codeBlockRegex = /(```[\s\S]*?(?:```|(?![\s\S])))|(`[^`]*`)/g;
+  // FIX6-CHAT: tilde fences are code too — maths inside them was
+  // preprocessed as prose.
+  const codeBlockRegex = /(```[\s\S]*?(?:```|(?![\s\S])))|(~~~[\s\S]*?(?:~~~|(?![\s\S])))|(`[^`]*`)/g;
   const parts = [];
   let lastIndex = 0;
 
@@ -288,18 +290,24 @@ function preprocessKaTeX(markdown) {
       let text = parts[i];
 
       // Process display math: $$...$$
-      text = text.replace(/\$\$([\s\S]*?)\$\$/g, (match, mathContent) => {
+      text = text.replace(/(?<!\\)\$\$([\s\S]*?)\$\$/g, (match, mathContent) => {
         // Escape HTML in math content to prevent XSS
         const escaped = escapeHtml(mathContent);
         return `<span class="math-display">${escaped}</span>`;
       });
 
       // Process inline math: $...$
-      text = text.replace(/(?<!\\)\$([^$\s](?:[^$\n]*?[^$\s])?)\$/g, (match, mathContent) => {
-        // Escape HTML in math content to prevent XSS
-        const escaped = escapeHtml(mathContent);
-        return `<span class="math-inline">${escaped}</span>`;
-      });
+      text = text.replace(/(?<!\\)\$([^$\s](?:[^$\n]*?[^$\s])?)\$/g,
+        (match, mathContent, offset, whole) => {
+          // FIX6-CHAT: currency is not maths — '$5 and $10' rendered
+          // '5 and' as KaTeX. A closing $ immediately followed by a
+          // digit is the next amount's opening $, not a maths close.
+          if (/\d/.test(whole[offset + match.length] || '')) return match;
+          if (/^\d[\d,.]*\s+(?:and|or|to)\b/.test(mathContent)) return match;
+          // Escape HTML in math content to prevent XSS
+          const escaped = escapeHtml(mathContent);
+          return `<span class="math-inline">${escaped}</span>`;
+        });
 
       parts[i] = text;
     }
@@ -842,6 +850,11 @@ export function linkFilePaths(html, knownFiles = knownWorkspaceFiles) {
 }
 
 export function updateStreamMarkdown(container, markdown, showCursor = false) {
+  // FIX6-CHAT: a growing table/code block is replaced on each paint;
+  // keep a reader's sideways scroll instead of yanking to the start.
+  const scrolls = [...container.querySelectorAll('pre, .table-scroll')]
+    .map((el) => ({ left: el.scrollLeft, top: el.scrollTop,
+      head: el.textContent.slice(0, 60) }));
   const template = document.createElement('template');
   template.innerHTML = renderMarkdownStream(markdown);
   for (const code of template.content.querySelectorAll('pre > code:only-child')) {
@@ -871,6 +884,16 @@ export function updateStreamMarkdown(container, markdown, showCursor = false) {
     const next = incoming.nextSibling;
     container.append(incoming);
     incoming = next;
+  }
+  if (scrolls.some(({ left, top }) => left || top)) {
+    const now = [...container.querySelectorAll('pre, .table-scroll')];
+    scrolls.forEach(({ left, top, head }, index) => {
+      const el = now[index];
+      if (!el || !(left || top)) return;
+      if (head && !el.textContent.startsWith(head.slice(0, 30))) return;
+      el.scrollLeft = left;
+      el.scrollTop = top;
+    });
   }
 }
 

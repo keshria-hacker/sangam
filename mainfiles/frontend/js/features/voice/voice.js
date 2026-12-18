@@ -83,13 +83,17 @@ function wireGlobalStops() {
   if (window.__sangamVoiceStops) return;
   window.__sangamVoiceStops = true;
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
+    // FIX6-CHAT: Escape that cancels an IME candidate, closes a
+    // dialog, or cancels a message edit is not a voice stop.
+    if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229
+        && !e.target?.closest?.('dialog, .msg-edit-textarea')) {
       // P47-VOICE: Escape ends a voice session, not just speech.
       if (isVoiceSessionActive()) stopVoiceSession();
       stopAllVoice();
     }
     // P16-REF2: dictate into the field you are in (Sangam only).
-    if (e.ctrlKey && e.shiftKey && e.code === 'Space') {
+    if (e.ctrlKey && e.shiftKey && e.code === 'Space' && !e.repeat
+        && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       dictateIntoFocused();
     }

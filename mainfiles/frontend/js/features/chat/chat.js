@@ -1997,6 +1997,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     let mediaCount = getAttachedFiles().filter((file) => file.isImage || file.mediaId).length;
     let fileCount = getAttachedFiles().filter((file) => !file.isImage && !file.isAudio && !file.mediaId).length;
     const model = getWorkspaceModel();
+    let duplicateFiles = 0;
+    const attachedKeys = new Set(getAttachedFiles().map(
+      (file) => `${file.name}\n${file.size}`));
 
     Array.from(fileList).forEach((file) => {
       const name = extOf(file.name) ? file.name
@@ -2005,6 +2008,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const isImage = CHAT_IMAGE_EXTENSIONS.has(ext);
       const isAudio = CHAT_AUDIO_EXTENSIONS.has(ext);
       if (!file.size) { emptyFiles++; return; }
+      // FIX6-CHAT: picking/pasting the same file twice uploaded and
+      // sent it twice.
+      const dupKey = `${name}\n${file.size}`;
+      if (attachedKeys.has(dupKey)) { duplicateFiles++; return; }
+      attachedKeys.add(dupKey);
       if (isAudio && audioCount >= MAX_CHAT_FILES) { extraAudio++; return; }
       if (isAudio) audioCount++;
       if (isImage && !supportsComposerImages(model)) { blockedImages++; return; }
@@ -2026,6 +2034,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (extraFiles) showToast({ type: 'info', title: 'Up to 10 files per message' });
     if (extraAudio) showToast({ type: 'info', title: 'Up to 10 audio attachments per message' });
     if (emptyFiles) showToast({ type: 'error', title: 'Empty file skipped', message: `${emptyFiles} file(s) had nothing in them.` });
+    if (duplicateFiles) showToast({ type: 'info', title: 'Already attached', message: `${duplicateFiles} file(s) were already attached and were not added again.` });
 
     if (!accepted.length) return;
     const pending = accepted.map(({ file, name, ext, isImage, isAudio }) => {
@@ -2044,11 +2053,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     setAttachedFiles([...getAttachedFiles(), ...pending.map(({ placeholder }) => placeholder)]);
     renderFileChips();
 
-    for (const { file, placeholder } of pending) {
-      if (placeholder.isAudio) continue;
+    // FIX6-CHAT: uploads run in parallel — ten attachments used to
+    // pay ten serial round-trips before Send could proceed.
+    await Promise.all(pending.map(async ({ file, placeholder }) => {
+      if (placeholder.isAudio) return;
       const retained = () => getAttachedFiles().includes(placeholder)
         || [...composerDrafts.values()].some((draft) => draft.files.includes(placeholder));
-      if (!retained()) continue;
+      if (!retained()) return;
       try {
         // P7-11b: optional client-side image compression on attach.
         let uploadFile = file;
@@ -2088,7 +2099,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         }
         if (getAttachedFiles().includes(placeholder)) renderFileChips();
       } catch (err) {
-        if (!retained()) continue;
+        if (!retained()) return;
         if (getAttachedFiles().includes(placeholder)) {
           setAttachedFiles(getAttachedFiles().filter((f) => f !== placeholder));
           renderFileChips();
@@ -2098,7 +2109,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         }
         showToast({ type: 'error', title: `Upload failed: ${placeholder.name}`, message: err.message });
       }
-    }
+    }));
   }
 
   async function transcribeAttachment(file) {
@@ -2889,11 +2900,24 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (history.status !== 'ready' || needsLatestHistory()) return;
     const draft = elements.messageInput?.value || '';
     const text = draft.trim();
+    const files = getAttachedFiles();
+    const source = projectSource;
     // P3-51: a message starting with /spec is a command, not a
     // prompt — route it to the spec workflow instead of sending it.
     // (The slash menu handles the bare "/spec" token; this catches
     // "/spec <title>" typed in full, where the menu has closed.)
     if (/^\/spec(\s|$)/.test(text)) {
+      // FIX6-CHAT: like instant commands, /spec queues behind a
+      // streaming reply instead of running over it, and never
+      // clears text while attachments stay behind.
+      if (getIsGenerating() && files.length === 0 && !source) {
+        queueFollowUp(text);
+        return;
+      }
+      if (files.length || source) {
+        showToast({ type: 'info', title: 'Remove attachments to use /spec' });
+        return;
+      }
       const title = text.replace(/^\/spec\s*/, '');
       // FIX5-CHAT-VOICE: clear only after it opened, and only the
       // words that were sent — a failure kept the draft.
@@ -2905,8 +2929,6 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }
       return;
     }
-    const files = getAttachedFiles();
-    const source = projectSource;
 
     if (!text && files.length === 0) {
       // Quiet Send clicked: put the cursor where words go.
@@ -2965,7 +2987,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         }
       } catch { /* instant path must never block sending */ }
     }
-    if (text && files.length === 0 && !source) {
+    if (text && files.length === 0 && !source && !getIsGenerating()) {
       try {
         const surfaceActions = await import('./surface_actions.js');
         if (elements.messageInput?.value === draft) {
@@ -3026,9 +3048,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       showToast({ type: 'info',
         message: 'Queued — this will send when the upload finishes.' });
       const deadline = Date.now() + 180000;
+      const uploadAttempt = sendAttempt;
       while (files.some((f) => f.uploading) && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 250));
-        if (elements.messageInput?.value !== draft
+        if (uploadAttempt !== sendAttempt
+            || elements.messageInput?.value !== draft
             || getAttachedFiles() !== files || getIsGenerating()) {
           showToast({ type: 'info',
             message: 'Queued send cancelled — the draft changed.' });
@@ -3636,6 +3660,18 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       return;
     }
 
+    // FIX6-CHAT: validate everything runGeneration can refuse on
+    // BEFORE removing an unsaved reply from the transcript — a
+    // refusal after removal simply lost the reply.
+    const effective = interrupted || {};
+    const effectiveModel = effective.model || model;
+    if (effective.requireImageInput
+        && (!supportsComposerImages(effectiveModel)
+          || !canReplayImages(messages.findLast((m) => m.role === 'user'), effectiveModel))) return;
+    if (effective.replyMedia && !supportsReplyMedia(effectiveModel, effective.replyMedia)) {
+      showToast({ type: 'info', title: 'Choose a model that can retry this reply format' });
+      return;
+    }
     const replaceResponse = latest?.role === 'assistant' && latest.id && getActiveChatId() ? latest : null;
     const prompt = messages.findLast((message) => message.role === 'user');
     const options = {
@@ -4510,9 +4546,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         if (pendingBudgetRefusal?.message) guidance = pendingBudgetRefusal.message;
         const errLow = streamErrorMessage.toLowerCase();
         const category = streamError.category || 'unknown';
+        // FIX6-CHAT: Sangam's own plain local-model instructions
+        // ('ollama pull …', 'start the Ollama app') are the exact
+        // next step — generic guidance must not overwrite them.
+        const localPlain = errLow.includes('not downloaded in ollama')
+          || errLow.includes('could not connect to ollama')
+          || errLow.startsWith('ollama on this computer');
         const rateLimited = category === 'rate_limit';
         const quotaExceeded = category === 'quota_exceeded';
-        if (rateLimited) {
+        if (localPlain) {
+          guidance = streamErrorMessage;
+        } else if (rateLimited) {
           const seconds = streamError.retry_after_seconds;
           const delay = Number.isSafeInteger(seconds) && seconds > 0
             ? new Intl.NumberFormat(undefined, { style: 'unit', unit: 'second', unitDisplay: 'long' }).format(seconds)
@@ -4538,7 +4582,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           guidance = `The conversation is too long for ${modelName}. Start a new chat or reduce the message history.`;
         }
         elements.errorState.querySelector('p').textContent = guidance;
-        const hasDetails = !rateLimited && !quotaExceeded;
+        const hasDetails = !rateLimited && !quotaExceeded
+          && guidance !== streamErrorMessage;
         elements.errorState.querySelector('.error-detail').textContent = hasDetails ? streamErrorMessage : '';
         elements.errorState.querySelector('.error-detail-toggle')?.classList.toggle('hidden', !hasDetails);
 
@@ -5440,7 +5485,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (isPinned) {
       document.addEventListener('sangam:chat-drafts-restored', ({ detail }) => {
         for (const [id, text, toolPolicy] of detail) {
-          if (!composerDrafts.has(id)) composerDrafts.set(id, { text, files: [], ...toolPolicy });
+          // FIX6-CHAT: a newer draft from another browser tab
+          // replaces the stale copy (local attachments stay).
+          composerDrafts.set(id, { text,
+            files: composerDrafts.get(id)?.files || [], ...toolPolicy });
         }
         if (getActiveChatId() === null && !elements.messageInput?.value && !getAttachedFiles().length) {
           restoreComposerDraft(null);
@@ -5566,7 +5614,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // P7-11b: paste large text as a file (Ctrl+Shift+V bypass is the
       // browser's plain-paste; here a held Shift on paste also bypasses).
       const pastedText = clipboard.getData('text/plain') || '';
-      const threshold = Number(getSetting('pasteLargeTextThreshold')) || 8000;
+      const threshold = Math.max(500,
+        Number(getSetting('pasteLargeTextThreshold')) || 8000);
       if (getSetting('pasteLargeTextAsFile') !== false && !event.shiftKey
           && pastedText.length > threshold && !clipboard.files.length) {
         event.preventDefault();
@@ -5585,9 +5634,20 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     elements.messageInput?.addEventListener('keydown', (e) => {
       // P47-UI40: Escape stops a running reply from the composer
       // (ChatGPT/Claude parity); it never clears typed words.
-      if (e.key === 'Escape' && getIsGenerating()) {
+      // FIX6-CHAT: Escape cancelling an IME composition is not a
+      // stop command; Escape during a queued upload-send cancels
+      // that send (it was uncancellable for up to three minutes).
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229
+          && getIsGenerating()) {
         e.preventDefault();
         stopGeneration();
+        return;
+      }
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229
+          && sendStarting) {
+        e.preventDefault();
+        sendAttempt++;
+        showToast({ type: 'info', message: 'Queued send cancelled — your draft is kept.' });
         return;
       }
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;

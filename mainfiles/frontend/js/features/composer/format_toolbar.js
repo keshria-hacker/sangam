@@ -121,6 +121,8 @@ export function initFormatToolbar(textarea, signal) {
   }
 
   textarea.addEventListener('keydown', (event) => {
+    // FIX6-CHAT: never rewrite the textarea mid-IME-composition.
+    if (event.isComposing || event.keyCode === 229) return;
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     const action = { b: 'bold', i: 'italic', e: 'code' }[event.key.toLowerCase()];
     if (!action) return;

@@ -177,7 +177,10 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   }, { signal });
 
   textarea.addEventListener('keydown', (e) => {
-    if (e.isComposing || menu.classList.contains('hidden')) return;
+    // FIX6-CHAT: keyCode 229 = IME candidate key on browsers where
+    // isComposing is already false; Enter there confirms the
+    // candidate, it does not run a slash command.
+    if (e.isComposing || e.keyCode === 229 || menu.classList.contains('hidden')) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopImmediatePropagation();
       active = (active + 1) % items.length; render();
