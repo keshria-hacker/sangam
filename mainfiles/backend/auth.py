@@ -110,15 +110,23 @@ async def verify_csrf(request: Request) -> None:
     """Validate CSRF token for state-changing requests. Raise 403 on failure."""
     if request.method in ("GET", "HEAD", "OPTIONS", "TRACE"):
         return
-    if request.url.path in CSRF_SKIP_PATHS:
+    # FIX11-SEC: decide on the canonical spelling. The raw path
+    # ``/api/public/../devices/pairing/start`` contains "/public/"
+    # and starts with "/api/public/", so it skipped this check
+    # while resolving to a cookie-authenticated state change;
+    # dot-segment spellings of the skip paths likewise read as
+    # different paths here than at the router.
+    from .http_path import normalize_http_path
+
+    path = normalize_http_path(request.url.path)
+    if path in CSRF_SKIP_PATHS:
         return
     # P7-14: public distribution surfaces (published page fetch, embed
     # chat) authenticate with a capability token/key in the body plus
     # an Origin allowlist — never the ambient cookie session — so the
     # double-submit check does not apply (a stale cookie on the host
     # site must not break the widget).
-    if "/public/" in request.url.path and request.url.path.startswith(
-            ("/api/public/", "/api/v1/public/")):
+    if path.startswith(("/api/public/", "/api/v1/public/")):
         return
 
     # P7-2: a personal API token in the Authorization header is not an

@@ -44,7 +44,7 @@ from datetime import UTC, datetime
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import (
@@ -497,8 +497,27 @@ async def claim_pairing(payload: PairingPresentIn, request: Request,
     # Approved + unclaimed + unexpired: consume exactly once. The raw
     # token goes only into an HttpOnly cookie — never the JSON body —
     # plus the CSRF double-submit cookie cookie-auth requires.
+    # FIX11-SEC: consumption is a conditional UPDATE, not a status
+    # write from the in-memory object. Two concurrent claims that
+    # each hydrated their own Pairing from the DB row (secret/code
+    # presentation after a restart, before either landed in the
+    # PAIRINGS cache) both read "approved" and both minted a
+    # device token — exactly-once held only for the shared-object
+    # path. The row arbitrates now: one claim transitions
+    # approved -> claimed, the other gets rowcount 0 and the
+    # generic failure, and no second token is minted.
+    now_claim = datetime.now(UTC)
+    consumed = await db.execute(
+        update(PendingPairing)
+        .where(PendingPairing.pairing_id == pairing.pairing_id,
+               PendingPairing.status == "approved",
+               PendingPairing.expires_at > now_claim)
+        .values(status="claimed"))
+    await db.commit()
+    if not consumed.rowcount:
+        pairing.status = "claimed"
+        raise HTTPException(status_code=404, detail=_GENERIC_FAILURE)
     pairing.status = "claimed"
-    await _persist_pairing(db, pairing)
     token = _issue_token()
     now = datetime.now(UTC)
     device = PairedDevice(

@@ -89,7 +89,14 @@ def canonical_path(path: str) -> str:
     60/min default. Canonicalising before lookup AND bucket-keying
     makes both spellings share one tier and one bucket, so
     alternating spellings cannot double the allowance either.
+
+    FIX11-SEC: dot-segment / duplicate-slash spellings
+    (``/api/auth/./forgot-password``) canonicalise too, so they
+    share the strict tier and bucket instead of the default.
     """
+    from .http_path import normalize_http_path
+
+    path = normalize_http_path(path)
     if path.startswith("/api/v1/"):
         return "/api/" + path[len("/api/v1/"):]
     return path
