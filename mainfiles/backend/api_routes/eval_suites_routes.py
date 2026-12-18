@@ -23,7 +23,7 @@ from typing import Annotated, Any
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
-from sqlalchemy import desc, func, select, update
+from sqlalchemy import delete as sa_delete, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -594,12 +594,12 @@ async def approve_suite(suite_id: str, db: AsyncSession = Depends(get_db),
 async def delete_suite(suite_id: str, db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
     suite = await _owned_suite(db, suite_id, user.id)
+    # FIX12-PERF: bulk deletes (was full-row load + ORM delete per
+    # result/run/case/gate/proposal row).
     for model in (EvalSuiteResult, EvalSuiteRun, EvalSuiteCase,
                   EvalSuiteGate, EvalSuiteProposal):
-        rows = list((await db.execute(
-            select(model).where(model.suite_id == suite.id))).scalars().all())
-        for row in rows:
-            await db.delete(row)
+        await db.execute(sa_delete(model).where(
+            model.suite_id == suite.id))
     await db.delete(suite)
     await db.commit()
     return {"deleted": suite_id}

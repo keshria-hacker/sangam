@@ -129,3 +129,24 @@ def delete_render_check(artifact_id: str) -> None:
         return store, None
 
     atomic_update(store_path(), _mutate, default=_empty_store())
+
+
+def delete_render_checks(artifact_ids) -> None:
+    """Drop many entries in ONE store rewrite (FIX12-PERF: the
+    retention prune used to leave these behind entirely, and a
+    per-id loop would rewrite the whole store per artifact)."""
+    ids = {str(i) for i in artifact_ids}
+    if not ids:
+        return
+
+    def _mutate(current):
+        store = (
+            current
+            if isinstance(current, dict) and isinstance(current.get("artifacts"), dict)
+            else _empty_store()
+        )
+        for artifact_id in ids:
+            store["artifacts"].pop(artifact_id, None)
+        return store, None
+
+    atomic_update(store_path(), _mutate, default=_empty_store())

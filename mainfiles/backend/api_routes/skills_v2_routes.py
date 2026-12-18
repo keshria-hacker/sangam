@@ -219,8 +219,10 @@ def _invalidate_pending_skill_runs(name: str) -> list[str]:
     return invalidated
 
 
-@router.post("/{name}/update")
-async def update_skill_endpoint(name: str, payload: InstallIn):
+def _update_skill_sync(name: str, payload: InstallIn) -> dict:
+    """Sync half of update (FIX12-PERF: filesystem walk/hash/scan
+    ran on the event loop). Pending-run invalidation stays on the
+    loop in the endpoint (it resolves asyncio gates)."""
     """Update an installed skill in place (SG-0101, D-SK-2).
 
     The unified update flow: the skill must already be installed, its
@@ -258,19 +260,24 @@ async def update_skill_endpoint(name: str, payload: InstallIn):
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     changed = result["hash"] != previous_hash
-    invalidated = _invalidate_pending_skill_runs(name)
     # P3-52: same staleness as /install — reload so the updated skill
     # is visible to the registry immediately (see install endpoint).
     reload_registry()
     new_dir = find_skill_dir(name)
     scan = scan_skill_dir(new_dir) if new_dir else {"findings": []}
     return {**result, "previous_version": previous_version,
-            "changed": changed, "scan": scan,
-            "invalidated_approvals": invalidated}
+            "changed": changed, "scan": scan}
 
 
-@router.delete("/{name}")
-async def remove_skill_endpoint(name: str):
+@router.post("/{name}/update")
+async def update_skill_endpoint(name: str, payload: InstallIn):
+    out = await asyncio.to_thread(_update_skill_sync, name, payload)
+    out["invalidated_approvals"] = _invalidate_pending_skill_runs(name)
+    return out
+
+
+def _remove_skill_sync(name: str) -> dict:
+    """Sync half of remove (FIX12-PERF, see _update_skill_sync)."""
     """Remove an installed skill (SG-0101, D-SK-2).
 
     The unified removal flow: the skill must be user-installed (a
@@ -294,12 +301,18 @@ async def remove_skill_endpoint(name: str):
         result = remove_skill(name)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    invalidated = _invalidate_pending_skill_runs(name)
-    return {**result, "invalidated_approvals": invalidated}
+    return result
 
 
-@router.post("/install")
-async def install_skill_endpoint(payload: InstallIn):
+@router.delete("/{name}")
+async def remove_skill_endpoint(name: str):
+    out = await asyncio.to_thread(_remove_skill_sync, name)
+    out["invalidated_approvals"] = _invalidate_pending_skill_runs(name)
+    return out
+
+
+def _install_skill_sync(payload: InstallIn) -> dict:
+    """Sync half of install (FIX12-PERF, see _update_skill_sync)."""
     source = Path(payload.source)
     if not source.is_dir():
         raise HTTPException(404, f"Install source not found: {payload.source}")
@@ -316,27 +329,32 @@ async def install_skill_endpoint(payload: InstallIn):
     return {**result, "scan": scan}
 
 
+@router.post("/install")
+async def install_skill_endpoint(payload: InstallIn):
+    return await asyncio.to_thread(_install_skill_sync, payload)
+
+
 @router.post("/install/dry-run")
 async def install_dry_run(payload: InstallIn):
     try:
-        return dry_run_install(Path(payload.source))
+        return await asyncio.to_thread(dry_run_install, Path(payload.source))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/verify")
 async def verify_skills_endpoint():
-    return {"skills": verify_lock()}
+    return {"skills": await asyncio.to_thread(verify_lock)}
 
 
 @router.post("/{name}/scan")
 async def scan_skill_endpoint(name: str):
-    return scan_skill_dir(_skill_dir_or_404(name))
+    return await asyncio.to_thread(scan_skill_dir, _skill_dir_or_404(name))
 
 
 @router.get("/{name}/checks")
 async def skill_checks_endpoint(name: str):
-    return run_skill_checks(_skill_dir_or_404(name))
+    return await asyncio.to_thread(run_skill_checks, _skill_dir_or_404(name))
 
 
 # Phase 3 P3-52: Agent Skills spec conformance (anthropics/skills).
@@ -346,7 +364,8 @@ async def skill_checks_endpoint(name: str):
 # contract (see skills/conformance.py).
 @router.get("/{name}/conformance")
 async def skill_conformance_endpoint(name: str):
-    return check_agent_skills_conformance(_skill_dir_or_404(name))
+    return await asyncio.to_thread(
+        check_agent_skills_conformance, _skill_dir_or_404(name))
 
 
 # Phase 3 P3-22 (reference #7): validation checklists inside skills.
@@ -365,14 +384,15 @@ class ChecklistValidateIn(BaseModel):
 @router.get("/{name}/checklist")
 async def skill_checklist_endpoint(name: str):
     skill_dir = _skill_dir_or_404(name)
-    items = checklist_items_for_dir(skill_dir)
+    items = await asyncio.to_thread(checklist_items_for_dir, skill_dir)
     return {"skill": name, "checklist": items, "count": len(items)}
 
 
 @router.post("/{name}/checklist/validate")
 async def validate_skill_checklist_endpoint(name: str, payload: ChecklistValidateIn):
     skill_dir = _skill_dir_or_404(name)
-    return validate_step_for_dir(skill_dir, payload.evidence)
+    return await asyncio.to_thread(
+        validate_step_for_dir, skill_dir, payload.evidence)
 
 
 # Phase D P3-71: versioned skill saves. Every edit over an existing
@@ -383,7 +403,7 @@ async def skill_changelog_endpoint(name: str):
     from ..skills.versioning import read_changelog  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
 
     skill_dir = _skill_dir_or_404(name)
-    entries = read_changelog(skill_dir)
+    entries = await asyncio.to_thread(read_changelog, skill_dir)
     return {"skill": name, "changelog": entries, "count": len(entries)}
 
 
@@ -391,7 +411,7 @@ async def skill_changelog_endpoint(name: str):
 async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     skill_dir = _skill_dir_or_404(name)
-    ok, reason = assert_hash_ok(name)
+    ok, reason = await asyncio.to_thread(assert_hash_ok, name)
     if not ok:
         raise HTTPException(403, reason)
     if len(payload.args) > 50 or any(len(a) > 500 for a in payload.args):
@@ -508,9 +528,9 @@ async def recommend_endpoint(payload: RecommendIn):
         installed = set(get_registry().skills.keys())
     except Exception:  # noqa: BLE001
         installed = set()
-    return recommend_skills(stack=payload.stack,
-                            workspace_root=workspace_root,
-                            installed_ids=installed)
+    return await asyncio.to_thread(
+        recommend_skills, stack=payload.stack,
+        workspace_root=workspace_root, installed_ids=installed)
 
 
 # ------------------------------------------------ Phase 3 P3-57 (autoskills,
@@ -561,7 +581,8 @@ async def stack_suggest_endpoint(payload: StackSuggestIn):
         installed = set(get_registry().skills.keys())
     except Exception:  # noqa: BLE001
         installed = set()
-    result = suggest_for_project(project_root, installed_ids=installed)
+    result = await asyncio.to_thread(
+        suggest_for_project, project_root, installed_ids=installed)
     return {"project_path": str(project_root), **result}
 
 
@@ -569,8 +590,9 @@ class StackInstallIn(BaseModel):
     skill: str
 
 
-@router.post("/stack-install")
-async def stack_install_endpoint(payload: StackInstallIn):
+def _stack_install_sync(payload: StackInstallIn) -> dict:
+    """Sync half of stack-install (FIX12-PERF: index walk, pack
+    enable/hash and registry reload ran on the event loop)."""
     """One-click install of a suggested skill (explicit user act).
 
     The skill must be a real registry skill: already-loaded skills
@@ -614,6 +636,11 @@ async def stack_install_endpoint(payload: StackInstallIn):
                       if audit else None)}
 
 
+@router.post("/stack-install")
+async def stack_install_endpoint(payload: StackInstallIn):
+    return await asyncio.to_thread(_stack_install_sync, payload)
+
+
 @router.post("/registry-audit")
 async def refresh_registry_audit_endpoint():
     """Maintainer refresh of the audited registry (P3-57, D-P57-3/4):
@@ -622,8 +649,8 @@ async def refresh_registry_audit_endpoint():
     registry manifest. Returns the manifest summary + verification
     against the files as they are now (all ``ok`` right after a
     refresh — a later ``mismatch`` means the files changed)."""
-    manifest = refresh_manifest()
-    summary = audit_summary()
+    manifest = await asyncio.to_thread(refresh_manifest)
+    summary = await asyncio.to_thread(audit_summary)
     return {"manifest": manifest, "verification": summary["verification"],
             "totals": summary["totals"]}
 
@@ -634,8 +661,9 @@ async def generate_document_endpoint(payload: DocGenIn):
     if fmt not in EXTENSIONS:
         raise HTTPException(400, f"Unsupported format: {payload.format}")
     try:
-        data = generate_document(fmt, payload.title,
-                                 sections=payload.sections, rows=payload.rows)
+        data = await asyncio.to_thread(
+            generate_document, fmt, payload.title,
+            sections=payload.sections, rows=payload.rows)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     safe_title = "".join(c if c.isalnum() or c in "-_" else "-" for c in payload.title)[:80] or "document"
@@ -671,7 +699,8 @@ async def edit_document_endpoint(payload: DocEditIn):
     except (ValueError, base64.binascii.Error) as exc:
         raise HTTPException(422, f"document_b64 is not valid base64: {exc}") from exc
     try:
-        edited, count = edit_document(fmt, data, payload.find, payload.replace)
+        edited, count = await asyncio.to_thread(
+            edit_document, fmt, data, payload.find, payload.replace)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return Response(
@@ -696,8 +725,9 @@ class TranscriptIn(BaseModel):
 async def propose_from_transcript(payload: TranscriptIn):
     from ..skills.reverse import propose_skill_from_transcript
     try:
-        return propose_skill_from_transcript(payload.transcript,
-                                             name_hint=payload.name_hint)
+        return await asyncio.to_thread(
+            propose_skill_from_transcript, payload.transcript,
+            name_hint=payload.name_hint)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -710,8 +740,9 @@ class RunsIn(BaseModel):
 @router.post("/propose-from-runs")
 async def propose_from_runs(payload: RunsIn):
     from ..skills.reverse import propose_skills_from_runs
-    return {"drafts": propose_skills_from_runs(payload.runs,
-                                               min_cluster=payload.min_cluster)}
+    return {"drafts": await asyncio.to_thread(
+        propose_skills_from_runs, payload.runs,
+        min_cluster=payload.min_cluster)}
 
 
 class DraftSaveIn(BaseModel):
@@ -784,7 +815,8 @@ async def trigger_eval_endpoint(
     from ..skills.creator import trigger_eval
     skill_dir = _skill_dir_or_404(name)
     try:
-        return trigger_eval(skill_dir, positive, negative)
+        return await asyncio.to_thread(
+            trigger_eval, skill_dir, positive, negative)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 

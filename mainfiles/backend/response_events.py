@@ -383,8 +383,33 @@ _SECRET_PATTERNS = [
     re.compile(r"(?:ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|AROA|ASCA)[0-9A-Z]{16}"),
     re.compile(r"\b1//[A-Za-z0-9_\-]{20,}"),
     re.compile(r"access_token\$[A-Za-z0-9$._\-]{10,}"),
-    re.compile(r"E21AA[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"E21AA[A-Za-z0-9_\-]{20,}"),    # FIX12-SEC: shapes that still rode through bare — Supabase/
+    # Resend/Linear/Notion/Figma/Sentry/Fly/Render/Netlify/
+    # Cloudflare/Heroku/Discord-mfa/Twitch-oauth/Twilio/Mailgun
+    # token prefixes, password hashes (bcrypt/argon2/crypt/
+    # htpasswd — a leaked hash is offline-crackable credential
+    # material), a PHPSESSID cookie, an npmrc _authToken, and a
+    # GCP private_key_id label (the private_key label pattern
+    # stopped at the _id suffix). Mirrored in the other list.
+    re.compile(r"sbp_[A-Za-z0-9]{20,}"),
+    re.compile(r"re_[A-Za-z0-9_\-]{24,}"),
+    re.compile(r"lin_api_[A-Za-z0-9]{20,}"),
+    re.compile(r"ntn_[0-9]{20,}"),
+    re.compile(r"figd_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"sntrys_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"(?:fo1|rnd|nfp|cfat)_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"HRKU-[0-9a-fA-F\-]{20,}"),
+    re.compile(r"mfa\.[A-Za-z0-9_\-]{40,}"),
+    re.compile(r"(?i)(\boauth:)[A-Za-z0-9]{20,}"),
+    re.compile(r"\bSK[0-9a-f]{32}\b"),
+    re.compile(r"\bkey-[0-9a-f]{32}\b"),
+    re.compile(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}"),
+    re.compile(r"\$argon2(?:id|i|d)\$[^\s]{10,}"),
+    re.compile(r"\$(?:1|5|6|y|apr1|sha1)\$[^\s:$]{1,64}\$[./A-Za-z0-9]{10,}"),
+    re.compile(r"(?i)((?:PHPSESSID|_authToken|authToken)\s*=\s*)[^\s;,]{8,}"),
+    re.compile(r"(?i)([\"']?private[_\-]?key[_\-]?id[\"']?\s*[:=]\s*[\"']?)[A-Za-z0-9_\-]{8,}"),
 ]
+
 
 
 def redact_secrets(text: str) -> str:

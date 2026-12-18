@@ -37,6 +37,8 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import copy
+import time
 import os
 import shutil
 import struct
@@ -245,12 +247,34 @@ def _run_probe(argv: list[str], timeout: int = 30) -> tuple[bool, str]:
     return True, (proc.stdout or "").strip().splitlines()[0][:200] if (proc.stdout or "").strip() else "ok"
 
 
+# FIX12-PERF: detection spawns up to three interpreter probes
+# (30 s timeout each). The studio GET and every render selection
+# re-ran them; a 60 s cache keyed by interpreter keeps the answer
+# honest (installing manim shows within a minute) without paying
+# subprocess spawns per poll/render. Callers get a copy.
+_DETECT_CACHE: dict[str, tuple[float, dict]] = {}
+_DETECT_TTL_S = 60.0
+
+
+def _clear_detect_cache() -> None:
+    _DETECT_CACHE.clear()
+
+
 def detect_engines(python_exe: str | None = None) -> dict:
     """Report what can actually render on this machine.
 
     Never raises: every engine reports ``available`` + a plain ``reason``.
     """
     exe = python_exe or engine_python()
+    cached = _DETECT_CACHE.get(exe)
+    if cached is not None and time.monotonic() - cached[0] < _DETECT_TTL_S:
+        return copy.deepcopy(cached[1])
+    result = _detect_engines_uncached(exe)
+    _DETECT_CACHE[exe] = (time.monotonic(), copy.deepcopy(result))
+    return result
+
+
+def _detect_engines_uncached(exe: str) -> dict:
     ffmpeg = shutil.which("ffmpeg")
     ffprobe = shutil.which("ffprobe")
     _ok_py, py_version = _run_probe(
@@ -364,7 +388,8 @@ class ManimCEEngine:
         if rc != 0:
             raise RuntimeError(
                 "Manim render failed:\n" + (log or f"exit {rc}"))
-        found = sorted((media_dir / "videos").rglob(f"{scene_class}.mp4"))
+        found = await asyncio.to_thread(
+            lambda: sorted((media_dir / "videos").rglob(f"{scene_class}.mp4")))
         if not found:
             raise RuntimeError(
                 "Manim finished but no MP4 was produced:\n" + log)
@@ -387,7 +412,7 @@ class ManimgxEngine:
 
     async def render(self, _scene_code: str, _scene_class: str, _quality: str,
                      _workdir: Path, _timeout: int) -> dict:
-        status = detect_engines(self.python_exe)
+        status = await asyncio.to_thread(detect_engines, self.python_exe)
         raise EngineUnavailable(
             "manimgx engine is unavailable: "
             + status["manimgx"]["reason"]
@@ -467,6 +492,29 @@ def _extract_frame_at(video: Path, timestamp_s: float, out_png: Path) -> None:
             f"{(proc.stderr or '').strip()[:200] or 'unknown error'}")
 
 
+def _build_storyboard(video_path: Path, steps: list[dict],
+                      duration: float, frames_dir: Path) -> list[dict]:
+    """Extract one PNG per step (sync ffmpeg; run in a thread)."""
+    frames_dir.mkdir(exist_ok=True)
+    storyboard: list[dict] = []
+    for i, step in enumerate(steps):
+        t = min(step["t"], max(0.0, duration - 0.05))
+        png = frames_dir / f"step-{i + 1:02d}.png"
+        try:
+            _extract_frame_at(video_path, t, png)
+        except RuntimeError:
+            # A clamped timestamp at the very tail can fail on some
+            # clips; t=0 always exists in a probed video.
+            _extract_frame_at(video_path, 0.0, png)
+            t = 0.0
+        width, height = _png_dimensions(png)
+        storyboard.append({
+            "step": i + 1, "title": step["title"], "timestamp_s": round(t, 3),
+            "file": str(png), "width": width, "height": height,
+        })
+    return storyboard
+
+
 async def render_motion_scene(scene_code: str, steps, *, quality: str = "medium",
                               engine: str = "auto",
                               engine_obj=None) -> dict:
@@ -492,33 +540,24 @@ async def render_motion_scene(scene_code: str, steps, *, quality: str = "medium"
             "The fake engine is a test double and cannot be selected via the API.")
     scene_class = validate_scene_code(scene_code)
     steps = validate_steps(steps)
-    chosen = engine_obj or select_engine(engine)
+    # FIX12-PERF: engine selection probes interpreters, ffprobe and
+    # per-step ffmpeg frame extraction are synchronous subprocess
+    # work (up to 12 steps x 120 s). They ran on the event loop,
+    # freezing chat/polls for the storyboard's whole duration even
+    # though the render itself was async. All of it is in worker
+    # threads now; semantics (clamp, t=0 fallback) unchanged.
+    chosen = engine_obj or await asyncio.to_thread(select_engine, engine)
     timeout = QUALITIES[quality][1]
     tmp = Path(tempfile.mkdtemp(prefix="sangam-motion-"))
     try:
-        (tmp / "scene.py").write_text(scene_code, encoding="utf-8")
+        await asyncio.to_thread(
+            (tmp / "scene.py").write_text, scene_code, encoding="utf-8")
         rendered = await chosen.render(scene_code, scene_class, quality, tmp, timeout)
         video_path: Path = rendered["video_path"]
-        probe = _probe_rendered(video_path)
+        probe = await asyncio.to_thread(_probe_rendered, video_path)
         duration = probe.get("duration_s") or 0
-        storyboard: list[dict] = []
-        frames_dir = tmp / "frames"
-        frames_dir.mkdir(exist_ok=True)
-        for i, step in enumerate(steps):
-            t = min(step["t"], max(0.0, duration - 0.05))
-            png = frames_dir / f"step-{i + 1:02d}.png"
-            try:
-                _extract_frame_at(video_path, t, png)
-            except RuntimeError:
-                # A clamped timestamp at the very tail can fail on some
-                # clips; t=0 always exists in a probed video.
-                _extract_frame_at(video_path, 0.0, png)
-                t = 0.0
-            width, height = _png_dimensions(png)
-            storyboard.append({
-                "step": i + 1, "title": step["title"], "timestamp_s": round(t, 3),
-                "file": str(png), "width": width, "height": height,
-            })
+        storyboard = await asyncio.to_thread(
+            _build_storyboard, video_path, steps, duration, tmp / "frames")
         return {
             "video_path": str(video_path),
             "duration_s": round(duration, 3),
@@ -532,7 +571,7 @@ async def render_motion_scene(scene_code: str, steps, *, quality: str = "medium"
             "_tmpdir": str(tmp),
         }
     except Exception:
-        shutil.rmtree(tmp, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, tmp, ignore_errors=True)
         raise
 
 

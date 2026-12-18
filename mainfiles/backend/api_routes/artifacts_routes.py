@@ -11,12 +11,13 @@ from fastapi import Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import and_, func, or_, select, desc, update
+from sqlalchemy import and_, delete as sa_delete, func, or_, select, desc, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.artifact_reproduce import (
     build_manifest,
     delete_manifest,
+    delete_manifests,
     load_manifest,
     reproduce_artifact,
     save_manifest,
@@ -24,6 +25,7 @@ from backend.artifact_reproduce import (
 from ..artifact_capability import chart_from_rows, regenerate_content, validate_react_source
 from backend.artifact_render_check import (
     delete_render_check,
+    delete_render_checks,
     load_render_check,
     run_artifact_render_check,
     save_render_check,
@@ -46,7 +48,7 @@ from ..document_capability import DocumentCapabilityError
 # 0.015 s patience-bounded; small inputs delegate to difflib
 # exactly, so ordinary version diffs are byte-identical.
 from backend.line_diff import unified_diff
-from ..models import Artifact, ArtifactVersion, UploadedFile
+from ..models import Artifact, ArtifactKVEntry, ArtifactVersion, UploadedFile
 from ..rag import index_document
 from backend.artifact_staging import (  # noqa: F401 — re-exported for existing importers
     _VERSION_ORDER,
@@ -1176,10 +1178,24 @@ async def prune_artifacts(payload: RetentionPruneIn,
     if payload.days < 1:
         raise HTTPException(status_code=422, detail="days must be >= 1")
     cutoff = datetime.now(UTC) - timedelta(days=payload.days)
-    stmt = select(Artifact).where(
+    # FIX12-PERF/REL: id-only select + chunked bulk deletes (the
+    # old path ORM-deleted row by row), and the reproduce-manifest
+    # / render-check entries the single-delete route drops were
+    # left behind here forever. Cleanup is one store rewrite each,
+    # off the event loop.
+    ids = list((await db.execute(select(Artifact.id).where(
         Artifact.user_id == user.id, Artifact.updated_at < cutoff)
-    arts = (await db.execute(stmt)).scalars().all()
-    for art in arts:
-        await db.delete(art)
+    )).scalars().all())
+    for offset in range(0, len(ids), 500):
+        chunk = ids[offset:offset + 500]
+        await db.execute(sa_delete(ArtifactVersion).where(
+            ArtifactVersion.artifact_id.in_(chunk)))
+        await db.execute(sa_delete(ArtifactKVEntry).where(
+            ArtifactKVEntry.artifact_id.in_(chunk)))
+        await db.execute(sa_delete(Artifact).where(
+            Artifact.id.in_(chunk), Artifact.user_id == user.id))
     await db.commit()
-    return {"deleted": len(arts), "days": payload.days}
+    if ids:
+        await run_in_threadpool(delete_manifests, ids)
+        await run_in_threadpool(delete_render_checks, ids)
+    return {"deleted": len(ids), "days": payload.days}

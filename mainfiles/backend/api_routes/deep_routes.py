@@ -1109,9 +1109,12 @@ async def creator_draft(payload: CreatorDraftIn, user: Any = Depends(get_current
                                   payload.cli_help)
     if not body.strip():
         raise HTTPException(422, "Give the skill a body, or paste a program's help text.")
-    path = draft_skill(_draft_dir(payload.name), payload.name, payload.description, body,
-                       category=payload.category, invocation=payload.invocation,
-                       model_invocation=payload.model_invocation, tags=payload.tags, triggers=payload.triggers)
+    path = await asyncio.to_thread(
+        draft_skill, _draft_dir(payload.name), payload.name,
+        payload.description, body, category=payload.category,
+        invocation=payload.invocation,
+        model_invocation=payload.model_invocation, tags=payload.tags,
+        triggers=payload.triggers)
     return {"name": payload.name, "dir": str(path)}
 
 
@@ -1125,7 +1128,8 @@ async def creator_evaluate(payload: CreatorEvaluateIn, user: Any = Depends(get_c
     from ..skills.creator import evaluate_skill
 
     try:
-        return evaluate_skill(_draft_dir(payload.name), payload.test_prompts)
+        return await asyncio.to_thread(
+            evaluate_skill, _draft_dir(payload.name), payload.test_prompts)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -1140,7 +1144,8 @@ async def creator_publish(payload: CreatorPublishIn, user: Any = Depends(get_cur
     from ..skills.creator import publish_skill
 
     try:
-        return publish_skill(_draft_dir(payload.name), payload.eval_report)
+        return await asyncio.to_thread(
+            publish_skill, _draft_dir(payload.name), payload.eval_report)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -1157,7 +1162,9 @@ async def import_preview(payload: ImportPreviewIn, user: Any = Depends(get_curre
     from ..skills.importer import preview_curated_import
 
     try:
-        return preview_curated_import(payload.owner, payload.repo, payload.skill, payload.ref)
+        return await asyncio.to_thread(
+            preview_curated_import, payload.owner, payload.repo,
+            payload.skill, payload.ref)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
@@ -1173,7 +1180,7 @@ async def import_install(payload: ImportInstallIn, user: Any = Depends(get_curre
     from ..skills.importer import install_curated
 
     try:
-        return install_curated(payload.preview)
+        return await asyncio.to_thread(install_curated, payload.preview)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except Exception as exc:

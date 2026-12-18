@@ -29,7 +29,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, desc, func, literal_column, or_, select, update
+from sqlalchemy import and_, delete as sa_delete, desc, func, literal_column, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..account_security import PersonalApiToken
@@ -1616,11 +1616,11 @@ async def approve_dataset(dataset_id: str, db: AsyncSession = Depends(get_db),
 async def delete_dataset(dataset_id: str, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     dataset = await _owned_dataset(db, dataset_id, user.id)
+    # FIX12-PERF: bulk deletes (was full-row load + ORM delete per
+    # case/result row).
     for model in (EvalCaseResult, EvalCase):
-        rows = (await db.execute(select(model).where(
-            model.dataset_id == dataset.id))).scalars().all()
-        for row in rows:
-            await db.delete(row)
+        await db.execute(sa_delete(model).where(
+            model.dataset_id == dataset.id))
     await db.delete(dataset)
     await db.commit()
     return {"ok": True}

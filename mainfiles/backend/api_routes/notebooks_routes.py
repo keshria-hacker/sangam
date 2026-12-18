@@ -54,7 +54,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select, update
+from sqlalchemy import delete as sa_delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -662,13 +662,13 @@ async def delete_notebook(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     row = await _get_notebook(db, user.id, nb_id)
+    # FIX12-PERF: bulk deletes — the old path loaded every child
+    # row whole (note/insight/transform text included) and ORM-
+    # deleted one by one. Five statements now, same order.
     for table in (NotebookSource, NotebookNote, NotebookTransform,
                   NotebookSavedTransform, NotebookInsight):
-        rows = (await db.execute(
-            select(table).where(table.notebook_id == row.id)
-        )).scalars().all()
-        for child in rows:
-            await db.delete(child)
+        await db.execute(sa_delete(table).where(
+            table.notebook_id == row.id))
     await db.delete(row)
     await db.commit()
     return {"deleted": nb_id}
