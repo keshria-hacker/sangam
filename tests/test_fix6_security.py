@@ -197,7 +197,7 @@ def test_no_eval_or_new_function_in_frontend():
         text = path.read_text(encoding="utf-8", errors="ignore")
         if "new Function" in text:
             offenders.append(f"{path.name}: new Function")
-        for match in re.finditer(r"(?<![\w$.])eval\s*\(", text):
+        for _match in re.finditer(r"(?<![\w$.])eval\s*\(", text):
             # learn.js names eval() in a warning label/regex only.
             if path.name == "learn.js":
                 continue

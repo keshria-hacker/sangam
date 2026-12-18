@@ -15,6 +15,9 @@ Sangam v1.0.0 is a local-first application with owner-scoped local accounts (no 
 ### Do not expose this instance to the public internet without:
 - Setting `ENV=production`
 - Setting strong `ALLOWED_ORIGINS` (no `null` origin)
+- Adding your public hostname to `SANGAM_ALLOWED_HOSTS` (Host
+  validation refuses public hostnames by default; loopback, LAN
+  and Tailscale addresses need no configuration)
 - Using a reverse proxy with TLS
 - Rotating `MASTER_KEY` periodically
 - Reviewing rate limits for your threat model
