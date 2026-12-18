@@ -41,7 +41,8 @@ _HELP = (
     "- Remind me to call home in 2 hours (or tomorrow, or at 5 pm)\n"
     "- Set a timer for 5 minutes\n"
     "- Are you listening? (honest microphone status)\n"
-    "- Calculate 12 * 30 (also square root of 144, das jod panch)\n"
+    "- Calculate 12 * 30 (also square/cube root, half of 50, "
+    "das jod panch, samay kya hai)\n"
     "- Convert 5 km to miles\n"
     "- Speak replies aloud / Stop speaking replies\n"
     "- Stop (stops Sangam talking)\n"
@@ -248,8 +249,9 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     # answer to plain sums. Normalise spoken operators (only after
     # a calculate/what-is prefix, numbers only) into the same exact
     # calculator expression; anything else still falls through.
+    # FIX16-E2E: bare '15% of 200' (no what-is) is the same sum.
     percent = re.fullmatch(
-        r"(?:calculate|compute|what is|what's)\s+"
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
         r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:%|percent)\s+of\s+"
         r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)", low)
     if percent:
@@ -290,7 +292,29 @@ _HINDI_NUMBERS = {
     "aath": 8, "nau": 9, "das": 10, "gyarah": 11, "barah": 12,
     "terah": 13, "chaudah": 14, "pandrah": 15, "solah": 16,
     "satrah": 17, "atharah": 18, "unnis": 19, "bees": 20,
-    "ikkees": 21, "baais": 22, "tees": 30, "chaalees": 40,
+    # FIX16-E2E: 21-99 were mostly missing (only ikkees/baais),
+    # so 'ikkis jod das' fell through; common spellings included.
+    "ikkees": 21, "ikkis": 21, "baais": 22, "bais": 22,
+    "teis": 23, "chaubees": 24, "chaubis": 24, "pachis": 25,
+    "pachchees": 25, "chhabis": 26, "chhabbees": 26, "sattais": 27,
+    "atthais": 28, "untees": 29, "untis": 29, "tees": 30,
+    "iktis": 31, "iktees": 31, "battis": 32, "taintis": 33,
+    "chauntis": 34, "paintis": 35, "chhattis": 36, "saintis": 37,
+    "adtis": 38, "untalis": 39, "chaalees": 40, "iktalis": 41,
+    "bayalis": 42, "taintalis": 43, "chavalis": 44, "paintalis": 45,
+    "chhiyalis": 46, "saintalis": 47, "adtalis": 48, "unchas": 49,
+    "ikyavan": 51, "bavan": 52, "tirpan": 53, "chauvan": 54,
+    "pachpan": 55, "chhappan": 56, "sattavan": 57, "atthavan": 58,
+    "unsath": 59, "iksath": 61, "basath": 62, "tirsath": 63,
+    "chaunsath": 64, "painsath": 65, "chhiyasath": 66, "sadsath": 67,
+    "adsath": 68, "unhattar": 69, "ikhattar": 71, "bahattar": 72,
+    "tihattar": 73, "chauhattar": 74, "pachhattar": 75,
+    "chhihattar": 76, "sathattar": 77, "athhattar": 78, "unasi": 79,
+    "ikyasi": 81, "bayasi": 82, "tirasi": 83, "chaurasi": 84,
+    "pachasi": 85, "chhiyasi": 86, "satasi": 87, "athasi": 88,
+    "navasi": 89, "ikyanve": 91, "banve": 92, "tiranve": 93,
+    "chauranve": 94, "pachanve": 95, "chhiyanve": 96,
+    "satanve": 97, "athanve": 98, "ninyanve": 99,
     "chalis": 40, "pachaas": 50, "pachas": 50, "saath": 60,
     "sattar": 70, "assi": 80, "nabbe": 90, "sau": 100,
     "hazaar": 1000, "hazar": 1000, "lakh": 100_000,
@@ -298,6 +322,24 @@ _HINDI_NUMBERS = {
     "पाँच": 5, "छह": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10,
     "ग्यारह": 11, "बारह": 12, "तेरह": 13, "चौदह": 14, "पंद्रह": 15,
     "सोलह": 16, "सत्रह": 17, "अठारह": 18, "उन्नीस": 19, "बीस": 20,
+    "इक्कीस": 21, "बाईस": 22, "तेईस": 23, "चौबीस": 24, "पच्चीस": 25,
+    "छब्बीस": 26, "सत्ताईस": 27, "अट्ठाईस": 28, "उनतीस": 29,
+    "इकतीस": 31, "बत्तीस": 32, "तैंतीस": 33, "चौंतीस": 34,
+    "पैंतीस": 35, "छत्तीस": 36, "सैंतीस": 37, "अड़तीस": 38,
+    "उनतालीस": 39, "इकतालीस": 41, "बयालीस": 42, "तैंतालीस": 43,
+    "चौवालीस": 44, "पैंतालीस": 45, "छियालीस": 46, "सैंतालीस": 47,
+    "अड़तालीस": 48, "उनचास": 49, "इक्यावन": 51, "बावन": 52,
+    "तिरेपन": 53, "चौवन": 54, "पचपन": 55, "छप्पन": 56,
+    "सत्तावन": 57, "अट्ठावन": 58, "उनसठ": 59, "इकसठ": 61,
+    "बासठ": 62, "तिरेसठ": 63, "चौंसठ": 64, "पैसठ": 65,
+    "छियासठ": 66, "सड़सठ": 67, "अड़सठ": 68, "उनहत्तर": 69,
+    "इकहत्तर": 71, "बहत्तर": 72, "तिहत्तर": 73, "चौहत्तर": 74,
+    "पचहत्तर": 75, "छिहत्तर": 76, "सतहत्तर": 77, "अठहत्तर": 78,
+    "उनासी": 79, "इक्यासी": 81, "बयासी": 82, "तिरासी": 83,
+    "चौरासी": 84, "पचासी": 85, "छियासी": 86, "सत्तासी": 87,
+    "अट्ठासी": 88, "नवासी": 89, "इक्यानवे": 91, "बानवे": 92,
+    "तिरानवे": 93, "चौरानवे": 94, "पचानवे": 95, "छियानवे": 96,
+    "सत्तानवे": 97, "अट्ठानवे": 98, "निन्यानवे": 99,
     "तीस": 30, "चालीस": 40, "पचास": 50, "साठ": 60, "सत्तर": 70,
     "अस्सी": 80, "नब्बे": 90, "सौ": 100, "हज़ार": 1000, "हजार": 1000,
     "लाख": 100_000,
@@ -345,6 +387,62 @@ def _parse_square_root(low: str) -> dict[str, Any] | None:
     parsed = _word_number(tokens, 0)
     if parsed and parsed[1] == len(tokens):
         return {"command": "square_root", "value": str(parsed[0])}
+    return None
+
+
+def _number_value(rest: str) -> str | None:
+    """Digit or English word number as a plain string, else None."""
+    rest = rest.strip()
+    if re.fullmatch(r"-?[0-9][0-9,]*(?:\.[0-9]+)?", rest):
+        return rest.replace(",", "")
+    tokens = rest.replace("-", " ").split()
+    parsed = _word_number(tokens, 0)
+    if parsed and parsed[1] == len(tokens):
+        return str(parsed[0])
+    return None
+
+
+def _parse_root_and_parts(low: str) -> dict[str, Any] | None:
+    """FIX16-E2E: cube root / square / half / double fell through
+    to the model ('cube root of 27', '12 squared', 'half of
+    fifty'), so a no-model/voice user got no answer to plain
+    everyday maths — same class as FIX15 square root. Strict
+    whole-message shapes; look-alikes still fall through."""
+    match = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
+        r"cube root of\s+(.+)", low)
+    if match:
+        value = _number_value(match.group(1))
+        if value is not None:
+            return {"command": "cube_root", "value": value}
+        return None
+    match = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
+        r"square of\s+(.+)", low)
+    if match:
+        value = _number_value(match.group(1))
+        if value is not None:
+            return {"command": "calculate",
+                    "expression": f"({value})*({value})"}
+        return None
+    match = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)\s+(.+)\s+squared", low)
+    if match:
+        value = _number_value(match.group(1))
+        if value is not None:
+            return {"command": "calculate",
+                    "expression": f"({value})*({value})"}
+        return None
+    match = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)?\s*"
+        r"(half|double) of\s+(.+)", low)
+    if match:
+        value = _number_value(match.group(2))
+        if value is not None:
+            op = "/2" if match.group(1) == "half" else "*2"
+            return {"command": "calculate",
+                    "expression": f"({value}){op}"}
+        return None
     return None
 
 
@@ -402,7 +500,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if low in ("stop", "stop talking", "stop speaking",
                "be quiet", "quiet"):
         return {"command": "stop"}
-    if low in ("undo", "undo that", "undo it"):
+    if low in ("undo", "undo that", "undo it", "undo karo"):
         return {"command": "undo"}
     if low in ("are you listening", "can you hear me",
                "are you always listening", "mic status",
@@ -445,7 +543,13 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             r"( is it| now)?", low) or low in (
             "what time is it", "tell me the time",
             "can you tell me the time", "could you tell me the time",
-            "can you tell me what time it is"):
+            "can you tell me what time it is",
+            # FIX16-E2E: Hindi spoken time (Roman + Devanagari)
+            # fell through to the model — FIX15 honest remainder.
+            "samay kya hai", "kya samay hai", "samay batao",
+            "samay kya hua hai", "kitne baje hain", "kitne baje hai",
+            "समय क्या है", "क्या समय है", "समय बताओ",
+            "कितने बजे हैं", "कितने बजे है"):
         return {"command": "time"}
     if re.fullmatch(
             r"(what('s| is) )?(today'?s date|the date|today)"
@@ -454,7 +558,13 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "what's the date today", "can you tell me the date",
             # FIX12-E2E: the spoken forms a customer actually uses.
             "date", "what day is today", "which day is today",
-            "what is today", "tell me the date"):
+            "what is today", "tell me the date",
+            # FIX16-E2E: Hindi spoken date/day, same defect class.
+            "aaj ki tareekh kya hai", "aaj ki tarikh kya hai",
+            "tareekh batao", "aaj kaun sa din hai",
+            "aaj konsa din hai", "aaj kaunsi tareekh hai",
+            "आज की तारीख क्या है", "तारीख बताओ",
+            "आज कौन सा दिन है", "आज कौनसा दिन है"):
         return {"command": "date"}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
@@ -465,7 +575,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                "what needs my attention today",
                "anything need me today", "briefing",
                "morning briefing", "give me my briefing",
-               "what is due today", "what's due today"):
+               "what is due today", "what's due today",
+               # FIX16-E2E: Hindi briefing ask, same class.
+               "mujhe briefing do", "briefing do",
+               "aaj ki briefing do", "aaj kya karna hai",
+               "आज की ब्रीफिंग दो", "आज क्या करना है"):
         return {"command": "what_needs_me"}
     if re.fullmatch(
             r"(turn (the )?volume (up|down)|volume (up|down)|"
@@ -490,6 +604,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     square_root = _parse_square_root(low)
     if square_root:
         return square_root
+    root_parts = _parse_root_and_parts(low)
+    if root_parts:
+        return root_parts
     convert = _parse_convert(low)
     if convert:
         return convert
@@ -971,6 +1088,17 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             shown = f"{root:.4f}".rstrip("0").rstrip(".")
         return _result(command,
                        f"The square root of {shown_value} is {shown}.")
+    if command == "cube_root":
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        value = float(plan["value"])
+        root = math.cbrt(value)
+        shown = (str(int(round(root)))
+                 if abs(root - round(root)) < 1e-9
+                 else f"{root:.4f}".rstrip("0").rstrip("."))
+        return _result(
+            command,
+            f"The cube root of {plan['value']} is {shown}.")
     if command == "convert":
         from .everyday import EverydayError, _units  # noqa: PLC0415 — lazy
 
