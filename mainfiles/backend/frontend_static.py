@@ -551,6 +551,10 @@ def static_file_response(
     tree. Extensionless paths fall back to index.html (SPA routes);
     a missing asset with an extension is None (honest 404 upstream).
     """
+    if "\x00" in rel_path:
+        # FIX18-BACKEND: resolve() raises ValueError on a NUL byte;
+        # GET /a%00b was a bare 500, not the honest 404.
+        return None
     candidate = (FRONTEND_DIR / rel_path).resolve()
     try:
         candidate.relative_to(FRONTEND_DIR.resolve())

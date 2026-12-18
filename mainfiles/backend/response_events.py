@@ -464,6 +464,10 @@ _SECRET_PATTERNS = [
     re.compile(r"\bFlyV1\s+fm[12]_[A-Za-z0-9_\-]{16,}"),
     re.compile(r"\bsignkey-(?:prod|test)-[A-Za-z0-9_\-]{16,}"),
     re.compile(r"\b1/\d{10,}:[0-9a-f]{32}\b"),
+    # FIX18-BACKEND: Sangam's chat-share snapshot token
+    # (32-hex nonce + "." + 64-hex HMAC) rode through bare — the
+    # 32.16 pattern above cannot match a 64-char signature.
+    re.compile(r"\b[0-9a-f]{32}\.[0-9a-f]{64}\b"),
 ]
 
 

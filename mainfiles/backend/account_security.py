@@ -259,6 +259,21 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/durable-tasks/[^/]+/retry$"),
     re.compile(r"^/artifacts/retention/prune$"),
     re.compile(r"^/voice/engine/test$"),
+    # FIX18-BACKEND: still-open doors of the same kinds. An
+    # admin-lite PAT could start tool-using agent execution
+    # (chat agent incl. execute_code, custom-agent, team and crew
+    # runs — crew spawns worktree workers; every other execution
+    # start was already session-only), resume a workflow through
+    # the devqa alias of the blocked workflows resume, and rewind
+    # a run's files / delete its checkpoint through runs/restore
+    # (the undo-journal precedent). Cancels/aborts/reads and
+    # ordinary admin-lite writes unchanged.
+    re.compile(r"^/agent/run$"),
+    re.compile(r"^/agents/[^/]+/run$"),
+    re.compile(r"^/teams/run(/stream)?$"),
+    re.compile(r"^/crew/runs$"),
+    re.compile(r"^/devqa/workflows/[^/]+/runs/[^/]+/resume$"),
+    re.compile(r"^/runs/[^/]+/restore$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

@@ -538,6 +538,12 @@ async def forget_memories(payload: MemoryForgetIn, db: AsyncSession = Depends(ge
         raise HTTPException(status_code=422, detail="confirm must be true to bulk-forget memories")
     if payload.kind is None and payload.room is None and payload.older_than_days is None:
         raise HTTPException(status_code=422, detail="At least one filter (kind, room, older_than_days) is required")
+    if payload.older_than_days is not None \
+            and payload.older_than_days > 36500:
+        # FIX18: huge values overflowed timedelta into a bare 500.
+        raise HTTPException(
+            status_code=422,
+            detail="older_than_days must be at most 36500")
     cutoff = None
     if payload.older_than_days is not None:
         cutoff = datetime.now(timezone.utc) - timedelta(days=payload.older_than_days)

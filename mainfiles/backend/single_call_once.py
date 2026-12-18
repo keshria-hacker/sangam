@@ -105,6 +105,19 @@ class KeyedIn(BaseModel):
         return clean_client_idempotency_key(value)
 
 
+def _invalid_model_detail(model_id: str | None) -> str:
+    shown = f" ({model_id})" if model_id else ""
+    return (f"That model is not available{shown}. "
+            "Pick a model in Settings and try again.")
+
+
+def _is_invalid_model(exc: BaseException) -> bool:
+    # Deferred: llm pulls the provider graph (module docstring).
+    from .llm import InvalidModelIdError  # noqa: PLC0415
+
+    return isinstance(exc, InvalidModelIdError)
+
+
 class PreEffectRefusal(Exception):
     """A refusal before any spend/effect: the intent is released,
     not burned, so fixing the cause and retrying runs for real."""
@@ -324,6 +337,19 @@ async def run_single_call_once(  # noqa: PLR0912, PLR0913, PLR0915 — claim + r
     except Exception as exc:  # noqa: BLE001 — recorded, then plain
         from .contracts import redact_error_message  # noqa: PLC0415
 
+        if _is_invalid_model(exc):
+            # FIX18-BACKEND: an unusable model id is client input,
+            # not a provider outage (FIX17 learn precedent) — plain
+            # 422, and the intent is released like a pre-effect
+            # refusal so fixing the model and retrying the same key
+            # runs for real instead of replaying a stored 502.
+            recorded = True
+            detail = _invalid_model_detail(model_id)
+            await close_run(minted_run_id, user_id,
+                            RunOutcome(status="error", error=detail), {})
+            await settle_budget_reservations(reservation_ids, 0, 0.0)
+            await release_run_idempotency(claim_id)
+            raise HTTPException(status_code=422, detail=detail) from exc
         status, error = "error", scrub_replay_value(
             redact_error_message(str(exc)))
         raise HTTPException(status_code=502, detail=error) from exc
@@ -415,6 +441,12 @@ async def run_create_once(  # noqa: PLR0913 — all inputs named, helper precede
             except PreEffectRefusal as exc:
                 raise HTTPException(status_code=exc.status_code,
                                     detail=exc.detail) from exc
+            except Exception as exc:
+                if _is_invalid_model(exc):  # FIX18: plain 422, not 500/502
+                    raise HTTPException(
+                        status_code=422,
+                        detail=_invalid_model_detail(model_id)) from exc
+                raise
             finally:
                 await settle_budget_reservations(reservation_ids, 0, 0.0)
             return JSONResponse({**out, **(shown_once or {})},
@@ -424,6 +456,12 @@ async def run_create_once(  # noqa: PLR0913 — all inputs named, helper precede
         except PreEffectRefusal as exc:
             raise HTTPException(status_code=exc.status_code,
                                 detail=exc.detail) from exc
+        except Exception as exc:
+            if _is_invalid_model(exc):  # FIX18: plain 422, not 500/502
+                raise HTTPException(
+                    status_code=422,
+                    detail=_invalid_model_detail(model_id)) from exc
+            raise
         return JSONResponse({**out, **(shown_once or {})},
                             status_code=status_code, headers=headers)
     result = await run_single_call_once(
