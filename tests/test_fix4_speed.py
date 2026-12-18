@@ -44,17 +44,19 @@ def test_js_comments_stripped_strings_templates_regex_kept():
     from backend.frontend_static import strip_js_comments as strip
 
     # Comment markers inside strings/templates/regex are content.
+    # (FIX5-SPEED: served whitespace is compacted too — separators
+    # never stack, so these pins lost their padding spaces.)
     assert strip(b"const a = '// not a comment'; // real\n") == \
-        b"const a = '// not a comment'; \n"
+        b"const a = '// not a comment';\n"
     assert strip(b"const t = `x /* keep */ ${/* drop */ 1} // keep`;\n") == \
-        b"const t = `x /* keep */ ${  1} // keep`;\n"
+        b"const t = `x /* keep */ ${ 1} // keep`;\n"
     assert strip(b"const r = /a\\/\\/b[/*]/g; // drop\n") == \
-        b"const r = /a\\/\\/b[/*]/g; \n"
+        b"const r = /a\\/\\/b[/*]/g;\n"
     # Division is not a regex; regex after control paren / block.
     assert strip(b"const q = (a + b) / c / d; /* drop */\n") == \
-        b"const q = (a + b) / c / d;  \n"
+        b"const q = (a + b) / c / d;\n"
     assert strip(b"if (x) /re/.test(y); // drop\n") == \
-        b"if (x) /re/.test(y); \n"
+        b"if (x) /re/.test(y);\n"
     assert strip(b"function f() {} /re/.test(y);\n") == \
         b"function f() {} /re/.test(y);\n"
     assert strip(b"const o = { a: 1 }; const z = o.a / 2;\n") == \
@@ -62,7 +64,7 @@ def test_js_comments_stripped_strings_templates_regex_kept():
     # Token separation + ASI: block comment newlines survive.
     assert strip(b"a/**/b;\n") == b"a b;\n"
     assert strip(b"function f() { return /*\n*/ x; }\n") == \
-        b"function f() { return \n x; }\n"
+        b"function f() { return\nx; }\n"
     # Licence + source directives + hashbang survive.
     assert strip(b"/*! licence */\n//! licence\n//# sourceMappingURL=x.map\n") == \
         b"/*! licence */\n//! licence\n//# sourceMappingURL=x.map\n"

@@ -118,9 +118,11 @@ def test_css_comments_stripped_on_serve_source_untouched():
 
     # String content is not a comment; licence comments survive;
     # token separation survives; bad-string newline rule applies.
+    # FIX5-SPEED: the comment space survives only where it separates
+    # tokens; after } it separated nothing, so it goes too.
     assert strip_css_comments(
         b'a{content:"/* keep */"}/* drop */b{color:red}'
-    ) == b'a{content:"/* keep */"} b{color:red}'
+    ) == b'a{content:"/* keep */"}b{color:red}'
     assert strip_css_comments(b"/*! licence */a{}") == b"/*! licence */a{}"
     assert strip_css_comments(b"a/**/b{}") == b"a b{}"
     assert strip_css_comments(b'\xff\xfe/*x*/') == b'\xff\xfe/*x*/'

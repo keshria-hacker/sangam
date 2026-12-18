@@ -676,15 +676,29 @@ async def chat_stream(  # noqa: PLR0912
     needs_image_capability = bool(payload.media_ids or payload.require_image_input or (chat and historical_ids))
     ollama_details = None
     local_capabilities = None
+    # P51-FIX: tiny local model + plain short chat answers directly
+    # (no tool loop = no second model call before the first token).
+    # Tool-intent words keep the full loop. FIX5-SPEED: decide that
+    # before the /api/show details fetch — when plain chat will
+    # disable tools anyway and neither reasoning nor images need
+    # the capabilities, the fetch (uncached on the first message
+    # after boot, exactly the cold path) was serial dead time
+    # before the first token.
+    _tiny_plain = (
+        model_info.provider_id == "ollama" and allow_tools
+        and tool_names is None and not reasoning_effort
+        and not needs_image_capability
+        and tiny_local_plain_chat(payload.model, tool_prompt))
+    if _tiny_plain:
+        allow_tools = False
     if model_info.provider_id == "ollama" and (allow_tools or reasoning_effort or needs_image_capability):
         ollama_details = await read_ollama_chat_details(payload.model)
         local_capabilities = ollama_chat_capabilities(ollama_details)
         allow_tools = allow_tools and local_capabilities.tools
         if reasoning_effort not in local_capabilities.reasoning_efforts:
             reasoning_effort = None
-        # P51-FIX: tiny local model + plain short chat answers
-        # directly (no tool loop = no second model call before the
-        # first token). Tool-intent words keep the full loop.
+        # Reasoning/image turns still fetched details above; the
+        # plain-chat tool skip itself is unchanged for them.
         if allow_tools and tool_names is None and tiny_local_plain_chat(
                 payload.model, tool_prompt):
             allow_tools = False

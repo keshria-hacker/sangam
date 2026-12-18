@@ -96,6 +96,20 @@ export function initElements() {
  * This is the main entry point called on app start.
  */
 export async function loadProvidersAndModels() {
+  // FIX5-SPEED: start warming the saved default local model now, in
+  // parallel with the catalogue probe below. Before, the preload
+  // only began after /models returned and selectModel ran, so the
+  // cold load (seconds on a weak laptop) started a full catalogue
+  // round-trip late. The backend still validates the model is
+  // installed and single-flights the preload; a cloud default, an
+  // empty default, or a stale id simply warms nothing, and the
+  // selectModel path below still covers the no-default case.
+  try {
+    const saved = String(getSetting('defaultModel') || '');
+    const local = saved.match(/^ollama::ollama\/(.+)$/)
+      || saved.match(/^ollama\/(.+)$/);
+    if (local) warmLocalModel({ provider: 'ollama', name: local[1] });
+  } catch { /* warm-up is best-effort */ }
   catalogRequest?.abort();
   const request = new AbortController();
   catalogRequest = request;
