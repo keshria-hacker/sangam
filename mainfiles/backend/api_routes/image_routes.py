@@ -562,13 +562,20 @@ async def build_mask_endpoint(payload: MaskIn):
     panel's canvas brush produces it client-side); this endpoint only
     validates the PNG and optionally feathers its edges."""
     _require_image_gen()
+
+    def _build_mask() -> bytes:
+        # FIX14-SPEED: base64 decode (40 MiB tier) + Pillow feather
+        # (9 MP measured ~1 s) ran on the event loop.
+        try:
+            raw = base64.b64decode(payload.mask_b64, validate=False)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=422, detail="mask_b64 is not valid base64") from exc
+        from ..image_ops import feather_mask
+
+        return feather_mask(raw, radius=payload.feather_radius)
+
     try:
-        raw = base64.b64decode(payload.mask_b64, validate=False)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=422, detail="mask_b64 is not valid base64") from exc
-    try:
-        from ..image_ops import UnsupportedOp, feather_mask
-        feathered = feather_mask(raw, radius=payload.feather_radius)
+        feathered = await run_in_threadpool(_build_mask)
     except UnsupportedOp as exc:
         raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
     return {"mask_b64": base64.b64encode(feathered).decode(),
@@ -812,10 +819,16 @@ async def remove_background_endpoint(payload: ImageOpIn, current_user=Depends(ge
 async def compare_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     """P8-MEDIA-1 two-photo compare: deterministic pixel diff stats."""
     _require_image_gen()
-    first = _decode_b64(payload.image_b64, "image_b64")
-    second = _decode_b64(payload.other_b64, "other_b64")
-    try:
+
+    def _compare() -> dict:
+        # FIX14-SPEED: decode + Pillow diff (9 MP measured ~0.8 s)
+        # ran on the event loop.
+        first = _decode_b64(payload.image_b64, "image_b64")
+        second = _decode_b64(payload.other_b64, "other_b64")
         return compare_images(first, second)
+
+    try:
+        return await run_in_threadpool(_compare)
     except UnsupportedOp as exc:
         raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
 
@@ -960,36 +973,36 @@ async def analyze_image_endpoint(payload: ImageAnalyzeIn, current_user=Depends(g
     interpretation and OCR stay provider-dependent (see /image/describe).
     """
     _require_image_gen()
-    from ..vision.analysis import (
-        analyze_dom,
-        analyze_image,
-        describe_chart_csv,
-        validate_diagram_doc,
-    )
 
-    img = _decode_b64(payload.image_b64, "image_b64")
+    def _analyze() -> dict:
+        # FIX14-SPEED: decode + Pillow pixel stats + DOM/CSV parsing
+        # (all caller-sized, 40 MiB tier) ran on the event loop.
+        from ..vision.analysis import (
+            analyze_dom,
+            analyze_image,
+            describe_chart_csv,
+            validate_diagram_doc,
+        )
+
+        img = _decode_b64(payload.image_b64, "image_b64")
+        out: dict = {
+            "analysis": analyze_image(img),
+            "note": ("Deterministic local structural analysis only: facts about "
+                     "pixels, never a description of what the image depicts. "
+                     "Open-ended visual interpretation needs a live vision model."),
+        }
+        if payload.dom_html is not None:
+            out["ui"] = analyze_dom(payload.dom_html)
+        if payload.diagram is not None:
+            out["diagram"] = validate_diagram_doc(payload.diagram)
+        if payload.chart_csv is not None:
+            out["chart"] = describe_chart_csv(payload.chart_csv)
+        return out
+
     try:
-        analysis = analyze_image(img)
+        out = await run_in_threadpool(_analyze)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
-    out: dict = {
-        "analysis": analysis,
-        "note": ("Deterministic local structural analysis only: facts about "
-                 "pixels, never a description of what the image depicts. "
-                 "Open-ended visual interpretation needs a live vision model."),
-    }
-    if payload.dom_html is not None:
-        try:
-            out["ui"] = analyze_dom(payload.dom_html)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
-    if payload.diagram is not None:
-        out["diagram"] = validate_diagram_doc(payload.diagram)
-    if payload.chart_csv is not None:
-        try:
-            out["chart"] = describe_chart_csv(payload.chart_csv)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
     return out
 
 

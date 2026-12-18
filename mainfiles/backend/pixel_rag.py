@@ -271,16 +271,25 @@ async def render_page_tiles(
         if not result.screenshot_paths:
             raise PixelRenderError("Browser returned no screenshot.")
         shot = Path(result.screenshot_paths[0])
-        try:
-            png_bytes = shot.read_bytes()
-        except OSError as exc:
-            raise PixelRenderError(f"Screenshot file unreadable: {exc}") from exc
+        # FIX14-SPEED: reading the full-page PNG and Pillow-slicing
+        # it (measured ~1.65 s for 1600x8000) ran on the event loop,
+        # stalling every chat stream; the throwaway-profile rmtree
+        # (a whole Chromium profile) did too. All three off-loop.
+        def _read_and_slice() -> dict[str, Any]:
+            try:
+                png_bytes = shot.read_bytes()
+            except OSError as exc:
+                raise PixelRenderError(
+                    f"Screenshot file unreadable: {exc}") from exc
+            return slice_tiles(png_bytes)
+
+        return await asyncio.to_thread(_read_and_slice)
     except (BrowserActionError, BrowserDriverUnavailable) as exc:
         raise PixelRenderError(str(exc)) from exc
     finally:
         if own_dir:
-            shutil.rmtree(profile, ignore_errors=True)
-    return slice_tiles(png_bytes)
+            await asyncio.to_thread(
+                shutil.rmtree, profile, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------

@@ -154,3 +154,120 @@ def test_reconcile_background_turns_reads_columns_only(
                    for s in selects), selects
 
     asyncio.run(run())
+
+
+# ---------------------------------------------------------------- event-loop blocking
+
+def _png_b64(real_pil, size=(64, 64)):
+    import base64
+    import io
+
+    buf = io.BytesIO()
+    real_pil.new("RGBA", size, (255, 0, 0, 128)).save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def test_image_mask_compare_analyze_off_event_loop(monkeypatch, real_pil):
+    """Feather/compare/analyze are Pillow CPU (9 MP feather measured
+    ~1 s); they must not stall chat streaming on the loop."""
+    import backend.api_routes.image_routes as ir
+    import backend.image_ops as ops
+    import backend.vision.analysis as va
+
+    monkeypatch.setattr(ir, "_require_image_gen", lambda: None)
+    seen = {}
+    real_feather, real_compare, real_analyze = (
+        ops.feather_mask, ops.compare_images, va.analyze_image)
+
+    def feather(*a, **k):
+        seen["feather"] = threading.get_ident()
+        return real_feather(*a, **k)
+
+    def compare(*a, **k):
+        seen["compare"] = threading.get_ident()
+        return real_compare(*a, **k)
+
+    def analyze(*a, **k):
+        seen["analyze"] = threading.get_ident()
+        return real_analyze(*a, **k)
+
+    monkeypatch.setattr(ops, "feather_mask", feather)
+    monkeypatch.setattr(ir, "compare_images", compare)
+    monkeypatch.setattr(va, "analyze_image", analyze)
+    main_thread = threading.get_ident()
+    b64 = _png_b64(real_pil)
+
+    async def run():
+        out = await ir.build_mask_endpoint(
+            ir.MaskIn(mask_b64=b64, feather_radius=2.0))
+        assert out["mask_b64"]
+        out = await ir.compare_image_endpoint(
+            ir.ImageOpIn(image_b64=b64, other_b64=b64),
+            current_user=SimpleNamespace(id="u1"))
+        assert out["identical_pixels"] is True
+        out = await ir.analyze_image_endpoint(
+            ir.ImageAnalyzeIn(image_b64=b64),
+            current_user=SimpleNamespace(id="u1"))
+        assert out["analysis"]
+
+    asyncio.run(run())
+    assert set(seen) == {"feather", "compare", "analyze"}, seen
+    assert all(t != main_thread for t in seen.values()), seen
+
+
+def test_pixel_slice_and_profile_cleanup_off_event_loop(
+        tmp_path, monkeypatch, real_pil):
+    """Tile slicing a full-page screenshot measured ~1.65 s sync;
+    read+slice+profile rmtree must run in a thread."""
+    import backend.pixel_rag as pr
+
+    seen = {}
+    real_slice = pr.slice_tiles
+
+    def slice_spy(png_bytes, **k):
+        seen["slice"] = threading.get_ident()
+        return real_slice(png_bytes, **k)
+
+    monkeypatch.setattr(pr, "slice_tiles", slice_spy)
+
+    def fake_driver(*args, **kwargs):
+        # run_browser_actions(mode, actions, profile, driver_runner=..)
+        profile = Path(args[2])
+        shots = profile / "screenshots"
+        shots.mkdir(parents=True, exist_ok=True)
+        shot = shots / "page.png"
+        real_pil.new("RGB", (800, 2000), (10, 20, 30)).save(shot)
+        return SimpleNamespace(
+            out_of_scope=False, barrier=None,
+            results=[{"action": "navigate", "status": 200}],
+            screenshot_paths=[str(shot)])
+
+    import backend.browser_agent as ba
+    import backend.ingest_url as iu
+    monkeypatch.setattr(ba, "run_browser_actions",
+                        lambda *a, **k: fake_driver(*a, **k))
+    monkeypatch.setattr(
+        iu, "resolve_url",
+        lambda url: SimpleNamespace(host="example.com",
+                                    addresses=["93.184.216.34"]))
+    main_thread = threading.get_ident()
+    out = asyncio.run(pr.render_page_tiles("https://example.com/"))
+    assert out["tiles"] and out["page_height"] == 2000
+    assert seen["slice"] != main_thread
+
+
+def test_graph_voice_and_heal_sync_work_off_event_loop_source_pin():
+    """Media-graph execution runs TTS/image-generation nodes and
+    voice-ask synthesises speech — both synchronous engine work that
+    was called inline in async endpoints; the browser heal merge
+    copied screenshots + rmtree'd a Chromium profile inline."""
+    backend = _ROOT / "mainfiles" / "backend"
+    graph = (backend / "api_routes" / "media_pipeline_routes.py").read_text()
+    assert "asyncio.to_thread(\n                execute_graph" in graph
+    assert "out = execute_graph(" not in graph
+    voice = (backend / "api_routes" / "voice_routes.py").read_text()
+    assert "audio, mime = synthesize(answer)" not in voice
+    assert "run_in_threadpool(\n                    synthesize, answer)" in voice
+    security = (backend / "api_routes" / "security_routes.py").read_text()
+    assert "await asyncio.to_thread(\n                            _merge_heal_screenshots" in security \
+        or "_merge_heal_screenshots," in security

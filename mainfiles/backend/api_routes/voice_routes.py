@@ -764,7 +764,11 @@ async def voice_ask(  # noqa: PLR0913, PLR0917 — request + db added in P3-9 so
     if speak:
         try:
             async with _local_engine_scope(request, db):
-                audio, audio_mime = synthesize(answer)
+                # FIX14-SPEED: synthesis is synchronous engine work
+                # (the /voice/tts lane already threadpools it);
+                # inline it stalled the loop for the whole answer.
+                audio, audio_mime = await run_in_threadpool(
+                    synthesize, answer)
         except VoiceError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         audio_b64 = base64.b64encode(audio).decode("ascii")
