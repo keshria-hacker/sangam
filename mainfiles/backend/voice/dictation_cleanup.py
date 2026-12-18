@@ -33,7 +33,10 @@ _SPOKEN: list[tuple[str, str]] = [
     (r"\bclose quote\b", "”"),
 ]
 
-_FILLERS = re.compile(r"\b(?:um+|uh+|erm+|hmm+)\b[,\s]*", re.IGNORECASE)
+# FIX8-CHAT: 'uh-huh' / 'um-hmm' are answers, not fillers.
+_FILLERS = re.compile(
+    r"(?<![A-Za-z]-)\b(?:um+|uh+|erm+|hmm+)\b"
+    r"(?![-](?:huh|hmm)\b)[,\s]*", re.IGNORECASE)
 
 
 def parse_custom_words(raw: str | dict | None) -> dict[str, str]:
@@ -74,26 +77,49 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     for pattern, replacement in _SPOKEN:
         cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)
     # Your words win over everything, longest heard form first.
-    for heard in sorted(custom_words or {}, key=len, reverse=True):
-        written = (custom_words or {})[heard]
-        # FIX7-CHAT: the written form is literal text, not a regex
-        # replacement template — a backslash (C:\\1\\docs) crashed
-        # re.sub and lost the transcript. Boundaries only where the
-        # heard form starts/ends with a word character, so 'C++'
-        # can match at all.
-        left = r"\b" if heard[:1].isalnum() or heard[:1] == "_" else ""
-        right = r"\b" if heard[-1:].isalnum() or heard[-1:] == "_" else ""
-        cleaned = re.sub(rf"{left}{re.escape(heard)}{right}",
-                         lambda _m, w=written: w, cleaned,
-                         flags=re.IGNORECASE)
+    # FIX8-CHAT: one pass, so a written form is never re-matched by
+    # another entry ('automation' -> 'ai workflow' then 'ai' ->
+    # 'artificial intelligence' cascaded into words never chosen).
+    # FIX7-CHAT: the written form is literal text, not a regex
+    # replacement template. Boundaries only where the heard form
+    # starts/ends with a word character, so 'C++' can match.
+    words = {heard.lower(): written
+             for heard, written in (custom_words or {}).items() if heard}
+    if words:
+        alternatives = []
+        for heard in sorted(words, key=len, reverse=True):
+            left = r"\b" if heard[:1].isalnum() or heard[:1] == "_" else ""
+            right = (r"\b" if heard[-1:].isalnum() or heard[-1:] == "_"
+                     else "")
+            alternatives.append(f"{left}{re.escape(heard)}{right}")
+        cleaned = re.sub(
+            "|".join(alternatives),
+            lambda m: words[m.group(0).lower()], cleaned,
+            flags=re.IGNORECASE)
     # Tidy spacing the substitutions left behind.
     cleaned = re.sub(r"[ \t]+([.,!?:;])", r"\1", cleaned)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r" *\n *", "\n", cleaned).strip()
+    # FIX8-CHAT: spoken quotes hug their words ('“sangam”', not
+    # '“ sangam ”'); the pronoun I is capitalised like writing.
+    cleaned = re.sub(r"“\s+", "“", cleaned)
+    cleaned = re.sub(r"\s+”", "”", cleaned)
+    cleaned = re.sub(r"\bi(?='|\s|$|[.,!?;:])", "I", cleaned)
     # Capitalise sentence starts (never inside your-words output at
     # position 0 if the user chose lowercase — first letter only when
     # the word is not a custom replacement is unknowable; plain rule).
-    cleaned = re.sub(r"(^|[.!?]\s+|\n)([a-z])",
-                     lambda m: m.group(1) + m.group(2).upper(), cleaned)
+    # FIX8-CHAT: an abbreviation is not a sentence end — 'e.g. the'
+    # became 'E.g. The'. Capitalise only after a real boundary.
+    abbreviations = {"e.g", "i.e", "etc", "dr", "mr", "mrs", "ms",
+                     "prof", "vs", "approx", "fig", "no", "st"}
+
+    def _capitalise(match: re.Match) -> str:
+        before = cleaned[:match.start()].rstrip()
+        word = re.search(r"([A-Za-z]+(?:\.[A-Za-z]+)*)$", before)
+        if word and word.group(1).lower() in abbreviations:
+            return match.group(0)
+        return match.group(1) + match.group(2).upper()
+
+    cleaned = re.sub(r"(^|[.!?]\s+|\n)([a-z])", _capitalise, cleaned)
     return {"text": cleaned, "raw_text": raw,
             "changed": cleaned != raw.strip()}

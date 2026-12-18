@@ -181,21 +181,37 @@ def chat_text_matches(term: str):
     search terms are the common case. The LIKE fallback keeps the
     EXISTS form: short terms match early and exit fast.
     """
+    # FIX8-CHAT: a multi-word search means every word, anywhere in
+    # the chat (title or any message, any order) — 'cat budget'
+    # found nothing unless the exact phrase sat in one message.
+    # A quoted search keeps exact-phrase semantics.
+    stripped = term.strip()
+    if len(stripped) >= 2 and stripped[0] == stripped[-1] == '"':
+        term = stripped[1:-1]
+    else:
+        words = [w for w in stripped.split() if w][:8]
+        if len(words) > 1:
+            return and_(*(chat_text_matches(word) for word in words))
+        term = stripped
     # P22: the FTS narrowing + single LIKE form would re-exclude the
     # non-ASCII case variants, so non-ASCII terms take the plain
     # variant-OR scan below.
     if len(term) >= 3 and term.isascii() and chat_fts_ready():
         escaped = (term.replace("\\", "\\\\").replace("%", "\\%")
                    .replace("_", "\\_"))
+        global _chat_fts_clause_counter
+        _chat_fts_clause_counter += 1
+        phrase_param = f"chat_fts_phrase_{_chat_fts_clause_counter}"
+        pattern_param = f"chat_fts_pattern_{_chat_fts_clause_counter}"
         message_leg = text(
             "chats.id IN (SELECT msg.chat_id FROM messages_fts "
             "JOIN messages AS msg ON msg.rowid = messages_fts.rowid "
-            "WHERE messages_fts MATCH :chat_fts_phrase "
-            "AND msg.content LIKE :chat_fts_pattern ESCAPE '\\')"
-        ).bindparams(
-            chat_fts_phrase='"' + term.replace('"', '""') + '"',
-            chat_fts_pattern=f"%{escaped}%",
-        )
+            f"WHERE messages_fts MATCH :{phrase_param} "
+            f"AND msg.content LIKE :{pattern_param} ESCAPE '\\')"
+        ).bindparams(**{
+            phrase_param: '"' + term.replace('"', '""') + '"',
+            pattern_param: f"%{escaped}%",
+        })
         return or_(Chat.title.icontains(term, autoescape=True), message_leg)
     return or_(*(or_(Chat.title.icontains(variant, autoescape=True),
                      Chat.messages.any(
@@ -204,6 +220,7 @@ def chat_text_matches(term: str):
 
 
 _fts_clause_counter = 0
+_chat_fts_clause_counter = 0
 
 
 def _substring_matches(term: str, columns, *, source: str, fts: str,

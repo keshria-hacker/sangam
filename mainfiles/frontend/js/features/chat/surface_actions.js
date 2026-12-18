@@ -124,7 +124,9 @@ export function resolveSurfaceId(raw) {
   return Object.hasOwn(SURFACE_ALIASES, dotted) ? dotted : null;
 }
 
-const OPEN_PREFIX_RE = /^\s*(?:please\s+)?(?:sangam[,\s]+)?(?:open(?:\s+up)?|show(?:\s+me)?|go to|take me to|launch|bring up)\s+(?:the\s+|my\s+)?(.+?)\s*$/i;
+// FIX8-CHAT mirror: natural spoken forms ('can you open…?',
+// 'hey Sangam, open…') reach the deterministic floor too.
+const OPEN_PREFIX_RE = /^\s*(?:hey\s+)?(?:sangam[,!\s]+)?(?:please\s+)?(?:(?:can|could|will|would)\s+you\s+(?:please\s+)?)?(?:open(?:\s+up)?|show(?:\s+me)?|go to|take me to|launch|bring up|switch to)\s+(?:the\s+|my\s+)?(.+?)\s*$/i;
 
 // FIX7-JARVIS mirror: longest known alias wins, so "video and
 // audio" / "quality and checks" open purely instead of splitting
@@ -153,7 +155,7 @@ export function parseOpenIntent(text) {
   if (typeof text !== 'string' || text.length > 500) return null;
   const match = OPEN_PREFIX_RE.exec(text.trim());
   if (!match) return null;
-  const remainder = match[1].trim().replace(/[.!]+$/, '').trim();
+  const remainder = match[1].trim().replace(/[.!?]+$/, '').trim();
   const lowered = remainder.toLowerCase();
   for (const [form, surfaceId] of OPEN_CANDIDATES) {
     if (!lowered.startsWith(form)) continue;
@@ -162,10 +164,11 @@ export function parseOpenIntent(text) {
     tail = tail.trim()
       .replace(/^(?:tab|page|section|surface|screen)\b\s*/i, '')
       .trim();
-    if (!tail || tail.toLowerCase() === 'please') {
+    if (!tail || ['please', 'now', 'please now', 'now please']
+        .includes(tail.toLowerCase())) {
       return { surfaceId, pure: true, rest: '' };
     }
-    const restMatch = /^(?:and|then|,)\s+(.+)$/is.exec(tail);
+    const restMatch = /^(?:and|then|&|,)\s+(.+)$/is.exec(tail);
     if (!restMatch) continue;
     let rest = restMatch[1].trim()
       .replace(/^(?:and|then)\s+/i, '').replace(/[\s.!]+$/, '');
