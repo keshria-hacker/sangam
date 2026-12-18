@@ -612,8 +612,20 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
                 resolve_setting_key,
             )
 
-            resolved = resolve_setting_key(
-                str((tool_call.arguments or {}).get("key") or ""))
+            # FIX5-JARVIS: the executor repairs argument-name
+            # spellings ("Key", "key_", "KEY") to "key" AFTER this
+            # gate, so reading only arguments["key"] let a weak
+            # model's spelling slip a sensitive key past Allow.
+            # Judge every spelling the repair would accept.
+            import re as _re
+
+            raw_args = tool_call.arguments or {}
+            key_value = ""
+            for arg_name, arg_value in raw_args.items():
+                if _re.sub(r"[^a-z0-9]", "", str(arg_name).lower()) == "key":
+                    key_value = str(arg_value or "")
+                    break
+            resolved = resolve_setting_key(key_value)
             sensitive_setting = resolved in SENSITIVE_SETTINGS
         except Exception:  # noqa: BLE001 — unknown key: handler refuses
             sensitive_setting = False

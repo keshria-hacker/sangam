@@ -3845,11 +3845,17 @@ async def ai_assist(mode: str, description: str,
     catalogue = "; ".join(
         f"{e['type']} ({e['label']}): {e['description']}"
         for e in node_catalog())
+    # FIX5-JARVIS: the raw definition (http Authorization, api
+    # keys in step config) was sent to the model verbatim, while
+    # get_workflow redacts it. Scrub before any prompt.
+    from .undo_journal import scrub_payload
+
+    safe_definition = scrub_payload(definition or {})
     if mode in ("explain", "debug"):
         system = ("You explain Sangam automations in plain, friendly "
                   "language. Be brief and concrete.")
         user = (f"Automation definition (JSON):\n"
-                f"{json.dumps(definition or {}, default=str)[:6000]}\n\n"
+                f"{json.dumps(safe_definition, default=str)[:6000]}\n\n"
                 f"Question: {description}")
         if mode == "debug":
             user += ("\nPoint at the most likely broken step and say "
@@ -3866,7 +3872,7 @@ async def ai_assist(mode: str, description: str,
         user = description
         if mode == "edit" and definition:
             user = (f"Current automation (JSON):\n"
-                    f"{json.dumps(definition, default=str)[:6000]}\n\n"
+                    f"{json.dumps(safe_definition, default=str)[:6000]}\n\n"
                     f"Change it as asked: {description}")
     parts: list[str] = []
     async for chunk in stream_completion(

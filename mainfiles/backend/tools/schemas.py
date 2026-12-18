@@ -131,7 +131,24 @@ def _validate_numeric_bounds(instance: float, schema: dict[str, Any]) -> None:
 
 
 def _validate_json_schema(instance: dict[str, Any], schema: dict[str, Any]) -> None:
+    # FIX5-JARVIS: enum was only enforced for strings, and a
+    # truthy additionalProperties SCHEMA ({"type": "boolean"})
+    # never validated nested values — {"budget": "false"} passed.
+    if "enum" in schema and instance not in schema["enum"]:
+        raise ValueError(f"Value {instance!r} not in enum: {schema['enum']}")
     schema_type = schema.get("type")
+    if isinstance(schema_type, list):
+        errors = []
+        for option in schema_type:
+            try:
+                _validate_json_schema(
+                    instance, {**schema, "type": option,
+                               **({"enum": schema["enum"]}
+                                  if "enum" in schema else {})})
+                return
+            except ValueError as exc:
+                errors.append(str(exc))
+        raise ValueError("; ".join(errors) or "No type matched")
     if schema_type == "object":
         if not isinstance(instance, dict):
             raise ValueError(f"Expected object, got {type(instance).__name__}")
@@ -144,11 +161,10 @@ def _validate_json_schema(instance: dict[str, Any], schema: dict[str, Any]) -> N
         for key, value in instance.items():
             if key in properties:
                 _validate_json_schema(value, properties[key])
-            elif not additional_properties:
-                if additional_properties is False:
-                    raise ValueError(f"Additional property not allowed: {key}")
-                elif isinstance(additional_properties, dict):
-                    _validate_json_schema(value, additional_properties)
+            elif additional_properties is False:
+                raise ValueError(f"Additional property not allowed: {key}")
+            elif isinstance(additional_properties, dict):
+                _validate_json_schema(value, additional_properties)
     elif schema_type == "string":
         if not isinstance(instance, str):
             raise ValueError(f"Expected string, got {type(instance).__name__}")

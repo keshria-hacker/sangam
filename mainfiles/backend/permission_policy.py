@@ -40,8 +40,17 @@ from typing import Any
 DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     (
         "destructive-bash/rm-root",
-        re.compile(r"\brm\b[^;&|]*-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\b[^;&|]*"
-                   r"(^|[\s'\"])(/|/\*|~|~/|\$HOME|\$HOME/)(\s|;|$|'|\")"),
+        # FIX5-JARVIS: flag order/spelling variants (-fr, -r -f,
+        # --recursive --force) and home/system targets bypassed the
+        # one -rf shape; scoped paths (./build, /tmp/x) stay allowed.
+        re.compile(r"\brm\b[^;&|]*"
+                   r"(?:-[a-zA-Z]*[rf][a-zA-Z]*\b|--recursive\b|--force\b)"
+                   r"[^;&|]*"
+                   r"(?:^|[\s'\"])"
+                   r"(?:/|/\*|~|~/|~\*|\$HOME|\$HOME/|\$HOME/\*|"
+                   r"/home/[^/\s'\"]+/?|/etc/?|/usr/?|/var/?|/bin/?|"
+                   r"/sbin/?|/boot/?|/root/?)"
+                   r"(?:\s|;|$|'|\")"),
         "Use a scoped path instead (e.g. `rm -rf ./build`) and confirm "
         "the directory listing first.",
     ),
@@ -59,7 +68,9 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "destructive-bash/device-write",
-        re.compile(r">\s*/dev/[a-z]+"),
+        # FIX5-JARVIS: /dev/null & friends are the harmless sink
+        # every script uses; real devices stay denied.
+        re.compile(r">\s*/dev/(?!null\b|stdout\b|stderr\b|fd/)[a-z]+"),
         "Redirecting output to a device is irreversible. Redirect to a "
         "workspace file instead.",
     ),
@@ -71,13 +82,18 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "destructive-bash/chmod-root",
-        re.compile(r"\bchmod\b[^;&|]*-R[^;&|]*\b/\b"),
+        # FIX5-JARVIS: \b/\b can never match (slash is a non-word
+        # char on both sides), so chmod -R 777 / was allowed.
+        re.compile(r"\bchmod\b[^;&|]*(?:-R|--recursive)\b[^;&|]*"
+                   r"(?:^|[\s'\"])/(?:\s|;|$|'|\")"),
         "Recursive permission changes on / break the host. Scope the "
         "change to a workspace path.",
     ),
     (
         "destructive-bash/force-push-default",
-        re.compile(r"\bgit\s+push\b[^;&|]*--force\b[^;&|]*\b(main|master)\b"),
+        # --force-with-lease is the safer spelling, not this rule.
+        re.compile(r"\bgit\s+push\b[^;&|]*--force(?!-with-lease)\b"
+                   r"[^;&|]*\b(main|master)\b"),
         "Force-pushing the default branch rewrites shared history. "
         "Push to a feature branch, or force-push by hand after review.",
     ),
@@ -346,7 +362,9 @@ def _default_blacklist() -> list[RiskRule]:
         for tool in ("write_file", "edit_file"):
             rules.append(RiskRule(
                 rule_id=rule_id, tool=tool,
-                arg_patterns={"path": r"(^|/)" + basename_pattern},
+                # FIX5-JARVIS: Windows separators and case variants
+                # (src\\.eslintrc, .ESLintrc) bypassed the denylist.
+                arg_patterns={"path": r"(?i)(^|[/\\])" + basename_pattern},
                 reason=f"Editing protected config files is blocked by rule "
                        f"{rule_id}. Fix the source instead of changing the "
                        "check configuration.",
@@ -419,7 +437,10 @@ class RiskPolicy:
         # Default policy: the matrix tier decides; require_approval
         # (legacy engine argument) narrows it to exactly those tools.
         if require_approval is None:
-            needs_ask = PERMISSION_MATRIX.get(tool_name, "allow") == "ask"
+            # FIX5-JARVIS: a tool absent from the matrix (dynamic
+            # MCP/connector/OpenAPI tools) was allowed as
+            # "read-only by default" — fail closed and ask.
+            needs_ask = PERMISSION_MATRIX.get(tool_name, "ask") == "ask"
         else:
             needs_ask = tool_name in require_approval
         if needs_ask:
@@ -427,7 +448,7 @@ class RiskPolicy:
                 decision="ask",
                 reason=f"Tool {tool_name!r} requires approval by default.")
         return PolicyDecision(decision="allow",
-                              reason=f"Tool {tool_name!r} is read-only by default.")
+                              reason=f"Tool {tool_name!r} is allow-tier by default.")
 
 
 # Shared default policy used by the agent loop and the executor hooks.
