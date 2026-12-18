@@ -128,7 +128,7 @@ async function handleResponse(response, authorization, signal) {
         'Method Not Allowed', response.statusText].includes(raw.trim());
     const message = generic
       ? (GENERIC[response.status]
-        || `Something went wrong (error ${response.status}). Try again.`)
+        || 'Something went wrong in Sangam. Try again.')
       : raw;
     if (response.status === 401 && ['device_revoked', 'device_expired', 'lan_disabled'].includes(detail)) {
       window.dispatchEvent(new CustomEvent('sangam:device-auth', { detail }));
@@ -161,7 +161,7 @@ export async function apiFetch(path, options = {}, throwOnError = true) {
   } catch (error) {
     if (error instanceof ApiError) throw error;
     // Network error
-    throw new ApiError(`Can't reach Sangam. Is it still running? (${error.message})`, 0);
+    throw new ApiError("Can't reach Sangam. Is it still running? Check the connection, then try again.", 0, error.message);
   }
 }
 

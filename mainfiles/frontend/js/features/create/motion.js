@@ -304,7 +304,7 @@ export async function renderMotionSection(bodyEl) {
         sendChatBtn.disabled = Boolean(alreadySent);
         syncStaleNote();
       } else if (data.status === 'failed') {
-        statusLine.textContent = `Render failed: ${data.error || 'unknown error'}`;
+        statusLine.textContent = `Render failed: ${data.error || 'Sangam did not say why. Try again.'}`;
         resultBox.innerHTML = '';
       } else {
         statusLine.textContent = `Job ${data.status}…`;

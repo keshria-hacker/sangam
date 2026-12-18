@@ -839,6 +839,10 @@ export function renderThemeTokensSection(container) {
     });
     const mix = wrap.querySelector('[data-quick-mix]');
     const density = getSetting('density') || 'comfortable';
+    const storedTokens = readStoredMap();
+    const currentCorners = QUICK_CORNERS.find((c) =>
+      ['--radius-md', '--radius-lg', '--radius-xl']
+        .every((name) => (storedTokens[name] || '') === (c.tokens[name] || '')))?.id;
     mix.innerHTML = `
       <div class="sg-quick-mix">
         <span class="sg-quick-mix-label">Quick mix</span>
@@ -849,7 +853,8 @@ export function renderThemeTokensSection(container) {
         </span>
         <span class="sg-segmented" role="group" aria-label="Corners">
           ${QUICK_CORNERS.map((c) => `
-            <button type="button" class="sg-segment" data-quick-corners="${c.id}">${c.label}</button>`).join('')}
+            <button type="button" class="sg-segment" data-quick-corners="${c.id}"
+              aria-pressed="${currentCorners === c.id}">${c.label}</button>`).join('')}
         </span>
       </div>`;
     mix.querySelectorAll('[data-quick-density]').forEach((btn) => {

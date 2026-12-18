@@ -541,7 +541,7 @@ export async function renderAgentHub(bodyEl) {
             <label>Agent bundle (JSON from Export)
               <textarea name="bundle" rows="4" placeholder='{"format":"sangam-agent-bundle",…}'></textarea></label>
             <button class="btn-secondary btn-sm" type="submit" data-import-preview>Preview import</button>
-            <button class="btn-primary btn-sm" type="button" data-import-go hidden>Import</button>
+            <button class="btn-primary btn-sm" type="button" data-import-go hidden aria-label="Import this agent">Import</button>
             <span class="settings-hint" role="status" data-import-result></span>
           </form>
           <p class="settings-hint">Import never installs skill code and never turns on MCP —
@@ -787,7 +787,7 @@ async function loadTemplates(bodyEl) {
           showToast({ type: 'success', title: data.created ? `Agent "${data.agent.name}" created` : `Agent "${data.agent.name}" already exists` });
           if (bodyEl.isConnected) await loadMine(bodyEl);
         } catch (err) {
-          showToast({ type: 'error', title: 'Could not instantiate template', message: err?.message });
+          showToast({ type: 'error', title: 'Could not use this template', message: err?.message });
         } finally {
           btn.disabled = false;
         }
@@ -824,7 +824,7 @@ async function loadRepoTemplates(bodyEl) {
           showToast({ type: 'success', title: data.created ? `Agent "${data.agent.name}" created` : `Agent "${data.agent.name}" already exists` });
           if (bodyEl.isConnected) await loadMine(bodyEl);
         } catch (err) {
-          showToast({ type: 'error', title: 'Could not instantiate', message: err?.message });
+          showToast({ type: 'error', title: 'Could not use this template', message: err?.message });
         } finally { btn.disabled = false; }
       });
     });
@@ -845,7 +845,7 @@ async function loadRoutineTemplates(bodyEl) {
         <p>${escapeHtml(t.description || '')}</p>
         <div class="settings-hint">${escapeHtml(t.note || '')}</div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-routine-instantiate aria-label="Add routine: ${escapeHtml(t.name)} (starts disabled)"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add routine (disabled)</button>
+          <button class="btn-secondary btn-sm" data-routine-instantiate aria-label="Add routine (disabled): ${escapeHtml(t.name)} — starts disabled"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add routine (disabled)</button>
         </div>
       </div>`).join('');
     syncRovingTabStops(wrap, '[data-routine-instantiate]');
@@ -1565,8 +1565,8 @@ async function openRunPanel(bodyEl, target) {
       <h4><i class="fa-solid fa-play" aria-hidden="true"></i> Run: ${escapeHtml(target.name)}</h4>
       <div class="hub-run-input">
         <input type="text" id="hubTask" class="provider-key-input" placeholder="Describe the task…" aria-label="Task" value="${escapeHtml(target.task || '')}">
-        <button class="btn-primary btn-sm" id="hubRunBtn">Run</button>
-        <button class="btn-secondary btn-sm hidden" id="hubStopBtn"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
+        <button class="btn-primary btn-sm" id="hubRunBtn" aria-label="Run ${escapeHtml(target.name)}">Run</button>
+        <button class="btn-secondary btn-sm hidden" id="hubStopBtn" aria-label="Stop ${escapeHtml(target.name)}"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
       </div>
       <label class="settings-hint">Model
         <select id="hubRunModel" class="provider-key-input" aria-label="Model for this run" disabled aria-busy="true">
@@ -1942,7 +1942,7 @@ async function renderTasksView(container) {
             <option value="cancelled">Cancelled</option>
           </select>
         </label>
-        <button type="button" class="btn-secondary btn-sm" data-task-refresh>Refresh</button>
+        <button type="button" class="btn-secondary btn-sm" data-task-refresh aria-label="Refresh tasks">Refresh</button>
       </form>
       <form class="lib-prompt-controls" data-task-create>
         <label>New task

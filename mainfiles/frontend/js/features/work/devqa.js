@@ -66,7 +66,7 @@ export function renderDevQaPage(bodyEl) {
           <input type="file" id="dqSecFile" hidden>
           <button type="button" class="btn-secondary" id="dqSecBtn" disabled>Run scan</button>
           <button type="button" class="btn-secondary" id="dqSecPocBtn" disabled>Run PoC-validated review</button>
-          <button type="button" class="btn-secondary btn-sm" id="dqSecClear">Clear</button>
+          <button type="button" class="btn-secondary btn-sm" id="dqSecClear" aria-label="Clear the security check results">Clear</button>
         </div>
         <p class="settings-hint" id="dqSecStatus" role="status"></p>
         <div id="dqSecOut" class="kn-mem-list">${EMPTY('No code reviewed yet.')}</div>

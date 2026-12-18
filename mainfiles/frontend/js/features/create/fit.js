@@ -74,7 +74,7 @@ function renderCookbookRows(recs) {
       ${r.runnable === false ? '<span>Embeddings model — not runnable as a chat model.</span>'
         : r.ollama_model
           ? `<button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-download="${escapeHtml(r.ollama_model)}" aria-label="Download ${escapeHtml(r.name)}">Download</button>
-             <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve="${escapeHtml(r.ollama_model)}" aria-label="Serve and test ${escapeHtml(r.name)}">Serve &amp; test</button>
+             <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve="${escapeHtml(r.ollama_model)}" aria-label="Serve &amp; test: ${escapeHtml(r.name)}">Serve &amp; test</button>
              <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve-engine="lm-studio" aria-label="Serve ${escapeHtml(r.name)} with LM Studio">LM Studio</button>
              <button class="btn-secondary btn-sm" type="button" data-fit-action data-cookbook-serve-engine="vllm" aria-label="Serve ${escapeHtml(r.name)} with vLLM">vLLM</button>`
           : '<span>No one-click download for this model.</span>'}
@@ -210,7 +210,7 @@ export function renderModelFitSection(container) {
           <input class="provider-key-input" type="number" data-fit-llama-port value="8080" min="1024" max="65535">
         </label>
         <button class="btn-secondary btn-sm" type="button" data-fit-llama-start>Start llama.cpp server</button>
-        <button class="btn-secondary btn-sm" type="button" data-fit-llama-stop>Stop</button>
+        <button class="btn-secondary btn-sm" type="button" data-fit-llama-stop aria-label="Stop the local model server">Stop</button>
         <button class="btn-secondary btn-sm" type="button" data-fit-llama-logs-btn>Logs</button>
       </div>
       <p role="status" data-fit-llama-status></p>

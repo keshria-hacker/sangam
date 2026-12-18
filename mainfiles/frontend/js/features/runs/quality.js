@@ -212,7 +212,7 @@ export async function renderQualityPanel(container) {
       <!-- P4-A4 (F-P2-28): the current version's criteria load here when a
            capability is picked — the form is no longer add-only. -->
       <p class="settings-hint" data-quality-criteria-status role="status"></p>
-      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="criteria" aria-label="Add another criterion">Add criterion</button>
+      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="criteria" >Add criterion</button>
       <button type="submit" class="btn-secondary">Save criteria (new version)</button>
       <p class="settings-hint" data-quality-form-error role="alert"></p>
     </form>
@@ -251,10 +251,10 @@ export async function renderQualityPanel(container) {
       </label>
       <label>Before criteria</label>
       <div data-before-criteria-group aria-label="Before criteria">${criterionRowHtml()}</div>
-      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="before" aria-label="Add another before criterion">Add before criterion</button>
+      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="before" >Add before criterion</button>
       <label>After criteria</label>
       <div data-after-criteria-group aria-label="After criteria">${criterionRowHtml()}</div>
-      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="after" aria-label="Add another after criterion">Add after criterion</button>
+      <button type="button" class="btn-secondary" data-quality-add-criterion data-quality-criteria-target="after" >Add after criterion</button>
       <button type="submit" class="btn-secondary">Record measurement</button>
       <p class="settings-hint" data-quality-form-error role="alert"></p>
     </form>

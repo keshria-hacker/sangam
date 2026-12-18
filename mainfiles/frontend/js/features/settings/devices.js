@@ -138,7 +138,7 @@ export async function renderDevicesSection(container, options = {}) {
   const renderUnreachable = () => {
     body.innerHTML = `<div class="devices-unreachable">
       <p>Can't reach your Sangam — connect to the same Wi-Fi as your laptop.</p>
-      <button type="button" class="btn-secondary" data-devices-retry>Retry</button>
+      <button type="button" class="btn-secondary" data-devices-retry aria-label="Retry loading devices">Retry</button>
     </div>`;
     body.querySelector('[data-devices-retry]').addEventListener('click', (event) => {
       if (event.currentTarget.disabled) return;
@@ -214,7 +214,7 @@ export async function renderDevicesSection(container, options = {}) {
     <h4>Link your phone</h4>
     <div data-link-card></div>
     <p class="settings-hint" data-device-status role="status"></p>
-    <h4>Pairings waiting for you <button type="button" class="btn-secondary btn-sm" data-pairings-refresh>Refresh</button></h4>
+    <h4>Pairings waiting for you <button type="button" class="btn-secondary btn-sm" data-pairings-refresh aria-label="Refresh pairings waiting for you">Refresh</button></h4>
     <div data-pairings-list></div>
     <h4>Paired devices</h4>
     <div data-paired-list></div>
@@ -742,7 +742,7 @@ export async function renderDevicesSection(container, options = {}) {
           Or open <code>${escapeHtml(data.lan_url)}/pair</code> on the phone and type the code:</p>
         <div class="pair-code" data-pair-code>${escapeHtml(data.code)}</div>
         <p class="settings-hint" data-pair-countdown>Code expires at ${escapeHtml(fmtTime(data.expires_at))}</p>
-        <p class="settings-hint" data-pair-live-note></p>
+        <p class="settings-hint" data-pair-live-note role="status"></p>
         <p class="settings-hint">Exact address in the QR (type it on the phone if scanning
           fails):<br><code class="cert-fingerprint">${escapeHtml(data.pair_url || data.payload)}</code></p>
         <p class="settings-hint">Certificate fingerprint: <code>${fingerprint

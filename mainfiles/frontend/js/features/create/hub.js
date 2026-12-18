@@ -677,12 +677,12 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           ${a.reproduce ? '<button type="button" class="btn-secondary btn-sm" id="ceReproduce"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Reproduce</button>' : ''}
           ${a.type === 'html' ? '<button type="button" class="btn-secondary btn-sm" id="ceRenderCheck"><i class="fa-solid fa-eye" aria-hidden="true"></i> Render check</button>' : ''}
           <div class="create-ver-wrap">
-            <button type="button" class="btn-secondary btn-sm" id="ceExport" aria-expanded="false" aria-haspopup="menu" aria-controls="ceExportMenu"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export</button>
+            <button type="button" class="btn-secondary btn-sm" id="ceExport" aria-label="Export this document" aria-expanded="false" aria-haspopup="menu" aria-controls="ceExportMenu"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export</button>
             <div class="create-new-menu hidden" id="ceExportMenu" role="menu" aria-label="Export as">
               ${[['pdf','PDF'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['pptx','PowerPoint (.pptx)'],['odt','OpenDocument text (.odt)'],['ods','OpenDocument sheet (.ods)'],['odp','OpenDocument slides (.odp)'],['html','Web page (.html)'],['md','Markdown (.md)'],['txt','Text (.txt)'],['csv','CSV (.csv)'],...(a.type === 'slides' ? [['handout','Handout (PDF, 2 slides a page)']] : [])].map(([f,l]) => `<button type="button" role="menuitem" data-export="${f}">${l}</button>`).join('')}
             </div>
           </div>
-          <button type="button" class="btn-primary btn-sm" id="ceSave" disabled><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
+          <button type="button" class="btn-primary btn-sm" id="ceSave" disabled aria-label="Save this document"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save</button>
         </div>
         ${a.reproduce ? `<details class="create-ed-reproduce">
           <summary>Reproduce manifest — the recorded recipe for this artifact</summary>

@@ -314,7 +314,7 @@ export async function renderPosterSection(bodyEl) {
             <option value="">Loading…</option>
           </select>
         </label>
-        <button type="button" class="btn-secondary btn-sm" data-poster-open aria-label="Open the saved poster you picked">Open poster</button>
+        <button type="button" class="btn-secondary btn-sm" data-poster-open aria-label="Open poster: the saved poster you picked">Open poster</button>
         <button type="button" class="btn-secondary btn-sm hidden" data-poster-open-retry>Try loading saved posters again</button>
         <span class="settings-hint" data-poster-open-note></span>
         <button type="button" class="btn-secondary btn-sm hidden" data-poster-delete>Delete saved poster</button>
@@ -1073,7 +1073,8 @@ export async function renderPosterSection(bodyEl) {
         <div class="poster-artwork-grid">
           ${pictures.slice(0, 24).map((f) => `
             <button type="button" class="poster-artwork" data-poster-file="${escapeHtml(f.id)}"
-                    data-poster-file-name="${escapeHtml(f.filename)}" title="${escapeHtml(f.filename)}">
+                    data-poster-file-name="${escapeHtml(f.filename)}" title="${escapeHtml(f.filename)}"
+                    aria-label="${escapeHtml(f.filename)} — add this picture to the poster">
               <img src="${getApiBaseUrl()}/files/${encodeURIComponent(f.id)}/view" alt="" loading="lazy">
               <span>${escapeHtml(f.filename)}</span>
             </button>`).join('')}
@@ -1127,7 +1128,7 @@ export async function renderPosterSection(bodyEl) {
   const artworkBox = $('[data-poster-artwork]');
   artworkBox.innerHTML = ARTWORK.map((art) => `
     <button type="button" class="poster-artwork" data-poster-art="${escapeHtml(art.id)}"
-            title="${escapeHtml(art.label)}">
+            title="${escapeHtml(art.label)}" aria-label="${escapeHtml(art.label)} — add this artwork to the poster">
       <img src="${artworkUrl(art.id, 320)}" alt="${escapeHtml(art.label)} — hand-drawn chalk artwork" loading="lazy" decoding="async" style="object-position:${art.focal[0]}% ${art.focal[1]}%">
       <span>${escapeHtml(art.label)}</span>
     </button>`).join('');

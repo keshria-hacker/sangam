@@ -95,7 +95,7 @@ function proposalLine(p) {
     buttons.push(`<button type="button" class="btn-secondary" data-eval-proposal-reject="${escapeHtml(p.id)}">Reject</button>`);
   }
   if (p.status === 'approved') {
-    buttons.push(`<button type="button" class="btn-secondary" data-eval-proposal-apply="${escapeHtml(p.id)}">Apply</button>`);
+    buttons.push(`<button type="button" class="btn-secondary" data-eval-proposal-apply="${escapeHtml(p.id)}" aria-label="Apply this suggested change">Apply</button>`);
   }
   if (p.status === 'applied') {
     buttons.push(`<button type="button" class="btn-secondary" data-eval-proposal-rollback="${escapeHtml(p.id)}">Roll back</button>`);

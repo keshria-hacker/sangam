@@ -56,7 +56,7 @@ export function createTerminalViewer(container) {
       </label>
       <span class="term-count settings-hint" role="status"></span>
       <button type="button" class="btn-secondary btn-sm term-copy">Copy visible</button>
-      <button type="button" class="btn-secondary btn-sm term-clear">Clear</button>
+      <button type="button" class="btn-secondary btn-sm term-clear" aria-label="Clear terminal output">Clear</button>
     </div>
     <div class="term-log" tabindex="0" role="log" aria-label="Terminal output"></div>`;
   const logEl = container.querySelector('.term-log');

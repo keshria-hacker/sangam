@@ -276,7 +276,7 @@ export async function renderDataSection(container) {
         + `${(Array.isArray(result.assumptions) ? result.assumptions : []).map((a) => `<li>${escapeHtml(a)}</li>`).join('')}</ul></details>`;
     }
     if (run.status === 'failed') {
-      html += `<p class="team-error" role="alert">Run failed: ${escapeHtml(run.error || 'Unknown error')}</p>`;
+      html += `<p class="team-error" role="alert">Run failed: ${escapeHtml(run.error || 'Sangam did not say why. Try running it again.')}</p>`;
     }
     if (html) resultsShown = true;
     if (artifactEl.dataset.html === html) return;
@@ -352,7 +352,7 @@ export async function renderDataSection(container) {
         runActive = false;
         syncRunEnabled();
         statusEl.textContent = run.status === 'done'
-          ? 'Analysis finished.' : `Analysis failed: ${run.error || 'Unknown error'}`;
+          ? 'Analysis finished.' : `Analysis failed: ${run.error || 'Sangam did not say why. Try again.'}`;
       }
     } catch (err) {
       if (thisRun !== runId) return;

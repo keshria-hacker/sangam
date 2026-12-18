@@ -288,7 +288,7 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
   panel.innerHTML = `
       <section class="sg-panel" data-mj-gallery>
         <div class="sg-panel-head"><h3 class="sg-panel-title">Gallery</h3>
-          <button class="btn-secondary btn-sm" type="button" data-mj-refresh-all aria-label="Refresh the gallery">Refresh gallery</button>
+          <button class="btn-secondary btn-sm" type="button" data-mj-refresh-all >Refresh gallery</button>
         </div>
         <label class="settings-hint">Search history
           <input class="provider-key-input" type="search" data-media-history-q
@@ -531,10 +531,10 @@ async function loadJobs(bodyEl) {
         box.querySelector('[data-mj-stale]')?.remove();
         box.insertAdjacentHTML('afterbegin',
           '<p class="settings-hint" data-mj-stale>Could not refresh — the jobs below may be out of date. '
-          + '<button class="btn-secondary btn-sm" type="button" data-mj-retry>Retry</button></p>');
+          + '<button class="btn-secondary btn-sm" type="button" data-mj-retry aria-label="Retry loading your media">Retry</button></p>');
       } else {
         box.innerHTML = '<p class="settings-hint">Could not load media jobs.</p>'
-          + '<button class="btn-secondary btn-sm" type="button" data-mj-retry>Retry</button>';
+          + '<button class="btn-secondary btn-sm" type="button" data-mj-retry aria-label="Retry loading your media">Retry</button>';
       }
       restoreListFocus(bodyEl, box);
     }

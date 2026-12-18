@@ -56,7 +56,7 @@ export function renderMemorySection(host) {
     </div>
     <div class="memory-controls">
       <input class="provider-key-input flex-1" data-mem-add placeholder="Remember this…" aria-label="Remember this">
-      <button class="btn-secondary btn-sm" type="button" data-mem-add-btn>Save</button>
+      <button class="btn-secondary btn-sm" type="button" data-mem-add-btn aria-label="Save this memory">Save</button>
     </div>
     <div class="memory-list" data-mem-list></div>
     <div class="memory-controls" data-mem-pager hidden>
@@ -106,8 +106,8 @@ export function renderMemorySection(host) {
     const scope = `<span class="memory-kind">${escapeHtml(SCOPE_LABEL[m.scope] || 'Personal')}</span>`;
     const snippet = escapeHtml((m.content || '').slice(0, 60));
     const review = m.status === 'pending'
-      ? `<button class="btn-secondary btn-sm" type="button" data-mem-approve data-mem-action aria-label="Use memory: ${snippet}">Use it</button>
-         <button class="btn-secondary btn-sm" type="button" data-mem-reject data-mem-action aria-label="Do not use memory: ${snippet}">Not this</button>` : '';
+      ? `<button class="btn-secondary btn-sm" type="button" data-mem-approve data-mem-action aria-label="Use it: memory ${snippet}">Use it</button>
+         <button class="btn-secondary btn-sm" type="button" data-mem-reject data-mem-action aria-label="Not this: do not use memory ${snippet}">Not this</button>` : '';
     return `
       <div class="memory-row" data-id="${escapeHtml(m.id)}">
         <span class="memory-kind ${escapeHtml(m.kind)}">${escapeHtml(m.kind)}</span>
@@ -303,7 +303,7 @@ export function renderMemorySection(host) {
             placeholder="Search chats…" aria-label="Search chats" maxlength="200">
           <span class="settings-hint" data-mem-edit-chat-status role="status"></span>
         </span>
-        <button class="btn-primary btn-sm" type="button" data-mem-edit-save>Save</button>
+        <button class="btn-primary btn-sm" type="button" data-mem-edit-save aria-label="Save memory changes">Save</button>
         <button class="btn-secondary btn-sm" type="button" data-mem-edit-cancel>Cancel</button>`;
       const area = box.querySelector('[data-mem-edit-box]');
       area.value = contentById.get(id) || '';

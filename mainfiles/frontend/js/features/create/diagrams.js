@@ -215,8 +215,8 @@ export async function renderDiagramsSection(bodyEl) {
             <select class="provider-key-input" data-diag-saved aria-label="Saved diagrams">
               <option value="">Open a saved diagram…</option>
             </select>
-            <button class="btn-secondary btn-sm" type="button" data-diag-open aria-label="Open the saved diagram you picked">Open diagram</button>
-            <button class="btn-secondary btn-sm" type="button" data-diag-copy aria-label="Copy the saved diagram you picked">Copy diagram</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-open aria-label="Open diagram: the saved diagram you picked">Open diagram</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-copy aria-label="Copy diagram: the saved diagram you picked">Copy diagram</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-saved-more hidden>Load more</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-saved-retry hidden>Try loading saved diagrams again</button>
           </div>

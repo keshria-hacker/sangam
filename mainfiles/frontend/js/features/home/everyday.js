@@ -334,7 +334,7 @@ export async function renderEverydaySection(container) {
       host.innerHTML = `<h4>CalDAV calendar sync</h4>` + (accounts.map((a) => `
         <p>${escapeHtml(a.name)} · ${escapeHtml(a.username)} @ ${escapeHtml(a.collection_url)}
           ${a.last_error ? `<span class="settings-hint">Last error: ${escapeHtml(a.last_error)}</span>` : ''}
-          <button type="button" class="btn-secondary btn-sm" data-sync="${escapeHtml(a.id)}" aria-label="Sync ${escapeHtml(a.name)} now">Sync now</button>
+          <button type="button" class="btn-secondary btn-sm" data-sync="${escapeHtml(a.id)}" aria-label="Sync now: ${escapeHtml(a.name)}">Sync now</button>
           <button type="button" class="btn-secondary btn-sm" data-del="${escapeHtml(a.id)}" aria-label="Remove CalDAV account ${escapeHtml(a.name)}">Remove</button></p>`).join('')
         || '<p class="settings-hint">No CalDAV calendar connected.</p>') + `
         <div class="sg-prompt-row">
@@ -426,7 +426,7 @@ export async function renderEverydaySection(container) {
           <input type="password" data-tel-secret class="provider-key-input"
             placeholder="${cfg.secret_set ? 'Secret saved (encrypted)' : 'Secret (optional)'}" aria-label="Collector secret">
           <label class="kn-toggle"><input type="checkbox" data-tel-on${cfg.enabled ? ' checked' : ''}> On</label>
-          <button type="button" class="btn-secondary btn-sm" data-tel-save aria-label="Save activity-sharing settings">Save settings</button>
+          <button type="button" class="btn-secondary btn-sm" data-tel-save aria-label="Save settings: activity-sharing settings">Save settings</button>
           <button type="button" class="btn-secondary btn-sm" data-tel-export>Export now</button>
         </div>
         ${cfg.last_error ? `<p class="settings-hint">Last error: ${escapeHtml(cfg.last_error)}</p>` : ''}`;

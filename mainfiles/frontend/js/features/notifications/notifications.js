@@ -31,6 +31,13 @@ function setBadge(unread) {
     // The API returns at most the latest 50, so 50 means "50 or more".
     badge.textContent = unread >= 50 ? '50+' : String(unread);
   }
+  // The count is visible in the badge, so it belongs in the bell's
+  // name too — "Notifications" alone hid how many were waiting.
+  for (const bell of document.querySelectorAll('[data-notifications-bell]')) {
+    bell.setAttribute('aria-label', unread > 0
+      ? `Notifications (${unread >= 50 ? '50 or more' : unread} unread)`
+      : 'Notifications');
+  }
 }
 
 function setExpanded(open) {

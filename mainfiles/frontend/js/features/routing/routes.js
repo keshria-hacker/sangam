@@ -370,8 +370,8 @@ function showRouteForm(bodyEl, selection) {
   form.innerHTML = `
     <input class="provider-key-input" data-route-kw placeholder="Comma-separated keywords" aria-label="Keywords" required>
     <select class="provider-key-input" data-route-model aria-label="Model" required disabled></select>
-    <fieldset data-requires-models disabled><button class="btn-primary btn-sm" type="submit">Save</button></fieldset>
-    <button class="btn-secondary btn-sm" type="button" data-route-cancel>Cancel</button>
+    <fieldset data-requires-models disabled><button class="btn-primary btn-sm" type="submit" aria-label="Save routing rule">Save</button></fieldset>
+    <button class="btn-secondary btn-sm" type="button" data-route-cancel aria-label="Cancel routing rule">Cancel</button>
     ${modelLoadStatus}
     <p class="settings-hint" role="alert" data-route-error hidden></p>`;
   list.before(form);
@@ -456,9 +456,9 @@ function showComboForm(bodyEl) {
     </div>
     <fieldset data-requires-models disabled>
       <button class="btn-secondary btn-sm" type="button" data-combo-add-step>Add step</button>
-      <button class="btn-primary btn-sm" type="submit">Save</button>
+      <button class="btn-primary btn-sm" type="submit" aria-label="Save model combo">Save</button>
     </fieldset>
-    <button class="btn-secondary btn-sm" type="button" data-combo-cancel>Cancel</button>
+    <button class="btn-secondary btn-sm" type="button" data-combo-cancel aria-label="Cancel model combo">Cancel</button>
     ${modelLoadStatus}`;
   list.before(form);
   const nameInput = form.querySelector('[data-combo-name]');
@@ -535,8 +535,8 @@ function showAliasForm(bodyEl) {
   form.innerHTML = `
     <input class="provider-key-input" data-alias-name placeholder="Alias (e.g. fast)" aria-label="Alias name" required pattern="[a-z0-9][a-z0-9._-]{0,63}">
     <select class="provider-key-input" data-alias-target aria-label="Alias target model" required disabled></select>
-    <fieldset data-requires-models disabled><button class="btn-primary btn-sm" type="submit">Save</button></fieldset>
-    <button class="btn-secondary btn-sm" type="button" data-alias-cancel>Cancel</button>
+    <fieldset data-requires-models disabled><button class="btn-primary btn-sm" type="submit" aria-label="Save model alias">Save</button></fieldset>
+    <button class="btn-secondary btn-sm" type="button" data-alias-cancel aria-label="Cancel model alias">Cancel</button>
     ${modelLoadStatus}`;
   list.before(form);
   const nameInput = form.querySelector('[data-alias-name]');

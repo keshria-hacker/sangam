@@ -363,7 +363,7 @@ export async function renderEmailPage(bodyEl) {
         <button type="button" class="btn-secondary btn-sm" data-email="ai-triage">Sort with AI</button>
         <button type="button" class="btn-secondary btn-sm" data-email="toggle-seen">${m.seen ? 'Mark unread' : 'Mark read'}</button>
       </div>
-      <p class="settings-hint" data-email-reader-status></p>`;
+      <p class="settings-hint" data-email-reader-status role="status"></p>`;
     reader.querySelectorAll('[data-email-att]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         if (btn.disabled) return;
@@ -699,7 +699,7 @@ export async function renderEmailPage(bodyEl) {
         <label>To <input name="to" required
           value="${escapeHtml((draft?.to || []).join(', '))}"
           placeholder="name@example.com, …"></label>
-        <label>Cc <input name="cc"
+        <label>Cc (send a copy to) <input name="cc"
           value="${escapeHtml((draft?.cc || []).join(', '))}"></label>
         <label>Subject <input name="subject"
           value="${escapeHtml(draft?.subject || '')}"></label>
@@ -711,7 +711,7 @@ export async function renderEmailPage(bodyEl) {
           <button type="submit" class="btn-primary btn-sm">Save draft</button>
           <button type="button" class="btn-secondary btn-sm" data-email="cancel-editor">Cancel</button>
         </div>
-        <p class="settings-hint" data-email-editor-status></p>
+        <p class="settings-hint" data-email-editor-status role="status"></p>
       </form>`;
     editorOpenedSnapshot = editorSnapshot();
     editor.querySelector('[data-email="cancel-editor"]')
@@ -829,25 +829,25 @@ export async function renderEmailPage(bodyEl) {
           placeholder="you@example.com"></label>
         <label>App password <input name="password" type="password" required
           autocomplete="off" placeholder="App password (stored encrypted)"></label>
-        <label>IMAP host <input name="imap_host" required
+        <label>Incoming mail server (IMAP host) <input name="imap_host" required
           placeholder="imap.example.com"></label>
         <div class="email-nav">
-          <label>IMAP port <select name="imap_port">
+          <label>Incoming port (IMAP) <select name="imap_port">
             <option value="993" selected>993</option>
             <option value="143">143</option></select></label>
-          <label>IMAP security <select name="imap_security">
+          <label>Incoming security (IMAP) <select name="imap_security">
             <option value="ssl" selected>SSL/TLS</option>
             <option value="starttls">STARTTLS</option></select></label>
         </div>
-        <label>SMTP host (for sending; optional)
+        <label>Outgoing mail server for sending (SMTP host, optional)
           <input name="smtp_host" placeholder="smtp.example.com"></label>
         <div class="email-nav">
-          <label>SMTP port <select name="smtp_port">
+          <label>Outgoing port (SMTP) <select name="smtp_port">
             <option value="587" selected>587</option>
             <option value="465">465</option>
             <option value="2525">2525</option>
             <option value="25">25</option></select></label>
-          <label>SMTP security <select name="smtp_security">
+          <label>Outgoing security (SMTP) <select name="smtp_security">
             <option value="starttls" selected>STARTTLS</option>
             <option value="ssl">SSL/TLS</option></select></label>
         </div>
@@ -856,7 +856,7 @@ export async function renderEmailPage(bodyEl) {
           <button type="submit" class="btn-primary btn-sm">Connect</button>
           <button type="button" class="btn-secondary btn-sm" data-email="cancel-connect">Cancel</button>
         </div>
-        <p class="settings-hint" data-email-connect-status></p>
+        <p class="settings-hint" data-email-connect-status role="status"></p>
       </form>`;
     connectOpenedSnapshot = connectSnapshot();
     wrap.querySelector('[data-email="cancel-connect"]')

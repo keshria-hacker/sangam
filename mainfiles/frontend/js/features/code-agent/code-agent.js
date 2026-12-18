@@ -72,7 +72,7 @@ async function renderCodeAgentView(bodyEl) {
           <label class="ca-tdd"><input type="checkbox" id="caTdd"> Write the test first <span class="settings-hint">TDD</span></label>
           <button class="btn-secondary" id="caEstimate" type="button">Estimate cost</button>
           <button class="btn-primary" id="caRun" type="button"><i class="fa-solid fa-play" aria-hidden="true"></i> Run agent</button>
-          <button class="btn-secondary hidden" id="caStop" type="button"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
+          <button class="btn-secondary hidden" id="caStop" type="button" aria-label="Stop the code agent"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
         </div>
         <details class="ca-run-options">
           <summary>Run options</summary>

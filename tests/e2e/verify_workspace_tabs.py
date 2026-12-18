@@ -1377,7 +1377,7 @@ def verify_offline_banner(page, url):
     page.goto(url)
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
-        <div id="offlineBanner" class="offline-banner" role="status" hidden>You are offline — the backend is unreachable. Provider calls are paused until the connection returns.</div>
+        <div id="offlineBanner" class="offline-banner" role="status" hidden>You are offline — Sangam cannot reach its server right now.</div>
         <div id="chatView"><textarea aria-label="Chat draft">draft</textarea></div>
         <div id="toolView"><h2>Media Studio</h2></div>
     ''')
@@ -3344,7 +3344,7 @@ def verify_web_search_settings_recovery(page, url):
     page.wait_for_function('manualQueries.length === 4')
     assert page.evaluate('manualQueries[3].params.expected_search_provider') == 'duckduckgo'
     page.evaluate("manualQueries[3].resolve(Response.json({results:[]}))")
-    expect(status).to_have_text('No results found.')
+    expect(status).to_contain_text('No results for')
     expect(root.locator('[data-workspace-draft]')).to_have_attribute('data-workspace-draft', 'false')
     print('PASS: Settings discloses the test search recipient, retains prior results and waits for deliberate retry')
 
@@ -5738,7 +5738,7 @@ def verify_service_settings_actions(page, url):
     key = gateway.get_by_label('Smart gateway API key')
     endpoint.fill('https://example.test/v1')
     key.fill('first-fixture-key')
-    gateway.get_by_role('button', name='Save', exact=True).click()
+    gateway.get_by_role('button', name='Save smart gateway settings', exact=True).click()
     expect(gateway.locator('.sp-custom-section')).to_have_attribute('data-workspace-pending-action', '')
     expect(gateway.get_by_role('button', name='Sync models')).to_be_disabled()
     endpoint.fill('https://example.test/new/v1')
@@ -6998,7 +6998,7 @@ def verify_compare_and_arena(page, url):
     expect(root.locator('[data-model="local::alpha"]')).to_contain_text('Partial Alpha')
     expect(root).to_have_attribute('data-workspace-draft', 'true')
     run.press('Enter')
-    root.get_by_role('button', name='Stop', exact=True).press('Enter')
+    root.get_by_role('button', name='Stop comparing', exact=True).press('Enter')
     expect(status).to_contain_text('Comparison stopped')
     run.press('Enter')
     page.evaluate('''finishComparisonStream([
@@ -8510,7 +8510,7 @@ def verify_running_workspace_close(page, url):
     close.click()
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
-    expect(page.get_by_role('button', name='Stop', exact=True)).to_be_visible()
+    expect(page.get_by_role('button', name='Stop the code agent', exact=True)).to_be_visible()
     assert page.evaluate("jobs.getJobs().find(j => j.kind === 'code-agent').status") == 'running'
     close.click()
     expect(overlay).to_be_visible()

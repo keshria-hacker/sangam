@@ -36,7 +36,7 @@ export function renderVoiceStudio(bodyEl) {
             </select></label>
           <button class="btn-secondary" id="vsClean" type="button">Clean for reading</button>
           <button class="btn-secondary" id="vsStop" type="button" disabled title="Nothing is being read aloud yet" aria-label="Stop reading aloud">Stop</button>
-          <button class="btn-primary" id="vsSpeak" type="button" aria-label="Read this text aloud">Read aloud</button>
+          <button class="btn-primary" id="vsSpeak" type="button" aria-label="Read aloud: read this text aloud">Read aloud</button>
         </div>
         <p class="settings-hint" id="vsCount" role="status"></p>
         <p class="settings-hint hidden" id="vsVoiceNote" role="status"></p>

@@ -442,7 +442,7 @@ export function renderModelList(filter = '') {
     if (catalogState === 'error' || catalogState === 'partial') {
       return;
     }
-    list.innerHTML = `<div class="no-results">No selectable models yet.<br><button class="btn-secondary" type="button" id="openProviderSettingsBtn">Link a provider key or start Ollama</button></div>`;
+    list.innerHTML = `<div class="no-results">No models to choose from yet. Connect a model in Settings, or start Ollama for a free model on this computer.<br><button class="btn-secondary" type="button" id="openProviderSettingsBtn">Open Settings to connect a model</button></div>`;
     $('#openProviderSettingsBtn')?.addEventListener('click', () => {
       closeModelDropdown();
       import('../settings/open.js').then((m) => m.openSettings());

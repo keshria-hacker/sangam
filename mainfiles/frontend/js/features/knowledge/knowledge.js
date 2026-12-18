@@ -201,7 +201,7 @@ export async function renderKnowledgeTab(bodyEl) {
             <option value="procedural">How-tos</option>
           </select>
           <button class="btn-secondary" id="knTidy"><i class="fa-solid fa-broom" aria-hidden="true"></i> Clean up old memories</button>
-          <button class="btn-secondary" id="knExport" type="button" aria-label="Export memories" title="Download all visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
+          <button class="btn-secondary" id="knExport" type="button" title="Download all visible memories as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export JSON</button>
         </div>
         <div id="knMemories" class="kn-mem-list"></div>
         <h4 class="kn-mem-label">Pinned facts</h4>
@@ -1688,7 +1688,7 @@ function renderDetail(bodyEl) {
     ${enrichers.length ? `<h5>Expand</h5>
       <div>${enrichers.map((e) => `
         <button class="btn-secondary" type="button" data-enricher="${escapeHtml(e.id)}" title="${escapeHtml(e.description || '')}">${escapeHtml(e.label)}</button>`).join('')}</div>
-      <p class="settings-hint" data-kn-enrich-status></p>` : ''}`;
+      <p class="settings-hint" data-kn-enrich-status role="status"></p>` : ''}`;
 
   panel.querySelector('#knDetailClose').addEventListener('click', () => {
     const closedId = state.selectedNode?.id;

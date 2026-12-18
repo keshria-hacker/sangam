@@ -1428,7 +1428,7 @@ function renderLive(bodyEl, snapshot) {
     const pauseButton = run.browser_running && run.run_id
       ? ` <button type="button" class="btn-secondary btn-sm" data-browser-pause="${escapeHtml(run.run_id)}" aria-label="Pause browser run ${title}"${run.browser_pause_requested ? ' disabled' : ''}>${run.browser_pause_requested ? 'Pausing…' : 'Pause browser run'}</button>` : '';
     const pausedLine = run.browser_paused && run.run_id
-      ? ` <span class="lib-kind" role="status">Paused — ${Number(run.browser_paused_remaining) || 0} action${Number(run.browser_paused_remaining) === 1 ? '' : 's'} left</span> <button type="button" class="btn-secondary btn-sm" data-browser-resume="${escapeHtml(run.run_id)}" aria-label="Resume browser run ${title}">Resume browser run</button> <button type="button" class="btn-secondary btn-sm" data-browser-abandon="${escapeHtml(run.run_id)}" aria-label="Abandon paused browser run ${title}">Abandon paused run</button>` : '';
+      ? ` <span class="lib-kind" role="status">Paused — ${Number(run.browser_paused_remaining) || 0} action${Number(run.browser_paused_remaining) === 1 ? '' : 's'} left</span> <button type="button" class="btn-secondary btn-sm" data-browser-resume="${escapeHtml(run.run_id)}" aria-label="Resume browser run ${title}">Resume browser run</button> <button type="button" class="btn-secondary btn-sm" data-browser-abandon="${escapeHtml(run.run_id)}" aria-label="Abandon paused run: browser run ${title}">Abandon paused run</button>` : '';
     // SG-0652 (D-BR2-3): downloads for this run, listed inline from
     // the owner-checked list endpoint (same-origin links, never a
     // server path). Offered while the run is in flight or paused;
@@ -2540,8 +2540,8 @@ async function loadArtifacts(bodyEl, { offset = 0, paging = false, filters = {} 
         <span class="settings-hint artifact-meta">${meta}</span>
         <button type="button" class="btn" data-art-view="${escapeHtml(a.id)}" aria-expanded="false" aria-label="Preview artifact ${escapeHtml(a.title)}">Preview</button>
         <button type="button" class="btn-secondary btn-sm" data-art-download="${escapeHtml(a.id)}" aria-label="Download artifact ${escapeHtml(a.title)}">Download</button>
-        <button type="button" class="btn-secondary btn-sm" data-art-share="${escapeHtml(a.id)}" aria-label="Share artifact ${escapeHtml(a.title)}" aria-haspopup="dialog">Share link</button>
-        <button type="button" class="btn-secondary btn-sm" data-art-open="${escapeHtml(a.id)}" aria-label="Open artifact ${escapeHtml(a.title)} in Documents">Open in Documents</button>
+        <button type="button" class="btn-secondary btn-sm" data-art-share="${escapeHtml(a.id)}" aria-label="Share link: ${escapeHtml(a.title)}" aria-haspopup="dialog">Share link</button>
+        <button type="button" class="btn-secondary btn-sm" data-art-open="${escapeHtml(a.id)}" aria-label="Open in Documents: ${escapeHtml(a.title)}">Open in Documents</button>
         <button type="button" class="btn-secondary btn-sm hub-danger" data-art-delete="${escapeHtml(a.id)}" aria-label="Delete artifact ${escapeHtml(a.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         <div data-art-preview="${escapeHtml(a.id)}" role="region"
              aria-label="Artifact preview for ${escapeHtml(a.title)}" tabindex="-1" hidden>

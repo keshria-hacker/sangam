@@ -106,7 +106,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key…'}"
                data-provider="${escapeHtml(pid)}" aria-label="${escapeHtml(providerLabel(pid))} API key">
         <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace primary key' : 'Save key'}" aria-label="${linked ? `Replace the main ${providerLabel(pid)} key` : `Save the ${providerLabel(pid)} key`}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
-        ${(linked && !legacy) ? `<button class="btn-secondary btn-sm add-key-btn" title="Keep this as an extra key — Sangam switches to it when the main key hits its limit" aria-label="Add an extra ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}">Add key</button>` : ''}
+        ${(linked && !legacy) ? `<button class="btn-secondary btn-sm add-key-btn" title="Keep this as an extra key — Sangam switches to it when the main key hits its limit" aria-label="Add key: an extra ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}">Add key</button>` : ''}
         ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove the ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>` : ''}
         ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Ask ${escapeHtml(providerLabel(pid))} which models it offers" aria-label="Refresh ${escapeHtml(providerLabel(pid))} models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>` : ''}
         ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Test this key and pick sensible default models for you" aria-label="Pick default models for ${escapeHtml(providerLabel(pid))}" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button>` : ''}
@@ -350,7 +350,7 @@ export async function renderConnectorsSection(container) {
           ${c.connected ? `<span class="conn-search"><input class="provider-key-input" type="search"
               data-conn-q="${escapeHtml(c.name)}" placeholder="Search ${escapeHtml(c.label)}…"
               aria-label="Search ${escapeHtml(c.label)}">
-            <button type="button" class="btn-secondary conn-search-btn" data-name="${escapeHtml(c.name)}">Search</button></span>
+            <button type="button" class="btn-secondary conn-search-btn" data-name="${escapeHtml(c.name)}" aria-label="Search ${escapeHtml(c.label)}">Search</button></span>
             <span data-conn-results="${escapeHtml(c.name)}"></span>` : ''}
           ${c.connected
             ? `<button type="button" class="btn-secondary conn-disconnect" data-name="${escapeHtml(c.name)}"
@@ -403,8 +403,8 @@ export async function renderConnectorsSection(container) {
         box.innerHTML = (data.results || []).length
           ? data.results.map((r) => `<span class="settings-hint">${escapeHtml(r.title)}
               <button type="button" class="btn-secondary btn-sm" data-conn-import="${escapeHtml(name)}"
-                data-item-id="${escapeHtml(r.id)}">Import</button></span>`).join('')
-          : '<span class="settings-hint">No results.</span>';
+                data-item-id="${escapeHtml(r.id)}" aria-label="Import ${escapeHtml(r.title)} into Knowledge">Import</button></span>`).join('')
+          : `<span class="settings-hint">No matches for “${escapeHtml(q)}”. Check the spelling, or try fewer words.</span>`;
       } catch (err) {
         box.innerHTML = `<span class="settings-hint">Search failed. ${escapeHtml(err?.message || String(err))}</span>`;
       } finally {
@@ -466,7 +466,7 @@ export function renderWebSearchSection(container) {
         </div>
       </form>
       <p class="settings-hint" data-search-status role="status"></p>
-      <p class="settings-hint" data-search-result-label></p>
+      <p class="settings-hint" data-search-result-label role="status"></p>
       <div class="settings-search-results" data-search-results></div>
     </div>`;
   container.appendChild(wrap);
@@ -522,7 +522,7 @@ export function renderWebSearchSection(container) {
       lastQuery = query;
       resultLabel.textContent = `Results for “${query}”`;
       results.innerHTML = entries;
-      status.textContent = results.childElementCount ? 'Search complete.' : 'No results found.';
+      status.textContent = results.childElementCount ? 'Search complete.' : `No results for “${query}”. Check the spelling, or try fewer words.`;
     } catch (error) {
       if (!wrap.isConnected) return;
       status.textContent = error.message || 'Search failed. Try again.';
@@ -556,7 +556,7 @@ export function renderGatewaySection(container) {
         <input class="provider-key-input gateway-key-input" data-or-key type="password" autocomplete="off" placeholder="API key" aria-label="Smart gateway API key">
       </div>
       <div class="gateway-actions">
-        <button class="btn-primary btn-sm" type="button" data-or-save>Save</button>
+        <button class="btn-primary btn-sm" type="button" data-or-save aria-label="Save smart gateway settings">Save</button>
         <button class="btn-secondary btn-sm" type="button" data-or-sync>Sync models</button>
         <span class="settings-hint" data-or-status role="status"></span>
       </div>
@@ -1218,7 +1218,7 @@ export async function renderGotifySection(container) {
         <label><input type="checkbox" data-gotify-event="${escapeHtml(event)}" ${events[event] ? 'checked' : ''}> ${escapeHtml(label)}</label>`).join('')}
     </fieldset>
     <div class="qp-actions">
-      <button class="btn-primary btn-sm" type="button" data-gotify-save>Save</button>
+      <button class="btn-primary btn-sm" type="button" data-gotify-save aria-label="Save Gotify push settings">Save</button>
       <button class="btn-secondary btn-sm" type="button" data-gotify-test ${settings.configured ? '' : 'disabled'}>Send test</button>
       ${settings.configured ? '<button class="btn-secondary btn-sm" type="button" data-gotify-remove>Remove channel</button>' : ''}
     </div>
@@ -1304,7 +1304,7 @@ export async function renderGotifySection(container) {
       if (!wrap.isConnected) return;
       status.textContent = data.ok
         ? `Test notification sent (HTTP ${data.http_status}). Check your phone.`
-        : `Test failed: ${data.error || 'unknown error'}`;
+        : `Test failed: ${data.error || 'Sangam did not say why. Check the settings and try again.'}`;
       void loadDeliveries();
     } catch (error) {
       if (wrap.isConnected) status.textContent = `Test failed: ${error.message}`;
@@ -1403,7 +1403,7 @@ export async function renderNotifyChannelsSection(container) {
         ${events.map((event) => `<label><input type="checkbox" data-channel-event="${escapeHtml(event)}" ${ch.events?.[event] ? 'checked' : ''}> ${escapeHtml(ch.event_labels?.[event] || event)}</label>`).join('')}
         </fieldset>`).join('')}
       <div class="qp-actions">
-        <button class="btn-primary btn-sm" type="button" data-channel-save>Save</button>
+        <button class="btn-primary btn-sm" type="button" data-channel-save aria-label="Save ${escapeHtml(ch.label)} channel settings">Save</button>
         <button class="btn-secondary btn-sm" type="button" data-channel-test ${ch.configured ? '' : 'disabled'}>Send test</button>
         ${ch.configured ? '<button class="btn-secondary btn-sm" type="button" data-channel-remove>Remove channel</button>' : ''}
       </div>
@@ -1455,7 +1455,7 @@ export async function renderNotifyChannelsSection(container) {
         const d = await (await apiPost(`/notifications/channels/${channel}/test`, {})).json();
         if (!wrap.isConnected) return;
         status.textContent = d.ok ? `${channel} test sent${d.http_status != null ? ` (HTTP ${d.http_status})` : ''}.`
-          : `${channel} test failed: ${d.error || 'unknown error'}`;
+          : `${channel} test failed: ${d.error || 'Sangam did not say why. Check the settings and try again.'}`;
         void loadDeliveries();
       } catch (error) { if (wrap.isConnected) status.textContent = `${channel} test failed: ${error.message}`; }
     });
@@ -1521,7 +1521,7 @@ export async function renderBackupsSection(container) {
       if (!response.ok) throw new Error(result.detail || `HTTP ${response.status}`);
       const message = result.ok
         ? `Backup complete${result.verified ? ' and restore verified' : ''}: ${result.path}`
-        : `Backup failed: ${result.error || 'unknown error'}`;
+        : `Backup failed: ${result.error || 'Sangam did not say why. Try again.'}`;
       wrap.remove();
       await renderBackupsSection(container);
       const freshStatus = container.querySelector('[data-backups-status]');

@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-<title>Sangam — Universal AI Chat Platform</title>
-<meta name="description" content="One interface for every LLM provider. Chat, compare and build with OpenAI, Anthropic, NVIDIA NIM, Ollama and more." />
+<title>Sangam — your all-in-one AI workspace</title>
+<meta name="description" content="Chat, write, create images and documents, and automate work in one place — with the AI models you choose, including free models on your own computer." />
 
 <!-- Fonts (self-hosted — no CDN dependency). FIX6: preload the
      faces first paint uses, so text/icons do not swap width
@@ -63,15 +63,15 @@ if (location.protocol === 'file:') {
   document.write([
     '<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:#0e0e10;color:#eee;font-family:sans-serif;text-align:center;padding:2rem">',
     '  <div style="max-width:480px">',
-    '    <h1 style="font-size:1.5rem;margin-bottom:0.5rem">Cannot open directly &#128683;</h1>',
+    '    <h1 style="font-size:1.5rem;margin-bottom:0.5rem">Sangam needs to be started first</h1>',
     '    <p style="color:#999;margin-bottom:1rem;line-height:1.5">',
-    '      This app uses JavaScript modules that cannot be loaded from your local file system.',
-    '      You must serve it via HTTP.</p>',
+    '      Opening this file directly does not work, because Sangam runs as a small program on your computer.',
+    '      Start it with the command below, then open it in your browser.</p>',
     '    <div style="background:#1c1c1f;border-radius:8px;padding:1rem 1.25rem;text-align:left;margin-bottom:1rem">',
     '      <p style="font-weight:600;margin:0 0 0.5rem 0">Run this command from the project folder:</p>',
     '      <code style="display:block;background:#000;padding:0.75rem;border-radius:4px;font-size:0.9rem">python start.py</code>',
     '    </div>',
-    '    <p style="color:#777;font-size:0.85rem">',
+    '    <p style="color:#b8b8b8;font-size:0.85rem">',
     '      Then open <strong>http://127.0.0.1:5500</strong> in your browser.',
     '    </p>',
     '  </div>',
@@ -104,7 +104,7 @@ if (location.protocol === 'file:') {
   </button>
 </header>
 
-<div id="offlineBanner" class="offline-banner" role="status" hidden data-i18n="offline_banner">You are offline — the backend is unreachable. Provider calls are paused until the connection returns.</div>
+<div id="offlineBanner" class="offline-banner" role="status" hidden data-i18n="offline_banner">You are offline — Sangam cannot reach its server right now.</div>
 
 <div class="app-shell" inert>
   <!-- P23-UI-COMPACT: sidebar toggle outside the sidebar, reachable when closed; content law stands. -->
@@ -227,7 +227,7 @@ if (location.protocol === 'file:') {
     <div class="notifications-panel-card">
       <div class="notifications-panel-header">
         <strong data-i18n="notifications">Notifications</strong>
-        <button type="button" class="btn-secondary btn-sm" data-notifications-reconcile title="Re-check every notification against its source and clear ones that no longer apply" aria-label="Check notifications again against their source">Check again</button>
+        <button type="button" class="btn-secondary btn-sm" data-notifications-reconcile title="Re-check every notification against its source and clear ones that no longer apply" aria-label="Check again: notifications against their source">Check again</button>
         <button type="button" class="icon-btn" data-notifications-close aria-label="Close notifications">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
@@ -317,14 +317,14 @@ if (location.protocol === 'file:') {
             </span>
           </div>
           <h1 data-i18n="welcome_title">Where should we start?</h1>
-          <p class="welcome-sub" data-i18n="welcome_sub">Ask anything. Switch models mid-conversation without losing context.</p>
+          <p class="welcome-sub" data-i18n="welcome_sub">Ask anything. You can switch models in the middle of a chat — Sangam remembers the conversation.</p>
 
           <div class="onboarding-hint hidden" id="onboardingHint">
             <div class="onboarding-card">
               <i class="fa-solid fa-key" aria-hidden="true"></i>
               <div>
                 <strong data-i18n="link_provider">Connect a model to chat</strong>
-                <p data-i18n="link_provider_hint">Add an API key in Settings or start Ollama for a free local model. Until then, notes, documents and automations already work without AI — and you can type a draft below; it is saved.</p>
+                <p data-i18n="link_provider_hint">Connect a model in Settings with its key (API key), or start Ollama for a free model on this computer. Notes, documents and automations already work without AI — and a draft you type below is saved.</p>
                 <button class="btn-secondary" id="onboardingOpenSettings"><i class="fa-solid fa-sliders" aria-hidden="true"></i> <span data-i18n="open_settings">Open Settings</span></button>
               </div>
             </div>
@@ -555,7 +555,7 @@ if (location.protocol === 'file:') {
           <div class="chat-column" data-chat-field="chatColumn">
             <div class="welcome-screen" data-chat-field="welcomeScreen">
               <h1 data-i18n="welcome_title">Where should we start?</h1>
-              <p class="welcome-sub" data-i18n="welcome_sub">Ask anything. Switch models mid-conversation without losing context.</p>
+              <p class="welcome-sub" data-i18n="welcome_sub">Ask anything. You can switch models in the middle of a chat — Sangam remembers the conversation.</p>
             </div>
             <div class="messages" data-chat-field="messages" aria-live="polite" aria-relevant="additions"></div>
             <p class="settings-hint hidden" data-chat-field="skeletonWrap" role="status">Loading conversation…</p>

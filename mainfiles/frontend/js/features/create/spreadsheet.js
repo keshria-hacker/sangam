@@ -685,11 +685,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         + `${escapeHtml(conditionalDescription(rule))}`
         + `${rule.stop_if_true ? ' (stops lower rules)' : ''}</span>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-rule-edit="${index}"${editable && !readOnly ? '' : ' disabled'} `
+        + `data-rule-edit="${index}"${editable && !readOnly ? '' : ' disabled'} aria-label="Edit highlight rule ${index + 1}" `
         + `title="${editable ? 'Edit this rule'
           : 'This imported rule is too detailed for the simple editor — it keeps working, and you can delete it'}">Edit</button>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-rule-delete="${index}"${readOnly ? ' disabled' : ''} `
+        + `data-rule-delete="${index}"${readOnly ? ' disabled' : ''} aria-label="Delete highlight rule ${index + 1}" `
         + `title="Delete this rule; Undo brings it back">Delete</button>
       </div>`;
     }).join('');
@@ -918,11 +918,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         + `${escapeHtml(rule.range)} must be `
         + `${escapeHtml(validationDescription(rule))}${empty}${warn}</span>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-valid-edit="${index}"${editable && !readOnly ? '' : ' disabled'} `
+        + `data-valid-edit="${index}"${editable && !readOnly ? '' : ' disabled'} aria-label="Edit checking rule ${index + 1} for ${escapeHtml(rule.range)}" `
         + `title="${editable ? 'Edit this rule'
           : 'This imported rule is too detailed for the simple editor — it keeps working, and you can delete it'}">Edit</button>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-valid-delete="${index}"${readOnly ? ' disabled' : ''} `
+        + `data-valid-delete="${index}"${readOnly ? ' disabled' : ''} aria-label="Delete checking rule ${index + 1} for ${escapeHtml(rule.range)}" `
         + `title="Delete this rule; Undo brings it back">Delete</button>
       </div>`;
     }).join('');
@@ -1041,13 +1041,13 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <span class="settings-hint">${index + 1}. `
         + `${escapeHtml(definedNameDescription(entry))}</span>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-name-chart="${index}"${readOnly ? ' disabled' : ''} `
+        + `data-name-chart="${index}"${readOnly ? ' disabled' : ''} aria-label="Chart named range ${index + 1}" `
         + `title="Add a chart of the cells this name points at">Chart</button>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-name-edit="${index}"${readOnly ? ' disabled' : ''} `
+        + `data-name-edit="${index}"${readOnly ? ' disabled' : ''} aria-label="Edit named range ${index + 1}" `
         + `title="Edit this name">Edit</button>
         <button type="button" class="btn-secondary btn-sm" `
-        + `data-name-delete="${index}"${readOnly ? ' disabled' : ''} `
+        + `data-name-delete="${index}"${readOnly ? ' disabled' : ''} aria-label="Delete named range ${index + 1}" `
         + `title="Delete this name; Undo brings it back">Delete</button>
       </div>`)).join('')
       + (names.length > shown.length
