@@ -45,6 +45,7 @@ a chat), so deletion is the honest conversation half, not a rebuild.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import subprocess
@@ -148,6 +149,56 @@ async def _run_snapshot_bytes(db: Any, *, run_id: str) -> int:
     return int(total)
 
 
+def _read_snapshot_file(target: Path, root: Path) -> dict:
+    """Sync half of snapshot prep (run in a worker thread).
+
+    FIX12-PERF/REL: the old path hashed the whole file however
+    large it had grown, ran ``git rev-parse`` (5 s timeout), then
+    ``read_bytes()`` a second time — all on the event loop, and
+    the second read was unbounded and could disagree with the
+    hash if the file grew between reads (content over the cap,
+    hash of different bytes). One streamed pass now: hash every
+    byte, retain only up to the per-file cap, so content and
+    hash always describe the same bytes.
+    """
+    git_head = _git_head(root)
+    source = target
+    if target.is_symlink():
+        # A symlink is not a file the run can edit in place — the
+        # tools write through it, so the snapshot records the link
+        # target's bytes only when the link stays inside the
+        # workspace; otherwise the file is out of restore scope.
+        resolved = target.resolve()
+        try:
+            resolved.relative_to(root)
+        except ValueError:
+            return {"kind": "refused", "reason": "symlink points outside workspace"}
+        source = resolved
+    if source.is_file():
+        digest = hashlib.sha256()
+        size = 0
+        retained = bytearray()
+        with source.open("rb") as handle:
+            while True:
+                chunk = handle.read(_HASH_CHUNK)
+                if not chunk:
+                    break
+                digest.update(chunk)
+                size += len(chunk)
+                if size <= MAX_FILE_BYTES:
+                    retained.extend(chunk)
+        return {
+            "kind": "file", "sha256": digest.hexdigest(), "size": size,
+            "content": bytes(retained) if size <= MAX_FILE_BYTES else None,
+            "git_head": git_head,
+        }
+    if target.exists() or source.exists():
+        # Not a regular file (directory, device, ...): the file tools
+        # cannot edit it in place either.
+        return {"kind": "refused", "reason": "not a regular file"}
+    return {"kind": "missing", "git_head": git_head}
+
+
 async def _prepare_snapshot_row(  # noqa: PLR0913 — one row-build needs db + ids + path + root; splitting it would scatter the row construction
     db: Any,
     *,
@@ -161,59 +212,26 @@ async def _prepare_snapshot_row(  # noqa: PLR0913 — one row-build needs db + i
     the path cannot be snapshotted (not a regular file, or a symlink
     pointing outside the workspace). A missing file yields an
     existed=False row — the run is about to create it."""
-    if target.is_file() and not target.is_symlink():
-        file_hash, size = _hash_file(target)
-        over_cap = size > MAX_FILE_BYTES
-        over_total = await _run_snapshot_bytes(db, run_id=run_id) + size > MAX_RUN_BYTES
-        too_large = over_cap or over_total
+    read = await asyncio.to_thread(_read_snapshot_file, target, root)
+    if read["kind"] == "refused":
+        return None, read["reason"]
+    if read["kind"] == "missing":
         return RunFileSnapshot(
-            run_id=run_id,
-            user_id=user_id,
-            path=rel,
-            sha256=file_hash,
-            existed=True,
-            size_bytes=size,
-            content=None if too_large else target.read_bytes(),
-            too_large=too_large,
-            git_head=_git_head(root),
+            run_id=run_id, user_id=user_id, path=rel, sha256=None,
+            existed=False, size_bytes=0, content=None, too_large=False,
+            git_head=read["git_head"],
         ), None
-    if target.is_symlink():
-        # A symlink is not a file the run can edit in place — the
-        # tools write through it, so the snapshot records the link
-        # target's bytes only when the link stays inside the
-        # workspace; otherwise the file is out of restore scope.
-        resolved = target.resolve()
-        try:
-            resolved.relative_to(root)
-        except ValueError:
-            return None, "symlink points outside workspace"
-        file_hash, size = _hash_file(resolved)
-        too_large = size > MAX_FILE_BYTES
-        return RunFileSnapshot(
-            run_id=run_id,
-            user_id=user_id,
-            path=rel,
-            sha256=file_hash,
-            existed=True,
-            size_bytes=size,
-            content=None if too_large else resolved.read_bytes(),
-            too_large=too_large,
-            git_head=_git_head(root),
-        ), None
-    if target.exists():
-        # Not a regular file (directory, device, ...): the file tools
-        # cannot edit it in place either.
-        return None, "not a regular file"
+    size = read["size"]
+    # FIX12-REL: the run-total cap now applies to symlink targets
+    # too (the old symlink branch checked only the per-file cap,
+    # so a run could snapshot past MAX_RUN_BYTES through links).
+    over_total = await _run_snapshot_bytes(db, run_id=run_id) + size > MAX_RUN_BYTES
+    too_large = size > MAX_FILE_BYTES or over_total
     return RunFileSnapshot(
-        run_id=run_id,
-        user_id=user_id,
-        path=rel,
-        sha256=None,
-        existed=False,
-        size_bytes=0,
-        content=None,
-        too_large=False,
-        git_head=_git_head(root),
+        run_id=run_id, user_id=user_id, path=rel,
+        sha256=read["sha256"], existed=True, size_bytes=size,
+        content=None if too_large else read["content"],
+        too_large=too_large, git_head=read["git_head"],
     ), None
 
 
@@ -285,17 +303,19 @@ async def list_snapshots(db: Any, *, run_id: str, user_id: str) -> list[dict]:
     reports so the UI knows whether a restore is possible."""
     if not run_id or not user_id or db is None:
         return []
+    # FIX12-PERF: metadata only — the old select loaded every
+    # snapshot's content bytes (up to 10 MiB per run) to list them.
     rows = (
-        (
-            await db.execute(
-                select(RunFileSnapshot)
-                .where(RunFileSnapshot.run_id == run_id, RunFileSnapshot.user_id == user_id)
-                .order_by(RunFileSnapshot.path)
+        await db.execute(
+            select(
+                RunFileSnapshot.path, RunFileSnapshot.existed,
+                RunFileSnapshot.size_bytes, RunFileSnapshot.too_large,
+                RunFileSnapshot.sha256, RunFileSnapshot.git_head,
             )
+            .where(RunFileSnapshot.run_id == run_id, RunFileSnapshot.user_id == user_id)
+            .order_by(RunFileSnapshot.path)
         )
-        .scalars()
-        .all()
-    )
+    ).all()
     return [
         {
             "path": r.path,
@@ -369,7 +389,7 @@ async def restore_run_files(
                 continue
             if not row.existed:
                 if target.is_symlink() or target.is_file():
-                    target.unlink()
+                    await asyncio.to_thread(target.unlink)
                     restored.append(
                         {
                             "path": row.path,
@@ -396,7 +416,9 @@ async def restore_run_files(
                 continue
             was_present = target.is_file() and not target.is_symlink()
             if was_present:
-                current_hash, _ = _hash_file(target)
+                # FIX12-PERF: hashing however-large current file +
+                # atomic write were on the event loop.
+                current_hash, _ = await asyncio.to_thread(_hash_file, target)
                 if current_hash == row.sha256:
                     restored.append(
                         {
@@ -415,11 +437,13 @@ async def restore_run_files(
                     }
                 )
                 continue
-            target.parent.mkdir(parents=True, exist_ok=True)
+            await asyncio.to_thread(
+                target.parent.mkdir, parents=True, exist_ok=True)
             # Atomic (P18-STRESS): restore is the recovery path — a
             # disk-full during it must leave the current file intact,
             # not truncate it to a torn half-restore.
-            atomic_write_bytes(target, row.content or b"")
+            await asyncio.to_thread(
+                atomic_write_bytes, target, row.content or b"")
             restored.append(
                 {
                     "path": row.path,

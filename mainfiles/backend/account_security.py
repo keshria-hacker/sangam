@@ -149,6 +149,30 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # harvest an OAuth client secret (or act with a stored
     # OAuth token). Session-only like the surfaces above.
     re.compile(r"^/connectors(/|$)"),
+    # FIX12-SEC: execution-authority surfaces are session-only.
+    # /tools was blocked (P7-12) but an admin-lite PAT could still
+    # register an MCP server with an arbitrary stdio command and
+    # approve its own exact-command confirmation (the confirm text
+    # is the command the PAT itself set), install/update/remove or
+    # run a skill, decide the human approval gates its own agent
+    # raised (approve/decide/always/answer), and rewrite tool
+    # permissions — each defeats the human gate the same way a
+    # programmatic code run would. A PAT may still read these
+    # surfaces and do ordinary admin-lite writes; it cannot grant
+    # itself execution authority or approve anything.
+    re.compile(r"^/mcp-servers(/|$)"),
+    re.compile(r"^/permissions(/|$)"),
+    re.compile(r"^/agent/approve/[^/]+$"),
+    re.compile(r"^/agent/runtime/approvals(/|$)"),
+    re.compile(r"^/approvals/[^/]+/(decide|always|answer)$"),
+    re.compile(r"^/voice/approval-decision$"),
+    re.compile(r"^/skills/(install|stack-install|import/install|"
+               r"creator/publish)(/|$)"),
+    re.compile(r"^/skills/packs/[^/]+/pin$"),
+    re.compile(r"^/skills/[^/]+/(run|bootstrap|update)$"),
+    # Every human approval gate, whatever surface raised it
+    # (media-job, security-run, eval/dataset/proposal approve...).
+    re.compile(r"^/[^?]+/(approve|decide)$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
@@ -207,6 +231,11 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
     if method not in _SAFE_METHODS and any(
         pattern.match(rel) for pattern in _PAT_BLOCKED_MUTATION_PATTERNS
     ):
+        return False
+    # FIX12-SEC: removing an installed skill is execution-config
+    # mutation; the single-segment skill POSTs (recommend, verify,
+    # scaffold) are not, so this one is method-aware.
+    if method == "DELETE" and re.match(r"^/skills/[^/]+$", rel):
         return False
 
     # P7-4 ONE SANGAM KEY gateway (/v1 at the app root, not /api):

@@ -53,9 +53,7 @@ from email.parser import BytesParser
 from email.utils import formataddr, getaddresses, parseaddr, parsedate_to_datetime
 from typing import Any
 
-from sqlalchemy import (
-    select,
-)
+from sqlalchemy import delete as sa_delete, select
 
 from .ingest_url import _is_public_ip, html_to_text
 
@@ -559,18 +557,51 @@ async def _upsert_messages(db: Any, acct: EmailAccount,
     Returns (created, updated, skipped_malformed) — a malformed
     message is counted and reported, never silently dropped
     (P13-STRESS).
+
+    FIX12-PERF: parsing ran on the event loop and every message
+    cost a full-row select, a flush, and (on update) an attachment
+    select + ORM delete per attachment. Parse is one worker-thread
+    pass, existing rows preload in chunked selects, old attachments
+    bulk-delete, and the batch flushes once.
     """
+    def _parse_all() -> list[dict | None]:
+        out: list[dict | None] = []
+        for item in items:
+            try:
+                out.append(parse_raw_message(item["raw"]))
+            except Exception:  # noqa: BLE001 — one malformed message
+                out.append(None)  # must not abort the whole sync
+        return out
+
+    parsed_items = await asyncio.to_thread(_parse_all)
+    keys = [(item["folder"], item["uid"]) for item in items]
+    existing_by_key: dict[tuple, EmailMessageRow] = {}
+    if keys:
+        folders = list(dict.fromkeys(folder for folder, _ in keys))
+        uids = list(dict.fromkeys(uid for _, uid in keys))
+        for offset in range(0, len(uids), 500):
+            rows = (await db.execute(select(EmailMessageRow).where(
+                EmailMessageRow.account_id == acct.id,
+                EmailMessageRow.folder.in_(folders),
+                EmailMessageRow.uid.in_(uids[offset:offset + 500]),
+            ))).scalars().all()
+            for row in rows:
+                if (row.folder, row.uid) in set(keys):
+                    existing_by_key[(row.folder, row.uid)] = row
     created = updated = skipped = 0
-    for item in items:
-        try:
-            parsed = parse_raw_message(item["raw"])
-        except Exception:  # noqa: BLE001 — one malformed message must
-            skipped += 1  # not abort the whole sync (P9-STRESS)
+    updated_ids: list[str] = []
+    # Attachment specs per message row, added only after the
+    # message flush + old-attachment bulk delete: there is no ORM
+    # relationship to order inserts by, and a delete issued while
+    # new attachments were pending would autoflush and then
+    # delete the replacements too.
+    pending_attachments: dict[str, list] = {}
+    for item, parsed in zip(items, parsed_items, strict=True):
+        if parsed is None:
+            skipped += 1
             continue
-        existing = (await db.execute(select(EmailMessageRow).where(
-            EmailMessageRow.account_id == acct.id,
-            EmailMessageRow.folder == item["folder"],
-            EmailMessageRow.uid == item["uid"]))).scalars().first()
+        key = (item["folder"], item["uid"])
+        existing = existing_by_key.get(key)
         values = {
             "message_id": parsed["message_id"],
             "subject": parsed["subject"], "sender": parsed["sender"],
@@ -584,28 +615,40 @@ async def _upsert_messages(db: Any, acct: EmailAccount,
             "headers_json": json.dumps(parsed["headers"]),
         }
         if existing is None:
-            row = EmailMessageRow(user_id=acct.user_id, account_id=acct.id,
-                                  folder=item["folder"], uid=item["uid"],
-                                  **values)
+            row = EmailMessageRow(
+                id=uuid.uuid4().hex[:12],
+                user_id=acct.user_id, account_id=acct.id,
+                folder=item["folder"], uid=item["uid"], **values)
             db.add(row)
-            await db.flush()
+            existing_by_key[key] = row
             created += 1
         else:
             row = existing
-            for key, value in values.items():
-                setattr(row, key, value)
+            for field, value in values.items():
+                setattr(row, field, value)
             updated += 1
-            old = (await db.execute(select(EmailAttachment).where(
-                EmailAttachment.message_id == row.id))).scalars().all()
-            for att in old:
-                await db.delete(att)
-            await db.flush()
-        for att in parsed["attachments"]:
+            if row.id not in updated_ids:
+                updated_ids.append(row.id)
+            # A duplicate in the same batch replaces the pending
+            # attachments from its first occurrence, as the old
+            # delete-then-add sequence did.
+            pending_attachments.pop(row.id, None)
+        pending_attachments[row.id] = parsed["attachments"]
+    await db.flush()
+    # Old attachments of updated rows go in bulk; replacements are
+    # added afterwards so the delete cannot touch them.
+    for offset in range(0, len(updated_ids), 500):
+        await db.execute(sa_delete(EmailAttachment).where(
+            EmailAttachment.message_id.in_(
+                updated_ids[offset:offset + 500])))
+    for message_id, atts in pending_attachments.items():
+        for att in atts:
             db.add(EmailAttachment(
-                user_id=acct.user_id, message_id=row.id,
+                user_id=acct.user_id, message_id=message_id,
                 filename=att["filename"], content_type=att["content_type"],
                 size=att["size"], stored=att["content"] is not None,
                 content=att["content"]))
+    await db.flush()
     return created, updated, skipped
 
 
@@ -618,6 +661,9 @@ async def _reconcile_deletions(db: Any, acct: EmailAccount,
     nothing. A UIDVALIDITY change renumbers UIDs, so old rows are
     removed here and the renumbered ones arrive as new: self-healing.
     Attachments cascade with the message row.
+
+    FIX12-PERF: id/uid-only reads and chunked bulk deletes (was a
+    full-body load of the folder + ORM delete per removed row).
     """
     if not isinstance(folder_uids, dict) or not folder_uids:
         return 0
@@ -629,13 +675,18 @@ async def _reconcile_deletions(db: Any, acct: EmailAccount,
                for u in uids):
             continue  # malformed enumeration proves nothing; delete none
         keep = set(uids)
-        rows = (await db.execute(select(EmailMessageRow).where(
+        rows = (await db.execute(select(
+            EmailMessageRow.id, EmailMessageRow.uid).where(
             EmailMessageRow.account_id == acct.id,
-            EmailMessageRow.folder == folder))).scalars().all()
-        for row in rows:
-            if row.uid not in keep:
-                await db.delete(row)
-                removed += 1
+            EmailMessageRow.folder == folder))).all()
+        doomed = [row.id for row in rows if row.uid not in keep]
+        for offset in range(0, len(doomed), 500):
+            chunk = doomed[offset:offset + 500]
+            await db.execute(sa_delete(EmailAttachment).where(
+                EmailAttachment.message_id.in_(chunk)))
+            await db.execute(sa_delete(EmailMessageRow).where(
+                EmailMessageRow.id.in_(chunk)))
+        removed += len(doomed)
     if removed:
         await db.flush()
     return removed

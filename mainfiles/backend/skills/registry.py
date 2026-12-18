@@ -312,25 +312,30 @@ class SkillRegistry:
         self._load_all()
 
     def _load_all(self) -> None:
-        if not self.root.exists():
-            return
-        for skill_file in self.root.rglob("SKILL.md"):
-            skill = self._parse(skill_file)
-            if skill:
-                self.skills[skill.id] = skill
-        # Skill packs: enabled packs contribute their skill directories.
-        for extra in self.extra_roots:
-            if not extra.exists():
-                continue
-            for skill_file in extra.rglob("SKILL.md"):
+        # FIX12-PERF/REL: build the new map beside the old and swap
+        # once, so a reload running in a worker thread never shows
+        # concurrent readers an empty/half-loaded registry (the
+        # old clear-then-fill was only safe while reload blocked
+        # the event loop).
+        loaded: dict[str, SkillDefinition] = {}
+        if self.root.exists():
+            for skill_file in self.root.rglob("SKILL.md"):
                 skill = self._parse(skill_file)
                 if skill:
-                    # Pack skills don't clobber user skills with the same id.
-                    self.skills.setdefault(skill.id, skill)
+                    loaded[skill.id] = skill
+            # Skill packs: enabled packs contribute their skill directories.
+            for extra in self.extra_roots:
+                if not extra.exists():
+                    continue
+                for skill_file in extra.rglob("SKILL.md"):
+                    skill = self._parse(skill_file)
+                    if skill:
+                        # Pack skills don't clobber user skills with the same id.
+                        loaded.setdefault(skill.id, skill)
+        self.skills = loaded
 
     def reload(self) -> None:
-        """Clear and re-load all skills from disk (picks up new SKILL.md files)."""
-        self.skills.clear()
+        """Re-load all skills from disk (picks up new SKILL.md files)."""
         # Re-resolve enabled packs so enable/disable takes effect.
         try:
             from .packs import enabled_pack_skill_roots
