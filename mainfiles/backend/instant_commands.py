@@ -41,8 +41,9 @@ _HELP = (
     "- Remind me to call home in 2 hours (or tomorrow, or at 5 pm)\n"
     "- Set a timer for 5 minutes\n"
     "- Are you listening? (honest microphone status)\n"
-    "- Calculate 12 * 30 (also square/cube root, half of 50, "
-    "das jod panch, samay kya hai)\n"
+    "- Calculate 12 * 30 (also square/cube root, half/triple of 50, "
+    "average of 10, 20 and 30, do sau pachas jod pachas, "
+    "samay kya hai, kal ki tareekh kya hai)\n"
     "- Convert 5 km to miles\n"
     "- Speak replies aloud / Stop speaking replies\n"
     "- Stop (stops Sangam talking)\n"
@@ -259,6 +260,45 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         b = percent.group(2).replace(",", "")
         return {"command": "calculate",
                 "expression": f"({a}/100)*{b}"}
+    # FIX17-E2E: word-number percent ('fifteen percent of 200',
+    # '15% of two hundred') and percent change ('10 percent
+    # increase on 200') fell through to the model; average/sum of
+    # a spoken list likewise. Strict whole-message shapes only.
+    word_percent = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(.+?)\s*"
+        r"(?:%|percent)\s+of\s+(.+)", low)
+    if word_percent:
+        a = _number_value(word_percent.group(1))
+        if a is None:
+            hindi = _hindi_number_phrase(word_percent.group(1).split())
+            a = str(hindi) if hindi is not None else None
+        b = _number_value(word_percent.group(2))
+        if a is not None and b is not None:
+            return {"command": "calculate",
+                    "expression": f"({a}/100)*{b}"}
+    change = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(.+?)\s*"
+        r"(?:%|percent)\s+(increase|decrease|more|less)\s+"
+        r"(?:on|of)\s+(.+)", low)
+    if change:
+        a = _number_value(change.group(1))
+        b = _number_value(change.group(3))
+        if a is not None and b is not None:
+            sign = "+" if change.group(2) in ("increase", "more") else "-"
+            return {"command": "calculate",
+                    "expression": f"({b}){sign}(({a}/100)*({b}))"}
+    listing = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(?:the\s+)?"
+        r"(average|mean|sum|total)\s+of\s+(.+)", low)
+    if listing:
+        parts = [part.strip() for part in re.split(
+            r",|\band\b", listing.group(2)) if part.strip()]
+        values = [_number_value(part) for part in parts]
+        if len(values) >= 2 and all(v is not None for v in values):
+            joined = "+".join(f"({v})" for v in values)
+            expr = (f"({joined})/{len(values)}"
+                    if listing.group(1) in ("average", "mean") else joined)
+            return {"command": "calculate", "expression": expr}
     spoken = re.fullmatch(
         r"(?:calculate|compute|what is|what's)\s+(.+)", low)
     if spoken and re.search(
@@ -353,21 +393,93 @@ _HINDI_TAIL = {"kitna", "hota", "hai", "hoga", "कितना", "होता"
                "होगा", "बताओ", "batao"}
 
 
+_HINDI_SCALES = {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000,
+                 "हज़ार": 1000, "हजार": 1000, "lakh": 100_000,
+                 "लाख": 100_000, "crore": 10_000_000, "करोड़": 10_000_000}
+
+
+def _hindi_number_phrase(tokens: list[str]) -> int | None:
+    """FIX17-E2E: compound Hindi numbers ('do sau pachas' = 250,
+    'ek hazaar do sau' = 1200, 'ek lakh pachaas hazaar') — the
+    single-token table made every compound sum fall through.
+    Strict: [unit scale]+ remainder, each scale once, descending."""
+    if not tokens:
+        return None
+    if len(tokens) == 1:
+        return _HINDI_NUMBERS.get(tokens[0])
+    total, i, last_scale = 0, 0, None
+    while i < len(tokens):
+        word = tokens[i]
+        if word in _HINDI_SCALES and i == 0:
+            total += _HINDI_SCALES[word]
+            last_scale = _HINDI_SCALES[word]
+            i += 1
+            continue
+        value = _HINDI_NUMBERS.get(word)
+        if value is None or value >= 100:
+            return None
+        if i + 1 < len(tokens) and tokens[i + 1] in _HINDI_SCALES:
+            scale = _HINDI_SCALES[tokens[i + 1]]
+            if last_scale is not None and scale >= last_scale:
+                return None
+            total += value * scale
+            last_scale = scale
+            i += 2
+            continue
+        if i != len(tokens) - 1:
+            return None
+        total += value
+        i += 1
+    return total
+
+
 def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
     tokens = low.replace("-", " ").split()
     if tokens and tokens[0] in ("calculate", "compute"):
         tokens = tokens[1:]
     while tokens and tokens[-1] in _HINDI_TAIL:
         tokens.pop()
-    if len(tokens) != 3:
+    # FIX17-E2E: '50 ka aadha/dugna', '144 ka vargmool',
+    # '200 ka 10 percent' (digit or Hindi-word amounts).
+    ka = re.fullmatch(
+        r"(.+?)\s+(?:ka|का)\s+(aadha|aadhaa|आधा|dugna|दुगना|"
+        r"tiguna|तिगुना|vargmool|वर्गमूल)", " ".join(tokens))
+    if ka:
+        value = _number_value(ka.group(1))
+        if value is None:
+            hindi = _hindi_number_phrase(ka.group(1).split())
+            value = str(hindi) if hindi is not None else None
+        if value is not None:
+            word = ka.group(2)
+            if word in ("vargmool", "वर्गमूल"):
+                return {"command": "square_root", "value": value}
+            op = ("/2" if word in ("aadha", "aadhaa", "आधा")
+                  else "*2" if word in ("dugna", "दुगना") else "*3")
+            return {"command": "calculate",
+                    "expression": f"({value}){op}"}
         return None
-    left, op, right = tokens
-    if left in _HINDI_NUMBERS and op in _HINDI_OPERATORS \
-            and right in _HINDI_NUMBERS:
+    ka_pct = re.fullmatch(
+        r"(.+?)\s+(?:ka|का)\s+(.+?)\s*(?:%|percent|pratishat|प्रतिशत)",
+        " ".join(tokens))
+    if ka_pct:
+        base = _number_value(ka_pct.group(1))
+        pct = _number_value(ka_pct.group(2))
+        if pct is None:
+            hindi = _hindi_number_phrase(ka_pct.group(2).split())
+            pct = str(hindi) if hindi is not None else None
+        if base is not None and pct is not None:
+            return {"command": "calculate",
+                    "expression": f"({pct}/100)*({base})"}
+        return None
+    ops = [i for i, t in enumerate(tokens) if t in _HINDI_OPERATORS]
+    if len(ops) != 1:
+        return None
+    i = ops[0]
+    left = _hindi_number_phrase(tokens[:i])
+    right = _hindi_number_phrase(tokens[i + 1:])
+    if left is not None and right is not None:
         return {"command": "calculate",
-                "expression": f"{_HINDI_NUMBERS[left]}"
-                              f"{_HINDI_OPERATORS[op]}"
-                              f"{_HINDI_NUMBERS[right]}"}
+                "expression": f"{left}{_HINDI_OPERATORS[tokens[i]]}{right}"}
     return None
 
 
@@ -435,11 +547,12 @@ def _parse_root_and_parts(low: str) -> dict[str, Any] | None:
         return None
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)?\s*"
-        r"(half|double) of\s+(.+)", low)
+        r"(half|double|triple|quarter) of\s+(.+)", low)
     if match:
         value = _number_value(match.group(2))
         if value is not None:
-            op = "/2" if match.group(1) == "half" else "*2"
+            op = {"half": "/2", "double": "*2",
+                  "triple": "*3", "quarter": "/4"}[match.group(1)]
             return {"command": "calculate",
                     "expression": f"({value}){op}"}
         return None
@@ -451,6 +564,25 @@ def _parse_convert(low: str) -> dict[str, Any] | None:
     the everyday unit converter exists, but voice/no-model chat
     could not reach it. Whole-message shape only; the converter
     itself refuses unknown/mismatched units plainly."""
+    # FIX17-E2E: Hindi conversion ask ('5 kilometre ko mile mein
+    # badlo', 'paanch kilometre kitne mile hote hain') fell through.
+    hindi_conv = re.fullmatch(
+        r"(.+?)\s+([a-z]+)\s+ko\s+([a-z]+)\s+"
+        r"(?:mein|me|main)\s+(?:badlo|badal do|convert karo)", low)
+    if not hindi_conv:
+        hindi_conv = re.fullmatch(
+            r"(.+?)\s+([a-z]+)\s+kitne\s+([a-z]+)\s+"
+            r"(?:hote hain|hota hai|honge)", low)
+    if hindi_conv:
+        amount = _number_value(hindi_conv.group(1))
+        if amount is None:
+            hindi = _hindi_number_phrase(hindi_conv.group(1).split())
+            amount = str(hindi) if hindi is not None else None
+        if amount is not None:
+            return {"command": "convert", "explicit": True,
+                    "text": f"{amount} {hindi_conv.group(2)} to "
+                            f"{hindi_conv.group(3)}"}
+        return None
     match = re.fullmatch(
         r"(convert\s+)?(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*°?\s*"
         r"([a-z][a-z0-9 /]*?)\s+(?:to|in)\s+°?\s*([a-z][a-z0-9 /]*)",
@@ -566,6 +698,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             "आज की तारीख क्या है", "तारीख बताओ",
             "आज कौन सा दिन है", "आज कौनसा दिन है"):
         return {"command": "date"}
+    # FIX17-E2E: tomorrow's date/day (EN + Hindi 'kal') fell
+    # through to the model; same instant floor as today.
+    if low in ("what is the date tomorrow", "what's the date tomorrow",
+               "tomorrow's date", "date tomorrow", "what day is tomorrow",
+               "which day is tomorrow", "tomorrow is which day",
+               "kal ki tareekh kya hai", "kal ki tarikh kya hai",
+               "kal kaun sa din hai", "kal konsa din hai",
+               "kal kaunsi tareekh hai",
+               "कल की तारीख क्या है", "कल कौन सा दिन है"):
+        return {"command": "date", "offset_days": 1}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
                "what happened", "status digest",
@@ -1058,8 +1200,11 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             f"It is {moment:%I:%M %p} on this computer "
             f"({moment:%A, %d %B %Y}).").replace(" 0", " "))
     if command == "date":
+        offset = int(plan.get("offset_days") or 0)
+        day = moment + timedelta(days=offset)
+        label = "Tomorrow is" if offset == 1 else "Today is"
         return _result(command, (
-            f"Today is {moment:%A, %d %B %Y} on this computer."))
+            f"{label} {day:%A, %d %B %Y} on this computer."))
     if command == "calculate":
         from .tools.calculator import calculate_arithmetic  # noqa: PLC0415 — lazy: keep instant import light
 
