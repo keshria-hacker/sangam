@@ -29,6 +29,7 @@ from ..auth import get_current_user
 from ..database import get_db
 from ..goal_models import (
     GOAL_STATUSES,
+    TASK_PRIORITIES,
     TASK_STATUSES,
     WORK_REF_TYPES,
     Goal,
@@ -40,6 +41,25 @@ from ..goal_models import (
     task_out,
 )
 from .common import router
+
+
+def _clean_title(value: str, label: str) -> str:
+    # FIX16: min_length=1 let a whitespace-only title save as a
+    # blank goal/task row (project/chat titles already refuse).
+    title = value.strip()
+    if not title:
+        raise HTTPException(status_code=422,
+                            detail=f"Enter a {label} title.")
+    return title
+
+
+def _clean_priority(value: str | None) -> str:
+    priority = (value or "medium").strip().lower()
+    if priority not in TASK_PRIORITIES:
+        raise HTTPException(
+            status_code=422,
+            detail="Task priority must be low, medium or high.")
+    return priority
 
 __all__ = [
     "create_goal", "list_goals", "get_goal", "update_goal",
@@ -92,7 +112,8 @@ async def create_goal(
 ):
     if payload.parent_id is not None:
         await _get_goal(db, user.id, payload.parent_id)
-    row = Goal(id=_new_goal_id(), user_id=user.id, title=payload.title,
+    row = Goal(id=_new_goal_id(), user_id=user.id,
+               title=_clean_title(payload.title, "goal"),
                description=payload.description or "",
                parent_id=payload.parent_id)
     db.add(row)
@@ -170,7 +191,7 @@ async def update_goal(
 ):
     row = await _get_goal(db, user.id, goal_id)
     if payload.title is not None:
-        row.title = payload.title
+        row.title = _clean_title(payload.title, "goal")
     if payload.description is not None:
         row.description = payload.description
     if payload.status is not None:
@@ -220,8 +241,10 @@ async def create_task(
         if parent.goal_id != goal.id:
             raise HTTPException(status_code=422, detail="Subtask parent belongs to another goal")
     row = Task(id=_new_task_id(), user_id=user.id, goal_id=goal.id,
-               parent_id=payload.parent_id, title=payload.title,
-               description=payload.description or "", priority=payload.priority,
+               parent_id=payload.parent_id,
+               title=_clean_title(payload.title, "task"),
+               description=payload.description or "",
+               priority=_clean_priority(payload.priority),
                assignee_team=payload.assignee_team,
                work_ref_type=payload.work_ref_type, work_ref_id=payload.work_ref_id)
     db.add(row)
@@ -310,7 +333,7 @@ async def update_task(
     row = await _get_task(db, user.id, task_id)
     _check_work_ref(payload.work_ref_type)
     if payload.title is not None:
-        row.title = payload.title
+        row.title = _clean_title(payload.title, "task")
     if payload.description is not None:
         row.description = payload.description
     if payload.status is not None:
@@ -318,7 +341,7 @@ async def update_task(
             raise HTTPException(status_code=422, detail=f"Unknown task status: {payload.status}")
         set_task_status(row, payload.status)
     if payload.priority is not None:
-        row.priority = payload.priority
+        row.priority = _clean_priority(payload.priority)
     if payload.assignee_team is not None:
         row.assignee_team = payload.assignee_team
     if payload.work_ref_type is not None:
@@ -346,6 +369,17 @@ async def delete_goal(
     )).scalars().all()
     for task in tasks:
         task.goal_id = None
+    # FIX16: subgoals kept parent_id pointing at the deleted goal,
+    # so the FK refused the delete with a misleading generic 409
+    # ("already exists… nothing new was saved") and the goal could
+    # never be removed. Detach subgoals like tasks; undo relinks
+    # exactly the ones detached here and still unlinked.
+    subgoals = (await db.execute(
+        select(Goal).where(Goal.user_id == user.id,
+                           Goal.parent_id == goal_id)
+    )).scalars().all()
+    for subgoal in subgoals:
+        subgoal.parent_id = None
     # P49-UNDO: snapshot + the exact tasks this delete unlinked,
     # so undo brings the goal back and relinks them (only ones
     # still unlinked).
@@ -355,11 +389,13 @@ async def delete_goal(
         label=f"Deleted goal '{row.title}'",
         inverse_kind="goal_restore",
         payload={"goal": goal_snapshot(row),
-                 "relink_task_ids": [t.id for t in tasks]},
+                 "relink_task_ids": [t.id for t in tasks],
+                 "relink_subgoal_ids": [s.id for s in subgoals]},
         actor="user")
     await db.delete(row)
     await db.commit()
-    out = {"ok": True, "detached_tasks": len(tasks)}
+    out = {"ok": True, "detached_tasks": len(tasks),
+           "detached_subgoals": len(subgoals)}
     if entry is not None:
         out["undo_journal_id"] = entry.id
     return out
@@ -371,16 +407,28 @@ async def delete_task(
     user=Depends(get_current_user),
 ):
     row = await _get_task(db, user.id, task_id)
+    # FIX16: subtasks kept parent_id pointing at the deleted task,
+    # so the FK refused the delete with a misleading generic 409
+    # and a parent task could never be removed. Detach subtasks
+    # (they survive as top-level tasks); undo relinks exactly the
+    # ones detached here and still unlinked.
+    subtasks = (await db.execute(
+        select(Task).where(Task.user_id == user.id,
+                           Task.parent_id == task_id)
+    )).scalars().all()
+    for subtask in subtasks:
+        subtask.parent_id = None
     from ..undo_journal import journal_add, task_snapshot
     entry = await journal_add(
         db, user.id, action="delete_task", surface="home",
         label=f"Deleted task '{row.title}'",
         inverse_kind="task_restore",
-        payload={"mode": "recreate", "task": task_snapshot(row)},
+        payload={"mode": "recreate", "task": task_snapshot(row),
+                 "relink_subtask_ids": [s.id for s in subtasks]},
         actor="user")
     await db.delete(row)
     await db.commit()
-    out = {"ok": True}
+    out = {"ok": True, "detached_subtasks": len(subtasks)}
     if entry is not None:
         out["undo_journal_id"] = entry.id
     return out

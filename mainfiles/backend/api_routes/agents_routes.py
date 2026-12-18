@@ -207,6 +207,11 @@ def _apply_payload(agent: CustomAgent, payload: AgentIn) -> None:
     if policy not in APPROVAL_POLICIES:
         raise HTTPException(status_code=422,
                             detail=f"approval_policy must be one of {sorted(APPROVAL_POLICIES)}")
+    # FIX16: whitespace-only name trimmed to "" and saved — a
+    # nameless agent in every list/picker. Refuse plainly.
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter an agent name.")
     agent.name = payload.name.strip()
     agent.description = (payload.description or "").strip() or None
     agent.system_prompt = (payload.system_prompt or "").strip() or None
@@ -568,6 +573,9 @@ async def create_agent(payload: AgentIn, db: AsyncSession = Depends(get_db),
     burns no intent; the exact prompt rides shown_once and the
     stored replay is secret-scrubbed. No model spend, so no budget
     reservation (nothing to gate)."""
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter an agent name.")
     if (payload.approval_policy or "default").strip().lower() \
             not in APPROVAL_POLICIES:
         raise HTTPException(

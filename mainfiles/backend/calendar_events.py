@@ -172,10 +172,15 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
     freq = str(raw.get("freq") or "").lower()
     if freq not in FREQS:
         raise CalendarError(f"recurrence.freq must be one of {', '.join(FREQS)}")
-    try:
-        interval = int(raw.get("interval") or 1)
-    except (TypeError, ValueError, OverflowError):
-        raise CalendarError("recurrence.interval must be an integer") from None
+    # FIX16: interval 0 was silently coerced to 1 (`or 1`) while
+    # -5 refused, and bool/float/str values truncated silently.
+    # An explicit interval must be a real integer in range (the
+    # ICS RRULE parser already refuses INTERVAL=0 as unsupported).
+    raw_interval = raw.get("interval", 1)
+    if isinstance(raw_interval, bool) \
+            or not isinstance(raw_interval, int):
+        raise CalendarError("recurrence.interval must be an integer")
+    interval = raw_interval
     if not 1 <= interval <= 366:
         raise CalendarError("recurrence.interval must be between 1 and 366")
     rule: dict[str, Any] = {"freq": freq, "interval": interval}
@@ -185,18 +190,18 @@ def validate_recurrence(raw: Any) -> dict | None:  # noqa: PLR0912 — one branc
             raise CalendarError("recurrence.by_weekday is only supported for weekly")
         if not isinstance(by_weekday, list) or len(by_weekday) > 100:
             raise CalendarError("recurrence.by_weekday must be integers 0-6")
-        try:
-            days = sorted({int(d) for d in by_weekday})
-        except (TypeError, ValueError, OverflowError):
-            raise CalendarError("recurrence.by_weekday must be integers 0-6") from None
+        if any(isinstance(d, bool) or not isinstance(d, int)
+               for d in by_weekday):
+            raise CalendarError("recurrence.by_weekday must be integers 0-6")
+        days = sorted(set(by_weekday))
         if any(d < 0 or d > 6 for d in days):
             raise CalendarError("recurrence.by_weekday entries must be 0 (Mon) to 6 (Sun)")
         rule["by_weekday"] = days
     if raw.get("count") is not None:
-        try:
-            count = int(raw["count"])
-        except (TypeError, ValueError, OverflowError):
-            raise CalendarError("recurrence.count must be an integer") from None
+        if isinstance(raw["count"], bool) \
+                or not isinstance(raw["count"], int):
+            raise CalendarError("recurrence.count must be an integer")
+        count = raw["count"]
         if not 1 <= count <= 1000:
             raise CalendarError("recurrence.count must be between 1 and 1000")
         rule["count"] = count
@@ -292,6 +297,16 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
 
     if "recurrence" in payload:
         recurrence = validate_recurrence(payload["recurrence"])
+        # FIX16: an until date before the first occurrence saved
+        # happily and the event simply never repeated. Only an
+        # explicitly supplied rule is checked, so editing an old
+        # event whose series already ended stays possible.
+        if recurrence and recurrence.get("until"):
+            until_date = date.fromisoformat(recurrence["until"])
+            if until_date < starts.astimezone(zone(tz_name)).date():
+                raise CalendarError(
+                    "recurrence.until must not be before the "
+                    "event start date")
     elif existing is not None and existing.recurrence_json:
         recurrence = _safe_recurrence(existing.recurrence_json)
     else:

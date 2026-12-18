@@ -584,11 +584,15 @@ async def create_notebook(
     double-click or lost response used to duplicate the notebook.
     Exact name/description ride shown_once; the stored replay is
     secret-scrubbed. No model spend, so no budget reservation."""
+    # FIX16: whitespace-only name saved as a blank notebook row.
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter a notebook name.")
     shown_once: dict = {}
 
     async def _produce():
         row = Notebook(id=_new_id("nb"), user_id=user.id,
-                       name=payload.name,
+                       name=payload.name.strip(),
                        description=payload.description or "")
         db.add(row)
         await db.commit()
@@ -629,7 +633,10 @@ async def update_notebook(
     row = await _get_notebook(db, user.id, nb_id)
     values = {"updated_at": _now()}
     if payload.name is not None:
-        values["name"] = payload.name
+        if not payload.name.strip():
+            raise HTTPException(status_code=422,
+                                detail="Enter a notebook name.")
+        values["name"] = payload.name.strip()
     if payload.description is not None:
         values["description"] = payload.description
     stmt = update(Notebook).where(
