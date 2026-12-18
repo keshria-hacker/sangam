@@ -6,7 +6,12 @@
 <title>Sangam — Universal AI Chat Platform</title>
 <meta name="description" content="One interface for every LLM provider. Chat, compare and build with OpenAI, Anthropic, NVIDIA NIM, Ollama and more." />
 
-<!-- Fonts (self-hosted — no CDN dependency) -->
+<!-- Fonts (self-hosted — no CDN dependency). FIX6: preload the
+     faces first paint uses, so text/icons do not swap width
+     after paint and shift tabs and headings. -->
+<link rel="preload" href="assets/fonts/Inter-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/Sora-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fontawesome/webfonts/fa-solid-900-subset.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts/fonts.css">
 
 <!-- Icons (self-hosted Font Awesome 6.5.1 — no CDN dependency).
@@ -75,7 +80,7 @@ if (location.protocol === 'file:') {
   </button>
   <div class="mobile-brand">
     <span class="logo-mark mobile-logo-mark" aria-hidden="true">
-      <img src="assets/logo.png" alt="" class="app-logo">
+      <img src="assets/logo.png" width="256" height="256" alt="" class="app-logo">
     </span>
     <span>Sangam</span>
   </div>
@@ -115,7 +120,7 @@ if (location.protocol === 'file:') {
       <div class="sidebar-header">
         <div class="brand">
           <span class="logo-mark sidebar-logo-mark" aria-hidden="true">
-            <img src="assets/logo.png" alt="Sangam logo" class="app-logo">
+            <img src="assets/logo.png" width="256" height="256" alt="Sangam logo" class="app-logo">
           </span>
           <span class="brand-name">Sangam</span>
         </div>
@@ -301,7 +306,7 @@ if (location.protocol === 'file:') {
         <div class="welcome-screen" id="welcomeScreen">
           <div class="welcome-mark">
             <span class="logo-mark welcome-logo-mark" aria-hidden="true">
-              <img src="assets/logo.png" alt="" class="app-logo">
+              <img src="assets/logo.png" width="256" height="256" alt="" class="app-logo">
             </span>
           </div>
           <h1 data-i18n="welcome_title">Where should we start?</h1>
@@ -666,7 +671,7 @@ if (location.protocol === 'file:') {
       <div class="spinner-dot"></div>
     </div>
     <span class="logo-mark auth-logo-mark" aria-hidden="true">
-      <img src="assets/logo.png" alt="Sangam" class="auth-logo app-logo">
+      <img src="assets/logo.png" width="256" height="256" alt="Sangam" class="auth-logo app-logo">
     </span>
     <p class="auth-loading-text" id="authLoadingText" role="status" data-i18n="connecting">Connecting to Sangam…</p>
     <p class="auth-loading-sub" id="authLoadingSub">Establishing secure connection&hellip;</p>
@@ -707,7 +712,7 @@ if (location.protocol === 'file:') {
     <section class="auth-stage auth-stage--auth hidden" id="authSigninStage" aria-labelledby="authTitle">
     <p class="auth-back-row hidden" id="authBackRow"><button type="button" class="auth-link-btn" id="authBackToWelcome">← Back to welcome</button></p>
     <span class="logo-mark auth-logo-mark" aria-hidden="true">
-      <img src="assets/logo.png" alt="Sangam" class="auth-logo app-logo">
+      <img src="assets/logo.png" width="256" height="256" alt="Sangam" class="auth-logo app-logo">
     </span>
     <p class="auth-kicker" data-i18n="private_workspace">Your private AI workspace</p>
     <h1 id="authTitle">Sign in to Sangam</h1>

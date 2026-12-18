@@ -15,6 +15,7 @@ import { apiFetch } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
+import { rememberedCount, rememberCount, skeletonCards, skeletonRows } from '../../shared/surface.js';
 
 
 const canvasLoads = new WeakMap();
@@ -144,7 +145,7 @@ export async function renderWorkflowsTab(bodyEl) {
       </section>
       <section>
         <h3>Your workflows</h3>
-        <div id="wfList" class="kn-mem-list"><p class="settings-hint" role="status">Loading workflows…</p></div>
+        <div id="wfList" class="kn-mem-list">${skeletonRows(rememberedCount('workflows', 3), 'sg-skel-note', 'Loading workflows…')}</div>
       </section>
       <section>
         <!-- P4-A4 (F-P2-32, D-P4-A4-3): this section is an explainer until a
@@ -155,7 +156,7 @@ export async function renderWorkflowsTab(bodyEl) {
       </section>
       <section aria-labelledby="wfTemplatesTitle">
         <h3 id="wfTemplatesTitle">Start from a template</h3>
-        <div id="wfTemplates" class="wf-template-grid"><p class="settings-hint">Loading templates…</p></div>
+        <div id="wfTemplates" class="wf-template-grid">${skeletonCards(rememberedCount('wf-templates', 6), 'Loading templates…')}</div>
       </section>
       <details class="diag-group" data-workflow-create-details>
         <summary>Create from JSON (advanced)</summary>
@@ -401,6 +402,7 @@ async function loadTemplates(bodyEl) {
     if (!box.isConnected || seq !== templatesSeq) return;
     const allTemplates = data.templates || [];
     const shownTemplates = allTemplates.slice(0, 24);
+    rememberCount('wf-templates', shownTemplates.length);
     box.innerHTML = (allTemplates.length > shownTemplates.length
       ? `<p class="settings-hint">Showing the first ${shownTemplates.length} of ${allTemplates.length} templates.</p>` : '')
       + shownTemplates.map((t) => `
@@ -625,6 +627,7 @@ async function loadWorkflows(bodyEl) {
     const data = await (await apiFetch('/workflows')).json();
     if (!box.isConnected || state.listRequest !== request) return;
     const items = data.workflows || [];
+    rememberCount('workflows', Math.min(items.length, 50));
     if (!items.length) {
       box.innerHTML = '<p class="settings-hint">No workflows yet. Start from a ready-made template below, or create one from JSON.</p><button class="btn-primary btn-sm" id="wfStartTemplate" type="button">Start from a template</button>';
       box.querySelector('#wfStartTemplate')?.addEventListener('click', () => {

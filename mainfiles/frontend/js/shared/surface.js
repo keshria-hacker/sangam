@@ -395,3 +395,32 @@ export function observeSurface(container) {
   observer.observe(container, { childList: true, subtree: true });
   run();
 }
+
+/** FIX6-SCREENS: remembered settled shape. A filled account's
+ * lists settle far taller than the empty-state reserves, so the
+ * first paint bounced everything below (Home notes CLS 0.333).
+ * Loaders remember how many rows settled last time and render
+ * that many skeleton rows/cards on the next open; a first-ever
+ * visit falls back to a small shaped skeleton, never one line. */
+export function rememberedCount(key, fallback) {
+  try {
+    const n = Number(localStorage.getItem(`sg-shape-${key}`));
+    return Number.isInteger(n) && n >= 0 && n <= 60 ? n : fallback;
+  } catch { return fallback; }
+}
+export function rememberCount(key, n) {
+  try { localStorage.setItem(`sg-shape-${key}`, String(Math.max(0, Math.min(60, n | 0)))); }
+  catch { /* private mode: shape lasts for this view only */ }
+}
+export function skeletonRows(n, cls = 'sg-skel-row', label = 'Loading…') {
+  if (!n) return `<p class="settings-hint" role="status">${label}</p>`;
+  return `<span class="sr-only" role="status">${label}</span>`
+    + `<div class="sg-skel-rows" aria-hidden="true">${`<div class="${cls}"></div>`.repeat(n)}</div>`;
+}
+export function skeletonCards(n, label = 'Loading…') {
+  if (!n) return `<p class="settings-hint" role="status">${label}</p>`;
+  // Cards only: the caller's grid container shapes them like the
+  // settled cards (a nested grid would sit in one cell).
+  return `<span class="sr-only" role="status">${label}</span>`
+    + '<div class="sg-skel-card" aria-hidden="true"></div>'.repeat(n);
+}

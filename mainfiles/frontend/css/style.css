@@ -6696,3 +6696,89 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 .diag-stage .diagrams-preview{height:18rem;}
 .diag-stage [data-diag-tweaks]{min-height:3.9rem;}
 [data-diag-saved-status]{min-height:1.2em;}
+
+/* FIX6-SCREENS (fix-and-perfect round 6): filled-account CLS.
+   Measured filled+slow: Home 0.333 (12 note cards grew the notes
+   list 19px -> 411px and pushed everything below off screen).
+   Reserves below match the settled layout; skeleton cards/rows
+   are shaped like the content they stand in for, and loaders
+   remember how many rows settled last time so a returning
+   account reserves its own shape, not the empty state's. */
+/* Icon font swap: a glyph's fallback width differs from the real
+   glyph, so tab labels and buttons shifted ~14px when the subset
+   font landed. One fixed icon box everywhere keeps rows still. */
+i.fa-solid,i.fa-regular,i.fa-brands{width:1.25em;text-align:center;}
+/* Knowledge header: stats chips arriving pushed Export 312px
+   right. Stats take the free space; Export stays pinned. */
+.kn-stats{flex:1 1 auto;min-width:0;}
+/* Welcome: caption + shloka are filled by JS after first paint
+   and pushed Begin down. Reserve their settled lines. */
+.auth-welcome-figure figcaption{min-height:1.2em;}
+.auth-welcome-shloka{min-height:7.5rem;}
+.auth-card--returning .auth-welcome-shloka,.auth-card--plain .auth-welcome-shloka{min-height:0;}
+/* Skeleton shapes matching settled cards/rows. */
+.sg-skel-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(16rem,100%),1fr));gap:var(--space-6);}
+.sg-skel-card{height:10rem;border:1px solid var(--border-soft);border-radius:var(--radius-md);
+  background:var(--surface-sunken);opacity:.55;animation:sg-skeleton-pulse 2.2s var(--ease) infinite alternate;}
+.sg-skel-rows{display:flex;flex-direction:column;gap:var(--space-4);}
+.sg-skel-row{height:2.75rem;border-radius:var(--radius-sm);
+  background:var(--surface-sunken);opacity:.55;animation:sg-skeleton-pulse 2.2s var(--ease) infinite alternate;}
+.sg-skel-note{height:5.1rem;border:1px solid var(--border-soft);border-radius:var(--radius-md);
+  background:var(--surface-sunken);opacity:.55;animation:sg-skeleton-pulse 2.2s var(--ease) infinite alternate;}
+@media (prefers-reduced-motion:reduce){
+  .sg-skel-card,.sg-skel-row,.sg-skel-note,.sg-skeleton-line{animation:none;}
+}
+/* Home notes/activity: capped first page (5 notes, 6 activity
+   lines) with skeleton notes shaped like settled cards. */
+[data-qn-list] .sg-skel-rows{margin-top:var(--space-4);}
+[data-activity] .sg-skel-row{height:1.15rem;}
+[data-activity] .sg-skel-rows{gap:var(--space-2);}
+@media (max-width:760px){.sg-skel-note{height:6.2rem;}}
+/* Composer: the model name arriving grew the selector 26px and
+   pushed attach/mic/More/send sideways. Reserve its width. */
+@media (min-width:641px){
+  .composer-controls .model-selector-btn{min-width:9.5rem;justify-content:flex-start;}
+}
+/* Telling strip: a remembered strip reserves its height from
+   first paint until the collect settles, instead of inserting
+   above the conversation and pushing it down. */
+.telling-strip.sg-reserve{min-height:var(--sg-telling-h,3.5rem);}
+/* Activity: crew list starts as an empty div, then the empty
+   state lands 66px tall and pushes Start-a-team down in 6px
+   steps with the ops strip skeleton. Reserve settled heights. */
+[data-crew-list]{min-height:3.2rem;}
+#opsStrip{min-height:2.4rem;}
+@media (max-width:760px){
+  [data-crew-list]{min-height:4.2rem;}
+  #opsStrip{min-height:2.6rem;}
+  #needsYou:has(>p:only-child){min-height:3.6rem;}
+}
+/* Agents: My-agents loading line -> empty state grew the panel
+   76px and pushed Delegate down. Reserve the empty height;
+   filled accounts get remembered skeleton cards instead. */
+#hubMine:has(>.settings-hint:only-child){min-height:5.5rem;}
+/* Security: allowlist reserve overshot the one-line empty state
+   on desktop (56px reserved, 19px settled) and bounced Scope
+   check up; scope output reserves its one plain line. */
+@media (min-width:761px){
+  #secAllowList:has(>p:only-child),#secRuns:has(>p:only-child){min-height:1.4rem;}
+}
+#secScopeOut{min-height:1.6rem;}
+/* Image availability: settled words wrap to four lines on a
+   phone (74px) from the one-line checking note; reserve them. */
+.image-avail-row{min-height:2.4rem;align-items:flex-start;}
+@media (max-width:760px){
+  .image-studio-form .image-avail-row{min-height:4.8rem;}
+}
+/* Home setup banner: known-no-model banner paints first, then
+   the providers check re-renders it 17px shorter and shifts
+   everything below. Reserve the settled banner height. */
+#homeSetup[data-setup-known="none"]{min-height:8.5rem;}
+@media (max-width:760px){#homeSetup[data-setup-known="none"]{min-height:16.5rem;}}
+/* Auth loading dots grew the centred line each step and shifted
+   the words sideways; reserve the dots' width. */
+.auth-loading-text::after{display:inline-block;width:1.1em;text-align:left;}
+/* Active tab bolding grew the tab 14px and shifted its label and
+   the + button; background, border and accent icon already mark
+   the active tab without a width change. */
+.tab-active{font-weight:500;}

@@ -7,6 +7,7 @@ import { apiFetch, apiPatch, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { rememberedCount, rememberCount, skeletonRows } from '../../shared/surface.js';
 
 
 // P30-UI23: validation marks and focuses the blamed field.
@@ -40,9 +41,9 @@ export async function renderEverydaySection(container) {
           <input type="file" data-qn-import accept="application/json,.json" hidden></label>
       </div>
       <div data-qn-undo></div>
-      <div data-qn-list><p class="settings-hint" role="status">Loading notes…</p></div>
+      <div data-qn-list>${skeletonRows(rememberedCount('home-notes', 2), 'sg-skel-note', 'Loading notes…')}</div>
       <h3>Recent activity</h3>
-      <div data-activity><p class="settings-hint">Loading…</p></div>
+      <div data-activity>${skeletonRows(rememberedCount('home-activity', 2), 'sg-skel-row', 'Loading activity…')}</div>
       <details class="sg-panel sg-panel-collapse">
         <summary>Sync &amp; export (optional)</summary>
         <p class="settings-hint">CalDAV keeps your calendar in two-way sync
@@ -59,7 +60,7 @@ export async function renderEverydaySection(container) {
   // place, and a delete can be undone. Before this the card showed
   // 160 characters with no way to open, edit or recover a note.
   let noteQuery = '';
-  let noteLimit = 50;
+  let noteLimit = 5; // FIX6: Home shows the first few notes; more on ask
   let notesSeq = 0;
   async function loadNotes() {
     const seq = ++notesSeq;
@@ -81,6 +82,7 @@ export async function renderEverydaySection(container) {
       const data = await (await apiFetch(`/quick-notes?${params}`)).json();
       if (seq !== notesSeq) return;
       const notes = data.notes || [];
+      if (!noteQuery) rememberCount('home-notes', Math.min(notes.length, 5));
       q('[data-qn-list]').innerHTML = notes.length ? notes.map((n) => `
         <div class="home-card" data-note="${escapeHtml(n.id)}">
           <span class="home-card-title">${n.pinned ? 'Pinned · ' : ''}${escapeHtml(n.title)}</span>
@@ -115,7 +117,7 @@ export async function renderEverydaySection(container) {
           more.type = 'button';
           more.className = 'btn-secondary btn-sm';
           more.textContent = 'Show more notes';
-          more.addEventListener('click', () => { more.disabled = true; noteLimit += 50; loadNotes(); });
+          more.addEventListener('click', () => { more.disabled = true; noteLimit += 10; loadNotes(); });
           q('[data-qn-list]').appendChild(more);
         }
       }
@@ -236,7 +238,7 @@ export async function renderEverydaySection(container) {
     clearTimeout(noteSearchTimer);
     noteSearchTimer = setTimeout(() => {
       noteQuery = e.target.value.trim();
-      noteLimit = 50;
+      noteLimit = 5;
       loadNotes();
     }, 300);
   });
@@ -274,7 +276,7 @@ export async function renderEverydaySection(container) {
         message: `${result.imported} added, `
           + `${result.skipped_duplicates} already here, `
           + `${result.skipped_invalid} could not be read.` });
-      noteLimit = 50;
+      noteLimit = 5;
       await loadNotes();
     } catch (e) { showToast({ type: 'error', title: 'Notes not imported', message: e.message }); }
   });
@@ -304,8 +306,9 @@ export async function renderEverydaySection(container) {
 
   async function loadActivity() {
     try {
-      const data = await (await apiFetch('/activity?limit=15')).json();
+      const data = await (await apiFetch('/activity?limit=6')).json();
       const items = data.items || [];
+      rememberCount('home-activity', items.length);
       q('[data-activity]').innerHTML = items.length
         ? `<ul>${items.map((i) => `<li>${escapeHtml(i.kind)} · ${escapeHtml(i.title)} <span class="settings-hint">${escapeHtml((i.at || '').slice(0, 16).replace('T', ' '))}</span></li>`).join('')}</ul>`
         : '<p class="settings-hint">Nothing yet.</p>';
@@ -468,4 +471,12 @@ export async function renderEverydaySection(container) {
   const loadSync = () => Promise.all([loadCaldav(), loadTelemetry()]);
 
   await Promise.all([loadNotes(), loadActivity(), loadSync()]);
+  // FIX6: remember the settled height so the next open reserves
+  // it before this section's template paints (filled Home CLS).
+  container.style.minHeight = '';
+  try {
+    localStorage.setItem(
+      `sg-home-everyday-h-${window.innerWidth <= 760 ? 'm' : 'd'}`,
+      String(Math.round(container.getBoundingClientRect().height)));
+  } catch { /* private mode */ }
 }
