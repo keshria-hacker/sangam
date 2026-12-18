@@ -205,6 +205,14 @@ export function initDraftRecovery(username) {
   }
 }
 
+// FIX17-E2E: guard the restore ordering — if the chat listener
+// is wired after initDraftRecovery dispatched (re-init paths),
+// the event is missed; chat init also pulls the snapshot.
+export function readRecoverableDrafts() {
+  if (!enabled || !storageKey) return [];
+  return readSnapshot()?.drafts || [];
+}
+
 export function getDraftRecoveryPreference() {
   return { available: Boolean(storageKey), enabled };
 }

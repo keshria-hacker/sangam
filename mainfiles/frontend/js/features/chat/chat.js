@@ -10,7 +10,7 @@ import { ensureKnownWorkspaceFiles, renderMarkdown, updateStreamMarkdown, clearS
 import { createResponseController } from './response_controller.js';
 import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraftRecoveryPreference,
   readInterruptedReply, readPendingSubmittedDraft, readWorkspaceDrafts, saveInterruptedReply,
-  savePendingSubmittedDraft, clearInterruptedReply, saveRecoverableDrafts,
+  savePendingSubmittedDraft, clearInterruptedReply, saveRecoverableDrafts, readRecoverableDrafts,
   serialiseInterruptedRecovery } from './draft_recovery.js';
 import {
   createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, getProviders, subscribeProviders,
@@ -2963,7 +2963,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   async function handleSendInner() {
     const history = getChatHistoryLoad();
-    if (history.status !== 'ready' || needsLatestHistory()) return;
+    if (history.status !== 'ready' || needsLatestHistory()) {
+      // FIX17-E2E: clicking Send while chats were still loading
+      // silently did nothing — the customer could not tell whether
+      // the message went. Say so plainly; the draft stays put.
+      if (elements.messageInput?.value.trim()) {
+        showToast({ type: 'info', title: 'Still loading your chats',
+          message: 'Your message is kept in the box — send it again in a moment.' });
+      }
+      return;
+    }
     const draft = elements.messageInput?.value || '';
     const text = draft.trim();
     const files = getAttachedFiles();
@@ -5631,7 +5640,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     window.addEventListener('beforeunload', warnUnsavedComposer, { signal });
     window.addEventListener('pagehide', snapshotComposerDrafts, { signal });
     if (isPinned) {
-      document.addEventListener('sangam:chat-drafts-restored', ({ detail }) => {
+      const applyRestoredDrafts = (detail) => {
         for (const [id, text, toolPolicy] of detail) {
           // FIX6-CHAT: a newer draft from another browser tab
           // replaces the stale copy (local attachments stay).
@@ -5649,7 +5658,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           recoverInterruptedReply(null);
           restorePendingSubmittedDraft(null);
         }
-      }, { signal });
+      };
+      document.addEventListener('sangam:chat-drafts-restored',
+        ({ detail }) => applyRestoredDrafts(detail), { signal });
+      // FIX17-E2E: on reload the restore event fired before this
+      // listener existed; pull the snapshot now so the typed
+      // draft returns to the composer (never lose the prompt).
+      const savedDrafts = readRecoverableDrafts();
+      if (savedDrafts.length) applyRestoredDrafts(savedDrafts);
     }
     if (elements.modelPicker) {
       syncModelPicker = wireWorkspaceModelPicker(elements.modelPicker, {
