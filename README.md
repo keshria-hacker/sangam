@@ -53,7 +53,7 @@ OpenAI-compatible gateway.
 > built; voice cloning, FaceSwap, own-app analytics and OS tweaking are not
 > built and stay flagged for the owner's decision.
 
-Release changes and upgrade notes are in the [changelog](CHANGELOG.md). The
+The full user journey as epics and stories — welcome → account → login → chat → everything inside, with story points and low-level design — is in [docs/planning/EPICS.md](docs/planning/EPICS.md). Release changes and upgrade notes are in the [changelog](CHANGELOG.md). The
 [development history](docs/planning/CODEX_PROGRESS.md#working-history) links the
 research, implementation checkpoints, test results, and current handoff.
 
