@@ -6803,3 +6803,13 @@ i.fa-solid,i.fa-regular,i.fa-brands{width:1.25em;text-align:center;}
 [data-file-scope],[data-upload-project]{width:14rem;max-width:100%;}
 .library>label>select.provider-key-input{width:16rem;max-width:100%;}
 [data-project-list] .sg-skel-row{list-style:none;margin-bottom:var(--space-3);}
+/* Sidebar chat rows were 37px tall on phones with a filled
+   history; touch rows are 44px. */
+@media (pointer:coarse){
+  .chat-item{min-height:44px;}
+}
+/* Knowledge graph/memory rows: filled chat rows were 18px tall
+   on phones. Touch rows are 44px. */
+@media (pointer:coarse){
+  .kn-graph-text button,.kn-mem-list button,.kn-mem-list a{min-height:44px;}
+}
