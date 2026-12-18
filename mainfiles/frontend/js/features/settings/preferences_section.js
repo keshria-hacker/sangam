@@ -8,6 +8,7 @@ import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getModels } from '../../core/state.js';
+import { getApiBaseUrl } from '../../shared/http.js';
 
 
 function markInvalid(field) {
@@ -45,30 +46,45 @@ export async function renderProfileSection(container, preserved = null) {
   const models = getModels() || [];
   let pinned = [];
   try { pinned = JSON.parse(getSetting('pinnedModels') || '[]'); } catch { pinned = []; }
+  const avatarText = preserved?.profileAvatar
+    ?? (profile.profileAvatar === 'photo' ? '' : profile.profileAvatar || '');
+  const previewInner = profile.profileAvatar === 'photo'
+    ? `<img src="${escapeHtml(getApiBaseUrl())}/user/profile/avatar" alt="">`
+    : escapeHtml(avatarText || (profile.displayName || profile.username || '?').slice(0, 1).toUpperCase());
   container.innerHTML = `
     <h3>Profile</h3>
-    <p class="settings-note">Signed in as <strong>${escapeHtml(profile.username || '')}</strong>.
-    Your display name and avatar appear on your messages.</p>
-    ${field('Display name', `<input data-profile-name maxlength="80" value="${escapeHtml(preserved?.displayName ?? profile.displayName ?? '')}" placeholder="Your name">`)}
-    ${field('Avatar (emoji or initials)', `<input data-profile-avatar maxlength="8" value="${escapeHtml(preserved?.profileAvatar ?? (profile.profileAvatar === 'photo' ? '' : profile.profileAvatar || ''))}" placeholder="🙂">`)}
-    ${field('Avatar photo', `<input type="file" data-avatar-photo accept="image/png,image/jpeg,image/gif,image/webp">`)}
-    <p class="settings-note" data-avatar-status>${profile.profileAvatar === 'photo'
+    <div class="sp-profile-head">
+      <span class="sp-profile-avatar" data-avatar-preview aria-hidden="true">${previewInner}</span>
+      <p class="settings-note">Signed in as <strong>${escapeHtml(profile.username || '')}</strong>.<br>
+      Your display name and avatar appear on your messages.</p>
+    </div>
+    <div class="sp-profile-grid">
+    ${field('Display name', `<input data-profile-name maxlength="80" autocomplete="name" value="${escapeHtml(preserved?.displayName ?? profile.displayName ?? '')}" placeholder="Your name">`)}
+    ${field('Avatar (emoji or initials)', `<input data-profile-avatar maxlength="8" value="${escapeHtml(avatarText)}" placeholder="🙂">`)}
+    </div>
+    ${field('Avatar photo', `<input type="file" data-avatar-photo accept="image/png,image/jpeg,image/gif,image/webp" aria-describedby="sp-avatar-note">`)}
+    <p class="settings-note" id="sp-avatar-note" data-avatar-status>${profile.profileAvatar === 'photo'
       ? 'A photo is your avatar. Upload another to replace it, or remove it to go back to emoji/initials.'
       : 'Or upload a photo (PNG, JPEG, GIF or WebP, up to 2 MB). It is only shown to you.'}</p>
     ${profile.profileAvatar === 'photo' ? '<button type="button" class="btn-secondary" data-avatar-remove>Remove photo</button>' : ''}
     ${field('Bio', `<textarea data-profile-bio rows="3" maxlength="500" placeholder="A short line about you">${escapeHtml(preserved?.profileBio ?? profile.profileBio ?? '')}</textarea>`)}
-    <button type="button" class="btn-primary" data-profile-save>Save profile</button>
-    <h3>Change password</h3>
-    <p class="settings-note">Changing your password signs out every other session.</p>
+    <div class="sp-form-actions"><button type="button" class="btn-primary" data-profile-save>Save profile</button></div>
+    <h3 class="sp-subhead">Change password</h3>
+    <p class="settings-note">Changing your password signs out every other session, unpairs phones and revokes API tokens.</p>
+    <div class="sp-profile-grid">
     ${field('Current password', '<input type="password" data-pw-current autocomplete="current-password">')}
-    ${field('New password', '<input type="password" data-pw-new autocomplete="new-password">')}
-    <button type="button" class="btn-secondary" data-pw-save>Change password</button>
-    <h3>Default &amp; pinned models</h3>
+    ${field('New password', '<input type="password" data-pw-new autocomplete="new-password" aria-describedby="sp-pw-note">')}
+    ${field('New password again', '<input type="password" data-pw-confirm autocomplete="new-password">')}
+    </div>
+    <p class="settings-note" id="sp-pw-note">Type the new password twice so a typing mistake cannot lock you out.</p>
+    <div class="sp-form-actions"><button type="button" class="btn-secondary" data-pw-save>Change password</button></div>
+    <h3 class="sp-subhead">Default &amp; pinned models</h3>
     ${field('Default model for new chats', `<select data-default-model>
       <option value="">Last used model</option>
       ${models.map((m) => `<option value="${escapeHtml(m.id)}" ${getSetting('defaultModel') === m.id ? 'selected' : ''}>${escapeHtml(m.name || m.id)}</option>`).join('')}
     </select>`)}
-    <div data-pinned-models>
+    <p class="settings-note" id="sp-pinned-note">Pinned models sort first in the model picker. <span data-pinned-count></span></p>
+    <div data-pinned-models class="sp-pinned-models" role="group" aria-label="Pinned models" aria-describedby="sp-pinned-note">
       ${models.filter((m, i) => i < 40 || pinned.includes(m.id)).map((m) => `<label class="settings-check">
         <input type="checkbox" data-pin-model="${escapeHtml(m.id)}" ${pinned.includes(m.id) ? 'checked' : ''}>
         Pin ${escapeHtml(m.name || m.id)}</label>`).join('') || '<p class="settings-note">No models connected yet.</p>'}
@@ -157,6 +173,13 @@ export async function renderProfileSection(container, preserved = null) {
       markInvalid(currentPw.value ? newPw : currentPw);
       return;
     }
+    const confirmPw = container.querySelector('[data-pw-confirm]');
+    if (confirmPw && confirmPw.value !== newPw.value) {
+      showToast({ type: 'error', title: 'Password not changed',
+        message: 'The two new passwords do not match. Type them again.' });
+      markInvalid(confirmPw);
+      return;
+    }
     ev.currentTarget.disabled = true;
     try {
       const res = await apiPost('/auth/change-password', {
@@ -167,6 +190,8 @@ export async function renderProfileSection(container, preserved = null) {
       if (!res.ok) throw new Error(data.detail || `Change failed (${res.status})`);
       container.querySelector('[data-pw-current]').value = '';
       container.querySelector('[data-pw-new]').value = '';
+      const confirmEl = container.querySelector('[data-pw-confirm]');
+      if (confirmEl) confirmEl.value = '';
       showToast({ type: 'success', title: 'Password changed',
         message: `${data.other_sessions_revoked || 0} other session(s) signed out; `
           + 'paired devices and API tokens were revoked — re-pair your phone '
@@ -178,36 +203,51 @@ export async function renderProfileSection(container, preserved = null) {
     setSetting('defaultModel', e.target.value);
     showToast({ type: 'success', title: 'Default model saved' });
   });
+  const pinnedCount = container.querySelector('[data-pinned-count]');
+  const syncPinnedCount = () => {
+    const n = container.querySelectorAll('[data-pin-model]:checked').length;
+    if (pinnedCount) pinnedCount.textContent = n ? `${n} pinned.` : 'None pinned yet.';
+  };
+  syncPinnedCount();
   container.querySelectorAll('[data-pin-model]').forEach((box) => {
     box.addEventListener('change', () => {
       const next = [...container.querySelectorAll('[data-pin-model]:checked')]
         .map((b) => b.dataset.pinModel);
       setSetting('pinnedModels', JSON.stringify(next));
+      syncPinnedCount();
     });
+  });
+  // Live avatar preview: what you type is what your messages show.
+  const avatarInput = container.querySelector('[data-profile-avatar]');
+  const preview = container.querySelector('[data-avatar-preview]');
+  avatarInput?.addEventListener('input', () => {
+    if (!preview || profile.profileAvatar === 'photo') return;
+    preview.textContent = avatarInput.value
+      || (container.querySelector('[data-profile-name]')?.value || profile.username || '?').slice(0, 1).toUpperCase();
   });
 }
 
 const TUNING_FIELDS = [
-  ['retrievalTopK', 'TopK (chunks fetched)', 1, 50, 1],
-  ['retrievalRerankerTopK', 'Reranker TopK (kept)', 1, 50, 1],
-  ['retrievalRelevanceThreshold', 'Relevance threshold', 0, 1, 0.05],
-  ['retrievalBm25Weight', 'Keyword (BM25) weight', 0, 1, 0.05],
-  ['retrievalFullTextThreshold', 'Full-text threshold (chars)', 0, 100000, 500],
-  ['chunkSize', 'Chunk size (chars)', 200, 8000, 100],
-  ['chunkOverlap', 'Chunk overlap (chars)', 0, 2000, 50],
+  ['retrievalTopK', 'Passages fetched (TopK)', 1, 50, 1],
+  ['retrievalRerankerTopK', 'Passages kept after re-ranking', 1, 50, 1],
+  ['retrievalRelevanceThreshold', 'Passage relevance cut-off (0–1)', 0, 1, 0.05],
+  ['retrievalBm25Weight', 'Keyword vs meaning balance (0–1)', 0, 1, 0.05],
+  ['retrievalFullTextThreshold', 'Send whole document up to (characters)', 0, 100000, 500],
+  ['chunkSize', 'Passage size (characters)', 200, 8000, 100],
+  ['chunkOverlap', 'Passage overlap (characters)', 0, 2000, 50],
 ];
 
 export async function renderRetrievalTuningSection(container) {
   container.innerHTML = `
-    <h3>Retrieval tuning</h3>
-    <p class="settings-note">How knowledge retrieval ranks chunks. Preview scores
+    <h3>Search tuning</h3>
+    <p class="settings-note">How Sangam finds and ranks passages in your files. Preview scores
     sample documents with these values before you save.</p>
     ${TUNING_FIELDS.map(([key, label, min, max, step]) => field(label,
       `<input type="number" data-tuning="${key}" min="${min}" max="${max}" step="${step}"
         value="${escapeHtml(String(getSetting(key) ?? ''))}">`)).join('')}
     <label class="settings-check"><input type="checkbox" data-tuning-hybrid
-      ${getSetting('retrievalHybrid') !== false ? 'checked' : ''}> Hybrid retrieval (keyword + vector)</label>
-    ${field('Retrieval prompt template ({{CONTEXT}} / {{QUERY}})',
+      ${getSetting('retrievalHybrid') !== false ? 'checked' : ''}> Keyword + meaning search (hybrid retrieval)</label>
+    ${field('Passage prompt template ({{CONTEXT}} / {{QUERY}})',
       `<textarea data-rag-template rows="4" placeholder="Answer using this context:\\n{{CONTEXT}}\\n\\nQuestion: {{QUERY}}">${escapeHtml(getSetting('ragTemplate') || '')}</textarea>`)}
     <button type="button" class="btn-primary" data-tuning-save>Save tuning</button>
     <h4>Preview</h4>
@@ -249,7 +289,7 @@ export async function renderRetrievalTuningSection(container) {
       markInvalid(container.querySelector('[data-rag-template]'));
       return;
     }
-    showToast({ type: 'success', title: 'Retrieval tuning saved' });
+    showToast({ type: 'success', title: 'Search tuning saved' });
   });
   container.querySelector('[data-preview-run]').addEventListener('click', async (ev) => {
     if (ev.currentTarget.disabled) return;
@@ -275,7 +315,7 @@ export async function renderRetrievalTuningSection(container) {
       out.innerHTML = data.results?.length
         ? `<ul>${data.results.map((r) => `<li><strong>${escapeHtml(r.title)}</strong>
             score ${r.score} · coverage ${r.coverage} · ${escapeHtml(r.mode)}</li>`).join('')}</ul>`
-        : '<p>No documents passed the relevance threshold.</p>';
+        : '<p>No documents passed the relevance cut-off.</p>';
     } catch (err) { out.textContent = `Preview failed: ${err.message}`; }
     finally { ev.currentTarget.disabled = false; }
   });
