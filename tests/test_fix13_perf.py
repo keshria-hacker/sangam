@@ -492,4 +492,6 @@ def test_first_load_budget_and_no_dead_import():
                     for p in files)
     # FIX13 seam measured 448,856 merged (was 462,211 before the
     # seam; surface CSS lazy-loads async, budget 455,000).
-    assert source_gz <= 450_200, source_gz
+    # FIX14 seam measured 450,246 merged (UI/content placement CSS;
+    # budget 455,000 unchanged).
+    assert source_gz <= 451_000, source_gz
