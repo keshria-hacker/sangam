@@ -300,6 +300,15 @@ def _bounded_limit(limit: Any, default: int, maximum: int) -> int:
     return max(1, min(value, maximum))
 
 
+def _scrub_detail(text: Any) -> str:
+    # FIX9-JARVIS: failure detail is executor/provider error text
+    # stored, reported in the morning and told aloud — scrub it
+    # like every other telling surface.
+    from .agent_runtime.approval import _scrub_preview_text
+
+    return _scrub_preview_text(str(text or ""))[:2000]
+
+
 def item_out(item: NightItem) -> dict[str, Any]:
     return {
         "id": item.id, "kind": item.kind, "title": item.title,
@@ -307,7 +316,8 @@ def item_out(item: NightItem) -> dict[str, Any]:
         "budget_usd_cap": item.budget_usd_cap, "status": item.status,
         "night_date": item.night_date,
         "run_after": item.run_after.isoformat() if item.run_after else None,
-        "automation_id": item.automation_id, "detail": item.detail,
+        "automation_id": item.automation_id,
+        "detail": _scrub_detail(item.detail),
         "model_invoked": bool(item.model_invoked),
         "created_at": item.created_at.isoformat() if item.created_at else None,
         "started_at": item.started_at.isoformat() if item.started_at else None,
@@ -740,7 +750,7 @@ async def _run_one_locked(db: Any, item: NightItem, now: datetime,
                        NightItem.status == "running",
                        NightItem.claim_token == token)
                 .values(status="failed",
-                        detail=f"It did not finish: {str(exc)[:400]}",
+                        detail=_scrub_detail(f"It did not finish: {exc}"),
                         finished_at=_naive_utc(None),
                         updated_at=_naive_utc(None)))
             await db.commit()
@@ -786,7 +796,8 @@ async def _execute_claimed(db: Any, item_id: str, user_id: str,
             detail = _done_detail(kind, result)
     except Exception as exc:  # noqa: BLE001 — plain failure, reported
         status = "failed"
-        detail = (f"It did not finish: {str(exc)[:400]}" if str(exc)
+        detail = (_scrub_detail(f"It did not finish: {exc}")
+                  if str(exc)
                   else "It did not finish.")
         with contextlib.suppress(Exception):
             await db.rollback()
@@ -804,7 +815,7 @@ async def _execute_claimed(db: Any, item_id: str, user_id: str,
         update(NightItem)
         .where(NightItem.id == item_id, NightItem.status == "running",
                NightItem.claim_token == token)
-        .values(status=status, detail=detail[:2000],
+        .values(status=status, detail=_scrub_detail(detail),
                 model_invoked=model_invoked, finished_at=_naive_utc(None),
                 updated_at=_naive_utc(None)))
     await db.commit()
@@ -896,7 +907,8 @@ async def run_due(db: Any, *, now: datetime | None = None, limit: int = 20,
                 await db.rollback()
             results.append({"id": item.id, "title": item.title,
                             "status": "failed",
-                            "detail": f"It did not finish: {str(exc)[:300]}"})
+                            "detail": _scrub_detail(
+                    f"It did not finish: {exc}")})
     reports = await _tell_finished_nights(db, moment)
     return {"ran": results, "held_for_quiet_hours": held,
             "recovered_interrupted": recovered, "reports_told": reports,

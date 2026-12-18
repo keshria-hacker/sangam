@@ -169,8 +169,12 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
             else:
                 out[name] = scrub_payload(item, name)
         return out
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, (list, tuple, set, frozenset)):
+        # FIX9-JARVIS: a set fell through to json default=str at
+        # journal time, repr and all secrets included.
         return [scrub_payload(item, _key) for item in value]
+    if isinstance(value, (bytes, bytearray)):
+        return f"[{len(value)} bytes]"  # FIX9-JARVIS: repr leaked
     if isinstance(value, str) and _key not in _CONTENT_KEYS:
         if re.match(r"^(sk-[A-Za-z0-9_-]{16,}|Bearer\s+\S{16,}|"
                     r"gh[pousr]_[A-Za-z0-9]{20,})$", value.strip()):
@@ -178,9 +182,13 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
         # FIX3-REL: embedded labelled/quoted credentials inside a
         # longer string (a header blob, a JSON config) were journaled
         # verbatim; the canonical scrub knows those shapes now.
-        from .response_events import redact_secrets  # noqa: PLC0415
+        # FIX9-JARVIS: journal strings used only the canonical
+        # set, so password1=/password-is/Digest/card forms the
+        # approval preview knew were journaled (and handed to the
+        # model by get_workflow) verbatim. One scrubber.
+        from .agent_runtime.approval import _scrub_preview_text
 
-        scrubbed = redact_secrets(value)
+        scrubbed = _scrub_preview_text(value)
         # FIX6-JARVIS: JSON-quoted "Authorization": "Token …" —
         # the canonical header pattern needs the bare colon form,
         # so a workflow definition_json journaled it verbatim.
@@ -402,15 +410,19 @@ async def journal_record(user_id: str, **kwargs: Any) -> str | None:
 
 def entry_out(entry: UndoJournalEntry) -> dict[str, Any]:
     """Public shape: no payload (snapshots are not list output)."""
+    # FIX9-JARVIS: legacy label/error rows predate scrubbing; an
+    # undo failure reason can carry the provider error verbatim.
+    from .agent_runtime.approval import _scrub_preview_text
+
     return {
         "id": entry.id,
         "action": entry.action,
         "surface": entry.surface,
-        "label": entry.label,
+        "label": _scrub_preview_text(entry.label or ""),
         "inverse_kind": entry.inverse_kind,
         "status": entry.status,
         "actor": entry.actor,
-        "error": entry.error or "",
+        "error": _scrub_preview_text(entry.error or ""),
         "created_at": entry.created_at.isoformat()
         if entry.created_at else None,
         "undone_at": entry.undone_at.isoformat()
@@ -1551,7 +1563,9 @@ async def undo_entry(db: AsyncSession, user_id: str,
         if fresh is not None and fresh.status == "undoing":
             fresh.status = "pending"
             fresh.updated_at = _now()
-            fresh.error = str(exc)
+            from .agent_runtime.approval import _scrub_preview_text
+
+            fresh.error = _scrub_preview_text(str(exc))[:500]
             await db.commit()
         raise
     except Exception as exc:  # noqa: BLE001 — plain words, retryable
@@ -1560,7 +1574,10 @@ async def undo_entry(db: AsyncSession, user_id: str,
         if fresh is not None and fresh.status == "undoing":
             fresh.status = "pending"
             fresh.updated_at = _now()
-            fresh.error = f"Undo failed: {exc}"
+            from .agent_runtime.approval import _scrub_preview_text
+
+            fresh.error = _scrub_preview_text(
+                f"Undo failed: {exc}")[:500]
             await db.commit()
         raise UndoError(f"Undo failed: {exc}. Nothing was marked "
                         "undone; you can try again.") from exc
