@@ -153,8 +153,26 @@ def select_tools(
     module docstring); when the embedding raises, the whole offered
     set is returned with ``fallback=True``.
     """
-    offered = [str(c.get("name", "")) for c in candidates if c.get("name")]
-    cap = max(1, int(max_tools))
+    # FIX9-JARVIS: duplicate names were offered/selected repeatedly
+    # (one tool ate the whole cap) and a nameless candidate shifted
+    # every description vector one place, so tools were ranked by
+    # another tool's description. First occurrence wins; the
+    # description list is built from the same deduped rows.
+    rows: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for c in candidates or []:
+        if not isinstance(c, dict):
+            continue
+        name = str(c.get("name", "") or "")
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        rows.append(c)
+    offered = [str(c.get("name", "")) for c in rows]
+    try:
+        cap = max(1, int(max_tools))
+    except (TypeError, ValueError, OverflowError):
+        cap = DEFAULT_MAX_TOOLS_PER_TURN  # FIX9: nan/inf/str crashed
     if len(offered) <= cap:
         return {"selected": list(offered), "scores": {}, "narrowed": False,
                 "fallback": False, "offered": offered}
@@ -173,7 +191,7 @@ def select_tools(
         desc_texts = [
             _description_text(str(c.get("name", "")),
                               str(c.get("description", "") or ""))
-            for c in candidates
+            for c in rows
         ]
         missing = [text for text in desc_texts
                    if not cacheable or text not in _DESC_VECTOR_CACHE]

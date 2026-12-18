@@ -223,7 +223,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             # FIX8-CHAT: 'note down …' / 'make a note of …' saved
             # the filler as the note text ('down buy milk').
             filler = re.match(
-                r"(?:about|on|regarding|down|of)\s+(.+)$",
+                # FIX9-JARVIS: "note down: buy milk" saved
+                # "down: buy milk" (colon after the filler).
+                r"(?:about|on|regarding|down|of)[:\s]+(.+)$",
                               text, flags=re.IGNORECASE)
             if filler:
                 text = filler.group(1).strip()
@@ -279,6 +281,8 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                             else 60 * 24)
         if not 1 <= minutes <= 60 * 24 * 366:
             return None
+        if _SECOND_TIME_RE.search(lead.group(3)):
+            return None  # FIX9-JARVIS compound stated times
         return {"command": "reminder",
                 "title": lead.group(3).strip()[:200],
                 "due": {"kind": "in_minutes", "minutes": minutes}}
@@ -291,6 +295,8 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
         hour = _hour24(hour, lead.group(4))
         if hour is None or minute >= 60:
             return None
+        if _SECOND_TIME_RE.search(lead.group(5)):
+            return None  # FIX9-JARVIS compound stated times
         return {"command": "reminder",
                 "title": lead.group(5).strip()[:200],
                 "due": {"kind": "day_at",
@@ -304,6 +310,8 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
         minute = int(lead.group(2) or 0)
         if hour is None or minute >= 60:
             return None
+        if _SECOND_TIME_RE.search(lead.group(4)):
+            return None  # FIX9-JARVIS compound stated times
         return {"command": "reminder",
                 "title": lead.group(4).strip()[:200],
                 "due": {"kind": "next_at", "hour": hour,
@@ -356,6 +364,12 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                 return None  # stated time is invalid (FIX6-JARVIS)
     if not title:
         return None
+    # FIX9-JARVIS: two stated times ("call in 2 hours tomorrow",
+    # "call tomorrow in 2 hours", "call at 5 pm in 2 hours") kept
+    # one and buried the other in the title, so the reminder fired
+    # at a time he did not ask for. Compound belongs to the model.
+    if due["kind"] != "none" and _SECOND_TIME_RE.search(title):
+        return None
     if due["kind"] == "none" and _UNSUPPORTED_TIME_RE.search(title):
         # FIX7-JARVIS: a stated time this grammar cannot honour
         # ("on Friday", "tonight", "in 2 weeks", "at 17:00",
@@ -369,6 +383,12 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
 # Time phrases a person plainly stated that the instant grammar
 # does not parse. Weekday names only count with a time preposition
 # or at the end, so "call Friday's client" stays a plain reminder.
+_SECOND_TIME_RE = re.compile(
+    r"(?:\b(?:tomorrow|today)(?!'s)\b"
+    r"|\bin\s+\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|days?)\b"
+    r"|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b)",
+    re.IGNORECASE)
+
 _RECURRING_RE = re.compile(
     r"(?:\bevery\s+(?:day|morning|afternoon|evening|night|week|"
     r"month|weekday|monday|tuesday|wednesday|thursday|friday|"
@@ -407,7 +427,13 @@ _UNSUPPORTED_TIME_RE = re.compile(
     r"|\bin\s+(?:half\s+an|a\s+few|a\s+couple(?:\s+of)?)\s+"
     r"(?:minutes?|hours?)\b"
     r"|\bin\s+\d+\.\d+\s*(?:minutes?|hours?)\b"
-    r"|\bafter\s+(?:lunch|dinner|breakfast)\b)",
+    r"|\bafter\s+(?:lunch|dinner|breakfast)\b"
+    # FIX9-JARVIS: "on 5th" (ordinal date) and a stated time buried
+    # mid-title ("call in 2 hours and email mom" — the time is not
+    # at the end, so nothing was honoured) saved no-time reminders.
+    r"|\bon\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b"
+    r"|\bin\s+\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|days?)\b"
+    r"|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b)",
     re.IGNORECASE)
 
 
