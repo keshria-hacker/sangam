@@ -1106,6 +1106,13 @@ async function loadMine(bodyEl) {
           } else if (turningOn && data.deduplicated) {
             showToast({ type: 'success',
               title: 'Already shared — the first link still works' });
+          } else if (turningOn) {
+            // FIX5-SEC: the link is shown once (only its hash is
+            // stored), so an already-shared agent cannot re-show
+            // it. Sharing is on and the first link still works.
+            showToast({ type: 'success',
+              title: 'Sharing is on — the first link still works',
+              message: 'Links are shown once. Turn sharing off and on again for a new link.' });
           } else {
             showToast({ type: 'success', title: 'Sharing off — link revoked' });
           }

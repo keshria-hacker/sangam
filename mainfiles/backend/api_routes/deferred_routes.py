@@ -302,9 +302,18 @@ async def revoke_share(note_id: str, db: AsyncSession = Depends(get_db),
 @public_router.get("/notes/shared/{token}", response_class=HTMLResponse)
 async def shared_note_page(token: str, db: AsyncSession = Depends(get_db)):
     note = await note_for_share_token(db, token)
+    # FIX5-SEC: private/no-store/no-referrer/noindex headers,
+    # like the shared-chat and published-page siblings — this
+    # page's URL carries a live bearer token, so it must not be
+    # cached, indexed, or leaked as a Referer.
+    headers = {
+        "Cache-Control": "private, no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Robots-Tag": "noindex, nofollow, noarchive",
+    }
     if note is None:
         return HTMLResponse("<h1>Link expired or revoked</h1>",
-                            status_code=404)
+                            status_code=404, headers=headers)
     title = html_lib.escape(note.title)
     body = html_lib.escape(note.body).replace("\n", "<br>")
     return HTMLResponse(
@@ -313,7 +322,7 @@ async def shared_note_page(token: str, db: AsyncSession = Depends(get_db)):
         "max-width:42rem;margin:2rem auto;padding:0 1rem;line-height:1.6'>"
         f"<h1>{title}</h1><p>{body}</p>"
         "<p style='color:#666'>Shared from Sangam. Read-only.</p>"
-        "</body></html>")
+        "</body></html>", headers=headers)
 
 
 @router.get("/activity")

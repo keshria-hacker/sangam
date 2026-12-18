@@ -106,6 +106,35 @@
   fix4 reliability/jarvis, executor, artifact KV). Record:
   `docs/planning/fix5/RELIABILITY.md`. Owner retest pending, no
   zero-defect claim.
+## Fix-and-perfect round 5 — FIX5-SEC security hunt (2026-12-18)
+- Security hunt, no new features/tools/functions/settings, counts
+  729/4/0, phases stopped, no push: workflow `webhook_secret`
+  Fernet-encrypted at rest (`enc:v1:`, String(255)) and agent
+  `share_token` SHA-256 hashed (`sha256:`, String(80)) — schema
+  decision recorded (keep column names, widen, prefix; Alembic
+  `f5sec1a2b3c4`, 73 revisions; startup sweep + first-use
+  upgrade keep legacy signed webhooks/share links working;
+  create fails closed without MASTER_KEY, unshown mints store
+  none; share link shown once); shared-agent card moved to the
+  public router (it required sign-in, so recipients could not
+  open it) with private headers; `/docs`+`/redoc`+`/openapi.json`
+  and detailed `/health` loopback-only (peer + Host, so LAN and
+  DNS-rebinding callers get 404 / plain liveness; pairing and
+  phone health probes unaffected); forgot-password reset token
+  shown only to a trusted-loopback caller in development (any
+  LAN/rebinding caller could mint one and take the account in
+  the default development install), vague uniform answer +
+  timing burn otherwise, new token invalidates earlier ones;
+  error-body `detail` secret-scrubbed like the envelope (it rode
+  verbatim); scrub catches sshpass/mysql CLI passwords,
+  `--password <value>`, long `?key=`, bare Fernet keys, age
+  secret keys; shared-note page private/no-store/no-referrer
+  headers; session/CSRF cookies `Secure` on LAN TLS/https, not
+  only production; CSRF entry-point list covers `/api/v1` auth
+  spellings. Tests: test_fix5_security 11 new; affected subsets
+  75 + 123 + 4 + 13 + 84 passed (isolated `/dev/shm/f5sec`).
+  Record: `docs/planning/fix5/SECURITY.md`. Owner retest
+  pending, no push.
 
 ## Fix-and-perfect round 4 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice, Jarvis, screens CLS, speed, reliability, security, blackbox), 92 numbered defects/fix groups merged (chat/voice 28, Jarvis 37, screens 7 CLS groups, speed 3, reliability 4 groups, security 12, blackbox 1), phases stopped, no new features, counts 729/4/0, local only, no push. Seam: local-model plain next-step words survive provider-error normalisation (+1 regression test), health plain-error pins, telling boundary re-base, duplication audit Alembic 72, first-load pins re-based to merged measured truth, encoding/ruff probe cleanup, tabs fixture parseSSE-cancel tolerance. Milestone 9,443 passed-equivalent / 0 genuine / 112 skipped of 9,580 collected (24 round-robin sections over 703 top-level files + integration 42/42 reconciled: raw 9,397 passed / 39 failed / 31 errors / 112 skipped of 9,579 — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 14 seam/shape failures fixed and delta-verified, 31 disk-full split-run errors in section 7 proven green standalone in the delta set, +1 seam regression test after the raw run; no single green full run claimed); tabs 406 PASS, smoke 155 PASS, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 72 (head `f3undo1a2b3`) / 186 JS / 709 test files (703 top-level) / 30 tabs / 94 tools / 46 step types / 181 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 436,313 B gz source (325,270 B served wire after JS/HTML/CSS comment-strip, -20% vs round 3 wire 406,568; budget 455,000, 18,687 B headroom). Records `docs/planning/fix4/*.md`. Owner retest pending; no zero-defect claim.
