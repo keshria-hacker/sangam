@@ -145,6 +145,14 @@ _TOOL_INTENT_WORDS = frozenset({
     "currently", "price", "prices", "stock", "stocks", "score",
     # FIX11-CHAT: booking/rain/win are tool/live-info asks too.
     "book", "flight", "hotel", "ticket", "rain", "win",
+    # FIX13-CHAT: message/call/buy/order/pay/timer/paint/merge
+    # and live snow/temperature/traffic asks stripped the loop,
+    # so the tiny model answered them from memory. "reminders"
+    # stemmed to reminder, never the listed "remind".
+    "message", "call", "buy", "order", "pay", "transfer",
+    "timer", "alarm", "paint", "transcribe", "merge", "snow",
+    "temperature", "traffic", "reminder", "song", "video",
+    "record", "lock", "text", "whatsapp",
 })
 
 _IRREGULAR_INTENT = {"won": "win", "sent": "send", "wrote": "write",

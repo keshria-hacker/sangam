@@ -155,7 +155,15 @@ def _clean_for_tts(text: str) -> str:
                   and not m.group(1)[:1].isdigit()
                   else m.group(0), text)
     text = re.sub(r"https?://\S+", _spoken_link, text)
+    # FIX13-CHAT: table edge pipes became leading/trailing commas
+    # (", Name , City ,") and emoji were spoken by name.
+    text = re.sub(r"(?m)^\s*\|\s*", "", text)
+    text = re.sub(r"(?m)\s*\|\s*$", "", text)
     text = text.replace("|", ", ")
+    text = re.sub(r"\s+,", ",", text)
+    text = re.sub(r"(?:,\s*){2,}", ", ", text)
+    text = re.sub(
+        r"[\U0001F000-\U0001FAFF☀-➿️‍]+", " ", text)
     text = re.sub(r"([A-Za-z0-9])_(?=[A-Za-z0-9])", r"\1 ", text)
     text = re.sub(r"^#{1,6}\s*", "", text, flags=re.M)
     text = re.sub(r"[*_~]{1,3}", "", text)

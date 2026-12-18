@@ -526,6 +526,10 @@ async def acknowledge_all(
     # silently lost them.
     prefs, _blob = await load_prefs(db, user_id)
     moment = _naive_utc(now)
+    # FIX13-CHAT: telling/source switched off hides tellings in
+    # the digest, but ack-all still dismissed them unseen.
+    if not prefs["enabled"]:
+        return 0
     rows = (await db.execute(select(TellingEvent).where(
         TellingEvent.user_id == user_id,
         TellingEvent.status == "pending",
@@ -533,6 +537,8 @@ async def acknowledge_all(
     count = 0
     for event in rows:
         if importance is not None and event.importance != importance:
+            continue
+        if not prefs["sources"].get(event.source, True):
             continue
         if not _is_deliverable(event, prefs, moment):
             continue
@@ -1194,7 +1200,11 @@ async def what_needs_me(
                      and e.source in ("job", "automation", "budget")],
         "reminders": [e for e in deliverable if e.source == "reminder"],
         "deadlines": [e for e in deliverable if e.source == "calendar"],
-        "updates": [e for e in deliverable if e.importance == "info"],
+        # FIX13-CHAT: an info reminder/calendar/approval listed
+        # in its own section AND Updates, double-counted.
+        "updates": [e for e in deliverable if e.importance == "info"
+                    and e.source not in ("approval", "reminder",
+                                         "calendar")],
     }
     labels = {
         "approvals": "Waiting for your approval",
