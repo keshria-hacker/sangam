@@ -114,9 +114,18 @@ _write_locks: dict[str, asyncio.Lock] = {}
 
 @asynccontextmanager
 async def artifact_kv_write_lock(artifact_id: str) -> AsyncIterator[None]:
-    lock = _write_locks.setdefault(str(artifact_id), asyncio.Lock())
-    async with lock:
-        yield
+    key = str(artifact_id)
+    lock = _write_locks.setdefault(key, asyncio.Lock())
+    try:
+        async with lock:
+            yield
+    finally:
+        # FIX5-REL: forget idle locks (night cap-lock precedent) —
+        # the dict otherwise grew one entry per artifact ever
+        # touched, forever, in a long-lived desktop process.
+        if (not lock.locked() and not getattr(lock, "_waiters", None)
+                and _write_locks.get(key) is lock):
+            _write_locks.pop(key, None)
 
 
 LIMITS = {

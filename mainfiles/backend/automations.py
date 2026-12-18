@@ -1192,13 +1192,22 @@ async def _claim_run_lease(db: Any, auto_id: str) -> str | None | bool:
     token = f"lease-{uuid.uuid4().hex}"
     now = _lease_now()
     stale_before = now - timedelta(seconds=_LEASE_TTL_SECONDS)
+    # FIX6-REL: an implausibly future heartbeat (corrupt row, clock
+    # set far ahead then corrected) was never "older than the TTL",
+    # so the automation was refused as already-running forever.
+    # A heartbeat more than one TTL in the future cannot be a live
+    # holder renewing on this clock, so it is claimable too. A
+    # holder whose clock is merely minutes ahead still holds: its
+    # renewals keep landing inside the window.
+    future_after = now + timedelta(seconds=_LEASE_TTL_SECONDS)
     try:
         result = await db.execute(
             update(Automation)
             .where(Automation.id == auto_id,
                    or_(Automation.running_token.is_(None),
                        Automation.running_since.is_(None),
-                       Automation.running_since < stale_before))
+                       Automation.running_since < stale_before,
+                       Automation.running_since > future_after))
             .values(running_token=token, running_since=now))
         if result.rowcount:
             await db.commit()
@@ -1324,7 +1333,15 @@ async def execute_automation(auto: Any, db: Any,
             except Exception:  # noqa: BLE001 — execution reads scalars
                 pass
             try:
-                bind = db.get_bind()
+                # FIX7-BB (live mini-model test): db.get_bind() on an
+                # AsyncSession returns the sync Engine, and
+                # AsyncSession(bind=sync) raises "AsyncEngine
+                # expected" — every heartbeat failed, so a long run's
+                # lease was never renewed. db.bind is the AsyncEngine.
+                bind = getattr(db, "bind", None) or db.get_bind()
+                from sqlalchemy.ext.asyncio import AsyncEngine  # noqa: PLC0415
+                if not isinstance(bind, AsyncEngine):
+                    bind = None
             except Exception:  # noqa: BLE001 — TTL bounds the lease
                 bind = None
             if bind is not None:

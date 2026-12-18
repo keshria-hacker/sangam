@@ -2,11 +2,16 @@
 <html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
 <title>Sangam — Universal AI Chat Platform</title>
 <meta name="description" content="One interface for every LLM provider. Chat, compare and build with OpenAI, Anthropic, NVIDIA NIM, Ollama and more." />
 
-<!-- Fonts (self-hosted — no CDN dependency) -->
+<!-- Fonts (self-hosted — no CDN dependency). FIX6: preload the
+     faces first paint uses, so text/icons do not swap width
+     after paint and shift tabs and headings. -->
+<link rel="preload" href="assets/fonts/Inter-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/Sora-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fontawesome/webfonts/fa-solid-900-subset.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts/fonts.css">
 
 <!-- Icons (self-hosted Font Awesome 6.5.1 — no CDN dependency).
@@ -37,7 +42,7 @@
 <link rel="search" type="application/opensearchdescription+xml" title="Sangam" href="/api/opensearch.xml">
 <link rel="icon" href="favicon.ico">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
-<meta name="theme-color" content="#121315">
+<meta name="theme-color" content="#F3EDE0">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -75,7 +80,7 @@ if (location.protocol === 'file:') {
   </button>
   <div class="mobile-brand">
     <span class="logo-mark mobile-logo-mark" aria-hidden="true">
-      <img src="assets/logo.png" alt="" class="app-logo">
+      <img src="assets/logo.png" width="256" height="256" alt="" class="app-logo">
     </span>
     <span>Sangam</span>
   </div>
@@ -101,7 +106,7 @@ if (location.protocol === 'file:') {
   </button>
 
   <!-- ============ SIDEBAR ============ -->
-  <aside class="sidebar" id="sidebar">
+  <aside class="sidebar" id="sidebar" aria-label="Chats and profile">
     <div class="sidebar-inner">
 
       <!-- D-SB-15: the brand is plain, non-interactive branding now —
@@ -115,7 +120,7 @@ if (location.protocol === 'file:') {
       <div class="sidebar-header">
         <div class="brand">
           <span class="logo-mark sidebar-logo-mark" aria-hidden="true">
-            <img src="assets/logo.png" alt="Sangam logo" class="app-logo">
+            <img src="assets/logo.png" width="256" height="256" alt="Sangam logo" class="app-logo">
           </span>
           <span class="brand-name">Sangam</span>
         </div>
@@ -301,7 +306,7 @@ if (location.protocol === 'file:') {
         <div class="welcome-screen" id="welcomeScreen">
           <div class="welcome-mark">
             <span class="logo-mark welcome-logo-mark" aria-hidden="true">
-              <img src="assets/logo.png" alt="" class="app-logo">
+              <img src="assets/logo.png" width="256" height="256" alt="" class="app-logo">
             </span>
           </div>
           <h1 data-i18n="welcome_title">Where should we start?</h1>
@@ -473,6 +478,7 @@ if (location.protocol === 'file:') {
           </button>
           <button type="button" class="send-btn hidden" id="stopBtn" title="Stop generating" aria-label="Stop generating" data-i18n-aria="stop" data-i18n-title="stop"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
           <div class="composer-more" id="composerMore" hidden>
+          <p class="composer-more-group">Next reply</p>
           <div class="composer-popover-wrap">
             <button type="button" class="pill-control" id="modeBtn" title="Mode — how the next reply is made: plain chat, reasoning, tools, research, or open another workspace" aria-expanded="false" aria-controls="modePopover">
               <i class="fa-solid fa-comment" aria-hidden="true"></i><span data-i18n="chat">Chat</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
@@ -491,6 +497,7 @@ if (location.protocol === 'file:') {
             </button>
             <div class="composer-popover hidden" id="tunePopover" role="group" aria-label="Generation tuning"></div>
           </div>
+          <p class="composer-more-group">This chat</p>
           <button type="button" class="pill-control toggle-pill" id="voiceSessionBtn" aria-pressed="false" title="Voice conversation — speak to Sangam and hear replies read aloud, with the same tools as typed chat. No wake word: the microphone is only on while you speak.">
             <i class="fa-solid fa-microphone" aria-hidden="true"></i><span data-voice-session-label>Voice conversation</span>
           </button>
@@ -515,9 +522,11 @@ if (location.protocol === 'file:') {
             </select>
           </label>
           <button type="button" class="pill-control chat-project-source" id="chatProjectSource" aria-haspopup="dialog" hidden>Project source</button>
-          <span class="composer-provider" id="chatProviderNotice" hidden></span>
-          <span class="composer-usage" title="Requests counted by Sangam in the last hour, against each provider's hourly cap">Usage this hour <span class="approval-strip-pill" data-plan-pill hidden></span></span>
-          <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
+          </div>
+          <div class="composer-meta">
+            <span class="composer-provider" id="chatProviderNotice" hidden></span>
+            <span class="composer-usage" title="Requests counted by Sangam in the last hour, against each provider's hourly cap"><span class="approval-strip-pill" data-plan-pill hidden></span></span>
+            <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
           </div>
         </div>
       </div>
@@ -619,8 +628,10 @@ if (location.protocol === 'file:') {
           <button type="button" class="pill-control toggle-pill" data-chat-field="chatTemporaryBtn" aria-pressed="false" title="Temporary chat — start a conversation that is never saved">
                 <i class="fa-solid fa-ghost" aria-hidden="true"></i><span data-i18n="temporary">Temporary</span>
               </button>
-              <span class="composer-provider" data-chat-field="chatProviderNotice" hidden></span>
-              <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
+              </div>
+              <div class="composer-meta">
+                <span class="composer-provider" data-chat-field="chatProviderNotice" hidden></span>
+                <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
               </div>
             </div>
           </div>
@@ -641,7 +652,7 @@ if (location.protocol === 'file:') {
     <!-- Inspector panel placeholder: aria-controls targets must exist
          before the lazy inspector module loads (P26 milestone seam);
          ensurePanel() fills this element on first use. -->
-    <aside id="inspectorPanel" class="inspector-panel hidden"></aside>
+    <aside id="inspectorPanel" class="inspector-panel hidden" aria-label="Details panel"></aside>
     </div><!-- /workspace-content -->
 
   </main>
@@ -660,7 +671,7 @@ if (location.protocol === 'file:') {
       <div class="spinner-dot"></div>
     </div>
     <span class="logo-mark auth-logo-mark" aria-hidden="true">
-      <img src="assets/logo.png" alt="Sangam" class="auth-logo app-logo">
+      <img src="assets/logo.png" width="256" height="256" alt="Sangam" class="auth-logo app-logo">
     </span>
     <p class="auth-loading-text" id="authLoadingText" role="status" data-i18n="connecting">Connecting to Sangam…</p>
     <p class="auth-loading-sub" id="authLoadingSub">Establishing secure connection&hellip;</p>
@@ -688,7 +699,7 @@ if (location.protocol === 'file:') {
     </div>
     <div class="auth-welcome-main">
     <p class="auth-welcome-om" aria-hidden="true">ॐ</p>
-    <p class="auth-welcome-greeting" id="authWelcomeGreeting">नमस्ते · Namaste</p>
+    <h1 class="auth-welcome-greeting" id="authWelcomeGreeting">नमस्ते · Namaste</h1>
     <p class="auth-welcome-tagline" id="authWelcomeTagline">Sangam means a confluence — many languages, many models, one place.</p>
     <div class="auth-welcome-langrow">
       <label for="authWelcomeLang" id="authWelcomeLangLabel">Language</label>
@@ -701,7 +712,7 @@ if (location.protocol === 'file:') {
     <section class="auth-stage auth-stage--auth hidden" id="authSigninStage" aria-labelledby="authTitle">
     <p class="auth-back-row hidden" id="authBackRow"><button type="button" class="auth-link-btn" id="authBackToWelcome">← Back to welcome</button></p>
     <span class="logo-mark auth-logo-mark" aria-hidden="true">
-      <img src="assets/logo.png" alt="Sangam" class="auth-logo app-logo">
+      <img src="assets/logo.png" width="256" height="256" alt="Sangam" class="auth-logo app-logo">
     </span>
     <p class="auth-kicker" data-i18n="private_workspace">Your private AI workspace</p>
     <h1 id="authTitle">Sign in to Sangam</h1>
@@ -816,7 +827,8 @@ if (location.protocol === 'file:') {
      highlight.js is lazy-loaded by shared/markdown.js on first code
      block (P11-PERF ensureHighlight), not fetched on first load. -->
 <script defer src="js/vendor/marked.min.js"></script>
-<script src="js/vendor/purify.min.js"></script>
+<!-- FIX2-PERF: defer like marked; only module code reads DOMPurify. -->
+<script defer src="js/vendor/purify.min.js"></script>
 
 <!-- Global DOM helpers (needed by all ES modules) -->
 <script>

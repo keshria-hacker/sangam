@@ -175,8 +175,15 @@ def test_executor_same_file_mutations_serialized():
     from backend.tools.registry import ToolRegistry
     from backend.tools.schemas import ToolCall, ToolDefinition
 
+    active = 0
+    max_active = 0
+
     async def handler(path: str, content: str):
-        await asyncio.sleep(0)
+        nonlocal active, max_active
+        active += 1
+        max_active = max(max_active, active)
+        await asyncio.sleep(0.01)
+        active -= 1
         # Real write_file contract shape (SG-0282): the semantic
         # validator requires path + size, so the stub returns them.
         return {"ok": True, "path": path, "size": len(content)}
@@ -197,10 +204,9 @@ def test_executor_same_file_mutations_serialized():
                  arguments={"path": "same.txt", "content": "two"}),
     ]))
     assert all(not r.is_error for r in results)
-    # P20-AUTO-AGENT: locks key by the resolved file path, so every
-    # spelling of one file serialises on the same lock.
-    assert len(executor._mutation_locks) == 1
-    assert next(iter(executor._mutation_locks)).endswith("same.txt")
+    assert max_active == 1  # same file serialised on one lock
+    # FIX5-REL: idle mutation locks drain instead of growing forever.
+    assert executor._mutation_locks == {}
 
 
 # --- cost meter --------------------------------------------------------------

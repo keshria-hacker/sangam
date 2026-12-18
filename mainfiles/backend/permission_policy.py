@@ -37,11 +37,43 @@ from typing import Any
 # presence of a scary word, so `rm -rf ./build` stays allowed.
 # ---------------------------------------------------------------------------
 
+# FIX7-JARVIS: dot/home/system targets in every spelling a shell
+# accepts (./, ../, ./*, ~/*, ${HOME}/., /etc/., /etc/*,
+# /home/<user>/*) bypassed the FIX6 list, which named only the
+# bare forms. Scoped paths (./build, /home/user/project, /tmp/x)
+# stay allowed: a target below must be the whole directory (or
+# its whole contents via /*), never a named child.
+_SYSTEM_ROOTS = (r"(?:etc|usr|var|bin|sbin|boot|root|opt|lib|lib64|"
+                 r"srv|mnt|media|sys|proc|dev)")
+_RM_TARGET = (
+    r"(?:/(?:\*|\.)?|~[A-Za-z0-9_-]*(?:/(?:\*|\.)?)?"
+    r"|\$(?:HOME|\{HOME\})(?:/(?:\*|\.)?)?"
+    r"|\.\./?|\.(?:/(?:\*|\.)?)?|\.\*(?:/\*)?"
+    r"|(?:\.\./)+\.\.(?:/(?:\*|\.)?)?"
+    r"|(?:\.\./)+\*|\*"
+    r"|/home(?:/[^/\s'\"]+)?(?:/(?:\*|\.)?)?"
+    r"|/" + _SYSTEM_ROOTS + r"(?:/(?:\*|\.)?)?)")
+_RM_FLAG = r"(?:-[a-zA-Z]*[rf][a-zA-Z]*\b|--recursive\b|--force\b)"
+_CHMOD_TARGET = (
+    r"(?:/|~[A-Za-z0-9_-]*/?|\$(?:HOME|\{HOME\})/?"
+    r"|\./?|\.\./?"
+    r"|/home(?:/[^/\s'\"]+)?/?"
+    r"|/" + _SYSTEM_ROOTS + r"/?)")
+_GIT_FORCE = (r"(?:--force(?!-with-lease)\b"
+              r"|(?<![-\w])-[a-zA-Z]*f[a-zA-Z]*\b)")
+_GIT_DEFAULT = r"(?<![\w/-])(?:main|master)(?![\w/-])"
+
 DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     (
         "destructive-bash/rm-root",
-        re.compile(r"\brm\b[^;&|]*-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\b[^;&|]*"
-                   r"(^|[\s'\"])(/|/\*|~|~/|\$HOME|\$HOME/)(\s|;|$|'|\")"),
+        # Flag before target, or target before flag (GNU rm
+        # permutes options: `rm / -rf` really is recursive).
+        re.compile(
+            r"\brm\b(?:[^;&|]*" + _RM_FLAG + r"[^;&|]*"
+            r"(?:^|[\s'\"])" + _RM_TARGET
+            + r"|\s+['\"]?" + _RM_TARGET
+            + r"['\"]?\s+[^;&|]*" + _RM_FLAG + r")"
+            r"(?:\s|;|$|'|\"|&)"),
         "Use a scoped path instead (e.g. `rm -rf ./build`) and confirm "
         "the directory listing first.",
     ),
@@ -53,31 +85,64 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "destructive-bash/dd-device",
-        re.compile(r"\bdd\b[^;&|]*\bof\s*=\s*/dev/"),
+        # FIX6-JARVIS: quoted of="/dev/sda" bypassed.
+        re.compile(r"\bdd\b[^;&|]*\bof\s*=\s*['\"]?/dev/"),
         "Writing raw bytes to a device is irreversible. Use a file "
         "target inside the workspace instead.",
     ),
     (
         "destructive-bash/device-write",
-        re.compile(r">\s*/dev/[a-z]+"),
+        # FIX5-JARVIS: /dev/null & friends are the harmless sink
+        # every script uses; real devices stay denied.
+        # FIX6-JARVIS: tee /dev/sda is the same device write.
+        # FIX7-JARVIS: cp/mv/install onto a device and
+        # shred/wipefs/blkdiscard of one are the same write;
+        # reading a device (cp /dev/sda backup.img) stays allowed
+        # because the device must be the final argument there.
+        re.compile(
+            r"(?:(?:>|\btee\b[^;&|]*)\s*['\"]?/dev/"
+            r"(?!null\b|stdout\b|stderr\b|fd/)[a-z]+"
+            r"|\b(?:cp|mv|install)\b[^;&|]*\s['\"]?/dev/"
+            r"(?!null\b|stdout\b|stderr\b|fd/)[a-z][\w-]*"
+            r"['\"]?(?:;|$|&)"
+            r"|\b(?:shred|wipefs|blkdiscard)\b[^;&|]*\s['\"]?/dev/"
+            r"(?!null\b|stdout\b|stderr\b|fd/)[a-z]+)"),
         "Redirecting output to a device is irreversible. Redirect to a "
         "workspace file instead.",
     ),
     (
         "destructive-bash/fork-bomb",
-        re.compile(r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;"),
+        # FIX7-JARVIS: a named bomb (bomb(){ bomb|bomb& };bomb)
+        # bypassed the colon-only pattern.
+        re.compile(r"([A-Za-z_]\w*|:)\s*\(\s*\)\s*\{\s*\1\s*\|"
+                   r"\s*\1\s*&\s*\}\s*;"),
         "Fork bombs exhaust the host. Do not run process-spawning "
         "loops without a bound.",
     ),
     (
         "destructive-bash/chmod-root",
-        re.compile(r"\bchmod\b[^;&|]*-R[^;&|]*\b/\b"),
+        # FIX7-JARVIS: recursive chmod/chown on ~, a home
+        # directory itself, or ./ bypassed the system-root list.
+        re.compile(r"\b(?:chmod|chown)\b[^;&|]*"
+                   r"(?:-[a-zA-Z]*R[a-zA-Z]*|--recursive)\b[^;&|]*"
+                   r"(?:^|[\s'\"])" + _CHMOD_TARGET
+                   + r"(?:\s|;|$|'|\"|&)"),
         "Recursive permission changes on / break the host. Scope the "
         "change to a workspace path.",
     ),
     (
         "destructive-bash/force-push-default",
-        re.compile(r"\bgit\s+push\b[^;&|]*--force\b[^;&|]*\b(main|master)\b"),
+        # --force-with-lease is the safer spelling, not this rule.
+        # FIX7-JARVIS: `git -C repo push …`, force after the
+        # branch (`push origin main --force`) and
+        # `+HEAD:refs/heads/main` bypassed; a branch merely
+        # containing main (main-feature) is not the default.
+        re.compile(
+            r"\bgit\b(?:\s+-[Cc]\s+\S+)*\s+push\b[^;&|]*"
+            r"(?:" + _GIT_FORCE + r"[^;&|]*" + _GIT_DEFAULT
+            + r"|" + _GIT_DEFAULT + r"[^;&|]*" + _GIT_FORCE
+            + r"|\+(?:HEAD:)?(?:refs/heads/)?"
+            r"(?:main|master)(?![\w/-]))"),
         "Force-pushing the default branch rewrites shared history. "
         "Push to a feature branch, or force-push by hand after review.",
     ),
@@ -132,7 +197,10 @@ DEFAULT_APPROVAL_TOOLS = frozenset(
      # P50-JARVIS: cancelling queued night work and changing
      # telling rules ask in the agent loop (chat: cancel runs
      # at once, telling change waits for Allow).
-     "cancel_night_item", "set_telling_preferences"}
+     "cancel_night_item", "set_telling_preferences",
+     # P51-JARVIS: editing a possibly-live automation and
+     # running one now (spend) ask.
+     "update_automation", "run_automation_now"}
 )
 
 
@@ -179,6 +247,8 @@ PERMISSION_MATRIX: dict[str, str] = {
     "night_report": "allow",  # P48-NIGHT morning report read
     "list_night_queue": "allow",  # P50-JARVIS queue read
     "get_telling_preferences": "allow",  # P50-JARVIS prefs read
+    "list_automation_runs": "allow",  # P51-JARVIS history read
+    "list_extensions": "allow",  # P51-JARVIS status read
     "list_models_status": "allow",
     "list_connectors_status": "allow",
     "list_agents_skills": "allow",
@@ -258,6 +328,10 @@ PERMISSION_MATRIX: dict[str, str] = {
     # silence Sangam or let it speak urgent things aloud.
     "cancel_night_item": "ask",
     "set_telling_preferences": "ask",
+    # P51-JARVIS: edit can change a live schedule/task; run-now
+    # can spend model budget.
+    "update_automation": "ask",
+    "run_automation_now": "ask",
 }
 
 # Persisted per-tool choices (D-WF-9, SG-0639). "allow once" is NOT a
@@ -266,19 +340,52 @@ PERMISSION_MATRIX: dict[str, str] = {
 TOOL_PERMISSION_CHOICES = ("ask", "allow_always", "deny_always")
 
 
+# FIX5-REL: duplicate rows for one (user, tool) exist in the wild
+# (concurrent upserts; the table has no unique constraint), and
+# .first() let whichever row the database returned first decide —
+# a duplicate allow_always could shadow a deny_always. Resolution
+# fails towards asking/denying, never towards granting.
+_CHOICE_STRENGTH = {"deny_always": 3, "ask": 2, "allow_always": 1}
+
+
+def strongest_choice(choices: Any) -> str | None:
+    """The safest of possibly-duplicate stored choices (junk values
+    from a corrupt row grant nothing and are ignored)."""
+    valid = [c for c in choices if c in _CHOICE_STRENGTH]
+    if not valid:
+        return None
+    return max(valid, key=lambda c: _CHOICE_STRENGTH[c])
+
+
 async def load_tool_choice(db: Any, user_id: str, tool_name: str) -> str | None:
     """Stored per-tool choice for one account, or None when unset."""
     from sqlalchemy import select
 
     from .models import ToolPermission
 
-    row = (await db.execute(
-        select(ToolPermission).where(
+    rows = (await db.execute(
+        select(ToolPermission.choice).where(
             ToolPermission.user_id == user_id,
             ToolPermission.tool == tool_name,
         )
-    )).scalars().first()
-    return row.choice if row is not None else None
+    )).scalars().all()
+    return strongest_choice(rows)
+
+
+async def reserve_tool_choice_write(db: Any, user_id: str) -> None:
+    """Atomic upsert reserve across sessions (FIX5-REL): a no-op
+    UPDATE of the owner's row takes SQLite's write lock for this
+    transaction (record_turn_failure precedent), so two concurrent
+    choice writes serialise instead of both inserting duplicates.
+    The caller commits promptly after the upsert."""
+    from sqlalchemy import update  # noqa: PLC0415
+
+    from .models import User  # noqa: PLC0415
+
+    await db.execute(
+        update(User).where(User.id == user_id)
+        .values(username=User.username)
+        .execution_options(synchronize_session=False))
 
 
 @dataclass(frozen=True)
@@ -337,7 +444,9 @@ def _default_blacklist() -> list[RiskRule]:
         for tool in ("write_file", "edit_file"):
             rules.append(RiskRule(
                 rule_id=rule_id, tool=tool,
-                arg_patterns={"path": r"(^|/)" + basename_pattern},
+                # FIX5-JARVIS: Windows separators and case variants
+                # (src\\.eslintrc, .ESLintrc) bypassed the denylist.
+                arg_patterns={"path": r"(?i)(^|[/\\])" + basename_pattern},
                 reason=f"Editing protected config files is blocked by rule "
                        f"{rule_id}. Fix the source instead of changing the "
                        "check configuration.",
@@ -410,7 +519,10 @@ class RiskPolicy:
         # Default policy: the matrix tier decides; require_approval
         # (legacy engine argument) narrows it to exactly those tools.
         if require_approval is None:
-            needs_ask = PERMISSION_MATRIX.get(tool_name, "allow") == "ask"
+            # FIX5-JARVIS: a tool absent from the matrix (dynamic
+            # MCP/connector/OpenAPI tools) was allowed as
+            # "read-only by default" — fail closed and ask.
+            needs_ask = PERMISSION_MATRIX.get(tool_name, "ask") == "ask"
         else:
             needs_ask = tool_name in require_approval
         if needs_ask:
@@ -418,7 +530,7 @@ class RiskPolicy:
                 decision="ask",
                 reason=f"Tool {tool_name!r} requires approval by default.")
         return PolicyDecision(decision="allow",
-                              reason=f"Tool {tool_name!r} is read-only by default.")
+                              reason=f"Tool {tool_name!r} is allow-tier by default.")
 
 
 # Shared default policy used by the agent loop and the executor hooks.

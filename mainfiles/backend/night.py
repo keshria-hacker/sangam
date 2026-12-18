@@ -36,7 +36,9 @@ he sleeps, and in the morning Sangam *tells* him what happened
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import math
@@ -46,7 +48,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 
 from .night_models import NightItem, NightReport
 
@@ -59,6 +62,46 @@ STATUSES = ("queued", "running", "done", "failed", "needs_you",
 TERMINAL = ("done", "failed", "needs_you", "cancelled", "interrupted")
 # A running item older than this belongs to a dead process.
 STALE_RUNNING = timedelta(hours=2)
+# FIX3-CHAT: items executing in THIS process — stale recovery must
+# never interrupt a legitimately long run that is still alive here.
+_ACTIVE_RUNS: set[str] = set()
+# FIX3-CHAT: cap check + claim serialised per (user, night) so two
+# concurrent runners cannot both pass the item/budget caps.
+_CAP_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
+
+
+def _release_cap_lock(key: tuple[str, str], lock: asyncio.Lock) -> None:
+    """Release a cap lock and forget it when nobody waits on it
+    (FIX5-REL: the dict otherwise grew one entry per user-night
+    forever). A waiter registers before parking, and the fetch +
+    acquire in _run_one has no await between them, so an unlocked
+    lock with no waiters has no other holder-to-be."""
+    lock.release()
+    if (not lock.locked() and not getattr(lock, "_waiters", None)
+            and _CAP_LOCKS.get(key) is lock):
+        _CAP_LOCKS.pop(key, None)
+
+
+async def _reserve_user_write_lock(db: Any, user_id: str) -> None:
+    """Atomic cap reserve across sessions/processes (FIX5-REL).
+
+    The per-process cap lock cannot serialise two Sangam processes
+    (or two sessions whose counts cannot see each other's
+    uncommitted rows) sharing one database: both read "under cap"
+    and both inserted/claimed. A no-op UPDATE of the owner's row
+    takes SQLite's write lock for this transaction (the
+    record_turn_failure precedent), so a competing reserve waits
+    (bounded busy timeout) and then counts the winner's committed
+    row. The caller must commit/rollback promptly — queue callers
+    commit immediately, the run path commits at claim/needs-you.
+    A missing user row reserves nothing; owner-scoped checks still
+    refuse downstream."""
+    from .models import User  # noqa: PLC0415 — lazy: import cycle
+
+    await db.execute(
+        update(User).where(User.id == user_id)
+        .values(username=User.username)
+        .execution_options(synchronize_session=False))
 
 DEFAULT_PREFS: dict[str, Any] = {
     "enabled": True,
@@ -140,8 +183,12 @@ def _prefs_from_blob(blob: dict) -> dict[str, Any]:
     try:
         return validate_prefs(stored)
     except ValueError:
-        # Damaged stored caps must not silently widen: calm defaults.
-        return validate_prefs({})
+        # FIX4-JARVIS: damaged stored caps fail CLOSED. Calm defaults
+        # silently widened a lowered cap (0.10 -> 1.00/2.00) and
+        # re-enabled night work he may have switched off.
+        return {"enabled": False, "max_items_per_night": 1,
+                "max_budget_usd_per_item": 0.0,
+                "max_budget_usd_per_night": 0.0}
 
 
 async def load_prefs(db: Any, user_id: str) -> tuple[dict[str, Any], dict]:
@@ -153,6 +200,18 @@ async def load_prefs(db: Any, user_id: str) -> tuple[dict[str, Any], dict]:
     return _prefs_from_blob(blob), blob
 
 
+async def _load_prefs_fresh(db: Any, user_id: str) -> dict[str, Any]:
+    """Prefs read past the session identity map (FIX5-REL): after
+    waiting on the cap reserve, a cap lowered by another session
+    must apply — db.get would return the cached row."""
+    from .models import UserPreference  # noqa: PLC0415
+    from .settings_blob import parse_settings_blob  # noqa: PLC0415
+
+    raw = (await db.execute(select(UserPreference.settings_json).where(
+        UserPreference.user_id == user_id))).scalar()
+    return _prefs_from_blob(parse_settings_blob(raw))
+
+
 async def save_prefs(db: Any, user_id: str, payload: Any) -> dict[str, Any]:
     from .models import UserPreference  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
     from .settings_blob import (  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
@@ -161,7 +220,8 @@ async def save_prefs(db: Any, user_id: str, payload: Any) -> dict[str, Any]:
         settings_write_lock,
     )
 
-    prefs = validate_prefs(payload)
+    if not isinstance(payload, dict):
+        raise ValueError("Night settings must be an object.")
     async with settings_write_lock(user_id):
         pref = await db.get(UserPreference, user_id)
         if pref is None:
@@ -171,6 +231,13 @@ async def save_prefs(db: Any, user_id: str, payload: Any) -> dict[str, Any]:
             blob = parse_settings_blob(pref.settings_json, for_write=True)
         except SettingsBlobCorrupt as exc:
             raise ValueError(str(exc)) from None
+        # FIX4-JARVIS: partial save merges onto current caps; before,
+        # PUT {"enabled": false} reset lowered budget caps to the
+        # wider defaults.
+        stored = blob.get("night")
+        current = _prefs_from_blob(blob) if isinstance(stored, dict) \
+            and stored else validate_prefs({})
+        prefs = validate_prefs({**current, **payload})
         blob["night"] = prefs
         pref.settings_json = json.dumps(blob)
         await db.commit()
@@ -197,6 +264,8 @@ def default_run_after(telling_prefs: dict, now: datetime) -> datetime:
         return now
     zone = _zone(telling_prefs.get("timezone"))
     start_raw = telling_prefs.get("quiet_start") or "23:00"
+    if telling_prefs.get("quiet_start") == telling_prefs.get("quiet_end"):
+        start_raw = "23:00"  # legacy equal times = no quiet hours
     hour, minute = (int(part) for part in start_raw.split(":"))
     local = now.replace(tzinfo=UTC).astimezone(zone)
     start_local = local.replace(hour=hour, minute=minute, second=0,
@@ -221,6 +290,15 @@ def _parse_run_after(raw: Any) -> datetime:
 # ---------------------------------------------------------------------------
 # Queue
 # ---------------------------------------------------------------------------
+
+def _bounded_limit(limit: Any, default: int, maximum: int) -> int:
+    """FIX6-JARVIS: int(inf)/int(nan) crashed list/run-due."""
+    try:
+        value = int(limit or default)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return max(1, min(value, maximum))
+
 
 def item_out(item: NightItem) -> dict[str, Any]:
     return {
@@ -266,6 +344,14 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
             "A chat night task needs the message text to deliver.")
     if not isinstance(model, str):
         raise ValueError("model must be text.")  # noqa: TRY004 — ValueError is the 422 contract
+    # FIX6-JARVIS: overlong title/task/model were silently cut at
+    # storage — an agent task truncated mid-instruction ran anyway.
+    if len(title.strip()) > 200:
+        raise ValueError("A night task title is at most 200 characters.")
+    if len(task.strip()) > 8000:
+        raise ValueError("A night task is at most 8000 characters.")
+    if len(model.strip()) > 200:
+        raise ValueError("model is at most 200 characters.")
     prefs, _blob = await load_prefs(db, user_id)
     if not prefs["enabled"]:
         raise ValueError(
@@ -303,19 +389,71 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
     explicit = run_after is not None
     start = _parse_run_after(run_after) if explicit else \
         default_run_after(telling_prefs, moment)
+    if explicit:
+        # FIX5-JARVIS: an explicit past start ran at the next
+        # tick (immediately, in daytime) inside a night approval;
+        # a far-future start parked work under a distant night.
+        if start < moment - timedelta(minutes=5):
+            raise ValueError(
+                "That start time is already past, so nothing was "
+                "queued. Give a time tonight or later.")
+        if start > moment + timedelta(days=7):
+            raise ValueError(
+                "Night work can be queued at most 7 days ahead, "
+                "so nothing was queued.")
     zone = _zone(telling_prefs.get("timezone"))
     night_date = night_date_for(start, zone)
 
-    key = f"{user_id}:{dedupe_key}"[:200] if dedupe_key else None
+    # FIX5-REL: atomic reserve before dedupe + cap count, so two
+    # sessions/processes cannot both pass the per-night cap (the
+    # count below now sees every committed winner). Caps are
+    # re-read fresh after the wait; the caller commits promptly.
+    await _reserve_user_write_lock(db, user_id)
+    prefs = await _load_prefs_fresh(db, user_id)
+    if not prefs["enabled"]:
+        raise ValueError(
+            "Night work is switched off in night settings; "
+            "nothing was queued.")
+    if kind == "agent" and (
+            cap > prefs["max_budget_usd_per_item"]
+            or cap > prefs["max_budget_usd_per_night"]):
+        raise ValueError(
+            "That cap is above your night cap now, so nothing was "
+            "queued. Lower it, or raise the cap in night settings.")
+
+    key = None
+    if dedupe_key:
+        # FIX4-JARVIS: hash-suffix long keys; truncation collided
+        # distinct keys sharing a 200-char prefix.
+        full = f"{user_id}:{dedupe_key}"
+        key = full if len(full) <= 200 else (
+            f"{full[:183]}:"
+            f"{hashlib.sha256(full.encode()).hexdigest()[:16]}")
     if key:
         existing = (await db.execute(select(NightItem).where(
             NightItem.dedupe_key == key))).scalars().first()
         if existing is not None and existing.status in ("queued", "running"):
+            # FIX5-JARVIS: model/start differences silently
+            # returned the existing item (different spend/time).
+            if (existing.kind != kind
+                    or existing.task != task.strip()[:8000]
+                    or float(existing.budget_usd_cap or 0) != cap
+                    or (existing.model or "") != model.strip()[:200]
+                    or (explicit and existing.run_after != start)):
+                raise ValueError(
+                    "That dedupe key is already queued with a "
+                    "different task, so nothing new was queued. "
+                    "Use a new key for a different task.")
             return existing, False
         if existing is not None:
             # A finished item with the same key is history; queueing
             # again is a new decision, under a fresh key.
-            key = f"{key}:{uuid.uuid4().hex[:8]}"[:200]
+            # FIX6-JARVIS: slicing the suffixed key back to 200
+            # chars dropped the suffix for a full-length key, so
+            # the insert collided and the finished item was
+            # returned as if deduped — nothing was re-queued.
+            suffix = f":{uuid.uuid4().hex[:8]}"
+            key = key[:200 - len(suffix)] + suffix
 
     queued_count = (await db.execute(select(func.count()).where(
         NightItem.user_id == user_id,
@@ -335,18 +473,34 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
         run_after=start, run_after_explicit=explicit, dedupe_key=key,
         created_at=moment, updated_at=moment)
     db.add(item)
-    await db.flush()
+    try:
+        async with db.begin_nested():
+            await db.flush()
+    except IntegrityError:
+        # FIX4-JARVIS: concurrent queue with the same dedupe key
+        # 500'd; the winner's item is the answer (telling precedent).
+        if key:
+            existing = (await db.execute(select(NightItem).where(
+                NightItem.dedupe_key == key))).scalars().first()
+            if existing is not None:
+                return existing, False
+        raise
     return item, True
 
 
 async def list_items(db: Any, *, user_id: str, night_date: str = "",
-                     limit: int = 50) -> list[NightItem]:
+                     limit: int = 50,
+                     status: str = "") -> list[NightItem]:
     query = select(NightItem).where(NightItem.user_id == user_id)
     if night_date:
         query = query.where(NightItem.night_date == night_date)
+    if status:
+        # FIX4-JARVIS: filter in the query — filtering after LIMIT
+        # hid queued items behind older history.
+        query = query.where(NightItem.status == status)
     rows = (await db.execute(
         query.order_by(NightItem.run_after, NightItem.created_at)
-        .limit(max(1, min(int(limit or 50), 200))))).scalars().all()
+        .limit(_bounded_limit(limit, 50, 200)))).scalars().all()
     return list(rows)
 
 
@@ -359,11 +513,26 @@ async def cancel_item(db: Any, *, user_id: str, item_id: str,
     if item is None or item.user_id != user_id:
         return None
     if item.status == "queued":
+        # FIX3-CHAT: conditional update — a runner claiming the item
+        # between our read and write must win; cancelling a running
+        # item would report "cancelled" for work that still ran/spent.
+        moment = _naive_utc(now)
+        result = await db.execute(
+            update(NightItem)
+            .where(NightItem.id == item_id,
+                   NightItem.user_id == user_id,
+                   NightItem.status == "queued")
+            .values(status="cancelled",
+                    detail="Cancelled before it started.",
+                    finished_at=moment, updated_at=moment))
+        await db.flush()
+        if not result.rowcount:
+            await db.refresh(item)
+            return item
         item.status = "cancelled"
         item.detail = "Cancelled before it started."
-        item.finished_at = _naive_utc(now)
-        item.updated_at = _naive_utc(now)
-        await db.flush()
+        item.finished_at = moment
+        item.updated_at = moment
     return item
 
 
@@ -374,11 +543,16 @@ async def cancel_item(db: Any, *, user_id: str, item_id: str,
 async def _recover_stale(db: Any, now: datetime) -> int:
     """Running items whose process died: interrupted, reported,
     never silently re-run."""
-    result = await db.execute(
-        update(NightItem)
+    query = (update(NightItem)
         .where(NightItem.status == "running",
-               NightItem.started_at.is_not(None),
-               NightItem.started_at < now - STALE_RUNNING)
+               # FIX4-JARVIS: a running row with NULL started_at
+               # (corrupt/legacy) was never recovered and blocked
+               # its morning report forever.
+               or_(NightItem.started_at.is_(None),
+                   NightItem.started_at < now - STALE_RUNNING)))
+    if _ACTIVE_RUNS:
+        query = query.where(NightItem.id.notin_(_ACTIVE_RUNS))
+    result = await db.execute(query
         .values(status="interrupted", finished_at=now, updated_at=now,
                 detail=("Sangam stopped while this was running, so it "
                         "did not finish. It was not re-run "
@@ -446,6 +620,51 @@ async def _run_one(  # noqa: PLR0915 — claim, caps, execute, report in one pla
                 if result.rowcount else "already_claimed",
                 "detail": detail}
 
+    lock = _CAP_LOCKS.setdefault((user_id, night_date), asyncio.Lock())
+    await lock.acquire()
+    try:
+        return await _run_one_locked(db, item, now, prefs)
+    finally:
+        _release_cap_lock((user_id, night_date), lock)
+
+
+async def _run_one_locked(db: Any, item: NightItem, now: datetime,
+                          prefs: dict) -> dict[str, Any]:
+    """Cap checks + exactly-once claim + execute (cap lock held by
+    the caller only through the claim — released in _run_one after
+    this returns, so execution itself is serialised per night too:
+    caps count started items, and serial execution is the honest
+    overnight behaviour on a weak laptop)."""
+    from .automations import execute_automation  # noqa: PLC0415
+
+    item_id, user_id, night_date = item.id, item.user_id, item.night_date
+    title, kind, cap = item.title, item.kind, item.budget_usd_cap
+    # FIX5-REL: atomic reserve across sessions/processes before the
+    # cap check + claim (the asyncio cap lock only serialises this
+    # process). Held until the claim / needs-you commit below, so a
+    # competing runner then counts this item as started.
+    await _reserve_user_write_lock(db, user_id)
+    # FIX4-JARVIS: prefs/item captured before the cap lock can go
+    # stale while waiting behind a long run — a cap lowered (or
+    # night work switched off) in the meantime must still apply.
+    fresh = await db.get(NightItem, item_id)
+    if fresh is not None:
+        await db.refresh(fresh)
+        title, kind, cap = fresh.title, fresh.kind, fresh.budget_usd_cap
+        night_date = fresh.night_date
+    prefs = await _load_prefs_fresh(db, user_id)
+
+    async def _needs_you(detail: str) -> dict[str, Any]:
+        result = await db.execute(
+            update(NightItem)
+            .where(NightItem.id == item_id, NightItem.status == "queued")
+            .values(status="needs_you", detail=detail,
+                    finished_at=now, updated_at=now))
+        await db.commit()
+        return {"id": item_id, "title": title, "status": "needs_you"
+                if result.rowcount else "already_claimed",
+                "detail": detail}
+
     if not prefs["enabled"]:
         return await _needs_you(
             "Night work was switched off before this ran, so it did "
@@ -457,8 +676,33 @@ async def _run_one(  # noqa: PLR0915 — claim, caps, execute, report in one pla
             f"Tonight's task cap ({prefs['max_items_per_night']}) was "
             "already reached, so this did not run.")
     if kind == "agent":
-        committed = sum(row.budget_usd_cap for row in started
-                        if row.kind == "agent")
+        # FIX4-JARVIS: caps are re-checked at run time as documented:
+        # a cap lowered after queueing, or a corrupt stored item cap
+        # (junk/NaN/negative reads as 0 = "no cap" downstream), must
+        # not spend at the old envelope.
+        from .tolerant_types import is_junk_number
+
+        if is_junk_number(cap) or not isinstance(cap, (int, float)) \
+                or isinstance(cap, bool) or not math.isfinite(float(cap)) \
+                or float(cap) <= 0:
+            return await _needs_you(
+                "This task's budget cap is not a valid amount, so "
+                "the model was not called. Queue it again with an "
+                "explicit cap.")
+        if float(cap) > prefs["max_budget_usd_per_item"]:
+            return await _needs_you(
+                f"Your per-item night cap "
+                f"(${prefs['max_budget_usd_per_item']:.2f}) is now "
+                f"below this task's cap (${float(cap):.2f}), so it "
+                "did not run. Queue it again inside the new cap.")
+        # FIX6-JARVIS: a corrupt negative stored cap subtracted
+        # from tonight's committed total, widening the night cap.
+        committed = sum(float(row.budget_usd_cap) for row in started
+                        if row.kind == "agent"
+                        and isinstance(row.budget_usd_cap, (int, float))
+                        and not isinstance(row.budget_usd_cap, bool)
+                        and math.isfinite(float(row.budget_usd_cap))
+                        and float(row.budget_usd_cap) > 0)
         if committed + cap > prefs["max_budget_usd_per_night"]:
             return await _needs_you(
                 f"Tonight's budget cap "
@@ -477,6 +721,40 @@ async def _run_one(  # noqa: PLR0915 — claim, caps, execute, report in one pla
     if not claimed.rowcount:
         return {"id": item_id, "title": title, "status": "already_claimed",
                 "detail": "Another runner claimed this task; it runs once."}
+
+    _ACTIVE_RUNS.add(item_id)
+    try:
+        return await _execute_claimed(db, item_id, user_id, night_date,
+                                      title, kind, token)
+    except Exception as exc:  # noqa: BLE001 — terminal record must land
+        # FIX4-JARVIS: a failure outside execute_automation's own
+        # handling (automation row write, approval scan) left the
+        # item "running" for 2h, blocking the morning report, while
+        # run_due reported it failed.
+        logger.warning("night item %s execution failed: %s", item_id, exc)
+        with contextlib.suppress(Exception):
+            await db.rollback()
+            await db.execute(
+                update(NightItem)
+                .where(NightItem.id == item_id,
+                       NightItem.status == "running",
+                       NightItem.claim_token == token)
+                .values(status="failed",
+                        detail=f"It did not finish: {str(exc)[:400]}",
+                        finished_at=_naive_utc(None),
+                        updated_at=_naive_utc(None)))
+            await db.commit()
+        return {"id": item_id, "title": title, "status": "failed",
+                "detail": f"It did not finish: {str(exc)[:400]}",
+                "night_date": night_date}
+    finally:
+        _ACTIVE_RUNS.discard(item_id)
+
+
+async def _execute_claimed(db: Any, item_id: str, user_id: str,
+                           night_date: str, title: str, kind: str,
+                           token: str) -> dict[str, Any]:
+    from .automations import execute_automation  # noqa: PLC0415
 
     fresh = await db.get(NightItem, item_id)
     auto = _automation_for(fresh)
@@ -565,22 +843,51 @@ async def run_due(db: Any, *, now: datetime | None = None, limit: int = 20,
         NightItem.status == "queued", NightItem.run_after <= moment)
     if user_id:
         query = query.where(NightItem.user_id == user_id)
-    rows = (await db.execute(
-        query.order_by(NightItem.run_after, NightItem.created_at)
-        .limit(max(1, min(int(limit or 20), 100))))).scalars().all()
-    results: list[dict[str, Any]] = []
+    # FIX3-CHAT: page through due items in batches — quiet-held items
+    # used to consume the whole batch, starving explicit-time items
+    # behind them forever.
+    batch_size = _bounded_limit(limit, 20, 100)
+    rows: list[NightItem] = []
     held = 0
+    offset = 0
     prefs_cache: dict[str, dict] = {}
+    while len(rows) < batch_size:
+        batch = (await db.execute(
+            query.order_by(NightItem.run_after, NightItem.created_at)
+            .offset(offset).limit(batch_size))).scalars().all()
+        if not batch:
+            break
+        offset += len(batch)
+        for candidate in batch:
+            if not force and not candidate.run_after_explicit:
+                if candidate.user_id not in prefs_cache:
+                    prefs_cache[candidate.user_id], _b = \
+                        await load_telling_prefs(db, candidate.user_id)
+                tp = prefs_cache[candidate.user_id]
+                # Legacy equal quiet times mean no quiet hours; they
+                # held default items forever.
+                if tp.get("quiet_start") \
+                        and tp.get("quiet_start") != tp.get("quiet_end") \
+                        and not in_quiet_hours(tp, moment):
+                    held += 1
+                    continue
+            rows.append(candidate)
+            if len(rows) >= batch_size:
+                break
+        if len(batch) < batch_size:
+            break
+    results: list[dict[str, Any]] = []
     for item in rows:
         if not force and not item.run_after_explicit:
             if item.user_id not in prefs_cache:
                 prefs_cache[item.user_id], _b = await load_telling_prefs(
                     db, item.user_id)
             telling_prefs = prefs_cache[item.user_id]
-            if telling_prefs.get("quiet_start") and \
-                    not in_quiet_hours(telling_prefs, moment):
-                held += 1
-                continue
+            if telling_prefs.get("quiet_start") \
+                    and telling_prefs.get("quiet_start") \
+                    != telling_prefs.get("quiet_end") \
+                    and not in_quiet_hours(telling_prefs, moment):
+                continue  # counted during paging above
         try:
             results.append(await _run_one(db, item, moment))
         except Exception as exc:  # noqa: BLE001 — one item never stops the night
@@ -600,6 +907,19 @@ async def run_due(db: Any, *, now: datetime | None = None, limit: int = 20,
 # Morning report
 # ---------------------------------------------------------------------------
 
+def _report_signature(items: list[NightItem]) -> str:
+    """Identity of one night's outcome: which items, in which
+    states — order-independent, counts alone are not identity."""
+    # FIX7-JARVIS: detail/title are part of the outcome — a
+    # changed failure reason with the same status was never
+    # re-told.
+    material = sorted(
+        f"{i.id}:{i.status}:{getattr(i, 'title', '')}:"
+        f"{getattr(i, 'detail', '') or ''}" for i in items)
+    return hashlib.sha256(
+        "\n".join(material).encode("utf-8")).hexdigest()[:16]
+
+
 def _report_payload(items: list[NightItem], night_date: str) -> dict[str, Any]:
     done = [i for i in items if i.status == "done"]
     failed = [i for i in items if i.status in ("failed", "interrupted")]
@@ -610,7 +930,13 @@ def _report_payload(items: list[NightItem], night_date: str) -> dict[str, Any]:
     # never started and committed nothing.
     agent_items = [i for i in items if i.kind == "agent"
                    and i.started_at is not None]
-    cap_committed = round(sum(i.budget_usd_cap for i in agent_items), 4)
+    # FIX5-JARVIS: a junk/None stored cap crashed the report.
+    cap_committed = round(sum(
+        float(i.budget_usd_cap) for i in agent_items
+        if isinstance(i.budget_usd_cap, (int, float))
+        and not isinstance(i.budget_usd_cap, bool)
+        and math.isfinite(float(i.budget_usd_cap))
+        and float(i.budget_usd_cap) > 0), 4)
     parts = []
     if needs:
         parts.append(f"{len(needs)} need(s) you")
@@ -656,6 +982,16 @@ async def morning_report(db: Any, *, user_id: str, night_date: str = "",
     from .telling import tell  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
 
     moment = _naive_utc(now)
+    if night_date:
+        # FIX4-JARVIS: a garbage date created a stored report row
+        # (and a telling) for a night that never existed.
+        try:
+            parsed = datetime.strptime(night_date, "%Y-%m-%d")
+        except (ValueError, TypeError):
+            raise ValueError(
+                "night_date must be a date like 2026-12-17.") from None
+        if parsed.strftime("%Y-%m-%d") != night_date:
+            raise ValueError("night_date must be a date like 2026-12-17.")
     telling_prefs, _tb = await load_telling_prefs(db, user_id)
     zone = _zone(telling_prefs.get("timezone"))
     if not night_date:
@@ -671,6 +1007,7 @@ async def morning_report(db: Any, *, user_id: str, night_date: str = "",
     items = await list_items(db, user_id=user_id, night_date=night_date,
                              limit=200)
     payload = _report_payload(items, night_date)
+    payload["signature"] = _report_signature(items)
     payload["scheduler_enabled"] = scheduler_enabled()
     if not scheduler_enabled():
         payload["scheduler_note"] = (
@@ -696,14 +1033,21 @@ async def morning_report(db: Any, *, user_id: str, night_date: str = "",
             lines.append(f"Needs you: {entry['title']} — {entry['detail']}")
         for entry in payload["done"][:5]:
             lines.append(f"Done: {entry['title']}")
-        signature = (f"{counts['done']}-{counts['failed']}-"
-                     f"{counts['needs_you']}-{counts['queued']}")
-        _event, created, _reason = await tell(
+        # FIX6-JARVIS: counts-only signature — a night whose items
+        # changed but whose counts did not (one failure swapped
+        # for another) was never re-told.
+        signature = _report_signature(items)
+        _event, _created, _reason = await tell(
             db, user_id=user_id, source="night", importance=importance,
             title=payload["summary"][:200], body="\n".join(lines)[:2000],
             dedupe_key=f"night-report:{night_date}:{signature}",
             surface="work", now=moment, prefs=telling_prefs)
-        if _event is not None:
+        # FIX7-JARVIS: an already-acknowledged telling is not
+        # told again; counting it as told lied and updated
+        # told_at on every report read.
+        payload["told"] = bool(
+            _event is not None and _event.status == "pending")
+        if payload["told"]:
             row.told_at = moment
             await db.flush()
     return payload
@@ -713,9 +1057,13 @@ async def _tell_finished_nights(db: Any, now: datetime) -> int:
     """After a tick: nights with terminal items and nothing left
     queued/running get their morning report told (the telling
     engine holds it until quiet hours end)."""
+    # FIX4-JARVIS: bounded to the last week — every tick scanned
+    # every finished night in history, forever.
+    since = (now - timedelta(days=7)).strftime("%Y-%m-%d")
     rows = (await db.execute(
         select(NightItem.user_id, NightItem.night_date)
-        .where(NightItem.status.in_(TERMINAL))
+        .where(NightItem.status.in_(TERMINAL),
+               NightItem.night_date >= since)
         .group_by(NightItem.user_id, NightItem.night_date)
     )).all()
     told = 0
@@ -725,6 +1073,15 @@ async def _tell_finished_nights(db: Any, now: datetime) -> int:
             NightItem.night_date == night_date,
             NightItem.status.in_(("queued", "running"))))).scalar() or 0
         if open_count:
+            continue
+        # A night where everything was cancelled before starting
+        # needs no morning telling.
+        ran_count = (await db.execute(select(func.count()).where(
+            NightItem.user_id == user_id,
+            NightItem.night_date == night_date,
+            NightItem.status.in_(
+                ("done", "failed", "needs_you", "interrupted"))))).scalar() or 0
+        if not ran_count:
             continue
         report = (await db.execute(select(NightReport).where(
             NightReport.user_id == user_id,
@@ -739,11 +1096,17 @@ async def _tell_finished_nights(db: Any, now: datetime) -> int:
             items = await list_items(db, user_id=user_id,
                                      night_date=night_date, limit=200)
             if stored.get("counts") == _report_payload(
-                    items, night_date)["counts"]:
+                    items, night_date)["counts"] and \
+                    stored.get("signature") == _report_signature(items):
                 continue
-        await morning_report(db, user_id=user_id, night_date=night_date,
-                             now=now, tell_user=True)
-        told += 1
+        payload = await morning_report(
+            db, user_id=user_id, night_date=night_date, now=now,
+            tell_user=True)
+        # FIX3-CHAT: count only reports actually told (telling off /
+        # night source off suppresses the telling; counting it lied
+        # and retried every tick).
+        if payload.get("told"):
+            told += 1
     await db.commit()
     return told
 

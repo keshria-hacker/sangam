@@ -14,6 +14,7 @@ import { escapeHtml } from '../../shared/utils.js';
 import { getJobs } from '../../core/jobs.js';
 import { showTool, showToolSection, showToolSub } from '../tabs/tabs.js';
 import { getSetting } from '../../shared/settings_store.js';
+import { rememberedCount, rememberCount, skeletonCards, skeletonRows } from '../../shared/surface.js';
 
 
 // ---------------------------------------------------------------------------
@@ -60,18 +61,18 @@ export async function renderHome(bodyEl) {
         <p class="home-sub">Pick up where you left off, or start something new.</p>
       </div>
       <div id="homeSetup" class="home-setup"></div>
-      <div id="homeEveryday"></div>
+      <div id="homeEveryday" style="min-height:${(() => { try { const h = Number(localStorage.getItem(`sg-home-everyday-h-${window.innerWidth <= 760 ? 'm' : 'd'}`)); return h > 0 ? `${Math.min(h, 1600)}px` : ''; } catch { return ''; } })()}"></div>
       <section class="home-section">
         <h3><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Continue where you left off</h3>
-        <div id="homeRecent" class="home-recent"><div class="loading">Loading…</div></div>
+        <div id="homeRecent" class="home-recent">${skeletonRows(rememberedCount('home-recent', 3), 'sg-skel-row', 'Loading recent chats…')}</div>
       </section>
       <section class="home-section">
         <h3><i class="fa-solid fa-list-check" aria-hidden="true"></i> Needs attention</h3>
-        <div id="homeSuggestions" class="home-recent"><div class="loading">Loading…</div></div>
+        <div id="homeSuggestions" class="home-recent">${skeletonRows(rememberedCount('home-needs', 1), 'sg-skel-row', 'Loading what needs attention…')}</div>
       </section>
       <section class="home-section">
         <h3><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Suggested starts</h3>
-        <div id="homeStarts" class="home-cards"><div class="loading">Loading…</div></div>
+        <div id="homeStarts" class="home-cards">${skeletonCards(6, 'Loading suggested starts…')}</div>
       </section>
       <section class="home-section">
         <h3><i class="fa-solid fa-table-cells-large" aria-hidden="true"></i> Everything in Sangam</h3>
@@ -196,7 +197,10 @@ export async function renderHome(bodyEl) {
     const recentEmpty = !recentEl.querySelector('[data-chat], [data-job]');
     const suggEmpty = !suggestionsEl.querySelector('[data-suggestion]');
     const suggSection = suggestionsEl.closest('.home-section');
-    if (suggSection) suggSection.hidden = suggEmpty;
+    if (suggSection) suggSection.hidden = false;
+    if (suggEmpty && !suggestionsEl.querySelector('.home-empty')) {
+      suggestionsEl.innerHTML = '<p class="home-empty">Nothing needs your attention right now.</p>';
+    }
     if (recentEmpty && suggEmpty) {
       recentEl.innerHTML = '<p class="home-empty">Nothing yet — your recent chats, runs and anything needing you will land here.</p>';
     } else if (recentEmpty) {
@@ -206,7 +210,7 @@ export async function renderHome(bodyEl) {
 
   const loadRecent = async () => {
     recentState = 'loading';
-    recentEl.innerHTML = '<div class="loading" role="status">Loading…</div>';
+    recentEl.innerHTML = skeletonRows(rememberedCount('home-recent', 3), 'sg-skel-row', 'Loading recent chats…');
     let chats = null;
     // P48-UI41: how many recent chats Home lists is the user's
     // setting (3/5/8); anything unexpected falls back to 3.
@@ -243,6 +247,7 @@ export async function renderHome(bodyEl) {
         ?.addEventListener('click', () => void loadRecent());
     } else {
       recentState = 'ready';
+      rememberCount('home-recent', Math.min((chats || []).length + jobs.length, 6));
       recentEl.innerHTML = (chatRows || jobRows)
         ? `${chatRows}${jobRows}`
         : '<p class="home-empty">Nothing yet — start a chat or run an agent above.</p>';
@@ -266,7 +271,7 @@ export async function renderHome(bodyEl) {
   const loadSuggestions = async () => {
     suggState = 'loading';
     suggestionsEl.closest('.home-section').hidden = false;
-    suggestionsEl.innerHTML = '<div class="loading" role="status">Loading…</div>';
+    suggestionsEl.innerHTML = skeletonRows(rememberedCount('home-needs', 1), 'sg-skel-row', 'Loading what needs attention…');
     const dismissedKey = 'sangam-dismissed-suggestions';
     let dismissed = new Set();
     try { dismissed = new Set(JSON.parse(localStorage.getItem(dismissedKey) || '[]')); } catch { /* corrupt value: show all */ }
@@ -287,11 +292,13 @@ export async function renderHome(bodyEl) {
     }
     suggState = 'ready';
     if (!visible.length) {
+      rememberCount('home-needs', 0);
       suggestionsEl.innerHTML = '';
       syncHomeEmpty();
       return;
     }
-    const shown = visible.slice(0, 10);
+    const shown = visible.slice(0, 5); // FIX6: first few on Home, rest counted below
+    rememberCount('home-needs', shown.length);
     suggestionsEl.innerHTML = shown.map((s) => `
         <div class="home-row" data-suggestion="${escapeHtml(s.id)}">
           <i class="fa-solid ${s.kind === 'workflow_attention' ? 'fa-diagram-project' : s.kind === 'eval_awaiting_approval' ? 'fa-clipboard-check' : 'fa-list-check'}" aria-hidden="true"></i>
@@ -337,6 +344,21 @@ export async function renderHome(bodyEl) {
     syncHomeEmpty();
   };
 
+  // FIX3-SCREENS-SMOOTH: the setup banner used to insert 133px
+  // (desktop) / 303px (mobile) above settled content when the
+  // providers check landed. Remember the last answer: a known
+  // "no model" renders the banner immediately, a known "linked"
+  // reserves nothing, and only a first-ever visit reserves space
+  // (CSS) until the check settles.
+  const SETUP_KNOWN_KEY = 'sangam-home-setup-known';
+  let setupKnown = null;
+  try { setupKnown = localStorage.getItem(SETUP_KNOWN_KEY); } catch { /* private mode */ }
+  if (setupKnown) setupEl.dataset.setupKnown = setupKnown;
+  const rememberSetup = (value) => {
+    setupEl.dataset.setupKnown = value;
+    setupEl.dataset.setupSettled = 'true';
+    try { localStorage.setItem(SETUP_KNOWN_KEY, value); } catch { /* private mode */ }
+  };
   const loadSetup = async () => {
     let linked = null;
     try {
@@ -346,6 +368,7 @@ export async function renderHome(bodyEl) {
         : null;
     } catch { linked = null; }
     if (!setupEl.isConnected) return;
+    rememberSetup(linked && linked.length ? 'linked' : 'none');
     if (linked === null) {
       setupEl.innerHTML = `
         <div class="home-setup-banner">
@@ -383,6 +406,24 @@ export async function renderHome(bodyEl) {
     }
   };
 
+  if (setupKnown === 'none') {
+    // Paint the known banner now; loadSetup refreshes it in place.
+    setupEl.innerHTML = `
+        <div class="home-setup-banner">
+          <i class="fa-solid fa-plug-circle-exclamation" aria-hidden="true"></i>
+          <div>
+            <strong>No AI model connected yet.</strong>
+            <span>Chat and generation need a key or a local model — everything else in Sangam still works: write, code, design, documents, calendar, email drafts and your files. On a small laptop, pick a small local model or skip AI entirely.</span>
+          </div>
+          <button type="button" class="btn-primary btn-sm" id="homeConnectBtn">Add a key or local model</button>
+          <button type="button" class="btn-secondary btn-sm" id="homeWriteBtn">Start writing — no AI needed</button>
+        </div>`;
+    setupEl.querySelector('#homeWriteBtn')?.addEventListener('click', () => showTool('create.documents'));
+    setupEl.querySelector('#homeConnectBtn')?.addEventListener('click', () => {
+      import('../tabs/tabs.js').then((m) => m.showToolSection('settings', 'models'))
+        .catch(() => showToast({ type: 'error', title: 'Could not open model settings', message: 'Reload Sangam and try again.' }));
+    });
+  }
   await Promise.allSettled([loadStarts(), loadRecent(), loadSuggestions(), loadSetup()]);
 }
 

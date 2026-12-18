@@ -405,7 +405,7 @@ def scrub_replay_value(value: Any, key: str = "") -> Any:
             r"private[_-]?key|(?:verification|recovery|backup|"
             r"security|pairing|access|mfa|two[_-]?factor)[_-]?code|"
             r"(?:recovery|backup)[_-]?phrase)"
-            r"(\s*[:=]\s*['\"]?)[^\s,'\";]{4,}",
+            r"(\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}",
             r"\1\2***REDACTED***", value)
         return redact_secrets(labelled)
     if isinstance(value, dict):

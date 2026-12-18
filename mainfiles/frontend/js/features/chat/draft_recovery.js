@@ -10,6 +10,53 @@ let storageKey = null;
 let preferenceKey = null;
 let enabled = false;
 
+// FIX6-CHAT: multi-browser-tab draft merge. The snapshot used to be
+// replaced wholesale from one tab's in-memory list, so a tab opened
+// earlier erased drafts another tab typed meanwhile (last-writer-
+// wins). Each scope (main, or one workspace chat) now merges against
+// what this tab last knew (its baseline): entries this tab never saw
+// are kept, an unchanged stale copy never reverts a newer one, a
+// same-chat conflict keeps both tabs' words, and deletions leave a
+// tombstone so a stale tab cannot resurrect sent words. Versions and
+// tombstones ride in the same version-1 snapshot as optional fields
+// older code ignores.
+const writerId = Math.random().toString(36).slice(2, 10);
+let lastStamp = 0;
+const baselines = new Map(); // scope -> Map(idKey -> {text, t})
+let storageListenerInstalled = false;
+
+function stamp() {
+  lastStamp = Math.max(Date.now(), lastStamp + 1);
+  return lastStamp;
+}
+
+const idKey = (id) => (id === null ? '' : id);
+const workspaceScope = (tabId, chatId) => `ws:${tabId}:${chatId ?? ''}`;
+
+function validMeta(entries) {
+  if (!Array.isArray(entries)) return [];
+  return entries.filter((entry) => Array.isArray(entry) && entry.length === 4
+    && typeof entry[0] === 'string' && entry[0].length <= 160
+    && (entry[1] === null || (typeof entry[1] === 'string' && entry[1].length <= 128))
+    && Number.isFinite(entry[2]) && entry[2] > 0
+    && typeof entry[3] === 'string' && entry[3].length <= 64).slice(-128);
+}
+
+function metaFor(entries, scope) {
+  const map = new Map();
+  for (const [entryScope, id, t, writer] of entries || []) {
+    if (entryScope === scope) map.set(idKey(id), { t, writer });
+  }
+  return map;
+}
+
+function rememberBaseline(scope, drafts, versions) {
+  const meta = metaFor(versions, scope);
+  baselines.set(scope, new Map(drafts.map(([id, text]) => [
+    idKey(id), { text, t: meta.get(idKey(id))?.t || 0 },
+  ])));
+}
+
 function validDrafts(drafts) {
   if (!Array.isArray(drafts) || drafts.length > MAX_DRAFTS) return null;
   const valid = drafts.filter((entry) => Array.isArray(entry) && (entry.length === 2 || entry.length === 3)
@@ -33,7 +80,9 @@ function validPolicy(policy) {
 }
 
 function validPending(entries) {
-  if (!Array.isArray(entries) || entries.length > MAX_DRAFTS) return [];
+  // FIX6-CHAT: an over-long list kept nothing at all; keep the newest.
+  if (!Array.isArray(entries)) return [];
+  entries = entries.slice(-64);
   const valid = [];
   for (const entry of entries) {
     if (!Array.isArray(entry) || entry.length !== 5) continue;
@@ -54,25 +103,32 @@ function parseSnapshot(raw) {
     const drafts = saved?.version === 1 ? validDrafts(saved.drafts) : null;
     if (!drafts) return null;
     const workspaces = new Map();
-    if (Array.isArray(saved.workspaces) && saved.workspaces.length <= MAX_DRAFTS) {
+    if (Array.isArray(saved.workspaces) && saved.workspaces.length <= MAX_DRAFTS * 2) {
       for (const entry of saved.workspaces) {
         if (!Array.isArray(entry) || entry.length !== 3) continue;
         const [tabId, chatId, entries] = entry;
         const valid = validDrafts(entries);
         if (typeof tabId === 'string' && WORKSPACE_ID.test(tabId)
           && (chatId === null || (typeof chatId === 'string' && CHAT_ID.test(chatId))) && valid?.length) {
-          workspaces.set(tabId, { chatId, drafts: valid });
+          // FIX6-CHAT: keyed by workspace AND chat — two browser tabs
+          // can hold the same workspace id on different chats, and
+          // keying by workspace alone let one erase the other's.
+          workspaces.set(workspaceScope(tabId, chatId), { tabId, chatId, drafts: valid });
         }
       }
     }
-    return { drafts, workspaces, interrupted: validInterrupted(saved.interrupted), pending: validPending(saved.pending) };
+    return { drafts, workspaces, interrupted: validInterrupted(saved.interrupted),
+      pending: validPending(saved.pending),
+      draftVersions: validMeta(saved.draftVersions),
+      draftTombstones: validMeta(saved.draftTombstones) };
   } catch {
     return null;
   }
 }
 
 function emptySnapshot() {
-  return { drafts: [], workspaces: new Map(), interrupted: [], pending: [] };
+  return { drafts: [], workspaces: new Map(), interrupted: [], pending: [],
+    draftVersions: [], draftTombstones: [] };
 }
 
 function readSnapshot() {
@@ -92,8 +148,12 @@ function readSnapshot() {
   }
 }
 
+let draftUsername = null;
+
 export function initDraftRecovery(username) {
-  if (storageKey || typeof username !== 'string' || !username) return;
+  if (typeof username !== 'string' || !username) return;
+  if (storageKey && draftUsername === username) return;
+  draftUsername = username;
   storageKey = `sangam:chat-drafts:${encodeURIComponent(getApiBaseUrl())}:${encodeURIComponent(username)}`;
   preferenceKey = `${storageKey}:preference`;
   try {
@@ -114,7 +174,23 @@ export function initDraftRecovery(username) {
   const saved = readSnapshot();
   enabled = Boolean(saved);
   if (enabled) {
-    writeSnapshot(saved);
+    // FIX6-CHAT: no unconditional rewrite — it could clobber a draft
+    // another browser tab saved between our read and write. A draft
+    // typed in another tab also reaches this tab live (storage
+    // event), instead of only after a reload.
+    rememberBaseline('main', saved.drafts, saved.draftVersions);
+    if (!storageListenerInstalled && typeof window !== 'undefined'
+        && typeof window.addEventListener === 'function') {
+      storageListenerInstalled = true;
+      window.addEventListener('storage', (event) => {
+        if (!enabled || event.key !== storageKey || !event.newValue) return;
+        const next = parseSnapshot(event.newValue);
+        if (next) {
+          document.dispatchEvent(new CustomEvent(
+            'sangam:chat-drafts-restored', { detail: next.drafts }));
+        }
+      });
+    }
     document.dispatchEvent(new CustomEvent('sangam:chat-drafts-restored', { detail: saved.drafts }));
   }
 }
@@ -123,10 +199,12 @@ export function getDraftRecoveryPreference() {
   return { available: Boolean(storageKey), enabled };
 }
 
-function writeSnapshot({ drafts, workspaces, interrupted, pending }) {
-  const entries = [...workspaces].map(([tabId, saved]) => [tabId, saved.chatId, saved.drafts]);
+function writeSnapshot({ drafts, workspaces, interrupted, pending, draftVersions, draftTombstones }) {
+  const entries = [...workspaces.values()].map((saved) => [saved.tabId, saved.chatId, saved.drafts]);
   const snapshot = JSON.stringify({ version: 1, drafts, ...(entries.length ? { workspaces: entries } : {}),
-    ...(interrupted?.length ? { interrupted } : {}), ...(pending?.length ? { pending } : {}) });
+    ...(interrupted?.length ? { interrupted } : {}), ...(pending?.length ? { pending } : {}),
+    ...(draftVersions?.length ? { draftVersions } : {}),
+    ...(draftTombstones?.length ? { draftTombstones } : {}) });
   if (snapshot.length > MAX_STORAGE_LENGTH) return false;
   try {
     localStorage.setItem(storageKey, snapshot);
@@ -242,8 +320,10 @@ export function savePendingSubmittedDraft(chatId, id, text, policy, originTab) {
   const [clean] = validPending([[chatId, id, text, policy, originTab]]);
   const saved = readSnapshot();
   if (!clean || !saved) return false;
-  saved.pending = [...saved.pending.filter((entry) => entry[1] !== id
-    && !(entry[0] === chatId && entry[4] === originTab)), clean];
+  // FIX6-CHAT: only the same submission replaces itself — another
+  // browser tab's held prompt for the same chat is its only copy
+  // until that turn succeeds, and deleting it here lost it.
+  saved.pending = [...saved.pending.filter((entry) => entry[1] !== id), clean].slice(-64);
   return writeSnapshot(saved);
 }
 
@@ -275,24 +355,158 @@ export function saveRecoverableDrafts(drafts, workspace = null) {
   const entries = validDrafts([...drafts].filter(([, text]) => text.length > 0));
   const saved = readSnapshot();
   if (!entries || !saved) return false;
-  if (!workspace) saved.drafts = entries;
-  else {
+  if (workspace) {
     const { tabId, chatId } = workspace;
     if (!WORKSPACE_ID.test(tabId) || (chatId !== null && !CHAT_ID.test(chatId))) return false;
-    if (entries.length) saved.workspaces.set(tabId, { chatId, drafts: entries });
-    else saved.workspaces.delete(tabId);
   }
-  return writeSnapshot(saved);
+  // FIX6-CHAT: merge with the stored list instead of replacing it
+  // (see the baseline note at the top). Unknown entries belong to
+  // another browser tab and are kept; only entries this tab knew
+  // and no longer lists count as this tab's deletions.
+  const scope = workspace ? workspaceScope(workspace.tabId, workspace.chatId) : 'main';
+  const storedList = workspace
+    ? saved.workspaces.get(scope)?.drafts || [] : saved.drafts;
+  const baseline = baselines.get(scope) || new Map();
+  const versions = metaFor(saved.draftVersions, scope);
+  const tombstones = metaFor(saved.draftTombstones, scope);
+  const merged = new Map(storedList.map((entry) => [idKey(entry[0]), entry]));
+  const incomingKeys = new Set();
+  const conflicts = new Map();
+  for (let entry of entries) {
+    const key = idKey(entry[0]);
+    incomingKeys.add(key);
+    const base = baseline.get(key);
+    const stored = merged.get(key);
+    const tomb = tombstones.get(key);
+    if (tomb && base && entry[1] === base.text && base.t <= tomb.t) {
+      merged.delete(key); // sent/cleared elsewhere; do not resurrect
+      continue;
+    }
+    if (base?.otherText && entry[1] !== base.text
+        && entry[1].startsWith(base.incomingText)
+        && !entry[1].includes(base.otherText)) {
+      // This tab kept typing its half of an earlier conflict; the
+      // other tab's half stays appended instead of vanishing on the
+      // next snapshot.
+      conflicts.set(key, { incomingText: entry[1], otherText: base.otherText });
+      entry = entry.length === 3
+        ? [entry[0], `${entry[1]}\n\n${base.otherText}`, entry[2]]
+        : [entry[0], `${entry[1]}\n\n${base.otherText}`];
+      merged.set(key, entry);
+      continue;
+    }
+    if (stored && base && entry[1] === base.text && stored[1] !== base.text) {
+      continue; // unchanged stale copy; the newer stored words win
+    }
+    if (stored && base && entry[1] !== base.text && stored[1] !== base.text
+        && stored[1] !== entry[1]) {
+      // Both tabs edited the same draft: keep both sets of words
+      // rather than silently losing one tab's typing.
+      conflicts.set(key, { incomingText: entry[1], otherText: stored[1] });
+      merged.set(key, entry.length === 3
+        ? [entry[0], `${entry[1]}\n\n${stored[1]}`, entry[2]]
+        : [entry[0], `${entry[1]}\n\n${stored[1]}`]);
+      continue;
+    }
+    merged.set(key, entry);
+  }
+  for (const [key, base] of baseline) {
+    if (incomingKeys.has(key)) continue;
+    const stored = merged.get(key);
+    if (stored && stored[1] !== base.text) continue; // edited elsewhere since
+    merged.delete(key);
+    tombstones.set(key, { t: stamp(), writer: writerId });
+  }
+  let list = [...merged.values()];
+  // Count cap: drop the oldest entries this tab did not just write.
+  while (list.length > MAX_DRAFTS) {
+    let oldest = -1;
+    for (const [index, entry] of list.entries()) {
+      if (incomingKeys.has(idKey(entry[0]))) continue;
+      if (oldest < 0 || (versions.get(idKey(entry[0]))?.t || 0)
+          < (versions.get(idKey(list[oldest][0]))?.t || 0)) oldest = index;
+    }
+    if (oldest < 0) break;
+    list = list.filter((_, index) => index !== oldest);
+  }
+  const apply = (next) => {
+    if (!workspace) saved.drafts = next;
+    else if (next.length) {
+      saved.workspaces.set(scope, { tabId: workspace.tabId, chatId: workspace.chatId, drafts: next });
+    } else saved.workspaces.delete(scope);
+    const storedByKey = new Map(storedList.map((entry) => [idKey(entry[0]), entry]));
+    saved.draftVersions = [
+      ...(saved.draftVersions || []).filter(([entryScope]) => entryScope !== scope),
+      ...next.map((entry) => {
+        const key = idKey(entry[0]);
+        const before = storedByKey.get(key);
+        const known = versions.get(key);
+        const t = before && before[1] === entry[1] && known ? known.t : stamp();
+        return [scope, entry[0], t, writerId];
+      }),
+    ].slice(-128);
+    saved.draftTombstones = [
+      ...(saved.draftTombstones || []).filter(([entryScope]) => entryScope !== scope),
+      ...[...tombstones].map(([key, meta]) => [scope, key === '' ? null : key, meta.t, meta.writer]),
+    ].slice(-128);
+  };
+  // FIX4-CHAT-VOICE: one huge draft used to push the snapshot over
+  // the storage cap and silently disable recovery for EVERY draft.
+  // Drop the longest older entries until it fits; entries this tab
+  // just wrote are dropped last.
+  apply(list);
+  while (!writeSnapshot(saved) && list.length > 1) {
+    let longest = -1;
+    for (const [index, entry] of list.entries()) {
+      if (incomingKeys.has(idKey(entry[0]))) continue;
+      if (longest < 0 || entry[1].length > list[longest][1].length) longest = index;
+    }
+    if (longest < 0) {
+      longest = list.findIndex((entry) => entry !== entries.at(-1));
+      if (longest < 0) break;
+    }
+    list = list.filter((_, index) => index !== longest);
+    apply(list);
+  }
+  if (!writeSnapshot(saved)) return false;
+  rememberBaseline(scope, list, saved.draftVersions);
+  for (const [key, conflict] of conflicts) {
+    const base = baselines.get(scope)?.get(key);
+    if (base) Object.assign(base, conflict);
+  }
+  return true;
 }
 
 export function readWorkspaceDrafts(tabId, chatId) {
-  const saved = enabled && readSnapshot()?.workspaces.get(tabId);
-  return saved && saved.chatId === chatId ? saved.drafts : [];
+  const saved = enabled && readSnapshot();
+  const scope = workspaceScope(tabId, chatId);
+  const entry = saved?.workspaces.get(scope);
+  if (!entry) return [];
+  rememberBaseline(scope, entry.drafts, saved.draftVersions);
+  return entry.drafts;
 }
 
 export function discardWorkspaceChatDrafts(tabId) {
   const saved = enabled && readSnapshot();
-  if (saved && saved.workspaces.delete(tabId)) writeSnapshot(saved);
+  if (!saved) return;
+  let changed = false;
+  for (const [scope, entry] of [...saved.workspaces]) {
+    if (entry.tabId !== tabId) continue;
+    // FIX6-CHAT: tombstone the discarded drafts so another browser
+    // tab holding the same workspace cannot resurrect them.
+    const tombstones = metaFor(saved.draftTombstones, scope);
+    for (const [id] of entry.drafts) {
+      tombstones.set(idKey(id), { t: stamp(), writer: writerId });
+    }
+    saved.draftTombstones = [
+      ...(saved.draftTombstones || []).filter(([entryScope]) => entryScope !== scope),
+      ...[...tombstones].map(([key, meta]) => [scope, key === '' ? null : key, meta.t, meta.writer]),
+    ].slice(-128);
+    saved.workspaces.delete(scope);
+    baselines.delete(scope);
+    changed = true;
+  }
+  if (changed) writeSnapshot(saved);
 }
 
 export function setDraftRecoveryEnabled(next) {
@@ -302,15 +516,17 @@ export function setDraftRecoveryEnabled(next) {
       localStorage.setItem(preferenceKey, 'enabled');
       enabled = true;
       const saved = readSnapshot();
-      if (!saved || !writeSnapshot(saved)) {
+      if (!saved) {
         enabled = false;
         return false;
       }
+      rememberBaseline('main', saved.drafts, saved.draftVersions);
     } else {
       localStorage.setItem(preferenceKey, 'disabled');
       localStorage.removeItem(storageKey);
       sessionStorage.removeItem(storageKey);
       enabled = false;
+      baselines.clear();
     }
     return true;
   } catch {
@@ -326,6 +542,13 @@ export function clearDraftRecoveryForLogout() {
     localStorage.removeItem(storageKey);
     sessionStorage.removeItem(storageKey);
     enabled = false;
+    // FIX3-CHAT: forget the account key too — signing in as someone
+    // else without a reload kept saving/restoring drafts under the
+    // previous account's key.
+    storageKey = null;
+    preferenceKey = null;
+    draftUsername = null;
+    baselines.clear();
     return true;
   } catch {
     return false;

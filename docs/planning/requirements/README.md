@@ -53,13 +53,13 @@ recorded in each doc. Dated Phase 46 records elsewhere still
 say 114 — that was true at Phase 46 close; 116 is the current
 count from Phase 47 (REQ-L) onward.
 
-Status counts in REQ-A…REQ-L are audit-date facts (Phase 45/46/47, as dated in each doc — e.g. REQ-C audited 65 tools / 1,329 routes at Phase 45); current landed status is the build order below (Phase 49: 86 tools / 1,352 routes, owner retest pending). Do not read an audit-date Have/Partial/Missing count as today's state.
+Status counts in REQ-A…REQ-L are audit-date facts (Phase 45/46/47, as dated in each doc — e.g. REQ-C audited 65 tools / 1,329 routes at Phase 45); current landed status is the build order below (Phase 51: 94 tools / 1,352 routes / 30 feature tabs; dated (Phase 50: 90 tools / 1,352 routes / 1,352 routes / 37 surfaces / 180 settings, owner retest pending; Phase 44 pushed `805c5ee4`, Phase 45–51 local only). Do not read an audit-date Have/Partial/Missing count as today's state.
 
 | Doc | What it covers | Counts |
 | --- | --- | --- |
 | [REQ-A-GIVEN-PROJECTS.md](REQ-A-GIVEN-PROJECTS.md) | Every project/link Abhishek gave, extracted as customer requirements, same priority (P1), none skipped silently | **105 projects / 183 requirements**; by project: have 18, partial 65, missing 13, flagged 7, not-required 2; 18 UNVERIFIED rows still owe upstream feature extraction |
 | [REQ-B-BIG-APPS.md](REQ-B-BIG-APPS.md) | ChatGPT, Claude, Muse, Grok, Gemini, DeepSeek, Copilot, Codex benchmarked feature by feature, unbiased | **59 requirements** (P0: 11, P1: 32, P2: 16); mostly Partial; Missing: live social pulse (H3), desktop app (J1, gated by the owner), plus realtime voice / code-agent legs |
-| [REQ-C-AGENTS-AUDIT.md](REQ-C-AGENTS-AUDIT.md) | AI-agent software categories + "agent does everything" audit of Sangam itself: can the assistant operate every surface from a prompt? | **29 surfaces audited: 6 Have / 17 Partial / 6 Missing**; 65 agent tools vs 1,329 API routes at audit (Phase 45; 86 tools / 1,352 routes at Phase 49, build order below) — mostly an exposure + visibility gap, not a missing-engine gap |
+| [REQ-C-AGENTS-AUDIT.md](REQ-C-AGENTS-AUDIT.md) | AI-agent software categories + "agent does everything" audit of Sangam itself: can the assistant operate every surface from a prompt? | **29 surfaces audited: 6 Have / 17 Partial / 6 Missing**; 65 agent tools vs 1,329 API routes at audit (Phase 45; 86 tools at Phase 49, 90 tools / 1,352 routes at Phase 50, build order below) — mostly an exposure + visibility gap, not a missing-engine gap |
 | [REQ-D-DESKDIVE.md](REQ-D-DESKDIVE.md) | DeskDive local computer-use + OpenAI Skydive comparison: live capture, MCP control, risky-click approval | **Verdict:** real project, headline claims mostly true but speed/platform framing qualified and every performance number author-measured on high-end Linux X11 (2-day-old v0.2.0) — adapt its safety mechanisms now, evaluate a native helper later, do not vendor/ship its binaries on this evidence (18 requirements) |
 | [REQ-E-IDEOGRAM.md](REQ-E-IDEOGRAM.md) | Ideogram 4.6 Dev precise image editing (targeted edit, face identical) | **Verdict:** real model, real Apache-2.0 code repo, real licence — with three marketing caveats (gated weights, size/compute, licence terms) to read before adapting |
 | [REQ-F-CLI-ANYTHING.md](REQ-F-CLI-ANYTHING.md) | CLI-Anything agent-native CLI patterns (make any software operable by an agent; Blender demo) | **Verdict:** real Apache-2.0 repo, real Blender demo — marketing caveats recorded; the agent-native surface pattern is directly Jarvis-core |
@@ -127,6 +127,11 @@ Status counts in REQ-A…REQ-L are audit-date facts (Phase 45/46/47, as dated in
    depth — calendar/automation/life/task/goal/project journal
    with conflict guards, user-click delete journaling, bell-panel
    undo list (37 surfaces in the capability manifest).
+   LANDED IN CODE Phase 51 (owner retest pending): automation/extensions tools, UI44, office 502, stop-phases fix-and-perfect (local-model warm/TTFT, compact More menu, stale failure link). LANDED IN CODE Phase 50 (owner retest pending): night-queue
+   management + telling-preferences tools
+   (list_night_queue/cancel_night_item/get+set_telling_preferences,
+   86 → 90 tools, journaled undo, approval/voice tiers). Media/
+   research/browser/skills operate-tools and continuity remain open.
 3. **Voice = Jarvis** (REQ-C-V1/V4, SG-0676, REQ-L-01…03/05/08):
    LANDED IN CODE Phase 47 (owner retest pending): voice tools
    equal text tools (voice conversation = same chat pipeline/
@@ -154,7 +159,10 @@ Status counts in REQ-A…REQ-L are audit-date facts (Phase 45/46/47, as dated in
    LANDED IN CODE Phase 49 (owner retest pending): night idea
    mining (suggestion-only, no model/spend/write, redacted,
    no-repeat) + Night work surface (queue/caps/morning report/
-   cancel). Still open: richer collectors/continuity, a real
+   cancel). LANDED IN CODE Phase 50 (owner retest pending):
+   telling preferences by prompt (quiet hours/sources/speak-urgent/
+   on-off, same validator as Settings) + night-queue list/cancel
+   by prompt. Still open: richer collectors/continuity, a real
    overnight run on the owner's laptop.
 5. Then P1 (media job tools, research/ingest/notebook tools,
    browser task tool, skills/MCP operate tools, activity/export/

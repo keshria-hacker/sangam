@@ -145,7 +145,8 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
                      "in Work > Activity."),
     "test_workflow_node": ("none", None,
                            "The step test already ran for real; "
-                           "nothing was saved."),
+                           "a write step's effect was saved/sent "
+                           "and cannot be undone from here."),
     # P48-DELEGATE: undoing a delegation stops the run (real
     # POST cancel route below); cancelling itself cannot be undone.
     "delegate_to_agent": ("restore", "delegation.id",
@@ -161,6 +162,15 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
     "set_telling_preferences": ("restore", None,
                                 "Undo puts the previous telling "
                                 "preferences back."),
+    # P51-JARVIS: edit restores via the journal; a run that
+    # happened cannot be undone, said plainly.
+    "update_automation": ("restore", None,
+                          "Undo puts the previous name, schedule "
+                          "and task back."),
+    "run_automation_now": ("none", None,
+                           "A run that has happened cannot be "
+                           "undone; its record is in the "
+                           "automation history."),
 }
 
 # Delete routes per tool (owner-scoped HTTP API, same paths the
@@ -202,6 +212,8 @@ _JOURNAL_ONLY_RESTORE = frozenset({
     "update_task_status",
     # P50-JARVIS
     "cancel_night_item", "set_telling_preferences",
+    # P51-JARVIS
+    "update_automation",
 })
 
 
@@ -230,6 +242,12 @@ def undo_descriptor(tool_name: str,
     # "restoring" a change that never happened) is untruthful.
     if result.get("error") or result.get("ok") is False:
         return None
+    # FIX7-JARVIS: a deduplicated repeat changed nothing, even
+    # when the copied result carries the original's journal id.
+    if result.get("deduplicated") is True:
+        return {"kind": "none",
+                "reason": "That already existed, so this call "
+                          "changed nothing to undo."}
     # P48-UNDO: a journaled action undoes through the journal —
     # exactly once, owner-scoped — whatever its per-tool kind.
     journal_id = result.get("undo_journal_id")
@@ -239,6 +257,15 @@ def undo_descriptor(tool_name: str,
                 "method": "POST", "label": "Undo",
                 "reason": "Kept in the undo journal."}
     kind, locator, reason = spec
+    # FIX6-JARVIS: a deduped repeat created nothing — its Undo
+    # (cancel the night task / stop the delegation) would act on
+    # the original from a call that did nothing.
+    if result.get("created") is False or (
+            isinstance(result.get("delegation"), dict)
+            and result["delegation"].get("deduplicated")):
+        return {"kind": "none",
+                "reason": "That already existed, so this call "
+                          "changed nothing to undo."}
     if kind == "restore" and tool_name in _JOURNAL_ONLY_RESTORE:
         # The snapshot could not be kept (too large, secret-shaped
         # file, no owner): say so instead of a note-only restore.
@@ -257,7 +284,7 @@ def undo_descriptor(tool_name: str,
                              and not isinstance(created_id, bool))):
             return {"kind": "delete",
                     "path": template.format(
-                        id=quote(str(created_id), safe="")),
+                        id=quote(str(created_id).strip(), safe="")),
                     "label": "Undo"}
         return {"kind": "none",
                 "reason": "Undo is not available for this result."}
@@ -270,7 +297,7 @@ def undo_descriptor(tool_name: str,
             if isinstance(created_id, str) and created_id.strip():
                 return {"kind": "restore",
                         "path": template.format(
-                            id=quote(created_id, safe="")),
+                            id=quote(created_id.strip(), safe="")),
                         "method": "POST", "label": "Undo",
                         "reason": reason or ""}
             return {"kind": "restore", "reason": reason or ""}
@@ -283,8 +310,9 @@ def undo_descriptor(tool_name: str,
                     and version_id.strip()):
                 return {"kind": "restore",
                         "path": template.format(
-                            id=quote(created_id, safe=""),
-                            version_id=quote(version_id, safe="")),
+                            id=quote(created_id.strip(), safe=""),
+                            version_id=quote(version_id.strip(),
+                                             safe="")),
                         "method": "POST", "label": "Undo",
                         "reason": reason or ""}
         return {"kind": "restore", "reason": reason or ""}

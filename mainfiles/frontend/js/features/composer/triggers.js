@@ -25,9 +25,14 @@ export const EMOJI = [
   ['book', '📚'], ['code', '💻'], ['bug', '🐛'], ['sparkles', '✨'],
 ];
 
+// FIX2-CHAT: caches expire and a failed load is never cached —
+// before, one transient failure (or a skill/folder added later)
+// left the $/# menus empty until a full reload.
+const TRIGGER_CACHE_MS = 60000;
 let skillsCache = null;
+let skillsCacheAt = 0;
 async function loadSkills() {
-  if (skillsCache) return skillsCache;
+  if (skillsCache && Date.now() - skillsCacheAt < TRIGGER_CACHE_MS) return skillsCache;
   try {
     const data = await (await apiFetch('/skills')).json();
     const list = Array.isArray(data) ? data : (data.skills || data.items || []);
@@ -35,13 +40,15 @@ async function loadSkills() {
       name: String(s.name || s.title || s.id || ''),
       desc: String(s.description || ''),
     })).filter((s) => s.name);
-  } catch { skillsCache = []; }
+    skillsCacheAt = Date.now();
+  } catch { return skillsCache || []; }
   return skillsCache;
 }
 
 let knowledgeCache = null;
+let knowledgeCacheAt = 0;
 async function loadKnowledge() {
-  if (knowledgeCache) return knowledgeCache;
+  if (knowledgeCache && Date.now() - knowledgeCacheAt < TRIGGER_CACHE_MS) return knowledgeCache;
   try {
     const data = await (await apiFetch('/knowledge/watched-folders')).json();
     const list = Array.isArray(data) ? data : (data.folders || data.sources || []);
@@ -49,7 +56,8 @@ async function loadKnowledge() {
       name: String(f.name || f.label || f.path || f.id || ''),
       desc: 'Watched knowledge folder',
     })).filter((f) => f.name);
-  } catch { knowledgeCache = []; }
+    knowledgeCacheAt = Date.now();
+  } catch { return knowledgeCache || []; }
   return knowledgeCache;
 }
 
@@ -105,6 +113,14 @@ export function initComposerTriggers(textarea, signal, {
   function replaceToken(text) {
     const value = textarea.value;
     const pos = textarea.selectionStart ?? value.length;
+    // FIX7-CHAT: stale caret guard, same as the slash menu — the
+    // token must still end at the caret or nothing is replaced.
+    const found = matchTrigger(value.slice(0, pos));
+    if (!found || !current || found.start !== current.start
+        || found.trigger !== current.trigger) {
+      close();
+      return false;
+    }
     const before = value.slice(0, current.start);
     const after = value.slice(pos);
     textarea.value = before + text + after;
@@ -112,17 +128,20 @@ export function initComposerTriggers(textarea, signal, {
     textarea.setSelectionRange(next, next);
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
     textarea.focus();
+    return true;
   }
 
   function run(item) {
     if (!item || !current) return;
     const trigger = current.trigger;
-    if (item.kind === 'model' && onModel) { replaceToken(''); onModel(item.id); }
-    else if (item.kind === 'url' && onUrl) { replaceToken(''); onUrl(item.id); }
-    else if (trigger === ':') replaceToken(item.id);
-    else if (trigger === '$') replaceToken(`Use the ${item.id} skill: `);
-    else if (trigger === '#') replaceToken(`[knowledge: ${item.id}] `);
-    else replaceToken(`@${item.id} `);
+    let replaced;
+    if (item.kind === 'model' && onModel) { replaced = replaceToken(''); if (replaced) onModel(item.id); }
+    else if (item.kind === 'url' && onUrl) { replaced = replaceToken(''); if (replaced) onUrl(item.id); }
+    else if (trigger === ':') replaced = replaceToken(item.id);
+    else if (trigger === '$') replaced = replaceToken(`Use the ${item.id} skill: `);
+    else if (trigger === '#') replaced = replaceToken(`[knowledge: ${item.id}] `);
+    else replaced = replaceToken(`@${item.id} `);
+    if (!replaced) return;
     if (onReference && item.kind !== 'model') onReference(item);
     close();
   }
@@ -170,7 +189,7 @@ export function initComposerTriggers(textarea, signal, {
   }, { signal });
 
   textarea.addEventListener('keydown', (e) => {
-    if (e.isComposing || menu.classList.contains('hidden')) return;
+    if (e.isComposing || e.keyCode === 229 || menu.classList.contains('hidden')) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopImmediatePropagation();
       active = (active + 1) % items.length; render();

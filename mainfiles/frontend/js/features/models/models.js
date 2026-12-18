@@ -16,17 +16,39 @@ import { PROVIDER_COLORS } from '../../shared/constants.js';
 let elements = {};
 let catalogRequest;
 let catalogState = 'loading';
+let catalogRefreshFailed = false;
 let providerState = 'loading';
 let selectionRequired = false;
 const PARTIAL_CATALOG_NOTICE = 'Some providers could not refresh. Earlier results remain available.';
 
+// FIX2-PERF: unchanged catalogue revalidates 304/0 B; snapshot is the
+// exact listed entries last confirmed, identical for every caller.
+let catalogEtag = null;
+let catalogSnapshot = null;
+
 export async function readModelCatalog(previous, options) {
-  const response = await apiFetch('/models', options);
-  const document = await response.json();
-  const entries = Array.isArray(document) ? document : document?.models;
+  const headers = { ...(options?.headers || {}),
+    ...(options?.force ? { 'X-Sangam-Refresh': '1' } : {}),
+    ...(catalogEtag && catalogSnapshot && !options?.force
+      ? { 'X-Sangam-If-None-Match': catalogEtag } : {}) };
+  const response = await apiFetch('/models', { ...options, headers });
+  let entries;
+  if (response.status === 304 && catalogSnapshot) {
+    entries = catalogSnapshot;
+  } else {
+    const document = await response.json();
+    entries = Array.isArray(document) ? document : document?.models;
+    if (Array.isArray(entries)) {
+      catalogEtag = response.headers.get('etag') || null;
+      catalogSnapshot = entries;
+    }
+  }
   if (!Array.isArray(entries)) throw new Error('Invalid model catalog response.');
   const listed = entries.filter((model) => typeof model?.id === 'string' && model.id);
   const incomplete = new Set((response.headers.get('X-Sangam-Incomplete-Providers') || '').split(',').filter(Boolean));
+  // FIX6-SPEED: server answered from its short-lived cache while a
+  // refresh runs in the background — say so plainly in the picker.
+  const stale = response.headers.get('X-Sangam-Models-Stale') === '1';
   const listedIds = new Set(listed.map((model) => model.id));
   const retained = previous.filter((model) => incomplete.has(model.provider) && !listedIds.has(model.id))
     .map((model) => ({ ...model, catalogStale: true }));
@@ -34,7 +56,7 @@ export async function readModelCatalog(previous, options) {
   // Ollama is optional. Report an outage when this catalog has Ollama entries to recover.
   const partial = [...incomplete].some((provider) => provider !== 'ollama')
     || (incomplete.has('ollama') && models.some((model) => model.provider === 'ollama'));
-  return { models, partial };
+  return { models, partial, stale };
 }
 
 function setCatalogState(state) {
@@ -78,11 +100,25 @@ export function initElements() {
  * Load providers and models from backend.
  * This is the main entry point called on app start.
  */
-export async function loadProvidersAndModels() {
+export async function loadProvidersAndModels(force = false) {
+  // FIX5-SPEED: start warming the saved default local model now, in
+  // parallel with the catalogue probe below. Before, the preload
+  // only began after /models returned and selectModel ran, so the
+  // cold load (seconds on a weak laptop) started a full catalogue
+  // round-trip late. The backend still validates the model is
+  // installed and single-flights the preload; a cloud default, an
+  // empty default, or a stale id simply warms nothing, and the
+  // selectModel path below still covers the no-default case.
+  try {
+    const saved = String(getSetting('defaultModel') || '');
+    const local = saved.match(/^ollama::ollama\/(.+)$/)
+      || saved.match(/^ollama\/(.+)$/);
+    if (local) warmLocalModel({ provider: 'ollama', name: local[1] });
+  } catch { /* warm-up is best-effort */ }
   catalogRequest?.abort();
   const request = new AbortController();
   catalogRequest = request;
-  const options = { signal: request.signal };
+  const options = { signal: request.signal, force };
   setCatalogState('loading');
   providerState = 'loading';
   if (!getModels().length || elements.modelSelector?.classList.contains('open')) {
@@ -117,9 +153,10 @@ export async function loadProvidersAndModels() {
   void loadProviderStatus();
 
   try {
-    const { models, partial } = await readModelCatalog(getModels(), options);
+    const { models, partial, stale } = await readModelCatalog(getModels(), options);
     if (request.signal.aborted) return;
-    setCatalogState(partial ? 'partial' : 'ready');
+    catalogRefreshFailed = false;
+    setCatalogState(partial ? 'partial' : stale ? 'stale' : 'ready');
     setModels(models);
 
     if (!models.length) {
@@ -217,6 +254,7 @@ function handleNoModels() {
  * Handle provider/model load error.
  */
 function handleLoadError(err) {
+  catalogRefreshFailed = true;
   setCatalogState(getModels().length ? 'stale' : 'error');
   if (catalogState === 'error') clearSelectedModel('Connection error', 'Model catalog unavailable');
   renderProviderFilters();
@@ -383,12 +421,12 @@ export function renderModelList(filter = '') {
   list.innerHTML = '';
   if (catalogState === 'stale' || catalogState === 'error' || catalogState === 'partial') {
     const notice = catalogState === 'partial' ? PARTIAL_CATALOG_NOTICE
-      : catalogState === 'stale' ? 'Refresh failed. Showing the last loaded catalog.' : 'The model catalog could not load.';
+      : catalogState === 'stale' ? catalogRefreshFailed ? 'Refresh failed. Showing the last loaded catalog.' : 'Showing the last loaded catalog while it refreshes.' : 'The model catalog could not load.';
     list.innerHTML = `<p role="status" class="no-results">${notice}</p>
       <button type="button" class="btn-secondary" data-retry-models>Retry model catalog</button>`;
     list.querySelector('[data-retry-models]').addEventListener('click', () => {
       elements.modelSearch.focus();
-      void loadProvidersAndModels();
+      void loadProvidersAndModels(true);
     });
   }
 
@@ -424,10 +462,12 @@ export function renderModelList(filter = '') {
   restoreFocus();
 }
 
-function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', choose }) {
+function appendModelChoices(list, filter, { selectedId, providerFilter = 'all', choose, choices = null }) {
   const terms = filter.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const grouped = new Map();
-  getModels()
+  // FIX7-CHAT: the workspace picker passes its pinned-first order;
+  // re-reading getModels() here threw that order away.
+  (choices || getModels())
     .filter((m) => {
       const info = getProviderInfo(m.provider);
       const fields = [m.name, m.id, m.litellm_id, info.label, ...getModelCapabilityLabels(m)]
@@ -543,7 +583,7 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
       (_pinned.includes(b.id) ? 1 : 0) - (_pinned.includes(a.id) ? 1 : 0));
     list.replaceChildren();
     const status = catalogState === 'loading' ? (choices.length ? 'Refreshing model catalog…' : 'Loading models…')
-      : catalogState === 'stale' ? 'Refresh failed. Showing the last loaded catalog.'
+      : catalogState === 'stale' ? catalogRefreshFailed ? 'Refresh failed. Showing the last loaded catalog.' : 'Showing the last loaded catalog while it refreshes.'
         : catalogState === 'partial' ? PARTIAL_CATALOG_NOTICE
           : catalogState === 'error' ? 'The model catalog could not load.'
           : choices.length ? '' : 'No selectable models. Link a provider in Settings or start Ollama.';
@@ -561,13 +601,13 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
       retry.textContent = 'Retry model catalog';
       retry.addEventListener('click', () => {
         search.focus();
-        void loadProvidersAndModels();
+        void loadProvidersAndModels(true);
       });
       list.append(retry);
     }
     if (choices.length) {
       appendModelChoices(list, search.value, {
-        selectedId: selectedId(),
+        selectedId: selectedId(), choices,
         choose(model) {
           choose(model.id);
           dialog?.close();
@@ -653,10 +693,33 @@ export function renderProviderFilters() {
 /**
  * Select a model and update UI.
  */
+let lastWarmedLocalModel = '';
+let lastWarmedAt = 0;
+// P51-FIX: warm a selected local model in the background so the
+// first message does not pay its cold load (47 s for "hi" on the
+// owner's laptop). Fire-and-forget; the backend single-flights it.
+// FIX2-CHAT: shared by the pinned and workspace-tab pickers.
+// FIX6-SPEED: the same model may warm again after 10 minutes —
+// keep-alive is 30 minutes, so a long-idle tab used to find the
+// model unloaded with no re-warm ever sent in that session.
+const REWARM_AFTER_MS = 10 * 60 * 1000;
+export function warmLocalModel(model) {
+  // FIX6-CHAT: the latch expires — Ollama unloads after keep-alive,
+  // so reselecting the same model later must warm it again.
+  if (model?.provider === 'ollama' && model.name
+      && (model.name !== lastWarmedLocalModel
+        || Date.now() - lastWarmedAt > REWARM_AFTER_MS)) {
+    lastWarmedLocalModel = model.name;
+    lastWarmedAt = Date.now();
+    apiFetch(`/models/ollama?warm=${encodeURIComponent(model.name)}`)
+      .catch(() => { lastWarmedLocalModel = ''; lastWarmedAt = 0; });
+  }
+}
 export function selectModel(model, opts = {}) {
   if (!model) return;
   selectionRequired = false;
   setSelectedModel(model);
+  warmLocalModel(model);
   // Notify listeners (e.g. Think mode gating on reasoning capability)
   window.dispatchEvent(new CustomEvent('sangam:model-changed', { detail: { model } }));
   setModelButtonName(model.name);
@@ -713,6 +776,10 @@ function updateProviderLabels() {
  * Open model dropdown.
  */
 export function openModelDropdown() {
+  // FIX6-SPEED: opening the picker is a strong "about to chat"
+  // signal — re-warm the selected local model (expiry-gated in
+  // warmLocalModel, single-flighted on the backend).
+  warmLocalModel(getSelectedModel());
   elements.modelSelector.classList.add('open');
   elements.modelSelectorBtn.setAttribute('aria-expanded', 'true');
   elements.modelSearch.value = '';
@@ -823,7 +890,7 @@ export function initModelSelector() {
   subscribeProviders(updateProviderLabels);
 
   // Refresh model list when Smart gateway (or another source) syncs new models
-  window.addEventListener('sangam:models-changed', () => { loadProvidersAndModels(); });
+  window.addEventListener('sangam:models-changed', () => { loadProvidersAndModels(true); });
 
   elements.modelSelectorBtn?.addEventListener('click', (e) => {
     e.stopPropagation();

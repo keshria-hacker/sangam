@@ -71,6 +71,21 @@ function isUsableDesign(value) {
       && ['text', 'shape', 'image'].includes(l.type));
 }
 
+
+// FIX7-SEC: a poster design is artifact JSON (model-made or
+// imported) and layer fields land inside style="..." attributes.
+// Only plain colour tokens, allowlisted keywords and finite
+// numbers may pass; anything else falls back instead of breaking
+// out of the attribute into an event handler.
+function safePosterColour(value, fallback) {
+  return typeof value === 'string'
+    && /^#[0-9a-fA-F]{3,8}$/.test(value.trim()) ? value.trim() : fallback;
+}
+function safePosterNumber(value, fallback) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+}
+
 function tokenColour(name, fallback) {
   const raw = getComputedStyle(document.documentElement)
     .getPropertyValue(name).trim();
@@ -243,6 +258,7 @@ export async function renderPosterSection(bodyEl) {
   let selectedId = null;
   let artifactId = null;
   let version = null;
+  let saveIntentKey = null; // P51-AUTO-AGENT save intent
   let title = 'Untitled poster';
   let savedJson = JSON.stringify(design); // starter layout is the clean baseline
   let history = [];
@@ -434,9 +450,12 @@ export async function renderPosterSection(bodyEl) {
   }
 
   function layerStyle(layer) {
-    return `left:${layer.x}px;top:${layer.y}px;width:${layer.w}px;`
-      + `height:${layer.h}px;transform:rotate(${layer.rotation}deg);`
-      + `opacity:${layer.opacity};`;
+    return `left:${safePosterNumber(layer.x, 0)}px;`
+      + `top:${safePosterNumber(layer.y, 0)}px;`
+      + `width:${safePosterNumber(layer.w, 0)}px;`
+      + `height:${safePosterNumber(layer.h, 0)}px;`
+      + `transform:rotate(${safePosterNumber(layer.rotation, 0)}deg);`
+      + `opacity:${safePosterNumber(layer.opacity, 1)};`;
   }
 
   function layerInner(layer) {
@@ -444,24 +463,27 @@ export async function renderPosterSection(bodyEl) {
       const font = FONTS.find((f) => f.id === layer.font) || FONTS[1];
       const wrap = layer.wrap !== false;
       return `<div class="poster-layer-text" style="font-family:${font.css};`
-        + `font-size:${layer.font_size}px;color:${layer.color};`
+        + `font-size:${safePosterNumber(layer.font_size, 32)}px;`
+        + `color:${safePosterColour(layer.color, '#262019')};`
         + `font-weight:${layer.bold ? 700 : 400};`
         + `font-style:${layer.italic ? 'italic' : 'normal'};`
-        + `text-align:${layer.align};line-height:${layer.line_height};`
+        + `text-align:${['left', 'center', 'right'].includes(layer.align) ? layer.align : 'left'};`
+        + `line-height:${safePosterNumber(layer.line_height, 1.2)};`
         + (wrap ? '' : 'white-space:pre;overflow-x:visible;overflow-wrap:normal;')
         + `">`
         + `${escapeHtml(layer.text).replace(/\n/g, '<br>')}</div>`;
     }
     if (layer.type === 'shape') {
-      const fill = layer.fill || 'transparent';
+      const fill = safePosterColour(layer.fill, 'transparent');
       const stroke = layer.stroke && layer.stroke_width
-        ? `border:${layer.stroke_width}px solid ${layer.stroke};` : '';
+        ? `border:${safePosterNumber(layer.stroke_width, 0)}px solid `
+          + `${safePosterColour(layer.stroke, 'transparent')};` : '';
       let extra = '';
       if (layer.shape === 'ellipse') extra = 'border-radius:50%;';
       else if (layer.shape === 'triangle') {
         extra = `clip-path:polygon(50% 0,100% 100%,0 100%);`;
       } else if (layer.shape === 'rect') {
-        extra = `border-radius:${Math.min(layer.radius, layer.w / 2, layer.h / 2)}px;`;
+        extra = `border-radius:${Math.min(safePosterNumber(layer.radius, 0), safePosterNumber(layer.w, 0) / 2, safePosterNumber(layer.h, 0) / 2)}px;`;
       }
       return `<div class="poster-layer-shape" style="background:${fill};${stroke}${extra}"></div>`;
     }
@@ -470,10 +492,10 @@ export async function renderPosterSection(bodyEl) {
       : layer.source.kind === 'data'
         ? layer.source.data_url
         : `${getApiBaseUrl()}/files/${encodeURIComponent(layer.source.file_id)}/view`;
-    const fit = layer.fit === 'fill' ? 'fill' : layer.fit;
+    const fit = ['fill', 'cover', 'contain'].includes(layer.fit) ? layer.fit : 'cover';
     return `<img class="poster-layer-img" src="${escapeHtml(src)}" alt="" `
       + `draggable="false" style="object-fit:${fit};`
-      + `border-radius:${Math.min(layer.radius, layer.w / 2, layer.h / 2)}px">`;
+      + `border-radius:${Math.min(safePosterNumber(layer.radius, 0), safePosterNumber(layer.w, 0) / 2, safePosterNumber(layer.h, 0) / 2)}px">`;
   }
 
   let guides = [];  // snap guide lines shown while dragging
@@ -557,7 +579,7 @@ export async function renderPosterSection(bodyEl) {
     stage.style.transform = `scale(${scale})`;
     stage.style.setProperty('--poster-scale', String(scale));
     stage.classList.toggle('poster-stage-transparent', !design.background);
-    stage.style.background = design.background || '';
+    stage.style.background = safePosterColour(design.background, '');
     $('[data-poster-zoom-label]').textContent =
       `${design.width} × ${design.height} · ${Math.round(scale * 100)}%`;
     stage.innerHTML = (design.layers.filter((l) => !l.hidden).map((layer) => `
@@ -1489,10 +1511,14 @@ export async function renderPosterSection(bodyEl) {
     setOpBusy(true);
     try {
       if (artifactId) {
+        // P51-AUTO-AGENT: one intent per poster save, kept
+        // while the outcome is unknown.
+        saveIntentKey = saveIntentKey || globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         const data = await (await apiPut(`/artifacts/${artifactId}`, {
           title: snapshotTitle.trim() || 'Untitled poster', content,
-          expected_version: version,
+          expected_version: version, idempotency_key: saveIntentKey,
         })).json();
+        saveIntentKey = null;
         if (data?.version == null) throw new Error('The save did not return a version, so Sangam cannot mark this poster saved. Your page here is untouched — try Save again.');
         version = data.version;
       } else {

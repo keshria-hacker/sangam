@@ -57,8 +57,11 @@ class AnthropicError(Exception):
         self.type = type_ or _ERROR_TYPES.get(status, "api_error")
 
     def body(self) -> dict[str, Any]:
+        from .response_events import redact_secrets  # noqa: PLC0415
+
         return {"type": "error",
-                "error": {"type": self.type, "message": self.message}}
+                "error": {"type": self.type,
+                          "message": redact_secrets(self.message)}}
 
 
 def _bad(message: str) -> AnthropicError:

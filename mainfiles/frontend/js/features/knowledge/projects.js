@@ -4,6 +4,7 @@ import { setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { getModels, getSelectedModel } from '../../core/state.js';
 import { createProjectPlan } from './project_plan.js';
+import { rememberedCount, rememberCount } from '../../shared/surface.js';
 import { orderedProjectSources, SOURCE_PRIORITY } from './project_sources.js';
 
 // SG-0093 (D-WS2-6/8): the task lifecycle, shared with the Agents
@@ -36,7 +37,7 @@ export async function renderProjectsWorkspace(body) {
       <label><input type="checkbox" data-show-shared> Show projects shared with me</label>
       <!-- P4-A4 (F-P2-24): a small list of existing projects above the form —
            the select alone hid what exists. Clicking a name opens it. -->
-      <ul data-project-list></ul>
+      <ul data-project-list>${'<li class="sg-skel-row" aria-hidden="true"></li>'.repeat(rememberedCount('projects', 1))}</ul>
       <form data-project-editor class="field-stack">
         <label>Name <input class="provider-key-input" maxlength="80" required></label>
         <label>Chat instructions <textarea class="provider-key-input" rows="4" maxlength="2000"></textarea></label>
@@ -303,7 +304,11 @@ export async function renderProjectsWorkspace(body) {
   };
 
   function projectLoadFailed(error, reload) {
-    status.textContent = error.message;
+    // FIX2-SCREENS: plain words first — the raw server detail alone
+    // ("FIX2 simulated…" in the sweep) named neither the screen nor
+    // what to do. Detail stays available in the title.
+    status.textContent = 'Could not load projects just now. Your saved projects are safe — try again.';
+    status.title = error?.message || '';
     reloadProject = reload;
     retryProject.hidden = false;
   }
@@ -459,7 +464,9 @@ export async function renderProjectsWorkspace(body) {
     // P4-A4 (F-P2-24): the list above the form — name + one line (the
     // first line of its instructions). Clicking a name opens it through
     // the select's own change path, draft guard included.
-    projectList.replaceChildren(...rows.map((project) => {
+    if (!needle) rememberCount('projects', Math.min(rows.length, 6));
+    const shownRows = rows.slice(0, 6);
+    projectList.replaceChildren(...shownRows.map((project) => {
       const item = document.createElement('li');
       const open = document.createElement('button');
       open.type = 'button';
@@ -478,6 +485,12 @@ export async function renderProjectsWorkspace(body) {
       item.append(' ', line);
       return item;
     }));
+    if (rows.length > shownRows.length) {
+      const more = document.createElement('li');
+      more.className = 'settings-hint';
+      more.textContent = `And ${rows.length - shownRows.length} more — search above to find one.`;
+      projectList.append(more);
+    }
     if (!rows.length) {
       const empty = document.createElement('li');
       empty.className = 'settings-hint';
@@ -635,7 +648,14 @@ export async function renderProjectsWorkspace(body) {
       for (const control of form.elements) control.disabled = true;
       try {
         const path = `/projects/${encodeURIComponent(projectId)}/source-settings/${kind}/${encodeURIComponent(row.id)}`;
-        await apiPut(path, { source_priority: priority.value, source_trusted: trusted.checked });
+        // P51-AUTO-AGENT: CAS on the values read when the
+        // dialog opened; a stale save refuses plainly.
+        await apiPut(path, {
+          source_priority: priority.value,
+          source_trusted: trusted.checked,
+          expected_source_priority: initial?.source_priority || 'normal',
+          expected_source_trusted: Boolean(initial?.source_trusted),
+        });
         dialog.close();
         if (current !== request || !trigger.isConnected) return;
         await showProject(projectId, true);
@@ -807,12 +827,14 @@ export async function renderProjectsWorkspace(body) {
   const glossaryForm = members.querySelector('[data-glossary-form]');
   const glossaryTerms = glossaryForm.querySelector('[data-glossary-terms]');
   const glossaryStatus = glossaryForm.querySelector('[data-glossary-status]');
+  let glossaryVersion = null; // P51-AUTO-AGENT CAS base
   async function loadGlossary(id) {
     const current = request;
     glossaryStatus.textContent = 'Loading glossary…';
     try {
       const data = await (await apiGet(`/projects/${encodeURIComponent(id)}/glossary`)).json();
       if (request !== current || !members.isConnected) return;
+      glossaryVersion = data.version ?? 0;
       glossaryTerms.value = (data.terms || []).map((t) => `${t.term} — ${t.definition}`).join('\n');
       glossaryStatus.textContent = data.version ? `GLOSSARY.md v${data.version}` : 'No glossary yet — add the first term.';
     } catch (error) {
@@ -832,8 +854,11 @@ export async function renderProjectsWorkspace(body) {
     const scope = `glossary:${id}:${JSON.stringify(terms)}`;
     try {
       const data = await (await apiPut(`/projects/${encodeURIComponent(id)}/glossary`,
-        { terms, idempotency_key: intentKey(scope) })).json();
+        { terms, idempotency_key: intentKey(scope),
+          ...(glossaryVersion !== null
+            ? { expected_version: glossaryVersion } : {}) })).json();
       settleIntentKey(scope);
+      glossaryVersion = data.version ?? glossaryVersion;
       glossaryStatus.textContent = data.deduplicated
         ? `Glossary was already saved by the earlier request (GLOSSARY.md v${data.version}).`
         : `Glossary saved (GLOSSARY.md v${data.version}). The next chat turn uses these terms.`;
@@ -959,7 +984,10 @@ export async function renderProjectsWorkspace(body) {
     const finishWrite = beginWrite();
     const id = projects.value;
     try {
-      await apiPut(`/projects/${encodeURIComponent(id)}/${kind}/${encodeURIComponent(item)}`, { include });
+      // P51-AUTO-AGENT: Add expects not-included, Remove
+      // expects included — a stale toggle refuses plainly.
+      await apiPut(`/projects/${encodeURIComponent(id)}/${kind}/${encodeURIComponent(item)}`,
+        { include, expected_include: !include });
       if (projects.value === id) await showProject(id, true);
     } catch (error) {
       if (projects.value === id) status.textContent = error.message;

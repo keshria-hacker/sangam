@@ -90,9 +90,15 @@ class TestIn(BaseModel):
 def _operations(server: OpenAPIToolServer) -> list[dict]:
     try:
         ops = json.loads(server.operations_json or "[]")
-        return ops if isinstance(ops, list) else []
     except (ValueError, RecursionError):
         return []
+    if not isinstance(ops, list):
+        return []
+    # FIX3-REL: wrong-shape entries (strings, missing keys) 500'd
+    # the catalogue; only well-formed operations are listable.
+    return [op for op in ops if isinstance(op, dict)
+            and op.get("operation_id") and op.get("method")
+            and op.get("path")]
 
 
 def _server_out(server: OpenAPIToolServer) -> dict:
