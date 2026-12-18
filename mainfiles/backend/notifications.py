@@ -36,7 +36,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from .models import Automation, Notification, WorkflowRun
-from .security_guardrails import audit_row
+# FIX6-SPEED: security_guardrails (31 KB) loads when a notification
+# is recorded, not when the eager bell routes import this module.
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +155,8 @@ async def record_notification_with_created(  # noqa: PLR0913 — db + identity +
             select(Notification).where(Notification.dedup_key == dedup_key)
         )).scalars().first()
         return existing, False
+    from .security_guardrails import audit_row
+
     db.add(audit_row(
         run_id=run_id or dedup_key, user_id=user_id,
         action="notification.recorded",
@@ -293,27 +296,44 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
     """
     backfilled = 0
     skipped = 0
+    # FIX7-SPEED: this scans the caller's whole run history, so it
+    # must not pay per-row queries or drag node_results_json into
+    # Python. Narrow columns + batched IN lookups (chunked under
+    # SQLite's variable limit); counts and backfills identical.
     runs = (await db.execute(
-        select(WorkflowRun).where(
+        select(WorkflowRun.id, WorkflowRun.workflow_id,
+               WorkflowRun.user_id, WorkflowRun.status,
+               WorkflowRun.error).where(
             WorkflowRun.user_id == user_id,
             WorkflowRun.status.in_(
                 ("succeeded", "succeeded_with_errors", "failed",
                  "cancelled", "interrupted",
                  "paused", "awaiting_input")),
         )
-    )).scalars().all()
-    for run in runs:
-        key = dedup_key_for_workflow_run(run.workflow_id, run.id)
-        existing = (await db.execute(
-            select(Notification).where(Notification.dedup_key == key)
-        )).scalars().first()
-        if existing is not None:
-            skipped += 1
-            continue
+    )).all()
+    run_keys = [dedup_key_for_workflow_run(r.workflow_id, r.id)
+                for r in runs]
+    existing_keys: set[str] = set()
+    for start in range(0, len(run_keys), 500):
+        existing_keys.update((await db.scalars(
+            select(Notification.dedup_key).where(
+                Notification.dedup_key.in_(run_keys[start:start + 500]))
+        )).all())
+    missing = [run for run, key in zip(runs, run_keys, strict=True)
+               if key not in existing_keys]
+    skipped += len(runs) - len(missing)
+    workflow_names: dict[str, str] = {}
+    if missing:
         from .models import Workflow
 
-        wf = await db.get(Workflow, run.workflow_id)
-        name = wf.name if wf is not None else run.workflow_id
+        workflow_ids = sorted({r.workflow_id for r in missing})
+        for start in range(0, len(workflow_ids), 500):
+            workflow_names.update((await db.execute(
+                select(Workflow.id, Workflow.name).where(
+                    Workflow.id.in_(workflow_ids[start:start + 500]))
+            )).all())
+    for run in missing:
+        name = workflow_names.get(run.workflow_id, run.workflow_id)
         note = await record_workflow_run_notification(db, run, name, deliver=False)
         if note is not None:
             # Mark the backfill honestly: the body gains the note, the
@@ -326,31 +346,33 @@ async def reconcile_scheduled_notifications(db: Any, user_id: str) -> dict[str, 
         else:  # pragma: no cover — record_* returns None only on error
             skipped += 1
     autos = (await db.execute(
-        select(Automation).where(Automation.user_id == user_id)
-    )).scalars().all()
-    for auto in autos:
-        if not auto.last_run:
-            skipped += 1
-            continue
-        any_note = (await db.execute(
-            select(Notification).where(
-                Notification.source_type == "automation",
-                Notification.source_id == auto.id,
-            )
-        )).scalars().first()
-        if any_note is not None:
-            skipped += 1
-            continue
-        # P7-10: an automation whose runs are all recorded in the
-        # run history (e.g. unchanged checks, which deliberately
-        # notify nobody) is not missing a notification.
+        select(Automation.id, Automation.name, Automation.last_run)
+        .where(Automation.user_id == user_id)
+    )).all()
+    due_autos = [a for a in autos if a.last_run]
+    skipped += len(autos) - len(due_autos)
+    noted_ids: set[str] = set()
+    run_ids: set[str] = set()
+    if due_autos:
         from .models import AutomationRun
 
-        any_run = (await db.execute(
-            select(AutomationRun).where(
-                AutomationRun.automation_id == auto.id)
-        )).scalars().first()
-        if any_run is not None:
+        auto_ids = [a.id for a in due_autos]
+        for start in range(0, len(auto_ids), 500):
+            chunk = auto_ids[start:start + 500]
+            noted_ids.update((await db.scalars(
+                select(Notification.source_id).distinct().where(
+                    Notification.source_type == "automation",
+                    Notification.source_id.in_(chunk))
+            )).all())
+            # P7-10: an automation whose runs are all recorded in
+            # the run history (e.g. unchanged checks, which
+            # deliberately notify nobody) is not missing one.
+            run_ids.update((await db.scalars(
+                select(AutomationRun.automation_id).distinct().where(
+                    AutomationRun.automation_id.in_(chunk))
+            )).all())
+    for auto in due_autos:
+        if auto.id in noted_ids or auto.id in run_ids:
             skipped += 1
             continue
         await record_notification(

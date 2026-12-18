@@ -130,6 +130,17 @@ _TOOL_VERDICTS: dict[str, tuple[str, str, str]] = {
     "set_telling_preferences": ("other", "keep",
                                 "P50-JARVIS telling rules write, "
                                 "ask-tier + chat gate, journaled"),
+    "update_automation": ("other", "keep",
+                          "P51-JARVIS automation edit, never flips "
+                          "on/off, ask-tier + chat gate, journaled"),
+    "run_automation_now": ("other", "keep",
+                           "P51-JARVIS automation run-now, "
+                           "exactly-once, ask-tier + chat gate"),
+    "list_automation_runs": ("other", "keep",
+                             "P51-JARVIS automation history read, "
+                             "secret-scrubbed"),
+    "list_extensions": ("other", "keep",
+                        "P51-JARVIS extensions status read"),
     "list_models_status": ("other", "keep",
                            "P9-AGENT-LIVE models + can-drive-tools note, no keys"),
     "list_connectors_status": ("other", "keep",

@@ -279,7 +279,7 @@ _SECRET_PATTERNS = [
     re.compile(r"tgp_v1_[a-zA-Z0-9-_]{20,}"),
     re.compile(r"gsk_[a-zA-Z0-9-_]{20,}"),
     re.compile(r"sk-or-v1-[a-zA-Z0-9-_]{20,}"),
-    re.compile(r"Bearer\s+[a-zA-Z0-9\-_=]{20,}"),
+    re.compile(r"(?i)(bearer\s+)[^\s]+"),  # FIX3-REL parity: short bearer leaked
     # Vendor token prefixes (SG-0543: the 8-pattern set missed these).
     re.compile(r"gh[pousr]_[a-zA-Z0-9]{20,}"),
     re.compile(r"github_pat_[a-zA-Z0-9_]{20,}"),
@@ -287,18 +287,70 @@ _SECRET_PATTERNS = [
     re.compile(r"xox[baprs]-[a-zA-Z0-9-]{10,}"),
     re.compile(r"hf_[a-zA-Z0-9]{20,}"),
     re.compile(r"glpat-[a-zA-Z0-9\-_]{20,}"),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    # FIX2-REL: whole PEM block (body is the secret), Authorization
+    # Basic, session/CSRF cookies, URL userinfo password — all rode
+    # through verbatim before (see contracts mirror).
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----", re.DOTALL),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:\s*[A-Za-z0-9+/=]{8,})+"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"),
+    re.compile(r"(?i)(basic\s+)[A-Za-z0-9+/=]{8,}"),
+    re.compile(r"(?i)((?:sangam_session|sangam_csrf|session_id|sessionid|connect\.sid)\s*=)[^\s;,]+"),
+    re.compile(r"(://[^/\s:@]+:)[^/\s@]+(@)"),
+    re.compile(r"(://:)[^/\s@]+(@)"),  # FIX4-SEC: empty-user DSN (redis://:pass@host)
     # Generic credential assignments: keep the key name, drop the value.
     # P33-AUTO-AGENT: labelled siblings (access_key/passcode/
     # verification_code/…) rode through this canonical set while
     # the workflow scrubber already knew them.
-    re.compile(r"(?i)(api[_-]?key|secret|password|passwd|token|client_secret|access[_-]?key|secret[_-]?access[_-]?key|pass[_-]?code|passphrase|private[_-]?key|(?:verification|recovery|backup|security|pairing|access|mfa|two[_-]?factor)[_-]?code|(?:recovery|backup)[_-]?phrase|credential)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code|(?:recovery|backup)[_\-]?phrase)\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}(['\"]?)"),
     # JWT-shaped tokens (three base64url segments, long middle segment).
+    # FIX3-REL: shapes the memory-defense list already knew but the
+    # canonical scrub missed, plus quoted-JSON assignments (provider
+    # error bodies are JSON: {"password": "..."} rode through whole),
+    # short labelled values, generic Cookie/Authorization-Token
+    # headers, signed-URL params, DSN userinfo, truncated PEM body.
+    re.compile(r"[sr]k_(?:live|test)_[A-Za-z0-9]{16,}"),
+    re.compile(r"whsec_[A-Za-z0-9]{16,}"),
+    re.compile(r"SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"ya29\.[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"GOCSPX-[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"npm_[A-Za-z0-9]{20,}"),
+    re.compile(r"pypi-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"dckr_pat_[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"shpat_[A-Fa-f0-9]{16,}"),
+    re.compile(r"ASIA[0-9A-Z]{16}"),
+    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_\-]{30,}"),
+    re.compile(r"hooks\.slack\.com/services/[A-Za-z0-9/\-]{10,}"),
+    re.compile(r"discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"(?i)((?:set-)?cookie\s*:\s*)[^\r\n]+"),
+    re.compile(r"(?i)(authorization\s*:\s*(?:token|apikey|api-key)\s+)[^\s]+"),
+    re.compile(r"(://)[A-Za-z0-9_\-]{20,}(@)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])(((?:seed|recovery|backup)[_\- ]?phrase|mnemonic)\s*[:=]\s*)[a-z]+(?: [a-z]+){2,23}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth)[\"']?\s*[:=]\s*[\"'])[^\"']+([\"'])"),
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
     # P14-STRESS: share-link tokens ride in the URL path
     # (/notes/shared/<token>, /agents/shared/<token>), so request
     # logs carried a live credential. Keep the route, drop the token.
     re.compile(r"(/shared/)[A-Za-z0-9_\-]{16,}"),
+    # FIX4-SEC: Sangam's own bearer shapes rode through bare (only
+    # Bearer/labelled forms were caught) — a PAT/page/embed key in a
+    # log line, error body or export stayed live. Same for three
+    # vendor prefixes the catalogue missed.
+    re.compile(r"sg_(?:pat|page|embed)_[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"r8_[A-Za-z0-9]{20,}"),
+    re.compile(r"xai-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"pplx-[A-Za-z0-9_\-]{20,}"),
+    # FIX5-SEC: shapes the FIX4 sweep recorded as remaining —
+    # CLI password flags (sshpass -p / mysql -p<pass> attached /
+    # --password <value> space form), a long ?key= query value
+    # (short values like key=theme survive), a bare Fernet key
+    # (43 urlsafe chars + =; git SHAs/content hashes have no =),
+    # and age secret keys.
+    re.compile(r"(?i)(sshpass\s+-p\s*)[^\s]+"),
+    re.compile(r"(?i)(\b(?:mysql|mariadb|mysqldump|mariadb-dump)\b[^\r\n]*?\s-p)[^\s]+"),
+    re.compile(r"(?i)(--(?:password|passwd|passphrase|token|api[-_]?key|secret)(?:=|\s+))[^\s]{4,}"),
+    re.compile(r"([?&]key=)[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"(?<![A-Za-z0-9_\-])[A-Za-z0-9_\-]{43}=(?![A-Za-z0-9_\-=])"),
+    re.compile(r"AGE-SECRET-KEY-1[A-Z0-9]{20,}"),
 ]
 
 
@@ -306,7 +358,8 @@ def redact_secrets(text: str) -> str:
     out = text or ""
     for pattern in _SECRET_PATTERNS:
         out = pattern.sub(
-            lambda m: (m.group(1) + "***REDACTED***") if m.lastindex else "***REDACTED***",
+            lambda m: ((m.group(1) + "***REDACTED***") if m.lastindex else "***REDACTED***")
+            + (m.group(2) if (m.lastindex or 0) >= 2 and m.group(2) else ""),
             out,
         )
     return out
@@ -538,8 +591,24 @@ def normalize_error(  # noqa: PLR0912
         msg = "The provider is limiting requests."
         if retry_after:
             msg += f" Wait at least {retry_after} seconds before retrying."
+    elif "not downloaded in ollama yet" in lower:
+        # FIX4 seam: Sangam's own plain local-model words (P38) name
+        # the exact next step (ollama pull); the generic provider
+        # wording below erased it. Keep the message, fix category.
+        category = Errteamstegory.MODEL_NOT_FOUND
+    elif "could not connect to ollama" in lower:
+        category = Errteamstegory.NETWORK_ERROR
+        retryable = True
+    elif "ollama on this computer took too long" in lower:
+        category = Errteamstegory.TIMEOUT
+        retryable = True
     elif status == 404 or "model not found" in lower or "does not exist" in lower or "not available" in lower:
         category = Errteamstegory.MODEL_NOT_FOUND
+        # FIX4-REL: plain recovery wording for every category below;
+        # the raw provider/OS text ("Name or service not known",
+        # "timed out") told a beginner nothing about what to do.
+        msg = ("That model is not available from the provider. "
+               "Pick another model, or check the model name in Settings.")
     elif status == 408:
         # HTTP 408 Request Timeout is transient by definition (SG-0425):
         # retryable for every provider, known or unknown.
@@ -549,20 +618,49 @@ def normalize_error(  # noqa: PLR0912
     elif isinstance(exc, (TimeoutError, httpx.TimeoutException)) or "timeout" in lower or "timed out" in lower:
         category = Errteamstegory.TIMEOUT
         retryable = True
-    elif isinstance(exc, httpx.NetworkError) or "connection" in lower or "network" in lower:
+        msg = ("The provider took too long to answer and the request "
+               "timed out. Your message is kept — try again, or pick "
+               "a faster or local model.")
+    elif isinstance(exc, httpx.NetworkError) or any(
+            phrase in lower for phrase in (
+                "connection error", "connection refused",
+                "connection reset", "connection closed",
+                "connection aborted", "connection terminated",
+                "peer closed", "server disconnected",
+                "remote protocol", "failed to connect",
+                "network error", "network is unreachable",
+                "name or service not known", "nodename nor servname")):
+        # Narrow phrases only: bare "connection" also matches
+        # Sangam's own plain empty-stream wording ("connection ended
+        # before any reply arrived"), which must pass through.
         category = Errteamstegory.NETWORK_ERROR
         retryable = True
+        msg = ("Sangam could not reach the provider — check your "
+               "internet connection, or use a local model. Your "
+               "message is kept.")
     elif status and _is_retryable_server_status(status, contract):
         category = Errteamstegory.PROVIDER_UNAVAILABLE
         retryable = True
+        msg = ("The provider is having trouble right now. Your "
+               "message is kept — wait a moment and try again, or "
+               "pick another model.")
     elif "context" in lower and ("length" in lower or "token" in lower):
         category = Errteamstegory.CONTEXT_LENGTH
+        msg = ("This conversation is too long for that model. "
+               "Start a new chat, shorten the message, or pick a "
+               "model with a larger context.")
     elif "content filter" in lower or "safety" in lower or "blocked" in lower:
         category = Errteamstegory.CONTENT_FILTER
+        msg = ("The provider blocked this request with its safety "
+               "filter. Reword the message, or pick another model.")
     elif "json" in lower or "stream" in lower or "chunk" in lower:
         category = Errteamstegory.STREAM_ERROR
+        msg = ("The provider's reply was interrupted or unreadable. "
+               "Your message is kept — try again.")
     elif status and 400 <= status <= 499:
         category = Errteamstegory.INVALID_REQUEST
+        msg = ("The provider refused this request as invalid. "
+               "Check the model and settings, then try again.")
     if transient_code and category not in {
         Errteamstegory.AUTHENTICATION_ERROR, Errteamstegory.QUOTA_EXCEEDED,
         Errteamstegory.MODEL_NOT_FOUND, Errteamstegory.CONTEXT_LENGTH,
@@ -577,6 +675,9 @@ def normalize_error(  # noqa: PLR0912
         retryable = True
         if category in {Errteamstegory.UNKNOWN, Errteamstegory.INVALID_REQUEST}:
             category = Errteamstegory.PROVIDER_UNAVAILABLE
+            msg = ("The provider is having trouble right now. Your "
+                   "message is kept — wait a moment and try again, "
+                   "or pick another model.")
     return NormalizedError(
         category=category,
         message=msg or "Provider request failed",

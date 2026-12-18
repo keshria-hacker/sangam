@@ -108,7 +108,12 @@ function now() {
  * @param {Function} options.onFlush - Optional callback fired after each batched flush
  */
 export function createResponseController(handlers = {}, options = {}) {
-  const batchWindowMs = options.batchWindowMs ?? DEFAULT_BATCH_WINDOW_MS;
+  // FIX7-CHAT: batchWindowMs was accepted but never used, and rAF
+  // never fires in a hidden tab — buffered tokens sat unrendered
+  // until the tab was shown. It is now a real timer fallback.
+  const batchWindowMs = Number.isFinite(options.batchWindowMs)
+    ? Math.min(1000, Math.max(0, options.batchWindowMs))
+    : DEFAULT_BATCH_WINDOW_MS;
   const onFlush = options.onFlush ?? (() => {});
 
   // Stream buffers — accumulate deltas between rAF flushes
@@ -116,6 +121,13 @@ export function createResponseController(handlers = {}, options = {}) {
   let reasoningBuffer = "";
   let toolInputBuffer = "";
   let replaceToolInput = false;
+  // FIX6-CHAT: channels flush in arrival order — buffered reasoning
+  // used to be overtaken by the first text token's immediate emit,
+  // and flush() always emitted text before reasoning.
+  const bufferOrder = [];
+  const noteBuffered = (channel) => {
+    if (!bufferOrder.includes(channel)) bufferOrder.push(channel);
+  };
   let textBufferScheduled = false;
   let reasoningBufferScheduled = false;
   let toolInputBufferScheduled = false;
@@ -124,6 +136,9 @@ export function createResponseController(handlers = {}, options = {}) {
   let lastSequence = -1;
   let missingEventCount = 0;
   let terminal = false;
+  let terminalKind = null; // 'end' | 'error' (FIX5-CHAT-VOICE)
+  let textEmittedInBlock = false;
+  let reasoningEmittedInBlock = false;
   let sawCanonical = false;
   let messageId = null;
   let requestId = null; // Track request_id from canonical events
@@ -146,6 +161,7 @@ export function createResponseController(handlers = {}, options = {}) {
   // SG-0554: ids of rAF callbacks still pending, so destroy()/flush()
   // can cancel them instead of letting them fire into a dead controller.
   const pendingRafIds = new Set();
+  const pendingTimers = new Set();
 
   function emit(name, payload) {
     const handler = handlers[name];
@@ -176,6 +192,8 @@ export function createResponseController(handlers = {}, options = {}) {
   function cancelPendingFlushes() {
     for (const id of pendingRafIds) cancelRaf(id);
     pendingRafIds.clear();
+    for (const id of pendingTimers) clearTimeout(id);
+    pendingTimers.clear();
     textBufferScheduled = false;
     reasoningBufferScheduled = false;
     toolInputBufferScheduled = false;
@@ -185,45 +203,54 @@ export function createResponseController(handlers = {}, options = {}) {
    * Schedule a buffered flush via requestAnimationFrame.
    * Coalesces multiple rapid deltas into a single DOM update.
    */
+  // FIX7-CHAT: whichever fires first — the animation frame or the
+  // batch-window timer — flushes; the other is cancelled. In a
+  // hidden tab only the timer ever fires.
+  function scheduleFlush(setScheduled, work) {
+    setScheduled(true);
+    let done = false;
+    let timer = null;
+    const run = () => {
+      if (done) return;
+      done = true;
+      if (timer !== null) { clearTimeout(timer); pendingTimers.delete(timer); }
+      setScheduled(false);
+      timedFlush(work);
+    };
+    scheduleRaf(run);
+    timer = setTimeout(run, batchWindowMs);
+    pendingTimers.add(timer);
+  }
+
   function scheduleTextFlush() {
     if (textBufferScheduled) return;
-    textBufferScheduled = true;
-    scheduleRaf(() => {
-      textBufferScheduled = false;
-      timedFlush(() => {
-        if (textBuffer.length > 0) {
-          emit("textDelta", textBuffer);
-          textBuffer = "";
-        }
-        onFlush("text");
-      });
+    scheduleFlush((v) => { textBufferScheduled = v; }, () => {
+      if (textBuffer.length > 0) {
+        emit("textDelta", textBuffer);
+        textBuffer = "";
+        bufferOrder.splice(bufferOrder.indexOf("text"), 1);
+      }
+      onFlush("text");
     });
   }
 
   function scheduleReasoningFlush() {
     if (reasoningBufferScheduled) return;
-    reasoningBufferScheduled = true;
-    scheduleRaf(() => {
-      reasoningBufferScheduled = false;
-      timedFlush(() => {
-        if (reasoningBuffer.length > 0) {
-          emit("reasoningDelta", reasoningBuffer);
-          reasoningBuffer = "";
-        }
-        onFlush("reasoning");
-      });
+    scheduleFlush((v) => { reasoningBufferScheduled = v; }, () => {
+      if (reasoningBuffer.length > 0) {
+        emit("reasoningDelta", reasoningBuffer);
+        reasoningBuffer = "";
+        bufferOrder.splice(bufferOrder.indexOf("reasoning"), 1);
+      }
+      onFlush("reasoning");
     });
   }
 
   function scheduleToolInputFlush() {
     if (toolInputBufferScheduled) return;
-    toolInputBufferScheduled = true;
-    scheduleRaf(() => {
-      toolInputBufferScheduled = false;
-      timedFlush(() => {
-        flushToolInput();
-        onFlush("tool_input");
-      });
+    scheduleFlush((v) => { toolInputBufferScheduled = v; }, () => {
+      flushToolInput();
+      onFlush("tool_input");
     });
   }
 
@@ -237,6 +264,8 @@ export function createResponseController(handlers = {}, options = {}) {
     }
     toolInputBuffer = "";
     replaceToolInput = false;
+    const at = bufferOrder.indexOf("tool");
+    if (at >= 0) bufferOrder.splice(at, 1);
   }
 
   /**
@@ -246,14 +275,23 @@ export function createResponseController(handlers = {}, options = {}) {
    * never emitted twice and onFlush fires exactly once for this flush.
    * No-op after destroy().
    */
-  function flush() {
-    if (destroyed) return;
+  function flushBuffers() {
+    if (!textBuffer && !reasoningBuffer && !toolInputBuffer && !replaceToolInput) return;
     cancelPendingFlushes();
     timedFlush(() => {
-      if (textBuffer.length > 0) {
-        emit("textDelta", textBuffer);
-        textBuffer = "";
+      for (const channel of [...bufferOrder]) {
+        if (channel === "text" && textBuffer.length > 0) {
+          emit("textDelta", textBuffer);
+          textBuffer = "";
+        } else if (channel === "reasoning" && reasoningBuffer.length > 0) {
+          emit("reasoningDelta", reasoningBuffer);
+          reasoningBuffer = "";
+        } else if (channel === "tool") {
+          flushToolInput();
+        }
       }
+      bufferOrder.length = 0;
+      if (textBuffer.length > 0) { emit("textDelta", textBuffer); textBuffer = ""; }
       if (reasoningBuffer.length > 0) {
         emit("reasoningDelta", reasoningBuffer);
         reasoningBuffer = "";
@@ -261,6 +299,17 @@ export function createResponseController(handlers = {}, options = {}) {
       flushToolInput();
       onFlush("forced");
     });
+  }
+
+  function flush() {
+    if (destroyed) return;
+    flushBuffers();
+    // FIX7-CHAT: a scheduled flush whose buffer was already drained
+    // (tool_end) must not fire onFlush after finalization.
+    cancelPendingFlushes();
+    // FIX6-CHAT: only a caller flush (terminal/abort) finalizes —
+    // text_end/reasoning_end flush buffers mid-stream and used to
+    // mark the controller finalized while the reply continued.
     finalized = true;
   }
 
@@ -280,6 +329,7 @@ export function createResponseController(handlers = {}, options = {}) {
     textBuffer = "";
     reasoningBuffer = "";
     toolInputBuffer = "";
+    bufferOrder.length = 0;
     replaceToolInput = false;
     finalized = true;
   }
@@ -307,9 +357,12 @@ export function createResponseController(handlers = {}, options = {}) {
     try {
       event = typeof rawData === "string" ? JSON.parse(rawData) : rawData;
     } catch (err) {
+      // FIX4-CHAT-VOICE: render what already arrived before the
+      // error (same rule as the truncated message_end path).
+      flushBuffers();
       emit("error", {
         category: "stream_error",
-        message: `Malformed response event: ${err.message}`,
+        message: "Part of the streamed reply could not be read.",
         retryable: false,
       });
       terminal = true;
@@ -322,19 +375,45 @@ export function createResponseController(handlers = {}, options = {}) {
     }
     sawCanonical = true;
 
-    if (terminal && event.type !== RESPONSE_EVENT_TYPES.ERROR) {
-      // Allow ERROR to propagate even after terminal (e.g., stream error after message_end)
+    if (terminal) {
+      // FIX5-CHAT-VOICE: an error frame after message_end is
+      // transport noise after a complete, saved reply — letting it
+      // through turned that reply into a failure. Terminal is final.
       emit("warning", `Ignored ${event.type} after terminal response event.`);
       return;
     }
 
+    if (!started && event.type === RESPONSE_EVENT_TYPES.ERROR) {
+      // FIX6-CHAT: a provider error before message_start was dropped,
+      // so the reply died later as a generic incomplete stream and
+      // the provider's plain reason never showed.
+      terminal = true;
+      terminalKind = "error";
+      if (Number.isInteger(event.sequence)) lastSequence = event.sequence;
+      flushBuffers();
+      emit("error", event.error || { category: "unknown", message: "Provider request failed" }, event);
+      return;
+    }
     if (!started && event.type !== RESPONSE_EVENT_TYPES.MESSAGE_START) {
+      // FIX5-CHAT-VOICE: a dropped event still advances the
+      // sequence, or the next good event looks like a gap and the
+      // whole reply dies as "part missing". FIX5 seam: only the
+      // next-expected sequence advances — a foreign event with a
+      // far-ahead sequence must not poison this stream.
+      if (Number.isInteger(event.sequence)
+          && event.sequence === lastSequence + 1) {
+        lastSequence = event.sequence;
+      }
       emit("warning", `Ignored ${event.type} before message_start.`);
       return;
     }
 
     if (event.message_id) {
       if (messageId && messageId !== event.message_id) {
+        if (Number.isInteger(event.sequence)
+            && event.sequence === lastSequence + 1) {
+          lastSequence = event.sequence; // FIX5: dropped != missing
+        }
         emit("warning", "Ignored response event for a different message id.");
         return;
       }
@@ -343,6 +422,10 @@ export function createResponseController(handlers = {}, options = {}) {
 
     if (event.request_id) {
       if (requestId && requestId !== event.request_id) {
+        if (Number.isInteger(event.sequence)
+            && event.sequence === lastSequence + 1) {
+          lastSequence = event.sequence; // FIX5: dropped != missing
+        }
         emit("warning", "Ignored response event for a different request id.");
         return;
       }
@@ -355,9 +438,10 @@ export function createResponseController(handlers = {}, options = {}) {
         return;
       }
       if (lastSequence >= 0 && event.sequence > lastSequence + 1) {
-        missingEventCount = Math.min(1_000_000, event.sequence - lastSequence - 1);
+        missingEventCount = Math.min(1_000_000, missingEventCount + event.sequence - lastSequence - 1);
         terminal = true;
-        flush();
+        terminalKind = "error";
+        flushBuffers();
         emit("error", {
           category: "stream_error",
           code: "missing_response_event",
@@ -379,11 +463,13 @@ export function createResponseController(handlers = {}, options = {}) {
         emit("messageStart", event);
         break;
       case RESPONSE_EVENT_TYPES.TEXT_START:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         if (textOpen) {
           emit("warning", "Ignored duplicate text_start event.");
           return;
         }
         textOpen = true;
+        textEmittedInBlock = false;
         emit("textStart", event);
         break;
       case RESPONSE_EVENT_TYPES.TEXT_DELTA:
@@ -391,9 +477,21 @@ export function createResponseController(handlers = {}, options = {}) {
           emit("warning", "Ignored text_delta outside a text block.");
           return;
         }
-        if (event.content) {
-          textBuffer += event.content;
-          scheduleTextFlush();
+        if (typeof event.content === "string" && event.content) {
+          // FIX5-CHAT-VOICE: first token of a block emits now, not
+          // next frame — TTFT paid two rAFs (here + chat paint).
+          // FIX6-CHAT: earlier buffered channels emit first, and a
+          // non-string delta never enters the reply.
+          if (!textEmittedInBlock && !textBuffer) {
+            textEmittedInBlock = true;
+            flushBuffers();
+            emit("textDelta", event.content);
+          } else {
+            textEmittedInBlock = true;
+            noteBuffered("text");
+            textBuffer += event.content;
+            scheduleTextFlush();
+          }
         }
         break;
       case RESPONSE_EVENT_TYPES.TEXT_END:
@@ -402,15 +500,17 @@ export function createResponseController(handlers = {}, options = {}) {
           return;
         }
         textOpen = false;
-        flush();
+        flushBuffers();
         emit("textEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.REASONING_START:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         if (reasoningOpen) {
           emit("warning", "Ignored duplicate reasoning_start event.");
           return;
         }
         reasoningOpen = true;
+        reasoningEmittedInBlock = false;
         emit("reasoningStart", event);
         break;
       case RESPONSE_EVENT_TYPES.REASONING_DELTA:
@@ -418,9 +518,17 @@ export function createResponseController(handlers = {}, options = {}) {
           emit("warning", "Ignored reasoning_delta outside a reasoning block.");
           return;
         }
-        if (event.content) {
-          reasoningBuffer += event.content;
-          scheduleReasoningFlush();
+        if (typeof event.content === "string" && event.content) {
+          if (!reasoningEmittedInBlock && !reasoningBuffer) {
+            reasoningEmittedInBlock = true;
+            flushBuffers();
+            emit("reasoningDelta", event.content);
+          } else {
+            reasoningEmittedInBlock = true;
+            noteBuffered("reasoning");
+            reasoningBuffer += event.content;
+            scheduleReasoningFlush();
+          }
         }
         break;
       case RESPONSE_EVENT_TYPES.REASONING_END:
@@ -429,10 +537,11 @@ export function createResponseController(handlers = {}, options = {}) {
           return;
         }
         reasoningOpen = false;
-        flush();
+        flushBuffers();
         emit("reasoningEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.TOOL_START:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         // Backend emits tool_call_id; older events used tool_id — accept
         // both, or input deltas never flush (currentToolId stays null).
         const startKey = event.metadata?.tool_call_id || event.metadata?.tool_id || event.metadata?.id || null;
@@ -452,9 +561,11 @@ export function createResponseController(handlers = {}, options = {}) {
         if (event.metadata?.arguments != null) {
           const args = event.metadata.arguments;
           toolInputBuffer = typeof args === 'string' ? args : JSON.stringify(args, null, 2);
+          noteBuffered("tool");
           replaceToolInput = true;
           scheduleToolInputFlush();
-        } else if (event.content) {
+        } else if (typeof event.content === "string" && event.content) {
+          noteBuffered("tool");
           toolInputBuffer += event.content;
           scheduleToolInputFlush();
         }
@@ -464,32 +575,39 @@ export function createResponseController(handlers = {}, options = {}) {
           emit("warning", "Ignored tool_end without tool_start.");
           return;
         }
-        flushToolInput();
+        flushBuffers(); // FIX7-CHAT: text/tool input in arrival order
         toolOpen = false;
         currentToolId = null;
         emit("toolEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.TOOL_RESULT:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         emit("toolResult", event);
         break;
       case RESPONSE_EVENT_TYPES.CITATION:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         emit("citation", event);
         break;
       case RESPONSE_EVENT_TYPES.CLARIFICATION_REQUEST:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         emit("clarification", event);
         break;
       case RESPONSE_EVENT_TYPES.ARTIFACT_START:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         emit("artifactStart", event);
         break;
       case RESPONSE_EVENT_TYPES.ARTIFACT_DELTA:
-        if (event.content) {
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
+        if (typeof event.content === "string" && event.content) {
           emit("artifactDelta", event);
         }
         break;
       case RESPONSE_EVENT_TYPES.ARTIFACT_END:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         emit("artifactEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.MEDIA_START:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         if (mediaOpen) {
           emit("warning", "Ignored duplicate media_start event.");
           return;
@@ -499,15 +617,17 @@ export function createResponseController(handlers = {}, options = {}) {
         emit("mediaStart", { kind: currentMediaKind, metadata: event.metadata || {}, event });
         break;
       case RESPONSE_EVENT_TYPES.MEDIA_DELTA:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         if (!mediaOpen) {
           emit("warning", "Ignored media_delta outside a media block.");
           return;
         }
-        if (event.content) {
+        if (typeof event.content === "string" && event.content) {
           emit("mediaDelta", { kind: currentMediaKind, content: event.content, event });
         }
         break;
       case RESPONSE_EVENT_TYPES.MEDIA_END:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         if (!mediaOpen) {
           emit("warning", "Ignored media_end without media_start.");
           return;
@@ -522,29 +642,37 @@ export function createResponseController(handlers = {}, options = {}) {
         currentMediaKind = null;
         break;
       case RESPONSE_EVENT_TYPES.USAGE:
+        flushBuffers(); // FIX7-CHAT: never overtake buffered words
         emit("usage", event.usage || {}, event);
         break;
       case RESPONSE_EVENT_TYPES.MESSAGE_END:
         if (textOpen || reasoningOpen || toolOpen || mediaOpen) {
+          // FIX3-CHAT: render what did arrive before reporting the
+          // truncation — buffered text was silently dropped.
+          flushBuffers();
           emit("error", {
             category: "stream_error",
             message: "Response ended with an incomplete content block.",
             retryable: false,
           });
           terminal = true;
+          terminalKind = "error";
           break;
         }
         terminal = true;
-        flush();
+        terminalKind = "end";
+        flushBuffers();
         emit("messageEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.ERROR:
         terminal = true;
-        flush();
+        terminalKind = "error";
+        flushBuffers();
         emit("error", event.error || { category: "unknown", message: "Provider request failed" }, event);
         break;
       default:
         // Forward compatibility: future non-rendered event types are safe no-ops.
+        flushBuffers();
         emit("unknown", event);
         break;
     }
@@ -554,15 +682,18 @@ export function createResponseController(handlers = {}, options = {}) {
     // When canonical events are present, legacy token frames are compatibility
     // duplicates emitted for older clients; ignore them in the new response path.
     if (sawCanonical && (event === "message" || data === "[DONE]")) return;
+    // FIX4-CHAT-VOICE: terminal legacy frames fire once — an error
+    // followed by [DONE] (or a duplicate) must not finalize twice.
+    if (terminal) return;
     if (event === "error") {
       terminal = true;
-      flush();
+      flushBuffers();
       emit("error", { category: "unknown", message: data || "Provider request failed" });
       return;
     }
     if (data === "[DONE]") {
       terminal = true;
-      flush();
+      flushBuffers();
       emit("messageEnd", { finish_reason: "stop" });
       return;
     }
@@ -571,7 +702,7 @@ export function createResponseController(handlers = {}, options = {}) {
 
   return {
     handleSSE(frame) {
-      if (destroyed) return;
+      if (destroyed || finalized) return;
       if (frame.event === "response_event") handleCanonical(frame.data);
       else handleLegacy(frame);
     },

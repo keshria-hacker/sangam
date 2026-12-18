@@ -252,6 +252,7 @@ def test_public_route_surface_is_exactly_the_recorded_set():
         ("POST", "/chats/shared"),
         ("GET", "/chats/shared"),
         ("GET", "/notes/shared/{token}"),
+        ("GET", "/agents/shared/{token}"),  # FIX5-SEC
         ("POST", "/devices/pairing/request"),
         ("POST", "/devices/pairing/claim"),
         ("GET", "/public/page"),

@@ -14,7 +14,8 @@ from anyio import CancelScope
 from fastapi import Depends, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool, ValidationError, model_validator
-from sqlalchemy import String, and_, cast, delete, func, literal, or_, select, text, update
+from sqlalchemy import and_, cast, delete, func, literal, or_, select, text, update
+from ..tolerant_types import TolerantString as String  # FIX4-REL
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -40,7 +41,7 @@ from ..schemas import (
     MessageOut,
     _parse_evidence_json,
 )
-from ..tools import ToolCall, executor
+from ..tools.schemas import ToolCall  # FIX6-SPEED: executor loads at tool-retry time
 from ..tools.charts import CHART_MIME, LINE_CHART_MIME, create_bar_chart, create_line_chart
 from ..tools.registry import is_tool_retryable
 from backend.artifact_staging import (
@@ -352,6 +353,74 @@ def _legacy_datetime(value) -> datetime:
     except (ValueError, OverflowError, OSError):
         return datetime(1970, 1, 1)
 
+
+async def _load_chat_tolerant(db, chat_id: str, user_id: str):
+    """FIX2-REL: one chat, legacy/corrupt timestamps never a 500.
+
+    list_chats was fixed in P39 (cast to text + _legacy_datetime),
+    but get_chat/export still loaded the ORM entity, so a chat that
+    listed fine died with 500 on open/export when its stored
+    created_at/updated_at/archived_at was NULL, epoch, or oddly
+    spelled (upgraded databases). Select explicit columns with the
+    timestamps cast to text and build a transient Chat; callers
+    only read fields, never flush it.
+    """
+    row = (await db.execute(select(
+        Chat.id, cast(Chat.title, String), cast(Chat.model, String),
+        Chat.instructions, Chat.use_saved_memory,
+        cast(Chat.archived_at, String), Chat.locked, Chat.group_name,
+        Chat.project_id, Chat.owner_id, Chat.summary,
+        Chat.parent_chat_id, Chat.forked_from_message_id,
+        Chat.compacted_through_message_id,
+        cast(Chat.created_at, String), cast(Chat.updated_at, String),
+    ).where(*_chat_scope(chat_id, user_id)))).one_or_none()
+    if row is None:
+        return None
+    chat = Chat(
+        id=row[0], title=row[1] or "Untitled chat", model=row[2] or "",
+        instructions=row[3],
+        use_saved_memory=True if row[4] is None else bool(row[4]),
+        archived_at=_legacy_datetime(row[5]) if row[5] else None,
+        locked=bool(row[6]), group_name=row[7], project_id=row[8],
+        owner_id=row[9], summary=row[10], parent_chat_id=row[11],
+        forked_from_message_id=row[12],
+        compacted_through_message_id=row[13],
+        created_at=_legacy_datetime(row[14]),
+        updated_at=_legacy_datetime(row[15]),
+    )
+    return chat
+
+
+def _message_from_row(row):
+    """Transient Message from an explicit-column row (see
+    _load_chat_tolerant): corrupt created_at -> epoch, never 500."""
+    return Message(
+        id=row[0], chat_id=row[1], role=row[2] or "user",
+        content=row[3] or "", model=row[4], file_ids=row[5],
+        response_time=row[6], feedback=row[7], feedback_note=row[8],
+        media_json=row[9], tool_calls_json=row[10],
+        citations_json=row[11], artifacts_json=row[12],
+        generation_json=row[13], labels_json=row[14],
+        created_at=_legacy_datetime(row[15]),
+    )
+
+
+_MESSAGE_COLUMNS = None  # built lazily below (module import order)
+
+
+def _message_columns():
+    global _MESSAGE_COLUMNS
+    if _MESSAGE_COLUMNS is None:
+        _MESSAGE_COLUMNS = (
+            Message.id, Message.chat_id, Message.role, Message.content,
+            Message.model, Message.file_ids, Message.response_time,
+            Message.feedback, Message.feedback_note, Message.media_json,
+            Message.tool_calls_json, Message.citations_json,
+            Message.artifacts_json, Message.generation_json,
+            Message.labels_json, cast(Message.created_at, String),
+        )
+    return _MESSAGE_COLUMNS
+
 @router.get("/chats", response_model=list[ChatOut])
 async def list_chats(  # noqa: PLR0913, PLR0917 — FastAPI route: request + filters + deps
     request: Request,
@@ -367,13 +436,23 @@ async def list_chats(  # noqa: PLR0913, PLR0917 — FastAPI route: request + fil
     source: str | None = Query(default=None, max_length=500),
     project_id: str | None = Query(default=None, pattern=r"^[a-f0-9]{12}$"),
     before: str | None = Query(default=None, max_length=192),
+    limit: int = Query(default=100, ge=1, le=100),
 ):
-    """List or search saved conversations in pages of 100."""
+    """List or search saved conversations in pages of up to 100."""
     # Explicit cast columns, not the entity: legacy NULL/epoch values
     # must not raise in the ORM type processors (see _legacy_datetime).
+    # FIX3-PERF: the list summary is capped at 81 chars in SQL. The
+    # only list consumer that reads it (the sidebar subtitle) shows
+    # slice(0, 80) plus an ellipsis when longer, so 81 chars render
+    # byte-identically; the full rolling summary stays on
+    # GET /chats/{id}/summary. Seeded 100 x 500-char summaries: 83,928 B
+    # on every sidebar reload, ~42 KB of it summary nobody displays.
+    # ``limit`` is honoured now too: Home already asked ?limit=3 and
+    # silently got all 100 rows (same 83,928 B for 3 titles).
     query = select(
         Chat.id, cast(Chat.title, String), cast(Chat.model, String),
-        Chat.summary, cast(Chat.archived_at, String), Chat.group_name,
+        func.substr(Chat.summary, 1, 81),
+        cast(Chat.archived_at, String), Chat.group_name,
         Chat.project_id, Chat.locked,
         cast(Chat.created_at, String), cast(Chat.updated_at, String),
         cast(Chat.updated_at, String).label("history_sort_stamp"),
@@ -415,7 +494,6 @@ async def list_chats(  # noqa: PLR0913, PLR0917 — FastAPI route: request + fil
         stamped, chat_id = _history_cursor(before)
         stamp_value = literal(stamped)
         query = query.where(or_(Chat.updated_at < stamp_value, and_(Chat.updated_at == stamp_value, Chat.id > chat_id)))
-    limit = 100
     rows = (await db.execute(query.order_by(Chat.updated_at.desc(), Chat.id).limit(limit + 1))).all()
     cursor = None
     if len(rows) > limit:
@@ -556,6 +634,38 @@ async def preview_chat_import(
     }
 
 
+def _import_storage_refusal(exc: BaseException, saved: int, total: int):
+    """Plain progress refusal for a storage failure mid-import (FIX6-REL).
+
+    Returns a ``PreEffectRefusal`` (intent released, so the same
+    idempotency key may retry) when ``exc`` is a recognised storage
+    failure — locked/busy past the 8 s wait, disk full, read-only —
+    else None. The wording says exactly how much is already saved
+    and that importing the same file again resumes: foreign
+    conversations dedupe by fingerprint, and the atomic paths
+    (single transcript, project snapshot) saved nothing.
+    """
+    from ..database import plain_db_error
+    from ..single_call_once import PreEffectRefusal
+
+    if isinstance(exc, PreEffectRefusal):
+        return None
+    plain = plain_db_error(exc)
+    if plain is None:
+        return None
+    status, _message = plain
+    if total > 1:
+        progress = (f"{saved} of {total} conversations from this "
+                    f"file are saved; the rest are not.")
+    else:
+        progress = "Nothing from this file was saved."
+    return PreEffectRefusal(status, (
+        f"Sangam could not finish this import because its database "
+        f"could not save just now. {progress} Wait a few seconds, "
+        f"then import the same file again — conversations already "
+        f"saved are recognised and skipped, never duplicated."))
+
+
 async def _import_foreign(db, request, current_user, parsed) -> dict:
     """Import foreign conversations as caller-owned chats (P7-1).
 
@@ -577,44 +687,64 @@ async def _import_foreign(db, request, current_user, parsed) -> dict:
     imported: list[dict] = []
     duplicates = 0
     total_messages = 0
-    for conversation, fingerprint in zip(parsed.conversations, fingerprints, strict=True):
-        if fingerprint in existing or fingerprint in seen:
-            duplicates += 1
-            continue
-        seen.add(fingerprint)
-        created_at = conversation.created_at or now
-        updated_at = conversation.updated_at or created_at
-        chat = Chat(
-            title=conversation.title, owner_id=current_user.id,
-            model=conversation.model, created_at=created_at,
-            updated_at=max(updated_at, created_at),
-            use_saved_memory=use_saved_memory,
-            import_source=parsed.format, import_fingerprint=fingerprint,
-        )
-        db.add(chat)
-        await db.flush()
-        previous = created_at
-        rows = []
-        for message in conversation.messages:
-            stamp = message.created_at or previous
-            if stamp < previous:
-                stamp = previous
-            previous = stamp
-            rows.append({"chat_id": chat.id, "role": message.role,
-                         "content": message.content, "model": message.model,
-                         "created_at": stamp})
-        for offset in range(0, len(rows), 500):
-            await db.execute(Message.__table__.insert(), rows[offset:offset + 500])
-        total_messages += len(rows)
-        imported.append({"id": chat.id, "title": chat.title,
-                         "model": chat.model, "message_count": len(rows)})
-    if imported:
-        db.add(audit_row(
-            run_id=imported[0]["id"], user_id=current_user.id, action="chat.import.foreign",
-            summary=(f"{len(imported)} conversation(s) imported by {current_user.id} "
-                     f"from a {parsed.label}; {duplicates} duplicate(s) skipped."),
-        ))
-    await db.commit()
+    # FIX6-REL: commit per conversation, not one transaction for the
+    # whole file. A very large export used to hold SQLite's write
+    # lock from first flush to final commit — every other writer
+    # (chat save, phone) hit the 8 s busy timeout and plain-503'd,
+    # and a failure near the end lost the entire import. Each
+    # conversation is now its own atomic chunk (chat + messages +
+    # audit together); the lock is released between chunks, saved
+    # conversations survive a later failure, and re-importing the
+    # same file skips them by fingerprint and resumes.
+    try:
+        for conversation, fingerprint in zip(parsed.conversations, fingerprints, strict=True):
+            if fingerprint in existing or fingerprint in seen:
+                duplicates += 1
+                continue
+            seen.add(fingerprint)
+            created_at = conversation.created_at or now
+            updated_at = conversation.updated_at or created_at
+            chat = Chat(
+                title=conversation.title, owner_id=current_user.id,
+                model=conversation.model, created_at=created_at,
+                updated_at=max(updated_at, created_at),
+                use_saved_memory=use_saved_memory,
+                import_source=parsed.format, import_fingerprint=fingerprint,
+            )
+            db.add(chat)
+            await db.flush()
+            previous = created_at
+            rows = []
+            for message in conversation.messages:
+                stamp = message.created_at or previous
+                if stamp < previous:
+                    stamp = previous
+                previous = stamp
+                rows.append({"chat_id": chat.id, "role": message.role,
+                             "content": message.content, "model": message.model,
+                             "created_at": stamp})
+            for offset in range(0, len(rows), 500):
+                await db.execute(Message.__table__.insert(), rows[offset:offset + 500])
+            db.add(audit_row(
+                run_id=chat.id, user_id=current_user.id,
+                action="chat.import.foreign",
+                summary=(f"1 conversation imported by {current_user.id} "
+                         f"from a {parsed.label} "
+                         f"({len(imported) + 1} of "
+                         f"{len(parsed.conversations)} in this file)."),
+            ))
+            entry = {"id": chat.id, "title": chat.title,
+                     "model": chat.model, "message_count": len(rows)}
+            await db.commit()
+            total_messages += len(rows)
+            imported.append(entry)
+    except Exception as exc:
+        refusal = _import_storage_refusal(
+            exc, len(imported) + duplicates, len(parsed.conversations))
+        if refusal is None:
+            raise
+        await db.rollback()
+        raise refusal from exc
     first = imported[0] if imported else {"id": None, "title": None, "model": ""}
     return {
         "id": first["id"], "title": first["title"], "model": first["model"],
@@ -662,7 +792,18 @@ async def import_chat_transcript(
     shown_once: dict = {}
 
     async def _produce():
-        out = await _import_once()
+        try:
+            out = await _import_once()
+        except Exception as exc:
+            # FIX6-REL: a storage failure on the atomic single-
+            # transcript path saved nothing; answer plainly and
+            # release the intent so the same key/file may retry
+            # (foreign imports convert inside _import_foreign with
+            # their saved-progress count).
+            refusal = _import_storage_refusal(exc, 0, 1)
+            if refusal is None:
+                raise
+            raise refusal from exc
         shown_once.update(out)
         return out
 
@@ -736,7 +877,8 @@ async def _json_chat_export(chat: Chat, db: AsyncSession, headers: dict[str, str
         },
     }
     rows = await db.stream(select(
-        Message.id, Message.role, Message.content, Message.model, Message.created_at,
+        Message.id, Message.role, Message.content, Message.model,
+        cast(Message.created_at, String).label("created_at"),
         Message.file_ids, Message.media_json,
     # Same-timestamp messages keep insertion order (rowid): the P13-PERF
     # covering index (chat_id, created_at, id) would otherwise return
@@ -778,13 +920,19 @@ async def export_chat(
 
     if format not in ("markdown", "md", "json", "txt", "text", "pdf"):
         raise HTTPException(status_code=400, detail="Unsupported format. Choose Markdown, text, PDF or JSON.")
-    query = select(Chat).where(*_chat_scope(chat_id, current_user.id))
-    if format != "json":
-        query = query.options(selectinload(Chat.messages))
-    result = await db.execute(query)
-    chat = result.scalar_one_or_none()
+    chat = await _load_chat_tolerant(db, chat_id, current_user.id)
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
+    if format != "json":
+        # Explicit columns + tolerant timestamps (FIX2-REL): the ORM
+        # entity load 500ed on legacy/corrupt message stamps.
+        chat.messages = [
+            _message_from_row(row) for row in (await db.execute(
+                select(*_message_columns())
+                .where(Message.chat_id == chat.id)
+                .order_by(Message.created_at, text("rowid"))
+            )).all()
+        ]
 
     # Exports-owner-fields batch (SG-0094/SG-0147): the export carries
     # the chat's effective-owner provenance, and an export by someone
@@ -1108,6 +1256,9 @@ async def retry_failed_tool_call(
         raise HTTPException(
             status_code=422, detail="The stored tool arguments are not an object.",
         )
+    from ..tools import builtin as _builtin_tools  # noqa: F401 — registry population
+    from ..tools.executor import executor
+
     result = await executor.execute(ToolCall(id=tool_call_id, name=name, arguments=args))
     call["result"] = result.content or ""
     call["status"] = "completed"
@@ -1144,8 +1295,7 @@ async def get_chat(  # noqa: PLR0913, PLR0917 — route params
     pages with ``before`` cursors, or uses the streaming JSON export.
     """
     page = PaginationParams(limit=limit)
-    result = await db.execute(select(Chat).where(*_chat_scope(chat_id, current_user.id)))
-    chat = result.scalar_one_or_none()
+    chat = await _load_chat_tolerant(db, chat_id, current_user.id)
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
 
@@ -1158,7 +1308,7 @@ async def get_chat(  # noqa: PLR0913, PLR0917 — route params
     anchor = None
     if before is not None:
         anchor = (await db.execute(
-            select(Message.created_at, Message.id)
+            select(cast(Message.created_at, String), Message.id)
             .where(Message.id == before, Message.chat_id == chat.id)
         )).one_or_none()
         if anchor is None:
@@ -1168,20 +1318,23 @@ async def get_chat(  # noqa: PLR0913, PLR0917 — route params
     # full-history revision (D-STAB5-3); the page itself is bounded.
     message_count, history_revision = await read_chat_history_summary(db, chat.id)
 
-    query = select(Message).where(Message.chat_id == chat.id)
+    query = select(*_message_columns()).where(Message.chat_id == chat.id)
     if anchor is not None:
         stamp, anchor_id = anchor
+        # Text compare against the stored spelling (list_chats cursor
+        # precedent): a corrupt anchor stamp must not 500 the page.
         query = query.where(or_(
-            Message.created_at < stamp,
-            and_(Message.created_at == stamp, Message.id < anchor_id),
+            cast(Message.created_at, String) < literal(stamp or ""),
+            and_(cast(Message.created_at, String) == literal(stamp or ""),
+                 Message.id < anchor_id),
         ))
     # Newest-first with limit+1 (same shape as list_chats), then reversed
     # so the page reads chronologically; has_more needs no extra query.
-    rows = list(await db.scalars(
+    rows = list((await db.execute(
         query.order_by(Message.created_at.desc(), Message.id.desc()).limit(page.limit + 1)
-    ))
+    )).all())
     has_more = len(rows) > page.limit
-    messages = rows[:page.limit]
+    messages = [_message_from_row(row) for row in rows[:page.limit]]
     messages.reverse()
 
     details = ChatDetailOut(

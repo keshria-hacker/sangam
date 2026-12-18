@@ -198,7 +198,7 @@ export async function renderDiagramsSection(bodyEl) {
         </div>
         <div class="diag-stage">
           <div class="diagrams-preview-row">
-            <div class="diagrams-preview" data-diag-preview><p class="settings-hint">Live preview appears here.</p></div>
+            <div class="diagrams-preview" data-diag-preview role="img" aria-label="Diagram preview. The words beside it list every box and arrow."><p class="settings-hint">Live preview appears here.</p></div>
             <div data-diag-tweaks></div>
           </div>
           <div class="diagrams-editor-actions">
@@ -445,10 +445,14 @@ export async function renderDiagramsSection(bodyEl) {
     setOpBusy(true);
     try {
       if (!asNew && openedId) {
+        // P51-AUTO-AGENT: one intent per diagram save.
+        pendingSaveKey = pendingSaveKey || globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         const data = await (await apiPut(`/artifacts/${encodeURIComponent(openedId)}`, {
           title: name, content: snapshot,
+          idempotency_key: pendingSaveKey,
           ...(openedVersion ? { expected_version: openedVersion } : {}),
         })).json();
+        pendingSaveKey = null;
         openedVersion = data.version || openedVersion;
       } else {
         pendingSaveKey = pendingSaveKey || globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;

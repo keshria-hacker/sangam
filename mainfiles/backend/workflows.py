@@ -3845,11 +3845,26 @@ async def ai_assist(mode: str, description: str,
     catalogue = "; ".join(
         f"{e['type']} ({e['label']}): {e['description']}"
         for e in node_catalog())
+    # FIX5-JARVIS: the raw definition (http Authorization, api
+    # keys in step config) was sent to the model verbatim, while
+    # get_workflow redacts it. Scrub before any prompt.
+    from .undo_journal import scrub_payload
+
+    safe_definition = scrub_payload(definition or {})
+    if mode == "edit" and definition and \
+            len(json.dumps(safe_definition, default=str)) > 6000:
+        # FIX6-JARVIS: the edit prompt truncates the definition at
+        # 6,000 chars, so the model drafted from a partial graph
+        # and saving it silently dropped every step past the cut.
+        raise WorkflowError(
+            "This workflow is too large to edit from a description "
+            "safely (its steps do not fit the drafting prompt), so "
+            "nothing was changed. Edit it in Work > Workflows.")
     if mode in ("explain", "debug"):
         system = ("You explain Sangam automations in plain, friendly "
                   "language. Be brief and concrete.")
         user = (f"Automation definition (JSON):\n"
-                f"{json.dumps(definition or {}, default=str)[:6000]}\n\n"
+                f"{json.dumps(safe_definition, default=str)[:6000]}\n\n"
                 f"Question: {description}")
         if mode == "debug":
             user += ("\nPoint at the most likely broken step and say "
@@ -3866,7 +3881,7 @@ async def ai_assist(mode: str, description: str,
         user = description
         if mode == "edit" and definition:
             user = (f"Current automation (JSON):\n"
-                    f"{json.dumps(definition, default=str)[:6000]}\n\n"
+                    f"{json.dumps(safe_definition, default=str)[:6000]}\n\n"
                     f"Change it as asked: {description}")
     parts: list[str] = []
     async for chunk in stream_completion(
@@ -4478,8 +4493,8 @@ async def claim_workflow_run(db: Any, run: Any,
         await db.flush()
         return run
     from sqlalchemy import DateTime as _DT  # noqa: PLC0415
-    from sqlalchemy import String as _Str  # noqa: PLC0415
-    from sqlalchemy import Text as _Txt  # noqa: PLC0415
+    from .tolerant_types import TolerantString as _Str  # FIX4-REL
+    from .tolerant_types import TolerantText as _Txt  # FIX4-REL
     from sqlalchemy import func as _func  # noqa: PLC0415
     from sqlalchemy import insert as _insert  # noqa: PLC0415
     from sqlalchemy import literal as _literal  # noqa: PLC0415

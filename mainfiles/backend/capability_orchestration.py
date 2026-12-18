@@ -186,6 +186,26 @@ EXPLICIT_TOOL_KEYWORDS = {
     "delete_automation": [
         "delete my automation", "remove my automation",
     ],
+    # P51-JARVIS automation depth + extensions status.
+    "update_automation": [
+        "edit my automation", "update my automation",
+        "change my automation", "rename my automation",
+        "reschedule my automation",
+    ],
+    "run_automation_now": [
+        "run my automation", "run the automation",
+        "run automation now", "start my automation now",
+        "trigger my automation",
+    ],
+    "list_automation_runs": [
+        "automation history", "automation runs",
+        "when did my automation run", "did my automation run",
+        "show automation history",
+    ],
+    "list_extensions": [
+        "list extensions", "show extensions", "my extensions",
+        "which extensions", "extension status",
+    ],
     "delete_life_entry": [
         "delete that reminder", "delete my reminder",
         "remove that reminder", "delete that expense",
@@ -549,6 +569,9 @@ BUILTIN_TOOL_NAMES = frozenset({
     # P50-JARVIS night queue + telling preferences.
     "list_night_queue", "cancel_night_item",
     "get_telling_preferences", "set_telling_preferences",
+    # P51-JARVIS automation depth + extensions status.
+    "update_automation", "run_automation_now",
+    "list_automation_runs", "list_extensions",
 })
 
 
@@ -650,6 +673,11 @@ def detect_capability_signals(
          "explicit_delete_life_entry"),
         (r"\b(?:turn|switch)\s+(?:on|off)\b[^.]{0,40}\bautomation\b",
          "explicit_set_automation_enabled"),
+        # P51-JARVIS verb + adjective + automation.
+        (r"\b(?:update|edit|change|rename|reschedule)\b[^.]{0,40}\bautomation\b",
+         "explicit_update_automation"),
+        (r"\b(?:run|trigger|start)\b[^.]{0,40}\bautomation\b",
+         "explicit_run_automation_now"),
         (r"\b(?:update|edit|change)\b[^.]{0,40}\bnote\b",
          "explicit_update_note"),
         (r"\b(?:update|edit|change)\b[^.]{0,40}"
@@ -1011,7 +1039,10 @@ def capability_decide(
                   # P50-JARVIS explicit night queue/telling prefs.
                   "list_night_queue", "cancel_night_item",
                   "get_telling_preferences",
-                  "set_telling_preferences"):
+                  "set_telling_preferences",
+                  # P51-JARVIS explicit automation depth/extensions.
+                  "update_automation", "run_automation_now",
+                  "list_automation_runs", "list_extensions"):
         if signals.get(f"explicit_{_name}") and _name in tools_by_name:
             explicit_tools.append(tools_by_name[_name])
             explicit_tool_names.append(_name)
@@ -1067,6 +1098,10 @@ def capability_decide(
         # a telling change may need the current rules.
         "cancel_night_item": "list_night_queue",
         "set_telling_preferences": "get_telling_preferences",
+        # P51-JARVIS: automation id comes from the list.
+        "update_automation": "list_automations",
+        "run_automation_now": "list_automations",
+        "list_automation_runs": "list_automations",
     }
     for _name in list(explicit_tool_names):
         _companion = _ID_COMPANIONS.get(_name)

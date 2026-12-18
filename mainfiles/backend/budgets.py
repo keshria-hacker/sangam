@@ -186,50 +186,83 @@ def validate_policy(payload: dict[str, Any]) -> dict[str, Any]:
 
 def policy_to_dict(row: AccountBudget | None) -> dict[str, Any]:
     if row is None:
-        return validate_policy({})
+        return {**validate_policy({}), "corrupt_caps": []}
+    # FIX4-REL: display sanitising (P9) kept every valid cap and
+    # silently dropped corrupt ones — but enforcement then treated a
+    # corrupt hard cap as "no cap" and allowed paid calls unbounded
+    # (measured: text/negative/Inf scalar caps and corrupt scoped
+    # JSON all preflighted allowed with has_caps=false). Corruption
+    # is now named in ``corrupt_caps`` and preflight fails closed on
+    # it; valid caps still display and enforce exactly as before.
+    corrupt: list[str] = []
+
     def _load(raw: str | None, name: str) -> dict:
         # P9-STRESS: sanitize entry-by-entry so one corrupt scoped
-        # cap cannot disable every other (valid) cap via the
-        # preflight fail-open path.
+        # cap cannot disable every other (valid) cap.
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            return {}
         try:
-            value = json.loads(raw or "{}")
+            value = json.loads(raw)
         except (ValueError, TypeError):
+            corrupt.append(name)
             return {}
         if not isinstance(value, dict):
+            corrupt.append(name)
             return {}
         out: dict = {}
         for key, caps in value.items():
             try:
                 out.update(_scoped_caps({key: caps}, name))
             except (ValueError, TypeError):
-                continue
+                corrupt.append(f"{name}.{key}")
         return out
 
-    def _scalar(value: Any) -> float | None:
+    def _scalar(value: Any, name: str) -> float | None:
+        from .tolerant_types import is_junk_number  # noqa: PLC0415
+
+        if value is None:
+            return None
+        # JunkFloat = stored text/Inf/NaN in the cap column: that is
+        # a cap the owner set that we can no longer read, not "no cap".
+        if is_junk_number(value):
+            corrupt.append(name)
+            return None
         try:
             return _cap(value, "cap")
         except (ValueError, TypeError):
+            corrupt.append(name)
             return None
 
-    return {
-        "daily_soft_usd": _scalar(row.daily_soft_usd),
-        "daily_hard_usd": _scalar(row.daily_hard_usd),
-        "monthly_soft_usd": _scalar(row.monthly_soft_usd),
-        "monthly_hard_usd": _scalar(row.monthly_hard_usd),
+    policy = {
+        "daily_soft_usd": _scalar(row.daily_soft_usd, "daily_soft_usd"),
+        "daily_hard_usd": _scalar(row.daily_hard_usd, "daily_hard_usd"),
+        "monthly_soft_usd": _scalar(
+            row.monthly_soft_usd, "monthly_soft_usd"),
+        "monthly_hard_usd": _scalar(
+            row.monthly_hard_usd, "monthly_hard_usd"),
         "on_hard_cap": row.on_hard_cap if row.on_hard_cap in ON_HARD_CAP
         else "refuse",
         "unknown_price": row.unknown_price
-        if row.unknown_price in UNKNOWN_PRICE_POLICIES else "allow",
+        if row.unknown_price in UNKNOWN_PRICE_POLICIES
+        else ("allow" if not row.unknown_price else "refuse"),
         "per_provider": _load(row.per_provider_json, "per_provider"),
         "per_model": _load(row.per_model_json, "per_model"),
     }
+    if row.unknown_price and row.unknown_price not in UNKNOWN_PRICE_POLICIES:
+        # A corrupt unknown-price policy may have been "refuse";
+        # reading it as "allow" was the fail-open side. NULL/empty is
+        # a legacy never-set column, not corruption.
+        corrupt.append("unknown_price")
+    policy["corrupt_caps"] = corrupt
+    return policy
 
 
 def policy_has_caps(policy: dict[str, Any]) -> bool:
     return any(policy.get(k) is not None for k in (
         "daily_soft_usd", "daily_hard_usd",
         "monthly_soft_usd", "monthly_hard_usd")) \
-        or bool(policy.get("per_provider")) or bool(policy.get("per_model"))
+        or bool(policy.get("per_provider")) or bool(policy.get("per_model")) \
+        or bool(policy.get("corrupt_caps"))
 
 
 async def load_policy(db: Any, user_id: str) -> dict[str, Any]:
@@ -282,12 +315,25 @@ def worst_case_estimate(*, prompt_chars: int, max_tokens: int | None,
     Output: the request's ceiling, else 4096. Unknown price ->
     ``estimated_cost_usd=None``; the token axis is still reported.
     """
-    input_tokens = max(1, (max(0, int(prompt_chars)) + 3) // 4)
-    output_tokens = int(max_tokens) if max_tokens else \
-        DEFAULT_WORST_CASE_OUTPUT_TOKENS
+    # FIX7-JARVIS: a negative max_tokens produced a negative
+    # estimate that subtracted from projected spend and slipped
+    # under a hard cap; junk prompt_chars crashed the estimate.
+    try:
+        chars = int(prompt_chars)
+    except (TypeError, ValueError, OverflowError):
+        chars = 0
+    input_tokens = max(1, (max(0, chars) + 3) // 4)
+    try:
+        output_tokens = int(max_tokens) if max_tokens else \
+            DEFAULT_WORST_CASE_OUTPUT_TOKENS
+    except (TypeError, ValueError, OverflowError):
+        output_tokens = DEFAULT_WORST_CASE_OUTPUT_TOKENS
+    output_tokens = max(0, output_tokens)
     cost = None
     if prices is not None:
         cost = round(prices[0] * input_tokens + prices[1] * output_tokens, 10)
+        if not math.isfinite(cost) or cost < 0:
+            cost = None  # unknown, never a negative estimate
     return {
         "estimated_input_tokens": input_tokens,
         "estimated_output_tokens": output_tokens,
@@ -300,7 +346,18 @@ def worst_case_estimate(*, prompt_chars: int, max_tokens: int | None,
 def prices_for_model(model_id: str | None,
                      catalog_prices: tuple[float, float] | None = None,
                      ) -> tuple[float, float] | None:
-    """Catalog prices first, else LiteLLM's bundled table, else None."""
+    """Catalog prices first, else LiteLLM's bundled table, else None.
+
+    FIX7-JARVIS: locality wins over a catalog price and provider
+    spelling is case/space-insensitive (single_call_once
+    precedent) — "Ollama::…" was priced unknown, so a crossed
+    cap refused the free local fallback.
+    """
+    if model_id and isinstance(model_id, str):
+        provider = model_id.strip().split("::", 1)[0] \
+            if "::" in model_id else model_id.strip().split("/", 1)[0]
+        if provider.strip().lower() in _LOCAL_PROVIDERS:
+            return (0.0, 0.0)
     if catalog_prices is not None:
         return catalog_prices
     if not model_id:
@@ -311,10 +368,6 @@ def prices_for_model(model_id: str | None,
     # free local model and, worse, defeated the P38 rule that a
     # known-free local call is never refused by a crossed cap
     # (est_cost was None, never 0).
-    provider = model_id.split("::", 1)[0] if "::" in model_id else \
-        model_id.split("/", 1)[0]
-    if provider in _LOCAL_PROVIDERS:
-        return (0.0, 0.0)
     litellm_id = model_id.split("::", 1)[1] if "::" in model_id else model_id
     try:
         from .providers.pricing import model_prices
@@ -367,6 +420,31 @@ async def _spent(db: Any, user_id: str, since: datetime, *,
     return float(row[0] or 0.0), int(row[1] or 0), int(row[2] or 0)
 
 
+async def _corrupt_spend_entries(db: Any, user_id: str,
+                                 since: datetime) -> int:
+    """Ledger rows whose stored cost cannot be trusted (FIX4-REL).
+
+    SQLite ``SUM`` reads text/blob costs as 0 and a negative cost
+    subtracts, so either silently undercounts spend and a hard cap
+    can be bypassed. Count them so preflight can fail closed.
+    ``typeof`` is SQLite-specific; on any other dialect this is a
+    no-op rather than a new failure mode."""
+    from sqlalchemy import text as _text  # noqa: PLC0415
+
+    try:
+        row = (await db.execute(_text(
+            "SELECT COUNT(*) FROM usage_ledger WHERE user_id = :uid "
+            "AND created_at >= :since AND status != 'refused' AND ("
+            "typeof(estimated_cost_usd) IN ('text', 'blob') "
+            "OR estimated_cost_usd < 0)"),
+            {"uid": user_id, "since": since})).one()
+        return int(row[0] or 0)
+    except Exception:  # noqa: BLE001 — non-SQLite dialect: skip check
+        with contextlib.suppress(Exception):
+            await db.rollback()
+        return 0
+
+
 async def spend_status(db: Any, user_id: str,
                        now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(UTC)
@@ -408,6 +486,43 @@ async def preflight(db: Any, user_id: str | None, *,
         windows = _windows(now)
         est_cost = estimate.get("estimated_cost_usd")
 
+        # FIX4-REL fail-closed: a corrupt hard/scoped cap or
+        # unknown-price policy was read as "no cap" and paid calls
+        # went through unbounded. Refuse anything that could spend
+        # (known-free local calls still work — the no-money fallback
+        # must never be bricked by a damaged cap). A corrupt SOFT cap
+        # only warns: it never gated spend. Re-saving the budget in
+        # Settings rewrites the row and clears this.
+        corrupt = policy.get("corrupt_caps") or []
+        hard_corrupt = [c for c in corrupt if "soft" not in c]
+        if corrupt and not hard_corrupt:
+            verdict["warnings"].append(
+                "A saved soft budget cap could not be read "
+                f"({', '.join(corrupt)}); hard caps still apply. "
+                "Re-save it in Settings → Usage → Budgets.")
+        if hard_corrupt and not (
+                est_cost == 0 and str(provider or '').strip().lower() in _LOCAL_PROVIDERS):
+            verdict["allowed"] = False
+            verdict["refusal"] = {
+                "kind": "corrupt_cap",
+                "confirmation_required": False,
+                "cap_label": "saved budget cap",
+                "window": None,
+                "spent_usd": None,
+                "hard_cap_usd": None,
+                "worst_case_cost_usd": est_cost,
+                "unknown_cost_entries": None,
+                "corrupt_caps": hard_corrupt,
+                "message": (
+                    "Budget: a saved spending cap could not be read "
+                    f"({', '.join(hard_corrupt)}), so this call was "
+                    "refused before it could spend — a damaged cap "
+                    "must never mean unlimited spending. Open "
+                    "Settings → Usage → Budgets and save your caps "
+                    "again to fix it. Local models still work."),
+            }
+            return verdict
+
         # (label, window, soft, hard, provider_filter, model_filter)
         checks: list[tuple[str, str, float | None, float | None,
                            str | None, str | None]] = []
@@ -429,6 +544,30 @@ async def preflight(db: Any, user_id: str | None, *,
                                None, model))
 
         hard_caps_exist = any(c[3] is not None for c in checks)
+        if hard_caps_exist and not (
+                est_cost == 0 and str(provider or '').strip().lower() in _LOCAL_PROVIDERS):
+            corrupt_spend = await _corrupt_spend_entries(
+                db, user_id, windows["monthly"])
+            if corrupt_spend:
+                verdict["allowed"] = False
+                verdict["refusal"] = {
+                    "kind": "corrupt_cap",
+                    "confirmation_required": False,
+                    "cap_label": "usage ledger",
+                    "window": None,
+                    "spent_usd": None,
+                    "hard_cap_usd": None,
+                    "worst_case_cost_usd": est_cost,
+                    "unknown_cost_entries": None,
+                    "corrupt_caps": ["usage_ledger.estimated_cost_usd"],
+                    "message": (
+                        "Budget: some saved usage records could not "
+                        "be read, so spending so far cannot be proven "
+                        "under your cap and this call was refused "
+                        "before it could spend. Local models still "
+                        "work."),
+                }
+                return verdict
         for label, window, soft, hard, prov_filter, model_filter in checks:
             if soft is None and hard is None:
                 continue
@@ -454,7 +593,7 @@ async def preflight(db: Any, user_id: str | None, *,
             # model. A zero-priced cloud estimate keeps the pinned
             # P7-3 semantics (spent-at-cap still refuses).
             crossed = (
-                not (est_cost == 0 and provider in _LOCAL_PROVIDERS)
+                not (est_cost == 0 and str(provider or '').strip().lower() in _LOCAL_PROVIDERS)
                 and (spent >= hard
                      or (est_cost is not None and projected > hard)))
             if not crossed:

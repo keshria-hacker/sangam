@@ -159,15 +159,18 @@ class RecommendIn(BaseModel):
     max_context: int | None = None
 
 
-async def _latest_benchmarks(db: AsyncSession) -> dict[str, float]:
+async def _latest_benchmarks(db: AsyncSession,
+                             user_id: str | None = None) -> dict[str, float]:
     """Latest measured tok/s per model id (provider-usage or
     estimated-words rows both count as stored measurements; the
     route labels them measured because a real run produced them,
     and model_fit marks the speed source accordingly)."""
     try:
-        res = await db.execute(
-            select(ModelBenchmark).order_by(ModelBenchmark.created_at.desc()).limit(200)
-        )
+        stmt = select(ModelBenchmark).order_by(
+            ModelBenchmark.created_at.desc()).limit(200)
+        if user_id is not None:
+            stmt = stmt.where(ModelBenchmark.user_id == user_id)
+        res = await db.execute(stmt)
         out: dict[str, float] = {}
         for row in res.scalars().all():
             if row.model_id not in out and row.tok_per_s:
@@ -182,10 +185,11 @@ async def _latest_benchmarks(db: AsyncSession) -> dict[str, float]:
 
 
 async def _recommend_payload(db: AsyncSession, use_case: str | None,
-                             max_context: int | None) -> dict:
+                             max_context: int | None,
+                             user_id: str | None = None) -> dict:
     """Shared POST/GET recommend payload so the two shapes cannot drift."""
     hardware = await _cached_hardware()
-    benchmarks = await _latest_benchmarks(db)
+    benchmarks = await _latest_benchmarks(db, user_id=user_id)
     return {
         "hardware": hardware,
         "recommendations": recommend(hardware, use_case, max_context,
@@ -197,7 +201,8 @@ async def _recommend_payload(db: AsyncSession, use_case: str | None,
 @router.post("/models/recommend")
 async def recommend_models(payload: RecommendIn, db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
-    return await _recommend_payload(db, payload.use_case, payload.max_context)
+    return await _recommend_payload(db, payload.use_case, payload.max_context,
+                                    user_id=user.id)
 
 
 @router.get("/models/recommend")
@@ -207,7 +212,7 @@ async def recommend_models_get(use_case: str | None = None,
                                user=Depends(get_current_user)):
     """Scriptable recommend-JSON (P3-19): the same ranked payload as
     POST /models/recommend, via query params, for curl/agents."""
-    return await _recommend_payload(db, use_case, max_context)
+    return await _recommend_payload(db, use_case, max_context, user_id=user.id)
 
 
 @router.get("/models/advisor/providers")
@@ -221,7 +226,7 @@ async def advisor_providers(db: AsyncSession = Depends(get_db),
     probed so the UI can report a benchmark as unavailable honestly
     instead of attempting a doomed run."""
     hardware = await _cached_hardware()
-    benchmarks = await _latest_benchmarks(db)
+    benchmarks = await _latest_benchmarks(db, user_id=user.id)
     try:
         live = await llm.list_models(db, user_id=user.id)
     except Exception:
@@ -339,6 +344,7 @@ async def benchmark_model(
                        + redact_error_message(str(exc))) from exc
         row = ModelBenchmark(
             id=uuid.uuid4().hex[:12],
+            user_id=user.id,
             model_id=model_id,
             # P38: the prompt is the user's words; a labelled secret
             # in it must not persist or ride back out on the list.
@@ -362,8 +368,11 @@ async def benchmark_model(
 
 @router.get("/models/benchmarks")
 async def list_benchmarks(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    # FIX7-SEC: own runs only (legacy NULL-owner rows stay hidden).
     res = await db.execute(
-        select(ModelBenchmark).order_by(ModelBenchmark.created_at.desc()).limit(50)
+        select(ModelBenchmark)
+        .where(ModelBenchmark.user_id == user.id)
+        .order_by(ModelBenchmark.created_at.desc()).limit(50)
     )
     rows = res.scalars().all()
     return {"benchmarks": [

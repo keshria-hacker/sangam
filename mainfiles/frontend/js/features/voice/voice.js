@@ -12,7 +12,7 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import {
-  speak, stopSpeaking as controllerStop, stopAllVoice,
+  speak, stopSpeaking as controllerStop, stopAllVoice, getDictState,
   toggleRecording, onVoiceState, getSpeakingNode, wirePushToTalk, dictateIntoFocused,
 } from './controller.js';
 import {
@@ -83,13 +83,17 @@ function wireGlobalStops() {
   if (window.__sangamVoiceStops) return;
   window.__sangamVoiceStops = true;
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
+    // FIX6-CHAT: Escape that cancels an IME candidate, closes a
+    // dialog, or cancels a message edit is not a voice stop.
+    if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229
+        && !e.target?.closest?.('dialog, .msg-edit-textarea')) {
       // P47-VOICE: Escape ends a voice session, not just speech.
       if (isVoiceSessionActive()) stopVoiceSession();
       stopAllVoice();
     }
     // P16-REF2: dictate into the field you are in (Sangam only).
-    if (e.ctrlKey && e.shiftKey && e.code === 'Space') {
+    if (e.ctrlKey && e.shiftKey && e.code === 'Space' && !e.repeat
+        && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       dictateIntoFocused();
     }
@@ -123,10 +127,13 @@ export function maybeAutoSpeak(text) {
     // P47-VOICE: spoken by default inside a voice session,
     // whatever the standing auto-speak setting says; the caption
     // mirrors the reply. Outside a session the setting rules.
+    // FIX5-CHAT-VOICE: never speak over live dictation — the mic
+    // would transcribe Sangam's own reply as the user's words.
+    const dictating = getDictState() === 'recording';
     if (isVoiceSessionActive()) {
       noteVoiceReply(text);
-      speak(text);
-    } else if (getSetting('voiceAutoSpeak')) speak(text);
+      if (!dictating) speak(text);
+    } else if (getSetting('voiceAutoSpeak') && !dictating) speak(text);
   } catch { /* noop */ }
 }
 

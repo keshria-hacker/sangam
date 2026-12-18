@@ -111,13 +111,38 @@ for (const [surfaceId, aliases] of Object.entries(SURFACE_ALIASES)) {
 export function resolveSurfaceId(raw) {
   if (typeof raw !== 'string') return null;
   if (Object.hasOwn(SURFACE_ALIASES, raw.trim())) return raw.trim();
-  const key = raw.trim().toLowerCase().replaceAll('_', ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/\s+(tab|page|section|surface|screen)$/, '');
-  return ALIAS_TO_SURFACE.get(key) || null;
+  const exact = raw.trim().toLowerCase().replaceAll('_', ' ')
+    .replace(/\s+/g, ' ');
+  // FIX7-JARVIS mirror: exact alias before the suffix strip
+  // ("start page" is home; stripping "page" left "start").
+  if (ALIAS_TO_SURFACE.has(exact)) return ALIAS_TO_SURFACE.get(exact);
+  const key = exact.replace(/\s+(tab|page|section|surface|screen)$/, '');
+  if (ALIAS_TO_SURFACE.has(key)) return ALIAS_TO_SURFACE.get(key);
+  // FIX5-JARVIS mirror: create_image / "create image tab" dotted
+  // spellings resolved in the backend but not here (drift).
+  const dotted = key.replaceAll(' ', '.');
+  return Object.hasOwn(SURFACE_ALIASES, dotted) ? dotted : null;
 }
 
-const OPEN_RE = /^\s*(?:please\s+)?(?:sangam[,\s]+)?(?:open|show|go to|take me to|launch|bring up)\s+(?:the\s+|my\s+)?([a-z][a-z .&-]*?)(?:\s+(?:tab|page|section|surface|screen))?\s*((?:and|then|,)\s+.+)?(?:\s+please)?[.!]?\s*$/i;
+const OPEN_PREFIX_RE = /^\s*(?:please\s+)?(?:sangam[,\s]+)?(?:open(?:\s+up)?|show(?:\s+me)?|go to|take me to|launch|bring up)\s+(?:the\s+|my\s+)?(.+?)\s*$/i;
+
+// FIX7-JARVIS mirror: longest known alias wins, so "video and
+// audio" / "quality and checks" open purely instead of splitting
+// into a surface plus a model "rest".
+const OPEN_CANDIDATES = (() => {
+  const forms = new Map();
+  for (const [surfaceId, aliases] of Object.entries(SURFACE_ALIASES)) {
+    const all = [surfaceId, surfaceId.replaceAll('.', ' '),
+      surfaceId.replaceAll('.', '_'),
+      (SURFACE_TITLES[surfaceId] || '').toLowerCase(), ...aliases];
+    for (const form of all) {
+      if (form && !forms.has(form.toLowerCase())) {
+        forms.set(form.toLowerCase(), surfaceId);
+      }
+    }
+  }
+  return [...forms.entries()].sort((a, b) => b[0].length - a[0].length);
+})();
 
 /**
  * Parse a deterministic open intent. Returns
@@ -126,13 +151,31 @@ const OPEN_RE = /^\s*(?:please\s+)?(?:sangam[,\s]+)?(?:open|show|go to|take me t
  */
 export function parseOpenIntent(text) {
   if (typeof text !== 'string' || text.length > 500) return null;
-  const match = OPEN_RE.exec(text.trim());
+  const match = OPEN_PREFIX_RE.exec(text.trim());
   if (!match) return null;
-  const surfaceId = resolveSurfaceId(match[1]);
-  if (!surfaceId) return null;
-  const rest = (match[2] || '').trim()
-    .replace(/^(?:and|then|,)\s+/i, '').replace(/[\s.!]+$/, '');
-  return { surfaceId, pure: !rest, rest };
+  const remainder = match[1].trim().replace(/[.!]+$/, '').trim();
+  const lowered = remainder.toLowerCase();
+  for (const [form, surfaceId] of OPEN_CANDIDATES) {
+    if (!lowered.startsWith(form)) continue;
+    let tail = remainder.slice(form.length);
+    if (tail && !/\s/.test(tail[0]) && tail[0] !== ',') continue;
+    tail = tail.trim()
+      .replace(/^(?:tab|page|section|surface|screen)\b\s*/i, '')
+      .trim();
+    if (!tail || tail.toLowerCase() === 'please') {
+      return { surfaceId, pure: true, rest: '' };
+    }
+    const restMatch = /^(?:and|then|,)\s+(.+)$/is.exec(tail);
+    if (!restMatch) continue;
+    let rest = restMatch[1].trim()
+      .replace(/^(?:and|then)\s+/i, '').replace(/[\s.!]+$/, '');
+    if (rest.toLowerCase().endsWith(' please')) {
+      rest = rest.slice(0, -' please'.length).replace(/[\s.!]+$/, '');
+    }
+    if (rest) return { surfaceId, pure: false, rest };
+    return { surfaceId, pure: true, rest: '' };
+  }
+  return null;
 }
 
 /** The visible workspace panel a highlight should search in. */

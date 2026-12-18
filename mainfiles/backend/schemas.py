@@ -448,6 +448,12 @@ class AuthCredentialsIn(BaseModel):
 
 class AuthStatusOut(BaseModel):
     registration_open: bool
+    # FIX7-SUBMIT: the first-open probe reports the session here (200
+    # either way) so the browser console stays clean — probing
+    # /auth/me logged a red 401 on every signed-out first open.
+    authenticated: bool = False
+    username: str | None = None
+    device_detail: str | None = None
 
 
 class AuthTokenOut(BaseModel):

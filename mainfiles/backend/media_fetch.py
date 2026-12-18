@@ -240,7 +240,13 @@ class _PinnedProxy:
             if method.upper() == "CONNECT":
                 host, _, port_s = target.rpartition(":")
                 host = host.strip("[]")
+                # FIX4-SEC: an out-of-range port raised OverflowError
+                # out of _handle (not in its except tuple), killing
+                # the handler thread without a clean refusal.
                 port = int(port_s) if port_s.isdigit() else 443
+                if not 1 <= port <= 65535 or not host or "@" in host:
+                    client.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+                    return
                 upstream = self._connect(host, port)
                 client.sendall(
                     b"HTTP/1.1 200 Connection Established\r\n\r\n")
@@ -255,6 +261,9 @@ class _PinnedProxy:
                     return
                 host = match.group(1).strip("[]")
                 port = int(match.group(2) or 80)
+                if not 1 <= port <= 65535 or "@" in host:
+                    client.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+                    return
                 path = match.group(3) or "/"
                 upstream = self._connect(host, port)
                 kept = [ln for ln in lines[1:]

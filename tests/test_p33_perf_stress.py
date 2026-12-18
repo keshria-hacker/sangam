@@ -141,8 +141,8 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     from backend.skills.api_skills import router as skills_router
 
     ensure_all()
-    assert len(router.routes) == 1283  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
-    assert len(public_router.routes) == 17
+    assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card
     assert len(skills_router.routes) == 45
     assert len(gateway_router.routes) == 7
     assert len(ollama_router.routes) == 3
@@ -325,8 +325,8 @@ from backend.main import app  # noqa: F401 — mounts protocol routers
 from backend.protocol_routers import (
     gateway_router, gemini_router, mcp_router, ollama_router)
 from backend.skills.api_skills import router as skills_router
-assert len(router.routes) == 1283, len(router.routes)
-assert len(public_router.routes) == 17, len(public_router.routes)
+assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
+assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card, len(public_router.routes)
 assert len(skills_router.routes) == 45, len(skills_router.routes)
 assert len(gateway_router.routes) == 7
 assert len(ollama_router.routes) == 3

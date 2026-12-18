@@ -49,7 +49,11 @@ def validate_profile(data: dict | None) -> dict:
 async def load_teaching_profile(db, user_id: str) -> dict:
     try:
         pref = await db.get(UserPreference, user_id)
-        settings = json.loads(pref.settings_json or "{}") if pref else {}
+        # FIX3-REL: a wrong-shape blob (list/str) parsed fine then
+        # .get() 500'd; loads_or shape-checks against the default.
+        from ..jsonutil import loads_or  # noqa: PLC0415
+
+        settings = loads_or(pref.settings_json, {}) if pref else {}
     except Exception:  # noqa: BLE001 — profile is personalisation, never fatal
         return dict(DEFAULT_PROFILE)
     try:

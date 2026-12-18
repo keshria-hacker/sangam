@@ -277,13 +277,54 @@ def validate_template_variables(definition: dict) -> list[str]:
 # 2. Spec depth (the spec chain): constitution + story priority / MVP mode
 # ---------------------------------------------------------------------------
 
+
+# FIX5-BB: free-form (AnyIn) route payloads can carry wrong-typed fields
+# straight into these helpers; a wrong type is a caller error
+# (ValueError -> HTTP 422 at the route), never a 500.
+def _need_str(value, field: str) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be text")  # noqa: TRY004 — ValueError is the 422 contract
+    return value
+
+
+def _need_list(value, field: str) -> list:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(f"{field} must be a list")  # noqa: TRY004 — ValueError is the 422 contract
+    return value
+
+
+def _need_dicts(value, field: str) -> list:
+    rows = _need_list(value, field)
+    if not all(isinstance(r, dict) for r in rows):
+        raise ValueError(f"{field} must be a list of objects")  # noqa: TRY004 — ValueError is the 422 contract
+    return rows
+
+
+def _need_dict(value, field: str) -> dict:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f"{field} must be an object")  # noqa: TRY004 — ValueError is the 422 contract
+    return value
+
+
+def _need_int(value, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{field} must be a whole number")  # noqa: TRY004 — ValueError is the 422 contract
+    return value
+
+
 def parse_constitution(text: str) -> dict:
     """Parse a constitution document: principles under '## Principles'.
 
     Returns {principles: [...], errors: [...]}. A constitution with no
     principles is an error — it cannot gate anything.
     """
-    lines = (text or "").splitlines()
+    lines = _need_str(text, "constitution").splitlines()
     principles: list[str] = []
     in_section = False
     for line in lines:
@@ -312,7 +353,8 @@ def constitution_check(plan: str, constitution_text: str) -> dict:
     it catches plans that never mention a principle at all, which is
     the failure the spec chain's constitution check exists to prevent.
     """
-    parsed = parse_constitution(constitution_text)
+    plan = _need_str(plan, "plan")
+    parsed = parse_constitution(_need_str(constitution_text, "constitution"))
     if parsed["errors"]:
         return {"ok": False, "errors": parsed["errors"], "principles": []}
     plan_words = _content_words(plan)
@@ -331,6 +373,11 @@ def mvp_order(items: list[dict]) -> list[dict]:
     MVP mode runs P1 items only. Raises ValueError on a missing
     dependency, a dependency on a non-P1 item in MVP mode, or a cycle.
     """
+    items = _need_dicts(items, "items")
+    for t in items:
+        if "id" not in t:
+            raise ValueError("each item needs an id")
+        _need_list(t.get("depends_on"), "depends_on")
     by_id = {t["id"]: t for t in items}
     p1 = [t for t in items if t.get("priority", "P1") == "P1"]
     p1_ids = {t["id"] for t in p1}
@@ -367,6 +414,7 @@ def order_frontier(scored: list[dict], strategy: str) -> list[dict]:
     (depth-first visits the most recently discovered link first),
     best_first sorts by score descending. Unknown strategy -> ValueError.
     """
+    scored = _need_dicts(scored, "scored")
     if strategy == "bfs":
         return list(scored)
     if strategy == "dfs":
@@ -403,16 +451,22 @@ def apply_filters(urls: list[str], filters: list[dict], seed_host: str) -> list[
     binary extensions before fetch; domain keeps same-host only;
     keyword keeps URLs containing any listed keyword. Unknown filter
     kinds are rejected, not ignored."""
+    urls = _need_list(urls, "urls")
+    if not all(isinstance(u, str) for u in urls):
+        raise ValueError("urls must be a list of text")
+    _need_str(seed_host, "seed_host")
     out = list(urls)
-    for f in filters or []:
+    for f in _need_dicts(filters, "filters"):
         kind = f.get("kind")
         if kind == "content_type":
-            excluded = tuple(f.get("exclude_extensions") or _CONTENT_EXTS)
+            excluded = tuple(_need_list(f.get("exclude_extensions"),
+                                         "exclude_extensions") or _CONTENT_EXTS)
             out = [u for u in out if not urlparse(u).path.lower().endswith(excluded)]
         elif kind == "domain":
             out = [u for u in out if urlparse(u).netloc == seed_host]
         elif kind == "keyword":
-            kws = [k.lower() for k in (f.get("keywords") or [])]
+            kws = [_need_str(k, "keywords").lower()
+                   for k in _need_list(f.get("keywords"), "keywords")]
             out = [u for u in out if any(k in u.lower() for k in kws)]
         else:
             raise ValueError(f"unknown crawl filter kind: {kind!r}")
@@ -424,7 +478,10 @@ def chunk_markdown(markdown: str, strategy: str = "paragraph",
     """Markdown chunking strategies: paragraph (split on blank lines,
     re-packed to max_chars), heading (split on ATX headings), fixed
     (sliding window with overlap). Empty input -> []."""
-    text = markdown or ""
+    text = _need_str(markdown, "markdown")
+    _need_str(strategy, "strategy")
+    _need_int(max_chars, "max_chars")
+    _need_int(overlap, "overlap")
     if not text.strip():
         return []
     if strategy == "heading":
@@ -455,10 +512,11 @@ def link_graph(pages: list[dict]) -> dict:
     """Link graph over crawled pages: nodes = page URLs, edges = links
     that point at another crawled page (external links are counted,
     not graphed, so the graph never claims coverage it lacks)."""
+    pages = _need_dicts(pages, "pages")
     nodes = {p["url"] for p in pages if p.get("url")}
     edges, external = [], 0
     for p in pages:
-        for link in p.get("links") or []:
+        for link in _need_list(p.get("links"), "links"):
             if link in nodes:
                 edges.append({"from": p["url"], "to": link})
             else:
@@ -487,7 +545,10 @@ def reject_excluded_categories(categories: list[str]) -> list[str]:
     """An import containing ANY excluded category is rejected wholesale
     (the whole import, not just the bad row) — a partial import would
     silently bless the rest."""
-    return sorted(set(categories or []) & EXCLUDED_CATEGORIES)
+    cats = _need_list(categories, "categories")
+    if not all(isinstance(c, str) for c in cats):
+        raise ValueError("categories must be a list of text")  # noqa: TRY004 — ValueError is the 422 contract
+    return sorted(set(cats) & EXCLUDED_CATEGORIES)
 
 
 def validate_scope_file(scope: dict) -> dict:
@@ -498,12 +559,15 @@ def validate_scope_file(scope: dict) -> dict:
     or CIDR is required; bad CIDRs and bad wildcards are errors."""
     if not isinstance(scope, dict):
         raise ValueError("scope must be an object")
-    domains = scope.get("domains") or []
-    cidrs = scope.get("cidrs") or []
+    domains = _need_list(scope.get("domains"), "domains")
+    cidrs = _need_list(scope.get("cidrs"), "cidrs")
+    _need_list(scope.get("excluded"), "excluded")
     if not domains and not cidrs:
         raise ValueError("scope needs at least one domain or CIDR")
     parsed_cidrs = []
     for c in cidrs:
+        if not isinstance(c, str):
+            raise ValueError(f"invalid CIDR in scope: {c!r}")
         try:
             parsed_cidrs.append(ipaddress.ip_network(c, strict=False))
         except ValueError as exc:
@@ -519,6 +583,8 @@ def validate_scope_file(scope: dict) -> dict:
 def scope_allows(target: str, scope: dict) -> bool:
     """Hard scope check: excluded wins, then domain wildcard or CIDR
     match. A target matching nothing is rejected (never a warning)."""
+    target = _need_str(target, "target")
+    scope = _need_dict(scope, "scope")
     host = urlparse(target if "://" in target else f"https://{target}").hostname or ""
     for pat in scope.get("excluded") or []:
         if fnmatch.fnmatch(host, pat):
@@ -541,17 +607,18 @@ def finding_fingerprint(finding: dict) -> str:
     """Dedup fingerprint: normalised title + tool + target, SHA-256.
     Two findings with the same fingerprint are the same finding, however
     many times a tool re-reports it."""
+    finding = _need_dict(finding, "finding")
     raw = "|".join([
-        (finding.get("title") or "").strip().lower(),
-        (finding.get("tool") or "").strip().lower(),
-        (finding.get("target") or "").strip().lower(),
+        _need_str(finding.get("title"), "title").strip().lower(),
+        _need_str(finding.get("tool"), "tool").strip().lower(),
+        _need_str(finding.get("target"), "target").strip().lower(),
     ])
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
 def dedup_findings(findings: list[dict]) -> list[dict]:
     seen, out = set(), []
-    for f in findings:
+    for f in _need_dicts(findings, "findings"):
         fp = finding_fingerprint(f)
         if fp in seen:
             continue
@@ -564,11 +631,12 @@ def cvss_guard(finding: dict) -> list[str]:
     """CVSS-version guard: a finding may only be marked valid with a
     score in 0..10 and an explicit version (3.0/3.1). Missing or
     out-of-range scores block validation — they are not defaulted."""
+    finding = _need_dict(finding, "finding")
     errors = []
     score = finding.get("cvss_score")
     if score is None:
         errors.append("cvss_score is required before validation")
-    elif not isinstance(score, (int, float)) or not 0 <= score <= 10:
+    elif isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 10:
         errors.append(f"cvss_score must be 0..10, got {score!r}")
     if finding.get("cvss_version") not in ("3.0", "3.1"):
         errors.append("cvss_version must be '3.0' or '3.1'")
@@ -578,6 +646,8 @@ def cvss_guard(finding: dict) -> list[str]:
 def coverage(discovered: int, probed: int) -> dict:
     """Coverage ledger (the sandbox gate): probed vs discovered, computed — never
     asserted. Zero discovered means undefined, not 100%."""
+    _need_int(discovered, "discovered")
+    _need_int(probed, "probed")
     if discovered <= 0:
         return {"discovered": 0, "probed": probed, "percent": None,
                 "note": "no paths discovered yet; coverage is undefined, not 100%"}
@@ -629,7 +699,7 @@ def tool_availability(entries: list[dict], probe) -> list[dict]:
     missing tool is shown as missing with its install hint, not
     installed silently."""
     out = []
-    for e in entries:
+    for e in _need_dicts(entries, "tools"):
         path = probe(e.get("binary") or e.get("name") or "")
         out.append({"name": e.get("name"), "binary": e.get("binary"),
                     "installed": path is not None, "path": path,
@@ -656,11 +726,13 @@ def cassette_to_pytest(cassette: dict) -> dict:
     noise fields the replay diff will ignore (timestamps/ids)."""
     if not isinstance(cassette, dict) or not cassette.get("name"):
         raise ValueError("cassette needs a name")
-    exchanges = cassette.get("exchanges") or []
+    _need_str(cassette.get("name"), "name")
+    exchanges = _need_dicts(cassette.get("exchanges"), "exchanges")
     if not exchanges:
         raise ValueError("cassette has no exchanges to generate from")
     for ex in exchanges:
-        headers = {k.lower(): v for k, v in (ex.get("request_headers") or {}).items()}
+        headers = {k.lower(): v for k, v in
+                   _need_dict(ex.get("request_headers"), "request_headers").items()}
         bad = sorted(set(headers) & SENSITIVE_HEADERS)
         if bad:
             raise ValueError(f"cassette rejected: sensitive header(s) present: {bad} — "
@@ -833,8 +905,10 @@ def lint_js_source(source: str, filename: str = "") -> list[dict]:
     """Lint one JS source file against the ruleset. Returns findings
     [{rule, line, quote}]; an empty list means no findings, not 'good
     code' — these are three cheap checks, not a full review."""
+    source = _need_str(source, "source")
+    filename = _need_str(filename, "filename")
     findings = []
-    for i, line in enumerate((source or "").splitlines(), 1):
+    for i, line in enumerate(source.splitlines(), 1):
         if re.search(r"\bconsole\.(log|debug)\b", line):
             findings.append({"rule": "no-console-in-prod", "line": i,
                              "quote": line.strip()[:120], "file": filename})
@@ -842,7 +916,7 @@ def lint_js_source(source: str, filename: str = "") -> list[dict]:
         if m:
             findings.append({"rule": "no-bare-specifier", "line": i,
                              "quote": line.strip()[:120], "file": filename})
-    for m in re.finditer(r"<button(?![^>]*data-testid)", source or ""):
+    for m in re.finditer(r"<button(?![^>]*data-testid)", source):
         line_no = (source[:m.start()]).count("\n") + 1
         findings.append({"rule": "testid-for-interactive", "line": line_no,
                          "quote": "<button ...>", "file": filename})
@@ -897,6 +971,7 @@ TEST_TAGS = {"cold": "fast, no network", "live": "needs network (opt-in via SANG
 
 def suite_report(counts: dict) -> dict:
     """Suite report that refuses to call a quarantined pass green."""
+    counts = _need_dict(counts, "counts")
     quarantined_passed = counts.get("quarantined_passed", 0)
     ok = counts.get("failed", 0) == 0 and quarantined_passed == 0
     return {"ok": ok, "counts": counts,

@@ -516,9 +516,10 @@ async def claim_pairing(payload: PairingPresentIn, request: Request,
     await store.reset_limit(f"device_claim_fail:{_client_ip(request)}")
     max_age = int(DEVICE_TOKEN_TTL.total_seconds())
     secure = tls_serving() or request.url.scheme == "https"
+    # FIX6-SEC: SameSite=Strict like the login cookie (auth.py).
     response.set_cookie(key=AUTH_COOKIE_NAME, value=token, max_age=max_age,
                         expires=now + DEVICE_TOKEN_TTL, httponly=True,
-                        secure=secure, samesite="lax", path="/")
+                        secure=secure, samesite="strict", path="/")
     response.set_cookie(key=CSRF_COOKIE_NAME, value=_issue_csrf_token(),
                         max_age=max_age, expires=now + DEVICE_TOKEN_TTL,
                         httponly=False, secure=secure, samesite="strict", path="/")

@@ -141,8 +141,8 @@ def test_no_route_shadowed_in_any_lazy_order():
     )
 
     ensure_all()
-    assert len(router.routes) == 1283  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
-    assert len(public_router.routes) == 17
+    assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
     def module_of(route):
@@ -151,7 +151,7 @@ def test_no_route_shadowed_in_any_lazy_order():
 
     for source_router, lazy_total, eager_total in (
             # Public: 7 routes at import, one without methods.
-            (router, 1227, 55), (public_router, 16, 0)):  # P36-PERF  # P35-PERF (chat-stream WS has no methods)
+            (router, 1226, 55), (public_router, 17, 0)):  # FIX5 seam shared-agent public
         routes = [r for r in source_router.routes
                   if getattr(r, "methods", None)]
         eager = [r for r in routes if module_of(r) not in lazy_names]
@@ -265,8 +265,8 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import public_router, router
 from backend.database import Base
-assert len(router.routes) == 1283, len(router.routes)
-assert len(public_router.routes) == 17, len(public_router.routes)
+assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
+assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card, len(public_router.routes)
 assert len(Base.metadata.tables) == 188  # P32: +run_idempotency_claims
 assert "get_workflow" in vars(api)
 print("eager-ok")

@@ -2,6 +2,10 @@
 
 Date: 2026-12-17. Sources read: `~/workspace/your_files/sangam-all-project-links.txt` (105 links), `docs/planning/RESUME.md` head (Phase 45 complete, 729 Implemented / 4 Partial / 0 Not implemented of 733 in FEATURE_TRACEABILITY.json), `docs/planning/REFERENCE_INVENTORY.json` (95 entries, largely 2026-12-05/09 — stale for later phases), `docs/planning/ADAPTED_CODE_REGISTER.md` (A1–A130), `REFERENCE_ASSESSMENT.md`, phase15/16/29 reference docs.
 
+> **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
+
+> **Phase 50 status addendum (2026-12-17, P51-DOCS):** Phase 50 landed in code: Jarvis night-queue/telling-preferences tools (86 → 90), UI43 chat parity, office GROUPBY/PIVOTBY family (492 functions), workflow spend gate + exactly-once/CAS depth, extract/search depth; that does not close every partial row here, flagged rows stay flagged, and the 18 UNVERIFIED rows still owe upstream extraction. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
+>
 > **Phase 49 status addendum (2026-12-17, P50-DOCS):** The have/partial/missing counts below are the Phase 45/46 audit-date facts. Since then the Jarvis slices in the build order landed in code (surface/workflow/telling/voice Phase 47, undo/delegation/night queue Phase 48, undo coverage/night mining+Night work Phase 49); they do not by themselves close every partial row here, and flagged rows stay flagged. Measured Phase 49 close shape: 86 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 179 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 45–49 local only. Current landed status is the build order in `README.md` in this folder; the audit below is kept as dated history, not rewritten.
 
 ## Method and honesty rules
