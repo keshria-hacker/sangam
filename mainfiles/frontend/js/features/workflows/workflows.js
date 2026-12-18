@@ -320,6 +320,12 @@ export async function renderWorkflowsTab(bodyEl) {
   // The draft is shown first; only the explicit "Open draft" click saves
   // it (disabled — never auto-activated) and opens it on the canvas.
   let describeBusy = false;
+  bodyEl.querySelector('#wfDescribe')?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      bodyEl.querySelector('#wfDescribeBtn')?.click();
+    }
+  });
   bodyEl.querySelector('#wfDescribeBtn')?.addEventListener('click', async (event) => {
     if (describeBusy) return;
     const btn = event.currentTarget;
@@ -640,16 +646,20 @@ async function loadWorkflows(bodyEl) {
       ? `<p class="settings-hint">Showing the first ${shownItems.length} of ${items.length} workflows.</p>` : '')
       + shownItems.map((w) => `
       <div class="kn-mem wf-list-row" data-id="${escapeHtml(w.id)}" role="group" aria-label="${escapeHtml(w.name)}">
-        <span class="kn-mem-content" style="overflow-wrap:anywhere"><strong>${escapeHtml(w.name)}</strong> · trigger ${escapeHtml(w.trigger)}</span>
-        <input type="text" class="provider-key-input wf-run-input flex-1" placeholder='Run input JSON, e.g. {"name": "Ada"}' aria-label="Run input JSON">
-        <button class="btn-secondary wf-run-btn" type="button">Run</button>
-        <button class="btn-secondary wf-runs-btn">Activity</button>
-        <button class="btn-secondary wf-canvas-btn">Canvas</button>
-        <button class="btn-secondary wf-app-btn" type="button">App form</button>
-        <button class="btn-secondary wf-bundle-btn" type="button">Bundle</button>
-        <button class="btn-secondary wf-history-btn" type="button">History</button>
-        <button class="btn-secondary wf-bulk-btn" type="button" title="Run once per object in a JSON array in the input box (max 20)">Bulk run</button>
-        <button class="icon-btn wf-del-btn" title="Delete workflow" aria-label="Delete workflow"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+        <span class="kn-mem-content wf-row-title"><strong>${escapeHtml(w.name)}</strong> <span class="settings-hint">· starts ${escapeHtml(w.trigger)}</span></span>
+        <div class="wf-row-run">
+          <input type="text" class="provider-key-input wf-run-input flex-1" placeholder='Run input JSON, e.g. {"name": "Ada"}' aria-label="Run input JSON for ${escapeHtml(w.name)}">
+          <button class="btn-secondary wf-run-btn" type="button" aria-label="Run ${escapeHtml(w.name)}">Run</button>
+          <button class="btn-secondary wf-bulk-btn" type="button" aria-label="Bulk run ${escapeHtml(w.name)}" title="Run once per object in a JSON array in the input box (max 20)">Bulk run</button>
+        </div>
+        <div class="wf-row-actions">
+          <button class="btn-secondary wf-canvas-btn" type="button" aria-label="Open canvas for ${escapeHtml(w.name)}">Canvas</button>
+          <button class="btn-secondary wf-runs-btn" type="button" aria-label="Activity for ${escapeHtml(w.name)}">Activity</button>
+          <button class="btn-secondary wf-app-btn" type="button" aria-label="App form for ${escapeHtml(w.name)}">App form</button>
+          <button class="btn-secondary wf-history-btn" type="button" aria-label="History for ${escapeHtml(w.name)}">History</button>
+          <button class="btn-secondary wf-bundle-btn" type="button" aria-label="Download bundle for ${escapeHtml(w.name)}">Bundle</button>
+          <button class="icon-btn wf-del-btn" type="button" title="Delete workflow" aria-label="Delete workflow ${escapeHtml(w.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+        </div>
         <span class="settings-hint wf-row-status" data-wf-row-status role="status"></span>
       </div>`).join('');
     for (const [index, row] of [...box.querySelectorAll('.wf-list-row')].entries()) {
@@ -1514,59 +1524,84 @@ async function openCanvas(bodyEl, workflowId) {
   }
 
   function render() {
+    // FIX13-UIAUTO: a re-render (zoom, select, connect, add) used to
+    // wipe the AI-ask / subgraph-name / playground words and drop
+    // focus to <body>. Capture both, restore after wiring.
+    const keptWords = {};
+    for (const id of ['wfAiAsk', 'wfGroupName', 'wfPlayInput']) {
+      const el = box.querySelector(`#${id}`);
+      if (el) keptWords[id] = el.value;
+    }
+    const active = box.contains(document.activeElement)
+      ? document.activeElement : null;
+    const keptFocus = active ? {
+      id: active.id || '',
+      node: active.dataset?.node || '',
+      port: active.dataset?.portOut || '',
+      addType: active.dataset?.addType || '',
+      group: active.dataset?.paletteGroup || '',
+    } : null;
     if (state.canvasTitle) state.canvasTitle.textContent = `Canvas · ${wf.name}`;
     const subgraphNames = Object.keys(def.subgraphs || {});
+    // FIX13-UIAUTO placement: one deliberate grid. Title + Starts on
+    // one line; then palette rail (left, desktop) beside the work
+    // column — toolbar directly above the canvas with view/zoom on
+    // the left and Run/Save anchored right, editor under the canvas,
+    // AI + grouping as secondary rows below, playground last. On
+    // narrow screens the work column comes first, palette after it,
+    // so the canvas is never buried under the step list.
     box.innerHTML = `
       <div class="wf-canvas-head">
-        <strong>${escapeHtml(wf.name)}</strong> <span class="settings-hint">Version ${wf.version || 1} · drag steps to move them; drag from a step's right dot onto another step to connect them.</span>
-        <div class="kn-mem-controls">
+        <div class="wf-canvas-title">
+          <strong>${escapeHtml(wf.name)}</strong>
+          <span class="settings-hint">Version ${wf.version || 1} · drag steps to move them; drag from a step's right dot onto another step to connect them. Arrow keys move a focused step.</span>
+        </div>
+        <div class="wf-canvas-starts">
           <label>Starts <select id="wfCanvasTrigger" class="provider-key-input" aria-label="How this automation starts">
             ${[['manual', 'When I run it'], ['daily@09:00', 'Every day at 9:00'], ['hourly', 'Every hour'], ['event:email', 'When new email arrives'], ['event:calendar', "When today's calendar changes"], ['event:file', 'When a file changes'], ['event:chat', 'When I send a chat message']]
               .map(([v, label]) => `<option value="${v}"${(wf.trigger || 'manual') === v ? ' selected' : ''}>${label}</option>`).join('')}
             ${wf.trigger && !['manual', 'daily@09:00', 'hourly', 'event:email', 'event:calendar', 'event:file', 'event:chat'].includes(wf.trigger)
               ? `<option value="${escapeHtml(wf.trigger)}" selected>${escapeHtml(wf.trigger)}</option>` : ''}
           </select></label>
-          <span class="settings-hint">This automation can also start from a form or a web link (webhook).</span>
+          <span class="settings-hint">Also starts from a form or a web link (webhook).</span>
         </div>
-        ${paletteHtml()}
-        <div class="kn-mem-controls">
-          <input type="text" id="wfAiAsk" class="provider-key-input flex-1" placeholder="Ask AI to change or explain this flow…" aria-label="Ask AI about this flow">
-          <button class="btn-secondary" id="wfAiEditBtn" type="button">AI edit</button>
-          <button class="btn-secondary" id="wfAiExplainBtn" type="button">Explain</button>
-          <button class="btn-secondary" id="wfAiDebugBtn" type="button">Debug</button>
-        </div>
-        <div class="kn-mem-controls">
-          <button class="btn-secondary" id="wfCanvasViewBtn" type="button">${viewMode === 'canvas' ? 'List view' : 'Canvas view'}</button>
-          <button class="btn-secondary" id="wfCanvasZoomOut" type="button" aria-label="Zoom out">−</button>
-          <button class="btn-secondary" id="wfCanvasZoomIn" type="button" aria-label="Zoom in">+</button>
-          <button class="btn-primary" id="wfCanvasSaveBtn"${busy ? ' disabled' : ''}>Save canvas</button>
-          <button class="btn-secondary" id="wfCanvasRunBtn"${busy || state.pending.has(workflowId) ? ' disabled' : ''}>Run</button>
-        </div>
-        <div class="kn-mem-controls">
-          <input type="text" id="wfGroupName" class="provider-key-input" placeholder="Subgraph name" aria-label="Subgraph name">
-          <button class="btn-secondary" id="wfGroupBtn" type="button">Group selected into subgraph</button>
-          <button class="btn-secondary" id="wfPlanBtn" type="button">Preview re-run plan</button>
-          <button class="btn-secondary" id="wfRerunChangedBtn" type="button">Re-run changed</button>
-          ${subgraphNames.length ? `<span class="settings-hint">Subgraphs: ${subgraphNames.map(escapeHtml).join(', ')}</span>` : ''}
-        </div>
-        <p class="settings-hint" id="wfCanvasStatus" role="status"></p>
-        <div id="wfPlanOut"></div>
       </div>
+      <div class="wf-canvas-layout">
+      <div class="wf-canvas-main">
+        <div class="wf-canvas-toolbar" role="toolbar" aria-label="Canvas tools">
+          <button class="btn-secondary" id="wfCanvasViewBtn" type="button" aria-pressed="${viewMode === 'list'}">${viewMode === 'canvas' ? 'List view' : 'Canvas view'}</button>
+          <span class="wf-zoom" role="group" aria-label="Canvas zoom">
+            <button class="btn-secondary wf-zoom-btn" id="wfCanvasZoomOut" type="button" aria-label="Zoom out" title="Zoom out"${zoom <= 0.4 ? ' disabled' : ''}>−</button>
+            <span class="wf-zoom-level" aria-hidden="true">${Math.round(zoom * 100)}%</span>
+            <button class="btn-secondary wf-zoom-btn" id="wfCanvasZoomIn" type="button" aria-label="Zoom in" title="Zoom in"${zoom >= 2 ? ' disabled' : ''}>+</button>
+          </span>
+          <span class="wf-toolbar-spacer"></span>
+          <button class="btn-secondary" id="wfCanvasRunBtn"${busy || state.pending.has(workflowId) ? ' disabled' : ''}>Run</button>
+          <button class="btn-primary" id="wfCanvasSaveBtn"${busy ? ' disabled' : ''}>Save canvas</button>
+        </div>
+        <p class="settings-hint wf-canvas-status" id="wfCanvasStatus" role="status"></p>
+        <div id="wfPlanOut"></div>
       ${viewMode === 'canvas' ? `
-      <div class="wf-canvas" id="wfCanvasArea">
+      <div class="wf-canvas" id="wfCanvasArea" tabindex="0" role="region" aria-label="Workflow canvas. Tab to a step, arrow keys move it, Enter selects it.">
         <div class="wf-canvas-inner" style="transform: scale(${zoom})">
-          <svg id="wfCanvasEdges" class="wf-canvas-edges"></svg>
+          <svg id="wfCanvasEdges" class="wf-canvas-edges" aria-hidden="true" focusable="false"></svg>
           ${def.nodes.map((n) => {
             const st = lastResults?.[n.id]?.status || '';
+            const outs = def.edges.filter((e) => e.from === n.id).map((e) => e.to);
+            const label = `Step ${n.id}, ${catalog.get(n.type)?.label || n.type}`
+              + (st ? `, ${st}` : '')
+              + (outs.length ? `, connects to ${outs.join(', ')}` : ', no outgoing wire')
+              + (multiSelected.has(n.id) ? ', in group selection' : '');
             return `<div class="${nodeClass(n)}" data-node="${escapeHtml(n.id)}"
               style="left:${n.x}px;top:${n.y}px" role="group" tabindex="0"
               ${n.id === selectedId ? 'aria-current="true"' : ''}
-              aria-label="Node ${escapeHtml(n.id)} (${escapeHtml(n.type)})">
-              <span class="wf-port wf-port-in" data-port-in="${escapeHtml(n.id)}" title="Input"></span>
+              aria-label="${escapeHtml(label)}">
+              <span class="wf-port wf-port-in" data-port-in="${escapeHtml(n.id)}" aria-hidden="true"></span>
               <strong>${escapeHtml(n.id)}</strong><span>${escapeHtml(catalog.get(n.type)?.label || n.type)}</span>
               ${st ? `<span class="wf-node-status">${escapeHtml(st)}</span>` : ''}
-              <button class="wf-port wf-port-out" data-port-out="${escapeHtml(n.id)}"
-                aria-label="Connect from ${escapeHtml(n.id)}" title="Drag or click, then click a target node"></button>
+              <button class="wf-port wf-port-out" type="button" data-port-out="${escapeHtml(n.id)}"
+                aria-pressed="${connectFrom === n.id}"
+                aria-label="Connect from ${escapeHtml(n.id)}" title="Drag or click, then click a target step. Escape cancels."></button>
             </div>`;
           }).join('')}
         </div>
@@ -1576,13 +1611,31 @@ async function openCanvas(bodyEl, workflowId) {
           ${def.nodes.map((n) => {
             const st = lastResults?.[n.id]?.status || '';
             const outs = def.edges.filter((e) => e.from === n.id).map((e) => e.to);
-            return `<li><button class="btn-secondary wf-list-node${n.id === selectedId ? ' wf-list-node-selected' : ''}" type="button" data-node="${escapeHtml(n.id)}">
+            return `<li><button class="btn-secondary wf-list-node${n.id === selectedId ? ' wf-list-node-selected' : ''}" type="button" data-node="${escapeHtml(n.id)}"${n.id === selectedId ? ' aria-current="true"' : ''}>
               <strong>${escapeHtml(n.id)}</strong> · ${escapeHtml(catalog.get(n.type)?.label || n.type)}${st ? ` · ${escapeHtml(st)}` : ''}${outs.length ? ` → ${outs.map(escapeHtml).join(', ')}` : ''}
             </button></li>`;
           }).join('')}
         </ol>
       </div>`}
       <div class="wf-canvas-editor" id="wfCanvasEditor"></div>
+      </div>
+      ${paletteHtml()}
+      </div>
+      <div class="wf-canvas-secondary">
+        <div class="kn-mem-controls wf-ai-row">
+          <input type="text" id="wfAiAsk" class="provider-key-input flex-1" placeholder="Ask AI to change or explain this flow…" aria-label="Ask AI about this flow">
+          <button class="btn-secondary" id="wfAiEditBtn" type="button">AI edit</button>
+          <button class="btn-secondary" id="wfAiExplainBtn" type="button">Explain</button>
+          <button class="btn-secondary" id="wfAiDebugBtn" type="button">Debug</button>
+        </div>
+        <div class="kn-mem-controls wf-group-row">
+          <input type="text" id="wfGroupName" class="provider-key-input" placeholder="Subgraph name" aria-label="Subgraph name">
+          <button class="btn-secondary" id="wfGroupBtn" type="button">Group selected into subgraph</button>
+          <button class="btn-secondary" id="wfPlanBtn" type="button">Preview re-run plan</button>
+          <button class="btn-secondary" id="wfRerunChangedBtn" type="button">Re-run changed</button>
+          ${subgraphNames.length ? `<span class="settings-hint">Subgraphs: ${subgraphNames.map(escapeHtml).join(', ')}</span>` : ''}
+        </div>
+      </div>
       <section class="wf-playground" aria-labelledby="wfPlaygroundTitle">
         <h4 id="wfPlaygroundTitle">Playground — step through without saving a run</h4>
         <label for="wfPlayInput">Input JSON</label>
@@ -1600,6 +1653,18 @@ async function openCanvas(bodyEl, workflowId) {
     syncDraft();
     wireCanvas();
     renderEditor();
+    for (const [id, value] of Object.entries(keptWords)) {
+      const el = box.querySelector(`#${id}`);
+      if (el && el.value !== value) el.value = value;
+    }
+    if (keptFocus && document.activeElement === document.body) {
+      const target = (keptFocus.id && box.querySelector(`#${CSS.escape(keptFocus.id)}`))
+        || (keptFocus.port && box.querySelector(`[data-port-out="${CSS.escape(keptFocus.port)}"]`))
+        || (keptFocus.node && box.querySelector(`[data-node="${CSS.escape(keptFocus.node)}"]`))
+        || (keptFocus.group && box.querySelector(`[data-palette-group="${CSS.escape(keptFocus.group)}"]`))
+        || null;
+      target?.focus({ preventScroll: true });
+    }
   }
 
   function playgroundOutputHtml() {
@@ -1761,7 +1826,7 @@ async function openCanvas(bodyEl, workflowId) {
         </select></label>
         <label>Run only if <input type="text" id="wfEdRunIf" class="provider-key-input" placeholder="{{nodes.check.branch}}" value="${escapeHtml(node.run_if || '')}"></label>
         ${node.type === 'subgraph' ? '<button class="btn-secondary" id="wfEdExpand" type="button">Expand subgraph</button>' : ''}
-        <button class="btn-secondary" id="wfEdDelete">Delete step</button>
+        <button class="btn-secondary wf-ed-delete" id="wfEdDelete" type="button">Delete step</button>
       </div>
       <div class="field-stack" data-wf-fields>${fields}</div>
       <div class="kn-mem-controls">
@@ -1788,16 +1853,16 @@ async function openCanvas(bodyEl, workflowId) {
         <p class="settings-hint">Saw: ${escapeHtml(JSON.stringify(last.input ?? {}).slice(0, 400))}</p>
         <p class="settings-hint">Gave: ${escapeHtml(JSON.stringify(last.output ?? null).slice(0, 400))}</p></details>` : ''}
       <div class="kn-mem-controls">
-        <label>Edge from <select id="wfEdFrom" class="provider-key-input">${def.nodes.map((n) => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)}</option>`).join('')}</select></label>
-        <label>to <select id="wfEdTo" class="provider-key-input">${def.nodes.map((n) => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)}</option>`).join('')}</select></label>
+        <label>Edge from <select id="wfEdFrom" class="provider-key-input" aria-label="Edge from step">${def.nodes.map((n) => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)}</option>`).join('')}</select></label>
+        <label>to <select id="wfEdTo" class="provider-key-input" aria-label="Edge to step">${def.nodes.map((n) => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.id)}</option>`).join('')}</select></label>
         <label>when <select id="wfEdEdgeOn" class="provider-key-input" aria-label="When this wire runs">
           <option value="">normally</option>
           <option value="success">only if it works</option>
           <option value="error">only if it fails (rescue path)</option>
         </select></label>
-        <button class="btn-secondary" id="wfEdAddEdge">Add edge</button>
+        <button class="btn-secondary" id="wfEdAddEdge" type="button">Add edge</button>
       </div>
-      <div>${def.edges.map((e) => `<span class="lib-kind">${escapeHtml(e.from)} → ${escapeHtml(e.to)}${e.on === 'error' ? ' (if it fails)' : e.on === 'success' ? ' (if it works)' : ''} <button class="icon-btn wf-edge-del" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-on="${escapeHtml(e.on || '')}" aria-label="Delete edge">×</button></span> `).join('') || '<p class="settings-hint">No edges yet.</p>'}</div>`;
+      <div>${def.edges.map((e) => `<span class="lib-kind">${escapeHtml(e.from)} → ${escapeHtml(e.to)}${e.on === 'error' ? ' (if it fails)' : e.on === 'success' ? ' (if it works)' : ''} <button class="icon-btn wf-edge-del" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-on="${escapeHtml(e.on || '')}" aria-label="Delete wire ${escapeHtml(e.from)} to ${escapeHtml(e.to)}" title="Delete this wire">×</button></span> `).join('') || '<p class="settings-hint">No edges yet.</p>'}</div>`;
     ed.querySelectorAll('[data-wf-field]').forEach((field) => {
       field.addEventListener('input', () => {
         const metaField = (meta?.fields || []).find((f) => f.name === field.dataset.wfField);
@@ -1889,7 +1954,15 @@ async function openCanvas(bodyEl, workflowId) {
       syncDraft();
     });
     ed.querySelector('#wfEdExpand')?.addEventListener('click', () => expandInstance(node));
-    ed.querySelector('#wfEdDelete').addEventListener('click', () => {
+    ed.querySelector('#wfEdDelete').addEventListener('click', async () => {
+      const approved = await showConfirmDialog({
+        title: `Delete step “${node.id}”?`,
+        message: 'The step and its wires are removed from the canvas. '
+          + 'Nothing is saved until you press Save canvas, and History '
+          + 'keeps the previous saved version.',
+        confirmLabel: 'Delete step',
+      });
+      if (!approved) return;
       def.nodes = def.nodes.filter((n) => n.id !== node.id);
       def.edges = def.edges.filter((e) => e.from !== node.id && e.to !== node.id);
       invalidConfigs.delete(node.id);
@@ -2148,6 +2221,28 @@ async function openCanvas(bodyEl, workflowId) {
         }
       } catch (err) { showStatus(err?.message || String(err)); }
     };
+    if (box._wfEscapeKey) box.removeEventListener('keydown', box._wfEscapeKey);
+    box._wfEscapeKey = (event) => {
+      if (event.key === 'Escape' && connectFrom) {
+        event.preventDefault();
+        connectFrom = null;
+        showStatus('Connecting cancelled.');
+        render();
+      }
+    };
+    box.addEventListener('keydown', box._wfEscapeKey);
+    box.querySelector('#wfAiAsk')?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        void aiAsk('explain');
+      }
+    });
+    box.querySelector('#wfGroupName')?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        groupSelected();
+      }
+    });
     box.querySelector('#wfAiEditBtn')?.addEventListener('click', () => aiAsk('edit'));
     box.querySelector('#wfAiExplainBtn')?.addEventListener('click', () => aiAsk('explain'));
     box.querySelector('#wfAiDebugBtn')?.addEventListener('click', () => aiAsk('debug'));
@@ -2241,6 +2336,22 @@ async function openCanvas(bodyEl, workflowId) {
         // The nested Connect port is a real button: its Enter/Space
         // must reach it, not be swallowed as a node selection.
         if (event.target.closest('[data-port-out]')) return;
+        const node = def.nodes.find((n) => n.id === el.dataset.node);
+        if (node && viewMode === 'canvas'
+            && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+          event.preventDefault();
+          const step = event.shiftKey ? 40 : 10;
+          if (event.key === 'ArrowLeft') node.x = Math.max(0, node.x - step);
+          if (event.key === 'ArrowRight') node.x += step;
+          if (event.key === 'ArrowUp') node.y = Math.max(0, node.y - step);
+          if (event.key === 'ArrowDown') node.y += step;
+          el.style.left = `${node.x}px`;
+          el.style.top = `${node.y}px`;
+          drawEdges(box);
+          syncDraft();
+          showStatus(`${node.id} moved to ${Math.round(node.x)}, ${Math.round(node.y)}. Save to keep it.`);
+          return;
+        }
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
         if (event.shiftKey) {
@@ -2251,7 +2362,7 @@ async function openCanvas(bodyEl, workflowId) {
           return;
         }
         selectedId = el.dataset.node;
-        renderEditor();
+        render();
       });
       el.addEventListener('pointerdown', (e) => {
         if (e.target.closest('[data-port-out]') || viewMode !== 'canvas') return;

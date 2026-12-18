@@ -65,6 +65,22 @@ async function confirmDiscardForm(wrap, label) {
 function cardBusy(card, busy) {
   card.querySelectorAll('[data-act]').forEach((el) => { el.disabled = busy; });
 }
+// FIX13-UIAUTO: a list reload (toggle/run/test/delete) rebuilt every
+// card and dropped focus to <body>. Remember which card action held
+// focus and put it back on the same action of the same card.
+function captureCardFocus(wrap) {
+  const active = wrap?.contains(document.activeElement)
+    ? document.activeElement : null;
+  const card = active?.closest('.hub-card');
+  return active?.dataset?.act && card?.dataset?.id
+    ? { act: active.dataset.act, id: card.dataset.id } : null;
+}
+function restoreCardFocus(wrap, kept) {
+  if (!kept || document.activeElement !== document.body) return;
+  wrap.querySelector(
+    `.hub-card[data-id="${CSS.escape(kept.id)}"] [data-act="${kept.act}"]`)
+    ?.focus({ preventScroll: true });
+}
 function loadError(wrap, what, err, retry) {
   // P44-UI37: a failed refresh wiped the shown cards into a dead
   // end. Shown cards stay, labelled, with retry in place; only a
@@ -209,6 +225,7 @@ export async function renderAutomations(bodyEl) {
 async function loadTriggers(bodyEl) {
   const wrap = bodyEl.querySelector('#trgList');
   if (!wrap) return;
+  const keptFocus = captureCardFocus(wrap);
   const mount = automationMounts.get(bodyEl);
   const revision = mount ? ++mount.triggersRevision : 0;
   const current = () => wrap.isConnected && (!mount || mount.triggersRevision === revision);
@@ -239,8 +256,8 @@ async function loadTriggers(bodyEl) {
           </label>
         </div>
         <div class="hub-tools">
-          <span class="auto-badge"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(schedule)}</span>
-          <span class="auto-badge"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> ${escapeHtml(target)}</span>
+          <span class="auto-badge" title="${escapeHtml(schedule)}"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(schedule)}</span>
+          <span class="auto-badge" title="${escapeHtml(target)}"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> ${escapeHtml(target)}</span>
           <span class="auto-badge">concurrency: ${escapeHtml(t.concurrency_policy || 'skip')} · catch-up: ${escapeHtml(t.catchup_policy || 'skip')}</span>
         </div>
         <div class="auto-runs">
@@ -250,11 +267,12 @@ async function loadTriggers(bodyEl) {
         <div class="hub-actions">
           <button class="btn-secondary btn-sm" data-act="fire" data-auto-action aria-label="Run trigger ${escapeHtml(t.name)} now"><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
           <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action title="Delete trigger" aria-label="Delete trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`;
     }).join('');
     syncRovingTabStops(wrap, '[data-auto-action]');
+    restoreCardFocus(wrap, keptFocus);
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
       const trigger = triggers.find((x) => x.id === id);
@@ -349,20 +367,20 @@ async function openTriggerForm(bodyEl, trigger) {
           <option value="api"${t.kind === 'api' ? ' selected' : ''}>API call</option>
         </select>
       </label>
-      <label>Cron expression (5 fields, for cron triggers)<input type="text" name="cron_expr" maxlength="100" value="${escapeHtml(t.cron_expr || '')}" class="provider-key-input" placeholder="0 9 * * *"></label>
+      <label data-trg-kind="cron">Cron expression (5 fields)<input type="text" name="cron_expr" maxlength="100" value="${escapeHtml(t.cron_expr || '')}" class="provider-key-input" placeholder="0 9 * * *"></label>
       <label>Target
         <select name="target_kind" class="provider-key-input">
           <option value="automation"${t.target_kind !== 'agent_task' ? ' selected' : ''}>Automation</option>
           <option value="agent_task"${t.target_kind === 'agent_task' ? ' selected' : ''}>Inline agent task</option>
         </select>
       </label>
-      <label>Automation
+      <label data-trg-target="automation">Automation
         <select name="target_id" class="provider-key-input">
           ${t.target_id && !autos.some((a) => a.id === t.target_id) ? `<option value="${escapeHtml(t.target_id)}" selected>Current automation (not in the loaded list)</option>` : ''}
           ${autos.map((a) => `<option value="${escapeHtml(a.id)}"${t.target_id === a.id ? ' selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
         </select>
       </label>
-      <label>Agent task (for inline agent tasks)<input type="text" name="task" maxlength="500" value="${escapeHtml(t.config?.task || '')}" class="provider-key-input" placeholder="What should the agent do?"></label>
+      <label data-trg-target="agent_task">Agent task<input type="text" name="task" maxlength="500" value="${escapeHtml(t.config?.task || '')}" class="provider-key-input" placeholder="What should the agent do?"></label>
       <label>Concurrency when a previous fire is still running
         <select name="concurrency_policy" class="provider-key-input">
           <option value="skip"${t.concurrency_policy !== 'queue' && t.concurrency_policy !== 'parallel' ? ' selected' : ''}>Skip</option>
@@ -385,6 +403,21 @@ async function openTriggerForm(bodyEl, trigger) {
     </form>`;
   const form = wrap.querySelector('form');
   wireFormDirty(form);
+  // Only the fields the chosen kind/target uses are shown; typed
+  // values in hidden fields are kept, never discarded.
+  const syncTriggerFields = () => {
+    wrap.querySelector('[data-trg-kind="cron"]').hidden =
+      form.elements.kind.value !== 'cron';
+    wrap.querySelector('[data-trg-target="automation"]').hidden =
+      form.elements.target_kind.value !== 'automation';
+    wrap.querySelector('[data-trg-target="agent_task"]').hidden =
+      form.elements.target_kind.value !== 'agent_task';
+  };
+  form.elements.kind.addEventListener('change', syncTriggerFields);
+  form.elements.target_kind.addEventListener('change', syncTriggerFields);
+  syncTriggerFields();
+  wrap.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+  form.elements.name.focus({ preventScroll: true });
   const warning = wrap.querySelector('[data-load-warning]');
   const loadRetry = wrap.querySelector('[data-load-retry]');
   const syncWarning = () => { warning.hidden = loadRetry.hidden = autosLoaded; };
@@ -473,6 +506,7 @@ async function openTriggerForm(bodyEl, trigger) {
 
 async function loadAutomations(bodyEl) {
   const wrap = bodyEl.querySelector('#autoList');
+  const keptFocus = captureCardFocus(wrap);
   const mount = automationMounts.get(bodyEl);
   const revision = ++mount.listRevision;
   const ownsList = () => wrap.isConnected && automationMounts.get(bodyEl) === mount
@@ -518,12 +552,13 @@ async function loadAutomations(bodyEl) {
           ${a.action === 'briefing' ? `<button class="btn-secondary btn-sm" data-act="briefings" data-auto-action aria-label="Deliveries for ${escapeHtml(a.name)}"><i class="fa-solid fa-newspaper" aria-hidden="true"></i> Deliveries</button>` : ''}
           <button class="btn-secondary btn-sm" data-act="history" data-auto-action aria-label="History for ${escapeHtml(a.name)}"><i class="fa-solid fa-list" aria-hidden="true"></i> History</button>
           <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit automation ${escapeHtml(a.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete automation ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action title="Delete automation" aria-label="Delete automation ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`;
     }).join('');
 
     syncRovingTabStops(wrap, '[data-auto-action]');
+    restoreCardFocus(wrap, keptFocus);
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
       const auto = autos.find((x) => x.id === id);
@@ -844,9 +879,9 @@ async function openForm(bodyEl, auto) {
           </select>
         </label>
         <div id="autoCheckFields" class="${check.kind ? '' : 'hidden'}">
-          <label>URL<input type="url" name="check_url" value="${escapeHtml(check.url || '')}" class="provider-key-input" placeholder="https://example.com/status"></label>
-          <label>File path (inside workspace)<input type="text" name="check_path" value="${escapeHtml(check.path || '')}" class="provider-key-input" placeholder="notes/watch.txt"></label>
-          <label>Count
+          <label data-check-for="url">URL<input type="url" name="check_url" value="${escapeHtml(check.url || '')}" class="provider-key-input" placeholder="https://example.com/status"></label>
+          <label data-check-for="file">File path (inside workspace)<input type="text" name="check_path" value="${escapeHtml(check.path || '')}" class="provider-key-input" placeholder="notes/watch.txt"></label>
+          <label data-check-for="internal">Count
             <select name="check_source" class="provider-key-input">
               ${['email_unread', 'calendar_today', 'tasks', 'chats', 'files', 'workflows'].map((src) => `<option value="${src}"${check.source === src ? ' selected' : ''}>${src === 'email_unread' ? 'Unread email (new mail)' : src === 'calendar_today' ? 'Events today' : src === 'tasks' ? 'Open tasks' : src === 'workflows' ? 'Workflow runs needing attention' : src[0].toUpperCase() + src.slice(1)}</option>`).join('')}
             </select>
@@ -923,9 +958,15 @@ async function openForm(bodyEl, auto) {
     wrap.querySelector('#autoTimeWrap')?.classList.toggle(
       'hidden', !['daily', 'weekdays', 'weekends'].includes(triggerSel.value));
   });
-  wrap.querySelector('#autoCheckKind')?.addEventListener('change', (e) => {
-    wrap.querySelector('#autoCheckFields')?.classList.toggle('hidden', !e.target.value);
-  });
+  const syncCheckFields = () => {
+    const kind = wrap.querySelector('#autoCheckKind')?.value || '';
+    wrap.querySelector('#autoCheckFields')?.classList.toggle('hidden', !kind);
+    wrap.querySelectorAll('[data-check-for]').forEach((label) => {
+      label.hidden = label.dataset.checkFor !== kind;
+    });
+  };
+  wrap.querySelector('#autoCheckKind')?.addEventListener('change', syncCheckFields);
+  syncCheckFields();
   actionSel?.addEventListener('change', () => {
     agentFields.classList.toggle('hidden', actionSel.value !== 'agent');
     chatFields.classList.toggle('hidden', actionSel.value !== 'chat');
@@ -1108,6 +1149,7 @@ async function openForm(bodyEl, auto) {
 async function loadIntegrations(bodyEl) {
   const wrap = bodyEl.querySelector('#intgList');
   if (!wrap) return;
+  const keptFocus = captureCardFocus(wrap);
   const mount = automationMounts.get(bodyEl);
   const revision = mount ? ++mount.integrationsRevision : 0;
   const current = () => wrap.isConnected && (!mount || mount.integrationsRevision === revision);
@@ -1137,7 +1179,7 @@ async function loadIntegrations(bodyEl) {
         </div>
         <div class="hub-tools">
           <span class="auto-badge">${escapeHtml(it.type)}</span>
-          <span class="auto-badge">${escapeHtml(it.target || '—')}</span>
+          <span class="auto-badge" title="${escapeHtml(it.target || '')}">${escapeHtml(it.target || '—')}</span>
           <span class="auto-badge">${escapeHtml(scope)}</span>
           <span class="auto-badge">${escapeHtml(secret)}</span>
         </div>
@@ -1145,11 +1187,12 @@ async function loadIntegrations(bodyEl) {
         <div class="hub-actions">
           <button class="btn-secondary btn-sm" data-act="test" data-auto-action aria-label="Test integration ${escapeHtml(it.name)}"><i class="fa-solid fa-vial" aria-hidden="true"></i> Test</button>
           <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit integration ${escapeHtml(it.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action aria-label="Delete integration ${escapeHtml(it.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action title="Delete integration" aria-label="Delete integration ${escapeHtml(it.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`;
     }).join('');
     syncRovingTabStops(wrap, '[data-auto-action]');
+    restoreCardFocus(wrap, keptFocus);
     wrap.querySelectorAll('.hub-card').forEach((card) => {
       const id = card.dataset.id;
       const integration = integrations.find((x) => x.id === id);
@@ -1297,6 +1340,8 @@ async function openIntegrationForm(bodyEl, integration) {
         <button type="button" class="btn-secondary btn-sm" data-cancel>Cancel</button>
       </div>
     </form>`;
+  wrap.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+  wrap.querySelector('[name="name"]')?.focus({ preventScroll: true });
   const typeSelect = wrap.querySelector('#intgType');
   typeSelect?.addEventListener('change', () => {
     const hint = wrap.querySelector('#intgSecretHint');

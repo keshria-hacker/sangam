@@ -7670,3 +7670,130 @@ input[type="range"]{accent-color:var(--accent);}
 .sheet-format{width:6.5rem;}
 .slide-toolbar select{flex:0 1 auto; width:auto;}
 .slide-toolbar [data-artwork-picker]{max-width:13rem;}
+/* FIX13-UIAUTO: automation/workflow placement + premium pass.
+   Measured before (probe_fix13_uiauto, 1280/768/390/320): palette
+   1040-1670px tall with canvas 1200px+ below it and Save buried
+   mid-stack; automation card actions overflowed their card by
+   92-144px (delete outside the card; a 439px card on a 390px
+   phone); connect ports were 14px targets; node focus had no
+   visible outline. Standard: palette rail beside the work column,
+   toolbar directly above the canvas (view/zoom left, Run/Save
+   right), one 40px control height, 8px gaps, radius 10/12,
+   hairline borders, shadow-1, calm 120ms state changes. Paper and
+   chalk tokens only; phone layout order is canvas-first. */
+.workflows-canvas-first>section>h3{font-size:var(--text-title);letter-spacing:-.01em;margin:0 0 var(--space-5);}
+.workflows-canvas-first>.settings-hint{max-width:72ch;line-height:1.6;}
+.wf-list-row{display:grid;gap:var(--space-4);align-items:stretch;padding:var(--space-7) var(--space-8);
+  border-radius:var(--radius-12);box-shadow:var(--shadow-1);
+  transition:border-color var(--dur-fast) var(--ease);}
+.wf-list-row:hover{border-color:var(--border-strong);}
+.wf-row-title{overflow-wrap:anywhere;font-size:var(--text-body);}
+.wf-row-run,.wf-row-actions{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;}
+.wf-row-run .wf-run-input{flex:1 1 180px;min-width:min(100%,180px);}
+.wf-row-actions .wf-del-btn{margin-left:auto;color:var(--danger);}
+.wf-template-card{border-radius:var(--radius-12);box-shadow:var(--shadow-1);
+  display:flex;flex-direction:column;gap:var(--space-2);
+  transition:border-color var(--dur-fast) var(--ease);}
+.wf-template-card:hover{border-color:var(--border-strong);}
+.wf-template-card .btn-secondary{margin-top:auto;align-self:flex-start;}
+.wf-canvas-head{display:flex;flex-wrap:wrap;gap:var(--space-4) var(--space-8);
+  align-items:flex-end;justify-content:space-between;margin-bottom:var(--space-6);}
+.wf-canvas-title{display:grid;gap:var(--space-1);min-width:min(100%,280px);flex:1 1 320px;}
+.wf-canvas-title strong{font-size:var(--text-title);letter-spacing:-.01em;overflow-wrap:anywhere;}
+.wf-canvas-title .settings-hint{max-width:64ch;line-height:1.5;}
+.wf-canvas-starts{display:flex;flex-wrap:wrap;gap:var(--space-3) var(--space-5);align-items:center;}
+.wf-canvas-starts label{display:inline-flex;align-items:center;gap:var(--space-3);font-size:var(--text-sm);color:var(--text-secondary);}
+.wf-canvas-layout{display:grid;gap:var(--space-6);align-items:start;}
+.wf-canvas-main{min-width:0;display:grid;gap:var(--space-4);align-content:start;}
+.wf-canvas-toolbar{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;
+  padding:var(--space-3);background:var(--surface-raised);
+  border:1px solid var(--border-soft);border-radius:var(--radius-12);box-shadow:var(--shadow-1);}
+.wf-canvas-toolbar .btn-secondary,.wf-canvas-toolbar .btn-primary{min-height:40px;}
+.wf-toolbar-spacer{flex:1 1 var(--space-6);}
+.wf-zoom{display:inline-flex;align-items:stretch;border:1px solid var(--border);
+  border-radius:var(--radius-sm);overflow:hidden;background:var(--bg-elevated-2);}
+.wf-zoom .wf-zoom-btn{border:none;border-radius:0;min-width:40px;padding-inline:var(--space-3);}
+.wf-zoom-level{display:inline-flex;align-items:center;justify-content:center;min-width:48px;
+  font-size:var(--text-meta);color:var(--text-secondary);font-variant-numeric:tabular-nums;
+  border-inline:1px solid var(--border-soft);}
+.wf-canvas-status{margin:0;min-height:20px;}
+.wf-canvas-status:empty{visibility:hidden;}
+.wf-canvas{border-color:var(--border-soft);border-radius:var(--radius-12);box-shadow:var(--shadow-1);
+  background-image:radial-gradient(circle,color-mix(in srgb,var(--border) 55%,transparent) 1px,transparent 1px);
+  background-size:24px 24px;}
+.wf-canvas:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;}
+.wf-node{border-radius:var(--radius-10);box-shadow:var(--shadow-1);padding:var(--space-5) var(--space-6);
+  transition:border-color var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease);}
+.wf-node:hover{border-color:var(--border-strong);}
+.wf-node:active{cursor:grabbing;}
+.wf-node:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;}
+.wf-node strong{display:block;font-size:var(--text-sm);line-height:1.35;overflow-wrap:anywhere;}
+.wf-node span{line-height:1.4;margin-top:var(--space-1);}
+.wf-port-out::after{content:"";position:absolute;inset:-9px;border-radius:var(--radius-pill);}
+@media (pointer:coarse){.wf-port-out::after{inset:-15px;}}
+.wf-canvas-editor{margin-top:0;padding:var(--space-7) var(--space-8);
+  background:var(--surface-raised);border:1px solid var(--border-soft);
+  border-radius:var(--radius-12);box-shadow:var(--shadow-1);}
+.wf-canvas-editor h4{margin:0 0 var(--space-5);font-size:var(--text-base);overflow-wrap:anywhere;}
+.wf-canvas-editor .kn-mem-controls{align-items:center;}
+.wf-canvas-editor .wf-ed-delete{margin-left:auto;color:var(--danger);}
+.wf-canvas-editor .lib-kind{display:inline-flex;align-items:center;gap:var(--space-2);
+  margin:0 var(--space-3) var(--space-3) 0;padding:var(--space-1) var(--space-2) var(--space-1) var(--space-5);
+  border:1px solid var(--border-soft);border-radius:var(--radius-pill);font-size:var(--text-meta);}
+.wf-canvas-editor .wf-edge-del{width:28px;height:28px;color:var(--danger);}
+.wf-canvas-secondary{margin-top:var(--space-8);padding-top:var(--space-6);
+  border-top:1px solid var(--border-soft);display:grid;gap:var(--space-2);}
+.wf-canvas-secondary .kn-mem-controls{align-items:center;margin-bottom:var(--space-4);}
+.wf-playground label{display:block;margin-bottom:var(--space-3);font-size:var(--text-sm);color:var(--text-secondary);}
+@media (min-width:1024px){
+  .wf-canvas-layout{grid-template-columns:300px minmax(0,1fr);grid-template-areas:"palette main";}
+  .wf-canvas-main{grid-area:main;}
+  .wf-canvas-layout>.wf-palette{grid-area:palette;position:sticky;top:var(--space-6);
+    max-height:calc(100dvh - 160px);overflow:auto;margin:0;}
+  .wf-canvas-layout .wf-palette-items{grid-template-columns:1fr;}
+  .wf-canvas{height:clamp(380px,54dvh,580px);}
+}
+@media (max-width:640px){
+  .wf-canvas-editor{padding:var(--space-6);}
+  .wf-canvas-editor .wf-ed-delete{margin-left:0;}
+  .wf-canvas-editor .kn-mem-controls label{max-width:100%;min-width:0;}
+  .wf-canvas-editor select{max-width:100%;}
+}
+/* Automations: header grid, cards that contain their actions. */
+.automations .hub-header{display:grid;grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:"title action" "hint action";gap:var(--space-2) var(--space-8);
+  align-items:center;}
+.automations .hub-header h3{grid-area:title;}
+.automations .hub-header .settings-hint{grid-area:hint;margin:0;max-width:64ch;line-height:1.55;}
+.automations .hub-header>button{grid-area:action;justify-self:end;}
+.automations .hub-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));}
+.automations .hub-card{min-width:0;border-radius:var(--radius-12);box-shadow:var(--shadow-1);
+  transition:border-color var(--dur-fast) var(--ease);}
+.automations .hub-card:hover{border-color:var(--border-strong);}
+.automations .hub-actions{flex-wrap:wrap;align-items:center;margin-top:auto;padding-top:var(--space-3);}
+.automations .hub-actions .hub-danger{margin-left:auto;}
+.automations .auto-runs{flex-wrap:wrap;gap:var(--space-3) var(--space-7);}
+.automations [data-attempts]{flex-direction:column;align-items:flex-start;gap:var(--space-2);}
+.automations [data-attempts] span{overflow-wrap:anywhere;}
+.automations .hub-form{border-radius:var(--radius-12);box-shadow:var(--shadow-1);}
+.automations .hub-form label[hidden]{display:none;}
+.automations .lib-section>h4{font-size:var(--text-base);margin:0 0 var(--space-3);}
+@media (max-width:640px){
+  .automations .hub-header{grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"title" "hint" "action";}
+  .automations .hub-header>button{justify-self:start;}
+}
+@media (prefers-reduced-motion:reduce){
+  .wf-list-row,.wf-template-card,.wf-node,.automations .hub-card{transition:none;}
+}
+/* FIX13-UIAUTO narrow: list-view step names and editor selects sized
+   by their longest option (415px canvas, 389px label on a 390px
+   phone). They now shrink to their column and wrap. */
+.wf-list-nodes li{min-width:0;}
+.wf-list-node{overflow-wrap:anywhere;white-space:normal;line-height:1.45;}
+.wf-canvas-editor label{min-width:0;max-width:100%;}
+.wf-canvas-editor select{max-width:100%;}
+@media (max-width:640px){
+  .wf-canvas-editor .kn-mem-controls label{flex:1 1 100%;}
+  .wf-canvas-editor .kn-mem-controls select{width:100%;}
+}
