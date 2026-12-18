@@ -183,24 +183,38 @@ export function cleanForSpeech(text) {
     // read aloud in full; HTML tags and quote/list markers too.
     .replace(/```[\s\S]*$/g, ' [code omitted] ')
     .replace(/~~~[\s\S]*?(?:~~~|$)/g, ' [code omitted] ')
+    // FIX8-CHAT: autolinks keep their words.
+    .replace(/<([\w.+-]+@[\w-]+(?:\.[\w-]+)+)>/g, '$1')
+    .replace(/<https?:\/\/[^>\s]+>/g, 'link')
     .replace(/<[^>]+>/g, ' ')
-    // FIX7-CHAT: entities, task boxes, rules, footnote markers and
-    // bare www. addresses were spoken raw ('amp', 'bracket space
-    // bracket', 'dash dash dash').
-    .replace(/&(?:amp|lt|gt|quot|apos|nbsp|#39|#x27);/gi, (m) => ({
-      '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"',
-      '&apos;': "'", '&#39;': "'", '&#x27;': "'", '&nbsp;': ' ',
-    }[m.toLowerCase()] || ' '))
+    // FIX7/8-CHAT: entities spoken as words, never by name.
+    .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m) => {
+      try {
+        const t = document.createElement('textarea');
+        t.innerHTML = m;
+        return t.value === m ? ' ' : t.value;
+      } catch { return ' '; }
+    })
     .replace(/^\s*>\s?/gm, '')
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+/gm, '')
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
     .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, ' ')
+    // FIX8-CHAT: setext underlines / table separators unspoken.
+    .replace(/^\s*=+\s*$/gm, ' ')
+    .replace(/^\s*(?:\|?\s*:?-{3,}:?\s*)+(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/gm, ' ')
     .replace(/^\[\^[^\]]+\]:\s*/gm, '')
     .replace(/\[\^[^\]]+\]/g, '')
     .replace(/\bwww\.[^\s)]+/g, 'link')
     .replace(/`([^`]*)`/g, '$1')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // FIX8-CHAT: reference links/definitions unspoken.
+    .replace(/^\[(?!\^)[^\]]+\]:\s*\S+.*$/gm, ' ')
+    .replace(/!\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+    .replace(/!?\[([^\]]+)\]\[[^\]]*\]/g, '$1')
+    // Maths delimiters unspoken (currency untouched).
+    .replace(/\$\$([^$]+)\$\$/g, '$1')
+    .replace(/\$([^$\n]+)\$/g, (m, body) => (
+      /[A-Za-z\\^_{}]/.test(body) ? body : m))
     // FIX5-CHAT-VOICE: bare URLs, table pipes and snake_case were
     // spoken raw ("h t t p s colon slash slash…", "user underscore
     // name"). Say them like a person would.

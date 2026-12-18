@@ -153,10 +153,20 @@ async function startBargeMonitor() {
   // start suspended — the analyser then reads silence forever and
   // speak-to-interrupt silently never fires.
   void ctx.resume?.().catch(() => {});
-  const source = ctx.createMediaStreamSource(bargeStream);
-  const analyser = ctx.createAnalyser();
-  analyser.fftSize = 512;
-  source.connect(analyser);
+  let analyser;
+  try {
+    // FIX8-CHAT: source/analyser setup throwing left the mic
+    // stream open with no monitor (same leak FIX7 closed for the
+    // AudioContext constructor).
+    const source = ctx.createMediaStreamSource(bargeStream);
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    source.connect(analyser);
+  } catch {
+    void ctx.close?.().catch(() => {});
+    stopBargeMonitor();
+    return;
+  }
   const samples = new Float32Array(analyser.fftSize);
   bargeLoudChecks = 0;
   bargeTimer = window.setInterval(() => {
