@@ -102,6 +102,31 @@ class LiteLLMAdapter:
                 kwargs["api_base"] = cfg.api_base
             if model.startswith("ollama/"):
                 model = "ollama_chat/" + model.removeprefix("ollama/")
+                # FIX7-BB (live mini-model test): no num_ctx meant
+                # Ollama's 2048 default, and the agent system prompt
+                # + tool schemas alone were 2,105 tokens — every
+                # automation/agent run on qwen2.5:0.5b failed with
+                # "request exceeds the available context size"
+                # while chat (floor 4096) worked. Same stable tier
+                # chat uses, sized for messages + tool schemas.
+                import json as _json  # noqa: PLC0415
+
+                from backend.providers.ollama import (  # noqa: PLC0415
+                    ollama_num_ctx)
+                kwargs["num_ctx"] = ollama_num_ctx(
+                    model.removeprefix("ollama_chat/"),
+                    [*messages,
+                     {"content": _json.dumps(tools or [])}])
+                # FIX7-BB: unbounded generation let the 0.5B model
+                # ramble for ~10 min in one automation run (run-now
+                # blocked 599 s). Cap tiny local models per call;
+                # the loop can still take another step.
+                from backend.providers.ollama import (  # noqa: PLC0415
+                    ollama_model_size_b)
+                size = ollama_model_size_b(
+                    model.removeprefix("ollama_chat/"))
+                if size is not None and size <= 2.0:
+                    kwargs["max_tokens"] = 512
         return await litellm.acompletion(
             model=model,
             messages=messages,
