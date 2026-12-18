@@ -126,7 +126,7 @@ export function resolveSurfaceId(raw) {
 
 // FIX8-CHAT mirror: natural spoken forms ('can you open…?',
 // 'hey Sangam, open…') reach the deterministic floor too.
-const OPEN_PREFIX_RE = /^\s*(?:hey\s+)?(?:sangam[,!\s]+)?(?:please\s+)?(?:(?:can|could|will|would)\s+you\s+(?:please\s+)?)?(?:open(?:\s+up)?|show(?:\s+me)?|go to|take me to|launch|bring up|switch to)\s+(?:the\s+|my\s+)?(.+?)\s*$/i;
+const OPEN_PREFIX_RE = /^\s*(?:please\s+)?(?:hey\s+)?(?:sangam[,!\s]+)?(?:please\s+)?(?:(?:can|could|will|would)\s+you\s+(?:please\s+)?)?(?:open(?:\s+up)?|show(?:\s+me)?|go to|take me to|launch|bring up|switch to)\s+(?:the\s+|my\s+)?(.+?)\s*$/i;
 
 // FIX7-JARVIS mirror: longest known alias wins, so "video and
 // audio" / "quality and checks" open purely instead of splitting

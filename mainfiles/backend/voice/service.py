@@ -102,6 +102,16 @@ def _clean_for_tts(text: str) -> str:
     """
     import html as _html
 
+    def _spoken_link(match: re.Match) -> str:
+        # Keep sentence punctuation (and an unmatched closing
+        # paren) the URL sat in; speak only "link".
+        url, trail = match.group(0), ""
+        while url and url[-1] in ".,!?;:":
+            trail, url = url[-1] + trail, url[:-1]
+        while url.endswith(")") and url.count(")") > url.count("("):
+            trail, url = ")" + trail, url[:-1]
+        return "link" + trail
+
     text = re.sub(r"```[\s\S]*?(?:```|$)", " [code omitted] ", text)
     text = re.sub(r"~~~[\s\S]*?(?:~~~|$)", " [code omitted] ", text)
     # FIX9-CHAT: <mailto:…> vanished into the HTML strip below.
@@ -113,7 +123,9 @@ def _clean_for_tts(text: str) -> str:
     text = re.sub(r"<!--[\s\S]*?-->|<\/?[A-Za-z][^>]*>|<![^>]*>", " ", text)
     text = _html.unescape(text)
     text = re.sub(r"&[a-z]+;", " ", text, flags=re.I)
-    text = re.sub(r"^\s*>\s?", "", text, flags=re.M)
+    # FIX11-CHAT: nested quotes, ##Title, a_b_c, and a URL's
+    # sentence-ending full stop were spoken raw or eaten.
+    text = re.sub(r"^\s*(?:>\s?)+", "", text, flags=re.M)
     text = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+", "",
                   text, flags=re.M)
     text = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", text, flags=re.M)
@@ -124,7 +136,7 @@ def _clean_for_tts(text: str) -> str:
         " ", text, flags=re.M)
     text = re.sub(r"^\[\^[^\]]+\]:\s*", "", text, flags=re.M)
     text = re.sub(r"\[\^[^\]]+\]", "", text)
-    text = re.sub(r"\bwww\.[^\s)]+", "link", text)
+    text = re.sub(r"\bwww\.\S+", _spoken_link, text)
     text = re.sub(r"`([^`]*)`", r"\1", text)
     text = re.sub(r"^\[(?!\^)[^\]]+\]:\s*\S+.*$", " ",
                   text, flags=re.M)
@@ -142,10 +154,10 @@ def _clean_for_tts(text: str) -> str:
                   if re.search(r"[A-Za-z\\^_{}]", m.group(1))
                   and not m.group(1)[:1].isdigit()
                   else m.group(0), text)
-    text = re.sub(r"https?://\S+", "link", text)
+    text = re.sub(r"https?://\S+", _spoken_link, text)
     text = text.replace("|", ", ")
-    text = re.sub(r"([A-Za-z0-9])_([A-Za-z0-9])", r"\1 \2", text)
-    text = re.sub(r"^#{1,6}\s+", "", text, flags=re.M)
+    text = re.sub(r"([A-Za-z0-9])_(?=[A-Za-z0-9])", r"\1 ", text)
+    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.M)
     text = re.sub(r"[*_~]{1,3}", "", text)
     return re.sub(r"\s+", " ", text).strip()
 

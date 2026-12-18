@@ -143,7 +143,36 @@ _TOOL_INTENT_WORDS = frozenset({
     # model answering weather/news/prices from memory invents them.
     "weather", "forecast", "news", "headlines", "latest", "current",
     "currently", "price", "prices", "stock", "stocks", "score",
+    # FIX11-CHAT: booking/rain/win are tool/live-info asks too.
+    "book", "flight", "hotel", "ticket", "rain", "win",
 })
+
+_IRREGULAR_INTENT = {"won": "win", "sent": "send", "wrote": "write",
+                     "made": "make", "built": "build", "ran": "run"}
+
+
+def _intent_words(text: str) -> set[str]:
+    """Query words plus their base verb forms, so 'booking',
+    'scheduling', 'reminding' and 'searching' keep the tool loop
+    exactly as 'book'/'schedule'/'remind'/'search' do (FIX11)."""
+    words: set[str] = set()
+    for token in re.findall(r"[a-z]+", text.lower()):
+        words.add(token)
+        if token in _IRREGULAR_INTENT:
+            words.add(_IRREGULAR_INTENT[token])
+        if len(token) > 4 and token.endswith("ied"):
+            words.add(token[:-3] + "y")
+        if len(token) > 4 and token.endswith("ing"):
+            words.add(token[:-3])
+            words.add(token[:-3] + "e")
+            if len(token) > 6 and token[-4] == token[-5]:
+                words.add(token[:-4])
+        if len(token) > 3 and token.endswith("ed"):
+            words.add(token[:-2])
+            words.add(token[:-1])
+        if len(token) > 3 and token.endswith("s"):
+            words.add(token[:-1])
+    return words
 
 
 def tiny_local_plain_chat(model_name: str, prompt: str) -> bool:
@@ -158,8 +187,7 @@ def tiny_local_plain_chat(model_name: str, prompt: str) -> bool:
     text = (prompt or "").strip()
     if len(text) > 80:
         return False
-    words = set(re.findall(r"[a-z]+", text.lower()))
-    return not (words & _TOOL_INTENT_WORDS)
+    return not (_intent_words(text) & _TOOL_INTENT_WORDS)
 
 
 async def preload_ollama_model(model_name: str) -> bool:

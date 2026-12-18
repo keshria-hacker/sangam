@@ -224,13 +224,23 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         if ":" not in match.group(2) and "note" in match.group(1).lower():
             # FIX8-CHAT: 'note down …' / 'make a note of …' saved
             # the filler as the note text ('down buy milk').
+            # FIX11-CHAT: "note down that buy milk" / "make a note
+            # saying that …" saved the conjunction as note text.
+            compound = re.match(
+                r"(?:down|of|saying)[:\s]+that[:\s]+(.+)$",
+                text, flags=re.IGNORECASE)
             filler = re.match(
                 # FIX9-JARVIS: "note down: buy milk" saved
                 # "down: buy milk" (colon after the filler).
                 r"(?:about|on|regarding|down|of)[:\s]+(.+)$",
                               text, flags=re.IGNORECASE)
-            if filler:
+            if compound:
+                text = compound.group(1).strip()
+            elif filler:
                 text = filler.group(1).strip()
+            elif re.search(r"\bsaying\s+that\b", raw, re.IGNORECASE) \
+                    and text.lower().startswith("that "):
+                text = text[5:].strip()
         # FIX10-CHAT: 'note that' / 'note down' / 'note saying'
         # saved the filler word itself as the note.
         if ":" not in match.group(2) and text.strip(" .:").lower() in (
@@ -400,14 +410,28 @@ _SECOND_TIME_RE = re.compile(
     # FIX10-CHAT: \d+ not \d{1,4} — 'in 10000 days' slipped past
     # every time pattern and saved a no-time reminder.
     r"|\bin\s+\d+\s*(?:minutes?|mins?|hours?|hrs?|days?)\b"
-    r"|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b)",
+    r"|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
+    # FIX11-CHAT: "by 5 pm tomorrow" / "at 5 in the evening
+    # tomorrow" / "this evening at 5 pm" kept one time and buried
+    # the other in the title, firing at an unasked time.
+    r"|\b(?:by|before|around|about)\s+\d{1,2}(?::\d{2})?\s*"
+    r"(?:am|pm)\b"
+    r"|\bat\s+\d{1,2}\s+in\s+the\s+(?:morning|afternoon|evening)\b"
+    r"|\b(?:this|next)\s+(?:morning|afternoon|evening|night)\b"
+    r"|\bday\s+after\b)",
     re.IGNORECASE)
 
 _RECURRING_RE = re.compile(
     r"(?:\bevery\s+(?:day|morning|afternoon|evening|night|week|"
     r"month|weekday|monday|tuesday|wednesday|thursday|friday|"
     r"saturday|sunday)\b|\b(?:daily|weekly|monthly)\s*$"
-    r"|\b(?:daily|weekly|monthly)\s+at\b)",
+    r"|\b(?:daily|weekly|monthly)\s+at\b"
+    # FIX11-CHAT: each/every-N/twice-a-day recurrences saved a
+    # one-shot no-time reminder, losing the recurrence silently.
+    r"|\beach\s+(?:day|morning|afternoon|evening|night|week|month)\b"
+    r"|\bevery\s+\d+\s+(?:days?|weeks?|months?|hours?)\b"
+    r"|\b(?:once|twice|thrice|\d+\s+times)\s+a\s+"
+    r"(?:day|week|month)\b|\bon\s+weekdays\b)",
     re.IGNORECASE)
 
 _UNSUPPORTED_TIME_RE = re.compile(
@@ -447,7 +471,20 @@ _UNSUPPORTED_TIME_RE = re.compile(
     # at the end, so nothing was honoured) saved no-time reminders.
     r"|\bon\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b"
     r"|\bin\s+\d+\s*(?:minutes?|mins?|hours?|hrs?|days?)\b"
-    r"|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b)",
+    r"|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
+    # FIX11-CHAT: spelled-out times ("in two hours", "at five
+    # pm"), month-first dates ("on Dec 12"), an incomplete
+    # "in 2", and "next day" / "day after tomorrow" all saved
+    # no-time reminders that would never announce.
+    r"|\bin\s+(?:two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty)\s+"
+    r"(?:minutes?|mins?|hours?|hrs?|days?|weeks?)\b"
+    r"|\bat\s+(?:one|two|three|four|five|six|seven|eight|nine|"
+    r"ten|eleven|twelve)(?::\d{2})?\s*(?:am|pm)\b"
+    r"|\bon\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|"
+    r"nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?\b"
+    r"|\bin\s+\d+\s*$|\bnext\s+day\b"
+    r"|\bday\s+after\s+tomorrow\b)",
     re.IGNORECASE)
 
 

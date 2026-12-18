@@ -177,6 +177,14 @@ export async function speak(text, node = null) {
 /** Strip markdown/code so browser read-aloud sounds like speech,
  * matching the server TTS cleaning. Captions keep the full text. */
 export function cleanForSpeech(text) {
+  const link = (m) => { // keep sentence punctuation after a URL
+    let trail = '';
+    while (m && '.,!?;:'.includes(m.at(-1))) { trail = m.at(-1) + trail; m = m.slice(0, -1); }
+    while (m.endsWith(')') && m.split(')').length > m.split('(').length) {
+      trail = `)${trail}`; m = m.slice(0, -1);
+    }
+    return `link${trail}`;
+  };
   return String(text || '')
     .replace(/```[\s\S]*?```/g, ' [code omitted] ')
     // FIX6-CHAT: an unclosed fence (stopped/truncated reply) was
@@ -201,7 +209,7 @@ export function cleanForSpeech(text) {
         return t.value === m ? ' ' : t.value;
       } catch { return ' '; }
     })
-    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*(?:>\s?)+/gm, '')
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+/gm, '')
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
     .replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, ' ')
@@ -210,7 +218,7 @@ export function cleanForSpeech(text) {
     .replace(/^\s*(?:\|?\s*:?-{3,}:?\s*)+(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/gm, ' ')
     .replace(/^\[\^[^\]]+\]:\s*/gm, '')
     .replace(/\[\^[^\]]+\]/g, '')
-    .replace(/\bwww\.[^\s)]+/g, 'link')
+    .replace(/\bwww\.\S+/g, link)
     .replace(/`([^`]*)`/g, '$1')
     // FIX8-CHAT: reference links/definitions unspoken.
     .replace(/^\[(?!\^)[^\]]+\]:\s*\S+.*$/gm, ' ')
@@ -226,11 +234,11 @@ export function cleanForSpeech(text) {
     // FIX5-CHAT-VOICE: bare URLs, table pipes and snake_case were
     // spoken raw ("h t t p s colon slash slash…", "user underscore
     // name"). Say them like a person would.
-    .replace(/https?:\/\/\S+/g, 'link')
+    .replace(/https?:\/\/\S+/g, link)
     .replace(/^\s*\|?[\s:|-]+\|\s*$/gm, ' ')
     .replace(/\|/g, ', ')
-    .replace(/([A-Za-z0-9])_([A-Za-z0-9])/g, '$1 $2')
-    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/([A-Za-z0-9])_(?=[A-Za-z0-9])/g, '$1 ')
+    .replace(/^#{1,6}\s*/gm, '')
     .replace(/[*_~]{1,3}/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -617,6 +625,7 @@ export async function toggleRecording() {
       recorder = null;
       recordChunks = [];
       dictCallback = null;
+      dictTarget = null; // FIX11: no stale field for the next take
       setDictState('idle');
       showToast({ type: 'error', title: 'Recording stopped',
         message: 'The microphone stopped working. Nothing was sent — tap the microphone to try again.' });
@@ -664,13 +673,13 @@ export function stopRecording(discard = false) {
   if (dictStarting) { dictStartToken++; dictStarting = false; }
   if (browserRec) {
     const rec = browserRec;
-    if (discard) { browserRec = null; dictCallback = null; setDictState('idle'); }
+    if (discard) { browserRec = null; dictCallback = null; dictTarget = null; setDictState('idle'); }
     try { discard ? rec.abort() : rec.stop(); } catch { /* already stopped */ }
     return;
   }
   if (dictState !== 'recording' || !recorder) return;
   clearInterval(recordTimer);
-  if (discard) dictCallback = null;
+  if (discard) { dictCallback = null; dictTarget = null; }
   if (discard) {
     const r = recorder;
     recorder = null;

@@ -707,6 +707,14 @@ export function createResponseController(handlers = {}, options = {}) {
       emit("messageEnd", { finish_reason: "stop" });
       return;
     }
+    // FIX11-CHAT: a named notice frame (citation_grounding,
+    // output_validation, …) is not reply text — its JSON landed
+    // in the answer on a legacy stream. Only plain message
+    // frames carry legacy tokens.
+    if (event && event !== "message") {
+      emit("warning", `Ignored ${event} notice frame.`);
+      return;
+    }
     if (typeof data === "string" && data && data !== "[DONE]") emit("textDelta", data);
   }
 

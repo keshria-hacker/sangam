@@ -111,6 +111,11 @@ _SENSITIVE_TOKENS = frozenset({
     # transfer, share, export, grant or install either.
     "transfer", "share", "export", "upload", "grant", "revoke",
     "invite", "install", "uninstall", "restore", "clear",
+    # FIX11-CHAT: destructive/egress siblings were voice-approvable
+    # (disable is enable's twin; email/message/notify are send's).
+    "disable", "deactivate", "drop", "truncate", "overwrite",
+    "deploy", "merge", "commit", "reset", "kill", "terminate",
+    "shutdown", "email", "message", "notify",
 })
 
 
@@ -186,6 +191,10 @@ _APPROVE = frozenset({
     # 'approve please'/'approve it' both did; 'yes thanks' too
     # ('no thanks' already denied).
     "approve it please", "allow it please", "yes thanks",
+    # FIX11-CHAT: equally clear forms decided nothing.
+    "yes thank you", "do it please", "ok thanks", "okay thanks",
+    "allow it thanks", "confirm", "confirm it", "proceed",
+    "sure", "sure please",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -195,6 +204,8 @@ _DENY = frozenset({
     "please cancel", "cancel please",
     "reject", "reject it", "reject that", "no way", "deny that",
     "cancel that",  # FIX10-CHAT: 'cancel it' denied, this did not
+    "no thank you", "deny it please", "cancel it please",
+    "reject it please", "don't approve", "do not approve", "stop it",
 })
 
 

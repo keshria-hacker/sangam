@@ -183,7 +183,17 @@ export function initDraftRecovery(username) {
         && typeof window.addEventListener === 'function') {
       storageListenerInstalled = true;
       window.addEventListener('storage', (event) => {
-        if (!enabled || event.key !== storageKey || !event.newValue) return;
+        // FIX11-CHAT: opt-out / sign-out in another tab removes the
+        // snapshot and flips the preference — this tab kept saving
+        // and resurrected recoverable text after the opt-out.
+        if (event.key === preferenceKey && event.newValue === 'disabled') {
+          enabled = false; baselines.clear(); return;
+        }
+        if (!enabled) return;
+        if (event.key === storageKey && !event.newValue) {
+          enabled = false; baselines.clear(); return;
+        }
+        if (event.key !== storageKey || !event.newValue) return;
         const next = parseSnapshot(event.newValue);
         if (next) {
           document.dispatchEvent(new CustomEvent(

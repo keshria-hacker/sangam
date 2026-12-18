@@ -61,9 +61,20 @@ _NAME_TOKEN_WEIGHT = 0.10
 _DESC_VECTOR_CACHE: dict[str, Any] = {}
 
 
+_IRREGULAR = {
+    "sent": "send", "wrote": "write", "made": "make", "built": "build",
+    "ran": "run", "took": "take", "bought": "buy", "brought": "bring",
+    "taught": "teach", "caught": "catch", "paid": "pay", "sold": "sell",
+    "told": "tell", "found": "find", "left": "leave", "kept": "keep",
+    "held": "hold", "met": "meet", "won": "win", "lost": "lose",
+}
+
+
 def _stem(token: str) -> str:
     """Light stemming for name-token matching: reads/files -> read/file."""
     token = token.lower()
+    if len(token) > 4 and token.endswith("ies"):
+        return token[:-3] + "y"  # FIX11-CHAT: studies -> study
     if len(token) > 3 and token.endswith("s"):
         token = token[:-1]
     return token
@@ -82,12 +93,19 @@ def _name_token_bonus(query: str, name: str) -> float:
     query_tokens = set()
     for token in re.findall(r"[a-z0-9]+", query.lower()):
         query_tokens.add(_stem(token))
-        if len(token) > 5 and token.endswith("ing"):
+        # FIX11-CHAT: copied/using/used and irregular past tenses
+        # (sent/wrote/made/built/ran) never matched the tool verb,
+        # so narrowing could drop the asked tool.
+        if token in _IRREGULAR:
+            query_tokens.add(_IRREGULAR[token])
+        if len(token) > 4 and token.endswith("ied"):
+            query_tokens.add(token[:-3] + "y")
+        if len(token) > 4 and token.endswith("ing"):
             query_tokens.add(token[:-3])
             query_tokens.add(token[:-3] + "e")
             if len(token) > 6 and token[-4] == token[-5]:
                 query_tokens.add(token[:-4])
-        if len(token) > 4 and token.endswith("ed"):
+        if len(token) > 3 and token.endswith("ed"):
             query_tokens.add(token[:-2])
             query_tokens.add(token[:-1])
             # FIX10-CHAT: doubled-letter past tense ('stopped',
