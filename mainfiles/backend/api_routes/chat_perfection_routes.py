@@ -344,45 +344,56 @@ async def run_code_block(payload: CodeRunIn,
 
 
 # ------------------------------------------------------------ folder export
+def _folder_zip(chats, by_chat) -> bytes:
+    """Render + deflate the folder archive (CPU work, threadpool)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for chat_id, title, model, created_at in chats:
+            pairs = by_chat.get(chat_id, [])
+            safe = "".join(c if c.isalnum() or c in "-_" else "-"
+                           for c in (title or "chat"))[:60].strip("-_") or "chat"
+            stem = f"{safe}-{chat_id}"
+            created = created_at.isoformat() if created_at else ""
+            archive.writestr(f"{stem}.txt",
+                             render_chat_text(title, model, created, pairs))
+            md = [f"# {title or 'Chat'}", ""]
+            for role, content in pairs:
+                md += [f"## {'**You**' if role == 'user' else '**Assistant**'}",
+                       "", content, ""]
+            archive.writestr(f"{stem}.md", "\n".join(md).rstrip() + "\n")
+    return buffer.getvalue()
+
+
 @router.get("/chat/export-folder")
 async def export_folder(group_name: str = Query(min_length=1, max_length=80),
                         db: AsyncSession = Depends(get_db),
                         current_user=Depends(get_current_user)):
     """Export every visible chat in a folder (group) as a zip of
     Markdown + plain-text transcripts."""
-    chats = list(await db.scalars(select(Chat).where(
+    # FIX9-SPEED: narrow columns (was full Chat/Message entities,
+    # every message column for up to 500 chats) and the render +
+    # deflate runs in a threadpool (was on the event loop, stalling
+    # chat and phone polls for the whole archive build).
+    chats = (await db.execute(select(
+        Chat.id, Chat.title, Chat.model, Chat.created_at).where(
         Chat.group_name == group_name, visible_chat_scope(current_user.id))
-        .order_by(Chat.updated_at.desc()).limit(500)))
+        .order_by(Chat.updated_at.desc()).limit(500))).all()
     if not chats:
         raise HTTPException(status_code=404, detail="No chats in that folder.")
     # P9-BACKEND: one messages query for the whole folder (was one
     # per chat, up to 500).
     by_chat: dict[str, list] = {}
-    for message in await db.scalars(
-            select(Message).where(
-                Message.chat_id.in_([c.id for c in chats]))
-            .order_by(Message.created_at, Message.id)):
-        by_chat.setdefault(message.chat_id, []).append(message)
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for chat in chats:
-            messages = by_chat.get(chat.id, [])
-            pairs = [(m.role, m.content or "") for m in messages
-                     if m.role in ("user", "assistant")]
-            safe = "".join(c if c.isalnum() or c in "-_" else "-"
-                           for c in (chat.title or "chat"))[:60].strip("-_") or "chat"
-            stem = f"{safe}-{chat.id}"
-            created = chat.created_at.isoformat() if chat.created_at else ""
-            archive.writestr(f"{stem}.txt",
-                             render_chat_text(chat.title, chat.model, created, pairs))
-            md = [f"# {chat.title or 'Chat'}", ""]
-            for role, content in pairs:
-                md += [f"## {'**You**' if role == 'user' else '**Assistant**'}",
-                       "", content, ""]
-            archive.writestr(f"{stem}.md", "\n".join(md).rstrip() + "\n")
+    for chat_id, role, content in (await db.execute(
+            select(Message.chat_id, Message.role, Message.content).where(
+                Message.chat_id.in_([c[0] for c in chats]),
+                Message.role.in_(("user", "assistant")))
+            .order_by(Message.created_at, Message.id))).all():
+        by_chat.setdefault(chat_id, []).append((role, content or ""))
+    body = await asyncio.to_thread(
+        _folder_zip, [tuple(c) for c in chats], by_chat)
     safe_folder = "".join(c if c.isalnum() or c in "-_" else "-"
                           for c in group_name)[:60].strip("-_") or "folder"
-    return Response(buffer.getvalue(), media_type="application/zip", headers={
+    return Response(body, media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="sangam-{safe_folder}.zip"',
         "Cache-Control": "no-store"})
 

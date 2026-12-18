@@ -78,6 +78,14 @@ def _lock_for(path: Path) -> threading.RLock:
         return lock
 
 
+# FIX9-SPEED: stores are small (approval queue, phone tokens,
+# breaker state, presets). A file grown past this is corrupt or
+# planted; reading it whole on every access was an unbounded
+# memory load. Oversize reads as corrupt (the documented
+# "corrupt store starts empty" behaviour).
+_MAX_STORE_BYTES = 32 * 1024 * 1024
+
+
 def read_json(path: str | Path, default: Any) -> Any:
     """Read a JSON store file; missing or corrupt yields ``default``.
 
@@ -87,7 +95,11 @@ def read_json(path: str | Path, default: Any) -> Any:
     or unparseable — callers treat that as "empty store".
     """
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        with Path(path).open("rb") as fh:
+            raw = fh.read(_MAX_STORE_BYTES + 1)
+        if len(raw) > _MAX_STORE_BYTES:
+            return default
+        return json.loads(raw.decode("utf-8"))
     except (json.JSONDecodeError, OSError, ValueError, RecursionError):
         return default
 

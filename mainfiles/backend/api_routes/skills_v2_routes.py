@@ -45,6 +45,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from backend.skills.conformance import (
@@ -97,6 +98,47 @@ from ..skills.verify import (
 _pending_skill_runs: dict[str, dict] = {}
 
 _RUN_TIMEOUT_S = 60
+
+# FIX9-SPEED: abandoned skill/bootstrap approvals accumulated
+# forever (each first call minted an entry + a live gate, and
+# nothing expired them — the FIX8-recorded remainder). Pending
+# approvals now expire after 30 minutes and each store caps at
+# 256, evicting oldest first; eviction resolves the gate as
+# denied so the live-gate registry cannot leak either. A resumed
+# expired/evicted approval is the same plain 404 as unknown.
+_PENDING_MAX = 256
+_PENDING_TTL_S = 1800.0
+
+
+def _drop_pending(store: dict, approval_id: str) -> None:
+    pending = store.pop(approval_id, None)
+    if pending is not None:
+        resolve_approval(approval_id, False,
+                         owner_id=pending["gate"]["owner_id"])
+
+
+def _remember_pending(store: dict, approval_id: str, entry: dict) -> None:
+    now = time.monotonic()
+    entry["created_at"] = now
+    for stale_id, pending in list(store.items()):
+        created = pending.get("created_at")
+        if created is not None and now - created > _PENDING_TTL_S:
+            _drop_pending(store, stale_id)
+    store[approval_id] = entry
+    while len(store) > _PENDING_MAX:
+        _drop_pending(store, next(iter(store)))
+
+
+def _get_pending(store: dict, approval_id: str) -> dict | None:
+    pending = store.get(approval_id)
+    if pending is None:
+        return None
+    created = pending.get("created_at")
+    if created is not None \
+            and time.monotonic() - created > _PENDING_TTL_S:
+        _drop_pending(store, approval_id)
+        return None
+    return pending
 
 
 class InstallIn(BaseModel):
@@ -355,7 +397,7 @@ async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends
     if len(payload.args) > 50 or any(len(a) > 500 for a in payload.args):
         raise HTTPException(400, "Too many or too long script arguments")
     if payload.approval_id:
-        pending = _pending_skill_runs.get(payload.approval_id)
+        pending = _get_pending(_pending_skill_runs, payload.approval_id)
         if pending is None or pending["name"] != name or pending["gate"]["owner_id"] != user.id:
             raise HTTPException(404, "Approval not found or expired")
         script = _resolve_script(skill_dir, pending["script"])
@@ -364,7 +406,8 @@ async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends
         changed_args = "args" in payload.model_fields_set and payload.args != args
         if changed_script or changed_args:
             raise HTTPException(409, "Script or arguments changed. Review a new request.")
-        if _reviewed_script_hash(script) != pending["script_hash"]:
+        if await asyncio.to_thread(_reviewed_script_hash, script) \
+                != pending["script_hash"]:
             _pending_skill_runs.pop(payload.approval_id, None)
             resolve_approval(payload.approval_id, False, owner_id=user.id)
             raise HTTPException(409, "The script changed after review. Review a new request.")
@@ -379,13 +422,14 @@ async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends
         import uuid as _uuid
 
         script = _resolve_script(skill_dir, payload.script)
-        script_hash = _reviewed_script_hash(script)
+        script_hash = await asyncio.to_thread(
+            _reviewed_script_hash, script)
         approval_id = f"skill-appr-{_uuid.uuid4().hex[:12]}"
         gate = create_approval_gate(approval_id, owner_id=user.id)
-        _pending_skill_runs[approval_id] = {
+        _remember_pending(_pending_skill_runs, approval_id, {
             "name": name, "script": script.relative_to((skill_dir / "scripts").resolve()).as_posix(),
             "script_hash": script_hash, "args": list(payload.args), "gate": gate,
-        }
+        })
         return JSONResponse(status_code=202, content={
             "status": "approval_needed", "approval_id": approval_id,
             "script": script.name, "args": payload.args})
@@ -411,7 +455,9 @@ async def run_skill_script(name: str, payload: RunIn, db: AsyncSession = Depends
     except subprocess.TimeoutExpired:
         raise HTTPException(500, "Script timed out") from None
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        # FIX9-SPEED: cleanup off the loop too (a script can fill
+        # its temp cwd; rmtree on the loop stalled every request).
+        await asyncio.to_thread(shutil.rmtree, tmp, ignore_errors=True)
     # SG-0110: script output is an execution log — redact secrets + PII
     # before returning it. SG-0145: the run is durably audited (the audit
     # row carries only the script name, return code and owner — never
@@ -815,14 +861,14 @@ async def bootstrap_skill_endpoint(name: str, payload: BootstrapIn, user=Depends
         import uuid
         approval_id = f"boot-{uuid.uuid4().hex[:12]}"
         gate = create_approval_gate(approval_id, owner_id=user.id)
-        _pending_bootstrap[approval_id] = {
+        _remember_pending(_pending_bootstrap, approval_id, {
             "name": name, "skill_dir": str(skill.source_dir), "command": skill.bootstrap_command,
-            "gate": gate}
+            "gate": gate})
         return {"status": "approval_needed", "approval_id": approval_id,
                 "command": skill.bootstrap_command,
                 "detail": "Approve via POST /api/agent/approve/{id}, then "
                           "re-call with approval_id."}
-    pending = _pending_bootstrap.get(payload.approval_id)
+    pending = _get_pending(_pending_bootstrap, payload.approval_id)
     if pending is None or pending["name"] != name or pending["gate"]["owner_id"] != user.id:
         raise HTTPException(404, "bootstrap approval not found or expired")
     if pending["skill_dir"] != str(skill.source_dir) or pending["command"] != skill.bootstrap_command:
@@ -830,5 +876,9 @@ async def bootstrap_skill_endpoint(name: str, payload: BootstrapIn, user=Depends
     if pending["gate"]["decision"] is None:
         return {"status": "approval_needed", "approval_id": payload.approval_id, "command": pending["command"]}
     _pending_bootstrap.pop(payload.approval_id)
-    return resolve_bootstrap_body(pending["skill_dir"], pending["command"],
-                                  approval=pending["gate"])
+    # FIX9-SPEED: the bootstrap command is a subprocess with a
+    # 30 s timeout — it ran on the event loop, freezing chat and
+    # every poll for its whole runtime.
+    return await asyncio.to_thread(
+        resolve_bootstrap_body, pending["skill_dir"],
+        pending["command"], approval=pending["gate"])
