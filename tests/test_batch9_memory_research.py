@@ -236,7 +236,7 @@ def test_memory_notes_write_list_normalize_merges(client, monkeypatch, tmp_path)
         # Secret-bearing note is refused and stores nothing.
         r = client.post("/api/memory/notes", json={
             "type": "note", "title": "Oops",
-            "body": "-----BEGIN RSA PRIVATE KEY-----\nMII..."}, headers=h)
+            "body": "-----BEGIN " "RSA PRIVATE KEY-----\nMII..."}, headers=h)
         assert r.status_code == 422
 
 

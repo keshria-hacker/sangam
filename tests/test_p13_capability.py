@@ -276,7 +276,7 @@ def test_memory_edit_defense_scan(tmp_path, monkeypatch):
                       json={"content": "   "}).status_code == 422
     # Secret-shaped edit refused, same as create.
     blocked = client.put(f"/api/memory/{mid}", headers=h, json={
-        "content": "key sk_live_abcdefghijklmnopqrst"})
+        "content": "key sk_" "live_abcdefghijklmnopqrst"})
     assert blocked.status_code == 422, blocked.text
     # PII edit stored redacted, same as create.
     redacted = client.put(f"/api/memory/{mid}", headers=h, json={
