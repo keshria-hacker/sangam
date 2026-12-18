@@ -315,12 +315,25 @@ def worst_case_estimate(*, prompt_chars: int, max_tokens: int | None,
     Output: the request's ceiling, else 4096. Unknown price ->
     ``estimated_cost_usd=None``; the token axis is still reported.
     """
-    input_tokens = max(1, (max(0, int(prompt_chars)) + 3) // 4)
-    output_tokens = int(max_tokens) if max_tokens else \
-        DEFAULT_WORST_CASE_OUTPUT_TOKENS
+    # FIX7-JARVIS: a negative max_tokens produced a negative
+    # estimate that subtracted from projected spend and slipped
+    # under a hard cap; junk prompt_chars crashed the estimate.
+    try:
+        chars = int(prompt_chars)
+    except (TypeError, ValueError, OverflowError):
+        chars = 0
+    input_tokens = max(1, (max(0, chars) + 3) // 4)
+    try:
+        output_tokens = int(max_tokens) if max_tokens else \
+            DEFAULT_WORST_CASE_OUTPUT_TOKENS
+    except (TypeError, ValueError, OverflowError):
+        output_tokens = DEFAULT_WORST_CASE_OUTPUT_TOKENS
+    output_tokens = max(0, output_tokens)
     cost = None
     if prices is not None:
         cost = round(prices[0] * input_tokens + prices[1] * output_tokens, 10)
+        if not math.isfinite(cost) or cost < 0:
+            cost = None  # unknown, never a negative estimate
     return {
         "estimated_input_tokens": input_tokens,
         "estimated_output_tokens": output_tokens,
@@ -333,7 +346,18 @@ def worst_case_estimate(*, prompt_chars: int, max_tokens: int | None,
 def prices_for_model(model_id: str | None,
                      catalog_prices: tuple[float, float] | None = None,
                      ) -> tuple[float, float] | None:
-    """Catalog prices first, else LiteLLM's bundled table, else None."""
+    """Catalog prices first, else LiteLLM's bundled table, else None.
+
+    FIX7-JARVIS: locality wins over a catalog price and provider
+    spelling is case/space-insensitive (single_call_once
+    precedent) — "Ollama::…" was priced unknown, so a crossed
+    cap refused the free local fallback.
+    """
+    if model_id and isinstance(model_id, str):
+        provider = model_id.strip().split("::", 1)[0] \
+            if "::" in model_id else model_id.strip().split("/", 1)[0]
+        if provider.strip().lower() in _LOCAL_PROVIDERS:
+            return (0.0, 0.0)
     if catalog_prices is not None:
         return catalog_prices
     if not model_id:
@@ -344,10 +368,6 @@ def prices_for_model(model_id: str | None,
     # free local model and, worse, defeated the P38 rule that a
     # known-free local call is never refused by a crossed cap
     # (est_cost was None, never 0).
-    provider = model_id.split("::", 1)[0] if "::" in model_id else \
-        model_id.split("/", 1)[0]
-    if provider in _LOCAL_PROVIDERS:
-        return (0.0, 0.0)
     litellm_id = model_id.split("::", 1)[1] if "::" in model_id else model_id
     try:
         from .providers.pricing import model_prices
@@ -481,7 +501,7 @@ async def preflight(db: Any, user_id: str | None, *,
                 f"({', '.join(corrupt)}); hard caps still apply. "
                 "Re-save it in Settings → Usage → Budgets.")
         if hard_corrupt and not (
-                est_cost == 0 and provider in _LOCAL_PROVIDERS):
+                est_cost == 0 and str(provider or '').strip().lower() in _LOCAL_PROVIDERS):
             verdict["allowed"] = False
             verdict["refusal"] = {
                 "kind": "corrupt_cap",
@@ -525,7 +545,7 @@ async def preflight(db: Any, user_id: str | None, *,
 
         hard_caps_exist = any(c[3] is not None for c in checks)
         if hard_caps_exist and not (
-                est_cost == 0 and provider in _LOCAL_PROVIDERS):
+                est_cost == 0 and str(provider or '').strip().lower() in _LOCAL_PROVIDERS):
             corrupt_spend = await _corrupt_spend_entries(
                 db, user_id, windows["monthly"])
             if corrupt_spend:
@@ -573,7 +593,7 @@ async def preflight(db: Any, user_id: str | None, *,
             # model. A zero-priced cloud estimate keeps the pinned
             # P7-3 semantics (spent-at-cap still refuses).
             crossed = (
-                not (est_cost == 0 and provider in _LOCAL_PROVIDERS)
+                not (est_cost == 0 and str(provider or '').strip().lower() in _LOCAL_PROVIDERS)
                 and (spent >= hard
                      or (est_cost is not None and projected > hard)))
             if not crossed:

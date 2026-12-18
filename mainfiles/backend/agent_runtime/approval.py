@@ -78,6 +78,12 @@ _SECRET_KEY_SEGMENTS = frozenset({
     "jwt", "signature", "salt", "keystore",
     # P28-AUTO-AGENT: payment-card segments (see workflows).
     "cvv", "cvc",
+    # FIX7-JARVIS: one-time/recovery codes, signed/share/magic
+    # links and financial identifiers rode through both scrubbers
+    # (a recovery_code or signed_url is itself the credential).
+    # Identifiers that are not secrets (client_id, public_key,
+    # key_id) stay readable for judgement.
+    "iban", "ssn",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -86,7 +92,16 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "databaseurl", "redisurl", "mongodburl",
                       # P28-AUTO-AGENT licence/payment compounds.
                       "licensekey", "activationkey", "productkey",
-                      "cardnumber")
+                      "cardnumber",
+                      # FIX7-JARVIS code/link/uri compounds.
+                      "recoverycode", "backupcode",
+                      "verificationcode", "onetimecode",
+                      "securitycode", "oauthcode", "signedurl",
+                      "presignedurl", "shareurl", "magiclink",
+                      "resetlink", "mongodburi", "connectionuri",
+                      "serviceaccountkey", "accesskeyid",
+                      "accountnumber", "routingnumber",
+                      "socialsecuritynumber")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -118,6 +133,10 @@ _SECRET_IN_TEXT_RES = (
     re.compile(r"(?i)(authorization\s*=\s*)([^\s\"',}&]+)"),
     re.compile(r"(?i)\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(Authorization\s*:\s*)(\S+(?:\s+\S+)?)"),
+    # FIX7-JARVIS: JSON-quoted "Authorization": "Token …" — the
+    # journal scrub knew it, the preview did not.
+    re.compile(r'(?i)("authorization"\s*:\s*")'
+               r'(?:token|apikey|api-key)\s+[^"]+(")'),
     re.compile(r"(?i)\b(Cookie|Set-Cookie)(\s*:\s*)([^\n\r]+)"),
 )
 _URL_USERINFO_RE = re.compile(r"(://[^\s/:@]+:)([^\s/@]+)(@)")
@@ -150,6 +169,8 @@ def _scrub_preview_text(text: str) -> str:
                 return m.group(0)
             if _groups == 3:
                 return m.group(1) + m.group(2) + "[redacted]"
+            if m.group(2) == '"':
+                return m.group(1) + "[redacted]" + m.group(2)
             return (m.group(1)
                     + ("" if m.group(1)[-1:] in " \t" else " ")
                     + "[redacted]")
@@ -280,7 +301,9 @@ class AsyncApprovalChannel:
         item.status = "approved" if approved else "denied"
         item.decision = "allow" if approved else "deny"
         item.source = source
-        item.reason = (reason or "")[:500]
+        # FIX7-JARVIS: the reason is tray output; a labelled
+        # secret in it rode there unscrubbed (preview precedent).
+        item.reason = _scrub_preview_text(reason or "")[:500]
         return {"ok": True, "id": item.id, "status": item.status,
                 "decision": item.decision, "source": source}
 
