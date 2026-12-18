@@ -34,7 +34,22 @@ _LAZY: dict[str, str] = {
     "validate_tool_arguments": ".schemas",
 }
 
-__all__ = sorted(_LAZY)
+__all__ = [
+    "ToolCall",
+    "ToolDefinition",
+    "ToolExecutionError",
+    "ToolExecutor",
+    "ToolRegistry",
+    "ToolResult",
+    "ToolTimeoutError",
+    "ToolValidationError",
+    "executor",
+    "register_builtin_tools",
+    "registry",
+    "tool_definition_to_anthropic_tool",
+    "tool_definition_to_openai_function",
+    "validate_tool_arguments",
+]
 
 
 def __getattr__(name: str) -> Any:

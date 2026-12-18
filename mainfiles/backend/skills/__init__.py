@@ -20,7 +20,12 @@ _LAZY: dict[str, str] = {
     "get_router": ".router",
 }
 
-__all__ = sorted(_LAZY)
+__all__ = [
+    "SkillRegistry",
+    "SkillRouter",
+    "get_registry",
+    "get_router",
+]
 
 
 def __getattr__(name: str) -> Any:

@@ -1,5 +1,23 @@
 # Sangam changelog
 
+## Fix-and-perfect round 6 — FIX6-SPEED (2026-12-18)
+- Startup import CPU −0.28 s interleaved A/B (2.735 s vs 3.011 s
+  median): tool machinery, skills registry/router and
+  security_guardrails defer out of `import backend.main`
+  (938 vs 972 modules), warmed in background / loaded at use.
+- `GET /models` cached per user (hashed-key fingerprint, 30 s
+  fresh, 120 s labelled stale-while-revalidate, single-flight);
+  `GET /providers` reachability cached 30 s the same way. A key
+  change re-probes live at once.
+- Local model warms earlier: backend startup preloads the saved
+  default local model, picker-open re-warms, 10-minute idle
+  re-warm, failed preload retries without the 60 s block.
+  qwen2.5:0.5b here (contended): cold TTFT 14.51 s, warm
+  0.22–1.00 s; preload moves the cold load off the first message.
+- Telling strip no longer polls in a hidden tab. Phases stopped,
+  no new features/tools/settings, counts 729/4/0, local only.
+  Record `docs/planning/fix6/FIX6-SPEED.md`.
+
 ## Fix-and-perfect round 5 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice 45, Jarvis 36, screens 11 groups,
   speed 5, reliability 6, security 10, blackbox 1 = 114 numbered
