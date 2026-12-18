@@ -22,6 +22,27 @@
   error instructions survive guidance; mobile keyboard resizes
   layout; warm-on-select latch expires. Record
   `docs/planning/fix6/FIX6-CHAT.md`. Local only, no push.
+## Fix-and-perfect round 6 — FIX6-JARVIS (2026-12-18)
+- Jarvis/agent-harness hunt, phases stopped, no new
+  features/tools/settings (94 tools), counts 729/4/0, local only,
+  no push. 18 numbered defects: pending needs-you/urgent telling
+  retention bounded safely (365-day both-stamps + 5,000 cap,
+  live sources re-create on collect) and deleted-notification
+  tellings resolve; night long-dedupe-key requeue, overlong
+  title/task/model refused not truncated, morning-report
+  signature over items not counts, negative stored cap no longer
+  widens the night budget, junk limits; secret scrub key siblings
+  (cvv/jwt/salt/passphrase/pin/card_number/connection_string/
+  short auth) + JSON Authorization-Token + journal labels;
+  undo descriptor deduped/test-node honesty; destructive-bash
+  variants (/home, ${HOME}, cwd itself, system roots, push -f/
+  +refspec, chmod/chown roots, quoted dd, tee device); approval
+  tray lock; diary/git-commit batch dedupe; instant reminder
+  leading/invalid times and note-about filler; ai_assist edit
+  oversize refusal; delegation wait junk + exact agent lookup
+  beyond newest 200. Record `docs/planning/fix6/FIX6-JARVIS.md`;
+  tests `tests/test_fix6_jarvis.py` (17 reproduced failing on
+  base first).
 
 ## Fix-and-perfect round 5 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice 45, Jarvis 36, screens 11 groups,

@@ -56,6 +56,10 @@ _DEDUPE_CREATE_TOOLS = frozenset({
     "generate_image", "render_motion_scene", "speak_text",
     "edit_photo", "publish_artifact", "queue_for_night",
     "run_automation_now", "test_workflow_node", "undo_action",
+    # FIX6-JARVIS: identical diary entry / git commit in one batch
+    # is the same repeat (duplicate diary row; second commit of
+    # the same message after the first landed).
+    "diary_write", "git_commit",
 })
 
 

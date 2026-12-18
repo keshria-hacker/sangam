@@ -199,7 +199,10 @@ class AsyncApprovalChannel:
         # decisions could both read "pending" and both apply (last
         # writer wins on a delete/publish/spend gate). One lock
         # makes the decision apply exactly once.
-        self._lock = threading.Lock()
+        # FIX6-JARVIS: RLock — tray() reads via pending() under
+        # the same lock that defer/decide mutate under; plain
+        # iteration raced eviction (dict changed size).
+        self._lock = threading.RLock()
 
     def defer(self, run_id: str, tool: str, args: dict | None = None,
               call_id: str | None = None,
@@ -230,7 +233,9 @@ class AsyncApprovalChannel:
     def pending(self, run_id: str | None = None,
                 owner_id: str | None = None,
                 *, filter_owner: bool = False) -> list[DeferredApproval]:
-        items = [i for i in self._items.values() if i.status == "pending"]
+        with self._lock:
+            items = [i for i in self._items.values()
+                     if i.status == "pending"]
         if run_id is not None:
             items = [i for i in items if i.run_id == run_id]
         if filter_owner:
@@ -238,7 +243,8 @@ class AsyncApprovalChannel:
         return items
 
     def get(self, approval_id: str) -> DeferredApproval | None:
-        return self._items.get(approval_id)
+        with self._lock:
+            return self._items.get(approval_id)
 
     def decide(self, approval_id: str, approved: bool,  # noqa: PLR0913 — owner scope
                source: str = "chat", reason: str = "",
@@ -281,11 +287,12 @@ class AsyncApprovalChannel:
     def tray(self, owner_id: str | None = None,
              *, filter_owner: bool = False) -> list[dict]:
         """The 'Needs you' tray: pending items first, then decided."""
-        pending = [i.to_dict() for i in self.pending(
-            owner_id=owner_id, filter_owner=filter_owner)]
-        decided = [i.to_dict() for i in self._items.values()
-                   if i.status != "pending"
-                   and (not filter_owner or i.owner_id == owner_id)]
+        with self._lock:
+            pending = [i.to_dict() for i in self.pending(
+                owner_id=owner_id, filter_owner=filter_owner)]
+            decided = [i.to_dict() for i in self._items.values()
+                       if i.status != "pending"
+                       and (not filter_owner or i.owner_id == owner_id)]
         return pending + decided
 
 

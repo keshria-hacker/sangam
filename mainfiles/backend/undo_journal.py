@@ -81,12 +81,19 @@ RETENTION_NOTE = (
     "account. Older "
     "actions drop off the list and can no longer be undone.")
 
+# FIX6-JARVIS: siblings the approval preview already knew
+# (passphrase/pwd/pin/jwt/salt/cvv/card_number/connection_string/
+# bare private/encryption/master/ssh) rode through journaling and
+# get_workflow verbatim — the two scrubbers must not disagree on
+# what a secret is called.
 _SECRET_KEY_RE = re.compile(
-    r"(secret|token|password|passwd|api[_-]?key|apikey|access[_-]?key|"
-    r"authorization|credential|private[_-]?key|share[_-]?token|"
-    r"webhook|cookie|session[_-]?id|bearer|master[_-]?key|"
-    r"encryption[_-]?key|signing[_-]?key|accountkey|dsn|otp|totp|"
-    r"seed[_-]?phrase|mnemonic|signature)", re.IGNORECASE)
+    r"(secret|token|password|passwd|passphrase|(?<![a-z])pwd(?![a-z])|api[_-]?key|apikey|"
+    r"access[_-]?key|authorization|credential|private|share[_-]?token|"
+    r"webhook|cookie|session|bearer|master|encryption|signing|"
+    r"accountkey|dsn|otp|totp|(?<![a-z])pin(?![a-z])|"
+    r"(?<![a-z])(?:jwt|salt|cvv|cvc)(?![a-z])|card[_-]?number|"
+    r"connection[_-]?string|seed[_-]?phrase|mnemonic|signature|"
+    r"keystore|(?<![a-z])(?:ssh|pgp|gpg)(?![a-z]))", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry
 # {"key": "theme"} and must survive journaling.
@@ -100,6 +107,18 @@ _CREDENTIAL_SHAPE_RE = re.compile(
 # user's text and is kept whole.
 _CONTENT_KEYS = frozenset({"body", "content", "previous_content",
                            "title", "name", "label"})
+
+
+def _known_setting_keys() -> frozenset:
+    try:
+        from .capability_manifest import READABLE_SETTINGS
+
+        return READABLE_SETTINGS | {"defaultModel"}
+    except Exception:  # noqa: BLE001 — scrub must never crash
+        return frozenset({"defaultModel"})
+
+
+_KNOWN_SETTING_KEYS = _known_setting_keys()
 
 
 class UndoError(Exception):
@@ -119,11 +138,23 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
         out: dict[str, Any] = {}
         for key, item in value.items():
             name = str(key)
-            if _SECRET_KEY_RE.search(name) and name not in _CONTENT_KEYS:
+            # Segment check (approval-preview precedent) catches
+            # pinCode/myPin without touching pinned/shipping.
+            from .agent_runtime.approval import _is_secret_key
+
+            if ((_SECRET_KEY_RE.search(name) or _is_secret_key(name))
+                    and name not in _CONTENT_KEYS):
                 out[name] = "[redacted — never journaled]"
-            elif (_BARE_SECRET_KEY_RE.match(name)
-                    and isinstance(item, str)
-                    and _CREDENTIAL_SHAPE_RE.match(item.strip())):
+            elif _BARE_SECRET_KEY_RE.match(name) and (
+                    name.lower() == "auth"
+                    or (isinstance(item, str) and item.strip()
+                        and item.strip() not in _KNOWN_SETTING_KEYS
+                        and _CREDENTIAL_SHAPE_RE.match(item.strip()))):
+                # FIX6-JARVIS: a short auth value ("auth":
+                # "hunter2") is still a credential. A bare "key"
+                # keeps only a known setting name (the
+                # setting_restore payload shape) or a plainly
+                # non-credential word.
                 out[name] = "[redacted — never journaled]"
             else:
                 out[name] = scrub_payload(item, name)
@@ -140,6 +171,17 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
         from .response_events import redact_secrets  # noqa: PLC0415
 
         scrubbed = redact_secrets(value)
+        # FIX6-JARVIS: JSON-quoted "Authorization": "Token …" —
+        # the canonical header pattern needs the bare colon form,
+        # so a workflow definition_json journaled it verbatim.
+        scrubbed = re.sub(
+            r'(?i)("authorization"\s*:\s*")'
+            r'(?:token|apikey|api-key)\s+[^"]+(")',
+            r"\1[redacted]\2", scrubbed)
+        scrubbed = re.sub(
+            r"(?i)('authorization'\s*:\s*')"
+            r"(?:token|apikey|api-key)\s+[^']+(')",
+            r"\1[redacted]\2", scrubbed)
         if scrubbed != value:
             return scrubbed
     return value
@@ -288,9 +330,14 @@ async def journal_add(db: AsyncSession, user_id: str, *, action: str,
         return None
     if len(encoded) > MAX_PAYLOAD_CHARS:
         return None
+    # FIX6-JARVIS: the label is list output (bell panel / tool) —
+    # a title carrying api_key=… rode there unscrubbed.
+    from .response_events import redact_secrets
+
     entry = UndoJournalEntry(
         user_id=user_id, action=action[:64], surface=surface[:32],
-        label=(label or action)[:200], inverse_kind=inverse_kind,
+        label=redact_secrets(label or action)[:200],
+        inverse_kind=inverse_kind,
         payload_json=encoded, status="pending", actor=actor[:16],
         updated_at=_now())
     db.add(entry)
@@ -383,7 +430,10 @@ async def list_entries(db: AsyncSession, user_id: str, *,
                        limit: int = 50,
                        pending_only: bool = True) -> list[dict[str, Any]]:
     await _recover_stuck_undoing(db, user_id)
-    limit = max(1, min(int(limit or 50), 200))
+    try:  # FIX6-JARVIS: int(inf)/int("x") crashed the undo list
+        limit = max(1, min(int(limit or 50), 200))
+    except (TypeError, ValueError, OverflowError):
+        limit = 50
     stmt = select(UndoJournalEntry).where(
         UndoJournalEntry.user_id == user_id)
     if pending_only:
