@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Column, ForeignKey
+from sqlalchemy import Column, ForeignKey, Index
 from .tolerant_types import TolerantString as String  # FIX4-REL
 from .tolerant_types import TolerantText as Text  # FIX4-REL
 
@@ -23,6 +23,12 @@ from .tolerant_types import TolerantInteger as Integer  # FIX3-REL
 
 class SpecChainArtifact(Base):
     __tablename__ = "spec_chain_artifacts"
+    # FIX17-SPEED: artifacts are read per (pipeline, stage) in
+    # position order; no index existed.
+    __table_args__ = (
+        Index("ix_spec_chain_artifacts_pipeline_stage_position",
+              "pipeline_id", "stage", "position"),
+    )
 
     id = Column(String, primary_key=True)
     pipeline_id = Column(String, ForeignKey("engineering_pipelines.id"), nullable=False)
@@ -41,6 +47,12 @@ class PipelineTaskRun(Base):
     row with a higher ``fix_round`` instead of overwriting history.
     """
     __tablename__ = "pipeline_task_runs"
+    # FIX17-SPEED: task runs are read per pipeline in created order;
+    # no index existed (diff/test_output text pages scanned whole).
+    __table_args__ = (
+        Index("ix_pipeline_task_runs_pipeline_created",
+              "pipeline_id", "created_at", "id"),
+    )
 
     id = Column(String, primary_key=True)
     pipeline_id = Column(String, ForeignKey("engineering_pipelines.id"), nullable=False)
@@ -65,6 +77,11 @@ class ReviewPackage(Base):
     reference this package id; pasted text alone never satisfies finish.
     """
     __tablename__ = "pipeline_review_packages"
+    # FIX17-SPEED: packages are read per pipeline; no index existed.
+    __table_args__ = (
+        Index("ix_pipeline_review_packages_pipeline_created",
+              "pipeline_id", "created_at", "id"),
+    )
 
     id = Column(String, primary_key=True)
     pipeline_id = Column(String, ForeignKey("engineering_pipelines.id"), nullable=False)
@@ -77,6 +94,11 @@ class ReviewPackage(Base):
 
 class ChainReview(Base):
     __tablename__ = "pipeline_chain_reviews"
+    # FIX17-SPEED: reviews are read per pipeline; no index existed.
+    __table_args__ = (
+        Index("ix_pipeline_chain_reviews_pipeline_created",
+              "pipeline_id", "created_at", "id"),
+    )
 
     id = Column(String, primary_key=True)
     pipeline_id = Column(String, ForeignKey("engineering_pipelines.id"), nullable=False)

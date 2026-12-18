@@ -31,6 +31,7 @@ import json
 import logging
 import math
 import uuid
+from collections import OrderedDict
 from datetime import datetime, UTC
 
 from fastapi import BackgroundTasks, Depends, HTTPException, Request
@@ -67,13 +68,21 @@ JOB_KINDS = {"transcribe", "tts", "dub", "image", "audiobook",
 #: is cleared when the executor observes it; a flag that arrives in
 #: the microsecond window after the executor's last check lingers,
 #: but the job is terminal by then and can never re-run (approve
-#: requires ``awaiting_approval``), so a stale entry is harmless.
-_CANCELLED_MEDIA_JOBS: set[str] = set()
+#: requires ``awaiting_approval``), so a stale entry is harmless —
+#: but harmless entries still accumulated for the process life
+#: (FIX17-SPEED). Bounded LRU now; the cap is far above any
+#: plausible concurrent-job count, so eviction only ever drops
+#: long-stale flags for terminal jobs.
+_CANCELLED_MEDIA_JOBS: OrderedDict[str, None] = OrderedDict()
+_CANCELLED_MEDIA_JOBS_MAX = 4096
 
 
 def request_media_job_cancel(job_id: str) -> None:
     """Flag a running media job for cooperative stop (SG-0429)."""
-    _CANCELLED_MEDIA_JOBS.add(job_id)
+    _CANCELLED_MEDIA_JOBS[job_id] = None
+    _CANCELLED_MEDIA_JOBS.move_to_end(job_id)
+    while len(_CANCELLED_MEDIA_JOBS) > _CANCELLED_MEDIA_JOBS_MAX:
+        _CANCELLED_MEDIA_JOBS.popitem(last=False)
 
 
 def is_media_job_cancelled(job_id: str) -> bool:
@@ -81,7 +90,7 @@ def is_media_job_cancelled(job_id: str) -> bool:
 
 
 def _clear_media_job_cancel(job_id: str) -> None:
-    _CANCELLED_MEDIA_JOBS.discard(job_id)
+    _CANCELLED_MEDIA_JOBS.pop(job_id, None)
 
 
 async def _settle_media_job(db: AsyncSession, job: MediaJob, status: str,

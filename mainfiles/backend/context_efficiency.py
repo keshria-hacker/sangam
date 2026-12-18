@@ -489,12 +489,21 @@ def fidelity_check(original: list[dict], compressed: list[dict], owner: str) -> 
 
 
 # Compression totals per owner (for the Routes card / stats endpoint).
+# FIX17-SPEED: bounded LRU — one entry per distinct owner string
+# otherwise accumulated for the process life (the _affinity
+# precedent below).
+_COMPRESSION_TOTALS_MAX = 512
 _compression_totals: dict[str, dict[str, int]] = {}
 
 
 def _record_compression(owner: str, report: dict[str, Any]) -> None:
-    totals = _compression_totals.setdefault(owner, {
-        "requests": 0, "saved_chars": 0, "saved_est_tokens": 0})
+    totals = _compression_totals.pop(owner, None)
+    if totals is None:
+        totals = {"requests": 0, "saved_chars": 0,
+                  "saved_est_tokens": 0}
+    _compression_totals[owner] = totals  # refresh LRU recency
+    while len(_compression_totals) > _COMPRESSION_TOTALS_MAX:
+        _compression_totals.pop(next(iter(_compression_totals)))
     totals["requests"] += 1
     totals["saved_chars"] += int(report["saved_chars"])
     totals["saved_est_tokens"] += int(report["saved_est_tokens"])

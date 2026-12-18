@@ -69,6 +69,7 @@ _request_base_url: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 # request does not re-probe the engine it already resolved. The probe
 # itself is re-run by is_available(); the cache only avoids rebuilding
 # the (stateless) engine object.
+_ENGINE_CACHE_MAX = 64
 _engine_cache: dict[str, LocalSpeechEngine] = {}
 
 
@@ -335,10 +336,15 @@ def resolve_local_engine(base_url: str | None = None) -> LocalSpeechEngine | Non
     base = normalize_base_url(base_url) or configured_base_url()
     if base is None:
         return None
-    engine = _engine_cache.get(base)
+    engine = _engine_cache.pop(base, None)
     if engine is None:
         engine = LocalSpeechEngine(base)
-        _engine_cache[base] = engine
+    _engine_cache[base] = engine  # refresh LRU recency
+    # FIX17-SPEED: bounded — one engine per distinct base URL ever
+    # configured otherwise accumulated for the process life. An
+    # evicted engine is rebuilt identically on next resolve.
+    while len(_engine_cache) > _ENGINE_CACHE_MAX:
+        _engine_cache.pop(next(iter(_engine_cache)))
     return engine
 
 
