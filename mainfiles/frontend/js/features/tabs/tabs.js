@@ -1453,15 +1453,13 @@ function renderToolPanes() {
       if (pane && closeButton.parentElement !== pane) pane.append(closeButton);
     }
   }
-  // FIX8-UIUX: the skip link pointed at #messages even on tool
-  // screens, where the conversation is hidden — Enter dropped focus
-  // to <body>. It now skips to whichever pane is actually showing.
+  // FIX8-UIUX: skip link targets whichever pane is showing.
   const skip = document.querySelector('.skip-link');
   if (skip) {
     const chatShowing = activeTabId === 'main' || besideTabId === 'main';
     skip.setAttribute('href', chatShowing ? '#messages' : '#toolViewTitle');
+    skip.toggleAttribute('data-i18n', chatShowing);
     if (chatShowing) skip.setAttribute('data-i18n', 'skip_to_conversation');
-    else skip.removeAttribute('data-i18n');
     skip.textContent = chatShowing ? 'Skip to conversation' : 'Skip to main content';
   }
   const visibleTool = splitTab(visibleToolTabId());

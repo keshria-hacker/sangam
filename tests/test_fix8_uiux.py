@@ -8,12 +8,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
-CSS = (FE / "css/style.css").read_text()
-HTML = (FE / "index.html").read_text()
+CSS = (FE / "css/style.css").read_text(encoding="utf-8")
+HTML = (FE / "index.html").read_text(encoding="utf-8")
 
 
 def read(rel):
-    return (FE / rel).read_text()
+    return (FE / rel).read_text(encoding="utf-8")
 
 
 def test_skip_link_follows_visible_pane():
@@ -44,7 +44,7 @@ def test_email_accounts_failure_does_not_strand_drafts():
 def test_exact_value_fields_opt_out_of_autocapitalise():
     surface = read("js/shared/surface.js")
     assert "function fixFieldSemantics(root)" in surface
-    assert "autocapitalize', 'none'" in surface
+    assert "['autocapitalize', 'none']" in surface  # FIX8 seam: attr loop, same opt-out
     assert "enterkeyhint', 'search'" in surface
     life = read("js/features/calendar/life.js")
     assert '<input type="password" name="qr_password"' in life
@@ -75,7 +75,7 @@ def test_main_scrollers_keyboard_focusable():
 
 
 def test_no_9px_badge_text():
-    assert ".inv-auto{background:var(--success-soft); color:var(--success); font-size:var(--text-label);" in CSS
+    assert ".inv-auto,.inv-user,.inv-both{font-size:var(--text-label);" in CSS  # FIX8 seam: shared badge rule combined for first-load budget
     # --text-micro (9px) remains for decorative icon glyphs only
     # (chevrons, checkmark, type dot): 9 uses, none of them text.
     assert CSS.count("font-size:var(--text-micro)") == 9

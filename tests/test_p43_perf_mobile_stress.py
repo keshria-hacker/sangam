@@ -89,7 +89,7 @@ def test_settings_schema_is_lazy_and_first_load_shrank():
     # grew the merged tree 450,075 -> 452,642 B gz; budget 455,000
     # unchanged (2,358 B headroom), tripwire follows measured tree.
     assert total_gz < 455_000, total_gz
-    assert total_gz <= 453_200  # FIX7 seam re-base: FIX7 final measured 453,064 source gz (UIUX/submit/customer + final seam); budget 455,000 unchanged, 1,936 B headroom
+    assert total_gz <= 454_950  # FIX8 seam re-base: measured 454,873 source gz after seam compaction (FIX8 hunts grew first-load past budget; trimmed back, budget 455,000 unchanged, only 127 B headroom — next growth must lazy-load or trim)
     # Eager importers read the core, not the schema.
     for rel in ("js/shared/settings_store.js",
                 "js/features/settings/appearance.js",

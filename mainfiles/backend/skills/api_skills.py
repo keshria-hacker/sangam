@@ -194,13 +194,13 @@ async def disable_skill_pack(name: str):
 # in registration order, and /{sid} would otherwise swallow them.
 @router.get("/checks")
 async def repo_wide_skill_checks():
+    """Repo-wide skill checks: one summary per skill dir on disk."""
     # FIX8-PERF: filesystem scan off the event loop (checks
     # measured 1.5 s on-loop; chat/phone share the loop).
     return await run_in_threadpool(_repo_wide_skill_checks_sync)
 
 
 def _repo_wide_skill_checks_sync():
-    """Repo-wide skill checks: one summary per skill dir on disk."""
     from .packs import PACKS_ROOT
     from .verify import USER_SKILLS_ROOT, run_skill_checks
 
@@ -224,13 +224,13 @@ def _repo_wide_skill_checks_sync():
 
 @router.get("/lock")
 async def skills_lock_status():
+    """Lockfile status: recomputed hash verification for locked skills."""
     # FIX8-PERF: filesystem scan off the event loop (checks
     # measured 1.5 s on-loop; chat/phone share the loop).
     return await run_in_threadpool(_skills_lock_status_sync)
 
 
 def _skills_lock_status_sync():
-    """Lockfile status: recomputed hash verification for locked skills."""
     from .verify import verify_lock
 
     return {"skills": verify_lock()}
@@ -238,14 +238,14 @@ def _skills_lock_status_sync():
 
 @router.get("/config-audit")
 async def skills_config_audit():
+    """AgentShield-style config audit: flags plaintext-looking secrets in
+        skill configs. Returns key name + file ONLY — never secret values."""
     # FIX8-PERF: filesystem scan off the event loop (checks
     # measured 1.5 s on-loop; chat/phone share the loop).
     return await run_in_threadpool(_skills_config_audit_sync)
 
 
 def _skills_config_audit_sync():
-    """AgentShield-style config audit: flags plaintext-looking secrets in
-    skill configs. Returns key name + file ONLY — never secret values."""
     from .packs import PACKS_ROOT
     from .scan import audit_skill_configs
     from .verify import USER_SKILLS_ROOT
@@ -267,17 +267,17 @@ def _skills_config_audit_sync():
 
 @router.get("/registry-audit")
 async def registry_audit_summary():
+    """P3-57 (D-P57-3/4): the audited-registry state — the stored
+        SHA-256 manifest (or null when no refresh has recorded one) plus
+        one verification row per discovered skill (ok / mismatch /
+        missing / unrecorded) and totals. A ``mismatch`` row means the
+        skill's files changed since the manifest was recorded."""
     # FIX8-PERF: filesystem scan off the event loop (checks
     # measured 1.5 s on-loop; chat/phone share the loop).
     return await run_in_threadpool(_registry_audit_summary_sync)
 
 
 def _registry_audit_summary_sync():
-    """P3-57 (D-P57-3/4): the audited-registry state — the stored
-    SHA-256 manifest (or null when no refresh has recorded one) plus
-    one verification row per discovered skill (ok / mismatch /
-    missing / unrecorded) and totals. A ``mismatch`` row means the
-    skill's files changed since the manifest was recorded."""
     from .audit import audit_summary  # noqa: PLC0415 — lazy: keeps this module importable without the audit store
 
     return audit_summary()
@@ -285,21 +285,21 @@ def _registry_audit_summary_sync():
 
 @router.get("/discover")
 async def discover_repo_skills():
+    """SG-0099 (D-SK2-1): discover supported skills already present in
+        the repository — every SKILL.md under the config + pack sources with
+        its load status (loaded / discovered / unparseable), plus the external
+        cooking reference workspace record. Discovery never enables packs.
+        Each skill also carries its SG-0109 provenance fields (license,
+        author, attribution) so the Skills surface shows them in one call.
+        P3-57: each skill also carries its audit record (ingest review
+        verdict, or null when unrecorded) and its lock status, so the
+        Library skills browser shows provenance + audit state in one call."""
     # FIX8-PERF: filesystem scan off the event loop (checks
     # measured 1.5 s on-loop; chat/phone share the loop).
     return await run_in_threadpool(_discover_repo_skills_sync)
 
 
 def _discover_repo_skills_sync():
-    """SG-0099 (D-SK2-1): discover supported skills already present in
-    the repository — every SKILL.md under the config + pack sources with
-    its load status (loaded / discovered / unparseable), plus the external
-    cooking reference workspace record. Discovery never enables packs.
-    Each skill also carries its SG-0109 provenance fields (license,
-    author, attribution) so the Skills surface shows them in one call.
-    P3-57: each skill also carries its audit record (ingest review
-    verdict, or null when unrecorded) and its lock status, so the
-    Library skills browser shows provenance + audit state in one call."""
     from .audit import read_audits  # noqa: PLC0415 — lazy: same reason as above
     from .discovery import discover_skills
     from .provenance import skill_provenance
@@ -327,14 +327,14 @@ def _discover_repo_skills_sync():
 
 @router.get("/provenance")
 async def skill_provenance_review():
+    """SG-0109 (D-SK2-5): complete per-skill provenance review — one
+        record per discovered skill (source, author, license, attribution)."""
     # FIX8-PERF: filesystem scan off the event loop (checks
     # measured 1.5 s on-loop; chat/phone share the loop).
     return await run_in_threadpool(_skill_provenance_review_sync)
 
 
 def _skill_provenance_review_sync():
-    """SG-0109 (D-SK2-5): complete per-skill provenance review — one
-    record per discovered skill (source, author, license, attribution)."""
     from .provenance import skill_provenance
 
     return skill_provenance()

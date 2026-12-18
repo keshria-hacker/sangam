@@ -735,8 +735,7 @@ function syncFilterButton() {
   button.disabled = knownEmpty;
   button.title = knownEmpty ? 'No conversations to filter yet' : 'Filter chat history';
   const count = Object.keys(historyFilters).length;
-  // FIX8-UIUX: a disabled button cannot be focused, so its title
-  // reason is unreachable by keyboard/touch — put it in the name.
+  // FIX8-UIUX: disabled reason goes in the name (title unreachable).
   button.setAttribute('aria-label', knownEmpty
     ? 'Filters (no conversations to filter yet)'
     : count ? `Filters (${count})` : 'Filters');
@@ -969,8 +968,7 @@ function buildChatItem(chat, isPinned) {
     '<span>' + escapeHtml(chat.title) + '</span>',
     summaryHtml,
     '<span class="chat-item-pin"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></span>',
-    // FIX8-UIUX: every row said just "More actions" — in a button
-    // list they were indistinguishable. Name the chat.
+    // FIX8-UIUX: name the chat in the row action.
     '<button type="button" class="chat-item-menu-btn" tabindex="-1" title="More actions" aria-label="More actions for ' + escapeHtml(chat.title) + '"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>'
   ].join('');
 

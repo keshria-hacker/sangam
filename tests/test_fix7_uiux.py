@@ -6,8 +6,8 @@ contrast sweep, Tab walk, palette trap, text-spacing, touch targets).
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
-HTML = (ROOT / "mainfiles/frontend/index.html").read_text()
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+HTML = (ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
 
 
 def _lum(hexv):
@@ -55,28 +55,28 @@ def test_landmarks_named_and_welcome_has_h1():
     assert 'aria-label="Details panel"' in HTML
     assert '<h1 class="auth-welcome-greeting" id="authWelcomeGreeting">' in HTML
     settings = (ROOT / "mainfiles/frontend/js/features/settings"
-                / "settings_page.js").read_text()
+                / "settings_page.js").read_text(encoding="utf-8")
     assert '<aside class="sp-sidebar" aria-label="Settings list">' in settings
 
 
 def test_diagram_preview_named_for_screen_readers():
-    js = (ROOT / "mainfiles/frontend/js/features/create/diagrams.js").read_text()
+    js = (ROOT / "mainfiles/frontend/js/features/create/diagrams.js").read_text(encoding="utf-8")
     assert 'role="img" aria-label="Diagram preview.' in js
 
 
 def test_voice_plain_words_and_rebind_label_in_name():
-    voice = (ROOT / "mainfiles/frontend/js/features/voice/studio.js").read_text()
+    voice = (ROOT / "mainfiles/frontend/js/features/voice/studio.js").read_text(encoding="utf-8")
     assert "synthesize" not in voice.split("placeholder=")[1].split('"')[1]
     assert "Type the words to hear them spoken" in voice
     shortcuts = (ROOT / "mainfiles/frontend/js/features/settings"
-                 / "shortcuts.js").read_text()
+                 / "shortcuts.js").read_text(encoding="utf-8")
     assert "— rebind ${escapeHtml(action.label)}" in shortcuts
 
 
 def test_browser_chrome_follows_theme():
     assert '<meta name="theme-color" content="#F3EDE0">' in HTML
     appearance = (ROOT / "mainfiles/frontend/js/features/settings"
-                  / "appearance.js").read_text()
+                  / "appearance.js").read_text(encoding="utf-8")
     assert "meta[name=\"theme-color\"]" in appearance
 
 
