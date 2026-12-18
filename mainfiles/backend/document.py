@@ -212,22 +212,36 @@ def _reconstruct_pdf_tables(text: str) -> str:
 
 
 def _zip_guard(path: Path, extension: str) -> str | None:
-    """Refusal message when a zip-based Office file declares more
-    uncompressed data than the budget, checked from the central
-    directory before any member is inflated."""
+    """Refusal message when a zip-based Office file expands past
+    the budget. The central directory is checked first (cheap),
+    then actual inflation is stream-validated (FIX13-SEC: the
+    declared sizes are attacker-controlled — a lying header
+    inflated 200 MB inside the parser before its CRC check)."""
     try:
         with zipfile.ZipFile(path) as archive:
             infos = archive.infolist()
+            total = sum(info.file_size for info in infos)
+            if len(infos) <= MAX_ZIP_MEMBERS \
+                    and total <= MAX_ZIP_UNCOMPRESSED_BYTES:
+                from .zip_safety import (
+                    ZipSafetyError,
+                    validate_actual_uncompressed,
+                )
+
+                try:
+                    validate_actual_uncompressed(
+                        archive, MAX_ZIP_UNCOMPRESSED_BYTES,
+                        MAX_ZIP_MEMBERS)
+                    return None
+                except ZipSafetyError:
+                    total = MAX_ZIP_UNCOMPRESSED_BYTES + 1
     except (OSError, zipfile.BadZipFile):
         return None  # the format parser reports the corruption itself
-    total = sum(info.file_size for info in infos)
-    if len(infos) > MAX_ZIP_MEMBERS or total > MAX_ZIP_UNCOMPRESSED_BYTES:
-        return (f"[This {extension} file is too large to extract safely: "
-                f"it expands to {total / (1024 * 1024):.0f} MB across "
-                f"{len(infos):,} parts (limit "
-                f"{MAX_ZIP_UNCOMPRESSED_BYTES // (1024 * 1024)} MB / "
-                f"{MAX_ZIP_MEMBERS:,} parts). Split it and try again.]")
-    return None
+    return (f"[This {extension} file is too large to extract safely: "
+            f"it expands to {total / (1024 * 1024):.0f} MB across "
+            f"{len(infos):,} parts (limit "
+            f"{MAX_ZIP_UNCOMPRESSED_BYTES // (1024 * 1024)} MB / "
+            f"{MAX_ZIP_MEMBERS:,} parts). Split it and try again.]")
 
 
 def extract_text(path: Path, extension: str) -> str:
@@ -473,7 +487,10 @@ def _docx_zip_notes(path: Path, member: str, item: str) -> list[dict]:
         with zipfile.ZipFile(path) as archive:
             if member not in archive.namelist():
                 return []
-            blob = archive.read(member)
+            from .zip_safety import read_member_capped
+
+            blob = read_member_capped(
+                archive, member, MAX_ZIP_UNCOMPRESSED_BYTES)
         from .xml_safety import parse_xml_no_entities  # noqa: PLC0415
 
         root = parse_xml_no_entities(blob)
@@ -1224,7 +1241,10 @@ def _odf_header_footer(archive, ctx: dict) -> tuple[list[str], list[str]]:
             return headers, footers
         from .xml_safety import parse_xml_no_entities  # noqa: PLC0415
 
-        root = parse_xml_no_entities(archive.read("styles.xml"))
+        from .zip_safety import read_member_capped
+
+        root = parse_xml_no_entities(read_member_capped(
+            archive, "styles.xml", MAX_ZIP_UNCOMPRESSED_BYTES))
         for node in root.iter():
             local = _odf_local(node.tag)
             if local in ("header", "header-left", "footer", "footer-left"):
@@ -1249,7 +1269,10 @@ def _extract_odf(path: Path, extension: str) -> str:  # noqa: PLR0912 — text/s
                         "or not really an OpenDocument file.]")
             from .xml_safety import parse_xml_no_entities  # noqa: PLC0415
 
-            root = parse_xml_no_entities(archive.read("content.xml"))
+            from .zip_safety import read_member_capped
+
+            root = parse_xml_no_entities(read_member_capped(
+                archive, "content.xml", MAX_ZIP_UNCOMPRESSED_BYTES))
             headers, footers = _odf_header_footer(archive, ctx)
     except Exception as exc:  # noqa: BLE001 — surfaced, never empty
         return f"[Could not extract text from this {label} file: {exc}]"

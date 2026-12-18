@@ -367,6 +367,19 @@ def _open_edit_zip(data: bytes) -> zipfile.ZipFile:
             f"{total / (1024 * 1024):.0f} MB across {len(infos):,} parts "
             f"(limit {MAX_EDIT_ZIP_UNCOMPRESSED_BYTES // (1024 * 1024)} MB / "
             f"{MAX_EDIT_ZIP_MEMBERS:,} parts). Split it and try again.")
+    # FIX13-SEC: declared sizes are attacker-controlled; validate
+    # actual inflation before any zin.read() below buffers a member.
+    from ..zip_safety import ZipSafetyError, validate_actual_uncompressed
+
+    try:
+        validate_actual_uncompressed(
+            zin, MAX_EDIT_ZIP_UNCOMPRESSED_BYTES, MAX_EDIT_ZIP_MEMBERS)
+    except ZipSafetyError:
+        raise ValueError(
+            "document is too large to edit safely: its parts expand "
+            f"past {MAX_EDIT_ZIP_UNCOMPRESSED_BYTES // (1024 * 1024)} MB "
+            "in reality, whatever the archive declares. Split it and "
+            "try again.") from None
     return zin
 
 

@@ -393,7 +393,40 @@ def install_package_archive(archive: Path | str,
                         or ".." in Path(name).parts:
                     raise ValueError(
                         f"unsafe archive member: {name!r}")
-            zf.extractall(tmp_path)
+            # FIX13-SEC: extract by streaming with an actual-byte
+            # cap. extractall trusted the declared sizes above — a
+            # lying header could fill the disk before any CRC check.
+            # Symlink members are written as plain files (never
+            # created as links), and every target is re-checked
+            # inside the temp dir after resolution.
+            extracted = 0
+            for member in members:
+                target = (tmp_path / member.filename).resolve()
+                if target != tmp_path.resolve() \
+                        and tmp_path.resolve() not in target.parents:
+                    raise ValueError(
+                        f"unsafe archive member: {member.filename!r}")
+                if member.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    with zf.open(member) as source, \
+                            target.open("wb") as sink:
+                        while True:
+                            chunk = source.read(256 * 1024)
+                            if not chunk:
+                                break
+                            extracted += len(chunk)
+                            if extracted > 128 * 1024 * 1024:
+                                raise ValueError(
+                                    "package archive expands to more "
+                                    "than 128 MB; refusing to extract it")
+                            sink.write(chunk)
+                except (zipfile.BadZipFile, RuntimeError) as exc:
+                    raise ValueError(
+                        f"package archive member {member.filename!r} "
+                        f"is unreadable: {exc}") from exc
         entries = list(tmp_path.iterdir())
         if len(entries) != 1 or not entries[0].is_dir():
             raise ValueError(
