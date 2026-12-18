@@ -434,7 +434,8 @@ export async function initializeAuth() {
       }
 
 
-      const response = await fetchAuthProbe('/auth/status', 4000);
+      const response = await fetchAuthProbe('/auth/status', 4000,
+        localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN));
 
 
       if (response.status === 401) {
@@ -465,62 +466,27 @@ export async function initializeAuth() {
     return;
   }
 
-  // Check if we have a stored token
+  // FIX7-SUBMIT: /auth/status already reports a valid session (stored
+  // token or paired-device cookie) in its 200 answer, so first open
+  // never probes /auth/me into a red 401 console error. An expired
+  // stored token is dropped; a device detail keeps its plain message.
   const token = localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
-  if (token) {
-    elements.authLoadingText.textContent = 'Checking saved session';
-    elements.authLoadingSub.textContent = '';
-    let response;
-    try {
-      response = await fetchAuthProbe('/auth/me', 6000, token);
-      if (response.status !== 401 && (!response.ok || typeof response.data?.username !== 'string' || !response.data.username)) {
-        throw new Error('Session check unavailable');
-      }
-    } catch {
-      showAuthConnectionRetry('Could not verify the saved session', 'Retry when Sangam is available.');
-      return;
-    }
-    if (localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN) !== token) {
-      showAuthConnectionRetry('Saved session changed', 'Retry to open the current account.');
-      return;
-    }
-    if (response.status !== 401) {
-      const { username } = response.data;
-      setProfile(username);
-      markKnownUser();
-      hideAuthOverlay();
-      initSettingsAccount(username);
-      initDraftRecovery(username);
-      initDocumentDraftRecovery(username);
-      initTunePresetAccount(username);
-      restoreWorkspaceSession(username);
-      startApplication();
-      return;
-    }
-    localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
-  } else {
-    // P7-2b: no stored token — a paired phone carries an HttpOnly
-    // device cookie instead. Probe /auth/me with credentials; a 401
-    // just falls through to the sign-in form (with the pair link).
-    try {
-      const response = await fetchAuthProbe('/auth/me', 6000);
-      if (response.ok && typeof response.data?.username === 'string' && response.data.username) {
-        const { username } = response.data;
-        setProfile(username);
-        markKnownUser();
-        hideAuthOverlay();
-        initSettingsAccount(username);
-        initDraftRecovery(username);
-        initDocumentDraftRecovery(username);
-        initTunePresetAccount(username);
-        restoreWorkspaceSession(username);
-        startApplication();
-        return;
-      }
-      if (['device_revoked', 'device_expired', 'lan_disabled'].includes(response.detail)) {
-        window.__sangamDeviceAuthDetail = response.detail;
-      }
-    } catch { /* sign-in form below */ }
+  if (status.authenticated && typeof status.username === 'string' && status.username) {
+    const { username } = status;
+    setProfile(username);
+    markKnownUser();
+    hideAuthOverlay();
+    initSettingsAccount(username);
+    initDraftRecovery(username);
+    initDocumentDraftRecovery(username);
+    initTunePresetAccount(username);
+    restoreWorkspaceSession(username);
+    startApplication();
+    return;
+  }
+  if (token) localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
+  if (['device_revoked', 'device_expired', 'lan_disabled'].includes(status.device_detail)) {
+    window.__sangamDeviceAuthDetail = status.device_detail;
   }
 
   // Transition to auth form

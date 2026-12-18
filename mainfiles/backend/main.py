@@ -2,6 +2,7 @@
 main.py — application entrypoint. Run with:
     uvicorn main:app --reload --port 8001
 """
+import os
 import re
 import sys
 import time
@@ -76,7 +77,11 @@ logger.remove()
 _add_log_sink(
     sys.stdout,
     format="<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> | <cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{message}</level>",
-    level="INFO",
+    # FIX7-SUBMIT: the console a person watches stays calm — warnings
+    # and errors only (per-request INFO lines flooded the demo/start
+    # window); the file sink below keeps full DEBUG detail, and
+    # SANGAM_LOG_LEVEL=INFO restores the verbose console.
+    level=os.environ.get("SANGAM_LOG_LEVEL", "WARNING").upper(),
     colorize=True,
     diagnose=False,
     backtrace=False,
@@ -849,8 +854,9 @@ def create_app() -> FastAPI:
         # output, and the log redactor (rightly) redacts IPv4
         # addresses in log records — through the logger the address
         # to open came out as http://[REDACTED]:8001.
+        # FIX7-SUBMIT: exactly one banner line on the console (the old
+        # logger.info twin printed "Sangam is running" twice).
         print(startup_banner(), flush=True)
-        logger.info("Sangam is running.")
         yield
         # P41-PERF: stop the deferred startup + every loop it started.
         if app.state.deferred_startup_task is not None:

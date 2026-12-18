@@ -395,9 +395,24 @@ async def bind_tool_owner(user: User = Depends(get_current_user)) -> AsyncIterat
 
 
 @router.get("/status", response_model=AuthStatusOut)
-async def auth_status(db: AsyncSession = Depends(get_db)):
+async def auth_status(request: Request, db: AsyncSession = Depends(get_db),
+                      authorization: str | None = Header(default=None)):
     user_count = await db.scalar(select(func.count()).select_from(User))
-    return AuthStatusOut(registration_open=not bool(user_count))
+    out = AuthStatusOut(registration_open=not bool(user_count))
+    if not isinstance(authorization, str):
+        authorization = None  # direct call: Header default, not a value
+    # FIX7-SUBMIT: report a valid session (cookie or stored token) in
+    # this 200 answer; an absent/expired one is simply authenticated=
+    # False, with the device detail preserved for the pairing message.
+    try:
+        user = await get_current_user(request, authorization, db)
+    except HTTPException as exc:
+        if exc.detail in ("device_revoked", "device_expired", "lan_disabled"):
+            out.device_detail = exc.detail
+        return out
+    out.authenticated = True
+    out.username = user.username
+    return out
 
 
 # FIX6-SEC: first-account registration is check-then-insert; two
