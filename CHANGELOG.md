@@ -46,6 +46,28 @@
   model/start mismatch, report junk cap, snapshot retention.
   36 numbered defects. Tests: test_fix5_jarvis 20 new. Record:
   `docs/planning/fix5/JARVIS.md`. Owner retest pending.
+## Fix-and-perfect round 5 — FIX5-SCREENS CLS + place-keeping (2026-12-18)
+- Screens hunt, phases stopped, no new features, counts 729/4/0:
+  root cause of most remaining CLS was the surface enhancer running
+  60 ms after each render, after paint (duplicate title visible,
+  prose uncollapsed, one-line Loading, then restructure: Email
+  0.068, Night 0.057 from that one pass) — it now enhances in the
+  MutationObserver microtask before paint. Inline skeleton 3→2
+  lines; dedicated aria-live status lines keep plain words; Files
+  mount reserves settled height instead of 110dvh; Knowledge
+  mobile stats row, Image availability row, Diagrams picker/
+  fixed-height preview/Tweaks, and auth slow-start card reserves.
+  Worst-screen CLS now <0.05 both viewports normal (worst Files
+  desktop 0.023, Activity mobile 0.020; Files 0.023/0.003,
+  Workflows 0/0.002, Activity 0.012/0.020, Night 0/0.002,
+  Security 0.005/0.006) and slow-API 700 ms (worst 0.018).
+  Per-section scroll save/restore, document title names the
+  section, caret place per tab (tool fields + composer), Security
+  error no longer leaks raw server detail. Probe
+  `tests/e2e/probe_fix5_screens.py` 70/70 PASS (32/32 slow-API
+  CLS-only); static pins + neighbours 71 passed; slop gate
+  0 FAIL/1 WARN; modules 186/186. Record
+  `docs/planning/fix5/SCREENS.md`. Owner retest pending, no push.
 
 ## Fix-and-perfect round 4 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice, Jarvis, screens CLS, speed, reliability, security, blackbox), 92 numbered defects/fix groups merged (chat/voice 28, Jarvis 37, screens 7 CLS groups, speed 3, reliability 4 groups, security 12, blackbox 1), phases stopped, no new features, counts 729/4/0, local only, no push. Seam: local-model plain next-step words survive provider-error normalisation (+1 regression test), health plain-error pins, telling boundary re-base, duplication audit Alembic 72, first-load pins re-based to merged measured truth, encoding/ruff probe cleanup, tabs fixture parseSSE-cancel tolerance. Milestone 9,443 passed-equivalent / 0 genuine / 112 skipped of 9,580 collected (24 round-robin sections over 703 top-level files + integration 42/42 reconciled: raw 9,397 passed / 39 failed / 31 errors / 112 skipped of 9,579 — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 14 seam/shape failures fixed and delta-verified, 31 disk-full split-run errors in section 7 proven green standalone in the delta set, +1 seam regression test after the raw run; no single green full run claimed); tabs 406 PASS, smoke 155 PASS, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 72 (head `f3undo1a2b3`) / 186 JS / 709 test files (703 top-level) / 30 tabs / 94 tools / 46 step types / 181 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 436,313 B gz source (325,270 B served wire after JS/HTML/CSS comment-strip, -20% vs round 3 wire 406,568; budget 455,000, 18,687 B headroom). Records `docs/planning/fix4/*.md`. Owner retest pending; no zero-defect claim.

@@ -78,11 +78,14 @@ def test_show_tool_never_steals_typing_focus():
 def test_per_tab_scroll_save_restore_and_section_top():
     assert "outgoing.scrollTop = body.scrollTop;" in TABS
     assert "body.scrollTop = incoming.scrollTop || 0;" in TABS
-    assert "const sectionChanged = destTab.section && destTab.section !== section;" in TABS
+    # FIX5-SCREENS superseded the sectionChanged reset: per-section
+    # scroll is saved/restored in wireSectionTabs select() instead.
+    assert "scrollBySection" in (ROOT / "mainfiles/frontend/js/shared/section_tabs.js").read_text(encoding="utf-8")
 
 
 def test_document_title_names_the_open_tab():
-    assert "document.title = `${tab.title} — Sangam`;" in TABS
+    # FIX5-SCREENS: section title wins over destination title.
+    assert "document.title = `${tab.sectionTitle || tab.title} — Sangam`;" in TABS
     assert "savedChatTitle" in TABS
 
 

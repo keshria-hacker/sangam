@@ -6644,3 +6644,55 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 /* Email layout oscillated 417<->423px as list/count legs landed,
    shifting Drafts 6px (CLS 0.116 from that alone, desktop). */
 @media (min-width:761px){.email-layout{min-height:26.45rem;}}
+
+/* FIX5-SCREENS (fix-and-perfect round 5): CLS toward <0.05, measured
+   fresh-page desktop 1280 + mobile 390, normal and 700ms-delayed API.
+   The big win is in surface.js (enhance before paint); these are the
+   remaining measured bounces. Reserves are loading-state or settled
+   minimums, so settled screens keep no large blank tail. */
+/* Knowledge header (mobile): stats chips arrived with width and
+   wrapped to a new row, pushing tabs + panel down 58px (slow-API
+   CLS 0.041). Give the stats their own row from first paint; the
+   round-4 height reserve then holds the whole header. */
+@media (max-width:760px){
+  #knStats{flex:1 1 100%;}
+}
+/* Files mount: generic 110dvh reserve (672px) overshot the settled
+   empty Files panel (about 343px desktop / 563px mobile after the
+   status line stopped skeletonising), so Ask/Add sections bounced
+   into view (desktop CLS 0.048-0.082). Reserve the settled height
+   for Files only; other mounts have nothing below them. */
+[data-kn-mount="files"]:has(>p:only-child){min-height:35.5rem;}
+@media (min-width:761px){
+  [data-kn-mount="files"]:has(>p:only-child){min-height:21.5rem;}
+}
+/* Files project status settles empty; keep one plain line reserved
+   so "Loading projects…" does not collapse the form below it. */
+[data-project-status]{min-height:1.2em;}
+/* Image availability (mobile): "Check again" appearing wrapped the
+   row and pushed the gallery down 45px (slow-API CLS 0.069). Keep
+   text and button on one row and reserve the settled two/three-line
+   height. */
+@media (max-width:760px){
+  .image-studio-form .image-avail-row{flex-wrap:nowrap;min-height:3.6rem;}
+  .image-avail-row #studioStatusRetry{flex:none;}
+}
+/* Diagrams catalogue picker: chips settle about 328px tall in the
+   desktop controls column from a 62px skeleton, pushing the editor
+   down 266px (slow-API CLS 0.034). Reserve while loading. */
+@media (min-width:761px){
+  [data-diag-picker]:has(>p:only-child){min-height:20.5rem;}
+}
+/* Auth slow-start: the still-starting sentence stretched the loading
+   card 226px -> 644px (CLS 0.032 on a slow backend). Fix the card
+   width and reserve the wrapped message height. */
+.auth-loading{width:min(92vw,26rem);box-sizing:border-box;}
+.auth-loading-sub{min-height:2.8em;}
+/* Diagrams stage: preview re-render grew the panel (119px) and the
+   async Tweaks panel inserted below it (62px), bouncing Save/Open
+   actions on every open and while typing (mobile CLS 0.050). A
+   fixed-height preview scrolls inside; Tweaks/status reserve their
+   settled height. */
+.diag-stage .diagrams-preview{height:18rem;}
+.diag-stage [data-diag-tweaks]{min-height:3.9rem;}
+[data-diag-saved-status]{min-height:1.2em;}
