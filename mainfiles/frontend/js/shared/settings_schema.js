@@ -51,11 +51,11 @@ export const SETTINGS_SCHEMA = [
     default: '{}', category: 'general' },
 
   // ---- Appearance ----
-  { key: 'theme', label: 'Theme', description: 'Colour theme. Paper (light) matches the hand-drawn chalk artwork and is the default; Ink (dark) is deep charcoal paper.', type: 'select',
+  { key: 'theme', label: 'Theme', description: 'Colour theme — light mode or dark mode. Paper (light) matches the hand-drawn chalk artwork and is the default; Ink (dark) is deep charcoal paper.', type: 'select',
     options: [{ v: 'light', l: 'Paper (light)' }, { v: 'dark', l: 'Ink (dark)' }, { v: 'system', l: 'System' },
               { v: 'contrast', l: 'High contrast' }, { v: 'oled', l: 'OLED black' }],
     default: 'light', category: 'appearance' },
-  { key: 'density', label: 'Density', description: 'UI spacing density.', type: 'select',
+  { key: 'density', label: 'Density', description: 'How much space sits between things on screen.', type: 'select',
     options: [{ v: 'comfortable', l: 'Comfortable' }, { v: 'compact', l: 'Compact' }, { v: 'roomy', l: 'Roomy' }],
     default: 'comfortable', category: 'appearance' },
   // P38-TABBAR: the tab bar is see-through by default (it blends with
@@ -79,7 +79,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'fontFamily', label: 'Font family', description: 'Choose the interface font family.', type: 'select',
     options: [{ v: 'default', l: 'Sangam' }, { v: 'system', l: 'System' }, { v: 'serif', l: 'Serif' }],
     default: 'default', category: 'appearance' },
-  { key: 'fontSize', label: 'Font size', description: 'Base font size in pixels.', type: 'number',
+  { key: 'fontSize', label: 'Font size', description: 'Size of text across Sangam, in pixels. Bigger text, easier reading.', type: 'number',
     default: 14, min: 11, max: 20, category: 'appearance' },
   { key: 'codeTheme', label: 'Code theme', description: 'Color scheme for syntax highlighting.', type: 'select',
     options: [{ v: 'auto', l: 'Follow app theme' }, { v: 'github', l: 'GitHub light' }, { v: 'github-dark', l: 'GitHub dark' }],
@@ -95,7 +95,7 @@ export const SETTINGS_SCHEMA = [
   // by backend/schema_migration.py::validate_surface_tweaks.
   { key: 'surfaceTweaks', label: 'Surface tweaks', description: 'Saved Tweaks-panel values per surface as JSON ({"diagram": {...}, "artifact": {...}}). The Tweaks panels beside the diagram viewer and artifact preview are the easier way to edit these.', type: 'string',
     default: '{}', category: 'appearance' },
-  { key: 'reduceMotion', label: 'Reduce motion', description: 'Minimize animations.', type: 'boolean',
+  { key: 'reduceMotion', label: 'Reduce motion', description: 'Calm the interface: fewer and gentler animations.', type: 'boolean',
     default: false, category: 'appearance' },
   { key: 'welcomeGreeting', label: 'Welcome greeting', description: 'Show the Namaste greeting, artwork and daily shloka on the welcome screen. Turn off for a plain sign-in.', type: 'boolean',
     default: true, category: 'appearance' },
@@ -273,10 +273,10 @@ export const SETTINGS_SCHEMA = [
     options: [{ v: 'chat', l: 'Chat' }, { v: 'think', l: 'Think' },
               { v: 'analyze', l: 'Analyze' }, { v: 'research', l: 'Research' }],
     default: 'chat', category: 'chat' },
-  { key: 'defaultTemperature', label: 'Default temperature', type: 'number',
+  { key: 'defaultTemperature', label: 'Reply creativity (temperature)', type: 'number',
     default: 0.7, min: 0, max: 2, step: 0.1, category: 'chat',
-    description: 'Creativity of responses.' },
-  { key: 'defaultMaxTokens', label: 'Default max tokens', description: 'Max output length; Auto = provider default.', type: 'select',
+    description: 'Higher is more varied and surprising; lower is steadier and more predictable.' },
+  { key: 'defaultMaxTokens', label: 'Reply length limit', description: 'Longest a reply may be, in tokens (roughly three-quarters of a word each). Auto lets the provider decide.', type: 'select',
     options: [{ v: 'auto', l: 'Auto' }, { v: '512', l: '512' }, { v: '1024', l: '1,024' },
               { v: '2048', l: '2,048' }, { v: '4096', l: '4,096' }, { v: '8192', l: '8,192' }],
     default: 'auto', category: 'chat' },
@@ -348,7 +348,7 @@ export const SETTINGS_SCHEMA = [
   // ---- Voice ----
   { key: 'voiceAutoSpeak', label: 'Speak replies aloud by default', type: 'boolean',
     default: false, category: 'voice_output', description: 'Read typed-chat replies aloud automatically. Voice conversation always speaks.' },
-  { key: 'voiceId', label: 'Voice', description: 'TTS voice.', type: 'string',
+  { key: 'voiceId', label: 'Voice', description: 'The voice Sangam reads replies aloud in. Pick it in the Voice section below.', type: 'string',
     default: '', category: 'voice_output', placeholder: 'Pick a voice in the Voice section below' },
   { key: 'voiceSpeed', label: 'Speech speed', type: 'number',
     default: 1.0, min: 0.5, max: 2.0, step: 0.1, category: 'voice_output',
@@ -366,7 +366,7 @@ export const SETTINGS_SCHEMA = [
     description: 'Base URL of a node-graph server you run yourself, for the Workflows canvas external lane. Only local addresses are used.' },
 
   // ---- Writing (REF-5, D-REF-5-A5) ----
-  { key: 'outputStyle', label: 'Output style', description: 'Default response style.', type: 'select',
+  { key: 'outputStyle', label: 'Output style', description: 'How replies are shaped by default — plain, detailed, step-by-step and more.', type: 'select',
     options: OUTPUT_STYLE_OPTIONS,
     default: 'normal', category: 'writing' },
   { key: 'noSlop', label: 'No-slop cleanup', description: 'Removes named AI clichés (delve into, tapestry, crucial, furthermore…) from responses at save time; Detect mode in the preview audits without rewriting.', type: 'boolean',
@@ -402,7 +402,7 @@ export const SETTINGS_SCHEMA = [
     default: false, category: 'privacy' },
 
   // ---- P7-11b preferences completeness (64 keys) ----
-  { key: 'uiScale', label: "UI scale", description: "Scale the whole interface (spacing and icons too), 0.9\u20131.5\u00d7.", type: 'number', default: 1, min: 0.9, max: 1.5, step: 0.05, category: 'appearance' },
+  { key: 'uiScale', label: "Interface size", description: "Make everything on screen bigger or smaller — text, spacing and icons together (0.9\u20131.5\u00d7).", type: 'number', default: 1, min: 0.9, max: 1.5, step: 0.05, category: 'appearance' },
   { key: 'customFontFamily', label: "Custom font family", description: "Any installed font name, e.g. Georgia or JetBrains Mono. Empty uses the preset above.", type: 'string', default: '', category: 'appearance' },
   { key: 'monoFontFamily', label: "Code font family", description: "Any installed monospace font name for code. Empty uses the default.", type: 'string', default: '', category: 'appearance' },
   { key: 'chatBackground', label: "Background artwork", description: "Hand-drawn chalk artwork behind all of Sangam (or only chat — see Background shows). Scenes are the main theme (lotus dawn by default); devotional images are there if you want them. Pick with pictures in Background artwork below.", type: 'select', options: [{ v: 'none', l: "None" }, { v: 'scene-lotus-dawn', l: "Lotus at dawn — chalk" }, { v: 'scene-diya', l: "Diya — chalk" }, { v: 'scene-peacock-feather', l: "Peacock feather — chalk" }, { v: 'scene-temple-himalaya', l: "Temple & Himalaya — chalk" }, { v: 'scene-ganga-ghat', l: "Ganga ghat — chalk" }, { v: 'scene-banyan', l: "Banyan tree — chalk" }, { v: 'scene-marigold-bells', l: "Marigold & bells — chalk" }, { v: 'scene-yamuna-flute', l: "Yamuna & flute — chalk" }, { v: 'scene-tulsi-sandhya', l: "Tulsi at sandhya — chalk" }, { v: 'god-hanuman', l: "Sri Hanuman — chalk" }, { v: 'god-kali', l: "Maa Kali — chalk" }, { v: 'god-saraswati', l: "Maa Saraswati — chalk" }, { v: 'god-shri-ram', l: "Sri Ram — chalk" }, { v: 'god-vishnu', l: "Vishnu Bhagawan — chalk" }, { v: 'god-shiv', l: "Shiv ji — chalk" }, { v: 'god-ganesh', l: "Ganesh ji — chalk" }, { v: 'god-durga', l: "Maa Durga — chalk" }, { v: 'god-lakshmi', l: "Maa Lakshmi — chalk" }, { v: 'gradient', l: "Gradient" }, { v: 'dots', l: "Dots" }, { v: 'grid', l: "Grid" }, { v: 'image', l: "Image" }], default: 'scene-lotus-dawn', category: 'appearance' },
@@ -453,17 +453,17 @@ export const SETTINGS_SCHEMA = [
   { key: 'defaultUploadMode', label: "Default upload mode", description: "Relevant passages (retrieval) or full text for attached documents.", type: 'select', options: [{ v: 'relevant', l: "Relevant passages" }, { v: 'full', l: "Full text" }], default: 'relevant', category: 'knowledge' },
   { key: 'imageCompression', label: "Compress images on attach", description: "Resize large images before upload.", type: 'boolean', default: false, category: 'chat' },
   { key: 'imageMaxWidth', label: "Image max width", description: "Width cap when compressing attached images.", type: 'number', default: 1600, min: 320, max: 4096, step: 80, category: 'chat' },
-  { key: 'defaultTopP', label: "Default top-p", description: "Personal sampling default (nucleus sampling).", type: 'number', default: 1, min: 0, max: 1, step: 0.05, category: 'chat' },
-  { key: 'defaultFrequencyPenalty', label: "Default frequency penalty", description: "Personal sampling default; discourages repetition.", type: 'number', default: 0, min: -2, max: 2, step: 0.1, category: 'chat' },
-  { key: 'retrievalTopK', label: "Retrieval TopK", description: "Chunks fetched per knowledge query.", type: 'number', default: 5, min: 1, max: 50, step: 1, category: 'knowledge' },
-  { key: 'retrievalRerankerTopK', label: "Reranker TopK", description: "Chunks kept after reranking.", type: 'number', default: 3, min: 1, max: 50, step: 1, category: 'knowledge' },
-  { key: 'retrievalRelevanceThreshold', label: "Relevance threshold", description: "Drop retrieved chunks scoring below this (0\u20131).", type: 'number', default: 0, min: 0, max: 1, step: 0.05, category: 'knowledge' },
-  { key: 'retrievalBm25Weight', label: "Keyword (BM25) weight", description: "Blend of keyword vs vector retrieval (0\u20131).", type: 'number', default: 0.5, min: 0, max: 1, step: 0.05, category: 'knowledge' },
-  { key: 'retrievalFullTextThreshold', label: "Full-text threshold (characters)", description: "Documents at or under this size are sent whole instead of chunked.", type: 'number', default: 2000, min: 0, max: 100000, step: 500, category: 'knowledge' },
-  { key: 'retrievalHybrid', label: "Hybrid retrieval", description: "Blend keyword and vector retrieval.", type: 'boolean', default: true, category: 'knowledge' },
-  { key: 'ragTemplate', label: "Retrieval prompt template", description: "Template wrapping retrieved context; {{CONTEXT}} and {{QUERY}} are substituted.", type: 'string', default: '', category: 'knowledge' },
-  { key: 'chunkSize', label: "Chunk size (characters)", description: "Document chunk size for indexing; applies to new indexing.", type: 'number', default: 1200, min: 200, max: 8000, step: 100, category: 'knowledge' },
-  { key: 'chunkOverlap', label: "Chunk overlap (characters)", description: "Overlap between neighbouring chunks.", type: 'number', default: 200, min: 0, max: 2000, step: 50, category: 'knowledge' },
+  { key: 'defaultTopP', label: "Reply variety (top-p)", description: "Advanced: how wide a pool of words replies may draw from. Lower is safer, higher is more varied. Most people never need this.", type: 'number', default: 1, min: 0, max: 1, step: 0.05, category: 'chat' },
+  { key: 'defaultFrequencyPenalty', label: "Repeat penalty", description: "Advanced: how strongly replies avoid repeating themselves. 0 is normal.", type: 'number', default: 0, min: -2, max: 2, step: 0.1, category: 'chat' },
+  { key: 'retrievalTopK', label: "Passages fetched", description: "How many passages from your files Sangam fetches for each question (TopK).", type: 'number', default: 5, min: 1, max: 50, step: 1, category: 'knowledge' },
+  { key: 'retrievalRerankerTopK', label: "Passages kept after re-ranking", description: "How many fetched passages survive re-ranking and reach the model.", type: 'number', default: 3, min: 1, max: 50, step: 1, category: 'knowledge' },
+  { key: 'retrievalRelevanceThreshold', label: "Passage relevance cut-off", description: "Drop passages scoring below this (0\u20131), so weak matches never reach the model.", type: 'number', default: 0, min: 0, max: 1, step: 0.05, category: 'knowledge' },
+  { key: 'retrievalBm25Weight', label: "Keyword vs meaning balance", description: "Blend of exact-keyword (BM25) and meaning-based search (0\u20131).", type: 'number', default: 0.5, min: 0, max: 1, step: 0.05, category: 'knowledge' },
+  { key: 'retrievalFullTextThreshold', label: "Send whole document up to (characters)", description: "Documents at or under this size are sent whole instead of split into passages.", type: 'number', default: 2000, min: 0, max: 100000, step: 500, category: 'knowledge' },
+  { key: 'retrievalHybrid', label: "Keyword + meaning search", description: "Blend exact-keyword and meaning-based search when finding passages (hybrid retrieval).", type: 'boolean', default: true, category: 'knowledge' },
+  { key: 'ragTemplate', label: "Passage prompt template", description: "Advanced: template wrapping retrieved passages; {{CONTEXT}} and {{QUERY}} are substituted.", type: 'string', default: '', category: 'knowledge' },
+  { key: 'chunkSize', label: "Passage size (characters)", description: "How big each indexed passage is; applies to new indexing.", type: 'number', default: 1200, min: 200, max: 8000, step: 100, category: 'knowledge' },
+  { key: 'chunkOverlap', label: "Passage overlap (characters)", description: "How much neighbouring passages overlap, so ideas crossing a boundary are not lost.", type: 'number', default: 200, min: 0, max: 2000, step: 50, category: 'knowledge' },
   { key: 'chunkMode', label: "How documents are split", description: "Paragraphs (default), sentences, headings as topics, or a separator pattern. Applies to new indexing and reindexing.", type: 'select', options: [{ v: 'paragraph', l: "Paragraphs" }, { v: 'sentence', l: "Sentences" }, { v: 'heading', l: "Headings / topics" }, { v: 'separator', l: "Separator pattern" }], default: 'paragraph', category: 'knowledge' },
   { key: 'chunkSeparator', label: "Separator pattern", description: "Pattern that starts a new chunk when splitting by separator (for example a line of dashes).", type: 'string', default: '', category: 'knowledge' },
   { key: 'showInputSelections', label: "Show input selections", description: "Show the selected-tools picker in the composer.", type: 'boolean', default: true, category: 'chat' },
@@ -490,7 +490,7 @@ export const SETTINGS_SCHEMA = [
     description: 'Opt-in, off by default. Lets a phone on the same Wi-Fi pair with this laptop and use the same Sangam. Pairing still needs your approval on this laptop.',
     type: 'boolean', default: false, category: 'devices' },
   { key: 'LAN_ALLOW_HTTP', label: 'Allow plain HTTP on LAN',
-    description: 'Legacy LAN HTTP allowance flag (kept in sync with the backend settings table).',
+    description: 'Allow paired phones to connect over plain, unencrypted HTTP on your Wi-Fi. Anyone on the same Wi-Fi could read that traffic — prefer encrypted (TLS) below.',
     type: 'boolean', default: false, category: 'devices' },
   { key: 'LAN_REQUIRE_TLS', label: 'Require encrypted LAN (TLS)',
     description: 'Off by default: phones pair over plain HTTP on your Wi-Fi (anyone on it can read traffic). Turn on to reject unencrypted LAN connections — generate a certificate in Devices below and restart Sangam first.',
@@ -509,6 +509,18 @@ export const FRIENDLY_EDITOR_ONLY_KEYS = new Set([
   'customShortcuts', 'customThemeTokens', 'savedThemes', 'routingCostCapUsd',
   'surfaceTweaks', 'userVariables', 'labelOverrides', 'folderDefaults', 'customCss',
   'pickerStartHere', 'pickerHiddenFeatures',
+  // FIX13-UISET: one control per setting, in its deliberate place.
+  // These keys already have a friendlier editor (Language picker,
+  // Profile & password, Search tuning) — rendering a second schema
+  // row beside it was a duplicated control in a random place (the
+  // reply-language row even disagreed with the Language section,
+  // which only offered Automatic/Follow). Search reaches the
+  // friendly section via its terms; values/persistence unchanged.
+  'language', 'replyLanguage',
+  'displayName', 'profileBio', 'profileAvatar', 'defaultModel', 'pinnedModels',
+  'retrievalTopK', 'retrievalRerankerTopK', 'retrievalRelevanceThreshold',
+  'retrievalBm25Weight', 'retrievalFullTextThreshold', 'retrievalHybrid',
+  'ragTemplate', 'chunkSize', 'chunkOverlap',
 ]);
 
 /** Get the default value for a key. */
@@ -529,8 +541,45 @@ export function matchesSettingsQuery(query, fields) {
   return query.trim().toLowerCase().split(/\s+/).every((word) => searchable.includes(word));
 }
 
+// FIX13-UISET: plain words people actually type, mapped to the words
+// the schema uses — "dark mode" must find Theme, "wifi" the LAN rows.
+const SEARCH_SYNONYMS = {
+  dark: ['theme', 'ink'], light: ['theme', 'paper'], night: ['theme', 'ink'],
+  bigger: ['font', 'size', 'scale'], smaller: ['font', 'size', 'scale'],
+  wifi: ['lan', 'devices', 'wi-fi'], phone: ['devices', 'pairing', 'lan'],
+  sound: ['notification', 'voice'], speak: ['voice', 'speak'],
+  colour: ['color', 'accent', 'theme'], color: ['accent', 'theme'],
+  wallpaper: ['background', 'artwork'], picture: ['background', 'artwork', 'avatar'],
+  photo: ['avatar', 'background'], name: ['display', 'profile'],
+  speed: ['voice', 'latency'], cost: ['budget', 'cap', 'usage'],
+  money: ['budget', 'cap', 'usage'], memory: ['memories', 'knowledge'],
+  delete: ['privacy', 'data'], private: ['privacy'],
+};
+
 export function searchSettings(query) {
   const labels = new Map(SETTING_CATEGORIES.map(({ id, label }) => [id, label]));
-  return SETTINGS_SCHEMA.filter((s) =>
-    matchesSettingsQuery(query, [s.label, s.description, s.key, labels.get(s.category), ...(s.options || []).map((option) => option.l)]));
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const expanded = words.map((w) => [w, ...(SEARCH_SYNONYMS[w] || [])]);
+  const hits = SETTINGS_SCHEMA.filter((s) => {
+    const hay = [s.label, s.description, s.key, labels.get(s.category),
+      ...(s.options || []).map((option) => option.l)].join(' ').toLowerCase();
+    // Word-boundary match: substring made "wifi"->"lan" hit
+    // "language". Boundaries keep synonyms honest.
+    return expanded.every((alts) => alts.some((a) =>
+      new RegExp(`(^|[^a-z0-9])${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(hay)));
+  });
+  // Ranked, not schema order: exact label, then label start, then
+  // label contains, then everything else — the setting named what
+  // you typed is first, never buried under description matches.
+  const q = query.trim().toLowerCase();
+  const score = (s) => {
+    const label = s.label.toLowerCase();
+    if (label === q) return 0;
+    if (label.startsWith(q)) return 1;
+    if (label.includes(q)) return 2;
+    if (words.every((w) => label.includes(w))) return 3;
+    if (expanded.flat().some((a) => label.includes(a))) return 4;
+    return 5;
+  };
+  return hits.sort((a, b) => score(a) - score(b));
 }
