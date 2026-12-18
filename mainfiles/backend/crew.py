@@ -554,8 +554,14 @@ def _git_diff_capped(wt: Path, cap_chars: int) -> tuple[str, bool]:
     into memory only to be discarded.
     """
     try:
+        # FIX14-BACKEND: secret-like files never render in a diff
+        # (code_workspace precedent) — a worker touching .env must
+        # not leak its contents into the crew record / model view.
+        from .code_workspace import SECRET_PATHSPEC_EXCLUDES
+
         proc = subprocess.Popen(
-            ["git", "-C", str(wt), "diff", "HEAD", "--", "."],
+            ["git", "-C", str(wt), "diff", "HEAD", "--", ".",
+             *SECRET_PATHSPEC_EXCLUDES],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     except OSError:
         return "", False
@@ -607,11 +613,24 @@ def worker_diff(repo: str | Path, worktree_path: str | Path,
     # byte-identical; past it, `truncated` says so honestly.
     diff_text, diff_capped = _git_diff_capped(wt, cap_chars)
     truncated = diff_capped
+    from .code_workspace import is_secret_name
+
     for rel in untracked:
         if len(diff_text) > cap_chars:
             truncated = True
             break
+        # FIX14-BACKEND: never render secret-like untracked files,
+        # and never follow a symlink out of the worktree (an
+        # untracked link to ~/.ssh/id_rsa rendered its target).
+        if is_secret_name(Path(rel).name):
+            continue
         target = wt / rel
+        if target.is_symlink() or not target.is_file():
+            continue
+        try:
+            target.resolve().relative_to(wt.resolve())
+        except (OSError, ValueError):
+            continue
         budget = cap_chars - len(diff_text) + 1
         try:
             with target.open("rb") as handle:

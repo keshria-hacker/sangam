@@ -81,9 +81,16 @@ def _load_manifest(pack_dir: Path) -> SkillPack | None:
     if not manifest.exists():
         return None
     try:
-        data = yaml.safe_load(manifest.read_text(encoding="utf-8")) or {}
-    except yaml.YAMLError as exc:
+        from ..yaml_safety import read_text_capped, safe_load_bounded
+
+        data = safe_load_bounded(read_text_capped(manifest)) or {}
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        # FIX14-BACKEND: one corrupt pack.yaml (list, non-UTF-8,
+        # alias bomb) must not crash the whole pack catalogue.
         logger.warning("pack %s: bad pack.yaml: %s", pack_dir.name, exc)
+        return None
+    if not isinstance(data, dict):
+        logger.warning("pack %s: pack.yaml is not a mapping", pack_dir.name)
         return None
     skills_dir = pack_dir / "skills"
     skill_names = []
@@ -97,10 +104,13 @@ def _load_manifest(pack_dir: Path) -> SkillPack | None:
         version=str(data.get("version", "1.0.0")),
         description=str(data.get("description", "")),
         source=str(data.get("source", "")),
-        skills=data.get("skills") or skill_names,
+        skills=([str(s) for s in data["skills"]]
+                if isinstance(data.get("skills"), list) else skill_names),
         # P3-21: optional package members (templates + themes).
-        templates=[str(t) for t in (data.get("templates") or [])],
-        themes=[str(t) for t in (data.get("themes") or [])],
+        templates=[str(t) for t in data["templates"]]
+        if isinstance(data.get("templates"), list) else [],
+        themes=[str(t) for t in data["themes"]]
+        if isinstance(data.get("themes"), list) else [],
     )
 
 

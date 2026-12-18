@@ -74,14 +74,18 @@ def load_divisions() -> dict:
 def _parse_persona(path: Path) -> Persona | None:
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     if not text.startswith("---"):
         return None
     try:
         _, frontmatter, body = text.split("---", 2)
-        data = yaml.safe_load(frontmatter) or {}
-    except yaml.YAMLError:
+        from .yaml_safety import safe_load_bounded
+
+        data = safe_load_bounded(frontmatter) or {}
+    except (ValueError, yaml.YAMLError):
+        # Unterminated frontmatter / alias bomb: skip this
+        # persona, never crash the registry (FIX14-BACKEND).
         return None
     if not isinstance(data, dict):
         return None

@@ -415,7 +415,14 @@ def _parse_skill_file(skill_file: Path) -> SkillDefinition | None:
         if not content.startswith("---"):
             return None
         _, front_matter, body = content.split("---", 2)
-        metadata = yaml.safe_load(front_matter) or {}
+        from ..yaml_safety import safe_load_bounded
+
+        metadata = safe_load_bounded(front_matter) or {}
+        if not isinstance(metadata, dict):
+            # FIX14-BACKEND: list/scalar frontmatter crashed the
+            # registry load with AttributeError (not in the except
+            # tuple below) — one bad SKILL.md bricked the catalogue.
+            return None
         # Claude-style frontmatter tolerance: `id` may be absent while
         # `name` is present (e.g. "name: my-skill"); fall back to a
         # slugified name so such files still load. Unknown keys are
@@ -462,7 +469,8 @@ def _parse_skill_file(skill_file: Path) -> SkillDefinition | None:
             bootstrap_command=str(metadata.get("bootstrap_command") or ""),
             last_reviewed=str(metadata.get("last_reviewed") or ""),
         )
-    except (OSError, TypeError, ValueError, yaml.YAMLError):
+    except (OSError, TypeError, ValueError, AttributeError,
+            yaml.YAMLError):
         return None
 
 

@@ -583,9 +583,16 @@ def reconstruct_diff_from_git(files: list[str] | None,
         # stderr to a temp file, not a pipe: reading stdout to
         # the cap while git fills a stderr pipe would deadlock.
         stderr_file = tempfile.TemporaryFile(mode="w+")
+        # FIX14-BACKEND: literal pathspecs (a touched "*.env"
+        # glob must not expand) + secret excludes, as in
+        # code_workspace.git_diff.
+        from .code_workspace import (
+            SECRET_PATHSPEC_EXCLUDES, literal_pathspec)
+
         proc = subprocess.Popen(
             ["git", "-C", str(work_root), "diff", "HEAD", "--",
-             *[str(f) for f in files]],
+             *[literal_pathspec(str(f)) for f in files],
+             *SECRET_PATHSPEC_EXCLUDES],
             stdout=subprocess.PIPE, stderr=stderr_file,
             text=True)
         try:
@@ -614,11 +621,23 @@ def reconstruct_diff_from_git(files: list[str] | None,
             untracked = {line[3:].strip() for line in
                          status.stdout.splitlines()
                          if line.startswith("?? ")}
+            from .code_workspace import is_secret_name
+
             for rel in sorted(set(files) & untracked):
                 if len(diff_text) > _DIFF_CAP_CHARS:
                     capped = True
                     break
+                # FIX14-BACKEND: secret-like / symlinked /
+                # escaping untracked files never render.
+                if is_secret_name(Path(rel).name):
+                    continue
                 target = work_root / rel
+                if target.is_symlink() or not target.is_file():
+                    continue
+                try:
+                    target.resolve().relative_to(work_root)
+                except (OSError, ValueError):
+                    continue
                 budget = _DIFF_CAP_CHARS - len(diff_text) + 1
                 try:
                     with target.open("rb") as handle:

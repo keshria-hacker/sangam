@@ -231,8 +231,10 @@ def load_cassettes(directory: Path) -> list[Cassette]:
         return out
     for path in sorted(directory.glob("*.yaml")) + sorted(directory.glob("*.yml")):
         try:
-            doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        except yaml.YAMLError as exc:
+            from .yaml_safety import read_text_capped, safe_load_bounded
+
+            doc = safe_load_bounded(read_text_capped(path)) or {}
+        except (OSError, ValueError, yaml.YAMLError) as exc:
             logger.warning("cassette %s unreadable, skipping: %s", path, exc)
             continue
         if doc.get("version") != CASSETTE_VERSION:

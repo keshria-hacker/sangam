@@ -719,7 +719,14 @@ def _unescape_ics(text: str) -> str:
 
 
 def _escape_ics(text: str) -> str:
-    return (text.replace("\\", "\\\\").replace("\n", "\\n")
+    # FIX14-BACKEND: a bare CR was not escaped, so a title like
+    # "Real\rSUMMARY:Fake" exported a second SUMMARY line (our
+    # own parser splits on CR too — verified round-trip), and
+    # "x\rBEGIN:VEVENT" injected a whole event into the export
+    # and into CalDAV pushes. CR/CRLF become the escaped \\n.
+    return (str(text or "").replace("\\", "\\\\")
+            .replace("\r\n", "\\n").replace("\r", "\\n")
+            .replace("\n", "\\n")
             .replace(",", "\\,").replace(";", "\\;"))
 
 
@@ -957,6 +964,8 @@ def _finish_ics_event(raw: dict) -> dict:
 
 
 def _fold(line: str) -> str:
+    # Lone surrogates in a corrupt row must not crash the export.
+    line = line.encode("utf-8", "replace").decode("utf-8")
     out = []
     while len(line.encode()) > 73:
         cut = 73
@@ -970,6 +979,17 @@ def _fold(line: str) -> str:
 
 def _ics_dt(dt: datetime, tz_name: str, all_day: bool) -> tuple[str, str]:
     """(property suffix, value) for DTSTART/DTEND."""
+    # FIX14-BACKEND: TZID is interpolated into the property line;
+    # a corrupt timezone value must never break out of it (or
+    # crash the export) — anything that is not a plain zone name
+    # exports as UTC.
+    if not tz_name or not re.fullmatch(r"[A-Za-z0-9/_+.-]{1,64}", tz_name):
+        tz_name = "UTC"
+    else:
+        try:
+            zone(tz_name)
+        except CalendarError:
+            tz_name = "UTC"
     aware = dt.replace(tzinfo=UTC)
     if all_day:
         local = aware.astimezone(zone(tz_name))
@@ -986,7 +1006,8 @@ def export_ics(events: list[CalendarEvent]) -> str:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     for ev in events:
         lines.append("BEGIN:VEVENT")
-        lines.append(f"UID:{ev.external_uid or f'sangam-{ev.id}@sangam'}")
+        lines.append(
+            f"UID:{_escape_ics(ev.external_uid or f'sangam-{ev.id}@sangam')}")
         lines.append(f"DTSTAMP:{stamp}")
         suffix, value = _ics_dt(ev.starts_at, ev.timezone, ev.all_day)
         lines.append(f"DTSTART{suffix}:{value}")

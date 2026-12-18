@@ -66,8 +66,10 @@ def _parse_failure_reason(skill_file: Path) -> str:
     if not match:
         return "unterminated YAML frontmatter (no closing ---)"
     try:
-        metadata = yaml.safe_load(match.group(1)) or {}
-    except yaml.YAMLError as exc:
+        from ..yaml_safety import safe_load_bounded
+
+        metadata = safe_load_bounded(match.group(1)) or {}
+    except (ValueError, yaml.YAMLError) as exc:
         return f"invalid YAML frontmatter: {exc}"
     if not isinstance(metadata, dict):
         return "frontmatter is not a mapping"

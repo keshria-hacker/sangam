@@ -149,8 +149,12 @@ def _parse_conformance_frontmatter(text: str) -> tuple[dict | None, str | None, 
         return None, None, "SKILL.md has no YAML frontmatter"
     try:
         _, fm, body = text.split("---", 2)
-        data = yaml.safe_load(fm) or {}
-    except yaml.YAMLError as exc:
+        from ..yaml_safety import safe_load_bounded
+
+        data = safe_load_bounded(fm) or {}
+    except (ValueError, yaml.YAMLError) as exc:
+        # Unterminated frontmatter (split ValueError) and alias
+        # bombs are a frontmatter error, not a crash (FIX14).
         return None, None, f"Frontmatter YAML error: {exc}"
     if not isinstance(data, dict):
         return None, None, "frontmatter is not a mapping"
