@@ -71,6 +71,7 @@ from ..workflows import (
     NoModelAvailable,
     WorkflowError,
     ai_assist,
+    pat_dangerous_nodes,
     test_single_node,
     validate_workflow_trigger,
     _existing_idempotent_run,
@@ -765,8 +766,40 @@ async def external_job(prompt_id: str, db: AsyncSession = Depends(get_db),
             detail=f"Could not reach your graph server ({type(exc).__name__})") from exc
 
 
+def _pat_workflow_guard(request: Request, definition: dict,
+                        trigger: str, enabled: bool) -> bool:
+    """FIX13-SEC: a PAT may draft a benign manual workflow for the
+    owner to review. It may not plant send/skill/agent/file-write/
+    external-notify/sub-workflow/saved-secret steps, nor enable a
+    scheduled/event trigger (persistence that outlives the token).
+    Returns True when the caller is a PAT (create then withholds
+    the webhook credential, so the token cannot run its own draft
+    through the public webhook either)."""
+    from ..account_security import request_is_pat
+
+    if not request_is_pat(request):
+        return False
+    if enabled and trigger != "manual":
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot enable a scheduled or event "
+                   "workflow — save it disabled for the owner to "
+                   "review and switch on.")
+    dangerous = pat_dangerous_nodes(definition)
+    if dangerous:
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot save a workflow with "
+                   "send/skill/agent/file-write/external-notify/"
+                   "sub-workflow/saved-secret steps "
+                   f"({', '.join(dangerous[:5])}) — the owner must "
+                   "add those in a signed-in session.")
+    return True
+
+
 @router.post("/workflows", status_code=201)
-async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(get_db),
+async def create_workflow(payload: WorkflowCreateIn, request: Request,
+                          db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     try:
         validate_definition(payload.definition)
@@ -775,11 +808,18 @@ async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(
     err = validate_workflow_trigger(payload.trigger)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    via_pat = _pat_workflow_guard(
+        request, payload.definition, payload.trigger, payload.enabled)
     shown_once: dict = {}
 
     async def _produce():
         raw_token, token_hash = _new_webhook_token()
-        raw_secret, stored_secret = _new_webhook_secret()
+        if via_pat:
+            # Minted but never shown: the token that drafted this
+            # workflow must not hold a credential that runs it.
+            raw_secret, stored_secret = None, _mint_unshown_webhook_secret()
+        else:
+            raw_secret, stored_secret = _new_webhook_secret()
         wf = Workflow(
             id=f"wf-{uuid.uuid4().hex[:12]}",
             user_id=user.id,
@@ -797,9 +837,11 @@ async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(
         await db.commit()
         await db.refresh(wf)
         out = _wf_out(wf)
-        shown_once["webhook_token"] = raw_token
-        shown_once["webhook_secret"] = raw_secret
-        shown_once["webhook_url"] = f"/api/workflows/{wf.id}/webhook?token={raw_token}"
+        if not via_pat:
+            shown_once["webhook_token"] = raw_token
+            shown_once["webhook_secret"] = raw_secret
+            shown_once["webhook_url"] = (
+                f"/api/workflows/{wf.id}/webhook?token={raw_token}")
         return out
 
     return await run_create_once(
@@ -824,7 +866,8 @@ async def get_workflow(workflow_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.put("/workflows/{workflow_id}")
-async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSession = Depends(get_db),
+async def update_workflow(workflow_id: str, payload: WorkflowIn, request: Request,
+                          db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     """Update a workflow; a changed definition bumps the version, so
     runs stay attributable to the definition that produced them."""
@@ -845,6 +888,8 @@ async def update_workflow(workflow_id: str, payload: WorkflowIn, db: AsyncSessio
     err = validate_workflow_trigger(payload.trigger)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    _pat_workflow_guard(
+        request, payload.definition, payload.trigger, payload.enabled)
     changed = loads_or(seen[1], {}) != payload.definition
     if changed:
         await _snapshot_version(db, wf)
@@ -1584,6 +1629,7 @@ async def list_workflow_versions(workflow_id: str, db: AsyncSession = Depends(ge
 
 @router.post("/workflows/{workflow_id}/versions/{version_id}/restore")
 async def restore_workflow_version(workflow_id: str, version_id: str,
+                                   request: Request,
                                    db: AsyncSession = Depends(get_db),
                                    user=Depends(get_current_user)):
     wf = await _get_owned_workflow(db, user, workflow_id)
@@ -1595,6 +1641,9 @@ async def restore_workflow_version(workflow_id: str, version_id: str,
         validate_definition(definition)
     except WorkflowError as exc:
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
+    # FIX13-SEC: restoring a dangerous definition into a live
+    # workflow is the same plant as saving it directly.
+    _pat_workflow_guard(request, definition, wf.trigger, wf.enabled)
     await _snapshot_version(db, wf)  # restoring is itself undoable
     wf.name = row.name or wf.name
     wf.definition_json = json.dumps(definition)

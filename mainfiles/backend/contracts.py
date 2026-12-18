@@ -201,6 +201,62 @@ _SECRET_PATTERNS = [
     re.compile(r"\$(?:1|5|6|y|apr1|sha1)\$[^\s:$]{1,64}\$[./A-Za-z0-9]{10,}"),
     re.compile(r"(?i)((?:PHPSESSID|_authToken|authToken)\s*=\s*)[^\s;,]{8,}"),
     re.compile(r"(?i)([\"']?private[_\-]?key[_\-]?id[\"']?\s*[:=]\s*[\"']?)[A-Za-z0-9_\-]{8,}"),
+    # FIX13-SEC: shapes that still rode through bare — Discord bot
+    # tokens, AWS session tokens, Mapbox secret tokens, and the
+    # distinctive prefixes of Mailchimp/Vault/Doppler/Linear-oauth/
+    # Atlassian/Airtable/HubSpot/WooCommerce/Matrix/PlanetScale/
+    # Grafana/New Relic/Contentful/Notion-legacy/ClickUp/Cal.com/
+    # Trigger.dev/LangSmith/Pinecone/Tavily/Jina/Voyage/Firecrawl/
+    # Fireworks/ElevenLabs-style sk_/Cartesia/RunPod/Modal/
+    # Supabase-secret/PubNub/Terraform/Pulumi/1Password/MessageBird/
+    # Telnyx/ImageKit/W&B/Salesforce/Ghost/Zhipu/Fly-macaroon/
+    # Inngest/Asana. Mirrored in the other list.
+    re.compile(r"\b[A-Za-z0-9_\-]{24,30}\.[A-Za-z0-9_\-]{6}\.[A-Za-z0-9_\-]{27,}\b"),
+    re.compile(r"\bF[Qw]oGZXIv[A-Za-z0-9+/=]{40,}"),
+    re.compile(r"\bsk\.eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"\b[0-9a-f]{32}-us\d{1,2}\b"),
+    re.compile(r"\bhv[sb]\.[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bdp\.(?:st|sa|pt|ct|scim|audit)\.[A-Za-z0-9._\-]{20,}"),
+    re.compile(r"\blin_oauth_[A-Za-z0-9]{20,}"),
+    re.compile(r"\bATATT3xFfGF0[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bpat[A-Za-z0-9]{14}\.[0-9a-f]{64}\b"),
+    re.compile(r"\bpat-(?:na|eu|ap)\d-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    re.compile(r"\b(?:ck|cs)_[0-9a-f]{40}\b"),
+    re.compile(r"\bsyt_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bpscale_(?:tkn|pw|oauth)_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bglsa_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bNR(?:AK|AA)-[A-Z0-9]{20,}"),
+    re.compile(r"\bCFPAT-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bsecret_[A-Za-z0-9]{32,}"),
+    re.compile(r"\bpk_\d{8}[A-Z0-9]{20,}"),
+    re.compile(r"\bcal_live_[0-9a-f]{20,}"),
+    re.compile(r"\btr_(?:prod|dev|staging)_[A-Za-z0-9]{20,}"),
+    re.compile(r"\blsv2_(?:pt|sk)_[0-9a-f_]{20,}"),
+    re.compile(r"\bpcsk_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\btvly-(?:dev-)?[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bjina_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bpa-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"),
+    re.compile(r"\bfc-[0-9a-f]{32}\b"),
+    re.compile(r"\bfw_[A-Za-z0-9]{20,}"),
+    re.compile(r"\bsk_car_[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"\bsk_[A-Za-z0-9]{40,}"),
+    re.compile(r"\brpa_[A-Za-z0-9]{20,}"),
+    re.compile(r"\b(?:ak|as)-(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"),
+    re.compile(r"\bsb_secret_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\b(?:pub|sub|sec)-c-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    re.compile(r"\b[A-Za-z0-9_\-]{10,}\.atlasv1\.[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bpul-[0-9a-f]{40}\b"),
+    re.compile(r"\bops_eyJ[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\blive_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{24,}"),
+    re.compile(r"\bKEY[0-9A-Z]{24,}"),
+    re.compile(r"\bprivate_(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{24,}"),
+    re.compile(r"\bwandb_v1_[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\b00D[A-Za-z0-9]{12,15}![A-Za-z0-9._\-]{20,}"),
+    re.compile(r"\b[0-9a-f]{24}:[0-9a-f]{64}\b"),
+    re.compile(r"\b[0-9a-f]{32}\.[A-Za-z0-9]{16}\b"),
+    re.compile(r"\bFlyV1\s+fm[12]_[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"\bsignkey-(?:prod|test)-[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"\b1/\d{10,}:[0-9a-f]{32}\b"),
 ]
 
 

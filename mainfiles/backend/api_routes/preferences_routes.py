@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -297,9 +297,20 @@ class PersonalizationIn(BaseModel):
 
 
 @router.put("/user/personalization")
-async def put_personalization(payload: PersonalizationIn,
+async def put_personalization(payload: PersonalizationIn, request: Request,
                               db: AsyncSession = Depends(get_db),
                               current_user=Depends(get_current_user)):
+    # FIX13-SEC: custom CSS executes in the owner's browser; a PAT
+    # must not plant or enable it (the settings-blob guard's twin).
+    from ..account_security import request_is_pat
+
+    if request_is_pat(request) and (
+            payload.custom_css is not None
+            or payload.custom_css_enabled is not None):
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot change custom CSS — the "
+                   "owner must change it in a signed-in session.")
     from ..settings_blob import settings_write_lock
 
     async with settings_write_lock(current_user.id):

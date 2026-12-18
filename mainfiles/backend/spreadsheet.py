@@ -17240,6 +17240,9 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
     # Zip-bomb guard (P10-STRESS): check the archive's declared
     # uncompressed size before openpyxl expands anything — a 200 KB
     # file must not become a 200 MB shared-strings table in memory.
+    # FIX13-SEC: declared sizes are attacker-controlled, so actual
+    # inflation is stream-validated too before any parser (theme,
+    # palette, x14, openpyxl) reads a member.
     import zipfile  # noqa: PLC0415 — lazy, same reason
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -17250,6 +17253,18 @@ def import_xlsx(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — one branch pe
                 raise SpreadsheetError(
                     "That Excel file expands to too much data to "
                     "import safely.")
+            from .zip_safety import (
+                ZipSafetyError,
+                validate_actual_uncompressed,
+            )
+
+            try:
+                validate_actual_uncompressed(
+                    archive, MAX_XLSX_UNCOMPRESSED, 1_000)
+            except ZipSafetyError:
+                raise SpreadsheetError(
+                    "That Excel file expands to too much data to "
+                    "import safely.") from None
     except zipfile.BadZipFile as exc:
         raise SpreadsheetError("That Excel file could not be read.") from exc
     theme = _xlsx_theme_colours(data)
@@ -18355,20 +18370,38 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
             infos = archive.infolist()
             too_big = len(infos) > 1_000 or sum(
                 info.file_size for info in infos) > MAX_XLSX_UNCOMPRESSED
+            if not too_big:
+                # FIX13-SEC: actual inflation, not the declared
+                # sizes, must fit the budget before any member read.
+                from .zip_safety import (
+                    ZipSafetyError,
+                    read_member_capped,
+                    validate_actual_uncompressed,
+                )
+
+                try:
+                    validate_actual_uncompressed(
+                        archive, MAX_XLSX_UNCOMPRESSED, 1_000)
+                except ZipSafetyError:
+                    too_big = True
             if not too_big and "content.xml" in archive.namelist():
-                content = archive.read("content.xml")
+                content = read_member_capped(
+                    archive, "content.xml", MAX_XLSX_UNCOMPRESSED)
                 if "settings.xml" in archive.namelist():
-                    settings_content = archive.read("settings.xml")
+                    settings_content = read_member_capped(
+                        archive, "settings.xml", MAX_XLSX_UNCOMPRESSED)
                 if "styles.xml" in archive.namelist():
                     # Conditional-format apply styles live here in
                     # LibreOffice files (P24-OFFICE).
-                    styles_content = archive.read("styles.xml")
+                    styles_content = read_member_capped(
+                        archive, "styles.xml", MAX_XLSX_UNCOMPRESSED)
                 # Embedded chart subdocuments ("Object 1/content.xml").
                 for info in infos:
                     if info.filename.endswith("/content.xml") \
                             and info.filename != "content.xml":
                         chart_objects[info.filename.rsplit(
-                            "/", 1)[0]] = archive.read(info.filename)
+                            "/", 1)[0]] = read_member_capped(
+                                archive, info, MAX_XLSX_UNCOMPRESSED)
     except Exception as exc:
         raise SpreadsheetError("That ODS file could not be read.") from exc
     if too_big:

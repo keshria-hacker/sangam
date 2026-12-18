@@ -62,6 +62,19 @@ def _hash_password(password: str, salt: str) -> str:
     return hashlib.scrypt(password.encode("utf-8"), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex()
 
 
+async def _hash_password_async(password: str, salt: str) -> str:
+    """scrypt off the event loop (FIX13-SEC).
+
+    One hash measured ~400 ms on this VM; run inline it froze the
+    whole app (chat streaming included) per login attempt, and an
+    unauthenticated caller rotating usernames — each unknown user
+    burns the dummy hash too — could keep the loop saturated
+    indefinitely despite the per-username lockout. Worker threads
+    keep the cost where it belongs: on the attempt, not the app.
+    """
+    return await asyncio.to_thread(_hash_password, password, salt)
+
+
 # Fixed salt for the unknown-user timing burn in login() — the
 # result is discarded; only the scrypt cost matters.
 _DUMMY_SALT = "00" * 16
@@ -173,12 +186,16 @@ async def verify_csrf(request: Request) -> None:
 
 
 async def _clean_expired_sessions(db: AsyncSession) -> None:
-    """Remove stale sessions so the sessions table stays lean."""
-    result = await db.execute(
-        select(AuthSession).where(AuthSession.expires_at <= datetime.now(UTC))
-    )
-    for session in result.scalars().all():
-        await db.delete(session)
+    """Remove stale sessions so the sessions table stays lean.
+
+    FIX13-SEC: one bulk DELETE — this runs on every login/register
+    and used to load + delete row by row."""
+    from sqlalchemy import delete as _delete
+
+    await db.execute(
+        _delete(AuthSession).where(
+            AuthSession.expires_at <= datetime.now(UTC))
+        .execution_options(synchronize_session=False))
     await db.commit()
 
 
@@ -253,6 +270,31 @@ async def _create_session(user: User, db: AsyncSession, response: Response | Non
     return out
 
 
+async def _touch_last_used(db: AsyncSession, row) -> None:
+    """Best-effort ``last_used_at`` touch, throttled (FIX13-SEC).
+
+    Every PAT/device request used to COMMIT a write before the
+    handler even ran — write amplification and SQLite lock
+    contention on the hot auth path for a display timestamp.
+    Once a minute is plenty; a failed write never fails the
+    request."""
+    now = datetime.now(UTC)
+    last = getattr(row, "last_used_at", None)
+    if last is not None:
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=UTC)
+        if (now - last).total_seconds() < 60:
+            return
+    try:
+        row.last_used_at = now
+        await db.commit()
+    except Exception:
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+
+
 async def get_current_user(
     request: Request,
     authorization: str | None = Header(default=None),
@@ -324,15 +366,7 @@ async def get_current_user(
                 detail="This API token does not have permission for that action "
                 f"(scope: {', '.join(str(s) for s in scopes)}).",
             )
-        try:
-            pat.last_used_at = datetime.now(UTC)
-            await db.commit()
-        except Exception:
-            # Best-effort touch: a failed write must never fail the request.
-            try:
-                await db.rollback()
-            except Exception:
-                pass
+        await _touch_last_used(db, pat)
         pat_user = await db.get(User, pat.user_id)
         if pat_user is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")
@@ -378,15 +412,7 @@ async def get_current_user(
             lan_on = False
     if not lan_on:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="lan_disabled")
-    try:
-        device.last_used_at = datetime.now(UTC)
-        await db.commit()
-    except Exception:
-        # Best-effort touch: a failed write must never fail the request.
-        try:
-            await db.rollback()
-        except Exception:
-            pass
+    await _touch_last_used(db, device)
     user = await db.get(User, device.user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")
@@ -460,7 +486,7 @@ async def _register_first_account(credentials, response, db, request):
     user = User(
         username=credentials.username.strip(),
         password_salt=salt,
-        password_hash=_hash_password(credentials.password, salt),
+        password_hash=await _hash_password_async(credentials.password, salt),
     )
     db.add(user)
     await db.flush()
@@ -495,9 +521,9 @@ async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSes
         # user" ~10x faster than "wrong password" (measured 85 ms
         # vs 883 ms), a username-enumeration timing oracle behind
         # the deliberately vague message.
-        _hash_password(credentials.password, _DUMMY_SALT)
+        await _hash_password_async(credentials.password, _DUMMY_SALT)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
-    if not hmac.compare_digest(user.password_hash, _hash_password(credentials.password, user.password_salt)):
+    if not hmac.compare_digest(user.password_hash, await _hash_password_async(credentials.password, user.password_salt)):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
 
     # P7-2 two-factor gate: only revealed after a correct password, so
@@ -543,7 +569,9 @@ async def change_password(payload: ChangePasswordIn, request: Request,
     revokes paired devices + personal API tokens minted under the
     old password (FIX7-SEC)."""
     if not hmac.compare_digest(
-            user.password_hash, _hash_password(payload.current_password, user.password_salt)):
+            user.password_hash,
+            await _hash_password_async(payload.current_password,
+                                       user.password_salt)):
         raise HTTPException(401, "Current password is incorrect.")
     pw = payload.new_password
     if len(pw) < 10:
@@ -554,10 +582,12 @@ async def change_password(payload: ChangePasswordIn, request: Request,
         raise HTTPException(422, "Password must contain at least one lowercase letter.")
     if not any(c.isdigit() for c in pw):
         raise HTTPException(422, "Password must contain at least one digit.")
-    if hmac.compare_digest(user.password_hash, _hash_password(pw, user.password_salt)):
+    if hmac.compare_digest(
+            user.password_hash,
+            await _hash_password_async(pw, user.password_salt)):
         raise HTTPException(422, "New password must differ from the current password.")
     user.password_salt = secrets.token_hex(16)
-    user.password_hash = _hash_password(pw, user.password_salt)
+    user.password_hash = await _hash_password_async(pw, user.password_salt)
     current_token = request.cookies.get(AUTH_COOKIE_NAME)
     if not current_token and authorization and authorization.lower().startswith("bearer "):
         current_token = authorization[7:].strip()
@@ -642,7 +672,7 @@ async def forgot_password(payload: ForgotPasswordIn, db: AsyncSession = Depends(
         # the real-user path writes a token row and logs; without
         # a comparable burn the vague message still leaks account
         # existence through response time (login precedent).
-        _hash_password(payload.username.strip(), _DUMMY_SALT)
+        await _hash_password_async(payload.username.strip(), _DUMMY_SALT)
     if user is None:
         # Deliberately vague — don't reveal whether the username
         # exists. In trusted-loopback development the old wording
@@ -729,12 +759,26 @@ async def reset_password(payload: ResetPasswordIn, db: AsyncSession = Depends(ge
     if user is None:
         raise HTTPException(400, "User not found.")
 
+    # FIX13-SEC: claim the token atomically before doing the work.
+    # Read-check-write let two concurrent resets with the same
+    # token both pass used=False and both set a password (last
+    # writer wins, the other caller told it succeeded).
+    from sqlalchemy import update as _update
+
+    claim = await db.execute(
+        _update(PasswordResetToken)
+        .where(PasswordResetToken.id == reset_token.id,
+               PasswordResetToken.used.is_(False),
+               PasswordResetToken.expires_at > now)
+        .values(used=True)
+        .execution_options(synchronize_session=False))
+    if not claim.rowcount:
+        await db.rollback()
+        raise HTTPException(400, "Invalid or expired reset token.")
+
     # Rotate the salt and hash the new password
     user.password_salt = secrets.token_hex(16)
-    user.password_hash = _hash_password(pw, user.password_salt)
-
-    # Mark the token as single-use — no replay attacks
-    reset_token.used = True
+    user.password_hash = await _hash_password_async(pw, user.password_salt)
 
     # Invalidate ALL existing sessions so every client must re-login
     result = await db.execute(
