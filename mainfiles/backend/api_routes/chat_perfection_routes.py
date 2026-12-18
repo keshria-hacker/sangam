@@ -26,7 +26,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import llm
@@ -39,7 +39,7 @@ from ..chat_perfection import (
 )
 from ..config import settings
 from ..json_store import atomic_write_bytes
-from ..database import get_db
+from ..database import AsyncSessionLocal, get_db
 from ..models import Chat, Message, UserPreference
 from .common import content_disposition, router, visible_chat_scope
 
@@ -72,6 +72,70 @@ def _message_out(message: Message) -> dict:
     return {"id": message.id, "content": message.content, "model": message.model,
             "edited_at": generation.get("edited_at"),
             "versions": message_versions(generation)}
+
+
+async def _collect_own_session(model_id: str, messages: list[dict],
+                               user_id: str) -> str:
+    """One completion on its OWN session (FIX15-BACKEND).
+
+    Multi-ask/drafts run legs in parallel with asyncio.gather;
+    sharing the request session across legs is concurrent use of
+    one AsyncSession, which SQLAlchemy forbids — legs failed
+    intermittently with session-state errors instead of answers.
+    The compare route already gives each leg its own session."""
+    async with AsyncSessionLocal() as leg_db:
+        return await _collect_completion(
+            model_id, messages, leg_db, user_id)
+
+
+def _plain_model_error(exc: Exception) -> str:
+    """Provider error text, secret-scrubbed (FIX15-BACKEND: the
+    side/multi/draft/rewrite paths returned raw provider text,
+    credentialed URLs included; compare already sanitised)."""
+    return llm.sanitize_error(str(exc))[:500]
+
+
+async def _write_message(db: AsyncSession, chat: Chat, message: Message,
+                         *, content: str | None, generation: dict,
+                         model: str | None = None) -> None:
+    """Conditional message write (FIX15-BACKEND).
+
+    Edit/restore/rewrite/favourite read the row, then wrote it
+    back unconditionally: a concurrent change in between (an
+    edit landing while a rewrite was generating) was overwritten
+    and its version lost. The write now only lands on the exact
+    content+generation read; the loser gets a plain 409 and
+    nothing is clobbered."""
+    old_content, old_generation = message.content, message.generation_json
+    values: dict = {"generation_json": json.dumps(generation)}
+    if content is not None:
+        values["content"] = content
+    if model is not None:
+        values["model"] = model
+    result = await db.execute(
+        update(Message)
+        .where(Message.id == message.id,
+               Message.chat_id == chat.id,
+               Message.content.is_(None) if old_content is None
+               else Message.content == old_content,
+               Message.generation_json.is_(None)
+               if old_generation is None
+               else Message.generation_json == old_generation)
+        .values(**values)
+        .execution_options(synchronize_session=False))
+    if result.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This reply changed while you were working on "
+                   "it. Reload the chat and try again.")
+    if content is not None:
+        message.content = content
+    message.generation_json = values["generation_json"]
+    if model is not None:
+        message.model = model
+    chat.updated_at = datetime.now(UTC)
+    await db.commit()
 
 
 # ------------------------------------------------- edit / restore versions
@@ -108,10 +172,8 @@ async def edit_assistant_message(chat_id: str, message_id: str,
                               content=message.content or "",
                               model=message.model, reason="edited")
     generation["edited_at"] = datetime.now(UTC).isoformat()
-    message.content = new_content
-    message.generation_json = json.dumps(generation)
-    chat.updated_at = datetime.now(UTC)
-    await db.commit()
+    await _write_message(db, chat, message, content=new_content,
+                         generation=generation)
     return _message_out(message)
 
 
@@ -137,12 +199,9 @@ async def restore_message_version(chat_id: str, message_id: str,
     generation = push_version(generation, content=message.content or "",
                               model=message.model, reason="restored")
     generation.pop("edited_at", None)
-    message.content = chosen["content"]
-    if chosen.get("model"):
-        message.model = chosen["model"]
-    message.generation_json = json.dumps(generation)
-    chat.updated_at = datetime.now(UTC)
-    await db.commit()
+    await _write_message(db, chat, message, content=chosen["content"],
+                         generation=generation,
+                         model=chosen.get("model") or None)
     return _message_out(message)
 
 
@@ -197,8 +256,10 @@ async def side_ask(chat_id: str, payload: SideAskIn,
     try:
         answer = await _collect_completion(model_id, messages, db, current_user.id)
     except Exception as exc:  # noqa: BLE001 — surface a plain failure
-        raise HTTPException(status_code=502,
-                            detail=f"The model did not answer: {exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"The model did not answer: "
+                   f"{_plain_model_error(exc)}") from exc
     if not answer:
         raise HTTPException(status_code=502, detail="The model returned an empty answer.")
     return {"answer": answer, "model": model_id, "saved": False}
@@ -226,13 +287,15 @@ async def multi_ask(chat_id: str, payload: MultiAskIn,
 
     async def ask(model_id: str) -> dict:
         try:
-            answer = await _collect_completion(
-                model_id, [*context, {"role": "user", "content": payload.content}],
-                db, current_user.id)
+            answer = await _collect_own_session(
+                model_id,
+                [*context, {"role": "user", "content": payload.content}],
+                current_user.id)
             return {"model": model_id, "answer": answer,
                     "error": None if answer else "The model returned an empty answer."}
         except Exception as exc:  # noqa: BLE001 — per-tab failure
-            return {"model": model_id, "answer": "", "error": str(exc)}
+            return {"model": model_id, "answer": "",
+                    "error": _plain_model_error(exc)}
 
     results = await asyncio.gather(*(ask(m) for m in model_ids))
     return {"results": results, "saved": False}
@@ -552,8 +615,8 @@ async def set_message_favourite(chat_id: str, message_id: str,
         raise HTTPException(status_code=404, detail="Message not found")
     generation = parse_generation(message.generation_json)
     generation["favourite"] = payload.favourite
-    message.generation_json = json.dumps(generation)
-    await db.commit()
+    await _write_message(db, chat, message, content=None,
+                         generation=generation)
     return {"message_id": message.id, "favourite": payload.favourite}
 
 
@@ -588,8 +651,10 @@ async def rewrite_message(chat_id: str, message_id: str, payload: RewriteIn,
              f"{instruction}\n\n---\n{message.content or ''}"},
         ], db, current_user.id)
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502,
-                            detail=f"The model did not answer: {exc}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"The model did not answer: "
+                   f"{_plain_model_error(exc)}") from exc
     if not answer:
         raise HTTPException(status_code=502,
                             detail="The model returned an empty rewrite.")
@@ -597,11 +662,8 @@ async def rewrite_message(chat_id: str, message_id: str, payload: RewriteIn,
                               content=message.content or "",
                               model=message.model,
                               reason=f"rewrite:{payload.style}")
-    message.content = answer
-    message.model = model_id
-    message.generation_json = json.dumps(generation)
-    chat.updated_at = datetime.now(UTC)
-    await db.commit()
+    await _write_message(db, chat, message, content=answer,
+                         generation=generation, model=model_id)
     return _message_out(message)
 
 
@@ -631,15 +693,15 @@ async def message_drafts(chat_id: str, message_id: str, payload: DraftsIn,
 
     async def draft(n: int) -> dict:
         try:
-            answer = await _collect_completion(model_id, [
+            answer = await _collect_own_session(model_id, [
                 {"role": "system", "content":
                  f"Write draft {n + 1} of the reply: a genuinely "
                  "different take, same facts. Return only the reply."},
-                *context], db, current_user.id)
+                *context], current_user.id)
             return {"draft": answer,
                     "error": None if answer else "Empty draft."}
         except Exception as exc:  # noqa: BLE001 — per-draft failure
-            return {"draft": "", "error": str(exc)}
+            return {"draft": "", "error": _plain_model_error(exc)}
 
     results = await asyncio.gather(
         *(draft(i) for i in range(payload.count)))

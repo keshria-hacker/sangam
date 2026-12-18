@@ -361,14 +361,21 @@ async def create_voice_note(
         raise HTTPException(
             status_code=422,
             detail="Voice notes must be webm, wav, mp3, ogg or m4a audio")
+    # FIX15-BACKEND: validate the language hint exactly like STT,
+    # and BEFORE saving — an invalid hint used to save the note
+    # anyway and pass the junk value to the engine.
+    hint = (language or "").strip().lower()
+    if hint in ("", "auto"):
+        hint = None
+    elif not (2 <= len(hint) <= 5 and hint.replace("-", "").isalpha()):
+        raise HTTPException(
+            status_code=422,
+            detail="language must be an ISO code like 'en' or 'auto'")
     data = await _read_audio_upload(file)
     from .media_routes import save_media_file
 
     attachment = save_media_file(data, filename, mime_by_ext[ext],
                                  owner_id=user.id)
-    hint = (language or "").strip().lower() or None
-    if hint == "auto":
-        hint = None
     transcript, note = None, None
     try:
         async with _local_engine_scope(request, db):
