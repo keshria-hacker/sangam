@@ -5430,7 +5430,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (btnRect.top - more.offsetHeight < 8) {
             more.classList.add('composer-more-down');
           }
-          if (more.getBoundingClientRect().left < 8) {
+          // FIX11-CHATBOX: a menu 5px from the edge is on-screen;
+          // flipping it left-aligned pushed its right edge flush to
+          // the viewport at 320px. Flip only when truly clipped.
+          if (more.getBoundingClientRect().left < 4) {
             more.classList.add('composer-more-left');
           }
         }
