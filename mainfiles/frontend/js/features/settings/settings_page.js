@@ -494,7 +494,7 @@ export function renderSettingsPage(bodyEl) {
 
   bodyEl.innerHTML = `
     <div class="sp-page">
-      <aside class="sp-sidebar">
+      <aside class="sp-sidebar" aria-label="Settings list">
         <div class="sp-search">
           <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
           <input type="search" id="spSearchInput" class="provider-key-input" placeholder="Search settings…" aria-label="Search settings" aria-controls="spList">
@@ -970,10 +970,19 @@ export function renderSettingsPage(bodyEl) {
   // Usage, Evaluation tasks, Writing cleanup) lands on its new home
   // without a special case here.
   registerSectionActivator('settings', bodyEl, (section) => {
-    if (section === 'models') showCategory('models', 'model-catalog');
-    else {
+    // FIX3-SCREENS-SMOOTH: re-opening the section already shown must
+    // not re-render the whole list or wipe a typed settings search
+    // (showCategory clears the query). Tab switches away and back
+    // lost the person's words and paid a full re-render each time.
+    if (section === 'models') {
+      if (activeCategory !== 'models' || activeSection !== 'model-catalog') {
+        showCategory('models', 'model-catalog');
+      }
+    } else {
       const target = CUSTOM_SECTIONS.find(({ id }) => id === section);
-      if (target) showCategory(target.category, target.id);
+      if (target && (activeCategory !== target.category || activeSection !== target.id)) {
+        showCategory(target.category, target.id);
+      }
     }
   });
 

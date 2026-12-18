@@ -304,7 +304,14 @@ def _empty_metadata() -> dict:
             # link destinations the page publishes.
             "author_url": "", "help_url": "",
             "search_url": "", "search_title": "",
-            "manifest_url": ""}
+            "manifest_url": "",
+            # P51-EXTRACT-RAG: icon/pingback/webmention/
+            # me/privacy/terms link destinations the page
+            # publishes, stated and never fetched.
+            "icon_url": "", "apple_touch_icon_url": "",
+            "pingback_url": "", "webmention_url": "",
+            "me_url": "", "privacy_policy_url": "",
+            "terms_of_service_url": ""}
 
 
 def _result(kind: str, url: str, title: str, markdown: str, **extra) -> dict:
@@ -1065,6 +1072,13 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
     search_url = ""
     search_title = ""
     manifest_url = ""
+    icon_url = ""
+    apple_touch_icon_url = ""
+    pingback_url = ""
+    webmention_url = ""
+    me_url = ""
+    privacy_policy_url = ""
+    terms_of_service_url = ""
     redirect_url = ""
     prev_url = ""
     next_url = ""
@@ -1110,6 +1124,34 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
             elif "manifest" in rels and absolute \
                     and not manifest_url:
                 manifest_url = absolute
+            # P51-EXTRACT-RAG: an icon/pingback/webmention/
+            # me/privacy/terms link is a published
+            # destination; dropping it lost where the page
+            # says its icon, pingback/webmention endpoint,
+            # identity profile, privacy policy and terms
+            # live. Stated as metadata, never fetched.
+            # Stylesheet/preload/preconnect stay out: they
+            # are rendering/connection hints, not published
+            # destinations (the P50 preconnect pin).
+            elif "apple-touch-icon" in rels and absolute \
+                    and not apple_touch_icon_url:
+                apple_touch_icon_url = absolute
+            elif "icon" in rels and absolute and not icon_url:
+                icon_url = absolute
+            elif "pingback" in rels and absolute \
+                    and not pingback_url:
+                pingback_url = absolute
+            elif "webmention" in rels and absolute \
+                    and not webmention_url:
+                webmention_url = absolute
+            elif "me" in rels and absolute and not me_url:
+                me_url = absolute
+            elif "privacy-policy" in rels and absolute \
+                    and not privacy_policy_url:
+                privacy_policy_url = absolute
+            elif "terms-of-service" in rels and absolute \
+                    and not terms_of_service_url:
+                terms_of_service_url = absolute
             # P41-EXTRACT-RAG: prev/next series navigation is
             # published structure; dropping it lost where this
             # page sits in its series. Stated, never fetched.
@@ -1461,6 +1503,13 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
         "search_url": search_url,
         "search_title": search_title,
         "manifest_url": manifest_url,
+        "icon_url": icon_url,
+        "apple_touch_icon_url": apple_touch_icon_url,
+        "pingback_url": pingback_url,
+        "webmention_url": webmention_url,
+        "me_url": me_url,
+        "privacy_policy_url": privacy_policy_url,
+        "terms_of_service_url": terms_of_service_url,
         "alternates": alternates,
         "open_graph": open_graph,
         "twitter": twitter,
@@ -1492,10 +1541,11 @@ def _metadata(  # noqa: PLR0912, PLR0915 — one branch per metadata source
 
 # ------------------------------------------------------------- markdown
 
-def _srcset_best(srcset: str) -> str:
-    """Largest candidate of a srcset (width descriptor wins, then
-    density, then the last candidate)."""
-    best_url, best_score = "", -1.0
+def _srcset_candidates(srcset: str) -> list:
+    """Every (url, descriptor) candidate of a srcset, as
+    published (P51-EXTRACT-RAG: only the chosen variant
+    stated, so the other published sizes and their
+    conditions vanished - the P50 leftover)."""
     # URLs may contain commas (CDN transforms like w_400,h_300), so
     # tokenise as browsers do: a URL runs to whitespace, a trailing
     # comma ends the candidate, descriptors follow the URL.
@@ -1511,6 +1561,14 @@ def _srcset_best(srcset: str) -> str:
         descriptor = (match.group(2) or "").strip()
         candidates.append((url, descriptor))
         rest = rest[match.end():]
+    return candidates
+
+
+def _srcset_best(srcset: str) -> str:
+    """Largest candidate of a srcset (width descriptor wins, then
+    density, then the last candidate)."""
+    best_url, best_score = "", -1.0
+    candidates = _srcset_candidates(srcset)
     for url, descriptor_text in candidates:
         if not url:
             continue
@@ -1550,6 +1608,61 @@ def _image_alt(node) -> str:
         return ""
     return (node.attrs.get("alt") or "").strip() or \
         (node.attrs.get("title") or "").strip()
+
+
+def _image_variant_suffix(groups, base_url: str,
+                          chosen: str) -> str:
+    """Other published image variants, labelled (P51).
+
+    groups is [(srcset, condition)] for each <source>/<img>;
+    the chosen variant states as the image itself, every
+    other candidate states beside it with its descriptor
+    and media/type/sizes condition, never loaded. The cap
+    states its true total."""
+    chosen_url = _http_url(base_url, chosen) or chosen
+    entries = []
+    marked_chosen = False
+    for srcset, condition in groups:
+        for url, descriptor in _srcset_candidates(srcset):
+            absolute = _http_url(base_url, url)
+            if not absolute:
+                continue
+            label = descriptor or "variant"
+            entry = f"[{label}]({absolute})"
+            marks = []
+            if absolute == chosen_url and not marked_chosen:
+                marked_chosen = True
+                marks.append("chosen")
+            if condition:
+                marks.append(condition)
+            if marks:
+                entry += " (" + "; ".join(marks) + ")"
+            if entry not in entries:
+                entries.append(entry)
+    if len(entries) < 2:
+        return ""
+    shown = entries[:10]
+    text = " (Image sizes: " + ", ".join(shown)
+    if len(entries) > len(shown):
+        text += f", and {len(entries) - len(shown)} more sizes"
+    return text + ")"
+
+
+def _image_dimension_suffix(node) -> str:
+    """Published width/height beside the image (P51: the
+    dimensions stated only in the images list, so the
+    markdown reader never saw the image's size)."""
+    if node is None:
+        return ""
+    width = " ".join((node.attrs.get("width") or "").split())
+    height = " ".join((node.attrs.get("height") or "").split())
+    if width and height:
+        return f" ({width} x {height})"
+    if width:
+        return f" (width {width})"
+    if height:
+        return f" (height {height})"
+    return ""
 
 
 def _media_label(node: _Node) -> str:
@@ -1763,7 +1876,12 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
                                   or "subtitles").strip().lower()
                     if track_kind not in (
                             "captions", "subtitles",
-                            "chapters", "descriptions"):
+                            "chapters", "descriptions",
+                            # P51-EXTRACT-RAG: a transcript
+                            # track is the audio's published
+                            # text; it vanished whole beside
+                            # a video's captions.
+                            "transcript"):
                         continue
                     track_url = _http_url(
                         base_url,
@@ -1844,6 +1962,15 @@ def _inline(  # noqa: PLR0912, PLR0915 — one branch per inline element kind
             if src:
                 rendered = (f"![{_image_alt(child)}]"
                             f"({urljoin(base_url, src)})")
+                rendered += _image_dimension_suffix(child)
+                sizes = " ".join(
+                    (child.attrs.get("sizes") or "").split())
+                rendered += _image_variant_suffix(
+                    [(child.attrs.get("srcset") or "",
+                      f"sizes: {sizes}" if sizes else ""),
+                     (child.attrs.get("data-srcset") or "",
+                      f"sizes: {sizes}" if sizes else "")],
+                    base_url, src)
                 # P45-EXTRACT-RAG: a longdesc is the
                 # image's published long description,
                 # stated as a link and never fetched; a
@@ -1886,6 +2013,35 @@ def _picture_markdown(node: _Node, base_url: str) -> str:
         return ""
     alt = _image_alt(img)
     rendered = f"![{alt}]({urljoin(base_url, src)})"
+    rendered += _image_dimension_suffix(img)
+    # P51-EXTRACT-RAG: every <source> variant and the
+    # fallback <img> srcset state beside the chosen one,
+    # with the media/type/sizes condition each was
+    # published under (the P50 leftover); none is loaded.
+    groups = []
+    for desc in _walk(node):
+        if desc.tag != "source":
+            continue
+        condition_parts = []
+        media = " ".join((desc.attrs.get("media") or "").split())
+        if media:
+            condition_parts.append(f"media: {media}")
+        source_type = " ".join(
+            (desc.attrs.get("type") or "").split())
+        if source_type:
+            condition_parts.append(f"type: {source_type}")
+        sizes = " ".join((desc.attrs.get("sizes") or "").split())
+        if sizes:
+            condition_parts.append(f"sizes: {sizes}")
+        groups.append((desc.attrs.get("srcset") or "",
+                       "; ".join(condition_parts)))
+    if img is not None:
+        sizes = " ".join((img.attrs.get("sizes") or "").split())
+        groups.append((img.attrs.get("srcset") or "",
+                       f"sizes: {sizes}" if sizes else ""))
+        groups.append((img.attrs.get("data-srcset") or "",
+                       f"sizes: {sizes}" if sizes else ""))
+    rendered += _image_variant_suffix(groups, base_url, src)
     longdesc = _http_url(
         base_url,
         (img.attrs.get("longdesc") or "") if img is not None
@@ -2698,6 +2854,18 @@ def _form_lines(node: _Node) -> list[str]:  # noqa: PLR0915 — one branch per c
                         + notes_for(child, label,
                                     fieldset_disabled))
                 continue
+            if child.tag in ("progress", "meter"):
+                # P51-EXTRACT-RAG: a progress/meter inside a
+                # form vanished whole (the inline form
+                # stated it, P36); its published value is
+                # part of the form's stated result.
+                value = _meter_text(child)
+                label = label_for(child, child_wrapping)
+                if value or label:
+                    lines.append(
+                        f"- {label}: {value}".rstrip()
+                        if label else f"- {value}")
+                continue
             if child.tag == "datalist":
                 continue  # stated on its input's line
             if child.tag == "output":
@@ -3073,6 +3241,37 @@ def _blocks(  # noqa: PLR0912, PLR0915 — one branch per block element kind
                              "embed": "Embedded content"}[tag]
                 suffix = f" (type: {embed_type})" \
                     if embed_type else ""
+                # P51-EXTRACT-RAG: an object's <param>
+                # values and a frame's sandbox/allow/loading
+                # permissions are part of what the page
+                # publishes about the embed; both dropped,
+                # so a sandboxed frame read as a plain one.
+                # Stated as published, never loaded.
+                if tag == "object":
+                    params = []
+                    for desc in _walk(child):
+                        if desc.tag != "param":
+                            continue
+                        param_name = " ".join(
+                            (desc.attrs.get("name")
+                             or "").split())
+                        param_value = " ".join(
+                            (desc.attrs.get("value")
+                             or "").split())
+                        if param_name and param_value:
+                            params.append(
+                                f"{param_name}={param_value}")
+                    if params:
+                        suffix += (" (params: "
+                                   + ", ".join(params[:10])
+                                   + ")")
+                if tag == "iframe":
+                    for attr in ("sandbox", "allow", "loading"):
+                        value = " ".join(
+                            (child.attrs.get(attr)
+                             or "").split())
+                        if value:
+                            suffix += f" ({attr}: {value})"
                 blocks.append(
                     f"{kind_word} (not loaded): "
                     f"[{label}]({url}){suffix}")
@@ -3494,6 +3693,11 @@ _KNOWN_KINDS = frozenset(
         "BusReservation", "TrainReservation",
         "Order", "Invoice", "Ticket", "Permit",
         "ExercisePlan", "Diet",
+        # P51-EXTRACT-RAG: a legislation shell publishes
+        # its identifier/date/jurisdiction/force, not
+        # site chrome; refusing it whole lost the law
+        # the page exists to show.
+        "Legislation",
     })
 
 
@@ -4555,10 +4759,17 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         pets).casefold() == "true":
                     facts.append("Pets: allowed")
                 elif pets is False or _ld_plain(
-                        pets).casefold() == "false":
+                        pets).casefold() in ("false", "no"):
                     facts.append("Pets: not allowed")
+                elif _ld_plain(pets).casefold() == "yes":
+                    # P51-EXTRACT-RAG: petsAllowed published
+                    # as yes/no beside true/false.
+                    facts.append("Pets: allowed")
                 amenities = item.get("amenityFeature")
-                if isinstance(amenities, dict):
+                # P51-EXTRACT-RAG: a plain-string amenity
+                # ("Lift, Parking") iterated as single
+                # letters beside the list/dict shapes.
+                if isinstance(amenities, (dict, str)):
                     amenities = [amenities]
                 names = [text for text in
                          (_ld_plain(entry)
@@ -5045,7 +5256,10 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                             f"Floor size: {size}"
                             + (f" {unit}" if unit else ""))
                 amenities = item.get("amenityFeature")
-                if isinstance(amenities, dict):
+                # P51-EXTRACT-RAG: a plain-string amenity
+                # ("Lift, Parking") iterated as single
+                # letters beside the list/dict shapes.
+                if isinstance(amenities, (dict, str)):
                     amenities = [amenities]
                 names = [text for text in
                          (_ld_plain(entry)
@@ -5059,8 +5273,12 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                         pets).casefold() == "true":
                     facts.append("Pets: allowed")
                 elif pets is False or _ld_plain(
-                        pets).casefold() == "false":
+                        pets).casefold() in ("false", "no"):
                     facts.append("Pets: not allowed")
+                elif _ld_plain(pets).casefold() == "yes":
+                    # P51-EXTRACT-RAG: petsAllowed published
+                    # as yes/no beside true/false.
+                    facts.append("Pets: allowed")
                 facts.extend(_offer_facts(item.get("offers")))
             elif kind in _PLACE_KINDS:
                 place = _place_text(item.get("address")
@@ -5574,6 +5792,130 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     facts.append(f"Duration: {duration}")
                 facts.extend(_offer_facts(item.get("offers")))
                 facts.extend(_rating_facts(item))
+            # P51-EXTRACT-RAG: structured field drops
+            # beside the facts above - a course's syllabus/
+            # financial aid, a business/organisation/place's
+            # employees/slogan/tax/branch/students/principal/
+            # specialty/services/patients/codes/length/
+            # founder/free/public-access/hours, a media
+            # object's embed/creator/caption/licence/credit/
+            # copyright/feed, a service's category/audience/
+            # terms/output, a medical condition/anatomy's
+            # alternate name/anatomy/code/location/parts, a
+            # legislation's identifier/date/jurisdiction/
+            # type/force, an announcement's posted/expires/
+            # area, a game's audience and a vehicle's VIN/
+            # engine power/fuel consumption were dropped
+            # whole (anatomy/announcement/legislation shells
+            # refused for lacking them). Stated labelled as
+            # published, a schema.org address as a word, a
+            # script address never handed out, and a fact
+            # already stated above never repeated. A
+            # reservation/order shell is excluded, so a
+            # private id+status shell stays refused.
+            if kind not in (
+                    "Reservation", "FlightReservation",
+                    "HotelReservation", "LodgingReservation",
+                    "FoodEstablishmentReservation",
+                    "EventReservation", "TaxiReservation",
+                    "BusReservation", "TrainReservation",
+                    "Order", "Invoice", "Ticket", "Permit"):
+                for label, key in (
+                        ("Syllabus", "syllabusSections"),
+                        ("Financial aid eligible",
+                         "financialAidEligible"),
+                        ("Employees", "numberOfEmployees"),
+                        ("Slogan", "slogan"),
+                        ("Tax ID", "taxID"),
+                        ("VAT ID", "vatID"),
+                        ("Branch", "branch"),
+                        ("Students", "numberOfStudents"),
+                        ("Principal", "principal"),
+                        ("Medical specialty",
+                         "medicalSpecialty"),
+                        ("Available service",
+                         "availableService"),
+                        ("Accepting new patients",
+                         "isAcceptingNewPatients"),
+                        ("IATA code", "iataCode"),
+                        ("ICAO code", "icaoCode"),
+                        ("Length", "length"),
+                        ("Founder", "founder"),
+                        ("Accessible for free",
+                         "isAccessibleForFree"),
+                        ("Public access", "publicAccess"),
+                        ("Hours", "openingHours"),
+                        ("Embed", "embedUrl"),
+                        ("Creator", "creator"),
+                        ("Caption", "caption"),
+                        ("Licence", "license"),
+                        ("Credit", "creditText"),
+                        ("Copyright", "copyrightNotice"),
+                        ("Feed", "webFeed"),
+                        ("Category", "category"),
+                        ("Audience", "audience"),
+                        ("Terms", "termsOfService"),
+                        ("Service output", "serviceOutput"),
+                        ("Also known as", "alternateName"),
+                        ("Anatomy", "associatedAnatomy"),
+                        ("Code", "code"),
+                        ("Body location", "bodyLocation"),
+                        ("Sub-structure", "subStructure"),
+                        ("Identifier", "legislationIdentifier"),
+                        ("Legislation date", "legislationDate"),
+                        ("Jurisdiction",
+                         "legislationJurisdiction"),
+                        ("Legislation type", "legislationType"),
+                        ("Legal force", "legislationLegalForce"),
+                        ("Posted", "datePosted"),
+                        ("Expires", "expires"),
+                        ("Area", "spatialCoverage"),
+                        ("VIN", "vehicleIdentificationNumber"),
+                        ("Engine power", "enginePower"),
+                        ("Fuel consumption",
+                         "fuelConsumption")):
+                    raw = item.get(key)
+                    if isinstance(raw, bool):
+                        value = "yes" if raw else "no"
+                    elif isinstance(raw, dict) and (
+                            raw.get("code")
+                            or raw.get("codingSystem")):
+                        code_value = _ld_plain(raw.get("code"))
+                        system = _ld_plain(
+                            raw.get("codingSystem"))
+                        value = code_value + (
+                            f" ({system})" if system
+                            and code_value else system)
+                    elif isinstance(raw, dict) and (
+                            raw.get("value") is not None
+                            and (raw.get("unitText")
+                                 or raw.get("currency"))):
+                        amount = _ld_plain(raw.get("value"))
+                        unit = _ld_plain(
+                            raw.get("unitText")
+                            or raw.get("currency"))
+                        value = amount + (
+                            f" {unit}" if unit and amount
+                            else "")
+                    elif key == "spatialCoverage":
+                        value = _place_text(raw)
+                    else:
+                        value = _ld_plain(raw)
+                    if not value or value == name:
+                        continue
+                    if value.lower().startswith((
+                            "javascript:", "data:",
+                            "vbscript:")):
+                        continue
+                    if value.startswith(
+                            ("https://schema.org/",
+                             "http://schema.org/")):
+                        value = value.rsplit("/", 1)[-1]
+                    if any(f.startswith(f"{label}:")
+                           or f.endswith(f": {value}")
+                           for f in facts):
+                        continue
+                    facts.append(f"{label}: {value}")
             # P30-EXTRACT-RAG: a published transcript is the
             # content of a video/podcast shell, and a quotation's
             # text is its content (the speaker is the heading).
@@ -5614,6 +5956,27 @@ def _structured_markdown(  # noqa: PLR0912, PLR0915 — one branch per type
                     if part_name and part_duration:
                         part_name = (
                             f"{part_name} ({part_duration})")
+                    # P51-EXTRACT-RAG: a track's ISRC and an
+                    # episode's number/date beside its name
+                    # and duration; both dropped whole.
+                    if part_name:
+                        part_facts = []
+                        episode_number = _ld_plain(
+                            part.get("episodeNumber"))
+                        if episode_number:
+                            part_facts.append(
+                                f"episode {episode_number}")
+                        isrc = _ld_plain(part.get("isrcCode"))
+                        if isrc:
+                            part_facts.append(f"ISRC {isrc}")
+                        part_date = _ld_plain(
+                            part.get("datePublished"))
+                        if part_date:
+                            part_facts.append(part_date)
+                        if part_facts:
+                            part_name = (
+                                f"{part_name} ("
+                                + ", ".join(part_facts) + ")")
                     if part_name and part_text:
                         lines.append(f"## {part_name}\n\n{part_text}")
                     elif part_name:
@@ -6225,7 +6588,8 @@ def _extract_html_inner(  # noqa: PLR0912, PLR0915 — one linear pipeline
                 kind = (desc.attrs.get("kind")
                         or "subtitles").strip().lower()
                 if kind not in ("captions", "subtitles",
-                                "chapters", "descriptions"):
+                                "chapters", "descriptions",
+                                "transcript"):
                     continue
                 track_url = _http_url(
                     base_url, (desc.attrs.get("src") or "").strip())

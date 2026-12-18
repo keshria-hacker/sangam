@@ -13,10 +13,15 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Index, Integer, String, Text
+from sqlalchemy import Index
+from .tolerant_types import TolerantString as String  # FIX4-REL
+from .tolerant_types import TolerantText as Text  # FIX4-REL
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .tolerant_types import TolerantDateTime as DateTime  # FIX3-REL
+from .tolerant_types import TolerantInteger as Integer  # FIX3-REL
+from .tolerant_types import TolerantBoolean as Boolean  # FIX3-REL
 
 
 def _new_id() -> str:

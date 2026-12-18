@@ -58,6 +58,17 @@ export function isInstantCandidate(text) {
 }
 
 let lastUndo = null; // {kind, id?, key?, value?, label}
+// P51-AUTO-AGENT: one intent per instant write command, kept
+// while the outcome is unknown (note/reminder creates replay
+// instead of duplicating); rotated on a definitive answer.
+const instantIntentKeys = new Map();
+function instantIntentKey(text) {
+  if (!instantIntentKeys.has(text)) {
+    instantIntentKeys.set(text, globalThis.crypto?.randomUUID?.()
+      || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  }
+  return instantIntentKeys.get(text);
+}
 
 /**
  * Try to run `text` as an instant command.
@@ -74,9 +85,12 @@ export async function tryInstantCommand(text) {
   let result;
   try {
     const res = await apiPost(
-      '/voice/instant-command', { text: trimmed }, false);
+      '/voice/instant-command',
+      { text: trimmed, idempotency_key: instantIntentKey(trimmed) },
+      false);
     if (!res.ok) return null;
     result = await res.json();
+    instantIntentKeys.delete(trimmed);
   } catch { return null; }
   if (!result?.handled) return null;
 

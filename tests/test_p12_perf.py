@@ -42,7 +42,7 @@ def _used_icons() -> set[str]:
     for path in paths:
         for name in re.findall(r"\b(fa-[a-z][a-z0-9-]*)",
                                path.read_text(encoding="utf-8")):
-            if not name.endswith("-"):
+            if not name.endswith("-") and not name.endswith("-subset"):  # font preload filename
                 used.add(name)
     # poster-canvas.js: fa-align-${align} for align in left/center/right.
     used |= {"fa-align-left", "fa-align-center", "fa-align-right"}

@@ -57,6 +57,7 @@ import backend.api  # noqa: F401 - registers all route-module models
 from backend import durable_conversations, hook_monitor, phone_approval  # noqa: F401
 from backend import embedding_guard, quality_loop, run_memory  # noqa: F401
 from backend import gotify, team_pipeline  # noqa: F401
+from backend import hooks, security_guardrails  # noqa: F401 - FIX6 lazy tools dropped these tables
 from backend import hunt_campaign, typed_decisions  # noqa: F401
 # P4-E1 (2026-12-11): same trap for run_file_snapshots — the loop and
 # the runs routes import it lazily inside functions, so init_db

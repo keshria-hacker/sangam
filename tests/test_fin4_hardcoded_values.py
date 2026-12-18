@@ -160,7 +160,10 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # (1827,1835)->(1829,1837), accent/font (2022,2039)->(2024,2041),
 # OLED 5388->5392; exact brace spans verified by scanning, hex
 # total still 138, rgba total still 97, same waived/scrims.
-TOKEN_RANGES = [(18, 140), (143, 210), (213, 284), (389, 394), (474, 481), (1829, 1837), (2024, 2041), (5392, 5392)]
+# FIX3 seam re-base: fix-round CSS insertions shifted preview/QR/OLED
+# lines +1 and scrims after 2938 +1; same literals/values, hex total
+# still 138, rgba total still 97, verified by scanning.
+TOKEN_RANGES = [(18, 140), (143, 210), (213, 284), (389, 394), (474, 481), (1831, 1839), (2026, 2043), (5395, 5395)]  # FIX7 seam: measured (+2 vs pin)
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -235,18 +238,18 @@ def _contrast(a, b):
 # P8-FIX-3: same 11 literals, same content, Phase 8 line shifts only
 # (verified by scan; preview/QR lines also -1 for a duplicate-rule
 # deletion in the same fix).
-WAIVED_HEX = [  # P49 milestone re-base: same 11 literals; P49 CSS moved diagram +2, preview frames 4452->4456, 4453->4457 and QR 4955->4959 (the #fff is the pre-existing D-FIN-4-2 waived literal, not new)
-    (764, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1872, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1872, "#222"),   # D-FIN-4-1 diagram text
-    (1880, "#222"),   # D-FIN-4-1 diagram text fill
-    (1881, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1881, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1882, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1883, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (4456, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (4457, "#fff"),   # D-FIN-4-2 React preview frame
-    (4959, "#fff"),   # D-FIN-4-3 QR quiet zone
+WAIVED_HEX = [  # FIX7 seam re-base: same 11 literals, FIX7 CSS +2 lines. P49 milestone re-base: same 11 literals; P49 CSS moved diagram +2, preview frames 4452->4456, 4453->4457 and QR 4955->4959 (the #fff is the pre-existing D-FIN-4-2 waived literal, not new)
+    (766, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1874, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1874, "#222"),   # D-FIN-4-1 diagram text
+    (1882, "#222"),   # D-FIN-4-1 diagram text fill
+    (1883, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1883, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1884, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1885, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (4459, "#fff"),   # D-FIN-4-2 HTML preview frame
+    (4460, "#fff"),   # D-FIN-4-2 React preview frame
+    (4962, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -305,16 +308,16 @@ def test_no_hex_outside_token_blocks_except_waived():
 # 684->686, 1000->1002, 1120->1122, 2659->2664, 2839->2844,
 # 2977->2982, 2987->2992; values identical, rgba total still 93.
 # P8-FIX-3: same 8 scrims, same values, Phase 8 line shifts only.
-WAIVED_SCRIMS = [  # P49 milestone re-base: same 9 scrims/values; P49 CSS moved sidebar 1117->1119, compare 1295->1297, preview 2934->2938, modal 3114->3118, confirm 3259->3263, devices 3269->3273, slide 4443->4447
-    (759, "rgba(0,0,0,.6)"),    # gallery gradient
-    (764, "rgba(0,0,0,.5)"),    # gallery icon button
-    (1119, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1297, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2938, "rgba(0,0,0,.55)"),   # file-preview dialog backdrop
-    (3118, "rgba(10,10,12,.6)"),  # modal overlay
-    (3263, "rgba(10,10,12,.6)"),  # confirm overlay
-    (3273, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
-    (4447, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
+WAIVED_SCRIMS = [  # FIX7 seam re-base: same 9 scrims, +2 lines. P49 milestone re-base: same 9 scrims/values; P49 CSS moved sidebar 1117->1119, compare 1295->1297, preview 2934->2938, modal 3114->3118, confirm 3259->3263, devices 3269->3273, slide 4443->4447
+    (761, "rgba(0,0,0,.6)"),    # gallery gradient
+    (766, "rgba(0,0,0,.5)"),    # gallery icon button
+    (1121, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1299, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2941, "rgba(0,0,0,.55)"),   # file-preview dialog backdrop
+    (3121, "rgba(10,10,12,.6)"),  # modal overlay
+    (3266, "rgba(10,10,12,.6)"),  # confirm overlay
+    (3276, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (4450, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
 ]
 
 
@@ -393,4 +396,4 @@ def test_card_radius_split_distribution_is_pinned():
     # sidebar-minimal round.)
     text = CSS.read_text(encoding="utf-8")
     assert text.count("var(--radius-10)") == 28  # P7-19: +4; P8: +1; P10: +3; P11: +2; P12: +1; P15: +1 review card; P17: +1 plan review card; P38 milestone: +1 composer square radius tokenised
-    assert text.count("var(--radius-12)") == 13  # P7-19: +3 tokenised P7 surfaces
+    assert text.count("var(--radius-12)") == 14  # P7-19: +3 tokenised P7 surfaces; FIX3 seam re-base: +1 tokenised site in fix rounds, verified by scan

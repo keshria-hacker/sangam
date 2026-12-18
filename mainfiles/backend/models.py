@@ -5,12 +5,16 @@ in schemas.py; keep persistence and validation concerns separate.
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, and_, false, func, or_, select, text, true
+from sqlalchemy import ForeignKey, Index, LargeBinary, and_, false, func, or_, select, text, true
+from .tolerant_types import TolerantString as String  # FIX4-REL
+from .tolerant_types import TolerantText as Text  # FIX4-REL
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
 from .security import EncryptionError, decrypt_field, encrypt_field
+from .tolerant_types import TolerantDateTime as DateTime  # FIX3-REL
+from .tolerant_types import TolerantInteger as Integer  # FIX3-REL
 
 
 def new_id() -> str:
@@ -812,7 +816,7 @@ class CustomAgent(Base):
     voice_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     share_visibility: Mapped[str] = mapped_column(String(16), default="private")
     share_token: Mapped[str | None] = mapped_column(
-        String(48), nullable=True, unique=True, index=True)
+        String(80), nullable=True, unique=True, index=True)  # FIX5-SEC: sha256:<hex> at rest
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now(UTC), onupdate=datetime.now(UTC)
@@ -1133,7 +1137,7 @@ class Workflow(Base):
     version: Mapped[int] = mapped_column(default=1)
     trigger: Mapped[str] = mapped_column(String(64), default="manual")  # manual | hourly | daily | weekly | cron
     webhook_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    webhook_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    webhook_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)  # FIX5-SEC: enc:v1:<fernet>
     enabled: Mapped[bool] = mapped_column(default=True)
     next_run: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
@@ -1251,6 +1255,15 @@ class ToolPermission(Base):
     """
 
     __tablename__ = "tool_permissions"
+    # FIX6-REL: the one-row-per-(user, tool) contract is now a DB
+    # unique index, not only writer discipline (FIX5 leftover).
+    # Existing databases are deduped safest-first at startup
+    # (database._dedupe_tool_permissions) before create_all can
+    # build this index, and by the f6rel Alembic revision.
+    __table_args__ = (
+        Index("ix_tool_permissions_user_tool_unique",
+              "user_id", "tool", unique=True),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)

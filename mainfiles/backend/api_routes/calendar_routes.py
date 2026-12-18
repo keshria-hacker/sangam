@@ -277,7 +277,9 @@ async def export_calendar(db: AsyncSession = Depends(get_db),
     ).scalars().all()
     return PlainTextResponse(
         export_ics(list(rows)), media_type="text/calendar",
-        headers={"Content-Disposition": 'attachment; filename="sangam-calendar.ics"'})
+        # FIX7-SEC: owner's calendar — private, never cached.
+        headers={"Content-Disposition": 'attachment; filename="sangam-calendar.ics"',
+                 "Cache-Control": "private, no-store"})
 
 
 @router.post("/calendar/import")

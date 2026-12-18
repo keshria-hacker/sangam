@@ -502,11 +502,24 @@ async def inspect_hf_repo(repo: str, hardware: dict) -> dict:
     url = f"{hf_base()}/api/models/{quote(repo, safe='/')}"
     async with async_client(timeout=20, follow_redirects=True,
                                  trust_env=not _is_local_url(hf_base())) as client:
-        resp = await client.get(url, params={"blobs": "true"}, headers=_hf_headers())
-        if resp.status_code == 404:
-            raise LookupError(f"Repo not found (or gated without a token): {repo}")
-        resp.raise_for_status()
-        payload = resp.json()
+        # FIX7-SEC: stream with a body cap — resp.json() buffered a
+        # hostile/broken mirror's whole reply into memory first.
+        async with client.stream(
+                "GET", url, params={"blobs": "true"},
+                headers=_hf_headers()) as resp:
+            if resp.status_code == 404:
+                raise LookupError(f"Repo not found (or gated without a token): {repo}")
+            resp.raise_for_status()
+            body = bytearray()
+            async for chunk in resp.aiter_bytes():
+                body += chunk
+                if len(body) > 10 * 1024 * 1024:
+                    raise ValueError(
+                        "Hugging Face repo listing is too large to read "
+                        "(over 10 MB).")
+            import json as _json
+
+            payload = _json.loads(bytes(body))
     files = parse_hf_files(payload, hardware)
     recommended = recommend_hf_file(files)
     # P8-MISC-1 per-model licence: from the repo's own cardData/tags,
@@ -623,6 +636,17 @@ def download_hf_file(repo: str, filename: str, dest_dir: Path,
                         raise DownloadCancelled("Download cancelled; the partial file is kept for resume.")
                     fh.write(chunk)
                     done += len(chunk)
+                    # FIX7-SEC: stop at the published size — a server
+                    # streaming past it (or forever, when no size was
+                    # published the free-disk check cannot bound it)
+                    # must not fill the disk before verification.
+                    if expected_size and done > expected_size:
+                        fh.close()
+                        part.unlink(missing_ok=True)
+                        raise ValueError(
+                            "Downloaded more than the published size "
+                            f"({expected_size} bytes); stopped and the "
+                            "partial file was discarded.")
                     if progress:
                         progress(done, expected_size)
     try:

@@ -38,7 +38,7 @@ export const FEATURES = [
   // --- Create ---
   { id: 'create.documents', dest: 'create', title: 'Documents',  icon: 'fa-file-lines',         desc: 'Write documents, spreadsheets and slides; export PDF, Word, Excel, PowerPoint.', load: async () => (await import('../create/hub.js')).renderDocumentsView },
   { id: 'create.diagrams',  dest: 'create', title: 'Diagrams',   icon: 'fa-shapes',             desc: 'Catalogue, lint, brand profiles, import and export.', load: async () => (await import('../create/diagrams.js')).renderDiagramsSection },
-  { id: 'create.image',     dest: 'create', title: 'Image',      icon: 'fa-image',              desc: 'Generate images with style presets; vary, upscale, inpaint.', load: async () => (await import('../image/image.js')).renderImageTab },
+  { id: 'create.image',     dest: 'create', title: 'Image',      icon: 'fa-image',              desc: 'Generate images with style presets; vary, enlarge, repaint a part.', load: async () => (await import('../image/image.js')).renderImageTab },
   { id: 'create.voice',     dest: 'create', title: 'Voice',      icon: 'fa-microphone',         desc: 'Text-to-speech and speech-to-text playground.', load: async () => (await import('../voice/studio.js')).renderVoiceStudio },
   { id: 'create.design',    dest: 'create', title: 'Design',     icon: 'fa-palette',            desc: 'Generate, critique and refine UI prototypes.', load: async () => (await import('../design/design-studio.js')).renderDesignTab },
   { id: 'create.poster',    dest: 'create', title: 'Poster',      icon: 'fa-image',              desc: 'Make a poster by hand — words, shapes, pictures; save and download PNG. No AI needed.', keywords: 'poster canvas design flyer social image make', load: async () => (await import('../design/poster-canvas.js')).renderPosterSection },
@@ -122,6 +122,22 @@ export async function getFeatureRenderer(featureId) {
     rendererCache.delete(featureId);
     throw err;
   }
+}
+
+/**
+ * FIX7-SPEED: warm a feature module before the click lands.
+ * Hover/focus dwell in the tab picker is dead time the module
+ * fetch + parse (workflows/agents hubs are ~120 KB raw each) used
+ * to spend after the click on a weak laptop. Prefetch only starts
+ * the same load getFeatureRenderer would run on open — the
+ * renderer is not called, nothing renders early, and a failed
+ * prefetch leaves the cache clean so the click retries honestly.
+ * Data-saver connections skip it (phone data is not free).
+ */
+export function prefetchFeature(featureId) {
+  if (!BY_ID.has(featureId) || rendererCache.has(featureId)) return;
+  if (typeof navigator !== 'undefined' && navigator.connection?.saveData) return;
+  void getFeatureRenderer(featureId).catch(() => {});
 }
 
 /** Group features by destination, keeping registry order. Returns [{ dest, feats }]

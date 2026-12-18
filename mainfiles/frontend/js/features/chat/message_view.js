@@ -19,6 +19,17 @@ const isDataChartMime = (mime) => mime === 'application/vnd.sangam.bar-chart+jso
   || mime === 'application/vnd.sangam.line-chart+json';
 import { getSetting } from '../../shared/settings_store.js';
 
+// FIX6-SEC: avatar photo fallback without an inline onerror
+// handler (inline handlers are what script-src 'unsafe-inline'
+// exists for; app-generated markup should not need one). Error
+// events do not bubble, so listen in the capture phase.
+document.addEventListener('error', (event) => {
+  const img = event.target;
+  if (img?.classList?.contains('msg-avatar-photo') && img.dataset.fallback) {
+    img.outerHTML = img.dataset.fallback;
+  }
+}, true);
+
 const pendingChatActions = new WeakMap();
 const renderedCharts = new WeakMap();
 const validId = (id) => typeof id === 'string' && /^[a-f0-9]{12}$/.test(id);
@@ -282,17 +293,7 @@ export function getProviderInfo(model) {
 }
 
 
-/**
- * P46-CHAT: one expandable Thinking/activity panel (the Claude /
- * ChatGPT pattern Abhishek asked for). The summary is the single
- * calm animation — one pulsing dot while waiting, still while
- * writing — never dots plus a label (the old double animation).
- * Expanding shows what Sangam is actually doing: live status steps
- * (routing, model, tools, sources) and the provider's reasoning
- * when it gives one. When a provider gives no reasoning, the steps
- * say so plainly; reasoning is never invented. The expand/collapse
- * choice is remembered across replies.
- */
+/** P46-CHAT: one expandable Thinking panel; real steps/reasoning, never invented. */
 const THINKING_OPEN_KEY = 'sangam-thinking-open';
 
 function thinkingRememberedOpen() {
@@ -322,6 +323,7 @@ export function ensureThinkingPanel(node, opts = {}) {
   section = document.createElement('div');
   section.className = 'msg-reasoning msg-thinking';
   section.dataset.thinkStart = String(Date.now());
+  section.dataset.thinkingDisplay = displayPref; // P51-UI44: done/hide honour it
   section.innerHTML = `<details${open ? ' open' : ''}>
       <summary class="msg-phase-status connecting" aria-live="polite">
         <span class="thinking-dot" aria-hidden="true"></span>
@@ -350,10 +352,17 @@ export function ensureThinkingPanel(node, opts = {}) {
     // P48-UI41: the done-phase auto-collapse below is Sangam's own
     // doing, not the user's choice — recording it overwrote the
     // Expand setting with remembered=0 after the first reply.
-    if (section.dataset.programmaticToggle) {
+    // FIX3-CHAT: only the toggle event matching the programmatic
+    // change is ours — a user toggle racing it (async toggle events)
+    // must still record the choice and paint pending reasoning.
+    if (section.dataset.programmaticToggle
+        && String(details.open) === section.dataset.programmaticOpen) {
       delete section.dataset.programmaticToggle;
+      delete section.dataset.programmaticOpen;
       return;
     }
+    delete section.dataset.programmaticToggle;
+    delete section.dataset.programmaticOpen;
     section.dataset.userToggled = '1';
     try {
       localStorage.setItem(THINKING_OPEN_KEY, details.open ? '1' : '0');
@@ -383,11 +392,35 @@ export function addThinkingStatus(node, text) {
   const item = document.createElement('li');
   item.textContent = line;
   list.appendChild(item);
-  while (list.children.length > 30) list.firstElementChild.remove();
+  // FIX5-CHAT-VOICE: while expanded and being read, keep far more
+  // steps — trimming removed the oldest under the reader's eyes.
+  const cap = section.querySelector('details')?.open ? 200 : 30;
+  while (list.children.length > cap) {
+    // FIX7-CHAT: trimming was silent — expanding Thinking on a
+    // long run showed only the tail as if it were the whole story.
+    const marker = list.querySelector('.msg-thinking-omitted');
+    const firstReal = marker ? list.children[1] : list.firstElementChild;
+    if (!firstReal) break;
+    firstReal.remove();
+    const omitted = Number(section.dataset.omittedSteps || 0) + 1;
+    section.dataset.omittedSteps = String(omitted);
+    if (!marker) {
+      const note = document.createElement('li');
+      note.className = 'msg-thinking-omitted';
+      note.textContent = `Earlier steps omitted (${omitted})`;
+      list.prepend(note);
+    } else {
+      marker.textContent = `Earlier steps omitted (${omitted})`;
+    }
+  }
 }
 
 export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
   const section = ensureThinkingPanel(node, opts);
+  // FIX5: honour a display-pref change made mid-reply, not only
+  // the value captured when the panel was created.
+  const livePref = opts.thinkingState?.getThinkingDisplay?.();
+  if (livePref) section.dataset.thinkingDisplay = livePref;
   const summary = section.querySelector('.msg-phase-status');
   const label = section.querySelector('.thinking-label');
   const labels = {
@@ -395,24 +428,34 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
     thinking: 'Thinking…',
     writing: 'Writing…',
     done: 'Done',
+    stopped: 'Stopped',
   };
   let text = labels[phase] || labels.connecting;
+  if (phase === 'stopped' && elapsedSec !== null) {
+    text = `Stopped — ${elapsedSec}s`;
+  }
   if (phase === 'done' && elapsedSec !== null) {
-    text = section.pendingReasoning
-      || section.querySelector('.msg-reasoning-content:not([hidden])')
+    text = section.dataset.thinkingDisplay !== 'hide' && (section.pendingReasoning
+      || section.querySelector('.msg-reasoning-content:not([hidden])'))
       ? `Thought for ${elapsedSec}s` : `Done — ${elapsedSec}s`;
   }
   if (label) label.textContent = text;
   if (summary) summary.className = `msg-phase-status ${phase}`;
   section.dataset.phase = phase;
-  if (phase === 'done') {
+  if (phase === 'done' || phase === 'stopped') {
+    // FIX4-CHAT-VOICE: the live elapsed counter must not sit next
+    // to the final label ("Stopped — 79.9s · 79s").
+    const elapsedEl = section.querySelector('.think-elapsed');
+    if (elapsedEl) elapsedEl.textContent = '';
     // Claude-style: settle into a quiet "Thought for Xs" line the
     // user can reopen — unless they opened it themselves or chose
     // to keep Thinking expanded.
     const details = section.querySelector('details');
     if (details && details.open && !section.dataset.userToggled
+        && section.dataset.thinkingDisplay !== 'expand'
         && thinkingRememberedOpen() !== true) {
       section.dataset.programmaticToggle = '1';
+      section.dataset.programmaticOpen = 'false';
       details.open = false;
     }
   }
@@ -427,6 +470,8 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
 // P50-UI43: collapsed Thinking defers the reasoning render.
 function renderPendingReasoning(section) {
   const contentEl = section.querySelector('.msg-reasoning-content');
+  // P51-UI44: Hide means reasoning never paints, even on expand.
+  if (section.dataset.thinkingDisplay === 'hide') { if (contentEl) contentEl.hidden = true; return; }
   const text = section.pendingReasoning || '';
   if (!contentEl || section.renderedReasoning === text) return;
   section.renderedReasoning = text;
@@ -449,8 +494,22 @@ export function showReasoningInNode(node, text, opts = {}) {
     elapsedEl.textContent = secs > 0 ? `· ${secs}s` : '';
   }
   section.pendingReasoning = text || '';
-  if (displayPref === 'hide') return;
-  if (section.querySelector('details')?.open) renderPendingReasoning(section);
+  section.dataset.thinkingDisplay = displayPref; // FIX5: live pref
+  if (displayPref === 'hide') {
+    const el = section.querySelector('.msg-reasoning-content');
+    if (el) el.hidden = true;
+    return;
+  }
+  // FIX2-CHAT: expanded Thinking re-rendered the whole reasoning
+  // markdown on every token delta — visible jank with a fast local
+  // model. Coalesce to one paint per animation frame, like the
+  // reply stream; the latest pending text always wins.
+  if (section.querySelector('details')?.open && !section.reasoningFrame) {
+    section.reasoningFrame = requestAnimationFrame(() => {
+      section.reasoningFrame = null;
+      if (section.querySelector('details')?.open) renderPendingReasoning(section);
+    });
+  }
 }
 
 
@@ -503,7 +562,6 @@ const TOOL_ACTIVITY = {
   create_artifact: ['Creating it for you', 'create.documents'],
   list_automations: ['Checking your automations', 'work.automations'],
   create_automation: ['Setting up your automation draft', 'work.automations'],
-  // P47-WORKFLOW-AGENT: workflow graph activity, plain words.
   get_workflow: ['Opening your workflow', 'work.workflows'],
   create_workflow: ['Setting up your workflow draft', 'work.workflows'],
   update_workflow: ['Updating your workflow', 'work.workflows'],
@@ -517,7 +575,6 @@ const TOOL_ACTIVITY = {
   list_models_status: ['Checking your models', 'settings.models'],
   list_connectors_status: ['Checking your connectors', 'library.mcp'],
   list_agents_skills: ['Checking your agents and skills', 'work.agents'],
-  // P48-DELEGATE: delegation activity, plain words.
   list_agents: ['Checking your agents', 'work.agents'],
   delegate_to_agent: ['Handing this to your agent', 'work.agents'],
   get_delegation: ['Checking on your agent', 'work.activity'],
@@ -532,7 +589,6 @@ const TOOL_ACTIVITY = {
   diary_write: ['Writing in the diary', 'work.agents'],
   ask_user: ['Asking you a question', null],
   wait_timer: ['Waiting a moment', null],
-  // P10-AGENT: read/update/delete existing work + projects/goals/tasks.
   get_artifact: ['Opening your saved work', 'work.artifacts'],
   update_artifact: ['Updating it for you', 'create.documents'],
   delete_artifact: ['Deleting your saved work', 'work.artifacts'],
@@ -549,7 +605,6 @@ const TOOL_ACTIVITY = {
   update_task_status: ['Updating your task', 'home'],
   edit_photo: ['Editing your photo', 'create.image'],
   extract_web_page: ['Reading that web page', 'knowledge.files'],
-  // P47-SURFACE-SETTINGS: the assistant opens/operates Sangam itself.
   open_surface: ['Opening it for you', null],
   list_surface_actions: ['Checking what I can open and do', null],
   get_setting: ['Checking your setting', 'settings'],
@@ -558,7 +613,6 @@ const TOOL_ACTIVITY = {
   what_needs_me: ['Checking what needs you', null],  // P47-TELLING (merged)
   queue_for_night: ['Queueing it for tonight', 'work.night'],  // P49-NIGHT
   night_report: ['Reading your morning report', 'work.night'],  // P49-NIGHT
-  // P50-JARVIS: night queue management + telling preferences.
   list_night_queue: ['Checking tonight\'s queue', 'work.night'],
   cancel_night_item: ['Cancelling that night task', 'work.night'],
   get_telling_preferences: ['Checking how I tell you things', null],
@@ -566,7 +620,9 @@ const TOOL_ACTIVITY = {
 };
 
 export function toolActivityLabel(name) {
-  return TOOL_ACTIVITY[name]?.[0] || null;
+  // P51: plain words for any tool; no eager entry needed per tool.
+  const l = TOOL_ACTIVITY[name]?.[0] || String(name || '').replaceAll('_', ' ');
+  return (l && l[0].toUpperCase() + l.slice(1)) || null;
 }
 
 function parseToolData(toolCall) {
@@ -728,7 +784,7 @@ export function toolResultCard(toolCall) {
     default:
       // Any other mutating result with a server undo descriptor still
       // gets an honest card (Undo, or why there is none).
-      if (data.undo) return card('Done');
+      if (data.undo || data.summary) return card(data.summary || 'Done');
       return null;
   }
 }
@@ -893,6 +949,13 @@ export function showToolCallInNode(node, toolCall, source = null) {
   if (label === 'Running…') {
     if (!toolEl._toolStartedAt) toolEl._toolStartedAt = Date.now();
     const tick = () => {
+      // FIX5-CHAT-VOICE: a stopped/switched-away tool node must not
+      // keep a 1 s interval alive for the whole session.
+      if (!toolEl.isConnected && Date.now() - toolEl._toolStartedAt > 2000) {
+        clearInterval(toolEl._toolTimer);
+        toolEl._toolTimer = null;
+        return;
+      }
       const seconds = Math.floor((Date.now() - toolEl._toolStartedAt) / 1000);
       status.textContent = seconds >= 20
         ? `Still working… ${seconds}s` : `Running… ${seconds}s`;
@@ -1593,7 +1656,7 @@ function wireCopyMessage(button, message, node) {
       // reply; Plain text copies what is on screen (no ** or #),
       // for pasting into email/notes. User messages are already
       // plain unless markdown rendering is on for them.
-      let text = typeof message.content === 'string' ? message.content : '';
+      let text = node?._viewedText ?? (typeof message.content === 'string' ? message.content : '');
       if (getSetting('copyMessageFormat') === 'plain') {
         const rendered = node?.querySelector('article.assistant-response, .msg-content');
         if (rendered?.innerText?.trim()) text = rendered.innerText.trim();
@@ -1692,10 +1755,15 @@ function wireCustomActions(node, msg) {
       btn.dataset.testId = 'custom-action-btn';
       btn.textContent = String(action.label).slice(0, 40);
       btn.addEventListener('click', () => {
-        const input = document.getElementById('messageInput');
+        // FIX4-CHAT-VOICE: the composer of THIS message's chat view
+        // (a workspace tab has its own), not whichever #messageInput
+        // happens to be first in the document.
+        const view = node.closest('.chat-view');
+        const input = view?.querySelector('[data-chat-field="messageInput"], #messageInput')
+          || document.getElementById('messageInput');
         if (!input) return;
         // P49-UI42: never silently replace a typed draft.
-        const next = String(action.prompt).replaceAll('{{CONTENT}}', msg.content);
+        const next = String(action.prompt).replaceAll('{{CONTENT}}', node._viewedText ?? msg.content);
         if (input.value.trim() && input.value !== next) {
           showToast({ type: 'info', title: 'Your draft was kept',
             message: 'Send or clear your draft first, then use this action.' });
@@ -1705,7 +1773,10 @@ function wireCustomActions(node, msg) {
         input.value = next;
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.focus();
-        if (action.send) document.getElementById('sendBtn')?.click();
+        if (action.send) {
+          (view?.querySelector('[data-chat-field="sendBtn"], #sendBtn')
+            || document.getElementById('sendBtn'))?.click();
+        }
       });
       menu.appendChild(btn);
     }
@@ -1767,7 +1838,7 @@ function wireMessageActions(node) {
 export function userAvatarHtml() {
   const name = String(getSetting('displayName') || '').trim();
   const initials = name
-    ? name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
+    ? name.split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0] || '').join('').toUpperCase()
     : '';
   const fallback = initials
     ? `<span class="msg-avatar-initials">${escapeHtml(initials)}</span>`
@@ -1776,11 +1847,41 @@ export function userAvatarHtml() {
   if (choice === 'photo') {
     const src = escapeHtml(`${getApiBaseUrl()}/user/profile/avatar`);
     return `<img class="msg-avatar-photo" src="${src}" alt="" `
-      + `onerror="this.outerHTML=this.dataset.fallback" `
       + `data-fallback="${escapeHtml(fallback)}">`;
   }
   if (choice) return escapeHtml(choice);
   return fallback;
+}
+
+// FIX2-CHAT: unsaved message-edit drafts, keyed by message id.
+// sessionStorage-backed so a reload mid-edit keeps the words too
+// (same tab only; Save/Cancel clear the entry).
+const editDrafts = {
+  get(id) { try { return sessionStorage.getItem(`sangam-edit-draft:${id}`); } catch { return null; } },
+  set(id, text) { try { sessionStorage.setItem(`sangam-edit-draft:${id}`, text); } catch { /* private mode */ } },
+  delete(id) { try { sessionStorage.removeItem(`sangam-edit-draft:${id}`); } catch { /* private mode */ } },
+};
+
+// FIX5-CHAT-VOICE: one final-render wiring, reused after version
+// paging (restoring pre-finalize HTML used to kill code actions,
+// the outline and citation links).
+function wireFinalResponse(node, chatId, msg) {
+  const response = node.querySelector('.assistant-response');
+  if (!response) return;
+  finalizeMarkdownRender(response);
+  addCodeDocumentActions(response, chatId, msg.id);
+  addResponseOutline(response);
+  for (const link of response.querySelectorAll('a[href]')) {
+    const index = /^#(?:cite|source)-(\d+)$/.exec(link.getAttribute('href'))?.[1];
+    const citation = index && node.querySelector(`[data-citation-index="${index}"]`);
+    if (!citation || link.dataset.citeWired) continue;
+    link.dataset.citeWired = '1';
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      citation.tabIndex = -1;
+      citation.focus();
+    });
+  }
 }
 
 function buildMessageNode(msg, {
@@ -1852,19 +1953,22 @@ function buildMessageNode(msg, {
     node.querySelector('.share-msg-btn')?.addEventListener('click', () => shareMessage(moreBtn));
     node.querySelector('.export-msg-btn')?.addEventListener('click', () => exportMessage(msg));
     // SG-0722: save this prompt to the personal prompt library.
-    node.querySelector('.save-prompt-msg-btn')?.addEventListener('click', async () => {
+    node.querySelector('.save-prompt-msg-btn')?.addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
+      if (btn.disabled) return; // P51-UI44: one save per click intent
       const text = (msg.content || '').trim();
       if (!text) {
         showToast({ type: 'error', title: 'Nothing to save' });
         return;
       }
       const title = text.split('\n')[0].trim().slice(0, 40) || 'Saved prompt';
+      btn.disabled = true;
       try {
         await apiPost('/prompts', { title, body: text, category: 'general' });
         showToast({ type: 'success', title: 'Saved to Prompt library' });
       } catch (error) {
         showToast({ type: 'error', title: 'Could not save prompt', message: error?.message || String(error) });
-      }
+      } finally { btn.disabled = false; }
     });
     const labels = labelMarkup(msg.labels);
     if (labels) node.querySelector('.msg-body')?.insertAdjacentHTML('beforeend', labels);
@@ -1885,13 +1989,23 @@ function buildMessageNode(msg, {
         ta.className = "msg-edit-textarea";
         ta.setAttribute('aria-label', 'Edit message');
         ta.maxLength = 100_000;
-        ta.value = origText;
+        // FIX2-CHAT: an in-progress edit survives a re-render / chat
+        // switch (typed words are never lost) — reopening Edit
+        // restores the unsaved edit; Save/Cancel clear it.
+        const editDraftKey = msg.id ? `id:${msg.id}` : null;
+        ta.value = (editDraftKey && editDrafts.get(editDraftKey)) || origText;
+        ta.addEventListener('input', () => {
+          if (!editDraftKey) return;
+          if (ta.value === origText) editDrafts.delete(editDraftKey);
+          else editDrafts.set(editDraftKey, ta.value);
+        });
         contentEl.replaceWith(ta);
         editBtn.classList.add("hidden");
 
         var adiv = document.createElement("div");
         adiv.className = "msg-edit-actions";
-        adiv.innerHTML = '<button class="msg-edit-save">Save</button><button class="msg-edit-cancel">Cancel</button>';
+        adiv.innerHTML = '<button class="msg-edit-save">Save</button><button class="msg-edit-cancel">Cancel</button>'
+          + '<span class="settings-hint">Enter saves · Shift+Enter new line · Esc cancels</span>';
         ta.after(adiv);
         ta.focus();
         ta.setSelectionRange(ta.value.length, ta.value.length);
@@ -1903,16 +2017,20 @@ function buildMessageNode(msg, {
             showToast({ type: 'info', title: 'Still generating', message: 'Wait for the response to finish before editing.' });
             return;
           }
-          const text = ta.value.trim();
+          // FIX6-CHAT: exact text — trimming destroyed intentional
+          // leading/trailing whitespace (indented code) and made an
+          // unchanged padded message look changed.
+          const text = ta.value;
           // P48-UI41: an empty save silently cancelled the edit
           // and restored the original — the user's clearing looked
           // accepted, then undone. Keep the editor and say why.
-          if (!text) {
+          if (!text.trim()) {
             showToast({ type: 'info', title: 'Message cannot be empty', message: 'Write something, or Cancel to keep the original.' });
             ta.focus();
             return;
           }
           if (text === origText || !getMessages().includes(msg)) {
+            if (editDraftKey) editDrafts.delete(editDraftKey);
             doCancel();
             return;
           }
@@ -1930,6 +2048,7 @@ function buildMessageNode(msg, {
             adiv.removeAttribute('aria-busy');
             saving = false;
           }
+          if (saved && editDraftKey) editDrafts.delete(editDraftKey);
           if (!node.isConnected) return;
           if (saved) doCancel();
           else ta.focus();
@@ -1946,12 +2065,12 @@ function buildMessageNode(msg, {
           editBtn.focus();
         }
         adiv.querySelector(".msg-edit-save").addEventListener("click", doSave);
-        adiv.querySelector(".msg-edit-cancel").addEventListener("click", doCancel);
+        adiv.querySelector(".msg-edit-cancel").addEventListener("click", () => { if (editDraftKey) editDrafts.delete(editDraftKey); doCancel(); });
         ta.addEventListener("keydown", function(e) {
           // P50-UI43: IME composition keys are not Save/Cancel.
           if (e.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doSave(); }
-          if (e.key === "Escape") { e.preventDefault(); doCancel(); }
+          if (e.key === "Escape") { e.preventDefault(); if (editDraftKey) editDrafts.delete(editDraftKey); doCancel(); }
         });
       });
     }
@@ -1970,20 +2089,17 @@ function buildMessageNode(msg, {
   // [data-test-id="msg-assistant"], never by the styling classes.
   node.dataset.testId = 'msg-assistant';
   node.dataset.id = msg.id || '';
+  node._viewedText = msg.content; // P51-UI44: pager actions use on-screen text
+  const promptForReply = () => { const ms = getMessages?.() || []; const i = ms.indexOf(msg);
+    return i > 0 ? ms.slice(0, i).findLast((m) => m.role === 'user') : null; };
+  const viewingEarlier = () => node._viewedText !== msg.content;
   // ARIA: mark as article for assistive tech, with role="log" for live content
   node.setAttribute('role', 'article');
   node.setAttribute('aria-label', `Message from ${escapeHtml(model?.name || msg.model || 'Assistant')}, ${formatTime(msg.created_at)}`);
   node.style.setProperty('--provider-color', info.color);
 
     
-  // Wave-2 reload evidence: reloaded messages carry the same
-  // tool_calls / citations / artifacts the live message had, but in
-  // persisted shapes — tool arguments may be an object (provider
-  // arguments dict), citations may carry only text/label instead of
-  // a title. Normalize here so reload renders exactly like the live
-  // message instead of "[object Object]" or a blank "Source" row.
-  // (In-session messages already use these shapes, so this is a
-  // no-op for them.)
+  // Reload shapes normalized to live shapes.
   const reloadToolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls.filter((tool) => tool && typeof tool === 'object').map((tc, index) => ({
     ...tc,
     id: typeof tc.id === 'string' && tc.id ? tc.id : `saved-tool-${index}`,
@@ -1999,11 +2115,7 @@ function buildMessageNode(msg, {
   const reloadCitations = sources.filter((source) => !isPromptSource(source));
   const reloadArtifacts = Array.isArray(msg.artifacts) ? msg.artifacts : [];
 
-  // P3-58 (D-P58-2): one-line state strip above the reply, rendered
-  // only when the turn's generation record carries one — i.e. only
-  // when the "Concise replies" pack was on for that turn. The text
-  // comes from session state (project / next task / last decision),
-  // never from the model, and is escaped like all message text.
+  // P3-58: state strip from session state, never the model.
   const stateStrip = msg.generation?.state_strip;
   const stateStripText = stateStrip && typeof stateStrip.text === 'string'
     ? stateStrip.text.trim() : '';
@@ -2109,13 +2221,15 @@ function buildMessageNode(msg, {
     }
   };
   const panels = () => import('./chat_panels.js');
-  node.querySelector('.edit-reply-btn')?.addEventListener('click', () => openPanel(panels,
-    (m) => m.openEditAssistant({ chatId, message: msg, onSaved: refreshAfterPanel })));
+  node.querySelector('.edit-reply-btn')?.addEventListener('click', () => viewingEarlier()
+    ? showToast({ type: 'info', title: 'Use this version first', message: 'Edit uses the current reply.' })
+    : openPanel(panels, (m) => m.openEditAssistant({ chatId, message: msg, onSaved: refreshAfterPanel })));
   node.querySelector('.side-chat-btn')?.addEventListener('click', () => openPanel(panels,
     (m) => m.openSideChat({ chatId, messageId: msg.id,
       modelId: getSelectedModel?.()?.id || msg.model, onKept: refreshAfterPanel })));
-  node.querySelector('.rewrite-btn')?.addEventListener('click', () => openPanel(panels,
-    (m) => m.openRewrite({ chatId, message: msg,
+  node.querySelector('.rewrite-btn')?.addEventListener('click', () => viewingEarlier()
+    ? showToast({ type: 'info', title: 'Use this version first', message: 'Rewrite uses the current reply.' })
+    : openPanel(panels, (m) => m.openRewrite({ chatId, message: msg,
       modelId: getSelectedModel?.()?.id || msg.model, onSaved: refreshAfterPanel })));
   node.querySelector('.overview-btn')?.addEventListener('click', () => openPanel(panels,
     (m) => m.openOverview({ chatId, onChanged: refreshAfterPanel })));
@@ -2124,8 +2238,7 @@ function buildMessageNode(msg, {
       modelId: getSelectedModel?.()?.id || msg.model, onDone: refreshAfterPanel })));
   node.querySelector('.multi-ask-btn')?.addEventListener('click', () => openPanel(panels,
     (m) => {
-      const prompt = (getMessages?.() || []).filter((x) => x.role === 'user').at(-1);
-      m.openMultiAsk({ chatId, initialPrompt: prompt?.content || '',
+      m.openMultiAsk({ chatId, initialPrompt: promptForReply()?.content || '',
         onKept: refreshAfterPanel });
     }));
   const versions = Array.isArray(msg.generation?.versions) ? msg.generation.versions : [];
@@ -2142,14 +2255,18 @@ function buildMessageNode(msg, {
       prev.disabled = viewing === 0;
       next.disabled = viewing === versions.length;
       restore.hidden = viewing === versions.length;
+      node._viewedText = viewing === versions.length ? msg.content
+        : (typeof versions[viewing]?.content === 'string' ? versions[viewing].content : '');
       if (viewing === versions.length) article.innerHTML = currentHtml;
-      else article.innerHTML = renderMarkdown(typeof versions[viewing]?.content === 'string' ? versions[viewing].content : '');
-      finalizeMarkdownRender(article);
+      else article.innerHTML = node._viewedText ? renderMarkdown(node._viewedText)
+        : '<p class="settings-hint">This version is empty.</p>';
+      wireFinalResponse(node, chatId, msg);
     };
     prev.addEventListener('click', () => { viewing = Math.max(0, viewing - 1); show(); });
     next.addEventListener('click', () => { viewing = Math.min(versions.length, viewing + 1); show(); });
     restore.addEventListener('click', async () => {
       restore.disabled = true;
+      prev.disabled = next.disabled = true; // no navigating mid-restore
       try {
         await apiPost(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(msg.id)}/restore`,
                       { version_index: viewing });
@@ -2157,18 +2274,20 @@ function buildMessageNode(msg, {
       } catch (error) {
         showToast({ type: 'error', title: 'Could not restore that version', message: error.message });
         restore.disabled = false;
+        show();
       }
     });
   }
-  node.querySelector('.quote-msg-btn')?.addEventListener('click', () => quoteMessage(msg));
+  node.querySelector('.quote-msg-btn')?.addEventListener('click', () => quoteMessage(msg, node._viewedText));
   node.querySelector('.labels-msg-btn')?.addEventListener('click', () => openMessageLabels(msg, moreBtn));
   node.querySelector('.link-msg-btn')?.addEventListener('click', () => copyMessageLink(msg));
   node.querySelector('.share-msg-btn')?.addEventListener('click', () => shareMessage(moreBtn));
-  node.querySelector('.export-msg-btn')?.addEventListener('click', () => exportMessage(msg));
+  node.querySelector('.export-msg-btn')?.addEventListener('click', () => exportMessage(msg, node._viewedText));
   node.querySelector('.continue-reply-btn')?.addEventListener('click', () => continueResponse(msg));
   const saveProject = node.querySelector('.save-project-reply-btn');
   saveProject?.addEventListener('click', async () => {
     if (saveProject.disabled) return;
+    if (viewingEarlier()) { showToast({ type: 'info', title: 'Use this version first', message: 'That saves the current reply.' }); return; }
     saveProject.disabled = true;
     const finish = startChatAction(saveProject);
     try {
@@ -2181,16 +2300,14 @@ function buildMessageNode(msg, {
     }
   });
 
-  // Save button (UX-refine wave): one click saves the answer as a .md
-  // file via the existing POST /files upload endpoint (md is an allowed
-  // extension and uploads are indexed for retrieval). Saved files surface
-  // under Create → Documents, so the toast says exactly that.
+  // Save: one click saves the answer as a .md file (Create → Documents).
   const saveBtn = node.querySelector('.save-msg-btn');
   const saveArtifact = node.querySelector('.save-artifact-btn');
-  let savedArtifactId;
+  let savedArtifactId; let savedArtifactText;
   saveArtifact.addEventListener('click', async () => {
     if (saveArtifact.disabled) return;
-    if (!msg.content?.trim()) {
+    const text = node._viewedText ?? msg.content;
+    if (!text?.trim()) {
       showToast({ type: 'info', title: 'Nothing to save' });
       return;
     }
@@ -2200,18 +2317,18 @@ function buildMessageNode(msg, {
       const { getActiveTabId, openArtifactWorkspace } = await import('../tabs/tabs.js');
       if (!node.getClientRects().length) return;
       const initiatingTab = getActiveTabId();
-      const canonical = /^[a-f0-9]{12}$/.test(chatId || '') && /^[a-f0-9]{12}$/.test(msg.id || '');
-      let reference = savedArtifactId;
+      const canonical = text === msg.content && /^[a-f0-9]{12}$/.test(chatId || '') && /^[a-f0-9]{12}$/.test(msg.id || '');
+      let reference = savedArtifactText === text ? savedArtifactId : undefined;
       if (canonical || !reference) finish = startChatAction(saveArtifact);
       if (canonical) {
         const saved = await (await apiPost(`/chats/${chatId}/messages/${msg.id}/document`, {})).json();
         reference = saved.id;
       } else if (!reference) {
-        const firstLine = msg.content.split('\n', 1)[0].replace(/^#+\s+/, '').trim();
+        const firstLine = text.split('\n', 1)[0].replace(/^#+\s+/, '').trim();
         const saved = await (await apiPost('/artifacts', {
-          title: firstLine.slice(0, 80) || 'Chat reply', type: 'doc', content: msg.content,
+          title: firstLine.slice(0, 80) || 'Chat reply', type: 'doc', content: text,
         })).json();
-        savedArtifactId = reference = saved.id;
+        savedArtifactId = reference = saved.id; savedArtifactText = text;
       }
       if (!validArtifactId(reference)) throw new Error('The server did not return a document.');
       if (node.getClientRects().length && getActiveTabId() === initiatingTab) {
@@ -2227,7 +2344,8 @@ function buildMessageNode(msg, {
   });
   saveBtn?.addEventListener('click', async () => {
     if (saveBtn.disabled) return;
-    if (!msg.content?.trim()) {
+    const text = node._viewedText ?? msg.content;
+    if (!text?.trim()) {
       showToast({ type: 'info', title: 'Nothing to save' });
       return;
     }
@@ -2235,11 +2353,18 @@ function buildMessageNode(msg, {
     const finish = startChatAction(saveBtn);
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 16);
     const form = new FormData();
-    form.append('file', new Blob([msg.content || ''], { type: 'text/markdown' }), `sangam-answer-${stamp}.md`);
+    form.append('file', new Blob([text || ''], { type: 'text/markdown' }), `sangam-answer-${stamp}.md`);
     try {
       const res = await apiFetch('/files', { method: 'POST', body: form });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Save failed (${res.status})`);
+      const originalSaveHtml = saveBtn.innerHTML;
       saveBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Saved';
+      // FIX5: Saved is a moment, not a life sentence — re-enable
+      // so the reply can be saved again (e.g. after an edit).
+      setTimeout(() => {
+        saveBtn.disabled = false;
+        if (saveBtn.isConnected) saveBtn.innerHTML = originalSaveHtml;
+      }, 2500);
       showToast({ type: 'success', title: 'Answer saved', message: 'Saved as a file — find it in Create → Documents.' });
     } catch (err) {
       saveBtn.disabled = false;
@@ -2249,11 +2374,7 @@ function buildMessageNode(msg, {
     }
   });
 
-  // Workflow button (UX-refine wave): one click turns this chat into a
-  // runnable workflow via the existing POST /workflows endpoint — a
-  // single llm node whose prompt is the last user question (or, if the
-  // chat has none, the canvas default {{input.q}} template) — then opens
-  // Work → Workflows with the new workflow listed.
+  // Workflow: this reply's prompt becomes a runnable workflow.
   const wfBtn = node.querySelector('.workflow-msg-btn');
   wfBtn?.addEventListener('click', async () => {
     if (wfBtn.disabled) return;
@@ -2263,8 +2384,7 @@ function buildMessageNode(msg, {
       const { getActiveTabId, showToolSection } = await import('../tabs/tabs.js');
       if (!node.getClientRects().length) return;
       const initiatingTab = getActiveTabId();
-      const msgs = getMessages();
-      const lastUser = [...msgs].reverse().find((m) => m.role === 'user');
+      const lastUser = promptForReply();
       const prompt = lastUser?.content?.trim() || '{{input.q}}';
       const name = `From chat: ${(lastUser?.content || 'answer').slice(0, 60)}`;
       finish = startChatAction(wfBtn);
@@ -2297,9 +2417,7 @@ function buildMessageNode(msg, {
     }
   });
 
-  // Inspect button (UX-refine wave): selects this message in the
-  // Inspector, where its tool calls, sources, and artifacts are shown
-  // next to chat — no tab hop to review evidence.
+  // Inspect: evidence for this message in the Inspector.
   const inspectBtn = node.querySelector('.inspect-msg-btn');
   inspectBtn?.addEventListener('click', () => openPanel(
     () => import('../inspector/inspector.js'),
@@ -2310,8 +2428,10 @@ function buildMessageNode(msg, {
   if (speakBtn) {
     const baseHtml = speakBtn.innerHTML;
     speakBtn.addEventListener('click', async () => {
-      const article = node.querySelector('article.assistant-response');
-      const text = article ? article.innerText : (msg.content || '');
+      // FIX5-CHAT-VOICE: speak the markdown source so cleanForSpeech
+      // omits code blocks — rendered innerText has no fences, so
+      // code was read aloud in full.
+      const text = node._viewedText ?? msg.content ?? '';
       if (!text.trim()) {
         showToast({ type: 'info', title: 'Nothing to read aloud' });
         return;
@@ -2324,9 +2444,13 @@ function buildMessageNode(msg, {
           message: 'Voice could not load. Try again in a moment.' });
       }
     });
-    // Reflect controller state on this button
+    // Reflect controller state on this button. FIX4-CHAT-VOICE:
+    // unsubscribe once this node leaves the document — every
+    // rendered reply used to leave a live listener (and its whole
+    // node) behind for the rest of the session.
     import('../voice/voice.js').then((m) => {
-      m.onVoiceState((state) => {
+      const off = m.onVoiceState((state) => {
+        if (!node.isConnected) { off(); return; }
         const active = (state === 'speaking' || state === 'fetching') && m.getSpeakingNode() === node;
         speakBtn.classList.toggle('speaking', active);
         speakBtn.innerHTML = active
@@ -2337,14 +2461,7 @@ function buildMessageNode(msg, {
     }).catch(() => {});
   }
 
-  // Check writing + Natural rewrite (Batch 13 writing-quality, Chat-wired):
-  // per-message actions that call /quality/report and /quality/humanize
-  // and render the result INLINE under the message. Nothing is ever
-  // auto-applied: Check only reports, and Rewrite shows the rewritten
-  // text in a panel with its own Copy button — the original message
-  // stays untouched until the user copies or saves the rewrite.
-  // The rewrite panel states plainly that it improves readability
-  // and does not evade AI detectors.
+  // Check/Rewrite: inline panel, never auto-applied.
   function qualityPanel() {
     let panel = node.querySelector('.msg-quality-panel');
     if (!panel) {
@@ -2355,21 +2472,25 @@ function buildMessageNode(msg, {
     }
     return panel;
   }
+  let qualityBusy = false; // P51-UI44: check/rewrite share one panel
   const checkBtn = node.querySelector('.quality-msg-btn');
   checkBtn?.addEventListener('click', async () => {
-    if (checkBtn.disabled) return;
-    if (!msg.content?.trim()) {
+    if (qualityBusy || checkBtn.disabled) return;
+    const text = node._viewedText ?? msg.content;
+    if (!text?.trim()) {
       showToast({ type: 'info', title: 'Nothing to check' });
       return;
     }
+    qualityBusy = true;
     checkBtn.disabled = true;
+    if (rewriteBtn) rewriteBtn.disabled = true;
     const panel = qualityPanel();
     panel.innerHTML = '<p>Checking writing…</p>';
     try {
       const res = await apiFetch('/quality/report', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: msg.content || '' }),
+        body: JSON.stringify({ text: text || '' }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `Quality check failed (${res.status})`);
@@ -2385,27 +2506,33 @@ function buildMessageNode(msg, {
     } catch (err) {
       panel.innerHTML = `<p>Quality check failed: ${escapeHtml(err?.message || String(err))}</p>`;
     } finally {
+      qualityBusy = false;
       checkBtn.disabled = false;
+      if (rewriteBtn) rewriteBtn.disabled = false;
     }
   });
   const rewriteBtn = node.querySelector('.humanize-msg-btn');
   rewriteBtn?.addEventListener('click', async () => {
-    if (rewriteBtn.disabled) return;
-    if (!msg.content?.trim()) {
+    if (qualityBusy || rewriteBtn.disabled) return;
+    const text = node._viewedText ?? msg.content;
+    if (!text?.trim()) {
       showToast({ type: 'info', title: 'Nothing to rewrite' });
       return;
     }
+    qualityBusy = true;
     rewriteBtn.disabled = true;
+    if (checkBtn) checkBtn.disabled = true;
     const panel = qualityPanel();
     panel.innerHTML = '<p>Rewriting for readability…</p>';
     try {
       const res = await apiFetch('/quality/humanize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: msg.content || '' }),
+        body: JSON.stringify({ text: text || '' }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || `Rewrite failed (${res.status})`);
+      if (!data.rewritten?.trim()) throw new Error('The rewrite came back empty.');
       const changes = (data.changes || []).map((c) => `<li>${escapeHtml(c.pattern)}: “${escapeHtml(c.before)}” → “${escapeHtml(c.after)}”</li>`).join('');
       panel.innerHTML = `<div class="quality-rewrite"><p><strong>Natural rewrite (readability only):</strong></p>`
         + `<article class="assistant-response" data-test-id="assistant-response">${renderMarkdown(data.rewritten || '')}</article>`
@@ -2413,15 +2540,11 @@ function buildMessageNode(msg, {
         + (changes ? `<p>What changed:</p><ul>${changes}</ul>` : '<p>No changes: the text was already plain.</p>')
         + `<button class="msg-action-btn quality-copy-btn" type="button"><i class="fa-regular fa-copy" aria-hidden="true"></i> Copy rewrite</button>`
         + `<p>The original message above is unchanged — copy the rewrite only if you want it.</p></div>`;
-      // SG-0086 rewrite finalisation: the rewritten text is a finished
-      // render, but it never got the final pass the reply body gets in
-      // buildMessageNode — its tables had no row headers or scroll
-      // regions, its wide equations had no focusable region or distinct
-      // Copy LaTeX name, and its diagrams had no text view. Run that
-      // pass once here, on the complete rewrite.
+      // SG-0086: final render pass for the rewrite.
       const rewriteArticle = panel.querySelector('.assistant-response');
       if (rewriteArticle) finalizeMarkdownRender(rewriteArticle);
       panel.querySelector('.quality-copy-btn')?.addEventListener('click', () => {
+        if (!data.rewritten?.trim()) { showToast({ type: 'info', title: 'Nothing to copy' }); return; }
         copyTextToClipboard(data.rewritten || '').then(() => {
           showToast({ type: 'success', title: 'Rewrite copied' });
         }).catch(() => showToast({ type: 'error', title: 'Rewrite could not be copied' }));
@@ -2429,7 +2552,9 @@ function buildMessageNode(msg, {
     } catch (err) {
       panel.innerHTML = `<p>Rewrite failed: ${escapeHtml(err?.message || String(err))}</p>`;
     } finally {
+      qualityBusy = false;
       rewriteBtn.disabled = false;
+      if (checkBtn) checkBtn.disabled = false;
     }
   });
 
@@ -2486,22 +2611,7 @@ function buildMessageNode(msg, {
   });
 
   wireCustomActions(node, msg);
-  const response = node.querySelector('.assistant-response');
-  if (response) {
-    finalizeMarkdownRender(response);
-    addCodeDocumentActions(response, chatId, msg.id);
-    addResponseOutline(response);
-    for (const link of response.querySelectorAll('a[href]')) {
-      const index = /^#(?:cite|source)-(\d+)$/.exec(link.getAttribute('href'))?.[1];
-      const citation = index && node.querySelector(`[data-citation-index="${index}"]`);
-      if (!citation) continue;
-      link.addEventListener('click', (event) => {
-        event.preventDefault();
-        citation.tabIndex = -1;
-        citation.focus();
-      });
-    }
-  }
+  wireFinalResponse(node, chatId, msg);
   return node;
 }
 

@@ -5,6 +5,7 @@ based auth.  When a cookie is present both are checked — the cookie takes
 priority so the frontend never needs to manage tokens in JS for browser
 sessions.
 """
+import asyncio
 import hashlib
 import hmac
 import secrets
@@ -61,6 +62,11 @@ def _hash_password(password: str, salt: str) -> str:
     return hashlib.scrypt(password.encode("utf-8"), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex()
 
 
+# Fixed salt for the unknown-user timing burn in login() — the
+# result is discarded; only the scrypt cost matters.
+_DUMMY_SALT = "00" * 16
+
+
 # SG-0592 (D-CQ-8): alias for the shared helper in token_hash.py.
 _hash_token = hash_token
 
@@ -89,6 +95,14 @@ CSRF_SKIP_PATHS = frozenset({
     "/api/devices/pairing/claim",
     "/api/v1/devices/pairing/request",
     "/api/v1/devices/pairing/claim",
+    # FIX5-SEC: the /api/v1 alias mounts the same auth handlers;
+    # the pairing spellings were listed but the auth ones were
+    # not, so a stale cookie blocked v1 login while /api login
+    # worked. Same handlers, same entry-point rule.
+    "/api/v1/auth/login",
+    "/api/v1/auth/register",
+    "/api/v1/auth/forgot-password",
+    "/api/v1/auth/reset-password",
 })
 
 
@@ -116,12 +130,27 @@ async def verify_csrf(request: Request) -> None:
         return
     # P8-EXT-1: same reasoning for the Anthropic-shaped gateway —
     # a PAT in x-api-key is a header a cross-site form cannot set.
-    if (request.headers.get("x-api-key") or "").startswith("sg_pat_"):
+    # FIX4-SEC: only when no session cookie rides along. Ordinary
+    # /api routes ignore x-api-key and authenticate by the session
+    # cookie (get_current_user), so a fake "sg_pat_..." header next
+    # to a real session cookie used to skip this check entirely
+    # while the cookie still authenticated the request.
+    if (request.headers.get("x-api-key") or "").startswith("sg_pat_") \
+            and not request.cookies.get(AUTH_COOKIE_NAME):
         return
 
-    # Only enforce CSRF for cookie-based sessions (not Bearer token clients)
+    # Only enforce CSRF for cookie-based sessions (not Bearer token
+    # clients). FIX4-SEC: the session cookie is the ambient
+    # credential, so its presence is what triggers the check — a
+    # session cookie whose CSRF cookie was cleared/expired/tossed
+    # away must fail closed, not skip the double-submit check.
     cookie_token = request.cookies.get(CSRF_COOKIE_NAME)
     if not cookie_token:
+        if request.cookies.get(AUTH_COOKIE_NAME):
+            raise HTTPException(
+                status_code=403,
+                detail="CSRF token required. Include X-CSRF-Token header."
+            )
         return  # No cookie session = no CSRF risk
 
     header_token = request.headers.get(CSRF_HEADER_NAME)
@@ -145,7 +174,7 @@ async def _clean_expired_sessions(db: AsyncSession) -> None:
     await db.commit()
 
 
-async def _create_session(user: User, db: AsyncSession, response: Response | None = None) -> AuthTokenOut:
+async def _create_session(user: User, db: AsyncSession, response: Response | None = None, request: Request = None) -> AuthTokenOut:
     token = _issue_token()
     # Clean old sessions for this user (keep only the latest)
     result = await db.execute(
@@ -166,15 +195,37 @@ async def _create_session(user: User, db: AsyncSession, response: Response | Non
 
     # Also set an HTTP-only cookie if a Response object is available
     if response is not None:
+        # FIX5-SEC: Secure whenever this login actually arrived
+        # over TLS (LAN TLS mode / https), not only when
+        # ENV=production — the default install is "development",
+        # so a phone logging in over LAN https got a cookie the
+        # browser would also send over plain http to the same
+        # host. The pairing claim already did this.
+        from .lan_pairing import tls_serving
+
+        secure_cookie = (
+            settings.ENV == "production" or tls_serving()
+            or (request is not None
+                and request.url.scheme == "https"))
         max_age = int(SESSION_LIFETIME.total_seconds())
+        # FIX6-SEC: SameSite=Strict (was Lax). Nothing in Sangam
+        # needs the session cookie on a cross-site top-level GET:
+        # shared links are public, downloads are signed, and the
+        # SPA's own API calls are same-site, so following a link
+        # to Sangam from elsewhere still lands signed in. Strict
+        # removes the Lax cross-site-GET cookie send entirely.
+        # Plain-http LAN still cannot carry Secure (the browser
+        # would drop the cookie / never send it back) nor the
+        # __Host- prefix or Partitioned (both require Secure) —
+        # the not-encrypted banner + LAN TLS remain the answer.
         response.set_cookie(
             key=AUTH_COOKIE_NAME,
             value=token,
             max_age=max_age,
             expires=datetime.now(UTC) + SESSION_LIFETIME,
             httponly=True,
-            secure=settings.ENV == "production",
-            samesite="lax",
+            secure=secure_cookie,
+            samesite="strict",
             path="/",
         )
         # CSRF token as non-httponly cookie (readable by JS)
@@ -185,7 +236,7 @@ async def _create_session(user: User, db: AsyncSession, response: Response | Non
             max_age=max_age,
             expires=datetime.now(UTC) + SESSION_LIFETIME,
             httponly=False,          # JS needs to read it
-            secure=settings.ENV == "production",
+            secure=secure_cookie,
             samesite="strict",
             path="/",
         )
@@ -344,13 +395,42 @@ async def bind_tool_owner(user: User = Depends(get_current_user)) -> AsyncIterat
 
 
 @router.get("/status", response_model=AuthStatusOut)
-async def auth_status(db: AsyncSession = Depends(get_db)):
+async def auth_status(request: Request, db: AsyncSession = Depends(get_db),
+                      authorization: str | None = Header(default=None)):
     user_count = await db.scalar(select(func.count()).select_from(User))
-    return AuthStatusOut(registration_open=not bool(user_count))
+    out = AuthStatusOut(registration_open=not bool(user_count))
+    if not isinstance(authorization, str):
+        authorization = None  # direct call: Header default, not a value
+    # FIX7-SUBMIT: report a valid session (cookie or stored token) in
+    # this 200 answer; an absent/expired one is simply authenticated=
+    # False, with the device detail preserved for the pairing message.
+    try:
+        user = await get_current_user(request, authorization, db)
+    except HTTPException as exc:
+        if exc.detail in ("device_revoked", "device_expired", "lan_disabled"):
+            out.device_detail = exc.detail
+        return out
+    out.authenticated = True
+    out.username = user.username
+    return out
+
+
+# FIX6-SEC: first-account registration is check-then-insert; two
+# concurrent registers (different usernames) could both read
+# count=0 and both create an account, breaking the single-user
+# invariant the whole app assumes. Sangam serves from one process,
+# so a process lock around check+create closes the race.
+_register_lock = asyncio.Lock()
 
 
 @router.post("/register", response_model=AuthTokenOut, status_code=status.HTTP_201_CREATED)
-async def register(credentials: AuthCredentialsIn, response: Response, db: AsyncSession = Depends(get_db)):
+async def register(credentials: AuthCredentialsIn, response: Response, db: AsyncSession = Depends(get_db), request: Request = None):
+    async with _register_lock:
+        return await _register_first_account(
+            credentials, response, db, request)
+
+
+async def _register_first_account(credentials, response, db, request):
     user_count = await db.scalar(select(func.count()).select_from(User))
     if user_count:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="An account already exists. Please sign in.")
@@ -376,11 +456,11 @@ async def register(credentials: AuthCredentialsIn, response: Response, db: Async
     )
     db.add(user)
     await db.flush()
-    return await _create_session(user, db, response)
+    return await _create_session(user, db, response, request=request)
 
 
 @router.post("/login", response_model=AuthTokenOut)
-async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSession = Depends(get_db)):
+async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSession = Depends(get_db), request: Request = None):
     # Brute-force lockout: a username locked out by too many failed logins
     # is rejected before any database work happens.
     store = await get_rate_limit_store()
@@ -401,7 +481,15 @@ async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSes
 
     await _clean_expired_sessions(db)
     user = await db.scalar(select(User).where(User.username == credentials.username.strip()))
-    if user is None or not hmac.compare_digest(user.password_hash, _hash_password(credentials.password, user.password_salt)):
+    if user is None:
+        # FIX4-SEC: burn the same scrypt work a wrong password for a
+        # real account pays. Returning immediately made "no such
+        # user" ~10x faster than "wrong password" (measured 85 ms
+        # vs 883 ms), a username-enumeration timing oracle behind
+        # the deliberately vague message.
+        _hash_password(credentials.password, _DUMMY_SALT)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
+    if not hmac.compare_digest(user.password_hash, _hash_password(credentials.password, user.password_salt)):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
 
     # P7-2 two-factor gate: only revealed after a correct password, so
@@ -422,7 +510,7 @@ async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSes
     # A correct password (and code, when enabled) clears the failure
     # counter so valid users are never locked out.
     await store.reset_limit(fail_key)
-    return await _create_session(user, db, response)
+    return await _create_session(user, db, response, request=request)
 
 
 @router.get("/me")
@@ -443,7 +531,9 @@ async def change_password(payload: ChangePasswordIn, request: Request,
                           user: User = Depends(get_current_user)):
     """P7-11b: change password in settings. Verifies the current
     password, applies the same strength rules as registration, rotates
-    the salt, and signs out every OTHER session (this one stays)."""
+    the salt, signs out every OTHER session (this one stays), and
+    revokes paired devices + personal API tokens minted under the
+    old password (FIX7-SEC)."""
     if not hmac.compare_digest(
             user.password_hash, _hash_password(payload.current_password, user.password_salt)):
         raise HTTPException(401, "Current password is incorrect.")
@@ -470,51 +560,110 @@ async def change_password(payload: ChangePasswordIn, request: Request,
         if session.token_hash != current_hash:
             await db.delete(session)
             revoked += 1
+    # FIX7-SEC: a password change is how an owner reacts to a
+    # possibly-known password, so credentials minted under the old
+    # one must not survive it (the reset path already does this).
+    # Paired devices and personal API tokens are revoked too; the
+    # device making this very request (if any) stays, like the
+    # current session. TOTP stays: this is a normal change, not
+    # account recovery, and the authenticator is still the owner's.
+    from .account_security import revoke_all_pats
+    from .lan_pairing import PairedDevice
+
+    devices_revoked = 0
+    result = await db.execute(
+        select(PairedDevice).where(
+            PairedDevice.user_id == user.id,
+            PairedDevice.revoked_at.is_(None),
+        )
+    )
+    for device in result.scalars().all():
+        if device.token_hash != current_hash:
+            device.revoked_at = datetime.now(UTC)
+            devices_revoked += 1
+    await revoke_all_pats(db, user.id)
     await db.commit()
-    return {"message": "Password changed.", "other_sessions_revoked": revoked}
+    return {"message": "Password changed.",
+            "other_sessions_revoked": revoked,
+            "devices_revoked": devices_revoked,
+            "api_tokens_revoked": True}
 
 
 @router.post("/forgot-password", response_model=ForgotPasswordOut)
-async def forgot_password(payload: ForgotPasswordIn, db: AsyncSession = Depends(get_db)):
+async def forgot_password(payload: ForgotPasswordIn, db: AsyncSession = Depends(get_db), request: Request = None):
     """Request a password reset token.
 
-    In local/development mode (the default) the token is returned directly
-    in the response and shown inline in the UI — there's no email system,
-    and this is a single-user app running on your own machine, so that's
-    a reasonable trade-off for convenience.
+    FIX5-SEC: the token used to be returned to any unauthenticated
+    caller whenever ENV was not "production" — and development is
+    the default install (.env.example, launcher). With LAN on, any
+    device on the Wi-Fi that knew/guessed the username could mint
+    a reset token, set a new password, and take the account over;
+    a DNS-rebinding site could do the same from the owner's own
+    browser. The differing message also confirmed the username.
 
-    Once ``ENV=production`` is set (which the README already instructs
-    operators to do before exposing this app beyond localhost), the token
-    is NOT returned over HTTP. It's logged server-side instead (console +
-    logs/app.log), where only someone with shell/log access to the host
-    can read it — otherwise this endpoint would let anyone who knows a
-    username take over the account with zero authentication.
-
-    For a real production deployment, replace the server-side log line
-    below with an actual email-send call.
+    Now the token rides the response only for a trusted loopback
+    caller (loopback peer + loopback Host, development mode) —
+    the owner recovering on the laptop itself, shown inline in
+    the UI as before, since there is no email system. Every other
+    caller (LAN, rebinding Host, production) gets the same vague
+    answer whether or not the username exists, and the token is
+    logged server-side (console + logs/app.log) where only
+    someone with host access can read it. A new token also
+    invalidates every earlier unused one, so tokens cannot
+    accumulate. For a real production deployment, replace the
+    server-side log line with an actual email-send call.
     """
+    from .lan_pairing import is_trusted_loopback
+
+    client_host = request.client.host if request and request.client else None
+    host_header = request.headers.get("host") if request else None
+    show_token = (
+        settings.ENV != "production"
+        and is_trusted_loopback(client_host, host_header))
+    vague = ForgotPasswordOut(
+        message=(
+            "If that username exists, a password reset token has "
+            "been generated. For safety it is only shown on the "
+            "computer running Sangam (server console/logs) and "
+            "expires in 30 minutes."),
+        reset_token=None,
+    )
     user = await db.scalar(select(User).where(User.username == payload.username.strip()))
+    if not show_token:
+        # Timing uniformity for LAN/rebinding/production callers:
+        # the real-user path writes a token row and logs; without
+        # a comparable burn the vague message still leaks account
+        # existence through response time (login precedent).
+        _hash_password(payload.username.strip(), _DUMMY_SALT)
     if user is None:
-        # Deliberately vague — don't reveal whether the username exists
-        return ForgotPasswordOut(
-            message="If that username exists, a password reset token would be issued.",
-            reset_token=None,
-        )
+        # Deliberately vague — don't reveal whether the username
+        # exists. In trusted-loopback development the old wording
+        # is kept; everywhere else it matches the real-user answer.
+        if show_token:
+            return ForgotPasswordOut(
+                message="If that username exists, a password reset token would be issued.",
+                reset_token=None,
+            )
+        return vague
 
     now = datetime.now(UTC)
 
-    # Purge any previously expired tokens for this user
+    # Purge expired tokens and invalidate every earlier unused
+    # one: only the newest reset token is ever live.
     result = await db.execute(
         select(PasswordResetToken).where(
-            PasswordResetToken.expires_at <= now,
             PasswordResetToken.user_id == user.id,
         )
     )
     for stale in result.scalars().all():
-        await db.delete(stale)
+        expires = stale.expires_at
+        if expires is not None and expires.tzinfo is None:
+            expires = expires.replace(tzinfo=UTC)
+        if expires is None or expires <= now or not stale.used:
+            await db.delete(stale)
     await db.commit()
 
-    raw_token = _issue_token()
+    raw_token = secrets.token_urlsafe(32)
     db.add(PasswordResetToken(
         user_id=user.id,
         token_hash=_hash_token(raw_token),
@@ -522,23 +671,17 @@ async def forgot_password(payload: ForgotPasswordIn, db: AsyncSession = Depends(
     ))
     await db.commit()
 
-    if settings.ENV == "production":
-        # Never put the token on the wire in production — only whoever can
-        # read the server's own logs should be able to see it.
+    if not show_token:
+        # Never put the token on the wire for a LAN / rebinding /
+        # production caller — only whoever can read the server's
+        # own logs should be able to see it.
         logger.warning(
             "Password reset requested for user '{username}'. Reset token "
             "(valid 30 min): {token}",
             username=user.username,
             token=raw_token,
         )
-        return ForgotPasswordOut(
-            message=(
-                "If that username exists, a password reset token has been "
-                "generated. Check the server console/logs for the token "
-                "(it expires in 30 minutes)."
-            ),
-            reset_token=None,
-        )
+        return vague
 
     return ForgotPasswordOut(
         message="Use the token below to set a new password. It expires in 30 minutes.",
@@ -636,6 +779,18 @@ async def logout(
             await db.delete(session)
             await db.commit()
 
-    # Clear cookies on the client
-    response.delete_cookie(key=AUTH_COOKIE_NAME, path="/")
-    response.delete_cookie(key=CSRF_COOKIE_NAME, path="/")
+    # Clear cookies on the client. FIX6-SEC: match the attributes
+    # they were set with — a plain-http response cannot overwrite
+    # (delete) a Secure cookie in modern browsers, so a logout
+    # after an https login could leave the cookie behind.
+    from .lan_pairing import tls_serving
+
+    secure_cookie = (
+        settings.ENV == "production" or tls_serving()
+        or request.url.scheme == "https")
+    response.delete_cookie(key=AUTH_COOKIE_NAME, path="/",
+                           httponly=True, secure=secure_cookie,
+                           samesite="strict")
+    response.delete_cookie(key=CSRF_COOKIE_NAME, path="/",
+                           httponly=False, secure=secure_cookie,
+                           samesite="strict")

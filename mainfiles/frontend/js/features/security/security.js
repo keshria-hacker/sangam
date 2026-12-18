@@ -28,7 +28,10 @@ function errText(err) {
     const blocked = (err.detail.unvalidated || []).map((f) => f.title).join(', ');
     return `${err.detail.error || 'Report refused'}${blocked ? `: ${blocked}` : ''}`;
   }
-  return (err && (err.detail || err.message)) || 'Something went wrong. Try again.';
+  // FIX5-SCREENS: err.message is the plain wording http.js already
+  // chose (generic for 5xx); a string err.detail is raw server text
+  // and must never reach the screen ahead of it.
+  return (err && err.message) || 'Something went wrong. Try again.';
 }
 
 export async function renderSecurityPage(bodyEl) {
@@ -42,7 +45,7 @@ export async function renderSecurityPage(bodyEl) {
         <label>Note <input type="text" id="secAllowNote" placeholder="My own staging site" aria-label="Allowlist note"></label>
         <button type="submit" class="btn" aria-label="Add allowlist target">Add target</button>
       </form>
-      <div id="secAllowList" role="region" aria-label="Allowlist targets"><p class="settings-hint">Loading…</p></div>
+      <div id="secAllowList" role="region" aria-label="Allowlist targets"><p class="settings-hint" role="status">Loading allowed targets…</p></div>
       <h3>Scope check</h3>
       <p class="settings-hint">Check a target against a scope file first. In scope still
       needs its own per-run approval; out of scope is rejected, not warned about.</p>
@@ -71,7 +74,7 @@ export async function renderSecurityPage(bodyEl) {
         <button type="submit" class="btn" aria-label="Create security run">Create run (pending)</button>
       </form>
       <h3>Past checks</h3>
-      <div id="secRuns" role="region" aria-label="Past security checks"><p class="settings-hint">Loading…</p></div>
+      <div id="secRuns" role="region" aria-label="Past security checks"><p class="settings-hint" role="status">Loading past checks…</p></div>
     </section>`;
 
   const allowEl = bodyEl.querySelector('#secAllowList');

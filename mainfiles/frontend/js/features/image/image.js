@@ -388,10 +388,10 @@ export async function renderImageTab(bodyEl) {
       <details class="advanced-section"><summary>Edit a photo — rotate, flip, resize (works without AI)</summary>
       <div class="image-ops">
         <h3 class="gallery-title">Edit a photo</h3>
-        <p class="settings-hint">Pick a source image file, then run an operation. If the configured engine does not support an operation, you get a plain capability message — never a fake image. Upscale without an engine that supports it is a local Pillow resize, not AI upscaling.</p>
+        <p class="settings-hint">Pick a source image file, then run an operation. If the configured engine does not support an operation, you get a plain capability message — never a fake image. Making a picture bigger without an engine is a plain resize on this device, not AI upscaling.</p>
         <div class="image-gen-row">
           <label>Source image <input type="file" id="opsSource" accept="image/*" aria-label="Source image"></label>
-          <label>Mask (inpaint) <input type="file" id="opsMask" accept="image/png" aria-label="Mask image"></label>
+          <label>Mask (area to repaint) <input type="file" id="opsMask" accept="image/png" aria-label="Mask image"></label>
           <label>Extra references (image prompt) <input type="file" id="opsRefs" accept="image/*" multiple aria-label="Reference images"></label>
           <label>Second photo (compare) <input type="file" id="opsOther" accept="image/*" aria-label="Second photo"></label>
         </div>
@@ -858,7 +858,9 @@ export async function renderImageTab(bodyEl) {
   bindOperation('#opsWatermark', 'edit', { requiresPrompt: true,
     fields: ({ prompt }) => ({ instruction: `add text "${String(prompt || '').replace(/"/g, '')}"` }) });
 
-  setTimeout(() => { if (promptEl.getClientRects().length) promptEl.focus(); }, 0);
+  // FIX2-SCREENS: auto-focus only with a fine pointer — on a phone
+  // it pops the keyboard over the screen the person just opened.
+  setTimeout(() => { if (matchMedia('(pointer:fine)').matches && promptEl.getClientRects().length) promptEl.focus(); }, 0);
 }
 
 // Back-compat: composer image button now opens the studio tab

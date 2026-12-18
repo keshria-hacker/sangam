@@ -302,7 +302,13 @@ BUDGET_RESERVATION_TTL = timedelta(hours=24)
 # taken over rather than stuck forever; a claim WITH a resource
 # is never taken over — the run it names is the truth, however
 # long it takes. Completed claims prune after the retention
-# window so the table cannot grow without bound.
+# window so the table cannot grow without bound. FIX7-REL: a
+# future/missing created_at stamp is stale too (it would otherwise
+# never age, so the same-key retry refused forever), and a
+# running claim past the retention window prunes like a completed
+# one — no run legitimately runs for a week, and the exactly-once
+# window already ends at retention for done/failed claims, so a
+# crash during produce must not burn the intent forever.
 IDEMPOTENCY_STALE_AFTER = timedelta(minutes=30)
 IDEMPOTENCY_RETENTION = timedelta(days=7)
 _RESERVED_IDEMPOTENCY_PREFIXES = ("sangam-resume-scope:", "sched:",
@@ -356,7 +362,7 @@ async def claim_run_idempotency(
     import asyncio as _asyncio  # noqa: PLC0415
     import uuid as _uuid  # noqa: PLC0415
 
-    from sqlalchemy import delete, select  # noqa: PLC0415
+    from sqlalchemy import delete, or_, select  # noqa: PLC0415
     from sqlalchemy.exc import IntegrityError  # noqa: PLC0415
 
     from .database import AsyncSessionLocal  # noqa: PLC0415
@@ -366,17 +372,23 @@ async def claim_run_idempotency(
         try:
             async with AsyncSessionLocal() as db:
                 now = datetime.now(UTC)
-                # Bounded growth: completed claims past retention
-                # go; running claims never prune here (stale
-                # takeover below is their only exit).
+                # Bounded growth: claims past retention go —
+                # completed ones, and (FIX7-REL) running ones too:
+                # a crash during produce left a running claim with
+                # a resource that never pruned and never took over,
+                # burning the intent forever. Inside retention a
+                # running claim is untouched (stale takeover below
+                # is its only early exit).
                 await db.execute(
                     delete(RunIdempotencyClaim).where(
                         RunIdempotencyClaim.user_id == user_id,
-                        RunIdempotencyClaim.status.in_(
-                            ("done", "failed")),
-                        RunIdempotencyClaim.created_at
-                        < (now - IDEMPOTENCY_RETENTION).replace(
-                            tzinfo=None)))
+                        or_(
+                            RunIdempotencyClaim.created_at
+                            < (now - IDEMPOTENCY_RETENTION).replace(
+                                tzinfo=None),
+                            RunIdempotencyClaim.created_at
+                            > (now + IDEMPOTENCY_RETENTION).replace(
+                                tzinfo=None))))
                 claim = RunIdempotencyClaim(
                     id=f"idem-{_uuid.uuid4().hex[:16]}",
                     user_id=user_id, scope=scope, key_hash=key_hash,
@@ -402,12 +414,19 @@ async def claim_run_idempotency(
                     created = row.created_at
                     if created is not None and created.tzinfo is None:
                         created = created.replace(tzinfo=UTC)
+                    # FIX7-REL: a missing stamp, or one implausibly
+                    # in the future (clock skew / corrupt row), can
+                    # never age past the stale window — treat it as
+                    # stale now instead of refusing forever. A stamp
+                    # minutes ahead still holds (its holder is live).
                     stale = (
                         row.status == "running"
                         and not row.resource_id
-                        and created is not None
-                        and created < datetime.now(UTC)
-                        - IDEMPOTENCY_STALE_AFTER)
+                        and (created is None
+                             or created < datetime.now(UTC)
+                             - IDEMPOTENCY_STALE_AFTER
+                             or created > datetime.now(UTC)
+                             + IDEMPOTENCY_STALE_AFTER))
                     if not stale:
                         return _claim_dict(row), False
                     removed = await db.execute(
@@ -663,7 +682,12 @@ async def _guardrail_rows(db: Any, stmt: Any) -> list:
 def _bad_budget_amount(value: Any) -> bool:
     import math as _math  # noqa: PLC0415
 
-    return not isinstance(value, (int, float)) \
+    from .tolerant_types import is_junk_number  # noqa: PLC0415
+
+    # FIX3 seam: corrupt stored caps read as marked zero (0 would
+    # mean "no cap"); the marker keeps this fail-closed.
+    return is_junk_number(value) \
+        or not isinstance(value, (int, float)) \
         or isinstance(value, bool) \
         or not _math.isfinite(float(value)) or float(value) < 0
 

@@ -39,7 +39,10 @@ def test_sign_out_removes_recoverable_text_but_keeps_preference():
     assert "export function clearDraftRecoveryForLogout()" in DRAFT
     assert "clearDraftRecoveryForLogout();" in AUTH
     logout_clear = DRAFT.split("clearDraftRecoveryForLogout", 1)[1]
-    assert "preferenceKey" not in logout_clear.split("}", 1)[0]
+    # FIX3-CHAT: the in-memory key is forgotten on logout so the next
+    # account re-keys, but the stored preference itself is kept.
+    assert "removeItem(preferenceKey)" not in logout_clear
+    assert "preferenceKey = null" in logout_clear
 
 
 def test_pending_submitted_draft_api_is_validated_and_scoped():

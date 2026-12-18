@@ -32,5 +32,8 @@ class GeminiError(Exception):
         status_name = {400: "INVALID_ARGUMENT", 401: "UNAUTHENTICATED",
                        403: "PERMISSION_DENIED", 404: "NOT_FOUND",
                        429: "RESOURCE_EXHAUSTED"}.get(self.status, "INTERNAL")
-        return {"error": {"code": self.status, "message": self.message,
+        from .response_events import redact_secrets  # noqa: PLC0415
+
+        return {"error": {"code": self.status,
+                          "message": redact_secrets(self.message),
                           "status": status_name}}
