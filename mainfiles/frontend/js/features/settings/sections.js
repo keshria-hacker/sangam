@@ -1061,7 +1061,7 @@ export function renderPresetsSection(container) {
           <strong>${escapeHtml(p.label)}</strong>
           <span class="sp-cat-badge" data-current-preset="${id}" ${id === lastApplied ? '' : 'hidden'}>${id === lastApplied ? 'Last applied' : ''}</span>
         </div>
-        <p class="lib-desc">${escapeHtml(p.desc)}</p>
+        <p class="lib-desc" title="${escapeHtml(p.desc)}">${escapeHtml(p.desc)}</p>
         <div class="lib-card-foot">
           <button class="btn-secondary btn-sm" type="button" data-preset="${id}"
                   aria-label="Apply ${escapeHtml(p.label)} preset">Apply</button>

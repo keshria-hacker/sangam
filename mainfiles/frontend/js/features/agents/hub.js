@@ -770,7 +770,7 @@ async function loadTemplates(bodyEl) {
       <div class="hub-card" data-template-slug="${escapeHtml(t.slug)}">
         <div class="hub-card-head"><i class="fa-solid fa-id-card" aria-hidden="true"></i><strong>${escapeHtml(t.name)}</strong></div>
         <p>${escapeHtml(t.tagline || '')}</p>
-        <div class="settings-hint">${escapeHtml(t.division)} · ${t.deliverables?.length || 0} deliverables · ${escapeHtml((t.suggested_tools || []).join(', ') || 'no tools')}</div>
+        <div class="settings-hint" title="${escapeHtml(t.division)} · ${t.deliverables?.length || 0} deliverables · ${escapeHtml((t.suggested_tools || []).join(', ') || 'no tools')}">${escapeHtml(t.division)} · ${t.deliverables?.length || 0} deliverables · ${escapeHtml((t.suggested_tools || []).join(', ') || 'no tools')}</div>
         <div class="hub-actions">
           <button class="btn-secondary btn-sm" data-template-instantiate aria-label="Use template: ${escapeHtml(t.name)}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Use template</button>
         </div>

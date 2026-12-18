@@ -3415,9 +3415,9 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .skill-card.selected{background:rgba(var(--accent-rgb),.1); border-color:rgba(var(--accent-rgb),.3); color:var(--accent);}
 .skill-card span:first-child{flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .skill-card span:nth-child(2){font-size:var(--text-label); color:var(--text-tertiary); white-space:nowrap;}
-.inv-auto{background:var(--success-soft); color:var(--success); font-size:var(--text-micro); font-weight:600; padding:var(--space-1) var(--space-3); border-radius:var(--radius-xs); white-space:nowrap;}
-.inv-user{background:rgba(var(--accent-rgb),.15); color:var(--accent); font-size:var(--text-micro); font-weight:600; padding:var(--space-1) var(--space-3); border-radius:var(--radius-xs); white-space:nowrap;}
-.inv-both{background:var(--warning-soft); color:var(--warning); font-size:var(--text-micro); font-weight:600; padding:var(--space-1) var(--space-3); border-radius:var(--radius-xs); white-space:nowrap;}
+.inv-auto{background:var(--success-soft); color:var(--success); font-size:var(--text-label); font-weight:600; padding:var(--space-1) var(--space-3); border-radius:var(--radius-xs); white-space:nowrap;}
+.inv-user{background:rgba(var(--accent-rgb),.15); color:var(--accent); font-size:var(--text-label); font-weight:600; padding:var(--space-1) var(--space-3); border-radius:var(--radius-xs); white-space:nowrap;}
+.inv-both{background:var(--warning-soft); color:var(--warning); font-size:var(--text-label); font-weight:600; padding:var(--space-1) var(--space-3); border-radius:var(--radius-xs); white-space:nowrap;}
 
 /* ---------- Skill packs ---------- */
 .skills-packs{padding:var(--space-5) var(--space-7) var(--space-2);}
@@ -6460,8 +6460,12 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
    lookup) and a colour input squeezed to 6px (Calendar lists). */
 @media (max-width:760px){
   .tool-tab-body select{min-width:min(7rem,100%);}
-  .tool-tab-body input[type="color"]{min-width:44px;flex:none;}
 }
+/* FIX8-UIUX: the 6px colour-input squeeze was fixed only under
+   760px; on desktop the Calendar colour picker still measured
+   6x44 (flex shrink + min-width:0). A colour well is a target at
+   every width. */
+.tool-tab-body input[type="color"]{min-width:44px;min-height:44px;flex:none;}
 
 /* FIX3-SCREENS-SMOOTH (fix-and-perfect round 3): measured in Chromium
    fresh/filled/error/slow, desktop 1280 + mobile 390. */
@@ -6846,3 +6850,7 @@ select,textarea{
 .skip-link{top:10px;transform:translate(-50%,-300%);}
 .skip-link:focus{transform:translate(-50%,0);}
 .auth-welcome-greeting{font-size:var(--text-body);font-weight:400;}
+
+/* FIX8-UIUX: main scrollers are keyboard-focusable regions; show
+   where focus is without drawing a frame around the whole page. */
+.tool-view-body:focus-visible,.chat-scroll:focus-visible,.chat-history:focus-visible,.diagrams-preview:focus-visible{outline:2px solid var(--focus-ring);outline-offset:-2px;}

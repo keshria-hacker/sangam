@@ -603,7 +603,7 @@ export async function renderPosterSection(bodyEl) {
     const frontFirst = [...design.layers].reverse();
     list.innerHTML = frontFirst.map((layer) => `
       <li class="poster-layer-row${layer.id === selectedId ? ' is-selected' : ''}">
-        <button type="button" class="poster-layer-pick" data-poster-pick="${escapeHtml(layer.id)}"
+        <button type="button" class="poster-layer-pick" title="${escapeHtml(layer.name)}" data-poster-pick="${escapeHtml(layer.id)}"
                 aria-pressed="${layer.id === selectedId}">
           <i class="fa-solid ${layer.type === 'text' ? 'fa-font' : layer.type === 'image' ? 'fa-image' : 'fa-shapes'}" aria-hidden="true"></i>
           <span>${escapeHtml(layer.name)}</span>

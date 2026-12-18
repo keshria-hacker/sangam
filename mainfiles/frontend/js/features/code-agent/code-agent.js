@@ -54,7 +54,7 @@ async function renderCodeAgentView(bodyEl) {
           <button class="btn-secondary btn-sm" id="caHumanSave" type="button">Save file</button>
           <button class="btn-primary btn-sm" id="caHumanRun" type="button"><i class="fa-solid fa-play" aria-hidden="true"></i> Run file</button>
         </div>
-        <textarea id="caHumanCode" rows="10" spellcheck="false" aria-label="Your code" placeholder="print('Hello from Sangam')"></textarea>
+        <textarea id="caHumanCode" rows="10" spellcheck="false" autocapitalize="none" autocorrect="off" aria-label="Your code" placeholder="print('Hello from Sangam')"></textarea>
         <p class="settings-hint" id="caHumanStatus" role="status"></p>
         <pre class="ca-file-preview hidden" id="caHumanOut" tabindex="0" aria-label="Program output"></pre>
       </section>

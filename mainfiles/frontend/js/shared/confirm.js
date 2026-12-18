@@ -32,9 +32,9 @@ export function showConfirmDialog({ title, message, confirmLabel = 'Delete', can
     overlay.dataset.testId = 'confirm-overlay';
     const id = ++confirmNumber;
     overlay.innerHTML = `
-      <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle-${id}">
+      <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle-${id}" aria-describedby="confirmMessage-${id}">
         <h3 id="confirmTitle-${id}"></h3>
-        <p></p>
+        <p id="confirmMessage-${id}"></p>
         <div class="confirm-actions">
           <button class="btn-secondary" type="button" data-confirm-cancel></button>
           <button class="${danger ? 'btn-danger' : 'btn-primary'}" type="button" data-confirm-ok></button>
