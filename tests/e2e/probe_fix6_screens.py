@@ -625,7 +625,7 @@ def seed_filled(burl, token):
     return made
 
 
-def run(furl, burl):
+def run(furl, burl):  # noqa: PLR0912 - one flag per probe mode
     _, reg = api(
         burl, "/api/auth/register", {"username": "fix6probe", "password": "Probe-Test-Password-123"}
     )

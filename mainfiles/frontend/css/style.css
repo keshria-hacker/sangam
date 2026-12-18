@@ -3619,7 +3619,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .badge.inv-both{background:var(--warning-soft); color:var(--warning);}
 .badge.src{background:var(--bg-elevated-2); color:var(--text-secondary);}
 
-.skills-detail p{margin-bottom:var(--space-7); color:var(--text-secondary); font-size:var(--text-body);}
+.skills-detail p{margin-bottom:var(--space-7); color:var(--text-secondary); font-size:var(--text-input-mobile);}
 .skills-detail h4{font-size:var(--text-meta); margin:var(--space-8) 0 var(--space-3); color:var(--text-tertiary); text-transform:uppercase; letter-spacing:.04em;}
 .skills-detail .pi{display:flex; flex-direction:column; gap:var(--space-2); margin-bottom:var(--space-5);}
 .skills-detail .pi label{display:flex; flex-direction:column; gap:var(--space-2); font-size:var(--text-meta);}
@@ -4085,7 +4085,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .inspector-panel.hidden{display:none;}
 .inspector-header{display:flex; align-items:center; justify-content:space-between;
   padding:var(--space-6) var(--space-7); border-bottom:1px solid var(--border-soft);}
-.inspector-header h3{margin:0; font-size:var(--text-body);}
+.inspector-header h3{margin:0; font-size:var(--text-input-mobile);}
 .inspector-body{flex:1; overflow-y:auto; padding:var(--space-6) var(--space-7);}
 .insp-section{margin-bottom:var(--space-9);}
 .insp-section h4{margin:0 0 var(--space-4); font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary);}
@@ -4159,7 +4159,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .kn-node{stroke:var(--surface-raised); stroke-width:2;} .kn-node-hit{fill:transparent; cursor:pointer;} .kn-node:focus-visible{stroke:var(--accent); stroke-width:3; outline:none;}
 .kn-node.selected{stroke:var(--text-primary); stroke-width:3;}
 .kn-label{fill:var(--text-secondary); font-size:var(--text-xs); pointer-events:none;}
-.kn-loading{fill:var(--text-tertiary); font-size:var(--text-body);}
+.kn-loading{fill:var(--text-tertiary); font-size:var(--text-input-mobile);}
 .kn-tooltip{position:absolute; background:var(--bg-elevated); border:1px solid var(--border);
   border-radius:var(--radius-sm); padding:var(--space-3) var(--space-5); font-size:var(--text-meta); color:var(--text-primary); z-index:var(--z-tooltip); pointer-events:none;}
 .kn-detail{width:300px; min-width:300px; background:var(--surface-raised); border:1px solid var(--border-soft);
@@ -4307,7 +4307,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 #studioDiagram, #studioDub{min-height:88px;}
 .hub-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:var(--space-6);}
 .hub-card{background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-12); padding:var(--space-7); display:flex; flex-direction:column; gap:var(--space-4);}
-.hub-card-head{display:flex; align-items:flex-start; gap:var(--space-4); font-size:var(--text-body);}
+.hub-card-head{display:flex; align-items:flex-start; gap:var(--space-4); font-size:var(--text-input-mobile);}
 .hub-card-head strong{min-width:0; overflow-wrap:anywhere;}
 .hub-card-head i{color:var(--accent);}
 /* P8-AGENT-2 workspace-agent avatar: initials disc, preset colours. */
@@ -5312,7 +5312,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 .sg-prompt-box{width:100%; box-sizing:border-box; resize:vertical;
   background:var(--surface-sunken); color:var(--text-primary);
   border:1px solid var(--border-soft); border-radius:var(--radius-md);
-  padding:var(--space-6); font:inherit; font-size:var(--text-body);}
+  padding:var(--space-6); font:inherit; font-size:var(--text-input-mobile);}
 .sg-prompt-box:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px;}
 .sg-prompt-row{display:flex; gap:var(--space-5); align-items:center; flex-wrap:wrap;}
 .sg-prompt-row .btn-primary{margin-left:auto;}
@@ -6795,7 +6795,7 @@ i.fa-solid,i.fa-regular,i.fa-brands{width:1.25em;text-align:center;}
    phones zoom on focus. Fields use 16px on coarse pointers;
    44px target heights already reserve the taller line. */
 @media (pointer:coarse){
-  input,select,textarea{font-size:16px;}
+  input,select,textarea{font-size:var(--text-input-mobile);}
 }
 /* Files/Projects: project selects widened to the longest project
    name when options landed, wrapping the toolbar and pushing
