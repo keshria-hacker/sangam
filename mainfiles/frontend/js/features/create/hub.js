@@ -58,15 +58,15 @@ const CODE_LANGUAGES = [
 const EDITOR_HINTS = {
   sheet: 'Spreadsheet — click a cell and type. Start with = for a formula, like =SUM(B2:B5). Export as Excel or CSV when done. No AI needed.',
   slides: 'Slides — drag slides to reorder, drag blocks to move them, double-click text to type. Present, or export as PowerPoint or PDF. No AI needed.',
-  doc: 'Markdown — use # for headings, - for lists, - [ ] for checklists. The preview on the right updates as you type.',
+  doc: 'Document — write plainly; # makes a heading, - a list, - [ ] a checklist (Markdown). The preview on the right updates as you type.',
   diagram: 'Flowchart lines — A[Start] for a box, A --> B for an arrow, C{Decision?} for a decision. The preview on the right updates as you type.',
-  spec: 'Spec document (Markdown) — constitution, spec, plan, tasks or a convergence report, published by the spec workflow. The preview on the right updates as you type.',
+  spec: 'Spec document — the plan and task list for a piece of work, written in Markdown. The preview on the right updates as you type.',
   // P3-23: figure models are JSON — state variables, box parts, readouts.
   // The preview audits the model: an intersecting part or a readout that
   // disagrees with the model fails here, before it can be saved.
-  html: 'HTML page — runs sandboxed. Persist state with await sangam.kv.get(key) / set(key, value) / delete(key) / list(); values are JSON, scoped to this page only.',
-  poster: 'Poster design (JSON) — edit it by hand in Create → Poster; this view is the raw design data.',
-  figure: 'Figure model (JSON) — state variables, isometric box parts, readouts from the same model. The preview runs the self-audit: intersecting parts or a mismatched readout fail before saving.',
+  html: 'HTML page — runs safely on its own (sandboxed). It can remember small values for this page only with sangam.kv (get / set / delete / list).',
+  poster: 'Poster design data — easier to edit by hand in Create → Poster; this view is the raw data underneath.',
+  figure: 'Figure model — the parts and measurements behind a 3D-style figure. The preview checks it first: parts that overlap, or a measurement that disagrees, stop it saving.',
 };
 const EDITOR_PLACEHOLDERS = {
   sheet: 'Item,Cost\nTrain,500\nHotel,2000\nTotal,=SUM(B2:B3)',

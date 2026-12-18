@@ -93,13 +93,14 @@ export function renderDesignTab(bodyEl) {
   const lifetime = new AbortController();
   bodyEl.innerHTML = `
     <div class="design-studio">
+      <h3 class="sr-only">Design a page</h3>
       <div class="ds-main">
         <div class="ds-brief-row">
           <textarea id="dsBrief" rows="2" placeholder="Describe the page, e.g. a coffee subscription site" aria-label="Design brief"></textarea>
           <div class="ds-brief-actions">
-            <button class="btn-secondary" id="dsNew" type="button" title="Start a new design project"><i class="fa-solid fa-plus" aria-hidden="true"></i> New</button>
-            <button class="btn-secondary hidden" id="dsStop" type="button"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
-            <button class="btn-primary" id="dsGenerate" type="button"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Generate</button>
+            <button class="btn-secondary" id="dsNew" type="button" title="Start a new design project"><i class="fa-solid fa-plus" aria-hidden="true"></i> New design</button>
+            <button class="btn-secondary hidden" id="dsStop" type="button" aria-label="Stop generating this design"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
+            <button class="btn-primary" id="dsGenerate" type="button" aria-label="Generate this design"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Generate</button>
           </div>
         </div>
         <div class="ds-examples" role="group" aria-label="Try an example brief">
@@ -110,7 +111,7 @@ export function renderDesignTab(bodyEl) {
         </div>
         <details class="ds-guide" id="dsGuide">
           <summary>Design guide — bring your own style rules</summary>
-          <p class="settings-hint">Paste a design guide (a Markdown file naming colours, type, spacing and do/do-not rules), or pick the file. Sangam checks it here, without AI, and can save it as a design system you export as CSS, token JSON or a guide.</p>
+          <p class="settings-hint">Paste a design guide (a Markdown file naming colours, type, spacing and do/do-not rules), or pick the file. Sangam checks it here, without AI, and can save it as your design system to download as CSS, colour tokens or a guide.</p>
           <textarea id="dsGuideText" rows="6" aria-label="Design guide text" placeholder="# My style&#10;&#10;## Colour roles&#10;- \`accent\`: #b7791f&#10;- \`background\`: #fffaf0&#10;- \`text\`: #2b2118"></textarea>
           <div class="ds-guide-row">
             <label class="btn-secondary btn-sm">Pick a file<input type="file" id="dsGuideFile" accept=".md,.markdown,.txt" class="hidden"></label>
@@ -120,9 +121,9 @@ export function renderDesignTab(bodyEl) {
           <p class="settings-hint" id="dsGuideStatus" role="status" hidden></p>
           <ul class="ds-guide-findings" id="dsGuideFindings"></ul>
           <div class="ds-guide-row hidden" id="dsGuideExport">
-            <span class="settings-hint">Download tokens:</span>
+            <span class="settings-hint">Download colour tokens:</span>
             <button class="btn-secondary btn-sm" type="button" data-ds-export="css">CSS</button>
-            <button class="btn-secondary btn-sm" type="button" data-ds-export="json">Token JSON</button>
+            <button class="btn-secondary btn-sm" type="button" data-ds-export="json">Colour tokens (JSON)</button>
             <button class="btn-secondary btn-sm" type="button" data-ds-export="markdown">Design guide</button>
           </div>
         </details>
@@ -137,7 +138,7 @@ export function renderDesignTab(bodyEl) {
         <div class="ds-preview-bar">
           <span><i class="fa-solid fa-eye" aria-hidden="true"></i> Preview</span>
           <label class="ds-preview-width">Preview width
-            <select class="provider-key-input" disabled>
+            <select class="provider-key-input" disabled title="Available after you generate a design">
               <option value="">Fit workspace</option>
               <option value="390">Phone (390 px)</option>
               <option value="768">Tablet (768 px)</option>
@@ -145,9 +146,9 @@ export function renderDesignTab(bodyEl) {
             </select>
           </label>
           <div class="ds-preview-actions">
-            <button class="icon-btn" id="dsRefresh" title="Refresh preview" aria-label="Refresh preview" disabled><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
-            <button class="icon-btn" id="dsOpen" title="Open in new window" aria-label="Open in new window" disabled><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i></button>
-            <button class="icon-btn" id="dsDownload" title="Download HTML" aria-label="Download HTML" disabled><i class="fa-solid fa-download" aria-hidden="true"></i></button>
+            <button class="icon-btn" id="dsRefresh" title="Generate a design first" aria-label="Refresh preview" disabled><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
+            <button class="icon-btn" id="dsOpen" title="Generate a design first" aria-label="Open in new window" disabled><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i></button>
+            <button class="icon-btn" id="dsDownload" title="Generate a design first" aria-label="Download HTML" disabled><i class="fa-solid fa-download" aria-hidden="true"></i></button>
           </div>
         </div>
         <p class="settings-hint" id="dsPreviewStatus" role="status" hidden></p>
@@ -317,6 +318,13 @@ export function renderDesignTab(bodyEl) {
   const downloadBtn = bodyEl.querySelector('#dsDownload');
   const downloadStatus = bodyEl.querySelector('#dsDownloadStatus');
   const previewStatus = bodyEl.querySelector('#dsPreviewStatus');
+  // Disabled preview controls say why; enabled ones say what they do.
+  const syncPreviewTitles = () => {
+    refreshBtn.title = refreshBtn.disabled ? 'Generate a design first' : 'Refresh preview';
+    openBtn.title = openBtn.disabled ? 'Generate a design first' : 'Open in new window';
+    downloadBtn.title = downloadBtn.disabled ? 'Generate a design first' : 'Download HTML';
+    previewWidth.title = previewWidth.disabled ? 'Available after you generate a design' : '';
+  };
   let abort = null;
   let downloadRequest = null;
   let previewRequest = null;
@@ -395,6 +403,7 @@ export function renderDesignTab(bodyEl) {
     const path = designPath(projectId);
     refreshBtn.disabled = false;
     showPreviewStatus('Checking preview…');
+    syncPreviewTitles();
     try {
       const backendBase = getApiBaseUrl();
       const backend = new URL(backendBase, window.location.href);
@@ -418,6 +427,7 @@ export function renderDesignTab(bodyEl) {
         frame.removeAttribute('srcdoc');
       }
       previewWidth.disabled = openBtn.disabled = downloadBtn.disabled = false;
+    syncPreviewTitles();
       showPreviewStatus('');
       syncPreviewEmpty();
     } catch (error) {
@@ -430,6 +440,7 @@ export function renderDesignTab(bodyEl) {
       openBtn.disabled = !hasPreview;
       downloadBtn.disabled = !(hasPreview || error instanceof RangeError);
       previewWidth.disabled = !hasPreview;
+      syncPreviewTitles();
       if (error instanceof RangeError) showPreviewStatus(error.message
         + (hasPreview ? ' The preview still shows the previous design and may be out of date.' : ''));
       else if (error.status === 404) showPreviewStatus('Design not found. It may belong to another account — sign in with the owning account or start a new design.');
@@ -576,6 +587,7 @@ export function renderDesignTab(bodyEl) {
     applyPreviewWidth();
     previewWidth.disabled = true;
     refreshBtn.disabled = openBtn.disabled = downloadBtn.disabled = true;
+    syncPreviewTitles();
     showPreviewStatus('');
     downloadStatus.hidden = true;
     refineRow.classList.add('hidden');

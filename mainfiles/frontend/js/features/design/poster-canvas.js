@@ -292,9 +292,9 @@ export async function renderPosterSection(bodyEl) {
           <button type="button" class="btn-secondary btn-sm" data-poster-custom-apply>Use this size</button>
         </span>
         <span class="poster-top-actions" role="toolbar" aria-label="Poster actions">
-          <button type="button" class="btn-secondary btn-sm" data-poster-undo disabled><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Undo</button>
-          <button type="button" class="btn-secondary btn-sm" data-poster-redo disabled><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Redo</button>
-          <button type="button" class="btn-secondary btn-sm" data-poster-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New</button>
+          <button type="button" class="btn-secondary btn-sm" data-poster-undo disabled title="Nothing to undo yet"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Undo</button>
+          <button type="button" class="btn-secondary btn-sm" data-poster-redo disabled title="Nothing to redo yet"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Redo</button>
+          <button type="button" class="btn-secondary btn-sm" data-poster-new><i class="fa-solid fa-plus" aria-hidden="true"></i> New poster</button>
           <button type="button" class="btn-primary btn-sm" data-poster-save><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save poster</button>
           <label class="poster-field">Download size
             <select class="provider-key-input" data-poster-png-scale aria-label="Download size">
@@ -310,11 +310,11 @@ export async function renderPosterSection(bodyEl) {
       </div>
       <div class="poster-open-row">
         <label class="poster-field">Open a saved poster
-          <select class="provider-key-input" data-poster-open-list aria-label="Saved posters" disabled aria-busy="true">
+          <select class="provider-key-input" data-poster-open-list aria-label="Saved posters" disabled aria-busy="true" title="Loading your saved posters…">
             <option value="">Loading…</option>
           </select>
         </label>
-        <button type="button" class="btn-secondary btn-sm" data-poster-open>Open</button>
+        <button type="button" class="btn-secondary btn-sm" data-poster-open aria-label="Open the saved poster you picked">Open poster</button>
         <button type="button" class="btn-secondary btn-sm hidden" data-poster-open-retry>Try loading saved posters again</button>
         <span class="settings-hint" data-poster-open-note></span>
         <button type="button" class="btn-secondary btn-sm hidden" data-poster-delete>Delete saved poster</button>
@@ -334,7 +334,7 @@ export async function renderPosterSection(bodyEl) {
           </div>
           <details class="poster-group">
             <summary>Add a picture from your files</summary>
-            <div data-poster-files><p class="settings-hint">Loading your pictures…</p></div>
+            <div data-poster-files><p class="settings-hint" role="status">Loading your pictures…</p></div>
           </details>
           <details class="poster-group">
             <summary>Add Sangam artwork</summary>
@@ -423,7 +423,9 @@ export async function renderPosterSection(bodyEl) {
       ? (dirty ? 'Unsaved changes' : `Saved · version ${version}`)
       : (dirty ? 'Not saved yet' : '');
     $('[data-poster-undo]').disabled = !history.length;
+    $('[data-poster-undo]').title = history.length ? 'Undo the last change' : 'Nothing to undo yet';
     $('[data-poster-redo]').disabled = !future.length;
+    $('[data-poster-redo]').title = future.length ? 'Redo the change you undid' : 'Nothing to redo yet';
     // Undo/Redo start disabled: re-sync so enabling them does not
     // add extra Tab stops to the top toolbar (P17-UI10 probe).
     const topBar = bodyEl.querySelector('.poster-top-actions');
@@ -606,7 +608,7 @@ export async function renderPosterSection(bodyEl) {
     list.innerHTML = frontFirst.map((layer) => `
       <li class="poster-layer-row${layer.id === selectedId ? ' is-selected' : ''}">
         <button type="button" class="poster-layer-pick" title="${escapeHtml(layer.name)}" data-poster-pick="${escapeHtml(layer.id)}"
-                aria-pressed="${layer.id === selectedId}">
+                aria-pressed="${layer.id === selectedId}" aria-label="Select the ${escapeHtml(layer.name)} layer">
           <i class="fa-solid ${layer.type === 'text' ? 'fa-font' : layer.type === 'image' ? 'fa-image' : 'fa-shapes'}" aria-hidden="true"></i>
           <span>${escapeHtml(layer.name)}</span>
         </button>
@@ -618,7 +620,7 @@ export async function renderPosterSection(bodyEl) {
                 title="${layer.hidden ? 'Show' : 'Hide'}" aria-label="${layer.hidden ? 'Show' : 'Hide'} ${escapeHtml(layer.name)}">
           <i class="fa-solid ${layer.hidden ? 'fa-eye-slash' : 'fa-eye'}" aria-hidden="true"></i></button>
       </li>`).join('')
-      || '<li class="settings-hint">No layers yet.</li>';
+      || '<li class="settings-hint">No layers yet — add text, a shape or a picture above.</li>';
     list.querySelectorAll('[data-poster-pick]').forEach((btn) => {
       btn.addEventListener('click', () => {
         selectedId = btn.dataset.posterPick;
@@ -1448,6 +1450,7 @@ export async function renderPosterSection(bodyEl) {
         ? posters.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.title)}</option>`).join('')
         : '<option value="">No saved posters yet</option>';
       select.disabled = !posters.length;
+      select.title = posters.length ? '' : 'No saved posters yet — Save poster keeps one here';
       select.removeAttribute('aria-busy');
       // Keep the poster the user had picked; only fall back to the
       // open one when that pick is gone.
@@ -1455,7 +1458,7 @@ export async function renderPosterSection(bodyEl) {
         select.value = chosenBefore;
       } else if (artifactId) select.value = artifactId;
       const openBtn = $('[data-poster-open]');
-      if (openBtn && !opBusy) openBtn.disabled = !posters.length;
+      if (openBtn && !opBusy) { openBtn.disabled = !posters.length; openBtn.title = posters.length ? '' : 'No saved posters yet — Save poster keeps one here'; }
       retry?.classList.add('hidden');
       // The 50 cap was silent: older posters looked deleted.
       if (note) note.removeAttribute('data-poster-saved-stale');
