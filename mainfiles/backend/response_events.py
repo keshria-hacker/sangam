@@ -290,9 +290,9 @@ _SECRET_PATTERNS = [
     # FIX2-REL: whole PEM block (body is the secret), Authorization
     # Basic, session/CSRF cookies, URL userinfo password — all rode
     # through verbatim before (see contracts mirror).
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----", re.DOTALL),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:\s*[A-Za-z0-9+/=]{8,})+"),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"),
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----", re.DOTALL),
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:\s*[A-Za-z0-9+/=]{8,})+"),
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"),
     re.compile(r"(?i)(basic\s+)[A-Za-z0-9+/=]{8,}"),
     re.compile(r"(?i)((?:sangam_session|sangam_csrf|session_id|sessionid|connect\.sid)\s*=)[^\s;,]+"),
     re.compile(r"(://[^/\s:@]+:)[^/\s@]+(@)"),
@@ -301,7 +301,7 @@ _SECRET_PATTERNS = [
     # P33-AUTO-AGENT: labelled siblings (access_key/passcode/
     # verification_code/…) rode through this canonical set while
     # the workflow scrubber already knew them.
-    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|webhook[_\-]?url|callback[_\-]?url|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code|(?:recovery|backup)[_\-]?phrase)\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}(['\"]?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|(?:totp|otp|mfa|auth)[_-]?code|otp|totp|pin|cookie|dsn|signature|sig|auth|webhook[_\-]?url|callback[_\-]?url|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code|(?:recovery|backup)[_\-]?phrase)\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}(['\"]?)"),
     # JWT-shaped tokens (three base64url segments, long middle segment).
     # FIX3-REL: shapes the memory-defense list already knew but the
     # canonical scrub missed, plus quoted-JSON assignments (provider
@@ -319,13 +319,13 @@ _SECRET_PATTERNS = [
     re.compile(r"shpat_[A-Fa-f0-9]{16,}"),
     re.compile(r"ASIA[0-9A-Z]{16}"),
     re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_\-]{30,}"),
-    re.compile(r"hooks\.slack\.com/services/[A-Za-z0-9/\-]{10,}"),
+    re.compile(r"hooks\.slack\.com/(?:services|triggers)/[A-Za-z0-9/\-]{10,}"),
     re.compile(r"discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_\-]{10,}"),
     re.compile(r"(?i)((?:set-)?cookie\s*:\s*)[^\r\n]+"),
     re.compile(r"(?i)(authorization\s*:\s*(?:token|apikey|api-key)\s+)[^\s]+"),
     re.compile(r"(://)[A-Za-z0-9_\-]{20,}(@)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])(((?:seed|recovery|backup)[_\- ]?phrase|mnemonic)\s*[:=]\s*)[a-z]+(?: [a-z]+){2,23}"),
-    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|webhook[_\-]?url|callback[_\-]?url)[\"']?\s*[:=]\s*[\"'])[^\"']+([\"'])"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|(?:totp|otp|mfa|auth)[_-]?code|otp|totp|pin|cookie|dsn|signature|sig|auth|webhook[_\-]?url|callback[_\-]?url|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code)[\"']?\s*[:=]\s*[\"'])[^\"']+([\"'])"),
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
     # P14-STRESS: share-link tokens ride in the URL path
     # (/notes/shared/<token>, /agents/shared/<token>), so request
@@ -356,7 +356,7 @@ _SECRET_PATTERNS = [
     # space-separated recovery/verification code, HTTP Digest
     # response=, --pwd, and DigitalOcean/Slack-app/Facebook
     # token prefixes.
-    re.compile(r"dop_v1_[A-Za-z0-9]{32,}"),
+    re.compile(r"do[por]_v1_[A-Za-z0-9]{32,}"),
     re.compile(r"xoxe(?:\.xox[bp])?-[A-Za-z0-9\-]{10,}"),
     re.compile(r"xapp-[A-Za-z0-9\-]{10,}"),
     re.compile(r"EAAC[A-Za-z0-9]{20,}"),
@@ -365,6 +365,25 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)((?:recovery|verification|backup|security|pairing|access|mfa|two[-_ ]factor)[-_ ]code\s+)[^\s]{4,}"),
     re.compile(r'(?i)(\bresponse\s*=\s*")[^"]+(")'),
     re.compile(r"(?i)(--(?:pwd|passcode)(?:=|\s+))[^\s]{4,}"),
+    # FIX11-SEC: shapes that still rode through bare — a plain
+    # session= cookie value, "api key:" / "access token" space
+    # labels, unquoted HTTP Digest response=, passwd/passphrase
+    # space forms, GitLab deploy/runner/agent tokens, Square and
+    # Shopify app/shared-secret prefixes, the full AWS access-key
+    # prefix set, a Google OAuth refresh token (1//...), and
+    # PayPal access tokens. Mirrored in the other scrub list.
+    re.compile(r"(?i)(\bsession\s*=\s*)[^\s;,]{8,}"),
+    re.compile(r"(?i)(\b(?:api[ _\-]?key|access[ _\-]?token|auth[ _\-]?token|session[ _\-]?token|client[ _\-]?secret)\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}"),
+    re.compile(r"(?i)(\b(?:api key|access token|auth token)\s+)(?=[^\s]*\d)[^\s]{8,}"),
+    re.compile(r"(?i)(\bresponse\s*=\s*)[0-9a-f]{16,}"),
+    re.compile(r"(?i)(\b(?:passwd|passphrase)\s+)(?=[^\s]*\d)[^\s]{4,}"),
+    re.compile(r"gl(?:pat|dt|soat|rt|cbt|agent|wt|oas)-[A-Za-z0-9\-_]{16,}"),
+    re.compile(r"sq0(?:atp|csp)-[A-Za-z0-9\-_]{16,}"),
+    re.compile(r"shp(?:at|pa|ss|ca)_[A-Fa-f0-9]{16,}"),
+    re.compile(r"(?:ABIA|ACCA|AGPA|AIDA|AIPA|ANPA|ANVA|AROA|ASCA)[0-9A-Z]{16}"),
+    re.compile(r"\b1//[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"access_token\$[A-Za-z0-9$._\-]{10,}"),
+    re.compile(r"E21AA[A-Za-z0-9_\-]{20,}"),
 ]
 
 

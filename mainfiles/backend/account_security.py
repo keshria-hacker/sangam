@@ -96,6 +96,25 @@ _PAT_ALWAYS_BLOCKED_PREFIXES = (
     "/security/api-tokens",
     "/security/totp",
 )
+# FIX11-SEC: "safe method" is not "safe". These GETs disclose or
+# mint credential material, so they are session-only for every
+# scope, read included — the mutation list below never saw them:
+# - /devices/*: GET /devices/pairing returns the LIVE pairing
+#   code (host-only by comment, but any PAT could read it, present
+#   it, and claim a full device token once the owner approved the
+#   request it looked like); discovery also starts mDNS.
+# - /connectors/{name}/authorize|callback: GETs that mint OAuth
+#   state and store the exchanged token — a read PAT could connect
+#   its own account over the owner's connector.
+# - /chats/{id}/share: GET returns the live share-link token.
+# - /settings/providers/{id}/models/refresh: a GET that fetches
+#   with the stored provider key and writes the model cache.
+_PAT_ALWAYS_BLOCKED_PATTERNS = (
+    re.compile(r"^/devices(/|$)"),
+    re.compile(r"^/connectors/[^/]+/(authorize|callback)$"),
+    re.compile(r"^/chats/[^/]+/share$"),
+    re.compile(r"^/settings/providers/[^/]+/models/refresh$"),
+)
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
     # Legacy single key, its test, and the P7-5 key pool (add/replace/
@@ -154,7 +173,15 @@ def is_pat(token: str) -> bool:
 
 
 def api_relative_path(path: str) -> str:
-    """Strip the API mount prefix (``/api`` or ``/api/v1``)."""
+    """Strip the API mount prefix (``/api`` or ``/api/v1``).
+
+    FIX11-SEC: decide on the canonical spelling (dot segments /
+    duplicate slashes resolved) so ``/api/./devices/pairing``
+    cannot slip past a pattern written for ``/devices``.
+    """
+    from .http_path import normalize_http_path
+
+    path = normalize_http_path(path)
     for prefix in ("/api/v1", "/api"):
         if path == prefix:
             return "/"
@@ -171,6 +198,9 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
 
     # Account-security management is session-only, for every scope.
     if rel.startswith(_PAT_ALWAYS_BLOCKED_PREFIXES):
+        return False
+    if any(pattern.match(rel)
+           for pattern in _PAT_ALWAYS_BLOCKED_PATTERNS):
         return False
     if rel.startswith("/auth/"):
         return method == "GET" and rel == "/auth/me"
@@ -190,7 +220,10 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
         return "chat" in scopes or "admin-lite" in scopes
     # P8-CONN-1 Ollama inbound (exact full paths at the app root, not
     # the /api/v1 Sangam API): same spend rule as /v1.
-    if path in ("/api/tags", "/api/version", "/api/chat", "/api/generate"):
+    from .http_path import normalize_http_path
+
+    if normalize_http_path(path) in (
+            "/api/tags", "/api/version", "/api/chat", "/api/generate"):
         if method in _SAFE_METHODS:
             return True
         return "chat" in scopes or "admin-lite" in scopes

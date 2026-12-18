@@ -24,7 +24,13 @@ LABEL_KEYS = (
 )
 
 # Settings keys that must never leave in a my-data export / be imported.
-_SECRET_HINTS = ("key", "token", "secret", "password", "credential", "auth")
+# FIX11-SEC: webhook/callback URLs, DSNs, cookies, sessions and
+# private/cert material are credential-bearing under innocent names.
+_SECRET_HINTS = (
+    "key", "token", "secret", "password", "credential", "auth",
+    "webhook", "callback", "dsn", "cookie", "session", "private",
+    "cert", "bearer", "passwd", "passphrase",
+)
 
 
 def _load(raw) -> dict:
@@ -161,9 +167,33 @@ def sanitize_custom_css(css: str) -> tuple[str, list[str]]:
 
 def scrub_settings_for_export(blob: dict) -> dict:
     """Settings minus anything secret-like; export is the owner's own
-    data, but keys/tokens never ride along in a downloadable file."""
-    return {k: v for k, v in (blob or {}).items()
-            if not any(h in k.lower() for h in _SECRET_HINTS)}
+    data, but keys/tokens never ride along in a downloadable file.
+
+    FIX11-SEC: recursive. The top-level-only filter let a secret
+    nested under an innocent key ride along whole
+    (``userVariables: {"api_key": ...}``, a folder-defaults blob,
+    a system prompt quoting a provider key). Nested dicts/lists
+    are scrubbed by the same key hints at every depth (bounded),
+    and string values pass the canonical secret-shape redactor.
+    """
+    from .response_events import redact_secrets
+
+    def scrub(value, depth: int):
+        if depth > 8:
+            return None
+        if isinstance(value, dict):
+            return {
+                k: scrub(v, depth + 1)
+                for k, v in value.items()
+                if not any(h in str(k).lower() for h in _SECRET_HINTS)
+            }
+        if isinstance(value, (list, tuple)):
+            return [scrub(v, depth + 1) for v in value[:512]]
+        if isinstance(value, str):
+            return redact_secrets(value)
+        return value
+
+    return scrub(blob or {}, 0)
 
 
 IMPORTABLE_SETTING_KEYS = frozenset({
