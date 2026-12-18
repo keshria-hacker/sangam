@@ -1,5 +1,31 @@
 # Sangam changelog
 
+## Fix-and-perfect round 5 — FIX5-CHAT-VOICE (2026-12-18)
+- Chat/voice hunt, no new features, counts 729/4/0, 45 numbered
+  defects: first token paints immediately (no double-rAF TTFT),
+  terminal stream event is final, dropped events advance sequence,
+  temporary chat paints in place with a Thinking chip and never
+  feeds its own error text back to the model, no 600 ms settle,
+  Stop never stamps the previous reply, exact Continue join,
+  clarification spent by newer turns, draft-safe instant/surface/
+  spec, Retry keeps its error, precise error guidance, queue
+  labels ellipsised, More closes on composer tap and repositions
+  on resize, budget resend latest-turn only, artifact paints
+  coalesce, citations dedupe, agent/council replies spoken;
+  Speak reads markdown (code omitted), Save reusable, version
+  pager keeps code actions, grapheme avatar initials, edit hint;
+  voice: TTS speed reaches the server engine, chunk prefetch,
+  browser TTS settles + resume watchdog, barge-in covers TTS
+  fetching, approvals never talk over reply/recording, stop
+  un-sticks transcribing, dictate-once listens fresh, vanished
+  dictation target never auto-sends, plain clean-for-speech,
+  5-minute recording cap + recorder-error settle, plain mic
+  errors, word-boundary captions, auto-speak never over dictation;
+  mobile composer 150→134px probe-measured.
+  Tests: test_fix5_chat_voice 44 (all failed on baseline).
+  Record: `docs/planning/fix5/CHAT-VOICE.md`. Owner retest
+  pending, no push.
+
 ## Fix-and-perfect round 4 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice, Jarvis, screens CLS, speed, reliability, security, blackbox), 92 numbered defects/fix groups merged (chat/voice 28, Jarvis 37, screens 7 CLS groups, speed 3, reliability 4 groups, security 12, blackbox 1), phases stopped, no new features, counts 729/4/0, local only, no push. Seam: local-model plain next-step words survive provider-error normalisation (+1 regression test), health plain-error pins, telling boundary re-base, duplication audit Alembic 72, first-load pins re-based to merged measured truth, encoding/ruff probe cleanup, tabs fixture parseSSE-cancel tolerance. Milestone 9,443 passed-equivalent / 0 genuine / 112 skipped of 9,580 collected (24 round-robin sections over 703 top-level files + integration 42/42 reconciled: raw 9,397 passed / 39 failed / 31 errors / 112 skipped of 9,579 — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 14 seam/shape failures fixed and delta-verified, 31 disk-full split-run errors in section 7 proven green standalone in the delta set, +1 seam regression test after the raw run; no single green full run claimed); tabs 406 PASS, smoke 155 PASS, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 72 (head `f3undo1a2b3`) / 186 JS / 709 test files (703 top-level) / 30 tabs / 94 tools / 46 step types / 181 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 436,313 B gz source (325,270 B served wire after JS/HTML/CSS comment-strip, -20% vs round 3 wire 406,568; budget 455,000, 18,687 B headroom). Records `docs/planning/fix4/*.md`. Owner retest pending; no zero-defect claim.
 

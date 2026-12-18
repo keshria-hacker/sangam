@@ -12,7 +12,7 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import {
-  speak, stopSpeaking as controllerStop, stopAllVoice,
+  speak, stopSpeaking as controllerStop, stopAllVoice, getDictState,
   toggleRecording, onVoiceState, getSpeakingNode, wirePushToTalk, dictateIntoFocused,
 } from './controller.js';
 import {
@@ -123,10 +123,13 @@ export function maybeAutoSpeak(text) {
     // P47-VOICE: spoken by default inside a voice session,
     // whatever the standing auto-speak setting says; the caption
     // mirrors the reply. Outside a session the setting rules.
+    // FIX5-CHAT-VOICE: never speak over live dictation — the mic
+    // would transcribe Sangam's own reply as the user's words.
+    const dictating = getDictState() === 'recording';
     if (isVoiceSessionActive()) {
       noteVoiceReply(text);
-      speak(text);
-    } else if (getSetting('voiceAutoSpeak')) speak(text);
+      if (!dictating) speak(text);
+    } else if (getSetting('voiceAutoSpeak') && !dictating) speak(text);
   } catch { /* noop */ }
 }
 
