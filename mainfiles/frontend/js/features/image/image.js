@@ -466,7 +466,6 @@ export async function renderImageTab(bodyEl) {
             <button class="btn-secondary btn-sm" type="button" id="opsContact">Contact sheet copies</button>
           </div>
         </div>
-        </div>
         <p class="settings-hint">Smaller JPG converts to JPG (clear areas become white) so the file is easier to share. Phone photos are turned the right way up automatically.</p>
         <div class="image-gen-status hidden" id="opsStatus" role="status"></div>
         <div id="opsDescribeOut"></div>

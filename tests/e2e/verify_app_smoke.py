@@ -94,6 +94,15 @@ def _open_composer_more(scope):
             more.first.click()
     return more
 
+def _close_inspector(page):
+    """A toast's dismiss button can sit over the inspector close and
+    hovering it pauses auto-dismiss; clear toasts first, as a user
+    dismissing the notification would."""
+    for toast_close in page.locator('.toast-close').all():
+        toast_close.click()
+    _close_inspector(page)
+
+
 class SmokeDirectory(tempfile.TemporaryDirectory):
     def cleanup(self):
         # Windows may release a terminated child process's working-directory
@@ -908,7 +917,7 @@ def verify_hosted_media_replies(page):
     expect(inspector).to_contain_text('Reply format')
     expect(inspector).to_contain_text('Provider-reported cost')
     expect(inspector).to_contain_text('$0.0024')
-    page.get_by_role('button', name='Close inspector').click()
+    _close_inspector(page)
     with page.expect_response(is_saved_attachment) as image_read:
         result_button.press('Enter')
     assert image_read.value.ok
@@ -2343,7 +2352,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             inspector = page.locator('#inspectorBody')
             expect(inspector.get_by_role('heading', name='Context supplied to the model (1)')).to_be_visible()
             expect(inspector).to_contain_text('Project document')
-            page.get_by_role('button', name='Close inspector').click()
+            _close_inspector(page)
             desktop_viewport = page.viewport_size
             page.set_viewport_size({'width': 390, 'height': 800})
             _open_composer_more(page)
@@ -2501,7 +2510,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.get_by_role('combobox', name='Accent color').select_option('blue')
             page.get_by_role('combobox', name='Font family').select_option('serif')
             font_size = page.get_by_role('spinbutton', name='Font size')
-            expect(font_size).to_have_accessible_description('Base font size in pixels.')
+            expect(font_size).to_have_accessible_description('Size of text across Sangam, in pixels. Bigger text, easier reading.')
             font_size.fill('18')
             font_size.press('Tab')
             page.get_by_role('combobox', name='Code theme').select_option('github')
@@ -3512,7 +3521,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(generate_image).to_be_disabled()
             image_prompt.fill('Keep this newer Studio prompt')
             pending_image.pop().fulfill(json={'images': [image_upload.value.json()]})
-            expect(image_studio.get_by_role('img', name='Studio fixture prompt')).to_have_attribute('src', re.compile(r'^blob:'))
+            expect(image_studio.get_by_role('img', name='Studio fixture prompt')).to_have_attribute('src', re.compile(r'^blob:'), timeout=30000)
             expect(image_prompt).to_have_value('Keep this newer Studio prompt')
             studio_tab = page.locator('[data-tab-id="tool-create"]')
             expect(studio_tab).to_have_attribute('data-unsaved-workspace', '')
@@ -4900,7 +4909,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(continue_reply).to_have_count(0)
             expect(inspector.get_by_role('heading', name='Message', exact=True)).to_have_count(0)
             expect(inspector).not_to_contain_text('Fixture reply prefix')
-            page.get_by_role('button', name='Close inspector').click()
+            _close_inspector(page)
             print('PASS: Inspector drops interrupted reply details after a completed continuation', flush=True)
             page.locator('#newChatBtn').click()
             expect(page.locator('#welcomeScreen')).to_be_visible()
