@@ -337,7 +337,7 @@ if (location.protocol === 'file:') {
               <span data-i18n="suggestion_summarize">Summarize a document for me</span>
             </button>
             <button class="suggestion-card" data-prompt="Explain a tricky topic simply, with an everyday example. Ask me which topic.">
-              <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+              <i class="fa-solid fa-lightbulb" aria-hidden="true"></i>
               <span data-i18n="suggestion_explain">Explain a tricky topic simply</span>
             </button>
           </div>
@@ -477,7 +477,7 @@ if (location.protocol === 'file:') {
           <div class="composer-meta">
             <span class="composer-provider" id="chatProviderNotice" hidden></span>
             <span class="composer-usage" title="Requests counted by Sangam in the last hour, against each provider's hourly cap"><span class="approval-strip-pill" data-plan-pill hidden></span></span>
-            <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
+            <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog" hidden>~0 tokens</button>
           </div>
           <button type="button" class="send-btn" id="sendBtn" title="Send message" aria-label="Send message" data-i18n-aria="send" data-i18n-title="send">
             <i class="fa-solid fa-arrow-up" id="sendBtnIcon" aria-hidden="true"></i>
@@ -632,7 +632,7 @@ if (location.protocol === 'file:') {
               </div>
               <div class="composer-meta">
                 <span class="composer-provider" data-chat-field="chatProviderNotice" hidden></span>
-                <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
+                <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog" hidden>~0 tokens</button>
               </div>
             </div>
           </div>

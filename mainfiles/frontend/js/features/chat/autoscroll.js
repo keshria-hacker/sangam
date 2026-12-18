@@ -89,6 +89,18 @@ export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen })
     updateJumpButton();
   });
   resize.observe(chatScroll);
+  // FIX12-CHATBOX: the jump button floats above the composer, not on
+  // it. Its resting bottom tracks the composer-wrap height (chips,
+  // follow-ups and multiline drafts all grow it).
+  const composerWrap = chatScroll.parentElement?.querySelector('.composer-wrap');
+  const placeJumpButton = () => {
+    if (scrollBottomBtn && composerWrap) {
+      scrollBottomBtn.style.bottom = `${composerWrap.offsetHeight + 12}px`;
+    }
+  };
+  const composerResize = composerWrap ? new ResizeObserver(placeJumpButton) : null;
+  if (composerWrap) composerResize.observe(composerWrap);
+  placeJumpButton();
 
   return {
     scrollToBottom,
@@ -124,6 +136,7 @@ export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen })
     dispose() {
       listeners.abort();
       resize.disconnect();
+      composerResize?.disconnect();
       clearTimeout(settleTimer);
     },
   };

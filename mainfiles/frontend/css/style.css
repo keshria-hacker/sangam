@@ -7040,3 +7040,114 @@ input[type="range"]{accent-color:var(--accent);}
    the toast body; only its dismiss button takes pointer events. */
 .toast{pointer-events:none;}
 .toast .toast-close{pointer-events:auto;}
+
+/* FIX12-CHATBOX: deep chat-box + UI perfection, round 12.
+   Measured before in docs/planning/fix12/FIX12-CHATBOX.md (real
+   backend + Chromium 1920..480 + short windows, internal shots).
+   Phone (<=480px) layout the owner called okay is untouched. */
+
+/* 1. Scroll-to-latest sat ON the composer (bottom:14px of the whole
+   chat view; measured y850-886 over a composer at y773-890, covering
+   Format). It now floats above the composer; autoscroll.js sets the
+   exact offset from the composer-wrap height as it grows (chips,
+   follow-ups, multiline), this is the pre-JS resting place. */
+.scroll-bottom-btn{bottom:calc(100px + var(--space-6));}
+@media (max-width:640px){.scroll-bottom-btn{bottom:calc(142px + var(--space-6));}}
+
+/* 2. Narrow desktop / split-screen / 200% zoom (481-760px): the
+   reserved two-row control height never settled there — controls sat
+   in one row over ~50px of dead composer (700px: composer 144px,
+   controls done by y724 of 787). At 481-640 Send was also stranded
+   mid-row (order 5, Format + meta to its right) and the model pill
+   stretched to a 292px empty bar. One calm row, Send in the corner,
+   model pill sized to its name; the plain "Sends to X" duplicate of
+   the model button steps aside (warnings/mode stay, .has-warning). */
+@media (min-width:481px) and (max-width:760px){
+  .composer-provider:not(.has-warning){display:none;}
+}
+@media (min-width:641px) and (max-width:760px){
+  .composer-controls{min-height:0;}
+}
+@media (min-width:481px) and (max-width:640px){
+  .composer-controls{min-height:0;}
+  .composer-controls .model-selector{flex:0 1 auto;max-width:46%;}
+  .composer-controls .model-selector-btn{width:auto;max-width:100%;}
+  .composer-controls>[data-format-toggle]{order:6;}
+  .composer-meta{order:7;margin-left:auto;}
+  .composer-controls .send-btn,
+  .composer-controls :is(#stopBtn,.chat-stop-btn){order:8;}
+  .composer-controls .pill-control{border-color:transparent;background:transparent;}
+}
+
+/* 3. Welcome void: at 1280x900 the greeting block ended at y527 and
+   the composer started at y800 — a third of the screen empty, the
+   opposite of ChatGPT/Claude/Muse where greeting + composer read as
+   one centred group. Centre the welcome in the scroll area (desktop
+   and tablet), tighten its rhythm, and keep suggestions two-across
+   until they truly cannot fit (the 900px breakpoint stacked four
+   620px cards, pushing two below the fold at 900x700). */
+@media (min-width:641px){
+  .chat-scroll:has(.welcome-screen:not(.hidden)) .chat-column{
+    min-height:100%;display:flex;flex-direction:column;justify-content:center;}
+  .welcome-screen{padding-top:var(--space-8);padding-bottom:var(--space-8);}
+  .suggestion-grid{grid-template-columns:1fr 1fr;}
+}
+.welcome-mark{margin-bottom:var(--space-8);}
+.welcome-logo-mark{width:64px;height:64px;}
+.welcome-screen h1{line-height:1.2;}
+.welcome-sub{margin-bottom:var(--space-10);}
+.welcome-keyhints{margin-top:var(--space-8);}
+.suggestion-card{gap:var(--space-5);padding:var(--space-6) var(--space-7);}
+.suggestion-card i{width:32px;height:32px;flex:0 0 32px;border-radius:var(--radius-10);}
+
+/* 4. Message type: the owner's own words were the smallest text in
+   the chat (13.1px user bubble vs 16px assistant prose vs 14px
+   composer). One reading size for both sides; assistant headings
+   step down from billboard (h2 measured 32px over 16px body) to a
+   document scale; tables/inline code/quote lose the heavy tan. */
+.msg.user .msg-content{
+  font-size:calc(var(--text-base) * var(--font-scale));line-height:1.55;
+  padding:var(--space-5) var(--space-8);border-radius:18px;}
+@media (min-width:641px){
+  .msg.user .msg-content{max-width:min(75%,40rem);}
+}
+.msg-author{font-size:var(--text-meta);font-weight:600;color:var(--text-secondary);}
+.msg-actions{margin-top:var(--space-3);}
+.assistant-response h1{font-size:1.625rem;}
+.assistant-response h2{font-size:1.375rem;}
+.assistant-response h3{font-size:1.125rem;}
+.assistant-response h4{font-size:1rem;}
+.assistant-response h5{font-size:.9375rem;}
+.assistant-response h6{font-size:.875rem;}
+.assistant-response p{margin-bottom:var(--space-6);}
+.assistant-response li{margin-bottom:var(--space-2);}
+.assistant-response blockquote{
+  font-style:normal;background:color-mix(in srgb,var(--bg-elevated-2) 55%,transparent);}
+.assistant-response code:not(pre code){background:var(--bg-elevated-2);}
+.assistant-response table{font-size:var(--text-body);}
+.assistant-response th,.assistant-response td{padding:var(--space-4) var(--space-6);}
+.assistant-response thead th{
+  background:color-mix(in srgb,var(--bg-elevated-2) 55%,transparent);}
+
+/* 5. Quiet meta: "~0 tokens" in a bordered pill with an info icon was
+   permanent clutter beside Send (ChatGPT/Claude show nothing until it
+   matters). The estimate is plain text now, and chat.js hides the
+   pure "~0 tokens" state; context/cost/warning states still show. */
+.composer-meta .token-counter{background:transparent;border-color:transparent;}
+.composer-meta .token-counter:hover{background:var(--bg-hover);}
+.composer-meta .token-counter.warning{background:var(--warning-soft);}
+.composer-meta .token-counter.danger{background:var(--danger-soft);}
+.token-counter[hidden]{display:none;}
+.composer-provider{color:var(--text-tertiary);}
+
+/* 6. Slash/trigger menus stretched the full 818px composer width with
+   the label stranded at the far edge. A compact anchored menu, like
+   Claude's, with the label beside the command. */
+.slash-menu,.trigger-menu{right:auto;width:min(560px,100%);max-height:320px;}
+.slash-item{padding:var(--space-3) var(--space-5);}
+.slash-item small{line-height:1.4;}
+
+/* 7. Attachment chip truncated the name at ~15 chars inside a 220px
+   chip with dead space before the remove button. */
+.file-chip{max-width:280px;}
+.file-chip-info{flex:1 1 auto;}

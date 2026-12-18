@@ -5183,6 +5183,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const projectMemory = mode ? '' : !memoryOn ? ' · Saved memory off'
         : projectUsesMemory ? ' · Includes project memory' : '';
       const mediaCharges = replyMediaChoice ? ' · Media charges may apply' : '';
+      // FIX12-CHATBOX: narrow widths hide the plain "Sends to X"
+      // duplicate of the model button, but a mode or warning in this
+      // line must stay visible at every width.
+      providerNotice.classList.toggle('has-warning',
+        Boolean(mode || projectTools || projectMemory || mediaCharges));
       providerNotice.textContent = !provider ? '' : mode ? `${mode} sends to ${provider}`
         : `Sends to ${provider}${projectTools}${projectMemory}${mediaCharges}`;
     }
@@ -5231,6 +5236,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (projectSource) notes.push('The selected project source can add up to 2,000 characters.');
     budgetNotes = notes;
     tokenCounter.textContent = details.join(' · ');
+    // FIX12-CHATBOX: a lone "~0 tokens" is clutter beside Send; the
+    // estimate appears when there is a draft, context, cost or a
+    // warning to report.
+    tokenCounter.hidden = draftTokens === 0 && details.length === 1;
     // D-P4-A3-4 (F-P2-11): the counter opens the estimate dialog, so it
     // is a control, not a status display — carry a visible info affordance
     // so keyboard focus on it reads as intentional. (textContent above
