@@ -41,7 +41,7 @@ from ..schemas import (
     MessageOut,
     _parse_evidence_json,
 )
-from ..tools import ToolCall, executor
+from ..tools.schemas import ToolCall  # FIX6-SPEED: executor loads at tool-retry time
 from ..tools.charts import CHART_MIME, LINE_CHART_MIME, create_bar_chart, create_line_chart
 from ..tools.registry import is_tool_retryable
 from backend.artifact_staging import (
@@ -1193,6 +1193,9 @@ async def retry_failed_tool_call(
         raise HTTPException(
             status_code=422, detail="The stored tool arguments are not an object.",
         )
+    from ..tools import builtin as _builtin_tools  # noqa: F401 — registry population
+    from ..tools.executor import executor
+
     result = await executor.execute(ToolCall(id=tool_call_id, name=name, arguments=args))
     call["result"] = result.content or ""
     call["status"] = "completed"

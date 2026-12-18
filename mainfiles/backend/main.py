@@ -202,6 +202,15 @@ def _warm_first_chat_paths(delay_seconds: float = 1.0) -> None:
         _get_encoding_for_model("default")
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"Tokenizer warm-up skipped: {exc}")
+    try:
+        # FIX6-SPEED: tool machinery (builtin registry + executor +
+        # hooks) left the startup import; warm it here, during
+        # welcome/sign-in, so the first tool-capable chat turn does
+        # not pay it inline. Plain chat never waits on this.
+        from .tools import builtin as _builtin_tools  # noqa: F401
+        from .tools import executor as _tool_executor  # noqa: F401
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"Tool warm-up skipped: {exc}")
     logger.debug("First-chat paths warmed")
 
 
@@ -779,6 +788,13 @@ def create_app() -> FastAPI:
                     and _os.environ.get("SANGAM_FIRST_CHAT_WARM") != "0"):
                 app.state.first_chat_warm_task = _asyncio.create_task(
                     _asyncio.to_thread(_warm_first_chat_paths))
+                # FIX6-SPEED: preload the saved default local model
+                # now, at backend start — earlier than the frontend
+                # app-open warm by a whole page load + sign-in.
+                from .providers.ollama import warm_saved_default_local_model
+
+                app.state.local_model_warm_task = _asyncio.create_task(
+                    warm_saved_default_local_model())
         except Exception as exc:  # noqa: BLE001
             _startup_warning("first-chat warm-up", exc)
         # print(), not logger: the banner is user-facing console
@@ -922,7 +938,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-History-Cursor", "Content-Disposition", "ETag"],  # P40-PERF: polling ETags readable cross-origin (desktop :5500 -> :8001)
+        expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-Models-Stale", "X-Sangam-History-Cursor", "Content-Disposition", "ETag"],  # P40-PERF: polling ETags readable cross-origin (desktop :5500 -> :8001)
     )
 
     # P5-B: gzip JSON responses (chat list/history are 22-150 KB

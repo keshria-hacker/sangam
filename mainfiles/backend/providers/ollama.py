@@ -134,7 +134,13 @@ async def preload_ollama_model(model_name: str) -> bool:
 
 def schedule_ollama_preload(model_name: str) -> bool:
     """Fire-and-forget preload, single-flight with a 60 s cooldown
-    per model so model-picker browsing cannot thrash the laptop."""
+    per model so model-picker browsing cannot thrash the laptop.
+
+    FIX6-SPEED: a *failed* preload (Ollama not up yet at app open)
+    clears its cooldown, so the next trigger — picker open, model
+    select, first message path — retries at once instead of being
+    blocked for the full 60 s by a failure that may already have
+    healed. A successful preload keeps the cooldown."""
     name = (model_name or "").removeprefix("ollama::").removeprefix("ollama/")
     if not name:
         return False
@@ -146,11 +152,69 @@ def schedule_ollama_preload(model_name: str) -> bool:
         return False
     _preload_last[name] = now
     try:
-        _preload_tasks[name] = asyncio.get_running_loop().create_task(
+        task = asyncio.get_running_loop().create_task(
             preload_ollama_model(name))
     except RuntimeError:
         return False
+    _preload_tasks[name] = task
+
+    def _clear_cooldown_on_failure(done: asyncio.Task, _name: str = name) -> None:
+        if done.cancelled() or done.exception() is not None or not done.result():
+            _preload_last.pop(_name, None)
+
+    task.add_done_callback(_clear_cooldown_on_failure)
     return True
+
+
+def saved_default_ollama_model(settings_json: object) -> str | None:
+    """The installed-model name from a saved ``defaultModel``
+    setting, or None for cloud/empty/malformed defaults."""
+    if not isinstance(settings_json, str) or not settings_json:
+        return None
+    try:
+        blob = json.loads(settings_json)
+    except ValueError:
+        return None
+    saved = str(blob.get("defaultModel") or "") if isinstance(blob, dict) else ""
+    for prefix in ("ollama::ollama/", "ollama/"):
+        if saved.startswith(prefix) and saved[len(prefix):]:
+            return saved[len(prefix):]
+    return None
+
+
+async def warm_saved_default_local_model() -> bool:
+    """FIX6-SPEED: preload the saved default local model at backend
+    startup — before the browser opens, let alone sign-in and the
+    catalogue probe. The frontend already warms on app open
+    (FIX5-SPEED), but that is a full page load later than the
+    launcher starting this backend, and cold load is seconds on a
+    weak laptop. Only the model the user actually saved as default
+    is warmed (never a guess), only when Ollama lists it installed,
+    single-flight via schedule_ollama_preload. Best-effort."""
+    try:
+        from sqlalchemy import select
+
+        from ..database import AsyncSessionLocal
+        from ..models import UserPreference
+        from .model_discovery import fetch_ollama_models
+
+        async with AsyncSessionLocal() as session:
+            rows = (await session.execute(
+                select(UserPreference.settings_json))).scalars().all()
+        names = {name for row in rows
+                 if (name := saved_default_ollama_model(row))}
+        if not names:
+            return False
+        installed = {
+            m.litellm_id.removeprefix("ollama/")
+            for m in await fetch_ollama_models()
+        }
+        warmed = False
+        for name in sorted(names & installed):
+            warmed = schedule_ollama_preload(name) or warmed
+        return warmed
+    except Exception:  # noqa: BLE001 — warm-up never breaks startup
+        return False
 
 
 # FIX3-PERF: /api/show metadata (capabilities/thinking options) is
