@@ -116,6 +116,13 @@ export function createResponseController(handlers = {}, options = {}) {
   let reasoningBuffer = "";
   let toolInputBuffer = "";
   let replaceToolInput = false;
+  // FIX6-CHAT: channels flush in arrival order — buffered reasoning
+  // used to be overtaken by the first text token's immediate emit,
+  // and flush() always emitted text before reasoning.
+  const bufferOrder = [];
+  const noteBuffered = (channel) => {
+    if (!bufferOrder.includes(channel)) bufferOrder.push(channel);
+  };
   let textBufferScheduled = false;
   let reasoningBufferScheduled = false;
   let toolInputBufferScheduled = false;
@@ -197,6 +204,7 @@ export function createResponseController(handlers = {}, options = {}) {
         if (textBuffer.length > 0) {
           emit("textDelta", textBuffer);
           textBuffer = "";
+          bufferOrder.splice(bufferOrder.indexOf("text"), 1);
         }
         onFlush("text");
       });
@@ -212,6 +220,7 @@ export function createResponseController(handlers = {}, options = {}) {
         if (reasoningBuffer.length > 0) {
           emit("reasoningDelta", reasoningBuffer);
           reasoningBuffer = "";
+          bufferOrder.splice(bufferOrder.indexOf("reasoning"), 1);
         }
         onFlush("reasoning");
       });
@@ -240,6 +249,8 @@ export function createResponseController(handlers = {}, options = {}) {
     }
     toolInputBuffer = "";
     replaceToolInput = false;
+    const at = bufferOrder.indexOf("tool");
+    if (at >= 0) bufferOrder.splice(at, 1);
   }
 
   /**
@@ -249,14 +260,23 @@ export function createResponseController(handlers = {}, options = {}) {
    * never emitted twice and onFlush fires exactly once for this flush.
    * No-op after destroy().
    */
-  function flush() {
-    if (destroyed) return;
+  function flushBuffers() {
+    if (!textBuffer && !reasoningBuffer && !toolInputBuffer && !replaceToolInput) return;
     cancelPendingFlushes();
     timedFlush(() => {
-      if (textBuffer.length > 0) {
-        emit("textDelta", textBuffer);
-        textBuffer = "";
+      for (const channel of [...bufferOrder]) {
+        if (channel === "text" && textBuffer.length > 0) {
+          emit("textDelta", textBuffer);
+          textBuffer = "";
+        } else if (channel === "reasoning" && reasoningBuffer.length > 0) {
+          emit("reasoningDelta", reasoningBuffer);
+          reasoningBuffer = "";
+        } else if (channel === "tool") {
+          flushToolInput();
+        }
       }
+      bufferOrder.length = 0;
+      if (textBuffer.length > 0) { emit("textDelta", textBuffer); textBuffer = ""; }
       if (reasoningBuffer.length > 0) {
         emit("reasoningDelta", reasoningBuffer);
         reasoningBuffer = "";
@@ -264,6 +284,14 @@ export function createResponseController(handlers = {}, options = {}) {
       flushToolInput();
       onFlush("forced");
     });
+  }
+
+  function flush() {
+    if (destroyed) return;
+    flushBuffers();
+    // FIX6-CHAT: only a caller flush (terminal/abort) finalizes —
+    // text_end/reasoning_end flush buffers mid-stream and used to
+    // mark the controller finalized while the reply continued.
     finalized = true;
   }
 
@@ -283,6 +311,7 @@ export function createResponseController(handlers = {}, options = {}) {
     textBuffer = "";
     reasoningBuffer = "";
     toolInputBuffer = "";
+    bufferOrder.length = 0;
     replaceToolInput = false;
     finalized = true;
   }
@@ -312,7 +341,7 @@ export function createResponseController(handlers = {}, options = {}) {
     } catch (err) {
       // FIX4-CHAT-VOICE: render what already arrived before the
       // error (same rule as the truncated message_end path).
-      flush();
+      flushBuffers();
       emit("error", {
         category: "stream_error",
         message: "Part of the streamed reply could not be read.",
@@ -336,6 +365,17 @@ export function createResponseController(handlers = {}, options = {}) {
       return;
     }
 
+    if (!started && event.type === RESPONSE_EVENT_TYPES.ERROR) {
+      // FIX6-CHAT: a provider error before message_start was dropped,
+      // so the reply died later as a generic incomplete stream and
+      // the provider's plain reason never showed.
+      terminal = true;
+      terminalKind = "error";
+      if (Number.isInteger(event.sequence)) lastSequence = event.sequence;
+      flushBuffers();
+      emit("error", event.error || { category: "unknown", message: "Provider request failed" }, event);
+      return;
+    }
     if (!started && event.type !== RESPONSE_EVENT_TYPES.MESSAGE_START) {
       // FIX5-CHAT-VOICE: a dropped event still advances the
       // sequence, or the next good event looks like a gap and the
@@ -383,7 +423,7 @@ export function createResponseController(handlers = {}, options = {}) {
         missingEventCount = Math.min(1_000_000, missingEventCount + event.sequence - lastSequence - 1);
         terminal = true;
         terminalKind = "error";
-        flush();
+        flushBuffers();
         emit("error", {
           category: "stream_error",
           code: "missing_response_event",
@@ -418,14 +458,18 @@ export function createResponseController(handlers = {}, options = {}) {
           emit("warning", "Ignored text_delta outside a text block.");
           return;
         }
-        if (event.content) {
+        if (typeof event.content === "string" && event.content) {
           // FIX5-CHAT-VOICE: first token of a block emits now, not
           // next frame — TTFT paid two rAFs (here + chat paint).
+          // FIX6-CHAT: earlier buffered channels emit first, and a
+          // non-string delta never enters the reply.
           if (!textEmittedInBlock && !textBuffer) {
             textEmittedInBlock = true;
+            flushBuffers();
             emit("textDelta", event.content);
           } else {
             textEmittedInBlock = true;
+            noteBuffered("text");
             textBuffer += event.content;
             scheduleTextFlush();
           }
@@ -437,7 +481,7 @@ export function createResponseController(handlers = {}, options = {}) {
           return;
         }
         textOpen = false;
-        flush();
+        flushBuffers();
         emit("textEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.REASONING_START:
@@ -454,12 +498,14 @@ export function createResponseController(handlers = {}, options = {}) {
           emit("warning", "Ignored reasoning_delta outside a reasoning block.");
           return;
         }
-        if (event.content) {
+        if (typeof event.content === "string" && event.content) {
           if (!reasoningEmittedInBlock && !reasoningBuffer) {
             reasoningEmittedInBlock = true;
+            flushBuffers();
             emit("reasoningDelta", event.content);
           } else {
             reasoningEmittedInBlock = true;
+            noteBuffered("reasoning");
             reasoningBuffer += event.content;
             scheduleReasoningFlush();
           }
@@ -471,7 +517,7 @@ export function createResponseController(handlers = {}, options = {}) {
           return;
         }
         reasoningOpen = false;
-        flush();
+        flushBuffers();
         emit("reasoningEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.TOOL_START:
@@ -494,9 +540,11 @@ export function createResponseController(handlers = {}, options = {}) {
         if (event.metadata?.arguments != null) {
           const args = event.metadata.arguments;
           toolInputBuffer = typeof args === 'string' ? args : JSON.stringify(args, null, 2);
+          noteBuffered("tool");
           replaceToolInput = true;
           scheduleToolInputFlush();
-        } else if (event.content) {
+        } else if (typeof event.content === "string" && event.content) {
+          noteBuffered("tool");
           toolInputBuffer += event.content;
           scheduleToolInputFlush();
         }
@@ -524,7 +572,7 @@ export function createResponseController(handlers = {}, options = {}) {
         emit("artifactStart", event);
         break;
       case RESPONSE_EVENT_TYPES.ARTIFACT_DELTA:
-        if (event.content) {
+        if (typeof event.content === "string" && event.content) {
           emit("artifactDelta", event);
         }
         break;
@@ -545,7 +593,7 @@ export function createResponseController(handlers = {}, options = {}) {
           emit("warning", "Ignored media_delta outside a media block.");
           return;
         }
-        if (event.content) {
+        if (typeof event.content === "string" && event.content) {
           emit("mediaDelta", { kind: currentMediaKind, content: event.content, event });
         }
         break;
@@ -570,7 +618,7 @@ export function createResponseController(handlers = {}, options = {}) {
         if (textOpen || reasoningOpen || toolOpen || mediaOpen) {
           // FIX3-CHAT: render what did arrive before reporting the
           // truncation — buffered text was silently dropped.
-          flush();
+          flushBuffers();
           emit("error", {
             category: "stream_error",
             message: "Response ended with an incomplete content block.",
@@ -582,13 +630,13 @@ export function createResponseController(handlers = {}, options = {}) {
         }
         terminal = true;
         terminalKind = "end";
-        flush();
+        flushBuffers();
         emit("messageEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.ERROR:
         terminal = true;
         terminalKind = "error";
-        flush();
+        flushBuffers();
         emit("error", event.error || { category: "unknown", message: "Provider request failed" }, event);
         break;
       default:
@@ -607,13 +655,13 @@ export function createResponseController(handlers = {}, options = {}) {
     if (terminal) return;
     if (event === "error") {
       terminal = true;
-      flush();
+      flushBuffers();
       emit("error", { category: "unknown", message: data || "Provider request failed" });
       return;
     }
     if (data === "[DONE]") {
       terminal = true;
-      flush();
+      flushBuffers();
       emit("messageEnd", { finish_reason: "stop" });
       return;
     }
@@ -622,7 +670,7 @@ export function createResponseController(handlers = {}, options = {}) {
 
   return {
     handleSSE(frame) {
-      if (destroyed) return;
+      if (destroyed || finalized) return;
       if (frame.event === "response_event") handleCanonical(frame.data);
       else handleLegacy(frame);
     },
