@@ -100,7 +100,7 @@ def _close_inspector(page):
     dismissing the notification would."""
     for toast_close in page.locator('.toast-close').all():
         toast_close.click()
-    _close_inspector(page)
+    page.get_by_role('button', name='Close inspector').click()
 
 
 class SmokeDirectory(tempfile.TemporaryDirectory):
