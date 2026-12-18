@@ -276,8 +276,20 @@ def _manifest_errors(data: object) -> list[str]:
     for key in ("authorize_url", "token_url"):
         value = data.get(key)
         parsed = urlparse(value) if isinstance(value, str) else None
-        if parsed is None or parsed.scheme not in ("http", "https") or not parsed.netloc:
-            errors.append(f"{key} must be an http(s) URL")
+        # FIX10-SEC: https only (http solely for a loopback dev
+        # provider), no embedded credentials — the token_url
+        # receives the client secret on callback, so a plain
+        # http or credential-bearing URL must never be
+        # registrable, even by the owner pasting a manifest.
+        host = (parsed.hostname or "") if parsed else ""
+        loopback = host in ("localhost", "::1") or host.startswith("127.")
+        if parsed is None or not parsed.netloc \
+                or parsed.username or parsed.password \
+                or not (parsed.scheme == "https"
+                        or (parsed.scheme == "http" and loopback)):
+            errors.append(
+                f"{key} must be an https URL "
+                "(http only for localhost, no embedded credentials)")
     scopes = data.get("scopes", [])
     if not isinstance(scopes, list) or any(not isinstance(s, str) or not s for s in scopes):
         errors.append("scopes must be a list of non-empty strings")
@@ -289,10 +301,20 @@ def _manifest_errors(data: object) -> list[str]:
     if (not isinstance(capabilities, list) or not capabilities
             or any(c not in CAPABILITIES for c in capabilities)):
         errors.append("capabilities must be a non-empty list drawn from ['search', 'read', 'action']")
-    for key in ("client_id_env", "client_secret_env"):
+    for key, suffix in (("client_id_env", "_CLIENT_ID"),
+                        ("client_secret_env", "_CLIENT_SECRET")):
         value = data.get(key, "")
-        if not isinstance(value, str) or (value and not _ENV_NAME_RE.match(value)):
-            errors.append(f"{key} must be empty or match ^[A-Z][A-Z0-9_]*$")
+        # FIX10-SEC: only OAuth client-credential env vars may be
+        # named. The named values are sent to the manifest's
+        # token_url, so naming an arbitrary env var (a provider
+        # key, MASTER_KEY) would exfiltrate it on callback.
+        if not isinstance(value, str) or (value and not (
+                _ENV_NAME_RE.match(value)
+                and value.startswith("OAUTH_")
+                and value.endswith(suffix))):
+            errors.append(
+                f"{key} must be empty or an OAUTH_* env var "
+                f"ending in {suffix}")
     return errors
 
 

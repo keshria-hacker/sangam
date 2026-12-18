@@ -41,7 +41,7 @@ from ..config import settings
 from ..json_store import atomic_write_bytes
 from ..database import get_db
 from ..models import Chat, Message, UserPreference
-from .common import router, visible_chat_scope
+from .common import content_disposition, router, visible_chat_scope
 
 
 async def _visible_chat(db: AsyncSession, chat_id: str, user_id: str) -> Chat:
@@ -394,7 +394,7 @@ async def export_folder(group_name: str = Query(min_length=1, max_length=80),
     safe_folder = "".join(c if c.isalnum() or c in "-_" else "-"
                           for c in group_name)[:60].strip("-_") or "folder"
     return Response(body, media_type="application/zip", headers={
-        "Content-Disposition": f'attachment; filename="sangam-{safe_folder}.zip"',
+        "Content-Disposition": content_disposition(f"sangam-{safe_folder}.zip"),
         "Cache-Control": "no-store"})
 
 

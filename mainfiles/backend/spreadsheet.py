@@ -94,6 +94,8 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from functools import lru_cache
 
+from .xml_safety import parse_xml_no_entities
+
 FORMATS = ("general", "number", "currency", "percent", "date")
 MAX_SHEETS = 20
 MAX_CELLS_PER_SHEET = 20_000
@@ -16598,7 +16600,6 @@ def _xlsx_theme_colours(data: bytes) -> dict[str, str]:
     when the file carries no theme part (theme colours then stay
     unresolved rather than guessed)."""
     import zipfile  # noqa: PLC0415 — lazy, as in import_xlsx
-    from xml.etree import ElementTree  # noqa: PLC0415
 
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -16609,7 +16610,7 @@ def _xlsx_theme_colours(data: bytes) -> dict[str, str]:
             info = archive.getinfo(sorted(names)[0])
             if info.file_size > 1024 * 1024:
                 return {}
-            root = ElementTree.fromstring(
+            root = parse_xml_no_entities(
                 archive.read(info.filename))
     except Exception:  # noqa: BLE001 — a bad theme never sinks data
         return {}
@@ -16679,7 +16680,6 @@ def _xlsx_indexed_palette(data: bytes) -> tuple:
     """The file's indexed palette: standard slots recoloured by
     its own <indexedColors> when it carries one."""
     import zipfile  # noqa: PLC0415 — lazy, as in import_xlsx
-    from xml.etree import ElementTree  # noqa: PLC0415
 
     palette = list(_INDEXED_PALETTE)
     try:
@@ -16689,7 +16689,7 @@ def _xlsx_indexed_palette(data: bytes) -> tuple:
             info = archive.getinfo("xl/styles.xml")
             if info.file_size > 5 * 1024 * 1024:
                 return tuple(palette)
-            root = ElementTree.fromstring(
+            root = parse_xml_no_entities(
                 archive.read("xl/styles.xml"))
     except Exception:  # noqa: BLE001 — a bad palette never sinks data
         return tuple(palette)
@@ -16905,7 +16905,6 @@ def _xlsx_x14_rules(data: bytes) -> tuple[dict, dict]:  # noqa: PLR0912,PLR0915 
     the sheet XML is read directly, as LibreOffice and Excel
     write it."""
     import zipfile  # noqa: PLC0415 — lazy, as in import_xlsx
-    from xml.etree import ElementTree  # noqa: PLC0415
 
     found: dict[str, list] = {}
     bars_found: dict[str, list] = {}
@@ -16914,11 +16913,11 @@ def _xlsx_x14_rules(data: bytes) -> tuple[dict, dict]:  # noqa: PLR0912,PLR0915 
             names = set(archive.namelist())
             if "xl/workbook.xml" not in names:
                 return found, bars_found
-            book = ElementTree.fromstring(
+            book = parse_xml_no_entities(
                 archive.read("xl/workbook.xml"))
             rels = {}
             if "xl/_rels/workbook.xml.rels" in names:
-                rel_root = ElementTree.fromstring(archive.read(
+                rel_root = parse_xml_no_entities(archive.read(
                     "xl/_rels/workbook.xml.rels"))
                 for rel in rel_root:
                     rels[rel.get("Id")] = rel.get("Target") or ""
@@ -16939,7 +16938,7 @@ def _xlsx_x14_rules(data: bytes) -> tuple[dict, dict]:  # noqa: PLR0912,PLR0915 
                 info = archive.getinfo(part)
                 if info.file_size > 20 * 1024 * 1024:
                     continue
-                root = ElementTree.fromstring(archive.read(part))
+                root = parse_xml_no_entities(archive.read(part))
                 rules = []
                 bar_overlays = []
                 for block in root.iter():
@@ -17607,10 +17606,9 @@ def _chart_from_ods(content: bytes, number: int) -> dict | None:  # noqa: PLR091
     data itself always imports. Series components stay as
     written (cells or a defined name, P34-OFFICE);
     _finish_imported_charts resolves and bounds them."""
-    import xml.etree.ElementTree as ET  # noqa: PLC0415 — lazy
 
     try:
-        root = ET.fromstring(content)
+        root = parse_xml_no_entities(content)
     except Exception:  # noqa: BLE001 — one bad chart never sinks data
         return None
     chart_el = next((node for node in root.iter()
@@ -18342,7 +18340,6 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
     empty rows/columns every ODS declares as padding just advance
     the position counters.
     """
-    import xml.etree.ElementTree as ET  # noqa: PLC0415 — lazy
     import zipfile  # noqa: PLC0415 — lazy, same reason
 
     if len(data) > MAX_IMPORT_BYTES:
@@ -18380,7 +18377,7 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
     if content is None:
         raise SpreadsheetError("That ODS file could not be read.")
     try:
-        root = ET.fromstring(content)
+        root = parse_xml_no_entities(content)
     except Exception as exc:
         raise SpreadsheetError("That ODS file could not be read.") from exc
     container = next(
@@ -18401,7 +18398,7 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
     if styles_content:
         try:
             extra_apply, extra_map = _ods_style_maps(
-                ET.fromstring(styles_content))
+                parse_xml_no_entities(styles_content))
             apply_styles = {**extra_apply, **apply_styles}
             map_styles = {**extra_map, **map_styles}
         except Exception:  # noqa: BLE001 — styles are best-effort
@@ -18490,7 +18487,7 @@ def import_ods(data: bytes) -> dict:  # noqa: PLR0912,PLR0915 — cells, filter,
     # Frozen panes live in settings.xml view settings.
     if settings_content:
         try:
-            settings_root = ET.fromstring(settings_content)
+            settings_root = parse_xml_no_entities(settings_content)
         except Exception:  # noqa: BLE001 — freeze is best-effort
             settings_root = None
         if settings_root is not None:

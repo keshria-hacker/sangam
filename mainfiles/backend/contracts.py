@@ -83,7 +83,7 @@ _SECRET_PATTERNS = [
     re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
     re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"AKIA[0-9A-Z]{16}"),
-    re.compile(r"xox[baprs]-[A-Za-z0-9\-]{10,}"),
+    re.compile(r"xox[baprse](?:\.xox[bp])?-[A-Za-z0-9\-]{10,}"),
     re.compile(r"hf_[A-Za-z0-9]{20,}"),
     re.compile(r"glpat-[A-Za-z0-9\-_]{20,}"),
     # FIX2-REL: whole PEM block, not only the header line — the
@@ -144,6 +144,20 @@ _SECRET_PATTERNS = [
     re.compile(r"([?&]key=)[A-Za-z0-9_\-]{16,}"),
     re.compile(r"(?<![A-Za-z0-9_\-])[A-Za-z0-9_\-]{43}=(?![A-Za-z0-9_\-=])"),
     re.compile(r"AGE-SECRET-KEY-1[A-Z0-9]{20,}"),
+    # FIX10-SEC: shapes that still rode through bare — curl
+    # -u/--user user:pass, .netrc "password <value>", a
+    # space-separated recovery/verification code, HTTP Digest
+    # response=, --pwd, and DigitalOcean/Slack-app/Facebook
+    # token prefixes.
+    re.compile(r"dop_v1_[A-Za-z0-9]{32,}"),
+    re.compile(r"xoxe(?:\.xox[bp])?-[A-Za-z0-9\-]{10,}"),
+    re.compile(r"xapp-[A-Za-z0-9\-]{10,}"),
+    re.compile(r"EAAC[A-Za-z0-9]{20,}"),
+    re.compile(r"(?i)(\bcurl\b[^\r\n]*?(?:\s-u\s*|\s--user(?:=|\s+))[^:\s'\"]+:)[^\s'\"]+"),
+    re.compile(r"(?i)(\bpassword\s+)(?=[^\s]*\d)[^\s]{4,}"),
+    re.compile(r"(?i)((?:recovery|verification|backup|security|pairing|access|mfa|two[-_ ]factor)[-_ ]code\s+)[^\s]{4,}"),
+    re.compile(r'(?i)(\bresponse\s*=\s*")[^"]+(")'),
+    re.compile(r"(?i)(--(?:pwd|passcode)(?:=|\s+))[^\s]{4,}"),
 ]
 
 

@@ -28,7 +28,10 @@ class SeederError(ValueError):
 def parse_sitemap(xml_bytes: bytes) -> tuple[list[str], list[str]]:
     """Return (page urls, child sitemap urls) from sitemap XML."""
     # FIX7-SEC: sitemaps never need ENTITY declarations.
-    if b"<!ENTITY" in xml_bytes.upper():
+    from .xml_safety import has_entity_declaration  # noqa: PLC0415
+
+    # FIX10-SEC: encoding-aware (UTF-16 sitemap bypass).
+    if has_entity_declaration(xml_bytes):
         raise SeederError(
             "That sitemap declares XML entities, which Sangam "
             "will not expand")

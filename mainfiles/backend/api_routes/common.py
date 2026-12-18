@@ -25,6 +25,34 @@ router = APIRouter()
 public_router = APIRouter()
 
 
+def content_disposition(filename: str, disposition: str = "attachment") -> str:
+    """Safe Content-Disposition for a user/sender-chosen filename.
+
+    FIX10-SEC: interpolating the raw name into the header broke
+    two ways — a non-Latin-1 name (a Hindi email attachment, a
+    Hindi folder/title export) raised UnicodeEncodeError in
+    Starlette's header encoding (500 on download), and CR/LF or
+    quote characters in a sender-chosen name could corrupt the
+    header. ASCII fallback + RFC 5987 ``filename*`` (the chat /
+    artifact export precedent) keeps the real name for modern
+    browsers and a clean name for the rest.
+    """
+    from urllib.parse import quote
+
+    name = re.sub(r"[\r\n\x00-\x1f\x7f]", "_", str(filename or ""))[:200]
+    name = name.strip() or "download"
+    ascii_name = name.encode("ascii", "ignore").decode("ascii")
+    ascii_name = re.sub(r'[^A-Za-z0-9._ -]', "_", ascii_name).strip(" .")
+    if not ascii_name:
+        ascii_name = "download"
+        if "." in name:
+            ext = re.sub(r"[^A-Za-z0-9]", "", name.rsplit(".", 1)[1])[:10]
+            if ext:
+                ascii_name += "." + ext
+    return (f'{disposition}; filename="{ascii_name}"; '
+            f"filename*=UTF-8''{quote(name, safe='')}")
+
+
 async def json_body(request) -> dict:
     """Request JSON body as a dict, or a plain 422 (WB-CODE).
 

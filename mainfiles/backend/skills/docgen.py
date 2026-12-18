@@ -30,6 +30,8 @@ import xml.etree.ElementTree as _ET
 import zipfile
 from xml.sax.saxutils import escape as _xml_escape
 
+from ..xml_safety import parse_xml_no_entities
+
 # Namespaces ET must preserve as prefixes when re-serialising edited XML
 # (Word/PowerPoint/Excel accept any prefix, but keeping the familiar
 # ones avoids confusing downstream tools).
@@ -381,7 +383,7 @@ def _edit_zip_xml(data: bytes, part_names: list[str], find: str,
     edited: dict[str, bytes] = {}
     total = 0
     for part in targets:
-        root = _ET.fromstring(zin.read(part))
+        root = parse_xml_no_entities(zin.read(part))
         total += _replace_in_paragraph_runs(root, para_tag, text_tag,
                                             find, replace)
         edited[part] = _ET.tostring(root, encoding="UTF-8",
@@ -404,7 +406,7 @@ def _edit_xlsx(data: bytes, find: str, replace: str) -> tuple[bytes, int]:
     if part not in zin.namelist():
         raise ValueError("spreadsheet has no shared strings to edit")
     ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-    root = _ET.fromstring(zin.read(part))
+    root = parse_xml_no_entities(zin.read(part))
     total = 0
     for t in root.iter(f"{ns}t"):
         text = t.text or ""

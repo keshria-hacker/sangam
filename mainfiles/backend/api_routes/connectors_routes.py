@@ -57,7 +57,6 @@ from ..connectors import (
 from ..connector_backends import has_live_backend as _has_live_backend
 from ..contracts import redact_error_message
 from ..database import get_db
-from ..http_client import async_client  # P9-PERF: shared SSL context
 from ..models import ProviderKey
 from .common import router
 
@@ -177,54 +176,79 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
     import httpx
 
     from ..config import http_fetch_timeout
+    from ..ingest_url import (
+        BodyTooLarge,
+        IngestUrlError,
+        pinned_request,
+        resolve_configured_url,
+    )
 
+    # FIX10-SEC: the token exchange POSTs the client secret, so
+    # it goes through the SSRF-pinned fetcher (https public-only,
+    # http loopback-only, no redirects, no re-resolution) with
+    # a capped body — a manifest token_url must never aim the
+    # secret at a LAN/metadata address or stream unboundedly.
     try:
-        async with async_client(timeout=http_fetch_timeout(),
-                                     follow_redirects=False) as client:
-            if name == "notion":
-                # Notion: HTTP Basic client auth + JSON body.
-                import base64
+        target = resolve_configured_url(definition.token_url)
+        if name == "notion":
+            # Notion: HTTP Basic client auth + JSON body.
+            import base64
 
-                basic = base64.b64encode(
-                    f"{definition.client_id}:{definition.client_secret}"
-                    .encode()).decode()
-                resp = await client.post(
-                    definition.token_url,
-                    json={"grant_type": "authorization_code", "code": code,
-                          "redirect_uri": redirect_uri},
-                    headers={"Accept": "application/json",
-                             "Authorization": f"Basic {basic}",
-                             "Notion-Version": "2022-06-28"})
-            else:
-                data = {
-                    "client_id": definition.client_id,
-                    "client_secret": definition.client_secret,
-                    "code": code,
-                    "redirect_uri": redirect_uri,
-                    "grant_type": "authorization_code",
-                }
-                if definition.scopes:
-                    data["scope"] = " ".join(definition.scopes)
-                resp = await client.post(
-                    definition.token_url, data=data,
-                    headers={"Accept": "application/json"})
-    except httpx.HTTPError:
+            basic = base64.b64encode(
+                f"{definition.client_id}:{definition.client_secret}"
+                .encode()).decode()
+            resp = await pinned_request(
+                target, "POST", max_bytes=1024 * 1024,
+                timeout=http_fetch_timeout(),
+                json={"grant_type": "authorization_code", "code": code,
+                      "redirect_uri": redirect_uri},
+                headers={"Accept": "application/json",
+                         "Authorization": f"Basic {basic}",
+                         "Notion-Version": "2022-06-28"})
+        else:
+            data = {
+                "client_id": definition.client_id,
+                "client_secret": definition.client_secret,
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            }
+            if definition.scopes:
+                data["scope"] = " ".join(definition.scopes)
+            resp = await pinned_request(
+                target, "POST", max_bytes=1024 * 1024,
+                timeout=http_fetch_timeout(), data=data,
+                headers={"Accept": "application/json"})
+    except (httpx.HTTPError, BodyTooLarge, IngestUrlError):
         raise HTTPException(status_code=502, detail="Token exchange failed") from None
     if resp.status_code != 200:
         raise HTTPException(status_code=502, detail="Token exchange failed")
-    token_data = resp.json()
+    try:
+        token_data = resp.json()
+    except ValueError:
+        raise HTTPException(
+            status_code=502,
+            detail="Token exchange returned an unreadable reply") from None
+    if not isinstance(token_data, dict):
+        raise HTTPException(
+            status_code=502,
+            detail="Token exchange returned an unreadable reply")
     # Slack nests the user token; everyone else is top-level.
     if name == "slack" and isinstance(token_data.get("authed_user"), dict):
         token_data = {**token_data, **token_data["authed_user"]}
     access = token_data.get("access_token")
-    if not access:
+    if not isinstance(access, str) or not access:
         raise HTTPException(status_code=502, detail="Token exchange returned no access token")
+    try:
+        expires_in = int(token_data.get("expires_in") or 0)
+    except (TypeError, ValueError):
+        expires_in = 0
     stored = json.dumps({
         "access_token": access,
-        "refresh_token": token_data.get("refresh_token"),
-        "expires_at": (int(__import__("time").time())
-                       + int(token_data["expires_in"]))
-                      if token_data.get("expires_in") else None,
+        "refresh_token": token_data.get("refresh_token")
+        if isinstance(token_data.get("refresh_token"), str) else None,
+        "expires_at": (int(__import__("time").time()) + expires_in)
+                      if expires_in > 0 else None,
         "token_type": token_data.get("token_type", "Bearer"),
         # Granted permissions (D-CONN-5): the full declared set at
         # connect time; narrowed only via PUT .../permissions.

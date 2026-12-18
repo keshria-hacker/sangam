@@ -985,7 +985,11 @@ def parse_feed_entries(body: bytes) -> list[RemoteEntry]:
 
     # FIX7-SEC: refuse ENTITY declarations like the web_extract
     # feed parser — a remote feed never needs entity expansion.
-    if b"<!ENTITY" in body.upper():
+    from .xml_safety import has_entity_declaration  # noqa: PLC0415
+
+    # FIX10-SEC: encoding-aware — a UTF-16 feed slipped the raw
+    # byte check and still expanded in the parser.
+    if has_entity_declaration(body):
         raise WatchedFolderError(
             "That feed declares XML entities, which Sangam will "
             "not expand; previous mirror kept")

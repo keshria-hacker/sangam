@@ -247,12 +247,14 @@ def _format_json(action: str, text: str) -> dict:
                 if key not in seen_fields:
                     seen_fields.add(key)
                     fields.append(key)
+        from .csv_safety import csv_safe_cell  # noqa: PLC0415
+
         buf = io.StringIO()
         writer = csv.DictWriter(buf, fieldnames=fields, extrasaction="ignore")
-        writer.writeheader()
+        writer.writerow({k: csv_safe_cell(k) for k in fields})
         for row in value:
             writer.writerow({
-                k: (json.dumps(v, ensure_ascii=False)
+                k: csv_safe_cell(json.dumps(v, ensure_ascii=False)
                     if isinstance(v, (dict, list)) else v)
                 for k, v in row.items()})
         return {"ok": True, "output": buf.getvalue().rstrip("\r\n")}
@@ -286,10 +288,13 @@ def _format_csv(action: str, text: str) -> dict:
         return {"ok": True,
                 "output": json.dumps(records, indent=2, ensure_ascii=False)}
     if action == "pretty":
+        from .csv_safety import csv_safe_cell  # noqa: PLC0415
+
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow([h.strip() for h in header])
-        writer.writerows([[c.strip() for c in row] for row in rows])
+        writer.writerow([csv_safe_cell(h.strip()) for h in header])
+        writer.writerows([[csv_safe_cell(c.strip()) for c in row]
+                          for row in rows])
         return {"ok": True, "output": buf.getvalue().rstrip("\r\n")}
     raise EverydayError("For CSV choose tidy, check or make JSON.")
 
