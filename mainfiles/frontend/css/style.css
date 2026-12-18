@@ -7203,3 +7203,69 @@ input[type="range"]{accent-color:var(--accent);}
     font-size:var(--text-sm);}
   .suggestion-card{line-height:1.45;}
 }
+
+/* FIX17-UI: premium placement pass (probe_fix17_ui.py, 1440px).
+   Desktop/tablet only (>=641px); phone geometry the owner called
+   okay is untouched. Reference patterns: greeting+composer read as
+   one group, menus anchor chevrons to the menu edge, hover states
+   exist on every control, message chrome says each fact once. */
+@media (min-width:641px){
+  /* 1. Welcome group floated mid-screen: greeting y325, hints end
+     y578, composer y790 — a 212px void between the group and the
+     box it belongs to. Anchor the group to the composer (calm
+     paper above, like the reference centred group), and starters
+     were 12.1px text in 58px cards: body size now. Key hints
+     11px -> 12px. */
+  .chat-scroll:has(.welcome-screen:not(.hidden)) .chat-column{
+    justify-content:flex-end;}
+  .suggestion-card{
+    font-size:calc(var(--text-base) * var(--font-scale));}
+  .welcome-keyhints{font-size:var(--text-meta);}
+  /* 2. Composer labelled pills had no hover: the desktop
+     transparent-background rule (same specificity, later) killed
+     .pill-control:hover, so More/Format stayed transparent while
+     model/attach/sources filled. One hover for the whole row.
+     The model status dot also sat between name and chevron
+     ("Mock - v"); a status mark leads its label. */
+  .composer-controls>.pill-control:hover{
+    background:var(--bg-hover);color:var(--text-primary);}
+  .composer-controls .model-selector-btn .status-dot{
+    order:-1;margin-left:0;}
+  /* 3. More menu: submenu chevrons hugged their label mid-menu
+     (Chat v at x~815 of a 743-1063 menu) with the right half
+     empty; rows were 13px secondary, the sources row 12px, group
+     headings 11px. Chevron to the menu edge, one 14px primary
+     row type, 12px headings. */
+  .composer-more .pill-control,.composer-more .query-mode-toggle{
+    font-size:var(--text-body);color:var(--text-primary);}
+  .composer-more .pill-control>i:last-child:not(:first-child){
+    margin-left:auto;color:var(--text-tertiary);}
+  .composer-more-group{font-size:var(--text-meta);}
+  /* 4. Message meta said the duration twice ("3.0s" beside the
+     author and "Done - 3.2s" under it) and the invisible
+     hover-only clock (52px, opacity 0) left a hole between
+     author and response time. The thinking line owns the
+     duration; the clock collapses until hover/focus so no
+     invisible box holds layout. */
+  .msg:has(.msg-phase-status) .msg-response-time{display:none;}
+  .msg .msg-time{max-width:0;overflow:hidden;white-space:nowrap;
+    transition:opacity 150ms ease,max-width 150ms ease;}
+  .msg:hover .msg-time,.msg:focus-within .msg-time{max-width:7em;}
+  /* 5. Model menu provider filters were 22px/11px chips under
+     46px model rows — the smallest targets in the menu. */
+  .model-provider-filters button{min-height:28px;
+    padding:var(--space-2) var(--space-6);font-size:var(--text-meta);}
+  /* 6. Follow-up chips wrapped inside the composer (100px box
+     grew to 138px+ as they arrived, more at narrow widths).
+     One deliberate row that scrolls sideways, chips on a raised
+     surface so they read as suggestions, not typed text. */
+  .chat-followups{flex-wrap:nowrap;overflow-x:auto;
+    scrollbar-width:none;padding-bottom:var(--space-2);}
+  .chat-followups::-webkit-scrollbar{display:none;}
+  .chat-followup-chip{flex:0 0 auto;background:var(--bg-surface);
+    border-color:var(--border);font-size:var(--text-sm);}
+  /* 7. Message actions were 12px tertiary labels (the quietest
+     text in the chat) at 32px; one step up, secondary colour,
+     still quieter than the reply. */
+  .msg-action-btn{font-size:var(--text-sm);color:var(--text-secondary);}
+}
