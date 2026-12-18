@@ -250,6 +250,7 @@ async def restart_team_agent_endpoint(team_id: str, agent_id: str,
 
 @router.get("/crew/runs/{crew_id}/monitor")
 async def get_crew_monitor(crew_id: str,
+                           request: Request = None,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     """One live row per worker in a crew run: state, tokens, context %, model.
@@ -258,8 +259,10 @@ async def get_crew_monitor(crew_id: str,
     """
     _require_teams()
     try:
-        return await monitor_rows_for_crew(
-            db, user_id=user.id, crew_id=crew_id)
+        # FIX11-PERF: same conditional pattern as the team monitor —
+        # an unchanged crew revalidates 304/0 B on re-poll.
+        return conditional_json(request, await monitor_rows_for_crew(
+            db, user_id=user.id, crew_id=crew_id))
     except TeamMailboxError as exc:
         raise _as_http(exc) from exc
 

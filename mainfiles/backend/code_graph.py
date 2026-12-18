@@ -718,6 +718,29 @@ _BUILD_THREADS: dict[str, threading.Thread] = {}
 # there (caught by test_background_build_is_single_flight).
 _BUILD_LOCK = threading.RLock()
 _ASYNC_BUILD_LOCKS: dict[str, asyncio.Lock] = {}
+# FIX11-PERF: build state/thread records are pruned to this bound
+# (oldest finished first; a building root is never evicted). The
+# registries otherwise grew one entry per root ever queried, for
+# the life of the desktop process. An evicted root's status reads
+# idle/ready-from-cache exactly as a never-built root's does.
+_MAX_BUILD_RECORDS = 32
+
+
+def _prune_build_records(keep_key: str | None = None) -> None:
+    """Caller holds _BUILD_LOCK."""
+    for registry in (_BUILD_STATE, _BUILD_THREADS):
+        while len(registry) > _MAX_BUILD_RECORDS:
+            victim = next(
+                (k for k in registry
+                 if k != keep_key
+                 and (_BUILD_STATE.get(k) or {}).get("status")
+                 != "building"
+                 and not (_BUILD_THREADS.get(k)
+                          and _BUILD_THREADS[k].is_alive())),
+                None)
+            if victim is None:
+                break
+            registry.pop(victim, None)
 
 
 def graph_build_status(root: Path | str | None = None) -> dict:
@@ -763,28 +786,37 @@ def request_background_build(root: Path | str | None = None,
         def _run() -> None:
             def _progress(done: int, total: int) -> None:
                 with _BUILD_LOCK:
-                    _BUILD_STATE[key]["files_done"] = done
-                    _BUILD_STATE[key]["files_total"] = total
+                    state = _BUILD_STATE.get(key)
+                    if state is not None:
+                        state["files_done"] = done
+                        state["files_total"] = total
             try:
                 graph = build_graph(root, max_files=max_files, progress=_progress)
             except Exception as exc:  # noqa: BLE001 — a failed background
                 # build must never take the server down with it.
                 with _BUILD_LOCK:
-                    _BUILD_STATE[key].update(
+                    state = _BUILD_STATE.pop(key, {})
+                    state.update(
                         {"status": "failed", "finished_at": time.time(),
                          "error": str(exc)})
+                    _BUILD_STATE[key] = state
+                    _prune_build_records(keep_key=key)
                 return
             _cache_put(key, graph)
             with _BUILD_LOCK:
-                _BUILD_STATE[key].update(
+                state = _BUILD_STATE.pop(key, {})
+                state.update(
                     {"status": "ready", "finished_at": time.time(),
-                     "files_done": _BUILD_STATE[key].get("files_total", 0),
+                     "files_done": state.get("files_total", 0),
                      "files": graph.get("files", 0),
                      "symbols": len(graph.get("symbols") or {})})
+                _BUILD_STATE[key] = state
+                _prune_build_records(keep_key=key)
 
         thread = threading.Thread(target=_run, name=f"code-graph-build:{key}",
                                   daemon=True)
         _BUILD_THREADS[key] = thread
+        _prune_build_records(keep_key=key)
         thread.start()
         return dict(state)
 
@@ -814,35 +846,45 @@ async def ensure_fresh_graph_async(root: Path | str | None = None,
         return cached, ("code graph is stale; a rebuild is running in "
                         "the background")
     lock = _ASYNC_BUILD_LOCKS.setdefault(key, asyncio.Lock())
-    async with lock:
-        cached = _CACHE.get(key)
-        if cached is not None and (cached.get("stats") or {}).get("max_files") == max_files:
-            drift = await asyncio.to_thread(check_freshness, root, cached)
-            if drift.get("fresh"):
-                return cached, None
-            request_background_build(root, max_files=max_files)
-            return cached, ("code graph is stale; a rebuild is running in "
-                            "the background")
-        # A background build (startup warm-up, /code-graph/files, or
-        # another stale caller) may already be running for this root:
-        # wait for that one build instead of starting a second build
-        # on the same contended CPU — the loop stays free while
-        # polling, and the caller gets the fresh graph as soon as the
-        # running build lands.
-        thread = _BUILD_THREADS.get(key)
-        if thread is not None and thread.is_alive():
-            while thread.is_alive():
-                await asyncio.sleep(0.05)
+    try:
+        async with lock:
             cached = _CACHE.get(key)
             if cached is not None and (cached.get("stats") or {}).get("max_files") == max_files:
-                return cached, None
-            # The background build failed; fall through to the builder
-            # below so the caller still gets an honest error.
-        builder = build_fn or ensure_fresh_graph
-        # Positional: a monkeypatched builder may name the parameter
-        # differently (the stab7 503 test uses ``_max_files``).
-        graph, warning = await asyncio.to_thread(builder, root, max_files)
-        return graph, warning
+                drift = await asyncio.to_thread(check_freshness, root, cached)
+                if drift.get("fresh"):
+                    return cached, None
+                request_background_build(root, max_files=max_files)
+                return cached, ("code graph is stale; a rebuild is running in "
+                                "the background")
+            # A background build (startup warm-up, /code-graph/files, or
+            # another stale caller) may already be running for this root:
+            # wait for that one build instead of starting a second build
+            # on the same contended CPU — the loop stays free while
+            # polling, and the caller gets the fresh graph as soon as the
+            # running build lands.
+            thread = _BUILD_THREADS.get(key)
+            if thread is not None and thread.is_alive():
+                while thread.is_alive():
+                    await asyncio.sleep(0.05)
+                cached = _CACHE.get(key)
+                if cached is not None and (cached.get("stats") or {}).get("max_files") == max_files:
+                    return cached, None
+                # The background build failed; fall through to the builder
+                # below so the caller still gets an honest error.
+            builder = build_fn or ensure_fresh_graph
+            # Positional: a monkeypatched builder may name the parameter
+            # differently (the stab7 503 test uses ``_max_files``).
+            graph, warning = await asyncio.to_thread(builder, root, max_files)
+            return graph, warning
+    finally:
+        # FIX11-PERF: forget idle locks (artifact-kv precedent) —
+        # one entry per root ever built otherwise. Fetch+acquire
+        # has no await between them, so an unlocked lock with no
+        # waiters has no other holder-to-be.
+        if (not lock.locked()
+                and not getattr(lock, "_waiters", None)
+                and _ASYNC_BUILD_LOCKS.get(key) is lock):
+            _ASYNC_BUILD_LOCKS.pop(key, None)
 
 
 # ------------------------------------------------------------------ queries

@@ -29,10 +29,10 @@ import logging
 import re
 import uuid
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .graph import MemoryEntity, canonical_name, upsert_entity
+from .graph import MemoryEntity, canonical_name
 
 # P40-PERF: tables live in the light entity_models module (startup
 # registration must not compile this module); re-exported
@@ -113,26 +113,88 @@ async def link_memory_entities(
     temporal graph, and record the memory↔entity links. Returns the
     linked entities. Re-linking is a no-op for pairs already stored.
     Commits once; raises only on DB failure (callers treat it as
-    best-effort)."""
-    from .graph import list_entities  # noqa: PLC0415 — lazy: graph import at call time
+    best-effort).
 
-    known = [e.name for e in await list_entities(db, user_id)]
+    FIX11-PERF: batched. This runs on every memory append; before,
+    it loaded ALL of the user's entities (full rows) for the known
+    names, then paid up to three find queries + a flush + a link
+    query per extracted entity (~61 SQL for 10 names). Now: names
+    only, one exact/lower/alias resolution pass, one existing-link
+    read, one flush, one commit. Resolution order per name is
+    unchanged (exact, then case-insensitive, then alias)."""
+    from .graph import MemoryEntityAlias
+
+    known = list((await db.execute(
+        select(MemoryEntity.name).where(
+            MemoryEntity.user_id == user_id)
+        .order_by(desc(MemoryEntity.last_seen)))).scalars().all())
     names = extract_entities(content, tuple(known))
+    if not names:
+        return []
+    canonical = [canonical_name(n) for n in names]
+    norms = [n.lower() for n in canonical]
+    by_exact: dict[str, MemoryEntity] = {}
+    by_lower: dict[str, MemoryEntity] = {}
+    for entity in (await db.execute(
+            select(MemoryEntity).where(
+                MemoryEntity.user_id == user_id,
+                func.lower(MemoryEntity.name).in_(norms),
+            ))).scalars().all():
+        by_exact.setdefault(entity.name, entity)
+        by_lower.setdefault(entity.name.lower(), entity)
+    # Alias resolution only for names the direct passes missed.
+    unresolved = [n for n, norm in zip(canonical, norms, strict=True)
+                  if n not in by_exact and norm not in by_lower]
+    by_alias: dict[str, MemoryEntity] = {}
+    if unresolved:
+        alias_rows = (await db.execute(
+            select(MemoryEntityAlias.alias_norm,
+                   MemoryEntityAlias.entity_id).where(
+                MemoryEntityAlias.user_id == user_id,
+                MemoryEntityAlias.alias_norm.in_(
+                    [n.lower() for n in unresolved]),
+            ))).all()
+        if alias_rows:
+            alias_entities = {
+                e.id: e for e in (await db.execute(
+                    select(MemoryEntity).where(
+                        MemoryEntity.id.in_(
+                            [r.entity_id for r in alias_rows]),
+                    ))).scalars().all()}
+            for row in alias_rows:
+                entity = alias_entities.get(row.entity_id)
+                if entity is not None:
+                    by_alias.setdefault(row.alias_norm, entity)
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC)
     linked: list[MemoryEntity] = []
-    for name in names:
-        entity = await upsert_entity(db, user_id, name)
-        existing = (await db.execute(
-            select(MemoryEntityLink).where(
-                MemoryEntityLink.memory_id == memory_id,
-                MemoryEntityLink.entity_id == entity.id,
-            )
-        )).scalars().first()
-        if existing is None:
+    for name, norm in zip(canonical, norms, strict=True):
+        entity = (by_exact.get(name) or by_lower.get(norm)
+                  or by_alias.get(norm))
+        if entity is None:
+            entity = MemoryEntity(
+                id=f"ent-{uuid.uuid4().hex[:12]}", user_id=user_id,
+                name=name, kind="other")
+            db.add(entity)
+            by_exact[name] = entity
+            by_lower[norm] = entity
+        else:
+            entity.last_seen = now
+        linked.append(entity)
+    await db.flush()
+    existing_links = set((await db.execute(
+        select(MemoryEntityLink.entity_id).where(
+            MemoryEntityLink.memory_id == memory_id,
+            MemoryEntityLink.entity_id.in_([e.id for e in linked]),
+        ))).scalars().all())
+    for entity in linked:
+        if entity.id not in existing_links:
             db.add(MemoryEntityLink(
                 id=f"lnk-{uuid.uuid4().hex[:12]}",
-                user_id=user_id, memory_id=memory_id, entity_id=entity.id,
-            ))
-        linked.append(entity)
+                user_id=user_id, memory_id=memory_id,
+                entity_id=entity.id))
+            existing_links.add(entity.id)
     await db.commit()
     return linked
 
@@ -140,17 +202,19 @@ async def link_memory_entities(
 async def entities_for_memory(
     db: AsyncSession, memory_id: str,
 ) -> list[MemoryEntity]:
-    """Entities linked to one memory, in link order."""
-    rows = (await db.execute(
-        select(MemoryEntityLink).where(
+    """Entities linked to one memory, in link order.
+
+    FIX11-PERF: two queries total (was one db.get per link)."""
+    entity_ids = list((await db.execute(
+        select(MemoryEntityLink.entity_id).where(
             MemoryEntityLink.memory_id == memory_id)
-    )).scalars().all()
-    out: list[MemoryEntity] = []
-    for link in rows:
-        entity = await db.get(MemoryEntity, link.entity_id)
-        if entity is not None:
-            out.append(entity)
-    return out
+    )).scalars().all())
+    if not entity_ids:
+        return []
+    by_id = {e.id: e for e in (await db.execute(
+        select(MemoryEntity).where(
+            MemoryEntity.id.in_(entity_ids)))).scalars().all()}
+    return [by_id[eid] for eid in entity_ids if eid in by_id]
 
 
 logger = logging.getLogger(__name__)

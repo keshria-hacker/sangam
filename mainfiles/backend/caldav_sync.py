@@ -201,6 +201,20 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
             remote = usable
             links = {l.href: l for l in (await db.execute(select(CalDavLink).where(
                 CalDavLink.account_id == account.id))).scalars().all()}
+            # FIX11-PERF: preload every linked event in one read.
+            # Pull, remote-delete and tombstone passes each did a
+            # db.get per link (3 x N queries per sync), and push
+            # scanned all links per event (O(events x links)).
+            _linked_ids = [l.event_id for l in links.values()
+                           if l.event_id]
+            events_by_id: dict[str, CalendarEvent] = {}
+            for _start in range(0, len(_linked_ids), 500):
+                for _ev in (await db.execute(
+                        select(CalendarEvent).where(
+                            CalendarEvent.id.in_(
+                                _linked_ids[_start:_start + 500]),
+                        ))).scalars().all():
+                    events_by_id[_ev.id] = _ev
             remote_hrefs = set(cross_origin_hrefs)
             # ---- pull ----
             for obj in remote:
@@ -227,7 +241,7 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                 if link is not None and link.etag == obj["etag"]:
                     continue  # unchanged remotely
                 if link is not None and link.event_id:
-                    ev = await db.get(CalendarEvent, link.event_id)
+                    ev = events_by_id.get(link.event_id)
                     if ev is not None and _ics_hash(export_ics([ev])) != link.local_hash:
                         result["conflicts"].append(
                             {"href": obj["href"], "title": ev.title,
@@ -258,6 +272,7 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                     links[obj["href"]] = link
                 link.event_id, link.etag = ev.id, obj["etag"]
                 link.local_hash = _ics_hash(export_ics([ev]))
+                events_by_id[ev.id] = ev
                 result["pulled"] += 1
             # Remote deletions: linked, gone remotely, unchanged locally.
             # P9-STRESS: an empty REPORT while links exist is far more
@@ -272,7 +287,7 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
             for href, link in list(links.items()):
                 if href in remote_hrefs or not link.event_id:
                     continue
-                ev = await db.get(CalendarEvent, link.event_id)
+                ev = events_by_id.get(link.event_id)
                 if ev is not None and _ics_hash(export_ics([ev])) != link.local_hash:
                     result["conflicts"].append(
                         {"href": href, "title": ev.title,
@@ -280,6 +295,7 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                     continue
                 if ev is not None:
                     await db.delete(ev)
+                    events_by_id.pop(ev.id, None)
                     result["deleted_local"] += 1
                 await db.delete(link)
                 del links[href]
@@ -288,13 +304,14 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
             linked_event_ids = {l.event_id for l in links.values() if l.event_id}
             events = (await db.execute(select(CalendarEvent).where(
                 CalendarEvent.user_id == account.user_id))).scalars().all()
+            link_by_event = {l.event_id: l for l in links.values()
+                             if l.event_id}
             for ev in events:
                 if ev.source == "subscription":
                     continue  # read-only feeds never push
                 ics = export_ics([ev])
                 digest = _ics_hash(ics)
-                link = next((l for l in links.values()
-                             if l.event_id == ev.id), None)
+                link = link_by_event.get(ev.id)
                 if link is not None and link.local_hash == digest:
                     continue
                 if link is None:
@@ -328,6 +345,7 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
                     db.add(link)
                     links[href] = link
                 link.event_id = ev.id
+                link_by_event[ev.id] = link
                 link.etag = put.headers.get("etag", link.etag or "")
                 link.local_hash = digest
                 result["pushed"] += 1
@@ -335,7 +353,7 @@ async def sync_account(db, account: CalDavAccount, *, transport=None) -> dict:
             for href, link in list(links.items()):
                 if link.event_id and link.event_id in linked_event_ids:
                     # event may have been deleted locally since linking
-                    if await db.get(CalendarEvent, link.event_id) is not None:
+                    if link.event_id in events_by_id:
                         continue
                 elif link.event_id:
                     continue

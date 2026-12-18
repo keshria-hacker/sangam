@@ -45,7 +45,7 @@ async def reconcile_stale_jobs(db: Any) -> int:
     """Settle crash-orphaned media/crawl/automation rows. Commits;
     returns how many rows were settled."""
     from .crawl_models import CrawlJob
-    from .models import AutomationRun, MediaJob
+    from .models import AutomationRun, DataAnalysisRun, MediaJob
 
     now = datetime.now(UTC).replace(tzinfo=None)
     settled = 0
@@ -101,6 +101,29 @@ async def reconcile_stale_jobs(db: Any) -> int:
                 status="interrupted",
                 detail=("Run was interrupted (Sangam stopped while it "
                         "was running), so it did not finish."))
+            .execution_options(synchronize_session=False))
+        settled += 1 if result.rowcount == 1 else 0
+
+    # FIX11-PERF: data-analysis runs had no recovery at all — a
+    # crash mid-run left the row ``running`` forever and the
+    # workspace polled it every second, forever. Same stale window
+    # and conditional settle as the other kinds; rerun is one click.
+    analysis_rows = list((await db.execute(
+        select(DataAnalysisRun).where(
+            DataAnalysisRun.status == "running"))).scalars().all())
+    for row in analysis_rows:
+        if not _is_stale(row.updated_at or row.created_at, now):
+            continue
+        result = await db.execute(
+            update(DataAnalysisRun)
+            .where(DataAnalysisRun.id == row.id,
+                   DataAnalysisRun.status == "running")
+            .values(
+                status="failed",
+                error=("This analysis was interrupted (Sangam stopped "
+                       "while it was running), so it did not finish. "
+                       "Use Rerun to run it again."),
+                updated_at=datetime.now(UTC))
             .execution_options(synchronize_session=False))
         settled += 1 if result.rowcount == 1 else 0
 

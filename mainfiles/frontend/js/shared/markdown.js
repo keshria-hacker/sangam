@@ -6,7 +6,8 @@
 
 import { copyTextToClipboard, escapeHtml } from './utils.js';
 import { showToast } from './toast.js';
-import { downloadCsv, downloadText } from './downloads.js';
+// FIX11-PERF: download helpers load on the Download click, not
+// on first load (they were eager through this module).
 
 // ---------------------------------------------------------------------------
 // OPT-8: lazy vendor loading (D-OPT8-2). Mermaid (2.9 MB) and KaTeX
@@ -1080,7 +1081,7 @@ export function enhanceCodeBlocks(container) {
       const language = block.className.match(/(?:^|\s)language-([a-zA-Z0-9-]+)(?:\s|$)/)?.[1]?.toLowerCase();
       const extension = ({ javascript: 'js', python: 'py', typescript: 'ts', bash: 'sh',
         js: 'js', ts: 'ts', py: 'py', sh: 'sh', json: 'json', css: 'css', sql: 'sql', yaml: 'yaml' })[language] || 'txt';
-      controls.append(wrap, numbers, expand, makeButton('Download code', () => downloadText(source, `code.${extension}`)));
+      controls.append(wrap, numbers, expand, makeButton('Download code', () => { void import('./downloads.js').then(({ downloadText }) => downloadText(source, `code.${extension}`)); }));
       codeBlock.prepend(controls);
     }
   });
@@ -1194,7 +1195,7 @@ function enhanceTables(container) {
       } catch {
         showToast({ type: 'error', title: 'Could not copy the table' });
       }
-    }), makeButton('Download CSV', () => downloadCsv(rows(), 'table.csv')));
+    }), makeButton('Download CSV', () => { void import('./downloads.js').then(({ downloadCsv }) => downloadCsv(rows(), 'table.csv')); }));
     table.before(wrapper);
     wrapper.append(controls, scroller);
     scroller.append(table);
