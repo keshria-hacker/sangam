@@ -602,12 +602,15 @@ async def skill_usage(db: AsyncSession = Depends(get_db),
     (skill not installed/enabled). Usage = bindings, honestly labelled."""
     from ..agent_depth import skill_refs
 
-    rows = (await db.scalars(select(CustomAgent).where(
+    # FIX13-PERF: two columns — hydrating every agent whole dragged
+    # each system prompt/config along to count skill bindings.
+    rows = (await db.execute(select(
+        CustomAgent.name, CustomAgent.skill_names).where(
         CustomAgent.user_id == current_user.id))).all()
     counts: dict[str, list[str]] = {}
-    for a in rows:
-        for sid in parse_json_list(a.skill_names):
-            counts.setdefault(sid, []).append(a.name)
+    for name, skill_names in rows:
+        for sid in parse_json_list(skill_names):
+            counts.setdefault(sid, []).append(name)
     refs = {r["id"]: r for r in skill_refs(sorted(counts))}
     return {"skills": [
         {"id": sid, "bound_agents": names, "bindings": len(names),

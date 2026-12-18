@@ -1123,32 +1123,48 @@ async def settle_budget_reservations(reservation_ids: Any,
         try:
             settled_any = False
             async with AsyncSessionLocal() as db:
-                for reservation_id in ids:
-                    row = await db.get(BudgetReservation, reservation_id)
-                    if row is None or row.status == "settled":
-                        continue
-                    flipped = await db.execute(
+                # FIX13-PERF: one flip UPDATE ... RETURNING for every
+                # reservation (was get + flip + budget update each),
+                # spend aggregated per budget. RETURNING names exactly
+                # the rows this call flipped, so a concurrent settler
+                # still wins its rows and double-settle stays a no-op;
+                # per-reservation spend semantics are preserved by
+                # multiplying by the flipped count per budget.
+                per_budget: dict[str, int] = {}
+                unique_ids = list(dict.fromkeys(ids))
+                for start in range(0, len(unique_ids), 500):
+                    flipped = (await db.execute(
                         update(BudgetReservation)
-                        .where(BudgetReservation.id == reservation_id,
-                               BudgetReservation.status != "settled")
+                        .where(
+                            BudgetReservation.id.in_(
+                                unique_ids[start:start + 500]),
+                            BudgetReservation.status != "settled")
                         .values(status="settled",
-                                settled_at=datetime.now(UTC)))
-                    if not flipped.rowcount:
-                        continue
-                    settled_any = True
-                    if tokens or cost:
+                                settled_at=datetime.now(UTC))
+                        .returning(BudgetReservation.budget_id)
+                        .execution_options(synchronize_session=False))
+                    ).scalars().all()
+                    for budget_id in flipped:
+                        per_budget[budget_id] = \
+                            per_budget.get(budget_id, 0) + 1
+                settled_any = bool(per_budget)
+                if tokens or cost:
+                    for budget_id, flipped_count in per_budget.items():
                         _tokens = func.coalesce(
-                            RunBudget.spent_tokens, 0) + tokens
+                            RunBudget.spent_tokens, 0) \
+                            + tokens * flipped_count
                         _cost = func.coalesce(
-                            RunBudget.spent_cost_usd, 0.0) + cost
+                            RunBudget.spent_cost_usd, 0.0) \
+                            + cost * flipped_count
                         await db.execute(
                             update(RunBudget)
-                            .where(RunBudget.id == row.budget_id)
+                            .where(RunBudget.id == budget_id)
                             .values(
                                 spent_tokens=case(
                                     (_tokens < 0, 0), else_=_tokens),
                                 spent_cost_usd=case(
-                                    (_cost < 0.0, 0.0), else_=_cost)))
+                                    (_cost < 0.0, 0.0), else_=_cost))
+                            .execution_options(synchronize_session=False))
                 await db.commit()
                 return settled_any
         except Exception as exc:  # noqa: BLE001 — retry below

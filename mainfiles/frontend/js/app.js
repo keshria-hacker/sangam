@@ -14,9 +14,8 @@ import { trapFocus } from './shared/focus_trap.js';
 import { ensureLang, resolveInitialLang, setLang } from './shared/i18n.js';
 import { getSetting } from './shared/settings_store.js';
 import { bindingDisplayParts, getEffectiveShortcuts, matchShortcutEvent } from './shared/shortcuts.js';
-// SG-0175 (D-EXT-6): registers the built-in palette contributions
-// ("Open Extensions") through the palette extension point.
-import './features/palette/builtin_contributions.js';
+// FIX13-PERF: builtin_contributions.js is comment-only since
+// D-REF-21; not imported (was a wasted first-load request).
 import { registerNavHandler } from './core/nav.js';
 import { initOfflineBanner } from './shared/offline.js';
 import { initPopovers } from './features/composer/popovers.js';

@@ -1980,13 +1980,31 @@ async def list_run_downloads(run_id: str, db: AsyncSession = Depends(get_db),
     """
     run = await _get_run(db, user.id, run_id)
     downloads_dir = _downloads_dir(run.id)
-    entries: list[dict] = []
-    if downloads_dir.is_dir():
-        for path in sorted(downloads_dir.iterdir(), key=lambda p: p.name):
-            if path.is_file() and not path.is_symlink():
-                entries.append({"filename": path.name,
-                                "size_bytes": path.stat().st_size})
-    return {"run_id": run.id, "downloads": entries}
+
+    # FIX13-PERF: directory scan + stat per download off the loop,
+    # one scandir pass (was iterdir + is_file/is_symlink/stat each).
+    def _list() -> list[dict]:
+        import os as _os
+
+        entries: list[dict] = []
+        try:
+            with _os.scandir(downloads_dir) as scanned:
+                for entry in scanned:
+                    try:
+                        if entry.is_file(follow_symlinks=False):
+                            entries.append({
+                                "filename": entry.name,
+                                "size_bytes": entry.stat(
+                                    follow_symlinks=False).st_size})
+                    except OSError:
+                        continue
+        except OSError:
+            return []
+        entries.sort(key=lambda e: e["filename"])
+        return entries
+
+    return {"run_id": run.id,
+            "downloads": await asyncio.to_thread(_list)}
 
 
 @router.get("/security/runs/{run_id}/downloads/{filename}", response_class=FileResponse)

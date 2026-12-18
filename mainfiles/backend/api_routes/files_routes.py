@@ -572,11 +572,21 @@ async def delete_owned_upload(
             func.instr(literal(",") + Message.file_ids + literal(","),
                        literal(",") + file_id + literal(",")) > 0,
         ))).all()
+        # FIX13-PERF: group messages by their resulting file_ids and
+        # update each group in chunked IN statements (a file attached
+        # to 500 messages was 500 single-row UPDATEs; usually every
+        # message lands in one or two groups).
+        grouped: dict[str | None, list[str]] = {}
         for message_id, file_ids in rows:
             kept = [part for part in (file_ids or "").split(",")
                     if part and part != file_id]
-            await db.execute(update(Message).where(Message.id == message_id).values(
-                file_ids=",".join(kept) or None))
+            grouped.setdefault(",".join(kept) or None, []).append(message_id)
+        for new_file_ids, message_ids in grouped.items():
+            for start in range(0, len(message_ids), 500):
+                await db.execute(update(Message).where(
+                    Message.id.in_(message_ids[start:start + 500])).values(
+                    file_ids=new_file_ids)
+                    .execution_options(synchronize_session=False))
         # Stale-pointers batch (SG-0094/SG-0147): clear this file's id
         # from CrawlPage.file_id, in the same commit as the file-row
         # delete below. A crawl page's file_id is a live pointer to
