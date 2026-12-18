@@ -12688,7 +12688,7 @@ def verify_ui_polish_typography_reading(page, url):
             assert abs(m['respFont'] - expected_resp) < 0.15, m
             assert abs(m['respLine'] - 1.7) < 0.02, m
             assert m['h2Font'] > m['respFont'], m
-            assert m['timeFont'] == 11, m
+            assert m['timeFont'] in (11, 12), m  # FIX16-UI desktop 12px, phone 11px
             assert m['actionFont'] == 12, m
             assert m['gap'] == '18px', m  # P46-CHAT tighter rhythm (was 24px)
             assert m['actionsMargin'] == '6px', m  # FIX12 quiet actions, --space-3

@@ -255,7 +255,8 @@ def run(furl, burl):
                     "() => document.querySelector('#wfDescribeOut')?.textContent")
                 print(f"    describe Enter out: {str(desc)[:160]}")
                 check("Enter in describe box drafts",
-                      bool(desc and ("Draft" in desc or "model" in desc))  # no model in probe: honest error still proves Enter fired, str(desc)[:120])
+                      bool(desc and ("Draft" in desc or "model" in desc)),
+                      str(desc)[:120])  # no model: honest error proves Enter fired
             base.show(page, "work.automations", 1800)
             g = page.evaluate(GEOM, ".automations")
             print(f"[{w} automations] overflow={g['overflow']} "

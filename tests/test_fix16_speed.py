@@ -16,7 +16,7 @@ agent_approvals / uploaded_files / project link reverse lookups
 were full scans (seeded 20,000 rows: ~1.18 / ~64 / ~0.99 ms per
 query); session leases, browser registries, motion detect cache
 and combo state were unbounded (5,000 leases made get_pin scan
-~0.5 ms per call). First load unchanged: 452,471 B gz
+~0.5 ms per call). First load unchanged: 453,080 B gz merged (UI batch CSS)
 (budget 455,000). Owner speed is fast — protected, no frontend
 change this round.
 """
@@ -418,5 +418,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 452_471, source_gz
+    assert source_gz == 453_080, source_gz
     assert source_gz <= 455_000
