@@ -107,6 +107,43 @@ def _strip_prefix(text: str) -> str:
     return text.strip()
 
 
+def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
+    # FIX12-E2E: spoken arithmetic is how voice users ask — "what
+    # is 15% of 200", "7 times 8", "100 divided by 4", "1,000 plus
+    # 500" all fell through to the model, so a no-model user got no
+    # answer to plain sums. Normalise spoken operators (only after
+    # a calculate/what-is prefix, numbers only) into the same exact
+    # calculator expression; anything else still falls through.
+    percent = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)\s+"
+        r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:%|percent)\s+of\s+"
+        r"(-?[0-9][0-9,]*(?:\.[0-9]+)?)", low)
+    if percent:
+        a = percent.group(1).replace(",", "")
+        b = percent.group(2).replace(",", "")
+        return {"command": "calculate",
+                "expression": f"({a}/100)*{b}"}
+    spoken = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)\s+(.+)", low)
+    if spoken and re.search(
+            r"\b(plus|minus|times|divided by|multiplied by|"
+            r"to the power(?: of)?)\b", spoken.group(1)):
+        expr = spoken.group(1)
+        expr = re.sub(r"(?<=\d),(?=\d)", "", expr)
+        for word, symbol in (("divided by", "/"),
+                             ("multiplied by", "*"),
+                             ("to the power of", "**"),
+                             ("to the power", "**"),
+                             ("times", "*"), ("plus", "+"),
+                             ("minus", "-")):
+            expr = re.sub(rf"\b{word}\b", symbol, expr)
+        expr = expr.strip()
+        if re.fullmatch(r"-?[0-9][0-9.+*/() %\-]*", expr) and \
+                re.search(r"[+*/%\-]", expr[1:]):
+            return {"command": "calculate", "expression": expr}
+    return None
+
+
 def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command, strict grammar
         text: str) -> dict[str, Any] | None:
     """Parse one deterministic command, or None (not a command).
@@ -182,7 +219,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             r"(what('s| is) )?(today'?s date|the date|today)"
             r"( is it)?", low) or low in (
             "what day is it", "what is the date today",
-            "what's the date today", "can you tell me the date"):
+            "what's the date today", "can you tell me the date",
+            # FIX12-E2E: the spoken forms a customer actually uses.
+            "date", "what day is today", "which day is today",
+            "what is today", "tell me the date"):
         return {"command": "date"}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
@@ -202,6 +242,9 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # times sign ('what is 2 x 3') are ordinary arithmetic.
     # FIX10-CHAT: a leading bracket ('calculate (2+3)*4') is the
     # same arithmetic; it fell to the model (or nothing offline).
+    spoken_calc = _parse_spoken_arithmetic(low)
+    if spoken_calc:
+        return spoken_calc
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)\s+"
         r"(-?(?:[0-9]|\()[0-9.+*/() %x×\-]*)", low)
