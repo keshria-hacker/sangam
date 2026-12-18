@@ -563,22 +563,25 @@ async def build_mask_endpoint(payload: MaskIn):
     validates the PNG and optionally feathers its edges."""
     _require_image_gen()
 
-    def _build_mask() -> bytes:
+    def _build_mask() -> str:
         # FIX14-SPEED: base64 decode (40 MiB tier) + Pillow feather
-        # (9 MP measured ~1 s) ran on the event loop.
+        # (9 MP measured ~1 s) ran on the event loop. FIX17-SPEED:
+        # the re-encode of the feathered PNG joins them in the
+        # worker — it stayed on the loop (8 MiB measured ~52 ms).
         try:
             raw = base64.b64decode(payload.mask_b64, validate=False)
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=422, detail="mask_b64 is not valid base64") from exc
         from ..image_ops import feather_mask
 
-        return feather_mask(raw, radius=payload.feather_radius)
+        feathered = feather_mask(raw, radius=payload.feather_radius)
+        return base64.b64encode(feathered).decode()
 
     try:
-        feathered = await run_in_threadpool(_build_mask)
+        mask_b64 = await run_in_threadpool(_build_mask)
     except UnsupportedOp as exc:
         raise HTTPException(status_code=422, detail=scrub_replay_value(str(exc))) from exc
-    return {"mask_b64": base64.b64encode(feathered).decode(),
+    return {"mask_b64": mask_b64,
             "note": "Caller-supplied PNG mask, feathered at the edges only."}
 
 
@@ -916,7 +919,14 @@ async def describe_image_endpoint(
             status_code=503,
             detail="No chat model is configured for image description. Add a provider key first.",
         )
-    b64 = base64.b64encode(img).decode()
+    # FIX17-SPEED: the decode above hops threads for large
+    # payloads; the re-encode for the provider payload did not
+    # (8 MiB measured ~52 ms on the loop). Same threshold.
+    if len(img) > 262_144:
+        b64 = await run_in_threadpool(
+            lambda: base64.b64encode(img).decode())
+    else:
+        b64 = base64.b64encode(img).decode()
     messages = [{"role": "user", "content": [
         {"type": "text", "text": payload.prompt or "Describe this image in detail."},
         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},

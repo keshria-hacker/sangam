@@ -50,11 +50,28 @@ def parse_settings_blob(raw: Any, *, for_write: bool = False) -> dict:
 # Single-process server, so an asyncio lock per user is the right
 # scope; the lock must be taken BEFORE reading the blob.
 _locks: dict[str, asyncio.Lock] = {}
+_LOCKS_MAX = 512
 
 
 @asynccontextmanager
 async def settings_write_lock(user_id: str) -> AsyncIterator[None]:
-    lock = _locks.setdefault(str(user_id), asyncio.Lock())
+    # FIX17-SPEED: bounded — one lock per account id ever seen
+    # otherwise accumulated for the process life. Only idle locks
+    # (unlocked, no waiters) are forgotten, and the fetch+acquire
+    # below has no await between them, so a forgotten lock can
+    # never be one a waiter is about to take (the night cap-lock
+    # precedent).
+    key = str(user_id)
+    lock = _locks.get(key)
+    if lock is None:
+        if len(_locks) >= _LOCKS_MAX:
+            for stale in [k for k, held in _locks.items()
+                          if not held.locked()
+                          and not getattr(held, "_waiters", None)]:
+                del _locks[stale]
+                if len(_locks) < _LOCKS_MAX:
+                    break
+        lock = _locks[key] = asyncio.Lock()
     async with lock:
         yield
 

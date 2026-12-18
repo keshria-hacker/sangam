@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from .tolerant_types import TolerantText as Text  # FIX4-REL
+from sqlalchemy import Index
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -33,6 +34,16 @@ class DurableTask(Base):
     """
 
     __tablename__ = "durable_tasks"
+    # FIX17-SPEED: the worker claim asks (user, status=queued, due)
+    # oldest-first and the list asks (user, newest-first); the
+    # single-column user/status indexes forced a sort over every
+    # task the owner ever queued (payload_json pages included).
+    __table_args__ = (
+        Index("ix_durable_tasks_user_status_created",
+              "user_id", "status", "created_at", "id"),
+        Index("ix_durable_tasks_user_created",
+              "user_id", "created_at", "id"),
+    )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     user_id: Mapped[str] = mapped_column(Text, index=True)

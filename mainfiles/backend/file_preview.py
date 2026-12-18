@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .document import truncate_preview
+from .text_preview import truncate_preview  # FIX17-SPEED: light (was backend.document, 58 KB at startup)
 from .models import UploadedFile
 from .schemas import FileUploadOut
 

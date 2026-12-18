@@ -130,6 +130,7 @@ import os
 import re
 import time as _time
 import uuid
+from collections import OrderedDict
 from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
@@ -883,18 +884,30 @@ def _control_error_kind(error: Any, results: Any) -> str | None:
 # that arrives after the run's last check lingers, but the run is
 # terminal by then and a resume creates a NEW run row (new id), so a
 # stale entry can never affect a later run.
-_PAUSED_WORKFLOW_RUNS: set[str] = set()
-_CANCELLED_WORKFLOW_RUNS: set[str] = set()
+# FIX17-SPEED: bounded LRUs — stale flags for terminal runs
+# otherwise accumulated for the process life. The cap is far
+# above any plausible concurrent-run count, so eviction only
+# ever drops long-stale flags.
+_PAUSED_WORKFLOW_RUNS: OrderedDict[str, None] = OrderedDict()
+_CANCELLED_WORKFLOW_RUNS: OrderedDict[str, None] = OrderedDict()
+_WORKFLOW_RUN_CONTROLS_MAX = 4096
+
+
+def _remember_run_control(store: OrderedDict, run_id: str) -> None:
+    store[run_id] = None
+    store.move_to_end(run_id)
+    while len(store) > _WORKFLOW_RUN_CONTROLS_MAX:
+        store.popitem(last=False)
 
 
 def request_workflow_run_pause(run_id: str) -> None:
     """Flag a running workflow run for cooperative pause (D-WF-4)."""
-    _PAUSED_WORKFLOW_RUNS.add(run_id)
+    _remember_run_control(_PAUSED_WORKFLOW_RUNS, run_id)
 
 
 def request_workflow_run_cancel(run_id: str) -> None:
     """Flag a running/paused workflow run for cooperative stop (D-WF-4)."""
-    _CANCELLED_WORKFLOW_RUNS.add(run_id)
+    _remember_run_control(_CANCELLED_WORKFLOW_RUNS, run_id)
 
 
 def is_workflow_run_pause_requested(run_id: str) -> bool:
@@ -906,11 +919,11 @@ def is_workflow_run_cancel_requested(run_id: str) -> bool:
 
 
 def _clear_workflow_run_pause(run_id: str) -> None:
-    _PAUSED_WORKFLOW_RUNS.discard(run_id)
+    _PAUSED_WORKFLOW_RUNS.pop(run_id, None)
 
 
 def _clear_workflow_run_cancel(run_id: str) -> None:
-    _CANCELLED_WORKFLOW_RUNS.discard(run_id)
+    _CANCELLED_WORKFLOW_RUNS.pop(run_id, None)
 
 
 def clear_workflow_run_controls(run_id: str) -> None:

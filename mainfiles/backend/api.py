@@ -854,7 +854,6 @@ if not _lazy_routes_enabled():
     from .api_routes import context_efficiency_routes  # noqa: F401 — P7-7 compression/cache/relay
 from .config import settings  # noqa: F401
 from .database import AsyncSessionLocal, get_db  # noqa: F401
-from .document import extract_text, truncate_preview  # noqa: F401
 from .models import Chat, Message, ProviderKey, UploadedFile, UserPreference  # noqa: F401
 from .rag import index_document, retrieve_relevant_chunks  # noqa: F401
 from .schemas import (  # noqa: F401, I001 — registration order is load-bearing
@@ -1051,7 +1050,24 @@ _LAZY_REEXPORTS: dict[str, tuple[str, str]] = {
 }
 
 
+# FIX17-SPEED: backend.document (58 KB) was compiled at startup
+# only to re-export two names here; no eager module imports it
+# (files/knowledge routes are lazy and import it themselves).
+# The names resolve through __getattr__ on first access, exactly
+# like the lazy route re-exports above.
+_LAZY_MODULE_REEXPORTS: dict[str, tuple[str, str]] = {
+    "extract_text": ("backend.document", "extract_text"),
+    "truncate_preview": ("backend.document", "truncate_preview"),
+}
+
+
 def __getattr__(name: str):
+    module_target = _LAZY_MODULE_REEXPORTS.get(name)
+    if module_target is not None:
+        module_name, attr = module_target
+        value = getattr(importlib.import_module(module_name), attr)
+        globals()[name] = value
+        return value
     target = _LAZY_REEXPORTS.get(name)
     if target is None:
         raise AttributeError(
@@ -1066,4 +1082,5 @@ def __getattr__(name: str):
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_LAZY_REEXPORTS))
+    return sorted(set(globals()) | set(_LAZY_REEXPORTS)
+                  | set(_LAZY_MODULE_REEXPORTS))

@@ -1381,6 +1381,8 @@ def _extract_image_ocr(path: Path) -> str:
         return f"[Could not extract text from this image: {exc}]"
 
 
-def truncate_preview(text: str, length: int = 300) -> str:
-    text = text.strip()
-    return text if len(text) <= length else text[:length].rstrip() + "…"
+# FIX17-SPEED: truncate_preview lives in the light
+# backend.text_preview (the eager file_preview helper needs it at
+# startup; this module is 58 KB of extractors). Re-exported here
+# so existing importers keep the identical function.
+from .text_preview import truncate_preview  # noqa: E402,F401
