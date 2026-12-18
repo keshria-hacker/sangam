@@ -7488,3 +7488,185 @@ input[type="range"]{accent-color:var(--accent);}
   .auth-welcome-langrow select{flex:1;width:auto;}
   .auth-welcome-shloka{min-height:6.25rem;}
 }
+/* FIX13-UIDOCS: documents/office placement + premium calm.
+   Measured before in docs/planning/fix13/FIX13-UIDOCS.md (real
+   backend + Chromium 1280/900/700/390): New blank floated alone
+   above the editor, Delete sat mid-cluster, doc/slide/sheet
+   toolbars were walls of identical tan pills with 40px selects
+   beside 36px buttons, the sheet grid started ~730px down, and
+   library card actions landed at a different height per card.
+   Reference standard (office suites + Claude/ChatGPT calm, paper
+   kept): one left edge, grouped toolbar surface, ghost secondary
+   controls, one primary in the corner, destructive separated,
+   36px toolbar rhythm / 40px editor bar, 8px control radius,
+   12px card radius, hairline borders, shadow-1 resting. */
+
+/* One left edge: the page already pads 20px; the hub/library do
+   not pad again and strand their content 20px inside the tabs. */
+.create-hub{padding:var(--space-6) 0 var(--space-10);}
+.library:has(> .library-tabs){max-width:var(--sg-measure,1080px);
+  margin-inline:auto; width:100%; box-sizing:border-box;
+  padding:var(--space-10);}
+.create-hub-header{align-items:center; margin-bottom:var(--space-6);}
+.create-hub-title{margin:0;}
+.create-saved-row{display:flex; align-items:center; gap:var(--space-6);
+  flex-wrap:wrap;}
+.create-saved-row p{margin:0; flex:1 1 16rem;}
+.create-saved-row .btn-secondary{margin-left:auto;}
+
+/* Template + library cards: same radius, icon in a quiet tile,
+   type/action pinned to the card foot so a row reads as one row. */
+.create-tpl,.lib-card{border-radius:var(--radius-12);
+  box-shadow:var(--shadow-1);
+  transition:border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);}
+.create-tpl:hover,.lib-card:hover{border-color:var(--border-strong);
+  box-shadow:var(--shadow-2); transform:translateY(-1px);}
+.create-tpl:focus-visible,.lib-card:focus-within{
+  outline:3px solid var(--focus-ring); outline-offset:2px;}
+.create-tpl .hub-card-head{align-items:center; font-size:var(--text-body);
+  font-weight:600; letter-spacing:-.01em;}
+.create-tpl .hub-card-head i{width:32px; height:32px; flex:0 0 32px;
+  display:inline-flex; align-items:center; justify-content:center;
+  background:var(--bg-elevated-2); border-radius:var(--radius-10);}
+.create-tpl .settings-hint{margin-top:auto;}
+.lib-card-foot{margin-top:auto; padding-top:var(--space-2);}
+.lib-row{border-radius:var(--radius-12);}
+.library .lib-section > h3,.library .lib-section h4{
+  font-size:var(--text-base); font-weight:600; letter-spacing:-.01em;
+  color:var(--text-primary);}
+.lib-template-body{font-size:var(--text-meta); border-radius:var(--radius-sm);}
+.lib-tools textarea,.lib-tools input[type="text"],.lib-tools input[type="url"],
+.lib-tools input[type="password"],.lib-tools select{border-radius:var(--radius-sm);}
+.lib-prompt-controls{display:flex; flex-wrap:wrap; align-items:center;
+  gap:var(--space-4); margin-bottom:var(--space-6);}
+.lib-prompt-controls [data-prompt-search]{flex:1 1 14rem; min-width:0;}
+.lib-prompt-controls .btn-primary{margin-left:auto; min-height:40px;}
+
+/* Editor bar: identity left, actions right, Save in the corner;
+   every control the same 40px height on one baseline. */
+.create-ed-bar{gap:var(--space-3);}
+.create-ed-bar .btn-sm{min-height:40px; font-size:var(--text-sm);
+  padding-inline:var(--space-7);}
+.create-ed-title{min-height:40px; padding-inline:var(--space-7);
+  letter-spacing:-.01em;}
+.create-ed-version{font-variant-numeric:tabular-nums; white-space:nowrap;}
+.create-ed-delete{background:transparent; border-color:transparent;}
+.create-ed-delete:hover{background:var(--danger-soft);
+  border-color:var(--border-soft);}
+.create-ed-sep{width:1px; align-self:stretch; margin-block:var(--space-2);
+  background:var(--border-soft); flex:none;}
+.create-editor{gap:var(--space-4);}
+.create-ed-hint{margin:0;}
+
+/* One grouped toolbar surface for doc/sheet/slide tools: ghost
+   secondary controls, hairline group separators, one rhythm. */
+.create-ed-tools,.sheet-toolbar,.slide-toolbar,.slide-block-tools{
+  background:var(--surface-raised); border:1px solid var(--border-soft);
+  border-radius:var(--radius-12); box-shadow:var(--shadow-1);
+  padding:var(--space-3); gap:var(--space-2); align-items:center;}
+.create-ed-tools .btn-secondary,.sheet-toolbar .btn-secondary,
+.slide-toolbar .btn-secondary,.slide-block-tools .btn-secondary{
+  background:transparent; border-color:transparent;
+  min-height:36px; font-size:var(--text-sm);
+  padding-inline:var(--space-5);}
+.create-ed-tools .btn-secondary:hover,.sheet-toolbar .btn-secondary:hover,
+.slide-toolbar .btn-secondary:hover,.slide-block-tools .btn-secondary:hover{
+  background:var(--bg-hover); border-color:var(--border-soft);}
+.create-ed-tools .hub-danger,.slide-toolbar .hub-danger{color:var(--danger);}
+.create-ed-tools .hub-danger:hover,.slide-toolbar .hub-danger:hover{
+  background:var(--danger-soft);}
+.create-ed-tools label,.sheet-toolbar label,.slide-toolbar label,
+.slide-block-tools label{display:inline-flex; align-items:center;
+  gap:var(--space-3); font-size:var(--text-meta);
+  color:var(--text-secondary); white-space:nowrap;}
+.create-ed-tools select,.sheet-toolbar select,.sheet-toolbar input[type="text"],
+.slide-toolbar select,.slide-block-tools select{
+  min-height:36px; height:36px; font-size:var(--text-sm);
+  padding-block:var(--space-1);}
+.create-tool-group{display:inline-flex; flex-wrap:wrap; align-items:center;
+  gap:var(--space-2);}
+.create-tool-group-end{margin-left:auto;}
+.create-word-count{font-variant-numeric:tabular-nums; white-space:nowrap;}
+
+/* Document source/preview: paper measure, calm type. */
+.create-ed-input{padding:var(--space-8); line-height:1.65;
+  border-radius:var(--radius-12);}
+.create-ed-preview{padding:var(--space-10); border-radius:var(--radius-12);
+  box-shadow:var(--shadow-1); font-size:var(--text-base); line-height:1.7;}
+.create-doc-outline-item{min-height:36px; padding-inline:var(--space-4);}
+
+/* Sheet: everyday tools one row, the rest one click deeper;
+   formula bar sits directly above the grid it describes. */
+.sheet-wrap{gap:var(--space-4);}
+.sheet-undo{margin-left:auto;}
+.sheet-import-label{display:inline-flex; align-items:center; cursor:pointer;
+  min-height:36px;}
+.sheet-more-tools{border:1px solid var(--border-soft);
+  border-radius:var(--radius-12); background:var(--surface-raised);
+  box-shadow:var(--shadow-1); padding:var(--space-2) var(--space-3);}
+.sheet-more-tools > summary{cursor:pointer; min-height:36px;
+  display:flex; align-items:center; gap:var(--space-4);
+  font-size:var(--text-sm); font-weight:600; color:var(--text-secondary);
+  padding-inline:var(--space-3); border-radius:var(--radius-sm);}
+.sheet-more-tools > summary:hover{color:var(--text-primary);
+  background:var(--bg-hover);}
+.sheet-more-tools > summary:focus-visible{
+  outline:3px solid var(--focus-ring); outline-offset:2px;}
+.sheet-more-tools .sheet-toolbar{border:none; box-shadow:none;
+  background:transparent; padding-inline:0;}
+.sheet-more-tools .sheet-toolbar-2{border-top:1px solid var(--border-soft);
+  border-radius:0; margin-top:var(--space-2); padding-top:var(--space-4);}
+.sheet-formula-bar{gap:var(--space-3);}
+.sheet-formula{min-height:40px; font-size:var(--text-sm);}
+.sheet-ref{min-height:40px; display:inline-flex; align-items:center;
+  justify-content:center; box-sizing:border-box;}
+.sheet-tab{min-height:36px;}
+.sheet-foot{align-items:center;}
+.sheet-status{font-size:var(--text-meta); color:var(--text-secondary);}
+
+/* Slides: Present in the first-row corner, insert/look rows below
+   it by design (not by wrap accident), thumb moves 36px. */
+.slide-present-btn{margin-left:auto; min-height:36px;
+  font-size:var(--text-sm); padding-inline:var(--space-7);}
+.slide-toolbar-break{flex-basis:100%; height:0;}
+.slide-toolbar select{max-width:15rem;}
+.slide-thumb{border-radius:var(--radius-10);}
+.slide-thumb-move button{min-width:36px; min-height:36px;
+  display:inline-flex; align-items:center; justify-content:center;}
+.slide-thumb-move button:focus-visible{
+  outline:3px solid var(--focus-ring); outline-offset:2px;}
+.slide-canvas{border-radius:var(--radius-12); box-shadow:var(--shadow-2);}
+.slide-notes{border-radius:var(--radius-10); padding:var(--space-5);
+  line-height:1.6;}
+.slide-count{font-variant-numeric:tabular-nums;}
+
+/* Notes/files rows: controls on one baseline, summary rows are
+   real 40px targets, notebook rows get card rhythm. */
+.files-workspace .artifact-pages{align-items:center;}
+.files-workspace summary{min-height:40px; display:flex;
+  align-items:center; cursor:pointer; font-weight:600;
+  font-size:var(--text-sm); color:var(--text-secondary);}
+.files-workspace summary:hover{color:var(--text-primary);}
+.nb-row{padding:var(--space-5) var(--space-2);}
+.nb-note-detail{border-radius:var(--radius-12); box-shadow:var(--shadow-1);}
+
+/* Calm motion only; nothing travels for reduced-motion readers. */
+@media (prefers-reduced-motion: reduce){
+  .create-tpl,.lib-card{transition:none;}
+  .create-tpl:hover,.lib-card:hover{transform:none;}
+}
+/* FIX13-UIDOCS measured refinement: hint margins must not shift
+   toolbar labels off the baseline; sheet everyday row fits one
+   row (Import no longer wraps alone); slide artwork select is
+   sized to its job so the insert row stays one row. */
+.create-ed-tools label,.sheet-toolbar label,.slide-toolbar label,
+.slide-block-tools label,.sheet-more-tools > summary .settings-hint{
+  margin:0;}
+.create-ed-tools .btn-secondary,.sheet-toolbar .btn-secondary,
+.slide-toolbar .btn-secondary,.slide-block-tools .btn-secondary{
+  padding-inline:var(--space-4);}
+.sheet-format{width:6.5rem;}
+.slide-toolbar select{flex:0 1 auto; width:auto;}
+.slide-toolbar [data-artwork-picker]{max-width:13rem;}
