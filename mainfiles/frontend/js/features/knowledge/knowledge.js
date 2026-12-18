@@ -465,22 +465,22 @@ export async function renderKnowledgeTab(bodyEl) {
   panel('crawl').append(crawlSection);
   const filesPanel = panel('files');
   const filesMount = document.createElement('div');
-  filesMount.setAttribute('data-kn-mount', '');
+  filesMount.setAttribute('data-kn-mount', 'files');
   filesPanel.append(filesMount, retrieveSection, ingestSection);
   const researchMount = document.createElement('div');
-  researchMount.setAttribute('data-kn-mount', '');
+  researchMount.setAttribute('data-kn-mount', 'research');
   // D-POL-3 (R-04): one research form — renderResearchWorkspace mounts
   // into researchMount below; the old inline "Start a research report"
   // form that used to sit above it is deleted.
   panel('research').append(researchMount);
   const projectsMount = document.createElement('div');
-  projectsMount.setAttribute('data-kn-mount', '');
+  projectsMount.setAttribute('data-kn-mount', 'projects');
   panel('projects').append(projectsMount);
   const learningsMount = document.createElement('div');
-  learningsMount.setAttribute('data-kn-mount', '');
+  learningsMount.setAttribute('data-kn-mount', 'learnings');
   panel('learnings').append(learningsMount);
   const syncMount = document.createElement('div');
-  syncMount.setAttribute('data-kn-mount', '');
+  syncMount.setAttribute('data-kn-mount', 'sync');
   panel('sync').append(syncMount);
 
   // REF-6: section activator for palette/aliases/deep links. 'study' is

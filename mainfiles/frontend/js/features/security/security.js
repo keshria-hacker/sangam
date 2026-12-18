@@ -28,7 +28,10 @@ function errText(err) {
     const blocked = (err.detail.unvalidated || []).map((f) => f.title).join(', ');
     return `${err.detail.error || 'Report refused'}${blocked ? `: ${blocked}` : ''}`;
   }
-  return (err && (err.detail || err.message)) || 'Something went wrong. Try again.';
+  // FIX5-SCREENS: err.message is the plain wording http.js already
+  // chose (generic for 5xx); a string err.detail is raw server text
+  // and must never reach the screen ahead of it.
+  return (err && err.message) || 'Something went wrong. Try again.';
 }
 
 export async function renderSecurityPage(bodyEl) {
