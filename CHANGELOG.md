@@ -1,5 +1,9 @@
 # Sangam changelog
 
+## Fix-and-perfect round 10 (2026-12-18, phases stopped, no push, no new features)
+36 defect groups: chat/voice/Jarvis 13, UI/UX/a11y 6, speed/reliability 11, security 5, customer E2E 1 (fresh-login settings reset). E2E 40/40, UI probe 12/12, unauth sweep 2,716 routes 0 5xx. First-load 447,214/455,000 B gz. Delta fix7-10 269 passed merged; suite 9,873 passed-equivalent/0 genuine/112 skipped of 10,010 (round9 9,823 + 50 new delta-verified; no full rerun claimed). Counts 729/4/0. Records docs/planning/fix10/. Owner laptop retest pending push he instructs (rounds1-8 pushed 1f7dbebf, fresh ZIP with him, rounds9-10 local). 4 Partials, wake word not shipped, cold local reply seconds-scale. No zero-defect claim.
+
+
 ## Fix-and-perfect round 9 (2026-12-18, phases stopped, no push)
 
 - 56 defect groups: chat/voice 18 (warm-up id forms, model-size tags, circuit-breaker probe wedge, SSE/Ollama frames, voice-approval camelCase, recorder/barge/TTS races), Jarvis 12 (secret-scrub forms + journal/telling parity, find-delete/rm shell-guard blocks, junk bounds), UI/UX/a11y 8 (OLED black-on-black, prefers-contrast, AA syntax/semantic tokens, print, icon titles, new-tab notes), speed/reliability 12 (N+1 batches, off-loop export/bootstrap/design, approval expiry+cap, code-graph cache/ETag, bounded reads), security 4 (SMTP STARTTLS verification, PAT credential-config blocks, owner-only backups, cookie-only same-origin session), customer E2E 2 (artifact title bound, refused-WS traceback) + secret-fixture scrub unblocking push protection.
