@@ -1,5 +1,12 @@
 # Sangam changelog
 
+## Fix-and-perfect round 8 (2026-12-18, phases stopped, no push)
+
+- 43 defect groups: chat/voice/Jarvis 21 (temporary chat never writes outside itself, reminder-time grammar, voice-approval spellings tap-only, speech/dictation cleaning), UI/UX/a11y 11 (skip link, email drafts unstranded, field semantics, named row actions, 320px clean, CLS worst 0.031), speed/reliability/security 9 (telling/spec N+1, code-graph+skills off event loop with 304s, webhook body caps, secret-scrub key hints), customer E2E 2 (188-table registration complete, calendar own-export dedupe; journeys C01–C35, probe 37/37).
+- EPICS.md: 19 journey epics, 90 stories, 761 points, acceptance criteria, LLD, honest gaps.
+- Seam: first-load 454,873/455,000 B gz source (127 B headroom), wire 321,084; OpenAPI byte-identical to round-7 final; browser tabs 406 + smoke 155 PASS.
+- Suite: raw 9,708/55/16/112 of 9,891 → 9,754 passed-equivalent / 0 genuine / 112 skipped (25 LAN env, 26 ENOSPC artifacts standalone-proven, 20 seam fixed). Counts 729/4/0. Owner retest pending; no zero-defect claim.
+
 ## Epics document (2026-12-18, fix round 8)
 - Added `docs/planning/EPICS.md`: 19 journey epics (welcome → account → login → chat → models → Jarvis agent → voice/telling → documents → design → media → code → automation/night work → knowledge → calendar/email/life → everyday tools → mobile QR → settings/accessibility → data/gateway → reliability/security/performance), 90 user stories with acceptance criteria, Fibonacci story points (761 total, relative size of work already built), per-epic LLD notes and FIX7 J01–J34 / FIX8 C01–C35 evidence pointers; the 4 Partials (SG-0095/0184/0189/0676) and unshipped wake word placed honestly. Documentation only, counts unchanged 729/4/0, no push.
 

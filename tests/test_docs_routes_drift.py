@@ -623,7 +623,10 @@ def test_current_shape_pointers_match_measured_tree():
                    "102/1,303", "86.39%",
                    # FIX7 seam: round-7 close shape pointers.
                    "733 test files", "(727 top-level)", "453,064 B",
-                   "9,731 passed-equivalent"):
+                   "9,731 passed-equivalent",
+                       # FIX8 seam: round-8 close shape pointers.
+                       "737 test files", "(731 top-level)", "454,873 B",
+                       "9,754 passed-equivalent"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
     assert "Latest milestone (fix-and-perfect round 7 FINAL," in arch  # FIX7 seam
