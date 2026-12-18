@@ -41,7 +41,8 @@ _HELP = (
     "- Remind me to call home in 2 hours (or tomorrow, or at 5 pm)\n"
     "- Set a timer for 5 minutes\n"
     "- Are you listening? (honest microphone status)\n"
-    "- Calculate 12 * 30\n"
+    "- Calculate 12 * 30 (also square root of 144, das jod panch)\n"
+    "- Convert 5 km to miles\n"
     "- Speak replies aloud / Stop speaking replies\n"
     "- Stop (stops Sangam talking)\n"
     "- Undo (undoes your last instant note, reminder or setting "
@@ -277,6 +278,104 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     return None
 
 
+# FIX15-E2E: Hindi spoken sums ('das jod panch kitna hota hai',
+# 'दस जोड़ पांच') fell through to the model, so a no-model Hindi
+# voice user got no answer to a plain sum — the same defect class
+# as the English word-number rounds. Roman + Devanagari number
+# words to 100 plus sau/hazaar/lakh scales; strict whole-message
+# shape so ordinary Hindi chat is never hijacked.
+_HINDI_NUMBERS = {
+    "shunya": 0, "ek": 1, "do": 2, "teen": 3, "chaar": 4, "char": 4,
+    "paanch": 5, "panch": 5, "chhe": 6, "chhah": 6, "saat": 7,
+    "aath": 8, "nau": 9, "das": 10, "gyarah": 11, "barah": 12,
+    "terah": 13, "chaudah": 14, "pandrah": 15, "solah": 16,
+    "satrah": 17, "atharah": 18, "unnis": 19, "bees": 20,
+    "ikkees": 21, "baais": 22, "tees": 30, "chaalees": 40,
+    "chalis": 40, "pachaas": 50, "pachas": 50, "saath": 60,
+    "sattar": 70, "assi": 80, "nabbe": 90, "sau": 100,
+    "hazaar": 1000, "hazar": 1000, "lakh": 100_000,
+    "शून्य": 0, "एक": 1, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5,
+    "पाँच": 5, "छह": 6, "सात": 7, "आठ": 8, "नौ": 9, "दस": 10,
+    "ग्यारह": 11, "बारह": 12, "तेरह": 13, "चौदह": 14, "पंद्रह": 15,
+    "सोलह": 16, "सत्रह": 17, "अठारह": 18, "उन्नीस": 19, "बीस": 20,
+    "तीस": 30, "चालीस": 40, "पचास": 50, "साठ": 60, "सत्तर": 70,
+    "अस्सी": 80, "नब्बे": 90, "सौ": 100, "हज़ार": 1000, "हजार": 1000,
+    "लाख": 100_000,
+}
+_HINDI_OPERATORS = {
+    "jod": "+", "jodkar": "+", "जोड़": "+", "जोड़": "+",
+    "ghata": "-", "ghatao": "-", "घटा": "-", "घटाओ": "-",
+    "guna": "*", "गुणा": "*", "bhaag": "/", "भाग": "/",
+}
+_HINDI_TAIL = {"kitna", "hota", "hai", "hoga", "कितना", "होता", "है",
+               "होगा", "बताओ", "batao"}
+
+
+def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
+    tokens = low.replace("-", " ").split()
+    if tokens and tokens[0] in ("calculate", "compute"):
+        tokens = tokens[1:]
+    while tokens and tokens[-1] in _HINDI_TAIL:
+        tokens.pop()
+    if len(tokens) != 3:
+        return None
+    left, op, right = tokens
+    if left in _HINDI_NUMBERS and op in _HINDI_OPERATORS \
+            and right in _HINDI_NUMBERS:
+        return {"command": "calculate",
+                "expression": f"{_HINDI_NUMBERS[left]}"
+                              f"{_HINDI_OPERATORS[op]}"
+                              f"{_HINDI_NUMBERS[right]}"}
+    return None
+
+
+def _parse_square_root(low: str) -> dict[str, Any] | None:
+    """FIX15-E2E: 'what is the square root of 144' / 'square root of
+    one hundred forty four' fell through to the model."""
+    match = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)?\s*(?:the\s+)?"
+        r"square root of\s+(.+)", low)
+    if not match:
+        return None
+    rest = match.group(1).strip()
+    if re.fullmatch(r"-?[0-9][0-9,]*(?:\.[0-9]+)?", rest):
+        return {"command": "square_root",
+                "value": rest.replace(",", "")}
+    tokens = rest.replace("-", " ").split()
+    parsed = _word_number(tokens, 0)
+    if parsed and parsed[1] == len(tokens):
+        return {"command": "square_root", "value": str(parsed[0])}
+    return None
+
+
+def _parse_convert(low: str) -> dict[str, Any] | None:
+    """FIX15-E2E: 'convert 5 km to miles' / 'five km to miles' —
+    the everyday unit converter exists, but voice/no-model chat
+    could not reach it. Whole-message shape only; the converter
+    itself refuses unknown/mismatched units plainly."""
+    match = re.fullmatch(
+        r"(convert\s+)?(-?[0-9][0-9,]*(?:\.[0-9]+)?)\s*°?\s*"
+        r"([a-z][a-z0-9 /]*?)\s+(?:to|in)\s+°?\s*([a-z][a-z0-9 /]*)",
+        low)
+    if match:
+        return {"command": "convert", "explicit": bool(match.group(1)),
+                "text": f"{match.group(2).replace(',', '')} "
+                        f"{match.group(3).strip()} to "
+                        f"{match.group(4).strip()}"}
+    match = re.fullmatch(r"(convert\s+)?.+", low)
+    if match:
+        body = low[len(match.group(1)):] if match.group(1) else low
+        tokens = body.replace("-", " ").split()
+        parsed = _word_number(tokens, 0)
+        if parsed and parsed[1] < len(tokens) \
+                and " to " in " " + " ".join(tokens[parsed[1]:]) + " ":
+            rest = " ".join(tokens[parsed[1]:])
+            return {"command": "convert",
+                    "explicit": bool(match.group(1)),
+                    "text": f"{parsed[0]} {rest}"}
+    return None
+
+
 def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command, strict grammar
         text: str) -> dict[str, Any] | None:
     """Parse one deterministic command, or None (not a command).
@@ -385,6 +484,15 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     spoken_calc = _parse_spoken_arithmetic(low)
     if spoken_calc:
         return spoken_calc
+    hindi_calc = _parse_hindi_arithmetic(low)
+    if hindi_calc:
+        return hindi_calc
+    square_root = _parse_square_root(low)
+    if square_root:
+        return square_root
+    convert = _parse_convert(low)
+    if convert:
+        return convert
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)\s+"
         r"(-?(?:[0-9]|\()[0-9,.+*/() %x×\-]*)", low)
@@ -846,6 +954,38 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             command,
             f"{answer['expression']} = "
             f"{_spoken_result(answer['exact_result'])}.")
+    if command == "square_root":
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        value = float(plan["value"])
+        if value < 0:
+            return _result(
+                command,
+                "A negative number has no real square root, so "
+                "there is no plain answer to speak.")
+        root = math.sqrt(value)
+        shown_value = plan["value"]
+        if root == int(root):
+            shown = str(int(root))
+        else:
+            shown = f"{root:.4f}".rstrip("0").rstrip(".")
+        return _result(command,
+                       f"The square root of {shown_value} is {shown}.")
+    if command == "convert":
+        from .everyday import EverydayError, _units  # noqa: PLC0415 — lazy
+
+        try:
+            converted = _units(plan["text"])
+        except EverydayError as exc:
+            if plan.get("explicit"):
+                return _result(command, f"I cannot convert that: {exc}")
+            # Not an explicit convert ask — ordinary chat that
+            # merely looked like one goes to the model.
+            return {"handled": False, "model_used": False}
+        note = converted.get("note") or ""
+        return _result(
+            command,
+            f"{converted['output']}." + (f" {note}" if note else ""))
     if command == "open_surface":
         from .capability_manifest import SURFACES  # noqa: PLC0415 — lazy: keep instant import light
 
