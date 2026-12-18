@@ -136,6 +136,22 @@ from ..project_access import project_context_revision, read_project_excerpt, rea
 # long-lived streaming connections during slow model generations.
 SSE_HEARTBEAT_INTERVAL = 15
 
+# FIX5-REL: route-level idle cap. Heartbeat + Stop existed, but a
+# provider that hung silently (dead socket, wedged local model,
+# fallback chain that never answers) streamed heartbeats forever —
+# the generation slot, the connection and the user's wait were all
+# unbounded. No provider event for this long ends the stream with
+# plain words; partial text already received is kept. The cap sits
+# above every legitimate silence: provider per-read timeouts
+# (60–120 s), the default approval wait (120 s) and tool execution
+# between events, and a cold local-model load.
+PROVIDER_IDLE_TIMEOUT_SECONDS = 300
+
+# Sentinel item yielded by _with_idle_heartbeat when the idle cap
+# fires, so the route can keep partial text instead of failing the
+# whole turn.
+_IDLE_TIMEOUT = object()
+
 # P46-CHAT: tokens must reach the browser as they are generated —
 # no proxy/browser buffering of the event stream.
 SSE_HEADERS = {
@@ -144,7 +160,8 @@ SSE_HEADERS = {
 }
 
 
-async def _with_idle_heartbeat(source, interval=SSE_HEARTBEAT_INTERVAL):
+async def _with_idle_heartbeat(source, interval=SSE_HEARTBEAT_INTERVAL,
+                               idle_timeout=None):
     """Yield ``(is_heartbeat, item)`` from an async-iterator source.
 
     FIX4-CHAT-VOICE: the heartbeat used to ride provider events, so a
@@ -156,15 +173,33 @@ async def _with_idle_heartbeat(source, interval=SSE_HEARTBEAT_INTERVAL):
     ``__anext__`` would close the provider generator). Closing this
     wrapper (Stop, disconnect, chat switch) cancels the pending wait
     and closes the provider, so it never keeps generating unseen.
+
+    FIX5-REL: with ``idle_timeout`` set, silence longer than the cap
+    yields ``(False, _IDLE_TIMEOUT)`` once and ends — the provider
+    is closed by the finally below, never left generating unseen.
+    The clock resets on every real item, so a slow-but-alive stream
+    is never cut.
     """
     iterator = source.__aiter__()
     pending = None
+    last_item_at = time.monotonic()
     try:
         while True:
             if pending is None:
                 pending = asyncio.ensure_future(iterator.__anext__())
-            done, _ = await asyncio.wait({pending}, timeout=interval)
+            wait_for = interval
+            if idle_timeout is not None:
+                remaining = idle_timeout - (time.monotonic() - last_item_at)
+                if remaining <= 0:
+                    yield False, _IDLE_TIMEOUT
+                    return
+                wait_for = min(interval, remaining)
+            done, _ = await asyncio.wait({pending}, timeout=wait_for)
             if not done:
+                if idle_timeout is not None and (
+                        time.monotonic() - last_item_at >= idle_timeout):
+                    yield False, _IDLE_TIMEOUT
+                    return
                 yield True, None
                 continue
             task, pending = pending, None
@@ -172,6 +207,7 @@ async def _with_idle_heartbeat(source, interval=SSE_HEARTBEAT_INTERVAL):
                 item = task.result()
             except StopAsyncIteration:
                 return
+            last_item_at = time.monotonic()
             yield False, item
     finally:
         if pending is not None:
@@ -2062,6 +2098,7 @@ async def chat_stream(  # noqa: PLR0912
                         ],
                     }]
                 provider_completed = False
+                idle_timed_out = False
                 # SG-0502 (D-CB-7): the stream's finish reason and
                 # whether any reasoning arrived decide the refusal
                 # matrix after the stream (a content-filter or
@@ -2101,10 +2138,25 @@ async def chat_stream(  # noqa: PLR0912
                        if virtual_decision is not None else {}),
                     **({"routing_mode": payload.routing_mode}
                        if payload.routing_mode else {}),
-                        )):
+                        ), idle_timeout=PROVIDER_IDLE_TIMEOUT_SECONDS):
                     if _is_heartbeat:
                         yield f": heartbeat {int(time.monotonic())}\n\n"
                         continue
+                    if event is _IDLE_TIMEOUT:
+                        # FIX5-REL: the provider stopped sending.
+                        # Break to the truncated-reply persistence
+                        # below — partial text is kept with plain
+                        # words; nothing at all becomes a plain
+                        # failed turn. Never heartbeat forever.
+                        idle_timed_out = True
+                        yield sse_event(json.dumps({
+                            "stage": "idle_timeout",
+                            "message": (
+                                "The model stopped sending, so Sangam "
+                                "ended this reply. Anything already "
+                                "written is kept below."),
+                        }), event="status")
+                        break
                     # P3-26: the answering attempt announces itself on
                     # every event (provider/model of the builder that
                     # produced it). The fallback note arrives on the
@@ -2376,7 +2428,14 @@ async def chat_stream(  # noqa: PLR0912
                     if (not collected.strip() and not stream_tool_calls
                             and not stream_artifacts
                             and not (saved_media or media.observed)):
+                        # FIX5-REL: idle-cap wording names what
+                        # actually happened (it stopped sending),
+                        # not a connection drop that may not have.
                         raise ValueError(
+                            "The model stopped sending and did not "
+                            "answer. Your message is kept — send it "
+                            "again, or pick another model."
+                            if idle_timed_out else
                             "The provider connection ended before any "
                             "reply arrived. Your message is kept — "
                             "send it again.")
@@ -2384,8 +2443,12 @@ async def chat_stream(  # noqa: PLR0912
                         refusal_kind = "stream_truncated"
                         collected = (
                             collected.rstrip()
-                            + "\n\n[The provider connection ended "
-                              "before this reply finished.]")
+                            + ("\n\n[The model stopped sending before "
+                               "this reply finished. What arrived is "
+                               "kept above — send again to continue.]"
+                               if idle_timed_out else
+                               "\n\n[The provider connection ended "
+                               "before this reply finished.]"))
                 if payload.replace_response_id and payload.reply_media and not any(
                     attachment["kind"] == payload.reply_media for attachment in saved_media
                 ):
@@ -2967,10 +3030,19 @@ async def temporary_chat_stream(
                         temperature=payload.temperature if payload.temperature is not None else 0.7,
                         max_tokens=payload.max_tokens,
                         user_id=current_user.id,
-                    )):
+                    ), idle_timeout=PROVIDER_IDLE_TIMEOUT_SECONDS):
                 if _is_heartbeat:
                     yield f": heartbeat {int(time.monotonic())}\n\n"
                     continue
+                if chunk is _IDLE_TIMEOUT:
+                    # FIX5-REL: same idle cap; text already sent
+                    # stays on screen, the error is plain.
+                    yield sse_event(
+                        "The model stopped sending, so Sangam ended "
+                        "this reply. Anything already written is "
+                        "kept above — send again to continue.",
+                        event="error")
+                    return
                 text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
                 if text:
                     yield sse_event(json.dumps({"text": text}), event="token")

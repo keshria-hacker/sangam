@@ -1069,11 +1069,18 @@ def create_app() -> FastAPI:
             503, "Sangam's database could not complete this, so it "
                  "was not saved. Try again; if it keeps happening, "
                  "restart Sangam.")
+        # FIX5-REL: a locked/busy database is retryable soon; say
+        # when, so clients (and the phone) back off instead of
+        # hammering or hanging. The busy wait itself is bounded
+        # (database.SQLITE_BUSY_TIMEOUT_SECONDS, was 30 s).
+        headers = ({"Retry-After": "5"}
+                   if "was busy with another write" in message else None)
         return JSONResponse(
             status_code=status,
             content=http_error_body(
                 status, message,
                 correlation_id=correlation_id_for(request)),
+            headers=headers,
         )
 
     @app.exception_handler(_IntegrityError)
