@@ -3646,8 +3646,8 @@ def verify_workflow_drafts(page, url):
         expect(config).to_have_attribute('aria-invalid', 'true')
         # P21-UI14: canvas nodes are focusable groups (the Connect
         # port inside is the real button); Enter selects the node.
-        canvas.get_by_role('group', name=re.compile(r'^Node second')).press('Enter')
-        canvas.get_by_role('group', name=re.compile(r'^Node first')).press('Enter')
+        canvas.get_by_role('group', name=re.compile(r'^Step second')).press('Enter')
+        canvas.get_by_role('group', name=re.compile(r'^Step first')).press('Enter')
         canvas.get_by_text('Advanced: expressions, pinned sample data, JSON', exact=True).click()
         expect(config).to_have_value('{"template":')
         # REF-9 (D-REF-20): the canvas-discard confirm is the styled
@@ -3679,7 +3679,7 @@ def verify_workflow_drafts(page, url):
         print('PASS: Workflow creation and canvas edits survive navigation and delayed saves')
         first_row = page.get_by_role('group', name='First workflow')
         second_row = page.get_by_role('group', name='Second workflow')
-        run_btn = first_row.get_by_role('button', name='Run', exact=True)
+        run_btn = first_row.get_by_role('button', name='Run First workflow', exact=True)  # FIX13 named row controls
         run_input = first_row.get_by_role('textbox', name='Run input JSON')
         row_status = first_row.get_by_role('status')
         list_root = page.locator('#wfList')
@@ -9300,7 +9300,7 @@ def verify_workflow_run_close(page, url):
         }''')
         body = page.locator('#tabbody-tool-work')
         first_row = body.get_by_role('group', name='First workflow')
-        run_btn = first_row.get_by_role('button', name='Run', exact=True)
+        run_btn = first_row.get_by_role('button', name='Run First workflow', exact=True)  # FIX13 named row controls
         run_input = first_row.get_by_role('textbox', name='Run input JSON')
         list_root = body.locator('#wfList')
         run_input.fill('{"name":"First input"}')
