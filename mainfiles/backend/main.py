@@ -1158,6 +1158,18 @@ def create_app() -> FastAPI:
 
     app.add_middleware(CsrfMiddleware)
 
+    # FIX6-SEC: whole-app Host validation, outermost (added last):
+    # a DNS-rebinding name is refused 400 before CSRF, the LAN gate,
+    # static serving or routing. Loopback/LAN-IP/hostname/Tailscale
+    # shapes pass with no configuration; a custom public hostname
+    # passes only when the operator named it (SANGAM_ALLOWED_HOSTS,
+    # SANGAM_EXTRA_ORIGINS, or ALLOWED_ORIGINS). See lan_pairing.
+    from .lan_pairing import HostValidationMiddleware, allowed_hosts_from_env
+
+    app.add_middleware(
+        HostValidationMiddleware,
+        allowed=allowed_hosts_from_env(
+            _extra_origins, settings.ALLOWED_ORIGINS))
 
     # D-P4-E4-1: /health and / are registered BEFORE the included
     # routers, so the readiness probe matches without walking

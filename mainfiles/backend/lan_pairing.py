@@ -42,6 +42,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import secrets
 import socket
 import threading
@@ -719,6 +720,197 @@ def is_trusted_loopback(client_host: str | None,
         return ipaddress.ip_address(name).is_loopback
     except ValueError:
         return False
+
+
+# ---------------------------------------------------------------------------
+# FIX6-SEC: whole-app Host validation (DNS-rebinding defence)
+# ---------------------------------------------------------------------------
+# FIX5 closed the developer/recovery surfaces to a rebinding site, but
+# the rest of the app still answered any Host: a public web page whose
+# DNS rebinds to 127.0.0.1 (or the laptop's LAN address) could drive
+# the owner's browser at login, pairing-request and public-share
+# surfaces same-origin from the attacker's name. The allowlist below
+# is deliberately shape-based so the real ways Sangam is reached keep
+# working with no configuration:
+#
+# - loopback names (localhost, *.localhost) and any IP literal
+#   (loopback, LAN/private, link-local, CGNAT/Tailscale 100.64/10,
+#   IPv6 ULA/link-local, or a public IP the owner navigated to
+#   directly — rebinding needs a *name*, an IP Host cannot be one);
+# - single-label names (the laptop's own hostname, e.g. ``my-pc`` —
+#   no public DNS name is single-label, so it cannot rebind);
+# - local-only suffixes: .local (mDNS), .lan / .home / .home.arpa /
+#   .localdomain / .internal (router/home naming), .ts.net
+#   (Tailscale MagicDNS), .test (RFC 2606 reserved for local
+#   development naming — never resolves in public DNS; .example /
+#   .invalid are deliberately NOT allowed, they are documentation
+#   names, not addresses anyone serves Sangam on);
+# - anything the operator named: SANGAM_ALLOWED_HOSTS (comma list of
+#   hostnames, ``*.suffix`` wildcards, or pasted URLs; a bare ``*``
+#   is dropped, never a wildcard — SG-0152 precedent), plus the hosts
+#   already named in SANGAM_EXTRA_ORIGINS / ALLOWED_ORIGINS.
+#
+# A public hostname (custom domain, DDNS, reverse proxy) is therefore
+# refused until the operator allowlists it; the 400 body says exactly
+# that, in plain words. A missing Host is allowed: browsers always
+# send one (so it is not a rebinding vector), while HTTP/1.0 tools
+# and health probes may not — the loopback-only surfaces still
+# require a loopback Host via is_trusted_loopback above. Duplicate
+# Host headers are refused (ambiguous authority).
+
+_LOCAL_HOST_SUFFIXES = (
+    ".localhost", ".local", ".lan", ".home", ".home.arpa",
+    ".localdomain", ".internal", ".ts.net", ".test",
+)
+_SINGLE_LABEL = re.compile(
+    r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\Z")
+
+
+def _parse_host_header(host_header: str) -> tuple[str, bool] | None:
+    """(hostname, was_bracketed) for a well-formed Host, else None.
+
+    Strict on shape: no whitespace, userinfo, path, percent-escapes
+    or underscores in dotted names; a port, when present, is digits
+    in range. Bracketed form must be an IP literal.
+    """
+    host = host_header.strip().lower()
+    if not host or any(c in host for c in " \t\r\n/@\\#?%"):
+        return None
+    if host.startswith("["):
+        name, sep, rest = host[1:].partition("]")
+        if not sep:
+            return None
+        if rest:
+            if not rest.startswith(":") or not _valid_port(rest[1:]):
+                return None
+        try:
+            ipaddress.ip_address(name)
+        except ValueError:
+            return None
+        return name, True
+    if "[" in host or "]" in host:
+        return None
+    name, colon, port = host.partition(":")
+    if colon and not _valid_port(port):
+        return None
+    if name.endswith("."):
+        name = name[:-1]  # FQDN root dot: localhost. == localhost
+    if not name or len(name) > 253 or ".." in name:
+        return None
+    return name, False
+
+
+def _valid_port(port: str) -> bool:
+    return port.isdigit() and 1 <= int(port) <= 65535
+
+
+def _normalise_allowed_entry(entry: str) -> str | None:
+    """One SANGAM_ALLOWED_HOSTS / origin entry -> matchable name.
+
+    Accepts a bare hostname, ``*.suffix``, or a pasted URL/origin.
+    A bare ``*`` (or anything malformed) is dropped, never widened.
+    """
+    value = entry.strip().lower()
+    if not value or value == "*":
+        return None
+    if "://" in value:
+        value = value.split("://", 1)[1].split("/", 1)[0]
+    wildcard = value.startswith("*.")
+    if wildcard:
+        value = value[2:]
+    parsed = _parse_host_header(value)
+    if parsed is None:
+        return None
+    name = parsed[0]
+    return f"*.{name}" if wildcard else name
+
+
+def allowed_hosts_from_env(extra_origins=(), config_origins=()) -> frozenset:
+    """Operator-named hosts: SANGAM_ALLOWED_HOSTS + origin hosts."""
+    entries = list(os.environ.get("SANGAM_ALLOWED_HOSTS", "").split(","))
+    entries += list(extra_origins) + list(config_origins)
+    bound = bound_host()
+    if bound and bound not in ("0.0.0.0", "::"):
+        entries.append(bound)
+    return frozenset(
+        name for name in (_normalise_allowed_entry(e) for e in entries
+                          if isinstance(e, str))
+        if name)
+
+
+def is_allowed_host(host_header: str | None,
+                    allowed: frozenset = frozenset()) -> bool:
+    """True when this Host may reach Sangam at all (see block above)."""
+    if host_header is None or not host_header.strip():
+        return True  # missing Host: not a browser, not rebinding
+    parsed = _parse_host_header(host_header)
+    if parsed is None:
+        return False
+    name, bracketed = parsed
+    if bracketed:
+        return True  # IP literal (validated in _parse_host_header)
+    try:
+        ipaddress.ip_address(name)
+        return True  # any IP literal: rebinding needs a name
+    except ValueError:
+        pass
+    if name == "localhost" or name.endswith(_LOCAL_HOST_SUFFIXES):
+        # Local naming (mDNS/router) tolerates underscores; a public
+        # name cannot end in these suffixes, so that is safe here.
+        labels = name.split(".")
+        return all(_SINGLE_LABEL.match(label) for label in labels)
+    if "." not in name:
+        return bool(_SINGLE_LABEL.match(name))
+    if name in allowed:
+        return True
+    return any(
+        entry.startswith("*.") and name.endswith(entry[1:])
+        and name != entry[2:]
+        for entry in allowed)
+
+
+class HostValidationMiddleware:
+    """Pure-ASGI outermost gate: refuse a disallowed Host with a
+    plain 400 before CSRF, the LAN gate, static serving or routing
+    see the request (websocket handshakes close 4400)."""
+
+    _BODY = json.dumps({
+        "detail": (
+            "Invalid host. Sangam only answers its own addresses "
+            "(this computer, your home network, or Tailscale). If "
+            "this is your own custom address, add its hostname to "
+            "SANGAM_ALLOWED_HOSTS and restart Sangam."),
+        "error": {"code": "invalid_host",
+                  "message": "Invalid host."},
+    }).encode()
+
+    def __init__(self, app, allowed: frozenset = frozenset()):
+        self.app = app
+        self.allowed = allowed
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        hosts = [v.decode("latin-1", "ignore")
+                 for k, v in scope.get("headers") or []
+                 if k.lower() == b"host"]
+        if len(hosts) > 1 or (
+                hosts and not is_allowed_host(hosts[0], self.allowed)):
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 4400})
+                return
+            await send({"type": "http.response.start", "status": 400,
+                        "headers": [
+                            [b"content-type", b"application/json"],
+                            [b"content-length",
+                             str(len(self._BODY)).encode()],
+                            [b"cache-control", b"no-store"],
+                            [b"x-content-type-options", b"nosniff"],
+                        ]})
+            await send({"type": "http.response.body", "body": self._BODY})
+            return
+        await self.app(scope, receive, send)
 
 
 def lan_flags_from_blob(settings_json: str | None) -> tuple[bool, bool]:
