@@ -16,7 +16,7 @@ re-encode and describe-image re-encode ran on the event loop
 (8 MiB base64 encode ~52 ms) while their decodes already hopped
 threads. backend.document (58 KB) compiled at startup only for
 truncate_preview (via the eager file_preview helper) and two
-backend.api re-exports. First load unchanged: 453,080 B gz
+backend.api re-exports. First load merged fix17: 454,676 B gz (UI/content/e2e text+CSS; speed batch itself unchanged)
 (budget 455,000). Owner speed is fast — protected, no frontend
 change this round.
 """
@@ -370,5 +370,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 453_080, source_gz
+    assert source_gz == 454_676, source_gz  # merged fix17 seam measured
     assert source_gz <= 455_000

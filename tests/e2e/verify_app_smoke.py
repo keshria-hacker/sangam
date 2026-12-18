@@ -1061,7 +1061,7 @@ def verify_openrouter_image_studio(app_page):
         engine.select_option('openrouter')
         key = page.get_by_label('OpenRouter API key for this tab')
         model = page.get_by_label('OpenRouter image model')
-        generate = page.get_by_role('button', name='Generate image')
+        generate = page.get_by_role('button', name='Generate with OpenRouter')
         load = page.get_by_role('button', name='Load models')
         expect(key).to_have_attribute('type', 'password')
         expect(load).to_be_disabled()
@@ -2319,7 +2319,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             # renders inside the Work destination body (only the active
             # section mounts, so the Share button is unambiguous here).
             saved_artifacts = page.locator('[id="tabbody-tool-work"]')
-            saved_artifacts.get_by_role('button', name=re.compile(r'Share artifact .*Follow up without a project source')).click()
+            saved_artifacts.get_by_role('button', name=re.compile(r'Share link: .*Follow up without a project source')).click()
             share_artifact = page.get_by_role('dialog', name='Share artifact')
             expect(share_artifact).to_contain_text('for 15 minutes')
             share_artifact.get_by_role('button', name='Create link').click()
@@ -4104,7 +4104,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(filters_dialog.get_by_label('Show archived')).to_be_checked()
             filters_dialog.get_by_role('button', name='Cancel').click()
             archived_item.get_by_role('button', name='More actions').press('Enter')
-            actions = page.get_by_role('group', name='Conversation actions')
+            actions = page.get_by_role('group', name='Actions for chat')
             first_action = actions.get_by_role('button', name='Open in new Chat tab')
             expect(first_action).to_be_focused()
             for _ in range(4):
@@ -5442,7 +5442,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             pending_run = []
             page.route(run_route, _route_collector(pending_run))
             try:
-                run_automation = automation_card.get_by_role('button', name='Run automation Draft reminder now')
+                run_automation = automation_card.get_by_role('button', name='Run now: automation Draft reminder')
                 with page.expect_request(run_route):
                     run_automation.click()
                 expect(run_automation).to_be_disabled()
@@ -5627,7 +5627,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 const {openToolTab} = await import('/js/features/tabs/tabs.js');
                 openToolTab('work.artifacts');
             }''')
-            page.get_by_role('button', name='Open artifact Smoke document in Documents').click()
+            page.get_by_role('button', name='Open in Documents: Smoke document').click()
             second_editor = page.locator('[id="tabbody-feat-create.documents"]')
             expect(second_editor.locator('#ceContent')).to_have_value('Saved through the real artifact API.')
             second_editor.locator('#ceContent').fill('Keep this conflicting draft.')
@@ -5836,7 +5836,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             overlay.get_by_role('button', name='Replace').click()
             with page.expect_response(lambda response: response.request.method == 'PUT'
                                       and response.url.endswith('/' + rollback['id'])) as saved_rollback:
-                rollback_editor.get_by_role('button', name='Save', exact=True).press('Enter')
+                rollback_editor.get_by_role('button', name='Save this document', exact=True).press('Enter')
             assert saved_rollback.value.ok and saved_rollback.value.json()['version'] == 3
             expect(rollback_source).to_have_value('Original rollback source')
             expect(rollback_editor.get_by_role('button', name='Undo restore')).to_have_count(0)
@@ -6112,7 +6112,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             # cc3bfb17). Reach it the supported way: the view's link to
             # Artifacts, then "Open in Documents" for the seeded row.
             page.get_by_role('button', name='See saved outputs', exact=True).click()
-            page.get_by_role('button', name='Open artifact Smoke document in Documents').click()
+            page.get_by_role('button', name='Open in Documents: Smoke document').click()
             expect(page.locator('#ceContent')).to_have_value('Saved from the first editor.')
             # "Open in Documents" opens a NEW Documents instance for the
             # artifact (tabs.js openArtifactWorkspace). D-P4-A2-2: the picker

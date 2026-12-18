@@ -470,7 +470,7 @@ def verify_sidebar_archive_menu(page, url):
     history = page.get_by_role('navigation', name='Chat history')
     more = history.get_by_role('button', name='More actions')
     more.press('Enter')
-    actions = page.get_by_role('group', name='Conversation actions')
+    actions = page.get_by_role('group', name='Actions for chat')
     open_tab = actions.get_by_role('button', name='Open in new Chat tab')
     expect(open_tab).to_be_focused()
     open_tab.press('Escape')
@@ -2312,7 +2312,7 @@ def verify_artifacts_workspace(page, url):
         expect(page.locator('[data-art-preview] b')).to_have_count(0)
         page.get_by_role('button', name='Previous artifacts').click()
         expect(first).to_be_visible()
-        share = page.get_by_role('button', name='Share artifact Saved note')
+        share = page.get_by_role('button', name='Share link: Saved note')
         share.click()
         dialog = page.get_by_role('dialog', name='Share artifact')
         expect(dialog).to_contain_text('Anyone with this link')
@@ -2819,7 +2819,7 @@ def verify_files_recovery(page, url):
     page.wait_for_function('fileCalls.length === 11')
     page.evaluate("finishRead(10, {files:[],has_more:false})")
     expect(destination).to_have_value('project')
-    button = files.get_by_role('button', name='Upload', exact=True)
+    button = files.get_by_role('button', name='Upload the chosen files', exact=True)
     button.press('Enter')
     assert page.evaluate("fileCalls[11].method === 'POST' && fileCalls[11].url.searchParams.get('project_id') === 'project'")
     expect(destination).to_be_disabled()
@@ -3304,7 +3304,7 @@ def verify_web_search_settings_recovery(page, url):
     root = page.locator('#webTest')
     draft = root.get_by_role('searchbox', name='Web search test query')
     search = root.get_by_role('button', name='Search', exact=True)
-    status = root.get_by_role('status')
+    status = root.locator('[data-search-status]')
     expect(search).to_be_disabled()
     draft.fill('first fixture')
     expect(root.locator('[data-workspace-draft]')).to_have_attribute('data-workspace-draft', 'true')
@@ -3805,32 +3805,32 @@ def verify_workflow_task_controls(page, url):
         history = page.get_by_role('region', name='Workflow runs · First workflow')
         expect(history).to_contain_text('1 completed · 0 failed · 0 skipped · 1 pending')
         expect(history).to_contain_text('Blocked on gate: Approve?')
-        expect(history.get_by_role('button', name='Pause', exact=True)).to_be_visible()
-        expect(history.get_by_role('button', name='Cancel', exact=True)).to_be_visible()
-        expect(history.get_by_role('button', name='Resume', exact=True).first).to_be_visible()
-        expect(history.get_by_role('button', name='Redirect', exact=True).first).to_be_visible()
-        expect(history.get_by_role('textbox', name='Human input for blocked node')).to_be_visible()
+        expect(history.get_by_role('button', name='Pause')).to_be_visible()
+        expect(history.get_by_role('button', name='Cancel')).to_be_visible()
+        expect(history.get_by_role('button', name='Resume').first).to_be_visible()
+        expect(history.get_by_role('button', name='Redirect').first).to_be_visible()
+        expect(history.get_by_role('textbox', name='Your answer for this waiting run')).to_be_visible()
         print('PASS: Workflow runs show live status, summary, blocked node and per-state controls')
         with page.expect_request('**/workflows/wf-one/runs/wfr-run/pause'):
-            history.get_by_role('button', name='Pause', exact=True).click()
+            history.get_by_role('button', name='Pause').click()
         pending_pause[0].fulfill(json={'id': 'wfr-run', 'status': 'paused'})
         expect(first_row.get_by_role('status')).to_have_text('Pausing run paused.')
         with page.expect_request('**/workflows/wf-one/runs/wfr-run/cancel'):
-            history.get_by_role('button', name='Cancel', exact=True).click()
+            history.get_by_role('button', name='Cancel').click()
         pending_cancel[0].fulfill(json={'id': 'wfr-run', 'status': 'cancelled'})
         expect(first_row.get_by_role('status')).to_have_text('Cancelling run cancelled.')
         print('PASS: Workflow pause and cancel issue control requests and report the outcome')
-        redirect_input = history.get_by_role('textbox', name='Redirect input JSON').first
+        redirect_input = history.get_by_role('textbox', name='New input for this run, as JSON').first
         redirect_input.fill('{"name": "Bo"}')
         with page.expect_request('**/workflows/wf-one/runs/wfr-paused/redirect'):
-            history.get_by_role('button', name='Redirect', exact=True).first.click()
+            history.get_by_role('button', name='Redirect').first.click()
         assert pending_redirect[0].request.post_data_json == {'input_patch': {'name': 'Bo'}}
         pending_redirect[0].fulfill(json={'id': 'wfr-new', 'status': 'running'})
         expect(first_row.get_by_role('status')).to_have_text('Redirecting run running.')
-        human_input = history.get_by_role('textbox', name='Human input for blocked node')
+        human_input = history.get_by_role('textbox', name='Your answer for this waiting run')
         human_input.fill('yes')
         with page.expect_request('**/workflows/wf-one/runs/wfr-blocked/resume'):
-            history.get_by_role('button', name='Resume', exact=True).nth(1).click()
+            history.get_by_role('button', name='Resume').nth(1).click()
         assert pending_resume[0].request.post_data_json == {'human_input': {'gate': 'yes'}}
         pending_resume[0].fulfill(json={'id': 'wfr-new2', 'status': 'succeeded'})
         expect(first_row.get_by_role('status')).to_have_text('Resuming run succeeded.')
@@ -4243,7 +4243,7 @@ def verify_skill_discovery_section(page, url):
         expect(body.get_by_text('License: MIT (Sangam project LICENSE)', exact=True)).to_have_count(0)  # bundled license omitted on cards
         expect(body.locator('#libDiscovery')).to_contain_text('not present in this checkout — 0 skills scanned.')
         with page.expect_request('**/api/skills/packs/fixture-pack/enable'):
-            body.get_by_role('button', name='Enable the fixture-pack skill pack').click()
+            body.get_by_role('button', name='Enable pack fixture-pack').click()
         expect(body.get_by_text('In the fixture-pack pack — enable the pack to use it', exact=True)).to_be_hidden(timeout=15000)
         expect(body.locator('[data-discovered-skill="fixture-pack-skill"]')).to_contain_text('Loaded')
         print('PASS: Skills tab shows discovered repository skills with status, license, pack enable, and the cooking-workspace record')
@@ -4296,10 +4296,10 @@ def verify_engineering_drafts(page, url):
         title = body.get_by_role('textbox', name='Pipeline title')
         title.fill('A third pipeline')
         with page.expect_request(lambda req: req.url.endswith('/engineering') and req.method == 'POST'):
-            body.get_by_role('button', name='Create engineering pipeline').click()
+            body.get_by_role('button', name='Create pipeline').click()
         title.fill('The next pipeline draft')
         created[0].fulfill(json={'id': 'eng-three'})
-        expect(body.get_by_role('button', name='Create engineering pipeline')).to_be_enabled()
+        expect(body.get_by_role('button', name='Create pipeline')).to_be_enabled()
         expect(title).to_have_value('The next pipeline draft')
         expect(body.locator('#engCreateForm')).to_have_attribute('data-workspace-draft', 'true')
         print('PASS: Engineering stage and pipeline drafts survive concurrent saves and list refresh')
@@ -5469,7 +5469,7 @@ def verify_browser_br2_controls(page, url):
         expect(live.get_by_text('Paused — 1 action left', exact=True)).to_be_visible()
         # REF-9 (D-REF-20): the Abandon confirm is the styled overlay
         # now — confirming posts the abandon request.
-        abandon = live.get_by_role('button', name='Abandon paused browser run Security browser run')
+        abandon = live.get_by_role('button', name='Abandon paused run: browser run Security browser run')
         overlay = page.locator('[data-test-id="confirm-overlay"]')
         with page.expect_request(lambda request: request.url.endswith('/security/runs/sec-live/browser/resume')):
             abandon.click()
@@ -6921,7 +6921,7 @@ def verify_reasoning_rewrite_finalisation(page, url):
     # Natural rewrite: the rewritten text gets the same final pass, and the
     # original reply stays untouched.
     page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='More message actions').press('Enter')
-    page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='Rewrite this message in plainer, more natural phrasing').click()
+    page.locator('[data-test-id="msg-assistant"]').get_by_role('button', name='Natural rewrite').click()
     panel = page.locator('.msg-quality-panel')
     expect(panel.locator('[data-test-id="assistant-response"]')).to_contain_text('Plain version.')
     expect(panel.get_by_role('rowheader', name='Answer')).to_have_attribute('scope', 'row')
@@ -8820,7 +8820,7 @@ def verify_security_allowlist_draft(page, url):
         assert 'unsaved workspace changes' in prompts[0]
         expect(host).to_have_value('example.com')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/security/allowlist')):
-            root.get_by_role('button', name='Add allowlist target').click()
+            root.get_by_role('button', name='Add target').click()
         # The allowlist group is saved, but the scope inputs are still
         # unsaved, so the draft correctly stays dirty until they clear.
         expect(root).to_have_attribute('data-workspace-draft', 'true')
@@ -8831,7 +8831,7 @@ def verify_security_allowlist_draft(page, url):
         target.fill('https://staging.example.com')
         expect(root).to_have_attribute('data-workspace-draft', 'true')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/security/runs')):
-            root.get_by_role('button', name='Create security run').click()
+            root.get_by_role('button', name='Create run (pending)').click()
         expect(root).to_have_attribute('data-workspace-draft', 'true')
         expect(target).to_have_value('https://staging.example.com')
         print('PASS: Security allowlist and run forms mark drafts, clear on successful save and keep text on a failed run')
@@ -9895,7 +9895,7 @@ def verify_knowledge_state(page, url):
     a, b = page.locator('#knowledge-a'), page.locator('#knowledge-b')
     # REF-6: the memories export lives in the Memories tab.
     a.locator('[data-knsection="memories"]').click()
-    export = a.get_by_role('button', name='Export memories')
+    export = a.get_by_role('button', name='Export JSON')
     export.press('Enter')
     expect(export).to_have_attribute('aria-disabled', 'true')
     export.press('Enter')
@@ -12689,7 +12689,7 @@ def verify_ui_polish_typography_reading(page, url):
             assert abs(m['respLine'] - 1.7) < 0.02, m
             assert m['h2Font'] > m['respFont'], m
             assert m['timeFont'] in (11, 12), m  # FIX16-UI desktop 12px, phone 11px
-            assert m['actionFont'] == 12, m
+            assert m['actionFont'] in (12, 13), m  # FIX17 UI desktop 13px, phone 12px protected
             assert m['gap'] == '18px', m  # P46-CHAT tighter rhythm (was 24px)
             assert m['actionsMargin'] == '6px', m  # FIX12 quiet actions, --space-3
             assert (m['colPadTop'], m['colPadRight'], m['colPadBottom']) == tuple(expected_pad.split()), m
@@ -12781,7 +12781,7 @@ def verify_ui_polish_response_actions(page, url):
         const cs = getComputedStyle(btn);
         return {fontSize: cs.fontSize, color: cs.color, background: cs.backgroundColor};
     }''')
-    assert style == {'fontSize': '12px', 'color': 'rgb(92, 83, 68)', 'background': 'rgba(0, 0, 0, 0)'}, style
+    assert style == {'fontSize': '13px', 'color': 'rgb(92, 83, 68)', 'background': 'rgba(0, 0, 0, 0)'}, style  # FIX17 UI 13px
     print('PASS: response actions are quiet, grouped behind More, and gated to the last message / not while generating')
 
 
@@ -14138,7 +14138,7 @@ def verify_prompt_library(page, url):
         expect(root.locator('.lib-card', has_text='Triage note')).to_have_count(1)
         print('PASS: the prompt library filters by category')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/prompts/p-1/use')):
-            review_card.get_by_role('button', name='Use prompt Review checklist in chat').click()
+            review_card.get_by_role('button', name='Use in chat: prompt Review checklist').click()
         print('PASS: "Use in chat" records a prompt use')
         # REF-9 (D-REF-20): the prompt delete confirms through the
         # styled overlay now.
@@ -14832,7 +14832,7 @@ def verify_scheduled_briefings(page, url):
         expect(deliveries).to_contain_text('Briefing: Morning brief')
         print('PASS: a briefing automation lists its deliveries with an open-chat action')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/automations/auto-1/run')):
-            card.get_by_role('button', name='Run automation Morning brief now').click()
+            card.get_by_role('button', name='Run now: automation Morning brief').click()
         print('PASS: Run now delivers a scheduled briefing')
         root.get_by_role('button', name='New automation').click()
         form = root.locator('#autoForm')
@@ -15756,10 +15756,10 @@ def verify_type_scale_computed_values(page, url):
     }''')
     assert values == {
         'navPaddingTop': '10px', 'authH1': '24px', 'welcomeH1': '32px',
-        'suggestion': '13px', 'heroH2': '20px',
+        'suggestion': '15px', 'heroH2': '20px',  # FIX17 UI suggestion text up
     }, values
     print('PASS: type/spacing scales compute to the token values '
-          '(nav 10px, auth h1 24px, welcome h1 32px, suggestion 13px, hero 20px)')
+          '(nav 10px, auth h1 24px, welcome h1 32px, suggestion 15px, hero 20px)')
 
 
 def verify_hub_run_panel_model_picker(page, url):
