@@ -132,7 +132,40 @@ def resolve_chat_defaults(*, requested_model: str | None, folder: dict | None,
 
 _CSS_DANGEROUS = re.compile(
     r"@import|url\s*\(|expression\s*\(|javascript:|vbscript:|behavior\s*:"
-    r"|-moz-binding|</?\s*style|@font-face|@charset", re.I)
+    r"|-moz-binding|</?\s*style|@font-face|@charset"
+    # FIX13-SEC: image-set()/cross-fade() load a URL from a plain
+    # string argument — no url() token for the old pattern to see.
+    r"|(?:-webkit-)?image-set\s*\(|cross-fade\s*\(", re.I)
+
+_CSS_ESCAPE = re.compile(
+    r"\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|(\r\n|[\n\r\f])|(.)?)",
+    re.DOTALL)
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+
+
+def _css_normalized_for_check(chunk: str) -> str:
+    """The chunk as the browser's CSS parser sees it (FIX13-SEC).
+
+    Escapes and comments are decoded/stripped before the dangerous
+    check: ``\\75rl(https://…)``, ``@\\69mport`` and
+    ``u/**/rl(…)`` are plain ``url(`` / ``@import`` to a browser
+    but sailed past a regex over the raw text, so planted CSS
+    could load/send (attribute-selector value exfiltration
+    included). The original chunk is kept only when this
+    normalized form is clean.
+    """
+    def _decode(match: re.Match) -> str:
+        hex_digits, newline, char = match.groups()
+        if hex_digits:
+            codepoint = int(hex_digits, 16)
+            if codepoint == 0 or codepoint > 0x10FFFF:
+                return "\ufffd"
+            return chr(codepoint)
+        if newline:
+            return ""
+        return char or ""
+
+    return _CSS_ESCAPE.sub(_decode, _CSS_COMMENT.sub("", chunk))
 
 
 def sanitize_custom_css(css: str) -> tuple[str, list[str]]:
@@ -148,11 +181,12 @@ def sanitize_custom_css(css: str) -> tuple[str, list[str]]:
     for chunk in chunks:
         if not chunk.strip():
             continue
-        hit = _CSS_DANGEROUS.search(chunk)
+        normalized = _css_normalized_for_check(chunk)
+        hit = _CSS_DANGEROUS.search(normalized)
         if hit:
             removed.append(hit.group(0).strip().lower()[:24])
             continue
-        if "<" in chunk:
+        if "<" in normalized:
             removed.append("<")
             continue
         kept.append(chunk)
