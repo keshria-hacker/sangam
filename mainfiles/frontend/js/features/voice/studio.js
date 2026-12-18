@@ -25,7 +25,7 @@ export function renderVoiceStudio(bodyEl) {
 
       <section class="vs-section">
         <h3>Read text aloud</h3>
-        <textarea id="vsTtsText" rows="4" aria-label="Text to read aloud" placeholder="Enter text to synthesize…"></textarea>
+        <textarea id="vsTtsText" rows="4" aria-label="Text to read aloud" placeholder="Type the words to hear them spoken…"></textarea>
         <div class="vs-controls">
           <select id="vsVoice" class="provider-key-input" aria-label="Voice"><option value="">Default</option></select>
           <label class="settings-hint">Speed
@@ -64,7 +64,7 @@ export function renderVoiceStudio(bodyEl) {
           <label class="settings-hint"><input type="checkbox" id="vsSaveNote">
             Save as a voice note (keeps the audio with its transcript)</label>
         </div>
-        <textarea id="vsSttOut" rows="4" aria-label="Transcription" placeholder="Transcription appears here — you can fix words before copying…"></textarea>
+        <textarea id="vsSttOut" rows="4" aria-label="Words from your speech" placeholder="The words you speak appear here — you can fix them before copying…"></textarea>
         <div class="vs-controls">
           <button class="btn-secondary" id="vsTidyTranscript" type="button">Tidy transcript</button>
           <button class="btn-secondary" id="vsCopyTranscript" type="button">Copy transcript</button>

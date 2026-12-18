@@ -42,7 +42,7 @@
 <link rel="search" type="application/opensearchdescription+xml" title="Sangam" href="/api/opensearch.xml">
 <link rel="icon" href="favicon.ico">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
-<meta name="theme-color" content="#121315">
+<meta name="theme-color" content="#F3EDE0">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -106,7 +106,7 @@ if (location.protocol === 'file:') {
   </button>
 
   <!-- ============ SIDEBAR ============ -->
-  <aside class="sidebar" id="sidebar">
+  <aside class="sidebar" id="sidebar" aria-label="Chats and profile">
     <div class="sidebar-inner">
 
       <!-- D-SB-15: the brand is plain, non-interactive branding now —
@@ -652,7 +652,7 @@ if (location.protocol === 'file:') {
     <!-- Inspector panel placeholder: aria-controls targets must exist
          before the lazy inspector module loads (P26 milestone seam);
          ensurePanel() fills this element on first use. -->
-    <aside id="inspectorPanel" class="inspector-panel hidden"></aside>
+    <aside id="inspectorPanel" class="inspector-panel hidden" aria-label="Details panel"></aside>
     </div><!-- /workspace-content -->
 
   </main>
@@ -699,7 +699,7 @@ if (location.protocol === 'file:') {
     </div>
     <div class="auth-welcome-main">
     <p class="auth-welcome-om" aria-hidden="true">ॐ</p>
-    <p class="auth-welcome-greeting" id="authWelcomeGreeting">नमस्ते · Namaste</p>
+    <h1 class="auth-welcome-greeting" id="authWelcomeGreeting">नमस्ते · Namaste</h1>
     <p class="auth-welcome-tagline" id="authWelcomeTagline">Sangam means a confluence — many languages, many models, one place.</p>
     <div class="auth-welcome-langrow">
       <label for="authWelcomeLang" id="authWelcomeLangLabel">Language</label>

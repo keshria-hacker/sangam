@@ -59,7 +59,7 @@ export function renderShortcutsSection(container) {
         </div>
         <div class="sp-setting-right">
           <button type="button" class="btn-secondary btn-sm" data-shortcut-capture="${escapeHtml(action.id)}"
-                  aria-label="Rebind ${escapeHtml(action.label)}" aria-pressed="${capturing === action.id}">${parts.map((p) => `<kbd>${escapeHtml(p)}</kbd>`).join('')}</button>
+                  aria-label="${escapeHtml(parts.join(' '))} — rebind ${escapeHtml(action.label)}" aria-pressed="${capturing === action.id}">${parts.map((p) => `<kbd>${escapeHtml(p)}</kbd>`).join('')}</button>
           <button type="button" class="btn-secondary btn-sm" data-shortcut-reset="${escapeHtml(action.id)}"
                   aria-label="Reset ${escapeHtml(action.label)}" title="Reset ${escapeHtml(action.label)} to default" ${isCustom ? '' : 'disabled'}>Reset</button>
         </div>

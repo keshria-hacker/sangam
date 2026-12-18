@@ -6812,3 +6812,37 @@ i.fa-solid,i.fa-regular,i.fa-brands{width:1.25em;text-align:center;}
 @media (pointer:coarse){
   .kn-graph-text button,.kn-mem-list button,.kn-mem-list a{min-height:44px;}
 }
+
+/* FIX7-UIUX: measured accessibility repairs (probe_fix7_uiux.py).
+   Placeholder words used the browser default grey:
+   4.38:1 on light fields, 3.48:1 on sunken fields, 3.26/2.84:1 in
+   dark — below AA everywhere. The tertiary text token measures
+   5.72:1 (light, sunken) and 5.38:1 (dark, sunken). */
+::placeholder{color:var(--text-tertiary);opacity:1;}
+/* Field boundaries were hairline --border (1.27–1.41:1 against the
+   paper): a low-vision user could not find the box to type in.
+   A warm pencil mix reaches >=3:1 (WCAG non-text) in both themes
+   without turning every panel border heavy. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+select,textarea{
+  border-color:color-mix(in srgb,var(--text-tertiary) 60%,var(--border));
+}
+/* Sign-in measured 40px tall and Forgot password 40px at 360px;
+   the primary action on the first screen meets the 44px floor. */
+.auth-submit{min-height:44px;}
+.auth-forgot-link .auth-link-btn{min-height:44px;}
+/* The composer Format pill is deliberately 28px tall on phones so
+   the collapsed composer stays one calm row (owner-approved);
+   give it a 44px hit area with a halo instead of growing the row,
+   the same pattern as the tab close button. */
+@media (pointer:coarse){
+  .composer-controls>[data-format-toggle].pill-control{position:relative;}
+  .composer-controls>[data-format-toggle].pill-control::after{
+    content:"";position:absolute;inset:-8px 0;}
+  .format-bar-btn{min-width:44px;min-height:44px;}
+}
+/* Skip link slid from top:-100% (a whole page-height travel);
+   it now rests just above the viewport and settles in place. */
+.skip-link{top:10px;transform:translate(-50%,-300%);}
+.skip-link:focus{transform:translate(-50%,0);}
+.auth-welcome-greeting{font-size:var(--text-body);font-weight:400;}
