@@ -516,7 +516,9 @@ async def change_password(payload: ChangePasswordIn, request: Request,
                           user: User = Depends(get_current_user)):
     """P7-11b: change password in settings. Verifies the current
     password, applies the same strength rules as registration, rotates
-    the salt, and signs out every OTHER session (this one stays)."""
+    the salt, signs out every OTHER session (this one stays), and
+    revokes paired devices + personal API tokens minted under the
+    old password (FIX7-SEC)."""
     if not hmac.compare_digest(
             user.password_hash, _hash_password(payload.current_password, user.password_salt)):
         raise HTTPException(401, "Current password is incorrect.")
@@ -543,8 +545,33 @@ async def change_password(payload: ChangePasswordIn, request: Request,
         if session.token_hash != current_hash:
             await db.delete(session)
             revoked += 1
+    # FIX7-SEC: a password change is how an owner reacts to a
+    # possibly-known password, so credentials minted under the old
+    # one must not survive it (the reset path already does this).
+    # Paired devices and personal API tokens are revoked too; the
+    # device making this very request (if any) stays, like the
+    # current session. TOTP stays: this is a normal change, not
+    # account recovery, and the authenticator is still the owner's.
+    from .account_security import revoke_all_pats
+    from .lan_pairing import PairedDevice
+
+    devices_revoked = 0
+    result = await db.execute(
+        select(PairedDevice).where(
+            PairedDevice.user_id == user.id,
+            PairedDevice.revoked_at.is_(None),
+        )
+    )
+    for device in result.scalars().all():
+        if device.token_hash != current_hash:
+            device.revoked_at = datetime.now(UTC)
+            devices_revoked += 1
+    await revoke_all_pats(db, user.id)
     await db.commit()
-    return {"message": "Password changed.", "other_sessions_revoked": revoked}
+    return {"message": "Password changed.",
+            "other_sessions_revoked": revoked,
+            "devices_revoked": devices_revoked,
+            "api_tokens_revoked": True}
 
 
 @router.post("/forgot-password", response_model=ForgotPasswordOut)

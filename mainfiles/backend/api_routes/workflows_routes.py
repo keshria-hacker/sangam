@@ -1036,6 +1036,7 @@ async def export_run(workflow_id: str, run_id: str, db: AsyncSession = Depends(g
     filename = f"workflow-run-{run.id}.json"
     return JSONResponse(content=document, headers={
         "Content-Disposition": f'attachment; filename="{filename}"',
+        "Cache-Control": "private, no-store",
     })
 
 

@@ -33,6 +33,7 @@ import {
 import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } from './features.js';
 import { observeSurface } from '../../shared/surface.js';
 import { t as tr } from '../../shared/i18n.js';
+import { escapeHtml } from '../../shared/utils.js';
 
 /**
  * Destination pages (rail navigation + whole-page tabs). Chat is the pinned
@@ -763,9 +764,11 @@ function renderTabStrip() {
     el.setAttribute('aria-expanded', 'false');
     updateTabLabel(t, el);
     el.draggable = true;
-    el.innerHTML = `<i class="fa-solid ${t.icon}" aria-hidden="true"></i><span>${t.title}</span>
+    // FIX7-SEC: titles/icons can be restored from stored workspace
+    // state; escape before innerHTML like every other label.
+    el.innerHTML = `<i class="fa-solid ${escapeHtml(t.icon)}" aria-hidden="true"></i><span>${escapeHtml(t.title)}</span>
       ${t.pinned ? '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i>'
-        : `<button type="button" class="tab-close" aria-label="Close ${t.title} tab" tabindex="-1" title="Close ${t.title} tab — closes this view; reopen it from the + menu or press Ctrl+P"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
+        : `<button type="button" class="tab-close" aria-label="Close ${escapeHtml(t.title)} tab" tabindex="-1" title="Close ${escapeHtml(t.title)} tab — closes this view; reopen it from the + menu or press Ctrl+P"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
     el.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       openTabActions(t, el, event.clientX, event.clientY);

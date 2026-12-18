@@ -517,7 +517,8 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     const maxLen = bar.max_length ?? 92;
     const width = minLen + Math.abs(bar.fraction)
       * (maxLen - minLen);
-    const end = bar.gradient ? `${bar.colour}66` : bar.colour;
+    const end = bar.gradient && /^#[0-9a-fA-F]{6}$/.test(bar.colour)
+      ? `${bar.colour}66` : bar.colour;
     const axisLine = bar.axis === 'middle'
       ? `linear-gradient(to right, transparent 0 49.8%, `
         + `${bar.axis_colour || '#000000'} 49.8% 50.2%, `
@@ -1299,7 +1300,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         ].filter(Boolean).join(' · ');
         html += `<td class="sheet-cell${selected ? ' sheet-selected' : ''}${active ? ' sheet-active' : ''}${frozen ? ' sheet-frozen' : ''}${cond.fill || cond.font ? ' sheet-cond' : ''}${invalid[ref] ? ' sheet-invalid' : ''}${merge ? ' sheet-merged' : ''}"
           role="gridcell" aria-selected="${active}" data-row="${cellRow}" data-col="${cellCol}"
-          ${merge ? `colspan="${merge.colspan}" rowspan="${merge.rowspan}" data-merge="${merge.area}"` : ''}
+          ${merge ? `colspan="${merge.colspan}" rowspan="${merge.rowspan}" data-merge="${escapeHtml(merge.area)}"` : ''}
           ${styleParts.length ? `style="${styleParts.join(';')}"` : ''}
           ${cellTitle ? `title="${escapeHtml(cellTitle)}"` : ''}
           tabindex="${active ? '0' : '-1'}">

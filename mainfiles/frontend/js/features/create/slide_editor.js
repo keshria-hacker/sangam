@@ -118,33 +118,43 @@ export function parseDeckContent(content) {
   return { sangam_slides: 1, theme: 'paper', slides };
 }
 
+
+// FIX7-SEC: deck JSON is artifact content (model-made or imported)
+// and block fields land inside style="..."/data-block attributes.
+// Numbers are coerced, alignment allowlisted, ids escaped.
+const safeNum = (value, fallback) => {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : fallback;
+};
+
 function blockHtml(block, theme) {
-  const style = `left:${block.x}%;top:${block.y}%;width:${block.w}%;height:${block.h}%`;
+  const style = `left:${safeNum(block.x, 0)}%;top:${safeNum(block.y, 0)}%;`
+    + `width:${safeNum(block.w, 10)}%;height:${safeNum(block.h, 10)}%`;
   if (block.kind === 'shape') {
     const radius = block.shape === 'ellipse' ? '50%' : '2px';
-    return `<div class="slide-block slide-shape" data-block="${block.id}" style="${style};background:${escapeHtml(block.fill || theme.accent)};border-radius:${radius}" aria-label="Shape"></div>`;
+    return `<div class="slide-block slide-shape" data-block="${escapeHtml(block.id)}" style="${style};background:${escapeHtml(block.fill || theme.accent)};border-radius:${radius}" aria-label="Shape"></div>`;
   }
   if (block.kind === 'image') {
     const crop = block.crop || {};
-    const fw = 1 - (crop.l || 0) - (crop.r || 0);
-    const fh = 1 - (crop.t || 0) - (crop.b || 0);
+    const fw = 1 - safeNum(crop.l, 0) - safeNum(crop.r, 0);
+    const fh = 1 - safeNum(crop.t, 0) - safeNum(crop.b, 0);
     const imgStyle = (crop.l || crop.t || crop.r || crop.b)
       ? ` style="position:relative;width:${100 / fw}%;height:${100 / fh}%;`
-        + `left:${-100 * (crop.l || 0) / fw}%;top:${-100 * (crop.t || 0) / fh}%;object-fit:fill"`
+        + `left:${-100 * safeNum(crop.l, 0) / fw}%;top:${-100 * safeNum(crop.t, 0) / fh}%;object-fit:fill"`
       : '';
-    return `<div class="slide-block" data-block="${block.id}" style="${style}"><img class="slide-picture" src="${escapeHtml(block.src || '')}" alt="${escapeHtml(block.alt || 'Picture')}" draggable="false"${imgStyle}></div>`;
+    return `<div class="slide-block" data-block="${escapeHtml(block.id)}" style="${style}"><img class="slide-picture" src="${escapeHtml(block.src || '')}" alt="${escapeHtml(block.alt || 'Picture')}" draggable="false"${imgStyle}></div>`;
   }
   if (block.kind === 'table') {
     const rows = Array.isArray(block.rows) && block.rows.length ? block.rows : [['']];
-    const size = `${(block.size || 18) / 12.8}cqw`;
+    const size = `${safeNum(block.size, 18) / 12.8}cqw`;
     const body = rows.map((row, r) => `<tr>${row.map((cell) => {
       const tag = r === 0 && block.header !== false ? 'th' : 'td';
       return `<${tag}>${escapeHtml(String(cell ?? ''))}</${tag}>`;
     }).join('')}</tr>`).join('');
-    return `<div class="slide-block" data-block="${block.id}" style="${style}"><table class="slide-table" style="font-size:${size};color:${theme.ink}">${body}</table></div>`;
+    return `<div class="slide-block" data-block="${escapeHtml(block.id)}" style="${style}"><table class="slide-table" style="font-size:${size};color:${theme.ink}">${body}</table></div>`;
   }
-  const size = `${(block.size || 20) / 12.8}cqw`;
-  return `<div class="slide-block slide-text" data-block="${block.id}" style="${style};font-size:${size};font-weight:${block.bold ? '700' : '400'};text-align:${block.align || 'left'};color:${escapeHtml(block.color || theme.ink)}">${escapeHtml(block.text || '')}</div>`;
+  const size = `${safeNum(block.size, 20) / 12.8}cqw`;
+  return `<div class="slide-block slide-text" data-block="${escapeHtml(block.id)}" style="${style};font-size:${size};font-weight:${block.bold ? '700' : '400'};text-align:${['left', 'center', 'right'].includes(block.align) ? block.align : 'left'};color:${escapeHtml(block.color || theme.ink)}">${escapeHtml(block.text || '')}</div>`;
 }
 
 function slideHtml(slide, theme) {
@@ -472,7 +482,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       if (Math.abs(dx) + Math.abs(dy) > 0.2) moved = true;
       block.x = clamp(orig.x + dx, 0, 100 - block.w);
       block.y = clamp(orig.y + dy, 0, 100 - block.h);
-      const live = canvasEl.querySelector(`[data-block="${block.id}"]`);
+      const live = canvasEl.querySelector(`[data-block="${escapeHtml(block.id)}"]`);
       if (live) { live.style.setProperty('left', `${block.x}%`); live.style.setProperty('top', `${block.y}%`); }
     };
     const onUp = () => {
@@ -492,7 +502,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
     const onMove = (e) => {
       block.w = clamp(orig.w + ((e.clientX - startX) / rect.width) * 100, 3, 100 - block.x);
       block.h = clamp(orig.h + ((e.clientY - startY) / rect.height) * 100, 2, 100 - block.y);
-      const live = canvasEl.querySelector(`[data-block="${block.id}"]`);
+      const live = canvasEl.querySelector(`[data-block="${escapeHtml(block.id)}"]`);
       if (live) { live.style.setProperty('width', `${block.w}%`); live.style.setProperty('height', `${block.h}%`); }
     };
     const onUp = () => {

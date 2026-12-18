@@ -150,16 +150,19 @@ async def opensearch_description(request: Request):
     """OpenSearch description so the browser can add Sangam as a
     search engine; searches land on ``/?q={searchTerms}``."""
     origin = str(request.base_url).rstrip("/")
+    # FIX7-SEC: origin is Host-derived and lands in XML attributes;
+    # xml_escape alone does not escape the quote character.
+    origin_attr = xml_escape(origin, {'"': "&quot;"})
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n'
         "  <ShortName>Sangam</ShortName>\n"
         "  <Description>Search the web in Sangam, with focus presets "
         "and a media lane.</Description>\n"
-        f'  <Url type="text/html" template="{xml_escape(origin)}/'
+        f'  <Url type="text/html" template="{origin_attr}/'
         '?q={searchTerms}&amp;focus=all"/>\n'
         f'  <Url type="application/x-suggestions+json" rel="suggestions"'
-        f' template="{xml_escape(origin)}/api/opensearch-suggest'
+        f' template="{origin_attr}/api/opensearch-suggest'
         '?q={searchTerms}"/>\n'
         f'  <Image height="16" width="16" type="image/x-icon">'
         f"{xml_escape(origin)}/favicon.ico</Image>\n"
@@ -179,26 +182,31 @@ async def opensearch_suggestions(request: Request, q: str = "",
     an empty list — never anyone else's data, never web queries."""
     from fastapi.responses import JSONResponse
 
+    # FIX7-SEC: suggestions are the owner's chat titles — private,
+    # never stored by a shared cache.
+    private = {"Cache-Control": "private, no-store",
+               "Referrer-Policy": "no-referrer"}
     query = (q or "").strip()[:200]
     if len(query) < 2:
-        return JSONResponse([query, []])
+        return JSONResponse([query, []], headers=private)
     try:
         user = await get_current_user(request, authorization=None, db=db)
     except HTTPException:
-        return JSONResponse([query, []])
+        return JSONResponse([query, []], headers=private)
     from backend.models import Chat
 
     rows = (await db.scalars(
         select(Chat.title).where(
             Chat.owner_id == user.id,
-            Chat.title.ilike(f"%{query}%"),
+            # Literal substring: %/_ in the query are not wildcards.
+            Chat.title.icontains(query, autoescape=True),
         ).order_by(desc(Chat.updated_at)).limit(8))).all()
     seen: list[str] = []
     for raw_title in rows:
         title = (raw_title or "").strip()
         if title and title not in seen:
             seen.append(title[:120])
-    return JSONResponse([query, seen])
+    return JSONResponse([query, seen], headers=private)
 
 
 @router.get("/search/focus-presets")
@@ -760,6 +768,7 @@ async def _render_claimed(db, ep, script, speakers, payload):
         "X-Podcast-Speakers": str(len(speakers)),
         "X-Podcast-Music-Bed": payload.music_bed,
         "Content-Disposition": f'attachment; filename="{ep.id}.{ext}"',
+        "Cache-Control": "private, no-store",
     })
 
 

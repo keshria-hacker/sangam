@@ -152,11 +152,28 @@ def register_connector(definition: ConnectorDefinition) -> None:
     get_registry()[definition.name] = definition
 
 
+# FIX7-SEC: per-process fallback when no MASTER_KEY is configured.
+# The old fallback was a known constant string, and it was the
+# common path: MASTER_KEY lives in .env, which pydantic-settings
+# reads into settings without exporting to os.environ, so the
+# environ lookup missed it on a normal install. State nonces are
+# in-memory anyway, so a restart already invalidates outstanding
+# states — determinism across restarts bought nothing.
+_FALLBACK_STATE_KEY = secrets.token_bytes(32)
+
+
 def _master_key_bytes() -> bytes:
     # HMAC key material only (not encryption): SHA-256 of the master
-    # key string is deterministic across restarts, which state tokens
-    # need, and never exposes the key itself.
-    raw = os.environ.get("MASTER_KEY", "") or "sangam-dev-fallback"
+    # key string, never exposing the key itself. Read it from
+    # settings (the .env the launcher writes), not os.environ.
+    try:
+        from .config import settings
+
+        raw = settings.MASTER_KEY or ""
+    except Exception:  # noqa: BLE001 — config must not break OAuth
+        raw = ""
+    if not raw:
+        return _FALLBACK_STATE_KEY
     return hashlib.sha256(raw.encode()).digest()
 
 
