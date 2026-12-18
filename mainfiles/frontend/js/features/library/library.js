@@ -1624,7 +1624,7 @@ async function loadMyPrompts(container) {
       <select class="provider-key-input" data-prompt-category aria-label="Filter by category">
         <option value="">All categories</option>
       </select>
-      <button type="button" class="btn-secondary btn-sm" data-prompt-new>New prompt</button>
+      <button type="button" class="btn-primary btn-sm" data-prompt-new>New prompt</button>
     </div>
     <form class="hub-form" data-prompt-form novalidate hidden>
       <h4 data-prompt-form-title>New prompt</h4>

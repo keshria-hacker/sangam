@@ -118,7 +118,10 @@ def test_notebook_picker_uses_sangam_tokens():
 
 def test_search_files_button_type_explicit():
     files = read("js/features/knowledge/files.js")
-    assert '<button class="btn-secondary" type="submit">Search files</button>' in files
+    # FIX13-UIDOCS: submit renamed "Search" (input keeps the
+    # "Search files" name); type stays explicit.
+    assert ('<button class="btn-secondary" type="submit" '
+            'aria-label="Search files now">Search</button>') in files
 
 
 def test_no_foreign_tokens_in_frontend():

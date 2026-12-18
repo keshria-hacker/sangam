@@ -411,6 +411,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     bodyEl.innerHTML = `
       <div class="create-hub">
         <div class="hub-header create-hub-header">
+          <h3 class="hub-section-title create-hub-title">Start from a template</h3>
           <div class="create-new-wrap">
             <button type="button" class="btn-primary btn-sm" id="createNewBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="createNewMenu"><i class="fa-solid fa-plus" aria-hidden="true"></i> New blank <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
             <div class="create-new-menu hidden" id="createNewMenu" role="menu" aria-label="New blank">
@@ -422,11 +423,12 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         </div>
         <div id="createEditorWrap"></div>
         <div id="createListWrap">
-          <h3 class="hub-section-title">Start from a template</h3>
           <div class="hub-grid" id="createTemplates"></div>
           <h3 class="hub-section-title">Saved documents</h3>
-          <p class="settings-hint">Documents and other saved outputs live in Work › Saved outputs.</p>
-          <button type="button" class="btn-secondary" id="createSeeArtifacts">See saved outputs</button>
+          <div class="create-saved-row">
+            <p class="settings-hint">Documents and other saved outputs live in Work › Saved outputs.</p>
+            <button type="button" class="btn-secondary" id="createSeeArtifacts">See saved outputs</button>
+          </div>
         </div>
       </div>`;
 
@@ -644,8 +646,20 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     const wrap = root.querySelector('#createEditorWrap');
     const listWrap = root.querySelector('#createListWrap');
     const a = editing;
-    if (!a) { wrap.innerHTML = ''; listWrap.classList.remove('hidden'); return; }
+    // FIX13-UIDOCS: while editing, the home chrome (New blank, the
+    // job line) steps aside — one primary action (Save) per screen.
+    const homeHeader = root.querySelector('.create-hub-header');
+    const jobLine = root.closest('.create-page')
+      ?.querySelector('#createSubviewJob');
+    if (!a) {
+      wrap.innerHTML = ''; listWrap.classList.remove('hidden');
+      homeHeader?.classList.remove('hidden');
+      jobLine?.classList.remove('hidden');
+      return;
+    }
     listWrap.classList.add('hidden');
+    homeHeader?.classList.add('hidden');
+    jobLine?.classList.add('hidden');
     const m = TYPE_META[a.type] || TYPE_META.doc;
 
     wrap.innerHTML = `
@@ -653,12 +667,13 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         <div class="create-ed-bar">
           <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
           <input class="provider-key-input create-ed-title" id="ceTitle" value="${escapeHtml(a.title || '')}" placeholder="${m.placeholder}" aria-label="Title">
-          <span class="settings-hint">Version ${a.version}</span>
+          <span class="settings-hint create-ed-version">Version ${a.version}</span>
+          <button type="button" class="btn-secondary btn-sm hub-danger create-ed-delete" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
+          <span class="create-ed-sep" aria-hidden="true"></span>
           <div class="create-ver-wrap">
             <button type="button" class="btn-secondary btn-sm" id="ceVersions" aria-expanded="false" aria-controls="ceVersionsMenu"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> History</button>
             <div class="create-new-menu hidden" id="ceVersionsMenu" role="group" aria-label="Saved versions"></div>
           </div>
-          <button type="button" class="btn-secondary btn-sm hub-danger" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
           ${a.reproduce ? '<button type="button" class="btn-secondary btn-sm" id="ceReproduce"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Reproduce</button>' : ''}
           ${a.type === 'html' ? '<button type="button" class="btn-secondary btn-sm" id="ceRenderCheck"><i class="fa-solid fa-eye" aria-hidden="true"></i> Render check</button>' : ''}
           <div class="create-ver-wrap">
@@ -705,24 +720,29 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         ${EDITOR_HINTS[a.type] ? `<p class="settings-hint create-ed-hint">${EDITOR_HINTS[a.type]}</p>` : ''}
         ${['doc', 'spec'].includes(a.type) ? `
         <div class="create-ed-tools" role="toolbar" aria-label="Document tools">
-          <button type="button" class="btn-secondary btn-sm" data-doc-insert="heading">Heading</button>
-          <button type="button" class="btn-secondary btn-sm" data-doc-insert="bold">Bold</button>
-          <button type="button" class="btn-secondary btn-sm" data-doc-insert="list">List</button>
-          <button type="button" class="btn-secondary btn-sm" data-doc-insert="table">Insert table</button>
-          <button type="button" class="btn-secondary btn-sm" data-doc-outline aria-expanded="false" aria-controls="ceDocOutline">Contents</button>
-          <span class="slide-toolbar-sep" aria-hidden="true"></span>
-          <label class="settings-hint">Page
-            <select class="provider-key-input" data-page-size aria-label="Page size">
-              <option value="A4">A4</option><option value="Letter">Letter</option>
-            </select></label>
-          <label class="settings-hint">Margins
-            <select class="provider-key-input" data-page-margin aria-label="Page margins">
-              <option value="18mm">Normal</option><option value="10mm">Narrow</option><option value="25mm">Wide</option>
-            </select></label>
-          <button type="button" class="btn-secondary btn-sm" data-doc-print>Print</button>
-          <span class="slide-toolbar-sep" aria-hidden="true"></span>
-          <button type="button" class="btn-secondary btn-sm" data-doc-review aria-expanded="false" aria-controls="ceChangeReview">Review changes</button>
-          <span class="settings-hint" data-doc-word-count role="status"></span>
+          <span class="create-tool-group" role="group" aria-label="Insert">
+            <button type="button" class="btn-secondary btn-sm" data-doc-insert="heading">Heading</button>
+            <button type="button" class="btn-secondary btn-sm" data-doc-insert="bold">Bold</button>
+            <button type="button" class="btn-secondary btn-sm" data-doc-insert="list">List</button>
+            <button type="button" class="btn-secondary btn-sm" data-doc-insert="table">Insert table</button>
+            <button type="button" class="btn-secondary btn-sm" data-doc-outline aria-expanded="false" aria-controls="ceDocOutline">Contents</button>
+          </span>
+          <span class="create-ed-sep" aria-hidden="true"></span>
+          <span class="create-tool-group" role="group" aria-label="Page">
+            <label class="settings-hint">Page
+              <select class="provider-key-input" data-page-size aria-label="Page size">
+                <option value="A4">A4</option><option value="Letter">Letter</option>
+              </select></label>
+            <label class="settings-hint">Margins
+              <select class="provider-key-input" data-page-margin aria-label="Page margins">
+                <option value="18mm">Normal</option><option value="10mm">Narrow</option><option value="25mm">Wide</option>
+              </select></label>
+            <button type="button" class="btn-secondary btn-sm" data-doc-print>Print</button>
+          </span>
+          <span class="create-tool-group create-tool-group-end" role="group" aria-label="Review">
+            <button type="button" class="btn-secondary btn-sm" data-doc-review aria-expanded="false" aria-controls="ceChangeReview">Review changes</button>
+            <span class="settings-hint create-word-count" data-doc-word-count role="status"></span>
+          </span>
         </div>` : ''}
         ${['doc', 'spec'].includes(a.type)
           ? '<nav class="create-doc-outline" id="ceDocOutline" data-doc-outline-nav hidden aria-label="Document contents"></nav>' : ''}
@@ -879,6 +899,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       syncDirty();
       wrap.innerHTML = '';
       listWrap.classList.remove('hidden');
+      root.querySelector('.create-hub-header')?.classList.remove('hidden');
+      root.closest('.create-page')?.querySelector('#createSubviewJob')
+        ?.classList.remove('hidden');
     });
 
     wrap.querySelector('#ceTitle').addEventListener('input', (e) => {

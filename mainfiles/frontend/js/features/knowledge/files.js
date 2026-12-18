@@ -48,7 +48,7 @@ export async function renderFilesWorkspace(body) {
       <p class="settings-hint" aria-live="polite" data-project-status></p>
       <form class="artifact-pages" data-file-search>
         <label>Search files <input class="provider-key-input" type="search" maxlength="150" placeholder="Search files…" aria-label="Search files"></label>
-        <button class="btn-secondary" type="submit">Search files</button>
+        <button class="btn-secondary" type="submit" aria-label="Search files now">Search</button>
       </form>
       <p class="settings-hint">Searches filenames and file text.</p>
       <details>

@@ -179,8 +179,9 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           </select></label>
         <button type="button" class="btn-secondary btn-sm" data-act="add-slide" ${readOnly ? 'disabled' : ''}><i class="fa-solid fa-plus" aria-hidden="true"></i> Add slide</button>
         <button type="button" class="btn-secondary btn-sm" data-act="duplicate-slide" ${readOnly ? 'disabled' : ''}>Duplicate slide</button>
-        <button type="button" class="btn-secondary btn-sm" data-act="delete-slide" ${readOnly ? 'disabled' : ''}>Delete slide</button>
-        <span class="slide-toolbar-sep" aria-hidden="true"></span>
+        <button type="button" class="btn-secondary btn-sm hub-danger" data-act="delete-slide" ${readOnly ? 'disabled' : ''}>Delete slide</button>
+        <button type="button" class="btn-primary btn-sm slide-present-btn" data-act="present"><i class="fa-solid fa-play" aria-hidden="true"></i> Present</button>
+        <span class="slide-toolbar-break" aria-hidden="true"></span>
         <button type="button" class="btn-secondary btn-sm" data-act="add-text" ${readOnly ? 'disabled' : ''}><i class="fa-solid fa-font" aria-hidden="true"></i> Add text</button>
         <button type="button" class="btn-secondary btn-sm" data-act="add-picture" ${readOnly ? 'disabled' : ''}><i class="fa-solid fa-image" aria-hidden="true"></i> Add picture</button>
         <label class="settings-hint">Sangam artwork
@@ -199,11 +200,10 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           <select class="provider-key-input" data-theme-picker ${readOnly ? 'disabled' : ''}>
             ${Object.entries(THEMES).map(([v, t]) => `<option value="${v}">${t.label}</option>`).join('')}
           </select></label>
-        <label class="settings-hint">Layout
+        <label class="settings-hint">This slide layout
           <select class="provider-key-input" data-apply-layout ${readOnly ? 'disabled' : ''}>
             ${LAYOUTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
           </select></label>
-        <button type="button" class="btn-primary btn-sm" data-act="present"><i class="fa-solid fa-play" aria-hidden="true"></i> Present</button>
         <input type="file" accept="image/*" data-picture-file hidden aria-label="Choose a picture">
       </div>
       <div class="slide-block-tools" data-block-tools hidden>

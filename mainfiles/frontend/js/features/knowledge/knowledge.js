@@ -250,7 +250,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-book" aria-hidden="true"></i> Notebooks</h3>
-        <p class="settings-hint">Retrieval honours each source's context mode.</p>
+        <p class="settings-hint">Notes and sources you add here can be used in chat answers, the way you set each source.</p>
         <div class="kn-mem-controls">
           <input type="text" id="nbName" class="provider-key-input" placeholder="Notebook name" aria-label="Notebook name">
           <input type="text" id="nbDesc" class="provider-key-input flex-1" placeholder="Description (optional)" aria-label="Notebook description">

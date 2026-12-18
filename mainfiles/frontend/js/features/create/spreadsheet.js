@@ -128,7 +128,11 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="delete-col">Delete column</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="fill-down" title="Copy the top cell down (Ctrl+D)">Fill down</button>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="fill-right" title="Copy the left cell right (Ctrl+R)">Fill right</button>
-        <button type="button" class="btn-secondary btn-sm" data-sheet-act="undo" title="Undo (Ctrl+Z)">Undo</button>
+        <button type="button" class="btn-secondary btn-sm sheet-undo" data-sheet-act="undo" title="Undo (Ctrl+Z)">Undo</button>
+      </div>
+      <details class="sheet-more-tools">
+        <summary>More tools <span class="settings-hint">import, charts, sort, filter, print, rules, find</span></summary>
+      <div class="sheet-toolbar sheet-import-row" role="toolbar" aria-label="Import">
         <label class="btn-secondary btn-sm sheet-import-label">
           Import CSV, Excel or ODS
           <input type="file" class="sheet-import" accept=".csv,.tsv,.xlsx,.ods" hidden>
@@ -206,6 +210,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           title="Replace in typed values only — formulas are not changed">Replace all</button>
         <span class="settings-hint">Typed values only — formulas are not changed.</span>
       </div>
+      </details>
       <div class="sheet-formula-bar">
         <span class="sheet-ref" aria-hidden="true">A1</span>
         <label class="sheet-formula-label" for="">Formula</label>
