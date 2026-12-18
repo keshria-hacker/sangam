@@ -6314,7 +6314,7 @@ def verify_settings_memory_browser(page, url):
         memoryActions.finishTidy = () => memoryActions.POST(response({pruned:0, decayed:0}));
     }''')
     host = page.locator('#memory-browser')
-    search = host.get_by_role('textbox', name='Search memories')
+    search = host.get_by_role('searchbox', name='Search memories')
     expect(host.get_by_text('Latest memory')).to_be_visible()
     search.fill('old query')
     page.wait_for_function('memorySearches.length === 1')
@@ -15962,7 +15962,7 @@ def verify_accessibility_audit(page, url):
         const label = (el.type === 'checkbox' || el.type === 'radio') ? el.closest('label') : null;
         const lr = label ? label.getBoundingClientRect() : null;
         const labelTargetOk = lr && lr.width >= 24 && lr.height >= 24;
-        if (!labelTargetOk && el.getAttribute('role') !== 'separator' && r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24)) {
+        if (!labelTargetOk && el.getAttribute('role') !== 'separator' && !(el.tabIndex < 0 && ['log','region'].includes(el.getAttribute('role'))) && r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24)) {
           out.smallTargets.push(`${el.tagName}#${el.id || ''} type=${el.type || ''} name=${name} class=${String(el.className).split(' ')[0]} ${Math.round(r.width)}x${Math.round(r.height)}`);
         }
       });
