@@ -122,7 +122,16 @@ _SECRET_IN_TEXT_RES = (
                r"connection[_-]?string|"
                r"(?:database|redis|mongodb|postgres|mysql|amqp)"
                r"[_-]?url)"
-               r"([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
+               r"\d*([\"']?\s*[=:]\s*[\"']?)([^\s\"',&}\]]+)"),
+    # FIX9-JARVIS: "password is hunter2" / "api key is abc…" /
+    # "X-Api-Key abc…" (space form, no colon) rode verbatim.
+    re.compile(r"(?i)\b(password|passwd|passphrase|api[_\- ]?key|"
+               r"access[_\- ]?token|secret|token)"
+               r"(\s+is\s+)([^\s\"',&}\]]+)"),
+    re.compile(r"(?i)\b(x-api-key|api-key)(\s+)([^\s\"',&}\]]+)"),
+    # FIX9-JARVIS: Digest auth carries response=/cnonce= hashes;
+    # the colon pattern ate only "Digest username=u,".
+    re.compile(r"(?i)(Authorization\s*:\s*Digest\s+)([^\n\r]+)"),
     # P25-AUTO-AGENT: signed-URL query secrets (?sig= / ?key=).
     re.compile(r"(?i)([?&](?:key|sig|signature))([=])"
                r"([^&\s\"',}\]]+)"),
@@ -145,11 +154,37 @@ _URL_USERINFO_RE = re.compile(r"(://[^\s/:@]+:)([^\s/@]+)(@)")
 def _is_secret_key(key: str) -> bool:
     segments = [s for s in re.split(
         r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])", key) if s]
-    lowered = [s.lower() for s in segments]
+    # FIX9-JARVIS: digit-suffixed names (password1, myPassword123,
+    # token2, cvv2, auth2) leaked — the journal regex knew some,
+    # the preview none. A trailing number is a sibling, not a
+    # different word ("author2" stays readable: author is no secret).
+    lowered = [s.lower().rstrip("0123456789") for s in segments]
     if any(segment in _SECRET_KEY_SEGMENTS for segment in lowered):
         return True
     joined = "".join(lowered)
     return any(part in joined for part in _SECRET_KEY_JOINED)
+
+
+_CARD_RE = re.compile(r"(?<!\d)(?:\d[ -]?){14,15}\d(?!\d)")
+
+
+def _scrub_card_numbers(text: str) -> str:
+    """FIX9-JARVIS: a bare Luhn-valid card number (grouped or not)
+    rode through preview/journal/telling; labelled card_number was
+    already secret. Luhn keeps order ids / timestamps readable."""
+    def _sub(m: re.Match) -> str:
+        digits = re.sub(r"\D", "", m.group(0))
+        if not 15 <= len(digits) <= 16:
+            return m.group(0)
+        total = 0
+        for i, ch in enumerate(reversed(digits)):
+            d = int(ch)
+            if i % 2 == 1:
+                d = d * 2 - 9 if d * 2 > 9 else d * 2
+            total += d
+        return "[redacted]" if total % 10 == 0 else m.group(0)
+
+    return _CARD_RE.sub(_sub, text)
 
 
 def _scrub_preview_text(text: str) -> str:
@@ -159,14 +194,24 @@ def _scrub_preview_text(text: str) -> str:
     from ..response_events import redact_secrets  # noqa: PLC0415, TID252
 
     text = redact_secrets(text)
+    text = _scrub_card_numbers(text)
     text = _URL_USERINFO_RE.sub(r"\1[redacted]\3", text)
     for pattern in _SECRET_IN_TEXT_RES:
         # FIX3-REL: the canonical scrub now keeps the label
         # (api_key=***REDACTED***); do not re-redact its marker
         # into a different spelling downstream.
         def _sub(m, _groups=pattern.groups):  # noqa: ANN001, ANN202
-            if "REDACTED" in m.group(_groups):
+            if "redacted" in m.group(_groups).lower():  # FIX9: own marker too
                 return m.group(0)
+            # FIX9-JARVIS: "password is required" / "token is
+            # expired" is a sentence, not a credential — the
+            # space/"is" forms only redact credential-shaped
+            # values (digit, mixed case, or long).
+            if _groups == 3 and m.group(2).strip() in ("is", ""):
+                value = m.group(3)
+                if value.isalpha() and value.islower() \
+                        and len(value) < 10:
+                    return m.group(0)
             if _groups == 3:
                 return m.group(1) + m.group(2) + "[redacted]"
             if m.group(2) == '"':

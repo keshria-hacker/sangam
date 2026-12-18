@@ -2884,6 +2884,14 @@ async def create_workflow_handler(  # noqa: PLR0911,PLR0913,PLR0917 — tool arg
         return {"error": "name, description and trigger must be text"}
     name, description, trigger = (name.strip(), description.strip(),
                                   trigger.strip() or "manual")
+    # FIX9-JARVIS: an overlong name was silently cut at storage and
+    # an unbounded description went to the drafting model whole
+    # (spend + context) — refuse plainly, night-queue precedent.
+    if len(name) > 200:
+        return {"error": "A workflow name is at most 200 characters."}
+    if len(description) > 8000:
+        return {"error": "A workflow description is at most 8000 "
+                         "characters; split it into steps."}
     key, key_error = _wf_clean_key(idempotency_key)
     if key_error:
         return {"error": key_error}

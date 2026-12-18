@@ -384,8 +384,15 @@ async def tell(  # noqa: PLR0913 — one telling's full identity
     if not prefs["sources"].get(source, True):
         return None, False, f"{source} tellings are switched off"
     moment = _naive_utc(now)
-    title = str(title or "")
-    body = str(body or "")
+    # FIX9-JARVIS: telling words are shown on the strip, spoken
+    # aloud and sent to a paired phone, yet title/body were stored
+    # verbatim — a job failure carrying api_key=… was told whole.
+    # The source row keeps the user's words; the telling copy is
+    # scrubbed (approval-preview precedent).
+    from .agent_runtime.approval import _scrub_preview_text
+
+    title = _scrub_preview_text(str(title or ""))
+    body = _scrub_preview_text(str(body or ""))
     key = _dedupe_key(user_id, str(dedupe_key))
     existing = (await db.execute(
         select(TellingEvent).where(TellingEvent.dedupe_key == key)
@@ -1039,12 +1046,14 @@ async def collect_sources(
 
 
 def event_out(event: TellingEvent) -> dict[str, Any]:
+    from .agent_runtime.approval import _scrub_preview_text
+
     return {
         "id": event.id,
         "source": event.source,
         "importance": event.importance,
-        "title": event.title,
-        "body": event.body,
+        "title": _scrub_preview_text(event.title or ""),
+        "body": _scrub_preview_text(event.body or ""),
         "surface": event.surface,
         "status": event.status,
         "repeat_count": event.repeat_count,
@@ -1068,7 +1077,11 @@ async def pending_events(db: Any, user_id: str) -> list[TellingEvent]:
 
 
 def _plain_lines(events: list[TellingEvent]) -> list[str]:
-    return [f"- {event.title}" + (f" — {event.body}" if event.body else "")
+    from .agent_runtime.approval import _scrub_preview_text
+
+    return [f"- {_scrub_preview_text(event.title or '')}"
+            + (f" — {_scrub_preview_text(event.body)}"
+               if event.body else "")
             for event in events]
 
 
@@ -1128,7 +1141,10 @@ async def digest(
             speakable.append(event)
     speak_text = ""
     if speakable:
-        titles = "; ".join(event.title for event in speakable[:3])
+        from .agent_runtime.approval import _scrub_preview_text
+
+        titles = "; ".join(_scrub_preview_text(event.title or "")
+                           for event in speakable[:3])
         more = len(speakable) - 3
         speak_text = titles + (f"; and {more} more waiting for you." if more > 0 else ".")
 
