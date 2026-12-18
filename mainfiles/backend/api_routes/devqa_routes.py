@@ -143,7 +143,10 @@ async def resume_workflow_run(workflow_id: str, run_id: str, payload: ResumeIn,
 @router.post("/devqa/spec/constitution/check")
 async def check_constitution(payload: AnyIn, user=Depends(get_current_user)):
     d = payload.data()
-    return devqa.constitution_check(d.get("plan") or "", d.get("constitution") or "")
+    try:
+        return devqa.constitution_check(d.get("plan") or "", d.get("constitution") or "")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/devqa/spec/mvp-order")
@@ -190,7 +193,10 @@ async def crawl_chunk(payload: AnyIn, user=Depends(get_current_user)):
 
 @router.post("/devqa/crawl/link-graph")
 async def crawl_link_graph(payload: AnyIn, user=Depends(get_current_user)):
-    return devqa.link_graph(payload.data().get("pages") or [])
+    try:
+        return devqa.link_graph(payload.data().get("pages") or [])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------- security
@@ -210,24 +216,38 @@ async def scope_check(payload: AnyIn, user=Depends(get_current_user)):
         scope = devqa.validate_scope_file(d.get("scope") or {})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"target": d.get("target"), "allowed": devqa.scope_allows(d.get("target") or "", scope)}
+    try:
+        allowed = devqa.scope_allows(d.get("target") or "", scope)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"target": d.get("target"), "allowed": allowed}
 
 
 @router.post("/devqa/security/findings/dedup")
 async def findings_dedup(payload: AnyIn, user=Depends(get_current_user)):
-    return {"findings": devqa.dedup_findings(payload.data().get("findings") or [])}
+    try:
+        return {"findings": devqa.dedup_findings(payload.data().get("findings") or [])}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/devqa/security/findings/cvss-guard")
 async def findings_cvss_guard(payload: AnyIn, user=Depends(get_current_user)):
-    errors = devqa.cvss_guard(payload.data().get("finding") or {})
+    try:
+        errors = devqa.cvss_guard(payload.data().get("finding") or {})
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"valid": not errors, "errors": errors}
 
 
 @router.post("/devqa/security/coverage")
 async def security_coverage(payload: AnyIn, user=Depends(get_current_user)):
     d = payload.data()
-    return devqa.coverage(int(d.get("discovered") or 0), int(d.get("probed") or 0))
+    try:
+        return devqa.coverage(int(d.get("discovered") or 0), int(d.get("probed") or 0))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422,
+                            detail="discovered and probed must be whole numbers") from exc
 
 
 @router.post("/devqa/security/gates")
@@ -246,7 +266,10 @@ async def security_checklist(phase: str, user=Depends(get_current_user)):
 
 @router.post("/devqa/security/categories/reject")
 async def security_categories(payload: AnyIn, user=Depends(get_current_user)):
-    rejected = devqa.reject_excluded_categories(payload.data().get("categories") or [])
+    try:
+        rejected = devqa.reject_excluded_categories(payload.data().get("categories") or [])
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"rejected": rejected,
             "import_allowed": not rejected,
             "note": "Any excluded category rejects the whole import."}
@@ -255,7 +278,11 @@ async def security_categories(payload: AnyIn, user=Depends(get_current_user)):
 @router.post("/devqa/security/tools/availability")
 async def security_tools(payload: AnyIn, user=Depends(get_current_user)):
     entries = payload.data().get("tools") or []
-    return {"tools": devqa.tool_availability(entries, shutil.which),
+    try:
+        tools = devqa.tool_availability(entries, shutil.which)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"tools": tools,
             "note": "Missing tools are reported with install hints; Sangam never installs them."}
 
 
@@ -290,13 +317,20 @@ async def qa_replay_diff(payload: AnyIn, user=Depends(get_current_user)):
 @router.post("/devqa/qa/js-lint")
 async def qa_js_lint(payload: AnyIn, user=Depends(get_current_user)):
     d = payload.data()
-    return {"findings": devqa.lint_js_source(d.get("source") or "", d.get("filename") or ""),
+    try:
+        findings = devqa.lint_js_source(d.get("source") or "", d.get("filename") or "")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"findings": findings,
             "note": "Findings only — this endpoint never rewrites code."}
 
 
 @router.post("/devqa/qa/suite-report")
 async def qa_suite_report(payload: AnyIn, user=Depends(get_current_user)):
-    return devqa.suite_report(payload.data().get("counts") or {})
+    try:
+        return devqa.suite_report(payload.data().get("counts") or {})
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/devqa/qa/test-tags")
