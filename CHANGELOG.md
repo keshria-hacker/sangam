@@ -1,5 +1,28 @@
 # Sangam changelog
 
+## Fix-and-perfect round 7 — FIX7-JARVIS (2026-12-18)
+- Jarvis/agent-harness hunt, phases stopped, no new
+  features/tools/settings (94 tools), counts 729/4/0, local only,
+  no push. 19 numbered defects: longest-alias open intents
+  ("video and audio" pure, "start page" resolves; backend +
+  frontend mirror); instant reminders with unsupported stated
+  times fall through instead of saving no-time; destructive-bash
+  dot/home/system-target, flag-order, git -C/force-after-branch/
+  +refs-heads and device-writer bypasses (scoped paths stay
+  allowed); approval reasons scrubbed; identical idempotent
+  mutations batch-deduped and duplicate Undo no longer acts on
+  the original; handler errors plain words; timeout messages
+  name the effective bound; secret scrub code/link/signed-url/
+  financial siblings in preview + journal; workflow/automation
+  undo refills scrubbed secrets or refuses plainly, redacted
+  placeholders refused on workflow save; workflow idempotency
+  scopes bind the payload; delegation/workflow waits use
+  deadlines; telling prefs salvage per-field; morning-report
+  signature over title/detail and told-count honesty; local
+  models never billable by case/catalog price and negative
+  estimates cannot slip under a hard cap. Record
+  `docs/planning/fix7/FIX7-JARVIS.md`.
+
 ## Fix-and-perfect round 6 — FIX6-CHAT (2026-12-18)
 - Chat/voice/composer hunt, no new features, counts 729/4/0, 27
   numbered defects: multi-tab draft merge (baseline + versions +
