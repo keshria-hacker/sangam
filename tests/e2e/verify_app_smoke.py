@@ -98,8 +98,14 @@ def _close_inspector(page):
     """A toast's dismiss button can sit over the inspector close and
     hovering it pauses auto-dismiss; clear toasts first, as a user
     dismissing the notification would."""
-    for toast_close in page.locator('.toast-close').all():
-        toast_close.click()
+    for _ in range(10):
+        toast_closes = page.locator('.toast-close')
+        if not toast_closes.count():
+            break
+        try:
+            toast_closes.first.click(timeout=2000)
+        except Exception:
+            break
     page.get_by_role('button', name='Close inspector').click()
 
 
