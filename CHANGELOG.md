@@ -1,5 +1,19 @@
 # Sangam changelog
 
+## Fix-and-perfect round 7 COMPLETE (2026-12-18)
+- Fix-and-perfect round 7 COMPLETE (2026-12-18; phases stopped, 83 numbered defects/fix groups merged (chat/voice 33, Jarvis 19, screens 7, speed 5, reliability 4, security 12, blackbox 3) + seam fixes (advisor providers user_id NameError, undo workflow-definition RecursionError guard, doctor router include idempotent under module reload, parseSSE final-frame acceptance opt-in for chat only so agent/team truncation detection stays strict, pasted-file upload keeps placeholder name, shape/first-load/OpenAPI pins re-based to measured truth), milestone 9,731 passed-equivalent / 0 genuine / 112 skipped of 9,868 collected (24 round-robin sections over 726 top-level files + integration reconciled: raw 9,701 passed / 55 failed / 112 skipped — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 30 seam/shape failures fixed and delta-verified; no single green full run claimed), browser tabs 406 + smoke 155 PASS (561), gates green (slop 0 FAIL/1 WARN, icons, skills 46, reference 95, ruff tests clean, frontend 186 modules parse + link, duplication route duplicates=0), shape 1,352 endpoint rows / 111 route modules / 1,282 protected + 18 public router routes / 2,374 OpenAPI paths / 188 tables / Alembic 75 (head `f7sec1a2b3c4`) / 186 JS / 730 test files (726 top-level) / 30 tabs / 94 tools / 181 settings / first-load 452,280 B gz source (319,548 B served wire; budget 455,000), counts 729/4/0, local only, no push, owner retest pending; UIUX + submission + customer-requirements batches pending merge by coordinator, who will amend final numbers).
+- Seam fixes: advisor providers endpoint no longer 500s
+  (benchmark owner scope), undo of a workflow definition with a
+  deeply nested stored blob refuses plainly instead of crashing,
+  doctor routes register once even under module reload, SSE
+  final-frame acceptance is chat-only (agent/team truncated
+  streams still fail honestly), pasted files upload under their
+  placeholder name with extension.
+- Honest remaining: owner retest pending, no push; UIUX /
+  submission / customer batches pending coordinator merge;
+  cold local-model first reply seconds-scale; wake word not
+  shipped (SG-0676 Partial). No zero-defect claim.
+
 ## Fix-and-perfect round 7 — FIX7-JARVIS (2026-12-18)
 - Jarvis/agent-harness hunt, phases stopped, no new
   features/tools/settings (94 tools), counts 729/4/0, local only,

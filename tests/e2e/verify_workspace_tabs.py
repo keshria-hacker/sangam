@@ -818,7 +818,7 @@ def verify_chat_history_ordering(page, url):
     page.evaluate('''async () => {
         const originalFetch = window.fetch;
         window.fetch = () => Promise.resolve(new Response(JSON.stringify({
-            file_id: 'binary-fixture', size_bytes: 5, preview: 'Extracted <b>document</b> text',
+            file_id: 'b1b2c3d4e5f6', size_bytes: 5, preview: 'Extracted <b>document</b> text',
         })));
         try { await chat.handleFileSelection([new File(['%PDF-'], 'report.pdf')]); }
         finally { window.fetch = originalFetch; }
@@ -1486,7 +1486,7 @@ def verify_chat_attachment_drop(page, url):
         window.chatState = await import('/js/core/state.js');
         initChatEvents();
         window.uploads = 0;
-        window.fetch = async () => new Response(JSON.stringify({file_id: 'fixture-' + ++window.uploads}));
+        window.fetch = async () => new Response(JSON.stringify({file_id: 'f' + String(++window.uploads).padStart(11, '0')}));
     }''')
     composer = page.locator('#composer')
     assert composer.evaluate('''root => {
@@ -15664,11 +15664,25 @@ def verify_perf_long_run_heap(page, url):
       await runGeneration(-1); // warmup
       await runGeneration(-2);
       await new Promise(r => setTimeout(r, 300));
+      // FIX7 seam: in the full run this page has lived through
+      // hundreds of checks; background timers/polls from earlier
+      // checks allocate during any single measurement window and
+      // read as ~7MB "growth" with zero leak (standalone: 0.5MB).
+      // Measure steady state: a first batch absorbs that churn,
+      // the second batch is the leak proof.
+      for (let n = 0; n < 20; n++) await runGeneration(n);
+      await new Promise(r => setTimeout(r, 500));
       const before = heap();
       let clean = 0;
-      for (let n = 0; n < 20; n++) if (await runGeneration(n)) clean++;
-      await new Promise(r => setTimeout(r, 500)); // settle: let the collector run
-      const after = heap();
+      for (let n = 20; n < 40; n++) if (await runGeneration(n)) clean++;
+      // Settle + min-of-samples: on a loaded machine the collector
+      // may not run inside a single 500ms window, and one sample
+      // then reads uncollected garbage as growth.
+      let after = Infinity;
+      for (let s = 0; s < 6; s++) {
+        await new Promise(r => setTimeout(r, 500));
+        after = Math.min(after, heap());
+      }
       return {before, after, growthMB: Math.round((after - before) / 104857.6) / 10,
               generations: 20, clean};
     }''')

@@ -621,12 +621,12 @@ def test_current_shape_pointers_match_measured_tree():
     # history.
     for needle in ("693 test files", "(687 top-level)", "426,415 B",
                    "102/1,303", "86.39%",
-                   # FIX5 seam: round-5 close shape pointers.
-                   "716 test files", "(710 top-level)", "441,750 B",
-                   "9,554 passed-equivalent"):
+                   # FIX7 seam: round-7 close shape pointers.
+                   "730 test files", "(726 top-level)", "452,280 B",
+                   "9,731 passed-equivalent"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
-    assert "Latest milestone (fix-and-perfect round 5 complete," in arch
+    assert "Latest milestone (fix-and-perfect round 7 complete," in arch  # FIX7 seam
     assert "Latest milestone (Phase 51 close," in arch
     assert "9,219 passed-equivalent" in arch
     # Beginner cold-open truth (WB-STARTUP): browser auto-opens, one
@@ -668,11 +668,11 @@ def test_current_shape_pointers_match_measured_tree():
     # P33-DOCS: the pointers the Phase 32 consolidation missed must
     # not lag again (ARCH schema section + runbook Alembic/tables sat
     # at Phase 30, audit/design/credits pointers at Phase 31).
-    assert "74 revisions, single head `f6rel1a2b3c4`" in arch  # FIX6-REL
+    assert "75 revisions, single head `f7sec1a2b3c4`" in arch  # FIX7-SEC
     assert "full 188-table metadata" in arch
     assert "69 revisions, single head `p47tell1a2b3`" not in arch
-    assert "74 Alembic revisions, 188 tables" in runbook
-    assert "single head `f6rel1a2b3c4`) is a verified mirror" in runbook  # FIX6-REL
+    assert "75 Alembic revisions, 188 tables" in runbook
+    assert "single head `f7sec1a2b3c4`) is a verified mirror" in runbook  # FIX7-SEC
     assert "p47tell1a2b3" not in runbook
     # P34-DOCS/P35-DOCS: same lag class each phase (frozen-audit and
     # repo-coverage pointers, notices/register/design/credits sat a

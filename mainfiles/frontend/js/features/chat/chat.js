@@ -2103,7 +2103,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         const form = new FormData();
         // FIX7-CHAT: compressed JPEG bytes went up under the .png
         // name; the uploaded name must match the actual bytes.
-        form.append('file', uploadFile, uploadFile.name || placeholder.name);
+        // FIX7 seam: an uncompressed paste keeps the placeholder
+        // name — the raw clipboard File is named 'clipboard' with
+        // no extension and the server rightly rejects it.
+        form.append('file', uploadFile,
+          uploadFile === file ? placeholder.name : uploadFile.name);
         const endpoint = placeholder.isImage ? '/media/upload' : '/files';
         const res = await apiFetch(endpoint, { method: 'POST', body: form });
         const data = await res.json();
