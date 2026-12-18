@@ -155,6 +155,7 @@ html{transition:background var(--dur-med) var(--ease);}
   --bg-hover:#EFE7D6;
   --bg-active:#E9DFCB;
   --border:#DFD3BC; /* soft pencil line */
+  --border-control:#7D6E52; /* field boundary, >=3:1 on every paper ground (FIX11-UI) */
   --border-strong:#C4B28F;
   --border-soft:#EAE0CC;
   --text-primary:#262019;     /* ink brown */
@@ -225,6 +226,7 @@ html{transition:background var(--dur-med) var(--ease);}
   --bg-hover:#302B23;
   --bg-active:#353027;
   --border:#3D382E;
+  --border-control:#978A72; /* field boundary, >=3:1 on every ink ground (FIX11-UI) */
   --border-strong:#554E3E;
   --border-soft:#2E2A22;
   --text-primary:#EFE7D8; /* warm chalk white */
@@ -1837,7 +1839,7 @@ server auto-selected for the Code path or the artifact workspace. */
   --surface-raised:#141414; --bg-elevated:#161616; --bg-elevated-2:#242424; --bg-elevated-3:#333;
   --bg-hover:#262626; --bg-active:#333; --input-bg:#000; --user-bubble:#262626;
   --text-primary:#fff; --text-secondary:#f0f0f0; --text-tertiary:#d5d5d5; --text-disabled:#a8a8a8;
-  --border:#a0a0a0; --border-soft:#707070; --border-strong:#c8c8c8; --accent:#8bdcff; --accent-rgb:139,220,255;
+  --border:#a0a0a0; --border-control:#a0a0a0; --border-soft:#707070; --border-strong:#c8c8c8; --accent:#8bdcff; --accent-rgb:139,220,255;
   --accent-soft:#b8ecff; --on-accent:#000; --focus-ring:rgba(139,220,255,.9);
 }
 body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-motion] *::after{
@@ -6912,3 +6914,39 @@ body[data-code-theme="github-dark"]{
 .nb-source-picker{border:1px solid var(--border);border-radius:var(--radius-sm);
   padding:var(--space-6);margin-bottom:var(--space-5);background:var(--bg-surface);}
 body[data-code-theme] .code-block{color:var(--hljs-color);}
+
+/* FIX11-UI: non-text contrast (WCAG 1.4.11). Measured form-control
+   borders 1.09-1.75:1 in light/dark/oled (71-88 fields per theme):
+   the hairline that organises panels cannot also be the only sign
+   of where to type. Fields, the composer and switch tracks take the
+   --border-control pencil line (>=3:1 on every ground); panel
+   hairlines stay soft. Border colour only, so borderless fields
+   inside pill/composer containers stay borderless. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not([type="submit"]):not([type="button"]),
+select,textarea{border-color:var(--border-control,var(--border-strong))!important;}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)!important;}
+input[aria-invalid="true"],select[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--danger)!important;}
+.composer{border-color:var(--border-control,var(--border-strong));}
+.composer:focus-within{border-color:var(--accent);}
+.switch-track{border-color:var(--border-control,var(--border-strong));}
+.switch-thumb{border:1px solid var(--border-control,var(--border-strong));}
+input[type="range"]{accent-color:var(--accent);}
+/* FIX11-UI: selected / keyboard-highlighted rows were a background
+   tint only (~1.1:1) — a sighted keyboard user could lose the row.
+   A calm inset pencil line names the current row in every theme. */
+.segmented button.active,.sp-cat.active,.popover-option.selected,
+.create-new-menu button.selected,.trigger-menu .slash-item.active,
+.palette-item.selected,.model-option.selected,
+.sg-segment[aria-pressed="true"]{
+  box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}
+/* FIX11-UI: toasts sat on the chrome (measured y=14 covering the
+   phone topbar 0-55px and tab strip to 106px; dismiss overlapped
+   the notifications bell 33x19px). They now land below the chrome
+   so tabs, bell and new-tab stay tappable while a notice shows. */
+.toast-container{top:60px;}
+@media (max-width:900px){
+  .toast-container{top:calc(112px + env(safe-area-inset-top));}
+}
+/* FIX11-UI: sidebar resize focus was a 2px 55%-accent line
+   (~2.2:1 on paper); full accent, 3px, like the panel divider. */
+.sidebar-resize:focus-visible::after{width:3px;background:var(--accent);}

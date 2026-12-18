@@ -72,6 +72,7 @@ export function matchTrigger(beforeCursor) {
            start: beforeCursor.length - match[2].length - 1 };
 }
 
+let triggerMenuSeq = 0;
 export function initComposerTriggers(textarea, signal, {
   onModel, onUrl, onReference,
 } = {}) {
@@ -80,6 +81,7 @@ export function initComposerTriggers(textarea, signal, {
   const composer = textarea.closest('.composer') || textarea.parentElement;
   const menu = document.createElement('div');
   menu.className = 'trigger-menu hidden';
+  menu.id = `triggerMenu-${++triggerMenuSeq}`;
   menu.setAttribute('role', 'listbox');
   menu.setAttribute('aria-label', 'Composer triggers');
   composer.appendChild(menu);
@@ -91,18 +93,27 @@ export function initComposerTriggers(textarea, signal, {
   let active = 0;
   let current = null;
 
-  function close() { menu.classList.add('hidden'); menu.innerHTML = ''; items = []; current = null; }
+  function close() {
+    menu.classList.add('hidden'); menu.innerHTML = ''; items = []; current = null;
+    if (textarea.getAttribute('aria-controls') === menu.id) {
+      textarea.removeAttribute('aria-controls');
+      textarea.removeAttribute('aria-activedescendant');
+    }
+  }
   function render() {
     if (!items.length) { close(); return; }
     active = Math.max(0, Math.min(active, items.length - 1));
     menu.innerHTML = items.map((item, i) => `
-      <button type="button" class="slash-item${i === active ? ' active' : ''}" role="option"
+      <button type="button" class="slash-item${i === active ? ' active' : ''}" role="option" tabindex="-1"
+        id="${menu.id}-option-${i}"
         aria-selected="${i === active}" data-idx="${i}">
         <span><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.desc || '')}</small></span>
         <span class="slash-item-label">${escapeHtml(item.kind)}</span>
       </button>`).join('')
       + '<div class="slash-hint">↑↓ navigate · Enter select · Esc close</div>';
     menu.classList.remove('hidden');
+    textarea.setAttribute('aria-controls', menu.id);
+    textarea.setAttribute('aria-activedescendant', `${menu.id}-option-${active}`);
     menu.querySelectorAll('.slash-item').forEach((btn) => {
       btn.addEventListener('mousedown', (e) => {
         e.preventDefault(); run(items[Number(btn.dataset.idx)]);

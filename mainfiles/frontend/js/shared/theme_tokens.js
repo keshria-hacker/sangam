@@ -72,6 +72,7 @@ export const THEME_TOKENS = [
   // Borders
   { name: '--border', label: 'Border', kind: 'color', group: 'borders', description: 'Default borders and dividers.' },
   { name: '--border-strong', label: 'Strong border', kind: 'color', group: 'borders', description: 'Emphasised borders.' },
+  { name: '--border-control', label: 'Field border', kind: 'color', group: 'borders', description: 'Outline around boxes you type or choose in. Keep it clearly visible against the background.' },
   { name: '--border-soft', label: 'Soft border', kind: 'color', group: 'borders', description: 'Subtle borders and dividers.' },
   { name: '--focus-ring', label: 'Keyboard focus outline', kind: 'color', group: 'borders', description: 'Outline shown around the control you reached with the keyboard.' },
   { name: '--scrollbar', label: 'Scrollbar', kind: 'color', group: 'borders', description: 'The scrollbar thumb colour.' },

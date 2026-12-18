@@ -293,7 +293,7 @@ function ensurePalette() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || paletteEl.classList.contains('hidden')) return;
     const focusable = Array.from(paletteEl.querySelectorAll(
-      'input:not([disabled]), button:not([disabled])')).filter((el) => el.offsetParent !== null || el === document.activeElement);
+      'input:not([disabled]), button:not([disabled]):not([tabindex="-1"])')).filter((el) => el.offsetParent !== null || el === document.activeElement);
     if (!focusable.length) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
@@ -338,8 +338,10 @@ function renderList(query = '') {
     return;
   }
   input.setAttribute('aria-activedescendant', `palette-option-${selectedIndex}`);
+  // FIX11-UI: options are not Tab stops (61 measured) — the input
+  // owns focus, arrows move aria-activedescendant, click still runs.
   list.innerHTML = visibleActions.map((a, i) => `
-    <button class="palette-item${i === selectedIndex ? ' selected' : ''}" type="button"
+    <button class="palette-item${i === selectedIndex ? ' selected' : ''}" type="button" tabindex="-1"
             id="palette-option-${i}" data-idx="${i}" role="option" aria-selected="${i === selectedIndex}">
       <span>${escapeHtml(a.label)}</span>
       ${a.hint ? `<kbd>${escapeHtml(a.hint)}</kbd>` : ''}

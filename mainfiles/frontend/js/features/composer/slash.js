@@ -84,6 +84,7 @@ async function openSettings() {
 }
 
 
+let slashMenuSeq = 0;
 export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   if (!textarea?.isConnected || signal?.aborted || textarea.dataset.slashInit === '1') return;
   textarea.dataset.slashInit = '1';
@@ -92,6 +93,7 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
   const composer = textarea.closest('.composer') || textarea.parentElement;
   const menu = document.createElement('div');
   menu.className = 'slash-menu hidden';
+  menu.id = `slashMenu-${++slashMenuSeq}`;
   menu.setAttribute('role', 'listbox');
   menu.setAttribute('aria-label', 'Slash commands');
   composer.appendChild(menu);
@@ -109,19 +111,29 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     menu.innerHTML = '';
     items = [];
     tokenStart = -1;
+    // FIX11-UI: hand the textarea its plain name back.
+    if (textarea.getAttribute('aria-controls') === menu.id) {
+      textarea.removeAttribute('aria-controls');
+      textarea.removeAttribute('aria-activedescendant');
+    }
   }
 
   function render() {
     if (!items.length) { close(); return; }
     active = Math.max(0, Math.min(active, items.length - 1));
     menu.innerHTML = items.map((c, i) => `
-      <button type="button" class="slash-item${i === active ? ' active' : ''}" role="option"
+      <button type="button" class="slash-item${i === active ? ' active' : ''}" role="option" tabindex="-1"
+        id="${menu.id}-option-${i}"
         aria-selected="${i === active}" data-cmd="${escapeHtml(c.cmd)}">
         <span><strong>/${escapeHtml(c.cmd)}</strong><small>${escapeHtml(c.desc)}</small></span>
         <span class="slash-item-label">${escapeHtml(c.label)}</span>
       </button>`).join('') +
       `<div class="slash-hint">↑↓ navigate · Enter select · Esc close</div>`;
     menu.classList.remove('hidden');
+    // FIX11-UI: the textarea owns focus; name the highlighted option
+    // for screen readers (24 tabbable options, no announcement before).
+    textarea.setAttribute('aria-controls', menu.id);
+    textarea.setAttribute('aria-activedescendant', `${menu.id}-option-${active}`);
     menu.querySelectorAll('.slash-item').forEach((btn) => {
       btn.addEventListener('mousedown', (e) => {
         // mousedown, not click: the textarea would lose focus (and the

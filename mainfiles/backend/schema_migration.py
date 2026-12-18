@@ -337,7 +337,8 @@ _RESERVED_BINDINGS = frozenset({
 _FKEY_RE = re.compile(r"^f([1-9]|1[0-2])$")
 
 # FIN-1 (D-FIN-1-1) grouped set, 41 tokens; P38-CUSTOMIZE adds 8 visible
-# surfaces (input/bubble/composer/glass/focus/scrollbar/danger pair) — 49. Must match
+# surfaces (input/bubble/composer/glass/focus/scrollbar/danger pair) — 49;
+# FIX11-UI adds --border-control (field boundary) — 50. Must match
 # shared/theme_tokens.js THEME_TOKENS key-for-key (kind-for-kind); the
 # drift test pins it. Syntax palette (--hljs-*) stays preset-linked
 # (D-FIN-2); type/spacing/layout tokens stay internal (D-P0X-3).
@@ -355,6 +356,7 @@ _THEME_TOKENS = {
     "--text-tertiary": "color", "--text-disabled": "color",
     # Borders
     "--border": "color", "--border-strong": "color", "--border-soft": "color",
+    "--border-control": "color",
     "--focus-ring": "color", "--scrollbar": "color",
     # Semantic
     "--success": "color", "--success-soft": "color",
