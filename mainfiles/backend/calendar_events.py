@@ -1040,16 +1040,33 @@ async def upsert_imported_events(db, user_id: str, payloads: list[dict], *,
         values = normalise_event_payload(
             {k: v for k, v in payload.items() if k != "external_uid"})
         existing = None
+        own_export = False
         if uid:
             seen_uids.add(uid)
             existing = (await db.execute(select(CalendarEvent).where(
                 CalendarEvent.user_id == user_id,
                 CalendarEvent.external_uid == uid))).scalars().first()
+            if existing is None and uid.startswith("sangam-") \
+                    and uid.endswith("@sangam"):
+                # FIX8-CUSTOMER: our own export writes UID
+                # sangam-{event_id}@sangam for manual events (which
+                # carry no external_uid), so re-importing that export
+                # into the same account duplicated every event instead
+                # of deduping by UID as documented. Resolve the id.
+                own = await db.get(CalendarEvent, uid[7:-7])
+                if own is not None and own.user_id == user_id:
+                    existing = own
+                    own_export = True
         if existing is not None:
+            if own_export and not values.get("color"):
+                # Colour is not carried by iCal; a round-trip of our
+                # own export must not wipe it.
+                values["color"] = existing.color
             for key, value in values.items():
                 setattr(existing, key, value)
-            existing.source = source
-            existing.subscription_id = subscription_id
+            if not own_export:
+                existing.source = source
+                existing.subscription_id = subscription_id
             updated += 1
         else:
             db.add(CalendarEvent(
