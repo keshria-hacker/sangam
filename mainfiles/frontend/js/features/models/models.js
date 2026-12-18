@@ -44,6 +44,9 @@ export async function readModelCatalog(previous, options) {
   if (!Array.isArray(entries)) throw new Error('Invalid model catalog response.');
   const listed = entries.filter((model) => typeof model?.id === 'string' && model.id);
   const incomplete = new Set((response.headers.get('X-Sangam-Incomplete-Providers') || '').split(',').filter(Boolean));
+  // FIX6-SPEED: server answered from its short-lived cache while a
+  // refresh runs in the background — say so plainly in the picker.
+  const stale = response.headers.get('X-Sangam-Models-Stale') === '1';
   const listedIds = new Set(listed.map((model) => model.id));
   const retained = previous.filter((model) => incomplete.has(model.provider) && !listedIds.has(model.id))
     .map((model) => ({ ...model, catalogStale: true }));
@@ -51,7 +54,7 @@ export async function readModelCatalog(previous, options) {
   // Ollama is optional. Report an outage when this catalog has Ollama entries to recover.
   const partial = [...incomplete].some((provider) => provider !== 'ollama')
     || (incomplete.has('ollama') && models.some((model) => model.provider === 'ollama'));
-  return { models, partial };
+  return { models, partial, stale };
 }
 
 function setCatalogState(state) {
@@ -148,9 +151,9 @@ export async function loadProvidersAndModels() {
   void loadProviderStatus();
 
   try {
-    const { models, partial } = await readModelCatalog(getModels(), options);
+    const { models, partial, stale } = await readModelCatalog(getModels(), options);
     if (request.signal.aborted) return;
-    setCatalogState(partial ? 'partial' : 'ready');
+    setCatalogState(partial ? 'partial' : stale ? 'stale' : 'ready');
     setModels(models);
 
     if (!models.length) {
@@ -414,7 +417,7 @@ export function renderModelList(filter = '') {
   list.innerHTML = '';
   if (catalogState === 'stale' || catalogState === 'error' || catalogState === 'partial') {
     const notice = catalogState === 'partial' ? PARTIAL_CATALOG_NOTICE
-      : catalogState === 'stale' ? 'Refresh failed. Showing the last loaded catalog.' : 'The model catalog could not load.';
+      : catalogState === 'stale' ? 'Showing the last loaded catalog while it refreshes.' : 'The model catalog could not load.';
     list.innerHTML = `<p role="status" class="no-results">${notice}</p>
       <button type="button" class="btn-secondary" data-retry-models>Retry model catalog</button>`;
     list.querySelector('[data-retry-models]').addEventListener('click', () => {
@@ -574,7 +577,7 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
       (_pinned.includes(b.id) ? 1 : 0) - (_pinned.includes(a.id) ? 1 : 0));
     list.replaceChildren();
     const status = catalogState === 'loading' ? (choices.length ? 'Refreshing model catalog…' : 'Loading models…')
-      : catalogState === 'stale' ? 'Refresh failed. Showing the last loaded catalog.'
+      : catalogState === 'stale' ? 'Showing the last loaded catalog while it refreshes.'
         : catalogState === 'partial' ? PARTIAL_CATALOG_NOTICE
           : catalogState === 'error' ? 'The model catalog could not load.'
           : choices.length ? '' : 'No selectable models. Link a provider in Settings or start Ollama.';

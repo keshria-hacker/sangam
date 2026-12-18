@@ -2,6 +2,9 @@
 api_routes/models_routes.py — model catalogue endpoints.
 """
 import asyncio
+import hashlib
+import json
+import time
 
 # P34-PERF: fit registers BEFORE models on every load path (lazy
 # prefix, backend.api.__getattr__, direct import): its literal
@@ -18,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import llm
 from ..auth import get_current_user
 from ..config import settings
-from ..database import get_db
+from ..database import AsyncSessionLocal, get_db
 from ..providers.anthropic import anthropic_chat_capabilities, anthropic_chat_context_window
 from ..providers.deepseek_models import DEEPSEEK_CONTEXT_WINDOW, deepseek_chat_capabilities, deepseek_chat_slug
 from ..providers.gemini import (
@@ -71,13 +74,18 @@ def _to_model_info(model) -> ModelInfo:
     )
 
 
-def _models_response(models, incomplete, request, response):
-    """FIX2-PERF: the catalogue is fetched on every boot / picker open
-    and shipped in full even when unchanged. It still probes live
-    (freshness unchanged); an unchanged answer revalidates 304/0 B.
-    The incomplete-providers header rides both answers."""
-    extra = ({"X-Sangam-Incomplete-Providers": ",".join(sorted(incomplete))}
-             if incomplete else None)
+def _models_response(models, incomplete, request, response, stale=False):
+    """FIX2-PERF: an unchanged catalogue revalidates 304/0 B.
+    FIX6-SPEED: the catalogue itself is cached (below); a
+    stale-while-revalidate answer says so plainly in
+    ``X-Sangam-Models-Stale: 1`` so the picker can label it instead
+    of pretending it just probed. Headers ride both answers."""
+    extra = {}
+    if incomplete:
+        extra["X-Sangam-Incomplete-Providers"] = ",".join(sorted(incomplete))
+    if stale:
+        extra["X-Sangam-Models-Stale"] = "1"
+    extra = extra or None
     if request is None:
         if extra:
             response.headers.update(extra)
@@ -86,6 +94,111 @@ def _models_response(models, incomplete, request, response):
         request, [m.model_dump(mode="json") for m in models],
         extra_headers=extra)
 
+
+
+# FIX6-SPEED: GET /models probed every linked provider live on
+# every boot and every picker open — the slowest cloud catalogue
+# (or its timeout) gated the model list, repeatedly, for an answer
+# that changes when a key is added/removed or a model is pulled.
+# Cache per user with a fingerprint of everything that changes the
+# answer (own provider keys, env keys, local/gateway endpoints,
+# inaccessible set, combos/aliases settings): a key change is a
+# different fingerprint, so it is never served the old catalogue.
+# Fresh for 30 s; then stale-while-revalidate for 120 s (answer
+# now, labelled stale, one background refresh); after that the
+# caller waits for the single-flight refresh. Concurrent callers
+# share one probe. Internal list_models callers are untouched.
+_CATALOG_FRESH_SECONDS = 30.0
+_CATALOG_STALE_SECONDS = 120.0
+_CATALOG_CACHE_MAX = 8
+_catalog_cache: dict[str, tuple[float, list, frozenset]] = {}
+_catalog_inflight: dict[str, asyncio.Task] = {}
+
+
+def reset_model_catalog_cache() -> None:
+    """Forget cached catalogues (tests; provider-key changes are
+    already fingerprint-visible, this is the hard reset)."""
+    _catalog_cache.clear()
+
+
+async def _catalog_fingerprint(db, user_id: str) -> str | None:
+    """Hash of the inputs that change this user's catalogue.
+
+    Returns None when the inputs cannot be read — the caller then
+    probes live, exactly as before caching. Key material is only
+    ever hashed, never stored or logged.
+    """
+    try:
+        from ..models import UserPreference
+        from ..providers.inaccessible import _inaccessible_models
+        from ..providers.key_resolver import get_db_keys, get_static_env_key
+        from ..providers.mock_provider import mock_enabled
+
+        db_keys = await get_db_keys(db, user_id=user_id)
+        env_keys = {
+            pid: get_static_env_key(pid)
+            for pid in ("openai", "anthropic", "nvidia", "together", "groq",
+                        "openrouter", "deepseek", "mistral", "gemini",
+                        "gateway", "azure")
+        }
+        pref = await db.get(UserPreference, user_id)
+        settings_json = getattr(pref, "settings_json", None) if pref else None
+        virtual = {}
+        if isinstance(settings_json, str) and settings_json:
+            parsed = json.loads(settings_json)
+            if isinstance(parsed, dict):
+                virtual = {k: parsed.get(k) for k in ("modelCombos", "modelAliases")}
+        material = repr((
+            user_id, sorted(db_keys.items()),
+            sorted((k, v) for k, v in env_keys.items() if v),
+            settings.OLLAMA_BASE_URL, settings.GATEWAY_BASE_URL,
+            sorted(_inaccessible_models), mock_enabled(), virtual,
+        ))
+        return hashlib.sha256(material.encode()).hexdigest()
+    except Exception:  # noqa: BLE001 — unreadable inputs: probe live
+        return None
+
+
+async def _refresh_catalog(key: str, user_id: str) -> tuple[list, frozenset]:
+    """One live probe (own session: background refresh outlives the
+    request that triggered it), stored under ``key``."""
+    async with AsyncSessionLocal() as session:
+        models, incomplete = await _fetch_catalog(session, user_id)
+    if len(_catalog_cache) >= _CATALOG_CACHE_MAX and key not in _catalog_cache:
+        _catalog_cache.clear()
+    _catalog_cache[key] = (time.monotonic(), models, frozenset(incomplete))
+    return models, frozenset(incomplete)
+
+
+def _schedule_catalog_refresh(key: str, user_id: str) -> asyncio.Task:
+    task = _catalog_inflight.get(key)
+    if task is None or task.done():
+        task = asyncio.get_running_loop().create_task(
+            _refresh_catalog(key, user_id))
+        _catalog_inflight[key] = task
+        task.add_done_callback(
+            lambda _t, k=key: _catalog_inflight.pop(k, None))
+    return task
+
+
+async def _cached_catalog(db, user_id: str):
+    """(models, incomplete, stale) — copies the caller may mutate."""
+    key = await _catalog_fingerprint(db, user_id)
+    if key is None:
+        models, incomplete = await _fetch_catalog(db, user_id)
+        return models, incomplete, False
+    cached = _catalog_cache.get(key)
+    if cached is not None:
+        fetched_at, models, incomplete = cached
+        age = time.monotonic() - fetched_at
+        if age < _CATALOG_FRESH_SECONDS:
+            return [m.model_copy(deep=True) for m in models], set(incomplete), False
+        if age < _CATALOG_FRESH_SECONDS + _CATALOG_STALE_SECONDS:
+            _schedule_catalog_refresh(key, user_id)
+            return [m.model_copy(deep=True) for m in models], set(incomplete), True
+    models, incomplete = await asyncio.shield(
+        _schedule_catalog_refresh(key, user_id))
+    return [m.model_copy(deep=True) for m in models], set(incomplete), False
 
 @router.get("/models", response_model=list[ModelInfo])
 async def get_models(
@@ -98,13 +211,23 @@ async def get_models(
 
     REF-11 (D-REF-11-A4): this is the *live* list — models your linked
     providers can actually serve right now (with live capabilities and
-    context windows). It is not the static catalogue: for fit advice
+    context windows), cached briefly per user (FIX6-SPEED: 30 s fresh,
+    then labelled stale-while-revalidate; a provider-key change is a
+    new fingerprint and probes live at once). It is not the static
+    catalogue: for fit advice
     and hardware estimates from public model-card sizes, see
     GET /models/catalogue, whose numbers are estimates, not live
     measurements.
     """
+    models, incomplete, stale = await _cached_catalog(db, user.id)
+    return _models_response(models, incomplete, request, response, stale=stale)
+
+
+async def _fetch_catalog(db, user_id: str):
+    """The live probe + enrichment (FIX6-SPEED: formerly the whole
+    GET /models body; now the cache-miss path)."""
     incomplete: set[str] = set()
-    models = [_to_model_info(m) for m in await llm.list_models(db, incomplete=incomplete, user_id=user.id, include_virtual=True)]
+    models = [_to_model_info(m) for m in await llm.list_models(db, incomplete=incomplete, user_id=user_id, include_virtual=True)]
     ollama_models = []
     for model in models:
         if model.provider == "anthropic":
@@ -158,7 +281,7 @@ async def get_models(
             except TimeoutError:
                 # The model list remains usable with the metadata already returned.
                 pass
-    return _models_response(models, incomplete, request, response)
+    return models, incomplete
 
 
 @router.get("/models/{provider}", response_model=list[ProviderModelEntry])

@@ -931,7 +931,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-History-Cursor", "Content-Disposition", "ETag"],  # P40-PERF: polling ETags readable cross-origin (desktop :5500 -> :8001)
+        expose_headers=["X-Sangam-Incomplete-Providers", "X-Sangam-Models-Stale", "X-Sangam-History-Cursor", "Content-Disposition", "ETag"],  # P40-PERF: polling ETags readable cross-origin (desktop :5500 -> :8001)
     )
 
     # P5-B: gzip JSON responses (chat list/history are 22-150 KB
