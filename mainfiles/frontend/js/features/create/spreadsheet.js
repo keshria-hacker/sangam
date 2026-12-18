@@ -2027,7 +2027,10 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       thead{display:table-header-group} figure{margin:18px 0}
       @page{margin:14mm} @media print{body{margin:0}}
       </style></head><body><h1>${escapeHtml(current.name)}</h1>${tables}${charts}
-      <script>window.onload=()=>window.print()<\/script></body></html>`);
+      </body></html>`);
+    // FIX6-SEC: no inline script in the print document (it
+    // inherits this page's CSP); the opener arms print itself.
+    win.onload = () => win.print();
     win.document.close();
   }
 

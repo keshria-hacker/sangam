@@ -19,6 +19,17 @@ const isDataChartMime = (mime) => mime === 'application/vnd.sangam.bar-chart+jso
   || mime === 'application/vnd.sangam.line-chart+json';
 import { getSetting } from '../../shared/settings_store.js';
 
+// FIX6-SEC: avatar photo fallback without an inline onerror
+// handler (inline handlers are what script-src 'unsafe-inline'
+// exists for; app-generated markup should not need one). Error
+// events do not bubble, so listen in the capture phase.
+document.addEventListener('error', (event) => {
+  const img = event.target;
+  if (img?.classList?.contains('msg-avatar-photo') && img.dataset.fallback) {
+    img.outerHTML = img.dataset.fallback;
+  }
+}, true);
+
 const pendingChatActions = new WeakMap();
 const renderedCharts = new WeakMap();
 const validId = (id) => typeof id === 'string' && /^[a-f0-9]{12}$/.test(id);
@@ -1819,7 +1830,6 @@ export function userAvatarHtml() {
   if (choice === 'photo') {
     const src = escapeHtml(`${getApiBaseUrl()}/user/profile/avatar`);
     return `<img class="msg-avatar-photo" src="${src}" alt="" `
-      + `onerror="this.outerHTML=this.dataset.fallback" `
       + `data-fallback="${escapeHtml(fallback)}">`;
   }
   if (choice) return escapeHtml(choice);

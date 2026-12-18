@@ -5,6 +5,7 @@ based auth.  When a cookie is present both are checked — the cookie takes
 priority so the frontend never needs to manage tokens in JS for browser
 sessions.
 """
+import asyncio
 import hashlib
 import hmac
 import secrets
@@ -207,6 +208,16 @@ async def _create_session(user: User, db: AsyncSession, response: Response | Non
             or (request is not None
                 and request.url.scheme == "https"))
         max_age = int(SESSION_LIFETIME.total_seconds())
+        # FIX6-SEC: SameSite=Strict (was Lax). Nothing in Sangam
+        # needs the session cookie on a cross-site top-level GET:
+        # shared links are public, downloads are signed, and the
+        # SPA's own API calls are same-site, so following a link
+        # to Sangam from elsewhere still lands signed in. Strict
+        # removes the Lax cross-site-GET cookie send entirely.
+        # Plain-http LAN still cannot carry Secure (the browser
+        # would drop the cookie / never send it back) nor the
+        # __Host- prefix or Partitioned (both require Secure) —
+        # the not-encrypted banner + LAN TLS remain the answer.
         response.set_cookie(
             key=AUTH_COOKIE_NAME,
             value=token,
@@ -214,7 +225,7 @@ async def _create_session(user: User, db: AsyncSession, response: Response | Non
             expires=datetime.now(UTC) + SESSION_LIFETIME,
             httponly=True,
             secure=secure_cookie,
-            samesite="lax",
+            samesite="strict",
             path="/",
         )
         # CSRF token as non-httponly cookie (readable by JS)
@@ -389,8 +400,22 @@ async def auth_status(db: AsyncSession = Depends(get_db)):
     return AuthStatusOut(registration_open=not bool(user_count))
 
 
+# FIX6-SEC: first-account registration is check-then-insert; two
+# concurrent registers (different usernames) could both read
+# count=0 and both create an account, breaking the single-user
+# invariant the whole app assumes. Sangam serves from one process,
+# so a process lock around check+create closes the race.
+_register_lock = asyncio.Lock()
+
+
 @router.post("/register", response_model=AuthTokenOut, status_code=status.HTTP_201_CREATED)
 async def register(credentials: AuthCredentialsIn, response: Response, db: AsyncSession = Depends(get_db), request: Request = None):
+    async with _register_lock:
+        return await _register_first_account(
+            credentials, response, db, request)
+
+
+async def _register_first_account(credentials, response, db, request):
     user_count = await db.scalar(select(func.count()).select_from(User))
     if user_count:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="An account already exists. Please sign in.")
@@ -712,6 +737,18 @@ async def logout(
             await db.delete(session)
             await db.commit()
 
-    # Clear cookies on the client
-    response.delete_cookie(key=AUTH_COOKIE_NAME, path="/")
-    response.delete_cookie(key=CSRF_COOKIE_NAME, path="/")
+    # Clear cookies on the client. FIX6-SEC: match the attributes
+    # they were set with — a plain-http response cannot overwrite
+    # (delete) a Secure cookie in modern browsers, so a logout
+    # after an https login could leave the cookie behind.
+    from .lan_pairing import tls_serving
+
+    secure_cookie = (
+        settings.ENV == "production" or tls_serving()
+        or request.url.scheme == "https")
+    response.delete_cookie(key=AUTH_COOKIE_NAME, path="/",
+                           httponly=True, secure=secure_cookie,
+                           samesite="strict")
+    response.delete_cookie(key=CSRF_COOKIE_NAME, path="/",
+                           httponly=False, secure=secure_cookie,
+                           samesite="strict")

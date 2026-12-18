@@ -995,7 +995,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         table{border-collapse:collapse;width:100%} th,td{border:1px solid #CBBFA5;padding:6px 9px;text-align:left}
         th{background:#F3EDE0} @page{size:${size};margin:${margin}}
         @media print{body{margin:0;max-width:none}}
-        </style></head><body>${preview?.innerHTML || ''}<script>window.onload=()=>window.print()<\/script></body></html>`);
+        </style></head><body>${preview?.innerHTML || ''}</body></html>`);
+      // FIX6-SEC: no inline script in the print document (it
+      // inherits this page's CSP); the opener arms print itself.
+      win.onload = () => win.print();
       win.document.close();
     });
 

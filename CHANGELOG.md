@@ -112,6 +112,35 @@
   backup ops, foreign import, permission matrix, export/import).
   Honest remaining in the record; owner retest pending, no
   zero-defect claim.
+## Fix-and-perfect round 6 — FIX6-SEC (2026-12-18)
+- Phases stopped, no new features/tools/settings, counts
+  729/4/0, local only, no push. Record
+  `docs/planning/fix6/FIX6-SEC.md`. Closes the three FIX5
+  security remainders as far as the real app allows.
+- Whole-app Host validation: DNS-rebinding names refused plain
+  400 (websocket 4400) before CSRF/LAN gate/static/routing;
+  loopback, LAN/private/Tailscale IP, single-label hostname,
+  `.local`/`.lan`/`.home`/`.ts.net` shapes pass with no
+  configuration (QR pairing untouched); custom public hostnames
+  via `SANGAM_ALLOWED_HOSTS` / extra origins, bare `*` dropped.
+- CSP tightened from one shared builder: cdnjs and
+  `unsafe-eval` removed (libraries vendored; no eval/new
+  Function anywhere, regression-pinned), bare `ws:` replaced
+  with loopback + operator-origin ws twins, media/worker/
+  manifest/frame pinned. `unsafe-inline` stays proven
+  load-bearing for sandboxed srcdoc artifact previews.
+  Loopback-only /docs+/redoc get a docs-only CSP (blank before);
+  Permissions-Policy now on the document with
+  `microphone=(self)`; X-XSS-Protection `1; mode=block` → `0`;
+  wildcard ALLOWED_ORIGINS dropped.
+- Session cookie SameSite Lax → Strict (login + pairing claim),
+  logout deletion matches set attributes, not-encrypted banner
+  loopback shapes completed; plain-http LAN cookie honestly
+  remains clear-text (Secure requires TLS; banner + LAN TLS are
+  the answer). First-account registration race closed.
+- Tests: new `test_fix6_security.py` 12 passed; affected
+  subsets 7 + 56 + 99 + 48 + 28 passed (isolated
+  `/dev/shm/f6sec`); no full-suite claim.
 
 ## Fix-and-perfect round 5 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice 45, Jarvis 36, screens 11 groups,

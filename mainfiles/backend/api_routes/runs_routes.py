@@ -830,7 +830,7 @@ async def run_events_ws(websocket: WebSocket):
     "pong". Polling endpoints remain as fallback."""
     # FIX3-REL: cookie-authenticated socket with no Origin check is
     # cross-site WebSocket hijacking for any same-site origin (the
-    # session cookie is SameSite=Lax, which same-site subdomains
+    # session cookie is SameSite=Strict, which same-site subdomains
     # still send). Browsers always send Origin on a WS handshake;
     # require it to name this host when present. Non-browser
     # clients send no Origin and authenticate by token as before.

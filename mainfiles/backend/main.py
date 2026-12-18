@@ -334,7 +334,7 @@ class RequestLoggingMiddleware:
                     (b"x-request-id", request_id.encode("latin-1")),
                     (b"x-process-time", f"{process_time:.4f}".encode()),
                     (b"x-content-type-options", b"nosniff"),
-                    (b"x-xss-protection", b"1; mode=block"),
+                    (b"x-xss-protection", b"0"),
                 ]
                 if b"x-frame-options" not in present:
                     headers.append((b"x-frame-options", b"DENY"))
@@ -418,7 +418,7 @@ class RequestLoggingMiddleware:
         response.headers["X-Process-Time"] = f"{process_time:.4f}"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["X-XSS-Protection"] = "0"
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
 
@@ -464,8 +464,13 @@ def create_app() -> FastAPI:
         for origin in _os.environ.get("SANGAM_EXTRA_ORIGINS", "").split(",")
         if origin.strip() and "*" not in origin
     ]
-    _cors_origins = list(dict.fromkeys([*settings.ALLOWED_ORIGINS, *_extra_origins]))
-    _csp_connect = " ".join(["'self'", "http://127.0.0.1:8001", "http://localhost:8001", "ws:", *_extra_origins])
+    # FIX6-SEC: a wildcard in ALLOWED_ORIGINS is dropped the same
+    # way (SG-0152): with allow_credentials, a reflected wildcard
+    # would let any site call the API with the owner's cookies.
+    _cors_origins = list(dict.fromkeys([
+        origin for origin in
+        [*settings.ALLOWED_ORIGINS, *_extra_origins]
+        if isinstance(origin, str) and "*" not in origin]))
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # D-OPT9-7: a fresh startup reports only its own skipped
@@ -866,18 +871,25 @@ def create_app() -> FastAPI:
         as the ``response.headers[...] = ...`` assignments did.
         """
 
-        _CSP = (
-            "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; "
-            "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
-            "img-src 'self' data: blob:; "
-            "font-src 'self' data:; "
-            "connect-src " + _csp_connect + "; "
-            "object-src 'none'; "
-            "frame-ancestors 'none'; "
-            "base-uri 'self'; "
-            "form-action 'self'"
-        ).encode("latin-1")
+        # FIX6-SEC: one shared builder with the static fast path
+        # (lan_pairing.app_content_security_policy) — no cdnjs, no
+        # 'unsafe-eval', no bare ws:; docs paths get DOCS_CSP.
+        from .lan_pairing import (
+            DOCS_CSP as _DOCS_CSP_TEXT,
+        )
+        from .lan_pairing import (
+            PERMISSIONS_POLICY as _PP_TEXT,
+        )
+        from .lan_pairing import _is_docs_path as _is_docs
+
+        _docs_path = staticmethod(_is_docs)
+        from .lan_pairing import (
+            app_content_security_policy as _build_csp,
+        )
+
+        _CSP = _build_csp(_extra_origins).encode("latin-1")
+        _DOCS_CSP = _DOCS_CSP_TEXT.encode("latin-1")
+        _PERMISSIONS_POLICY = _PP_TEXT.encode("latin-1")
 
         def __init__(self, app) -> None:
             self.app = app
@@ -891,11 +903,12 @@ def create_app() -> FastAPI:
                 if message["type"] == "http.response.start":
                     forced = {
                         b"x-content-type-options": b"nosniff",
-                        b"x-xss-protection": b"1; mode=block",
-                        b"permissions-policy": (
-                            b"accelerometer=(), camera=(), geolocation=(self), "
-                            b"gyroscope=(), magnetometer=(), microphone=(), "
-                            b"payment=(), usb=()"),
+                        # FIX6-SEC: the legacy XSS auditor is gone
+                        # from modern browsers and "1; mode=block"
+                        # was itself exploitable in old ones; 0 is
+                        # the current guidance (CSP does the work).
+                        b"x-xss-protection": b"0",
+                        b"permissions-policy": self._PERMISSIONS_POLICY,
                     }
                     # HSTS - only in production
                     if settings.ENV == "production":
@@ -908,7 +921,10 @@ def create_app() -> FastAPI:
                     present = {k.lower() for k, _v in headers}
                     headers += list(forced.items())
                     if b"content-security-policy" not in present:
-                        headers.append((b"content-security-policy", self._CSP))
+                        csp = (self._DOCS_CSP
+                               if self._docs_path(scope.get("path", ""))
+                               else self._CSP)
+                        headers.append((b"content-security-policy", csp))
                     if b"x-frame-options" not in present:
                         headers.append((b"x-frame-options", b"DENY"))
                     if b"referrer-policy" not in present:
@@ -1190,6 +1206,18 @@ def create_app() -> FastAPI:
 
     app.add_middleware(CsrfMiddleware)
 
+    # FIX6-SEC: whole-app Host validation, outermost (added last):
+    # a DNS-rebinding name is refused 400 before CSRF, the LAN gate,
+    # static serving or routing. Loopback/LAN-IP/hostname/Tailscale
+    # shapes pass with no configuration; a custom public hostname
+    # passes only when the operator named it (SANGAM_ALLOWED_HOSTS,
+    # SANGAM_EXTRA_ORIGINS, or ALLOWED_ORIGINS). See lan_pairing.
+    from .lan_pairing import HostValidationMiddleware, allowed_hosts_from_env
+
+    app.add_middleware(
+        HostValidationMiddleware,
+        allowed=allowed_hosts_from_env(
+            _extra_origins, settings.ALLOWED_ORIGINS))
 
     # D-P4-E4-1: /health and / are registered BEFORE the included
     # routers, so the readiness probe matches without walking

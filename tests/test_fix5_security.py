@@ -255,16 +255,22 @@ def test_docs_and_health_loopback_only(tmp_path, monkeypatch):
     assert detailed.status_code == 200
     assert "database" in detailed.json()
 
-    # Rebinding Host: docs dark, health minimal, no docs pointer.
+    # FIX6-SEC: a rebinding Host is now refused 400 whole-app,
+    # before the docs gate. A LAN-IP Host (allowed shape, not
+    # trusted loopback) still proves the FIX5 behaviour: docs
+    # dark, health minimal, no docs pointer.
     evil = {"host": "evil.example:8001"}
-    assert client.get("/docs", headers=evil).status_code == 404
-    assert client.get("/docs/", headers=evil).status_code == 404
-    assert client.get("/redoc", headers=evil).status_code == 404
-    assert client.get("/openapi.json", headers=evil).status_code == 404
-    minimal = client.get("/health", headers=evil)
+    assert client.get("/docs", headers=evil).status_code == 400
+    assert client.get("/health", headers=evil).status_code == 400
+    lan = {"host": "192.168.1.10:8001"}
+    assert client.get("/docs", headers=lan).status_code == 404
+    assert client.get("/docs/", headers=lan).status_code == 404
+    assert client.get("/redoc", headers=lan).status_code == 404
+    assert client.get("/openapi.json", headers=lan).status_code == 404
+    minimal = client.get("/health", headers=lan)
     assert minimal.status_code == 200
     assert minimal.json() == {"status": "ok", "app": "Sangam"}
-    root = client.get("/", headers={**evil, "accept": "application/json"})
+    root = client.get("/", headers={**lan, "accept": "application/json"})
     assert "docs" not in root.json()
 
 
@@ -311,9 +317,15 @@ def test_forgot_password_token_loopback_only(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
     _auth(client)
     client.cookies.clear()
+    # FIX6-SEC: rebinding Host refused whole-app; LAN-IP Host
+    # (allowed shape) still gets the FIX5 vague answer below.
     evil = {"host": "evil.example:8001"}
+    assert client.post("/api/auth/forgot-password",
+                       json={"username": "fix5_user"},
+                       headers=evil).status_code == 400
+    evil = {"host": "192.168.1.10:8001"}
 
-    # Rebinding/LAN-shaped caller: no token, vague answer, and the
+    # LAN-shaped caller: no token, vague answer, and the
     # same answer for a username that does not exist.
     r = client.post("/api/auth/forgot-password",
                     json={"username": "fix5_user"}, headers=evil)

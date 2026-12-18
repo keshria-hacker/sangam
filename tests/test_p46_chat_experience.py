@@ -102,7 +102,10 @@ def test_avatar_photo_url_is_real_and_falls_back_to_initials():
     view = _read("js/features/chat/message_view.js")
     assert 'src="${escapeHtml' not in view  # literal ${...} broke the img
     assert "msg-avatar-initials" in view
-    assert "onerror" in view
+    # FIX6-SEC: fallback is a delegated capture-phase error
+    # listener, not an inline onerror handler.
+    assert "onerror=" not in view
+    assert "msg-avatar-photo" in view and "dataset.fallback" in view
 
 
 def test_provider_counters_leave_the_chat_header():

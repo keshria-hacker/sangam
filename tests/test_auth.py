@@ -362,7 +362,7 @@ class AuthUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(auth_cookie_call.kwargs["key"], "sangam_session")
         self.assertEqual(auth_cookie_call.kwargs["value"], token_out.access_token)
         self.assertTrue(auth_cookie_call.kwargs["httponly"])
-        self.assertEqual(auth_cookie_call.kwargs["samesite"], "lax")
+        self.assertEqual(auth_cookie_call.kwargs["samesite"], "strict")  # FIX6-SEC
 
         csrf_cookie_call = mock_response.set_cookie.call_args_list[1]
         self.assertEqual(csrf_cookie_call.kwargs["key"], "sangam_csrf")
