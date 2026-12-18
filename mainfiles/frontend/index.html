@@ -394,6 +394,7 @@ if (location.protocol === 'file:') {
       <div class="composer" id="composer">
 
         <div class="file-chips" id="fileChips"><!-- Populated by JS --></div>
+        <div class="nb-source-picker" id="notebookSourcePicker" hidden></div>
         <p class="chat-temporary-banner" data-chat-field="chatTemporaryBanner" role="status" hidden data-i18n="temporary_banner">Temporary chat — nothing in this conversation is saved.</p>
         <div class="chat-queue" data-chat-field="chatQueue" hidden></div>
         <div class="chat-background-bar" data-chat-field="chatBackgroundBar" hidden></div>
@@ -433,7 +434,7 @@ if (location.protocol === 'file:') {
           <button type="button" class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files" data-i18n-aria="attach_files" data-i18n-title="attach_files">
             <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
           </button>
-          <button type="button" class="icon-btn" id="sourcesBtn" title="Knowledge sources — choose which notebook and watched-folder sources this question may use" aria-label="Knowledge sources" data-i18n-aria="knowledge_sources" aria-expanded="false">
+          <button type="button" class="icon-btn" id="sourcesBtn" aria-controls="notebookSourcePicker" title="Knowledge sources — choose which notebook and watched-folder sources this question may use" aria-label="Knowledge sources" data-i18n-aria="knowledge_sources" aria-expanded="false">
             <i class="fa-solid fa-book-open" aria-hidden="true"></i>
           </button>
           <button type="button" class="icon-btn hidden" id="micBtn" title="Dictate (speech to text)" aria-label="Dictate message" data-i18n-aria="dictate">

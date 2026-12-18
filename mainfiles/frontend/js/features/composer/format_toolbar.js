@@ -102,6 +102,7 @@ export function initFormatToolbar(textarea, signal) {
   if (!composer || composer.querySelector('[data-format-bar]')) return;
   const bar = document.createElement('div');
   bar.className = 'format-bar';
+  bar.id = 'composerFormatBar';
   bar.dataset.formatBar = '';
   bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-label', 'Formatting');
@@ -127,6 +128,7 @@ export function initFormatToolbar(textarea, signal) {
   toggle.className = 'pill-control';
   toggle.dataset.formatToggle = '';
   toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-controls', bar.id);
   toggle.title = 'Format — bold, lists, code and links for your message';
   toggle.innerHTML = '<i class="fa-solid fa-font" aria-hidden="true"></i><span>Format</span>';
   const controls = composer.querySelector('.composer-controls');

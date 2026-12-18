@@ -6875,3 +6875,40 @@ select,textarea{
   body *{box-shadow:none!important;text-shadow:none!important;}
   a{color:var(--print-ink);text-decoration:underline;}
 }
+
+/* FIX10-UI: filled-message controls measured 32px on touch. */
+@media (pointer:coarse){
+  .copy-code-btn,.code-block-controls button{min-height:44px;}
+  .slide-thumb-move button{min-width:44px;min-height:44px;}
+  input[type="range"]{min-height:44px;}
+}
+/* FIX10-UI: explicit code-theme choice wins over app theme. */
+body[data-code-theme="github"]{
+  --code-block-bg:#F1EAD9;--code-block-border-hover:rgba(0,0,0,.16);
+  --code-block-header-bg:rgba(0,0,0,.035);--code-block-header-border:rgba(0,0,0,.07);
+  --code-block-btn-hover-bg:rgba(0,0,0,.06);
+  --hljs-color:#24292e;--hljs-keyword:#B4233A;--hljs-string:#032f62;
+  --hljs-number:#005cc5;--hljs-comment:#57606A;--hljs-title:#6f42c1;
+  --hljs-type:#005cc5;--hljs-attr:#005cc5;--hljs-variable:#9A4A08;
+  }
+body[data-code-theme="github-dark"]{
+  --code-block-bg:#171512;--code-block-border-hover:rgba(255,255,255,.14);
+  --code-block-header-bg:rgba(255,255,255,.04);--code-block-header-border:rgba(255,255,255,.07);
+  --code-block-btn-hover-bg:rgba(255,255,255,.08);
+  --hljs-color:#c9d1d9;--hljs-keyword:#ff7b72;--hljs-string:#a5d6ff;
+  --hljs-number:#79c0ff;--hljs-comment:#8b949e;--hljs-title:#d2a8ff;
+  --hljs-type:#ffa657;--hljs-attr:#79c0ff;--hljs-variable:#ffa657;
+  }
+:root[data-theme="dark"] body[data-code-theme="github"] .code-block,
+:root[data-theme="oled"] body[data-code-theme="github"] .code-block{
+  --text-primary:#262019;--text-secondary:#4A4234;--text-tertiary:#5C5344;
+}
+:root[data-theme="light"] body[data-code-theme="github-dark"] .code-block{
+  --text-primary:#EFE7D8;--text-secondary:#B4AA97;--text-tertiary:#B0A58F;
+}
+/* FIX10-UI: required mark (surface pass). */
+.sg-required-mark{color:var(--danger);font-weight:600;}
+/* FIX10-UI: notebook picker on Sangam tokens. */
+.nb-source-picker{border:1px solid var(--border);border-radius:var(--radius-sm);
+  padding:var(--space-6);margin-bottom:var(--space-5);background:var(--bg-surface);}
+body[data-code-theme] .code-block{color:var(--hljs-color);}

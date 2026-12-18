@@ -428,9 +428,40 @@ function fixNewTabNotes(root) {
   }
 }
 
+/* FIX10-UI: mark required fields before submit (22 measured). */
+function fixRequiredMarks(root) {
+  for (const field of root.querySelectorAll(
+    'input[required], select[required], textarea[required]')) {
+    if (field.disabled || field.dataset.sgRequiredMark) continue;
+    const label = (field.id
+      && root.ownerDocument.querySelector(`label[for="${CSS.escape(field.id)}"]`))
+      || field.closest('label');
+    if (!label) {
+      // No label to mark: the name itself says required.
+      const name = field.getAttribute('aria-label') || '';
+      if (name && !/required/i.test(name)) {
+        field.setAttribute('aria-label', `${name} (required)`);
+        field.dataset.sgRequiredMark = '1';
+      }
+      continue;
+    }
+    if (/[*]|required/i.test(label.textContent || '')) continue;
+    field.dataset.sgRequiredMark = '1';
+    const mark = document.createElement('span');
+    mark.className = 'sg-required-mark';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = ' *';
+    const firstText = [...label.childNodes]
+      .find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (firstText) firstText.after(mark);
+    else label.prepend(mark);
+  }
+}
+
 export function enhanceSurface(root) {
   if (!root || !root.querySelectorAll) return;
   fixLabels(root);
+  fixRequiredMarks(root);
   fixFieldSemantics(root);
   fixClampedTitles(root);
   fixIconTitles(root);

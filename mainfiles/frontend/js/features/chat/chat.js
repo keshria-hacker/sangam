@@ -1702,10 +1702,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const composer = elements.composer;
     if (!composer) return;
     if (!chatNotebookPickerPanel) {
-      const panel = document.createElement('div');
+      // Reuse the static hidden panel so the button's aria-controls
+      // resolves even before the first open (FIX10-UI).
+      const panel = document.getElementById('notebookSourcePicker')
+        || document.createElement('div');
       panel.id = 'notebookSourcePicker';
+      panel.className = 'nb-source-picker';
       panel.hidden = true;
-      panel.setAttribute('style', 'border:1px solid var(--hatch-widget-border, #444);border-radius:8px;padding:10px;margin-bottom:8px;');
       panel.innerHTML = `
         <div class="kn-mem-controls">
           <select id="nbPickerSelect" class="provider-key-input flex-1" aria-label="Notebook for this chat">

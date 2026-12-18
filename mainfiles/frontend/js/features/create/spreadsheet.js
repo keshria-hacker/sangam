@@ -449,6 +449,17 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
   const statusEl = container.querySelector('.sheet-status');
   const tabsEl = container.querySelector('.sheet-tabs');
   const rulesPanel = container.querySelector('.sheet-rules-panel');
+  // FIX10-UI: the three rule toggles carried aria-expanded with no
+  // aria-controls; point each at its panel.
+  for (const [act, panel] of [['highlight-rules', rulesPanel],
+      ['checking-rules', container.querySelector('.sheet-checking-panel')],
+      ['named-ranges', container.querySelector('.sheet-names-panel')]]) {
+    const btn = container.querySelector(`[data-sheet-act="${act}"]`);
+    if (btn && panel) {
+      if (!panel.id) panel.id = `sheet-${act}-panel`;
+      btn.setAttribute('aria-controls', panel.id);
+    }
+  }
   const ruleEl = (name) => rulesPanel.querySelector(`.sheet-rule-${name}`);
   let editingRule = null;  // index into sheet().conditional, or null
   const checkingPanel = container.querySelector(

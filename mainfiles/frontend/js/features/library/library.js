@@ -610,6 +610,10 @@ function wireStackSuggest(wrap, state) {
  * + client risk scan + server scan + version pin) is unchanged. */
 function wireSkillCardActions(card, skillId) {
   const detail = card.querySelector('[data-detail]');
+  // FIX10-UI: Preview aria-expanded names the detail area.
+  if (detail && !detail.id) detail.id = `lib-skill-detail-${skillId}`;
+  const previewCtl = card.querySelector('[data-preview]');
+  if (detail && previewCtl) previewCtl.setAttribute('aria-controls', detail.id);
   const path = `/skills/${encodeURIComponent(skillId)}`;
   let revision = 0;
   const previewBtn = card.querySelector('[data-preview]');

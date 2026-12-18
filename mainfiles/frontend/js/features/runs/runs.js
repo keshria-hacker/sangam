@@ -1434,7 +1434,7 @@ function renderLive(bodyEl, snapshot) {
     // server path). Offered while the run is in flight or paused;
     // the Security page runs list is the durable home.
     const downloadsToggle = (run.browser_running || run.browser_paused) && run.run_id
-      ? ` <button type="button" class="btn-secondary btn-sm" data-browser-downloads-toggle="${escapeHtml(run.run_id)}" aria-expanded="false" aria-label="Show browser downloads for ${title}">Browser downloads</button><div data-browser-downloads="${escapeHtml(run.run_id)}" role="region" aria-label="Browser downloads for ${title}" hidden></div>` : '';
+      ? ` <button type="button" class="btn-secondary btn-sm" data-browser-downloads-toggle="${escapeHtml(run.run_id)}" aria-expanded="false" aria-controls="browser-downloads-${escapeHtml(run.run_id)}" aria-label="Show browser downloads for ${title}">Browser downloads</button><div data-browser-downloads="${escapeHtml(run.run_id)}" id="browser-downloads-${escapeHtml(run.run_id)}" role="region" aria-label="Browser downloads for ${title}" hidden></div>` : '';
     return `${title} ${stateBadge(run.state === 'needs-you' ? 'needs attention' : run.state)}
       · ${escapeHtml(run.kind || 'run')}${run.tokens > 0 ? ` · ${Number(run.tokens).toLocaleString()} tokens` : ''}
       ${run.cost_usd > 0 ? ` · $${Number(run.cost_usd).toFixed(4)}` : ''}

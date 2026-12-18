@@ -655,7 +655,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <input class="provider-key-input create-ed-title" id="ceTitle" value="${escapeHtml(a.title || '')}" placeholder="${m.placeholder}" aria-label="Title">
           <span class="settings-hint">Version ${a.version}</span>
           <div class="create-ver-wrap">
-            <button type="button" class="btn-secondary btn-sm" id="ceVersions" aria-expanded="false"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> History</button>
+            <button type="button" class="btn-secondary btn-sm" id="ceVersions" aria-expanded="false" aria-controls="ceVersionsMenu"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> History</button>
             <div class="create-new-menu hidden" id="ceVersionsMenu" role="group" aria-label="Saved versions"></div>
           </div>
           <button type="button" class="btn-secondary btn-sm hub-danger" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
@@ -709,7 +709,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           <button type="button" class="btn-secondary btn-sm" data-doc-insert="bold">Bold</button>
           <button type="button" class="btn-secondary btn-sm" data-doc-insert="list">List</button>
           <button type="button" class="btn-secondary btn-sm" data-doc-insert="table">Insert table</button>
-          <button type="button" class="btn-secondary btn-sm" data-doc-outline aria-expanded="false">Contents</button>
+          <button type="button" class="btn-secondary btn-sm" data-doc-outline aria-expanded="false" aria-controls="ceDocOutline">Contents</button>
           <span class="slide-toolbar-sep" aria-hidden="true"></span>
           <label class="settings-hint">Page
             <select class="provider-key-input" data-page-size aria-label="Page size">
@@ -721,13 +721,13 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             </select></label>
           <button type="button" class="btn-secondary btn-sm" data-doc-print>Print</button>
           <span class="slide-toolbar-sep" aria-hidden="true"></span>
-          <button type="button" class="btn-secondary btn-sm" data-doc-review aria-expanded="false">Review changes</button>
+          <button type="button" class="btn-secondary btn-sm" data-doc-review aria-expanded="false" aria-controls="ceChangeReview">Review changes</button>
           <span class="settings-hint" data-doc-word-count role="status"></span>
         </div>` : ''}
         ${['doc', 'spec'].includes(a.type)
-          ? '<nav class="create-doc-outline" data-doc-outline-nav hidden aria-label="Document contents"></nav>' : ''}
+          ? '<nav class="create-doc-outline" id="ceDocOutline" data-doc-outline-nav hidden aria-label="Document contents"></nav>' : ''}
         ${['doc', 'spec'].includes(a.type)
-          ? '<section class="change-review" data-change-review hidden aria-label="Review changes"></section>' : ''}
+          ? '<section class="change-review" id="ceChangeReview" data-change-review hidden aria-label="Review changes"></section>' : ''}
         ${a.type === 'sheet' ? `
         <div id="ceSheetGrid" class="create-sheet-grid-host"></div>
         <textarea id="ceContent" hidden spellcheck="false"
