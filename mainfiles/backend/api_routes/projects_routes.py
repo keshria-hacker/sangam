@@ -33,7 +33,7 @@ from backend.providers import get_catalog_model
 from ..auth import get_current_user
 from ..database import get_db
 from ..export_provenance import ExportProvenance, chat_provenance, provenance_is_legacy
-from ..goal_models import TASK_STATUSES, Task, task_out
+from ..goal_models import TASK_PRIORITIES, TASK_STATUSES, Task, task_out
 from ..goal_models import _new_id as _new_task_id_base
 from ..models import (
     Artifact,
@@ -821,12 +821,19 @@ async def create_project_task(project_id: str, payload: ProjectTaskIn,
                 422, f"Unknown task status: {payload.status}")
         if not payload.title.strip():
             raise PreEffectRefusal(422, "Enter a task title.")
+        # FIX16: priority was unvalidated here and on the goal/task
+        # routes ("bogus" saved and shown); one vocabulary.
+        if (payload.priority or "medium").strip().lower() \
+                not in TASK_PRIORITIES:
+            raise PreEffectRefusal(
+                422, "Task priority must be low, medium or high.")
         row = Task(id=_new_task_id_base("task"), user_id=user.id,
                    project_id=project_id,
                    title=payload.title.strip(),
                    description=payload.description or "",
                    status=payload.status,
-                   priority=payload.priority or "medium")
+                   priority=(payload.priority or "medium")
+                   .strip().lower())
         db.add(row)
         await db.commit()
         await db.refresh(row)

@@ -48,6 +48,38 @@ class AutomationIn(KeyedIn):
 
 def _validate(payload: AutomationIn) -> datetime | None:
     """Shared create/update validation; returns parsed expiry."""
+    # FIX16: a whitespace-only name saved as a blank row, and a
+    # chat/agent automation with no message/task text saved
+    # enabled, then failed on schedule ("no message to deliver")
+    # — briefing/backup/check configs were already refused at
+    # save time; these two were not. A chat automation with a
+    # check block may legitimately carry no message (the change
+    # diff is the delivery), so only the no-check shape refuses.
+    if not payload.name.strip():
+        raise HTTPException(status_code=422,
+                            detail="Enter an automation name.")
+    if payload.action == "agent":
+        task = payload.config.get("task") \
+            if isinstance(payload.config, dict) else None
+        if not isinstance(task, str) or not task.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Enter what the agent should do — this "
+                       "automation has no task text to run.")
+    if payload.action == "chat" and not (
+            isinstance(payload.config, dict)
+            and payload.config.get("check")):
+        message = None
+        if isinstance(payload.config, dict):
+            for key in ("message", "task"):
+                if isinstance(payload.config.get(key), str):
+                    message = payload.config[key]
+                    break
+        if message is None or not message.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Enter the message this automation "
+                       "should deliver.")
     err = validate_automation(payload.trigger, payload.action)
     if err:
         raise HTTPException(status_code=422, detail=err)
@@ -133,7 +165,7 @@ async def create_automation(payload: AutomationIn, request: Request,
         auto = Automation(
             id=f"auto-{uuid.uuid4().hex[:12]}",
             user_id=user.id,
-            name=payload.name[:200],
+            name=payload.name.strip()[:200],
             trigger=payload.trigger,
             action=payload.action,
             config_json=json.dumps(payload.config),
@@ -198,7 +230,8 @@ async def update_automation(automation_id: str, payload: AutomationIn,
             Automation.enabled == seen[4],
             Automation.expires_at == seen[5])
         .values(
-            name=payload.name[:200], trigger=payload.trigger,
+            name=payload.name.strip()[:200],
+            trigger=payload.trigger,
             action=payload.action,
             config_json=json.dumps(payload.config),
             enabled=payload.enabled, expires_at=expires_at,

@@ -1187,8 +1187,25 @@ async def _restore_task(db: AsyncSession, user_id: str,
         created_at=_now(), updated_at=_now())
     db.add(task)
     await db.flush()
+    # FIX16: relink subtasks the delete detached (still unlinked,
+    # still yours) — the goal-restore relink precedent.
+    relink_ids = list(dict.fromkeys(
+        str(t) for t in payload.get("relink_subtask_ids") or []))
+    relinked = 0
+    for start in range(0, len(relink_ids), 500):
+        result = await db.execute(
+            update(Task)
+            .where(Task.id.in_(relink_ids[start:start + 500]),
+                   Task.user_id == user_id,
+                   Task.parent_id.is_(None))
+            .values(parent_id=task_id)
+            .execution_options(synchronize_session=False))
+        relinked += result.rowcount or 0
+    await db.flush()
     note = (f" Its link to the deleted {', '.join(dropped)} "
             "could not be restored." if dropped else "")
+    if relinked:
+        note += f" {relinked} subtask(s) linked back to it."
     return f"Task '{task.title}' is back as it was.{note}"
 
 
@@ -1266,9 +1283,24 @@ async def _restore_goal(db: AsyncSession, user_id: str,
             .values(goal_id=goal_id)
             .execution_options(synchronize_session=False))
         relinked += result.rowcount or 0
+    # FIX16: same for subgoals the delete detached.
+    subgoal_ids = list(dict.fromkeys(
+        str(s) for s in payload.get("relink_subgoal_ids") or []))
+    subgoals_relinked = 0
+    for start in range(0, len(subgoal_ids), 500):
+        result = await db.execute(
+            update(Goal)
+            .where(Goal.id.in_(subgoal_ids[start:start + 500]),
+                   Goal.user_id == user_id,
+                   Goal.parent_id.is_(None))
+            .values(parent_id=goal_id)
+            .execution_options(synchronize_session=False))
+        subgoals_relinked += result.rowcount or 0
     await db.flush()
     note = (f" {relinked} task(s) linked back to it."
             if relinked else "")
+    if subgoals_relinked:
+        note += f" {subgoals_relinked} subgoal(s) linked back to it."
     return f"Goal '{goal.title}' is back as it was.{note}"
 
 
