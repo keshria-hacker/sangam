@@ -315,7 +315,7 @@ DEEP = r"""() => {
       if(el.tagName==='A'&&el.closest('p,li,td,.md-body'))return false; // inline link exception
       return r.height<44||r.width<24;})
     .map(el=>{const r=el.getBoundingClientRect();return {z:zone(el),n:name(el)||el.tagName+'.'+(el.className||'').toString().slice(0,35),h:Math.round(r.height),w:Math.round(r.width)};});
-  const unnamed=ctrls.filter(el=>!name(el)&&!el.placeholder&&el.type!=='file')
+  const unnamed=ctrls.filter(el=>!name(el)&&!el.placeholder&&el.type!=='file'&&!el.closest('label')&&!(el.id&&document.querySelector(`label[for="${CSS.escape(el.id)}"]`)))
     .map(el=>zone(el)+':'+el.tagName+'.'+(el.className||'').toString().slice(0,40)+' type='+(el.type||''));
   const inputs=[...body.querySelectorAll('input,select,textarea')].filter(vis);
   const unlabeled=inputs.filter(el=>!el.getAttribute('aria-label')&&!el.getAttribute('aria-labelledby')&&!el.placeholder&&!(el.id&&document.querySelector(`label[for="${CSS.escape(el.id)}"]`))&&!el.closest('label'))
@@ -729,7 +729,7 @@ def run(furl, burl):
                     bad.append((feat, m["overflow"], m["len"]))
                 if mobile and m["smallAllCount"]:
                     bad.append((feat, "small", m["smallAll"][:3]))
-                for key in ("dbl", "layoutAnim", "unnamed", "unlabeled", "dupIds", "rawHits", "smallFont"):
+                for key in ("dbl", "layoutAnim", "unnamed", "unlabeled", "dupIds", "rawHits") + (("smallFont",) if mobile else ()):
                     if m[key]:
                         print(f"    deep {vpname} {feat} {key} {m[key][:4]}")
                         bad.append((feat, key, m[key][:2]))

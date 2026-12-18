@@ -6782,3 +6782,18 @@ i.fa-solid,i.fa-regular,i.fa-brands{width:1.25em;text-align:center;}
    the + button; background, border and accent icon already mark
    the active tab without a width change. */
 .tab-active{font-weight:500;}
+/* Projects: project select widened when options landed and the
+   list line inserted above the form (fresh CLS 0.024). Reserve
+   the select width and the list line. */
+[data-project-list]{min-height:1.7rem;}
+.library>label>select.provider-key-input{min-width:14rem;}
+/* Skills: search status arriving shrank the toolbar and pulled
+   the card grid up 62px (fresh CLS 0.024). Reserve its height. */
+.lib-toolbar{min-height:2.8rem;align-items:center;}
+[data-search-status]{min-height:1.2em;}
+/* Touch screens: 12px field text is hard to read and makes
+   phones zoom on focus. Fields use 16px on coarse pointers;
+   44px target heights already reserve the taller line. */
+@media (pointer:coarse){
+  input,select,textarea{font-size:16px;}
+}
