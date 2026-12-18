@@ -271,3 +271,58 @@ def test_graph_voice_and_heal_sync_work_off_event_loop_source_pin():
     security = (backend / "api_routes" / "security_routes.py").read_text()
     assert "await asyncio.to_thread(\n                            _merge_heal_screenshots" in security \
         or "_merge_heal_screenshots," in security
+
+
+# ---------------------------------------------------------------- unbounded registries
+
+def test_affinity_registry_is_bounded_lru():
+    """One entry per distinct system-prompt prefix, forever: 2,000
+    prefixes held 2,000 entries. Cap with LRU eviction; the warm
+    prefix a live conversation uses must survive."""
+    from backend import context_efficiency as ce
+
+    ce.reset_all_for_testing()
+    try:
+        def msgs(i):
+            return [{"role": "system",
+                     "content": f"system variant {i} " + "z" * 500}]
+
+        for i in range(2000):
+            ce.record_affinity("u1", msgs(i), f"m{i}", "openai")
+        assert len(ce._affinity) <= ce._MAX_AFFINITY_ENTRIES
+        # Newest survives, oldest evicted.
+        assert ce.affinity_model("u1", msgs(1999)) == "m1999"
+        assert ce.affinity_model("u1", msgs(0)) is None
+        # Re-recording refreshes recency.
+        ce.record_affinity("u1", msgs(1500), "m1500b", "openai")
+        for i in range(2000, 2400):
+            ce.record_affinity("u1", msgs(i), f"m{i}", "openai")
+        assert ce.affinity_model("u1", msgs(1500)) == "m1500b"
+        assert len(ce._affinity) <= ce._MAX_AFFINITY_ENTRIES
+    finally:
+        ce.reset_all_for_testing()
+
+
+def test_lesson_player_registry_is_bounded(monkeypatch):
+    """Non-transient lesson players never expired and the registry
+    had no cap: every create held its scenes for the process life."""
+    import backend.api_routes.deep_routes as dr
+
+    dr._LESSON_PLAYERS.clear()
+    scene = {"index": 0, "title": "s", "actions": [
+        {"type": "speech", "text": "hello"}]}
+    try:
+        async def run():
+            first = None
+            for _ in range(dr._MAX_LESSON_PLAYERS + 25):
+                out = await dr.lesson_player_create(
+                    dr.LessonPlayerCreateIn(scenes=[scene]),
+                    user=SimpleNamespace(id="u1"))
+                first = first or out["player_id"]
+            return first
+
+        first = asyncio.run(run())
+        assert len(dr._LESSON_PLAYERS) <= dr._MAX_LESSON_PLAYERS
+        assert first not in dr._LESSON_PLAYERS  # oldest evicted
+    finally:
+        dr._LESSON_PLAYERS.clear()
