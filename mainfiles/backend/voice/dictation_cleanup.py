@@ -66,6 +66,12 @@ def parse_custom_words(raw: str | dict | None) -> dict[str, str]:
                 or len(heard) > _MAX_WORD_CHARS \
                 or len(written) > _MAX_WORD_CHARS:
             raise ValueError("each of your words needs a short heard and written form")
+        # FIX10-CHAT: 'AI' and 'ai' (or padded spellings) are one
+        # heard form — keeping both let dict order silently pick
+        # the written form. Refuse plainly like other bad maps.
+        if heard.strip().lower() in {k.lower() for k in out}:
+            raise ValueError(
+                "each of your words needs a unique heard form")
         out[heard.strip()] = written.strip()
     return out
 

@@ -86,7 +86,32 @@ def ollama_num_ctx(model_name: str, messages: list[dict],
     models, and never shrinking within a process (Ollama reloads the
     model when num_ctx changes, so shrinking would re-pay cold load).
     """
-    chars = sum(len(str(m.get("content") or "")) for m in messages or [])
+    # FIX10-CHAT: image parts carry no text chars, so a vision
+    # turn sized its context from the caption alone; and a list
+    # content str()'d its base64 into a max-tier reload. Count
+    # text parts plus a fixed per-image allowance instead.
+    def _chars(message: dict) -> int:
+        total = 0
+        content = message.get("content")
+        if isinstance(content, str):
+            total += len(content)
+        for part in content if isinstance(content, list) else []:
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") in ("image_url", "input_audio"):
+                total += 3072  # ~1k media tokens at chars//3 below
+            elif isinstance(part.get("text"), str):
+                total += len(part["text"])
+        # content_parts repeats the text content; only its media
+        # parts add anything the string did not already count.
+        for part in message.get("content_parts") or []:
+            if isinstance(part, dict) and part.get("type") in (
+                    "image_url", "input_audio"):
+                total += 3072
+        return total
+
+    chars = sum(_chars(m) for m in messages or []
+                if isinstance(m, dict))
     needed = chars // 3 + 256 + (max_tokens or 512)
     size = ollama_model_size_b(model_name)
     cap = 8192 if size is not None and size <= 2.0 else 32768

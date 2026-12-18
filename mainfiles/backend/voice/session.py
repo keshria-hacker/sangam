@@ -106,6 +106,11 @@ _SENSITIVE_TOKENS = frozenset({
     "destroy", "publish", "send", "charge", "pay", "purchase",
     "buy", "spend", "shell", "bash", "exec", "execute",
     "enable", "activate", "push",
+    # FIX10-CHAT: egress / access / install verbs on external
+    # (MCP) tools were voice-approvable — a misheard yes must not
+    # transfer, share, export, grant or install either.
+    "transfer", "share", "export", "upload", "grant", "revoke",
+    "invite", "install", "uninstall", "restore", "clear",
 })
 
 
@@ -177,6 +182,10 @@ _APPROVE = frozenset({
     # FIX9-CHAT: equally clear forms STT actually produces.
     "yeah please", "yep please", "ok go ahead", "okay go ahead",
     "approve that", "allow that", "yes go ahead",
+    # FIX10-CHAT: 'approve it please' decided nothing while
+    # 'approve please'/'approve it' both did; 'yes thanks' too
+    # ('no thanks' already denied).
+    "approve it please", "allow it please", "yes thanks",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -185,6 +194,7 @@ _DENY = frozenset({
     "no don't", "don't do it", "never mind", "no please",
     "please cancel", "cancel please",
     "reject", "reject it", "reject that", "no way", "deny that",
+    "cancel that",  # FIX10-CHAT: 'cancel it' denied, this did not
 })
 
 

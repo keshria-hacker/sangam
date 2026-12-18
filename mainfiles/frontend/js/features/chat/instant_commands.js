@@ -46,7 +46,7 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:play|pause|stop) (?:the )?(?:music|media|song)'
   + '|next (?:song|track)|lock (?:the )?(?:computer|screen|pc)'
   + '|(?:raise|lower|set) (?:the )?brightness.*'
-  + '|(?:calculate|compute|what is|what\'s) -?[0-9][0-9.+*/() %x×\\-]*'
+  + '|(?:calculate|compute|what is|what\'s) -?(?:[0-9]|\\()[0-9.+*/() %x×\\-]*'
   + '|(?:note|make a note|take a note|take note|create a note|save a note'
   + '|note that|remember that)[:\\s]+.+'
   + '|remind me .+'
@@ -66,6 +66,9 @@ let lastUndo = null; // {kind, id?, key?, value?, label}
 const instantIntentKeys = new Map();
 function instantIntentKey(text) {
   if (!instantIntentKeys.has(text)) {
+    if (instantIntentKeys.size >= 64) {
+      instantIntentKeys.delete(instantIntentKeys.keys().next().value);
+    }
     instantIntentKeys.set(text, globalThis.crypto?.randomUUID?.()
       || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   }
@@ -80,7 +83,7 @@ function instantIntentKey(text) {
  */
 export async function tryInstantCommand(text) {
   const trimmed = String(text || '').trim();
-  if (/^undo( that| it)?[.!?]?$/i.test(
+  if (/^(?:please\s+)?undo( that| it)?(?:\s+(?:please|now))*[.!?]?$/i.test(
     trimmed.replace(/^(?:hey\s+)?sangam[,!\s]+/i, '')) && lastUndo) {
     return runInstantUndo();
   }

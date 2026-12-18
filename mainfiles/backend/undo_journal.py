@@ -238,7 +238,10 @@ def _parse_dt(value: Any) -> datetime | None:
         parsed = datetime.fromisoformat(str(value))
     except ValueError:
         return None
-    return parsed.replace(tzinfo=None) if parsed.tzinfo else parsed
+    # FIX10-CHAT: an offset-aware stamp must convert to naive
+    # UTC, not just drop its offset (a 5:30 shift on restore).
+    return (parsed.astimezone(UTC).replace(tzinfo=None)
+            if parsed.tzinfo else parsed)
 
 
 # Snapshot builders (P49-UNDO). One place decides what is kept, so
