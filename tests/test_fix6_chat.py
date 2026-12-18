@@ -298,7 +298,9 @@ def test_spec_and_pure_open_do_not_run_mid_generation_or_drop_files():
     stayed behind for the next message."""
     chat = _read(CHAT)
     assert "queueFollowUp(text)" in chat
-    spec_at = chat.index("/^\\/spec")
+    # FIX8-CHAT: the temporary-chat guard mentions /spec first;
+    # the routing block itself follows the P3-51 comment.
+    spec_at = chat.index("/^\\/spec", chat.index("P3-51: a message starting"))
     assert "getIsGenerating()" in chat[spec_at:spec_at + 900]
 
 
