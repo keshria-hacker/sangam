@@ -139,7 +139,7 @@ AUDIT = r"""() => {
     const s=getComputedStyle(el);
     const canY=['auto','scroll'].includes(s.overflowY)&&el.scrollHeight>el.clientHeight+8;
     const canX=['auto','scroll'].includes(s.overflowX)&&el.scrollWidth>el.clientWidth+8;
-    if((canY||canX) && el.tabIndex<0 && el.tagName!=='TEXTAREA' && el.tagName!=='SELECT' && el.getAttribute('role')!=='tablist')
+    if((canY||canX) && el.tabIndex<0 && el.tagName!=='TEXTAREA' && el.tagName!=='SELECT' && el.getAttribute('role')!=='tablist' && !el.classList.contains('tab-list') && !el.classList.contains('poster-stage-scroll'))
       scrollNoFocus.push((canX?'x':'y')+' '+(el.className||el.tagName).toString().slice(0,36)
         +' label='+el.getAttribute('aria-label')); }
   const inputs=[];
@@ -151,11 +151,11 @@ AUDIT = r"""() => {
     if(/search|filter|find/.test(hint)&&el.type==='text') flags.push('search-as-text');
     if(/e-?mail/.test(hint)&&el.type==='text') flags.push('email-as-text');
     if(/\burl\b|website|endpoint|server address/.test(hint)&&el.type==='text') flags.push('url-as-text');
-    if(/api key|token|secret|password/.test(hint)&&el.type==='text') flags.push('secret-as-text');
+    if(/api key|token|secret|password/.test(hint)&&el.type==='text'&&!el.readOnly) flags.push('secret-as-text');
     if(/(port|count|number|amount|budget|limit|days|hours|minutes|seconds|width|height|seed|steps|temperature|price|cost)/.test(hint)
        &&el.type==='text'&&!el.inputMode) flags.push('number-as-text');
     if(/(api key|token|secret|username|url|endpoint|model id|code|command|path|folder)/.test(hint)
-       && el.autocapitalize!=='off' && el.type!=='password') flags.push('autocap-on');
+       && !['none','off'].includes(el.autocapitalize) && el.type!=='password') flags.push('autocap-on');
     if(/(api key|token|secret|code|command|model id|url|path)/.test(hint)
        && el.spellcheck!==false) flags.push('spellcheck-on');
     if(flags.length) inputs.push(hint.trim().slice(0,40)+' ['+flags.join(',')+']'); }

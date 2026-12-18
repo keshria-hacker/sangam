@@ -171,7 +171,7 @@ export function renderDevQaPage(bodyEl) {
         comes only from probes actually recorded — no history means unknown, not 100%.</p>
         <form class="kn-mem-controls" id="dqSvcForm">
           <input type="text" id="dqSvcName" class="provider-key-input flex-1" placeholder="Service name" aria-label="Service name">
-          <input type="text" id="dqSvcUrl" class="provider-key-input flex-1" placeholder="https://localhost:PORT/health" aria-label="Service URL">
+          <input type="url" inputmode="url" id="dqSvcUrl" class="provider-key-input flex-1" placeholder="https://localhost:PORT/health" aria-label="Service URL">
           <button type="submit" class="btn-secondary" id="dqSvcBtn" disabled>Register</button>
         </form>
         <p class="settings-hint" id="dqSvcStatus" role="status"></p>

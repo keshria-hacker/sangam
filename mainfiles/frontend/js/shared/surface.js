@@ -381,7 +381,7 @@ function fixFieldSemantics(root) {
     const hint = `${field.placeholder || ''} ${field.getAttribute('aria-label') || ''} ${field.name || ''} ${field.id || ''}`;
     const exact = ['url', 'email', 'password'].includes(type) || EXACT_VALUE.test(hint);
     if (exact) {
-      if (!field.hasAttribute('autocapitalize')) field.setAttribute('autocapitalize', 'off');
+      if (!field.hasAttribute('autocapitalize')) field.setAttribute('autocapitalize', 'none');
       if (!field.hasAttribute('autocorrect')) field.setAttribute('autocorrect', 'off');
       if (!field.hasAttribute('spellcheck')) field.setAttribute('spellcheck', 'false');
     }
@@ -392,10 +392,30 @@ function fixFieldSemantics(root) {
   }
 }
 
+/**
+ * FIX8-UIUX: card text clamps to 3 lines (CSS), and some clamped
+ * descriptions had no way to read the rest — no title, and the card
+ * action does something else. When text is actually cut off, carry
+ * the full words in title (hover / long-press), like the extensions
+ * cards already did by hand.
+ */
+const CLAMP_SELECTOR = '.lib-card p, .hub-card p, .sg-card-text, '
+  + '.lib-card .settings-hint, .hub-card .settings-hint, .lib-desc';
+function fixClampedTitles(root) {
+  for (const el of root.querySelectorAll(CLAMP_SELECTOR)) {
+    if (el.title || el.dataset.sgClampTitle) continue;
+    if (el.scrollHeight > el.clientHeight + 4 && el.clientHeight > 0) {
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text) { el.title = text; el.dataset.sgClampTitle = '1'; }
+    }
+  }
+}
+
 export function enhanceSurface(root) {
   if (!root || !root.querySelectorAll) return;
   fixLabels(root);
   fixFieldSemantics(root);
+  fixClampedTitles(root);
   fixLoading(root);
   fixProse(root);
   fixDuplicateTitle(root);
