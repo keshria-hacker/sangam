@@ -671,9 +671,6 @@ if (location.protocol === 'file:') {
       <div class="spinner-ring"></div>
       <div class="spinner-dot"></div>
     </div>
-    <span class="logo-mark auth-logo-mark" aria-hidden="true">
-      <img src="assets/logo.png" width="256" height="256" alt="Sangam" class="auth-logo app-logo">
-    </span>
     <p class="auth-loading-text" id="authLoadingText" role="status" data-i18n="connecting">Connecting to Sangam…</p>
     <p class="auth-loading-sub" id="authLoadingSub">Establishing secure connection&hellip;</p>
     <!-- Error + retry — shown when all auto-retries are exhausted -->
@@ -704,47 +701,60 @@ if (location.protocol === 'file:') {
     <p class="auth-welcome-tagline" id="authWelcomeTagline">Sangam means a confluence — many languages, many models, one place.</p>
     <div class="auth-welcome-langrow">
       <label for="authWelcomeLang" id="authWelcomeLangLabel">Language</label>
-      <select id="authWelcomeLang" name="welcome_language" aria-label="Language"></select>
+      <select id="authWelcomeLang" name="welcome_language"></select>
     </div>
     <button class="auth-submit auth-begin" id="authBegin" type="button">Begin</button>
     <p class="auth-welcome-hint" id="authWelcomeHint">Tap anywhere or press Enter to continue</p>
     </div>
     </section>
     <section class="auth-stage auth-stage--auth hidden" id="authSigninStage" aria-labelledby="authTitle">
-    <p class="auth-back-row hidden" id="authBackRow"><button type="button" class="auth-link-btn" id="authBackToWelcome">← Back to welcome</button></p>
-    <span class="logo-mark auth-logo-mark" aria-hidden="true">
-      <img src="assets/logo.png" width="256" height="256" alt="Sangam" class="auth-logo app-logo">
-    </span>
-    <p class="auth-kicker" data-i18n="private_workspace">Your private AI workspace</p>
+    <div class="auth-headrow">
+      <p class="auth-back-row hidden" id="authBackRow"><button type="button" class="auth-link-btn auth-back-btn" id="authBackToWelcome">← Back to welcome</button></p>
+      <span class="logo-mark auth-logo-mark" aria-hidden="true">
+        <img src="assets/logo.png" width="256" height="256" alt="" class="auth-logo app-logo">
+      </span>
+    </div>
     <h1 id="authTitle">Sign in to Sangam</h1>
     <p id="authDescription">Sign in with your account on this device to pick up your chats.</p>
-    <label for="authUsername" data-i18n="username">Username</label>
-    <input id="authUsername" name="username" autocomplete="username" minlength="3" required>
-    <label for="authPassword" data-i18n="password">Password</label>
-    <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="10" required>
-    <p class="auth-note hidden" id="authPasswordRules">Password needs at least 10 characters, including an uppercase letter, a lowercase letter, and a digit.</p>
-    <label class="auth-confirm hidden" id="authConfirmWrap" for="authConfirmPassword">Confirm password
+    <div class="auth-field">
+      <label for="authUsername" data-i18n="username">Username</label>
+      <input id="authUsername" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="3" required>
+    </div>
+    <div class="auth-field">
+      <label for="authPassword" data-i18n="password">Password</label>
+      <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="10" required>
+      <p class="auth-note hidden" id="authPasswordRules">Password needs at least 10 characters, including an uppercase letter, a lowercase letter, and a digit.</p>
+    </div>
+    <div class="auth-field hidden" id="authConfirmWrap">
+      <label for="authConfirmPassword">Confirm password</label>
       <input id="authConfirmPassword" type="password" autocomplete="new-password" minlength="10">
-    </label>
-    <label class="auth-confirm hidden" id="authTotpWrap" for="authTotp">Authentication code
-      <input id="authTotp" name="totp_code" type="text" autocomplete="one-time-code" inputmode="numeric" placeholder="6-digit code or recovery code">
-    </label>
+    </div>
+    <div class="auth-field hidden" id="authTotpWrap">
+      <label for="authTotp">Authentication code</label>
+      <input id="authTotp" name="totp_code" type="text" autocomplete="one-time-code" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="6-digit code or recovery code">
+    </div>
     <p class="auth-error hidden" id="authError" role="alert"></p>
     <button class="auth-submit" id="authSubmit" type="submit">Sign in</button>
     <p class="auth-forgot-link" id="authForgotLink"><button type="button" class="auth-link-btn" id="authForgotBtn" data-i18n="forgot_password">Forgot password?</button></p>
-    <p class="auth-note" id="authNote" data-i18n="session_on_device">Your session stays on this device.</p>
     <p class="auth-forgot-link hidden" id="authPairLink"><a class="auth-link-btn" href="/pair">Pair this device instead — no password</a></p>
+    <p class="auth-note auth-session-note" id="authNote" data-i18n="session_on_device">Your session stays on this device.</p>
     </section>
   </form>
 
   <!-- Forgot password form -->
   <div class="auth-alt-form hidden" id="authForgotForm">
-    <div class="auth-header">
-      <h1>Reset password</h1>
-      <p>Enter your username to get a one-time reset token.</p>
+    <div class="auth-headrow">
+      <p class="auth-back-row"><button type="button" class="auth-link-btn auth-back-btn" id="authForgotBack">← Back to sign in</button></p>
+      <span class="logo-mark auth-logo-mark" aria-hidden="true">
+        <img src="assets/logo.png" width="256" height="256" alt="" class="auth-logo app-logo">
+      </span>
     </div>
-    <label for="authForgotUsername">Username</label>
-    <input id="authForgotUsername" name="username" autocomplete="username" minlength="1" required>
+    <h1>Reset password</h1>
+    <p>Enter your username to get a one-time reset token.</p>
+    <div class="auth-field">
+      <label for="authForgotUsername">Username</label>
+      <input id="authForgotUsername" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="1" required>
+    </div>
     <p class="auth-error hidden" id="authForgotError" role="alert"></p>
     <button class="auth-submit" id="authForgotSubmit" type="button">Send reset token</button>
     <div class="auth-token-box hidden" id="authTokenBox">
@@ -755,26 +765,34 @@ if (location.protocol === 'file:') {
         <button class="auth-submit auth-continue-reset" id="authContinueReset" type="button">I've saved it — continue</button>
       </div>
     </div>
-    <p class="auth-back-link"><button type="button" class="auth-link-btn" id="authForgotBack">← Back to sign in</button></p>
   </div>
 
   <!-- Reset password form -->
   <div class="auth-alt-form hidden" id="authResetForm">
-    <div class="auth-header">
-      <h1>Set new password</h1>
-      <p>Enter the reset token and your new password.</p>
+    <div class="auth-headrow">
+      <p class="auth-back-row"><button type="button" class="auth-link-btn auth-back-btn" id="authResetBack">← Back to sign in</button></p>
+      <span class="logo-mark auth-logo-mark" aria-hidden="true">
+        <img src="assets/logo.png" width="256" height="256" alt="" class="auth-logo app-logo">
+      </span>
     </div>
-    <label for="authResetToken">Reset token</label>
-    <input id="authResetToken" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
-    <label for="authResetPassword">New password</label>
-    <input id="authResetPassword" type="password" autocomplete="new-password" minlength="10" required>
-    <p class="auth-note">Password needs at least 10 characters, including an uppercase letter, a lowercase letter, and a digit.</p>
-    <label for="authResetConfirm">Confirm new password</label>
-    <input id="authResetConfirm" type="password" autocomplete="new-password" minlength="10" required>
+    <h1>Set new password</h1>
+    <p>Enter the reset token and your new password.</p>
+    <div class="auth-field">
+      <label for="authResetToken">Reset token</label>
+      <input id="authResetToken" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+    </div>
+    <div class="auth-field">
+      <label for="authResetPassword">New password</label>
+      <input id="authResetPassword" type="password" autocomplete="new-password" minlength="10" required aria-describedby="authResetRules">
+      <p class="auth-note" id="authResetRules">Password needs at least 10 characters, including an uppercase letter, a lowercase letter, and a digit.</p>
+    </div>
+    <div class="auth-field">
+      <label for="authResetConfirm">Confirm new password</label>
+      <input id="authResetConfirm" type="password" autocomplete="new-password" minlength="10" required>
+    </div>
     <p class="auth-error hidden" id="authResetError" role="alert"></p>
     <p class="auth-success hidden" id="authResetSuccess" role="status"></p>
     <button class="auth-submit" id="authResetSubmit" type="button">Reset password</button>
-    <p class="auth-back-link"><button type="button" class="auth-link-btn" id="authResetBack">← Back to sign in</button></p>
   </div>
 </div>
 
