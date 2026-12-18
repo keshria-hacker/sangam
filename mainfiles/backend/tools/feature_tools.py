@@ -60,9 +60,18 @@ def _owner() -> str | None:
 
 def _cap(limit: int | None, default: int = 20, maximum: int = 50) -> int:
     try:
+        # FIX5-JARVIS: int(inf) raised OverflowError uncaught.
         return max(1, min(int(limit or default), maximum))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
+
+
+def _like_pattern(query: str) -> str:
+    """FIX5-JARVIS: %/_ in a search were LIKE wildcards — searching
+    "%" returned every row. Escape them; callers pass escape="\\"."""
+    escaped = (query.strip().replace("\\", "\\\\")
+               .replace("%", "\\%").replace("_", "\\_"))
+    return f"%{escaped}%"
 
 
 # ---------------------------------------------------------------------------
@@ -164,13 +173,14 @@ async def search_chats_handler(query: str, limit: int = 10) -> dict[str, Any]:
         return {"error": _OWNER_ERROR}
     from ..models import Chat
 
-    like = f"%{query.strip()}%"
+    like = _like_pattern(query)
     async with AsyncSessionLocal() as db:
         rows = (await db.execute(
             select(Chat).where(
                 Chat.visible_to(owner_id),
-                or_(Chat.title.ilike(like), Chat.summary.ilike(like),
-                    Chat.key_topics.ilike(like)))
+                or_(Chat.title.ilike(like, escape="\\"),
+                    Chat.summary.ilike(like, escape="\\"),
+                    Chat.key_topics.ilike(like, escape="\\")))
             .order_by(desc(Chat.updated_at)).limit(_cap(limit, 10, 50)))
         ).scalars().all()
     return {"chats": [{
@@ -204,9 +214,10 @@ async def list_notes_handler(query: str | None = None,
 
     stmt = select(QuickNote).where(QuickNote.user_id == owner_id)
     if query:
-        like = f"%{query.strip()}%"
-        stmt = stmt.where(or_(QuickNote.title.ilike(like),
-                              QuickNote.body.ilike(like)))
+        like = _like_pattern(query)
+        stmt = stmt.where(or_(
+            QuickNote.title.ilike(like, escape="\\"),
+            QuickNote.body.ilike(like, escape="\\")))
     async with AsyncSessionLocal() as db:
         rows = (await db.execute(stmt.order_by(
             QuickNote.pinned.desc(), desc(QuickNote.updated_at))
@@ -742,6 +753,14 @@ async def queue_for_night_handler(title: str, task: str = "",
             return {"error": str(exc)}
         await db.commit()
         out = item_out(item)
+    if not created:
+        # FIX5-JARVIS: a deduped existing item was reported as
+        # freshly queued whatever its status (even cancelled).
+        return {"ok": True, "created": False, "item": out,
+                "note": (f"That night task is already there "
+                         f"(status: {out['status']}) for the night "
+                         f"of {out['night_date']}; nothing new was "
+                         "queued.")}
     return {"ok": True, "created": created, "item": out,
             "note": (f"Queued for the night of {out['night_date']} "
                      f"inside a ${out['budget_usd_cap']:.2f} cap. "
@@ -841,6 +860,16 @@ async def list_night_queue_handler(night_date: str = "",
         return {"error": _OWNER_ERROR}
     if not isinstance(night_date, str) or not isinstance(status, str):
         return {"error": "night_date and status must be text."}
+    if night_date.strip():
+        # FIX5-JARVIS: a garbage date read as an empty queue
+        # ("nothing queued") instead of a plain refusal.
+        from datetime import date as _date
+
+        try:
+            _date.fromisoformat(night_date.strip())
+        except ValueError:
+            return {"error": "night_date must be YYYY-MM-DD or "
+                    "empty. Nothing was changed."}
     wanted = status.strip().lower()
     if wanted and wanted not in _NIGHT_STATUSES:
         return {"error": "status must be one of "
@@ -1264,6 +1293,11 @@ async def speak_text_handler(text: str, voice: str | None = None) -> dict[str, A
         return {"error": _OWNER_ERROR}
     if not (text or "").strip():
         return {"error": "text is required"}
+    if len(text) > 4000:
+        # FIX5-JARVIS: text was silently cut at 4,000 chars and
+        # the saved speech just stopped mid-sentence.
+        return {"error": "That text is too long to speak in one "
+                "go (over 4,000 characters). Split it into parts."}
     import asyncio
 
     from ..voice import service as voice_service
@@ -1537,7 +1571,17 @@ async def publish_artifact_handler(artifact_id: str,
     from ..models import Artifact, ArtifactVersion
     from ..token_hash import hash_token
 
-    hours = max(0, min(int(expires_in_hours or 168), 24 * 365))
+    # FIX5-JARVIS: expires_in_hours=0 meant "never expires" while
+    # the tool promises an expiring link — a public page lived
+    # forever. Zero/negative is refused plainly.
+    try:
+        hours = int(expires_in_hours)
+    except (TypeError, ValueError):
+        hours = 168
+    if hours < 1:
+        return {"error": "expires_in_hours must be at least 1 — "
+                "published links always expire."}
+    hours = min(hours, 24 * 365)
     async with AsyncSessionLocal() as db:
         artifact = await db.get(Artifact, artifact_id)
         if artifact is None or artifact.user_id != owner_id:
@@ -1583,7 +1627,7 @@ publish_artifact_tool = ToolDefinition(
     parameters={"type": "object", "properties": {
         "artifact_id": {"type": "string"},
         "expires_in_hours": {"type": "integer", "default": 168,
-                             "minimum": 0, "maximum": 8760}},
+                             "minimum": 1, "maximum": 8760}},
         "required": ["artifact_id"], "additionalProperties": False},
     handler=publish_artifact_handler, capabilities=["publish"],
     category="general", safety_level="caution", read_only=False,
@@ -1741,6 +1785,20 @@ async def update_artifact_handler(artifact_id: str,
         previous_version = latest.version if latest else 0
         previous_title = artifact.title
         previous_content = latest.content if latest else ""
+        if (content is None or content == previous_content) and (
+                not (title or "").strip()
+                or title.strip()[:200] == previous_title):
+            # FIX5-JARVIS: identical update created a duplicate
+            # version + journal entry. Roll back the lock bump.
+            await db.rollback()
+            return {"ok": True, "changed": False,
+                    "artifact": {"id": artifact.id,
+                                 "title": previous_title,
+                                 "type": artifact.type,
+                                 "version": previous_version},
+                    "previous_version": previous_version,
+                    "note": "Already exactly like that — nothing "
+                            "was changed."}
         now = datetime.now(UTC)
         if (title or "").strip():
             artifact.title = title.strip()[:200]
@@ -1886,6 +1944,13 @@ async def update_note_handler(note_id: str, title: str | None = None,
                 note.body if body is None else body)
         except ValueError as exc:
             return {"error": str(exc)}
+        # FIX5-JARVIS: a no-op update bumped updated_at and
+        # journaled, pushing real undo entries out of retention.
+        if (clean_title == note.title and clean_body == note.body
+                and (pinned is None
+                     or bool(pinned) == bool(note.pinned))):
+            return {"ok": True, "note": note_out(note),
+                    "previous": previous, "changed": False}
         note.title, note.body = clean_title, clean_body
         if pinned is not None:
             note.pinned = bool(pinned)
@@ -1990,6 +2055,17 @@ async def set_automation_enabled_handler(
         if auto is None or auto.user_id != owner_id:
             return {"error": "Automation not found"}
         previous_enabled = bool(auto.enabled)
+        if previous_enabled == bool(enabled) and (
+                not enabled or auto.next_run is not None):
+            # FIX5-JARVIS: same-state "turn on" recomputed
+            # next_run (skipping an imminent run) and journaled
+            # a no-op. Repair only a missing next_run.
+            return {"ok": True, "automation": _automation_out(auto),
+                    "previous_enabled": previous_enabled,
+                    "changed": False,
+                    "note": ("Automation is already on."
+                             if enabled else
+                             "Automation is already off.")}
         auto.enabled = bool(enabled)
         if auto.enabled:
             try:
@@ -2064,7 +2140,11 @@ async def delete_automation_handler(automation_id: str) -> dict[str, Any]:
         await db.delete(auto)
         await db.commit()
     result = {"ok": True, "deleted": deleted,
-              "note": "Deleted. Undo can bring it back, turned off."}
+              # FIX5-JARVIS: undo was promised even when no
+              # journal copy was kept.
+              "note": ("Deleted. Undo can bring it back, turned off."
+                       if entry is not None else
+                       "Deleted. This cannot be undone.")}
     if entry is not None:
         result["undo_journal_id"] = entry.id
     return result
@@ -2194,9 +2274,14 @@ async def update_automation_handler(
             .values(
                 name=new_name, trigger=new_trigger,
                 config_json=json.dumps(new_config),
-                next_run=compute_next_run(
+                # FIX5-JARVIS: a name/task-only edit recomputed
+                # next_run (skipping an imminent run); a disabled
+                # automation kept a stale next_run.
+                next_run=(compute_next_run(
                     new_trigger, auto.expires_at,
-                    tz_name=config_timezone(new_config))))
+                    tz_name=config_timezone(new_config))
+                    if auto.enabled and new_trigger != auto.trigger
+                    else (auto.next_run if auto.enabled else None))))
         if result.rowcount != 1:
             await db.rollback()
             return {"error": "This automation changed while the "
@@ -2889,8 +2974,12 @@ async def _wf_snapshot(db: Any, wf: Any) -> str | None:
     rows = (await db.execute(
         select(WorkflowVersion).where(
             WorkflowVersion.workflow_id == wf.id)
-        .order_by(desc(WorkflowVersion.created_at)))).scalars().all()
-    for old in rows[49:]:
+        .order_by(desc(WorkflowVersion.created_at),
+                  desc(WorkflowVersion.id)))).scalars().all()
+    # FIX5-JARVIS: cap is 50; rows[49:] kept 49 and same-instant
+    # ordering could delete the snapshot just taken.
+    keep = {row.id} | {r.id for r in rows[:50]}
+    for old in [r for r in rows if r.id not in keep]:
         await db.delete(old)
     return row.id
 
@@ -2924,6 +3013,16 @@ async def _wf_apply_update(owner_id: str, workflow_id: str,
         changed = new_definition != old_definition
         new_name = name if name else wf.name
         new_trigger = trigger if trigger else wf.trigger
+        if not changed and new_name[:200] == wf.name \
+                and new_trigger == wf.trigger:
+            # FIX5-JARVIS: no-op edit bumped updated_at, reset
+            # next_run and journaled.
+            return {"ok": True, "workflow": _wf_out(wf),
+                    "previous_version": seen[2], "changed": False,
+                    "diff": definition_diff(old_definition,
+                                            new_definition),
+                    "note": "Already exactly like that — nothing "
+                            "was changed."}
         snapshot_id = await _wf_snapshot(db, wf) if changed else None
         result = await db.execute(
             sa_update(Workflow).where(
@@ -2945,10 +3044,15 @@ async def _wf_apply_update(owner_id: str, workflow_id: str,
                 # FIX4-JARVIS: manual/event triggers have no next
                 # run; keeping the stale instant could fire the
                 # workflow on its old schedule.
+                # FIX5-JARVIS: only a trigger change reschedules;
+                # a name/definition edit kept resetting next_run.
                 next_run=(parse_schedule(new_trigger)
-                          if seen[4] and new_trigger != "manual"
+                          if seen[4] and new_trigger != wf.trigger
+                          and new_trigger != "manual"
                           and not new_trigger.startswith("event:")
-                          else None),
+                          else (wf.next_run if seen[4]
+                                and new_trigger == wf.trigger
+                                else None)),
                 updated_at=datetime.now(UTC)))
         if result.rowcount != 1:
             await db.rollback()
@@ -3043,6 +3147,18 @@ async def update_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 — 
                         404, "Workflow not found. Use "
                              "list_automations to see your workflows.")
                 current = _wf_definition_of(wf)
+                from ..undo_journal import scrub_payload
+
+                if scrub_payload(current) != current:
+                    # FIX5-JARVIS: editing from a description would
+                    # either leak step secrets to the model or
+                    # overwrite them with redacted placeholders.
+                    raise PreEffectRefusal(
+                        409, "This workflow's steps hold a secret "
+                        "(like an API key), so I cannot edit it "
+                        "from a description without risking it. "
+                        "Edit it in Work > Workflows instead. "
+                        "Nothing was changed.")
                 try:
                     draft = await ai_assist(
                         "edit", description, current,
@@ -3059,7 +3175,10 @@ async def update_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 — 
             return result
 
         return await _wf_once(
-            owner_id, scope="tool-update-workflow-edit",
+            owner_id,
+            # FIX5-JARVIS: same key on a different workflow
+            # replayed the first workflow's result.
+            scope=f"tool-update-workflow-edit:{workflow_id}",
             label="workflow edit", key=key, produce=_produce,
             model_id=model, text=description)
 
@@ -3080,7 +3199,7 @@ async def update_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 — 
 
     if key:
         return await _wf_once(
-            owner_id, scope="tool-update-workflow",
+            owner_id, scope=f"tool-update-workflow:{workflow_id}",
             label="workflow edit", key=key, produce=_produce)
     return await _produce()
 
@@ -3124,6 +3243,16 @@ async def set_workflow_enabled_handler(
             return {"error": "Workflow not found. Use "
                              "list_automations to see your workflows."}
         previous = bool(wf.enabled)
+        if previous == bool(enabled) and (
+                not enabled or wf.next_run is not None
+                or wf.trigger == "manual"
+                or wf.trigger.startswith("event:")):
+            # FIX5-JARVIS: same-state toggle reset next_run and
+            # journaled a no-op.
+            return {"ok": True, "workflow": _wf_out(wf),
+                    "previous_enabled": previous, "changed": False,
+                    "note": ("Workflow is already on." if enabled
+                             else "Workflow is already off.")}
         wf.enabled = bool(enabled)
         wf.next_run = (parse_schedule(wf.trigger)
                        if wf.enabled and wf.trigger != "manual"
@@ -3534,11 +3663,21 @@ async def test_workflow_node_handler(  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 �
                     db=db, user_id=owner_id)
             except WorkflowError as exc:
                 return {"error": f"{exc} Nothing ran."}
+        # FIX5-JARVIS: write steps (note_create, file_write,
+        # email_draft, http_request...) DO save/send when tested;
+        # "nothing was saved" was false for them.
+        from ..workflows import MAY_HAVE_APPLIED_NODE_TYPES
+
+        effect = node.get("type") in MAY_HAVE_APPLIED_NODE_TYPES
         return {"ok": True, "node_id": node.get("id"),
                 "node_type": node.get("type"), "result": result,
-                "note": "Test only — nothing was saved. The step "
-                        "itself ran for real, so a spend/send step "
-                        "may have spent or sent."}
+                "note": ("The step ran for real and its effect "
+                         "was saved/sent (this step type writes). "
+                         "The workflow itself was not changed."
+                         if effect else
+                         "Test only — nothing was saved. The step "
+                         "itself ran for real, so a spend/send step "
+                         "may have spent or sent.")}
 
     # A spend step test is a spend: reserve + exactly-once when
     # keyed. A pure/read step runs directly (still approval-gated
@@ -3548,13 +3687,13 @@ async def test_workflow_node_handler(  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 �
             if isinstance(node.get("config"), dict) else None
         model = model or await _wf_default_model(owner_id)
         return await _wf_once(
-            owner_id, scope="tool-test-workflow-node",
+            owner_id, scope=f"tool-test-workflow-node:{workflow_id}:{node_id}",
             label="workflow step test", key=key, produce=_produce,
             model_id=model,
             text=json.dumps(node, default=str)[:4000])
     if key:
         return await _wf_once(
-            owner_id, scope="tool-test-workflow-node",
+            owner_id, scope=f"tool-test-workflow-node:{workflow_id}:{node_id}",
             label="workflow step test", key=key, produce=_produce)
     return await _produce()
 
@@ -3600,16 +3739,20 @@ def _agent_out(agent: Any) -> dict[str, Any]:
     try:
         tools = json.loads(agent.tool_names) if agent.tool_names else []
     except (ValueError, TypeError):
-        tools = []
-    if not isinstance(tools, list):
-        tools = []
+        # FIX5-JARVIS: corrupt tool_names displayed as "no tools"
+        # while delegation fails closed on it — say corrupt.
+        tools = None
+    if tools is not None and not isinstance(tools, list):
+        tools = None
     return {
         "id": agent.id, "name": agent.name,
         "description": (agent.description or "")[:300],
         "model_id": agent.model_id,
-        "tools": [t for t in tools if isinstance(t, str)][:40],
+        "tools": ([t for t in tools if isinstance(t, str)][:40]
+                  if tools is not None else None),
         "max_steps": agent.max_steps,
-        "cost_budget_usd": agent.cost_budget or None,
+        # FIX5-JARVIS: a $0 cap displayed as None (unlimited).
+        "cost_budget_usd": agent.cost_budget,
         "approval_policy": agent.approval_policy or "default",
     }
 
@@ -3624,22 +3767,26 @@ async def list_agents_handler(limit: int = 20,
         return {"error": "query must be text"}
     from ..models import CustomAgent
 
+    # FIX5-JARVIS: query filtered AFTER the limit, so a matching
+    # older agent was hidden and the note falsely said none exist.
+    stmt = select(CustomAgent).where(CustomAgent.user_id == owner_id)
+    if query and query.strip():
+        like = _like_pattern(query)
+        stmt = stmt.where(or_(
+            CustomAgent.name.ilike(like, escape="\\"),
+            CustomAgent.description.ilike(like, escape="\\")))
     async with AsyncSessionLocal() as db:
         agents = (await db.execute(
-            select(CustomAgent).where(CustomAgent.user_id == owner_id)
-            .order_by(desc(CustomAgent.created_at))
+            stmt.order_by(desc(CustomAgent.created_at))
             .limit(_cap(limit, 20, 50)))).scalars().all()
     out = [_agent_out(a) for a in agents]
-    if query and query.strip():
-        needle = query.strip().lower()
-        out = [a for a in out
-               if needle in a["name"].lower()
-               or needle in a["description"].lower()]
     return {"ok": True, "agents": out, "count": len(out),
             "note": ("Delegate with delegate_to_agent using the "
                      "agent's name or id." if out else
-                     "No saved agents yet. Create one in "
-                     "Work > Agents, then delegate to it by name.")}
+                     (f"No saved agent matches {query.strip()!r}."
+                      if query and query.strip() else
+                      "No saved agents yet. Create one in "
+                      "Work > Agents, then delegate to it by name."))}
 
 
 list_agents_tool = ToolDefinition(
@@ -4041,7 +4188,11 @@ async def cancel_delegation_handler(run_id: str = "") -> dict[str, Any]:
                 .where(AgentRun.id == run_id,
                        AgentRun.user_id == owner_id,
                        AgentRun.kind == "delegated",
-                       AgentRun.status.in_(("running", "interrupted")))
+                       # FIX5-JARVIS: any non-terminal status
+                       # closes; running/interrupted only left
+                       # other open states "stopped" but open.
+                       AgentRun.status.notin_(
+                           tuple(_DELEGATION_TERMINAL)))
                 .values(status="cancelled",
                         error="Cancelled by user.")
                 .execution_options(synchronize_session=False))
@@ -4099,7 +4250,9 @@ async def delete_life_entry_handler(entry_id: str) -> dict[str, Any]:
         await db.delete(entry)
         await db.commit()
     result = {"ok": True, "deleted": deleted,
-              "note": "Deleted. Undo can bring it back."}
+              "note": ("Deleted. Undo can bring it back."
+                       if journal_entry is not None else
+                       "Deleted. This cannot be undone.")}
     if journal_entry is not None:
         result["undo_journal_id"] = journal_entry.id
     return result
@@ -4339,6 +4492,11 @@ async def update_task_status_handler(task_id: str,
         if task is None or task.user_id != owner_id:
             return {"error": "Task not found"}
         previous_status = task.status
+        if previous_status == status:
+            # FIX5-JARVIS: same-status move journaled a no-op.
+            return {"ok": True, "task": task_out(task),
+                    "previous_status": previous_status,
+                    "changed": False}
         set_task_status(task, status)
         await db.flush()
         from ..undo_journal import journal_add

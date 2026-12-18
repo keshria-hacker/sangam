@@ -175,9 +175,21 @@ def _prefs_from_blob(blob: dict) -> dict[str, Any]:
     try:
         return validate_prefs(stored)
     except ValueError:
-        # A damaged stored value must not silence or spam him: fall
-        # back to the calm defaults.
-        return validate_prefs({})
+        # FIX5-JARVIS: one corrupt field re-enabled telling (and
+        # every source) even when he had switched it off. Salvage
+        # the explicit off switches; defaults for the rest.
+        prefs = validate_prefs({})
+        if isinstance(stored.get("enabled"), bool):
+            prefs["enabled"] = stored["enabled"]
+        if isinstance(stored.get("speak_urgent"), bool):
+            prefs["speak_urgent"] = stored["speak_urgent"]
+        sources = stored.get("sources")
+        if isinstance(sources, dict):
+            for name, value in sources.items():
+                if name in prefs["sources"] \
+                        and isinstance(value, bool):
+                    prefs["sources"][name] = value
+        return prefs
 
 
 async def load_prefs(db: Any, user_id: str) -> tuple[dict[str, Any], dict]:
@@ -573,12 +585,21 @@ async def _resolve_stale_sources(db: Any, user_id: str, now: datetime) -> int:
             # FIX4-JARVIS: a hashed long dedupe key does not parse
             # back to an entry/date — never close a telling on a
             # parse that cannot be the real one.
-            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due or ""):
-                continue
+            # FIX5-JARVIS: new keys carry the exact due instant
+            # (same-day reschedule after ack re-tells); old
+            # date-only keys still parse.
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", due or ""):
+                due_match = lambda e: e.due_at.date().isoformat() == due  # noqa: E731
+            else:
+                try:
+                    datetime.fromisoformat(due)
+                except (ValueError, TypeError):
+                    continue
+                due_match = lambda e: e.due_at.isoformat() == due  # noqa: E731
             entry = await db.get(LifeEntry, entry_id) if entry_id else None
             stale = (entry is None or entry.user_id != user_id or entry.done
                      or entry.due_at is None
-                     or entry.due_at.date().isoformat() != due
+                     or not due_match(entry)
                      or entry.due_at > now)
         elif ":calendar:" in key:
             event_id, _, starts = key.rsplit(":calendar:", 1)[-1].partition(":")
@@ -587,10 +608,15 @@ async def _resolve_stale_sources(db: Any, user_id: str, now: datetime) -> int:
             except (ValueError, TypeError):
                 continue
             event = await db.get(CalendarEvent, event_id) if event_id else None
+            occurrence = datetime.fromisoformat(starts)
+            # FIX5-JARVIS: a recurring occurrence start never
+            # equals the series start, so its telling resolved
+            # itself stale at once.
             stale = (event is None or event.user_id != user_id
                      or event.starts_at is None
-                     or event.starts_at.isoformat() != starts
-                     or event.starts_at <= now - timedelta(minutes=15))
+                     or (not event.recurrence_json
+                         and event.starts_at.isoformat() != starts)
+                     or occurrence <= now - timedelta(minutes=15))
         elif ":notif:" in key:
             dedup = key.rsplit(":notif:", 1)[-1]
             note = (await db.execute(select(Notification).where(
@@ -709,7 +735,7 @@ async def collect_sources(
             "reminder", importance,
             f"Reminder due: {entry.title or 'Reminder'}",
             entry.note or "This reminder is due.",
-            f"reminder:{entry.id}:{entry.due_at.date().isoformat()}", "life")
+            f"reminder:{entry.id}:{entry.due_at.isoformat()}", "life")
 
     await _page(
         select(LifeEntry).where(
@@ -720,29 +746,37 @@ async def collect_sources(
         ).order_by(LifeEntry.due_at),
         batch=50, target=50, handle=_reminder)
 
-    # Calendar starting soon.
-    from .calendar_models import CalendarEvent
+    # Calendar starting soon. FIX5-JARVIS: base starts_at only —
+    # a recurring series whose first occurrence was long past
+    # never told for today's occurrence. Expand occurrences.
+    from .calendar_events import list_occurrences
 
     zone = _zone(prefs.get("timezone"))
-
-    async def _calendar(event) -> bool:
-        starts_local = event.starts_at.replace(tzinfo=UTC).astimezone(zone)
-        minutes = max(0, int((event.starts_at - moment).total_seconds() // 60))
+    occurrences = await list_occurrences(
+        db, user_id,
+        (moment - timedelta(minutes=15)).replace(tzinfo=UTC),
+        (moment + CALENDAR_SOON).replace(tzinfo=UTC))
+    told = 0
+    for occ in occurrences:
+        if told >= 20:
+            break
+        starts = datetime.fromisoformat(
+            occ["occurrence_start"].replace("Z", "+00:00")) \
+            .replace(tzinfo=None)
+        if starts <= moment - timedelta(minutes=15):
+            continue
+        starts_local = starts.replace(tzinfo=UTC).astimezone(zone)
+        minutes = max(0, int((starts - moment).total_seconds() // 60))
         when = "now" if minutes == 0 else f"in {minutes} minutes"
-        return await _tell(
+        live = await _tell(
             "calendar", "needs-you",
-            f"Starting {when}: {event.title}",
+            f"Starting {when}: {occ['title']}",
             f"{starts_local.strftime('%H:%M')}"
-            + (f" · {event.location}" if event.location else ""),
-            f"calendar:{event.id}:{event.starts_at.isoformat()}", "calendar")
-
-    await _page(
-        select(CalendarEvent).where(
-            CalendarEvent.user_id == user_id,
-            CalendarEvent.starts_at > moment - timedelta(minutes=15),
-            CalendarEvent.starts_at <= moment + CALENDAR_SOON,
-        ).order_by(CalendarEvent.starts_at),
-        batch=20, target=20, handle=_calendar)
+            + (f" · {occ['location']}" if occ.get("location") else ""),
+            f"calendar:{occ['event_id']}:{starts.isoformat()}",
+            "calendar")
+        if live:
+            told += 1
 
     # Budget warnings: soft cap crossed, 80% of hard, hard reached.
     try:

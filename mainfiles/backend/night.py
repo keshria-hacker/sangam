@@ -326,6 +326,18 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
     explicit = run_after is not None
     start = _parse_run_after(run_after) if explicit else \
         default_run_after(telling_prefs, moment)
+    if explicit:
+        # FIX5-JARVIS: an explicit past start ran at the next
+        # tick (immediately, in daytime) inside a night approval;
+        # a far-future start parked work under a distant night.
+        if start < moment - timedelta(minutes=5):
+            raise ValueError(
+                "That start time is already past, so nothing was "
+                "queued. Give a time tonight or later.")
+        if start > moment + timedelta(days=7):
+            raise ValueError(
+                "Night work can be queued at most 7 days ahead, "
+                "so nothing was queued.")
     zone = _zone(telling_prefs.get("timezone"))
     night_date = night_date_for(start, zone)
 
@@ -341,9 +353,13 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
         existing = (await db.execute(select(NightItem).where(
             NightItem.dedupe_key == key))).scalars().first()
         if existing is not None and existing.status in ("queued", "running"):
+            # FIX5-JARVIS: model/start differences silently
+            # returned the existing item (different spend/time).
             if (existing.kind != kind
                     or existing.task != task.strip()[:8000]
-                    or float(existing.budget_usd_cap or 0) != cap):
+                    or float(existing.budget_usd_cap or 0) != cap
+                    or (existing.model or "") != model.strip()[:200]
+                    or (explicit and existing.run_after != start)):
                 raise ValueError(
                     "That dedupe key is already queued with a "
                     "different task, so nothing new was queued. "
@@ -807,7 +823,13 @@ def _report_payload(items: list[NightItem], night_date: str) -> dict[str, Any]:
     # never started and committed nothing.
     agent_items = [i for i in items if i.kind == "agent"
                    and i.started_at is not None]
-    cap_committed = round(sum(i.budget_usd_cap for i in agent_items), 4)
+    # FIX5-JARVIS: a junk/None stored cap crashed the report.
+    cap_committed = round(sum(
+        float(i.budget_usd_cap) for i in agent_items
+        if isinstance(i.budget_usd_cap, (int, float))
+        and not isinstance(i.budget_usd_cap, bool)
+        and math.isfinite(float(i.budget_usd_cap))
+        and float(i.budget_usd_cap) > 0), 4)
     parts = []
     if needs:
         parts.append(f"{len(needs)} need(s) you")

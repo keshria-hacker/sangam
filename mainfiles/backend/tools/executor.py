@@ -48,6 +48,14 @@ _DEDUPE_CREATE_TOOLS = frozenset({
     "delegate_to_agent",  # P48: identical delegation = duplicate spend
     "calendar_create_event", "email_create_draft", "memory_save",
     "add_life_entry",
+    # FIX5-JARVIS: identical spend/publish/queue/run calls in one
+    # batch were not deduped — two images, two public links, two
+    # night tasks, two automation runs from one repeated call.
+    # undo_action with no id is the sharpest: the second identical
+    # call undid the NEXT action, not the same one.
+    "generate_image", "render_motion_scene", "speak_text",
+    "edit_photo", "publish_artifact", "queue_for_night",
+    "run_automation_now", "test_workflow_node", "undo_action",
 })
 
 
@@ -789,7 +797,10 @@ class ToolExecutor:
                     error="cancelled",
                     is_error=True,
                 ))
-            elif isinstance(result, Exception):
+            elif isinstance(result, BaseException):
+                # FIX5-JARVIS: a BaseException (SystemExit etc.) fell
+                # through and was appended AS the result object,
+                # crashing the provider loop reading .content.
                 tc = tool_calls[i]
                 final_results.append(ToolResult(
                     tool_call_id=tc.id,
@@ -808,7 +819,23 @@ class ToolExecutor:
         return validate_tool_arguments(tool_def, arguments)
 
     async def _execute_with_timeout(self, handler, arguments, timeout=None):
-        timeout = timeout or self.default_timeout
+        if timeout is None:
+            timeout = self.default_timeout
+            # FIX5-JARVIS: tools whose own bounded wait exceeds the
+            # 30 s executor default (delegate/get_delegation wait
+            # up to 120 s, wait_timer 300 s, run_bash/execute_code
+            # timeout args) were killed mid-wait and reported as
+            # timeouts — a delegate retry could then spend twice.
+            # Honour the call's declared bound, capped.
+            for key in ("wait_seconds", "timeout", "seconds"):
+                value = arguments.get(key) if isinstance(
+                    arguments, dict) else None
+                if isinstance(value, (int, float)) \
+                        and not isinstance(value, bool) \
+                        and value == value and value not in (
+                            float("inf"), float("-inf")):
+                    timeout = max(timeout, min(float(value) + 15.0, 330.0))
+                    break
 
         if asyncio.iscoroutinefunction(handler):
             return await asyncio.wait_for(handler(**arguments), timeout=timeout)
