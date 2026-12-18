@@ -111,8 +111,7 @@ export async function loadProvidersAndModels(force = false) {
   // selectModel path below still covers the no-default case.
   try {
     const saved = String(getSetting('defaultModel') || '');
-    const local = saved.match(/^ollama::ollama\/(.+)$/)
-      || saved.match(/^ollama\/(.+)$/);
+    const local = saved.match(/^ollama(?:::|\/|:)(?:ollama\/)?(.+)$/);
     if (local) warmLocalModel({ provider: 'ollama', name: local[1] });
   } catch { /* warm-up is best-effort */ }
   catalogRequest?.abort();
