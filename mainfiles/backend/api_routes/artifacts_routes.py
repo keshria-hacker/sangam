@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import and_, func, or_, select, desc, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -91,6 +91,14 @@ _DIFF_OUTPUT_LIMIT = 64_000
 
 class ArtifactUpdate(KeyedIn):
     title: str | None = None
+
+    @field_validator("title", mode="after")
+    @classmethod
+    def _bound_title(cls, value: str | None) -> str | None:
+        # FIX9-E2E: same String(200) bound as ArtifactIn (truncate,
+        # never reject a save over a long title).
+        return value[:200] if value is not None else None
+
     content: str | None = None
     language: str | None = Field(default=None, max_length=32)
     expected_version: int | None = Field(default=None, ge=1)
