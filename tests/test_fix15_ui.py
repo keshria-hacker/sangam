@@ -42,7 +42,9 @@ def test_tool_body_one_control_rhythm():
     assert ".tool-tab-body .btn-sm{min-height:44px;}" in BLOCK
     # Composer keeps its own rhythm (worker A owns the chat box):
     # no composer selector in this block.
-    assert "composer" not in BLOCK.split("Composer untouched")[1]
+    # Scoped to the FIX15 block: later rounds (FIX17) own the box.
+    assert "composer" not in BLOCK.split("Composer untouched")[1]\
+        .split("FIX17-UI")[0]
 
 
 def test_chrome_has_chosen_type_not_browser_default():
