@@ -710,8 +710,11 @@ function openTabActions(tab, anchor, x, y) {
   }
   document.body.appendChild(menu);
   const rect = anchor.getBoundingClientRect();
-  menu.style.left = `${Math.max(0, Math.min(x ?? rect.left, innerWidth - menu.offsetWidth))}px`;
-  menu.style.top = `${Math.max(0, Math.min(y ?? rect.bottom, innerHeight - menu.offsetHeight))}px`;
+  // FIX13-UITABS: one 6px gap under the tab (keyboard-opened) and an
+  // 8px viewport margin, like the tab picker — the menu used to sit
+  // flush against the strip / screen edge.
+  menu.style.left = `${Math.max(8, Math.min(x ?? rect.left, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y ?? rect.bottom + 6, innerHeight - menu.offsetHeight - 8))}px`;
   const buttons = [...menu.querySelectorAll('button')];
   menu.addEventListener('keydown', (event) => moveMenuFocus(event, buttons, close));
   menu.addEventListener('focusout', (event) => {
@@ -737,7 +740,11 @@ function updateTabLabel(tab, element) {
   const mount = document.getElementById(`tabbody-${tab.id}`);
   const dirty = hasUnsavedDocument(mount);
   const note = hasUnsavedNote(mount);
-  const workspace = hasWorkspaceDraft(mount) || hasRestorableChatDraft(tab);
+  // FIX13-UITABS: Boolean() is load-bearing — hasRestorableChatDraft
+  // returns undefined for ordinary tabs, and toggleAttribute(name,
+  // undefined) TOGGLES the attribute on, so every tool tab wore a
+  // false "unsaved" dot (measured on Overview/Settings/Library/…).
+  const workspace = Boolean(hasWorkspaceDraft(mount) || hasRestorableChatDraft(tab));
   const beside = tab.id === besideTabId;
   element.toggleAttribute('data-unsaved-document', dirty);
   element.toggleAttribute('data-unsaved-note', note);
