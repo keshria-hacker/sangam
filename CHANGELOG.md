@@ -1,5 +1,32 @@
 # Sangam changelog
 
+## Fix-and-perfect round 6 — FIX6-SCREENS (2026-12-18)
+- Filled-account CLS hunt, phases stopped, no new
+  features/tools/settings, counts 729/4/0, local only, no push.
+  Record `docs/planning/fix6/FIX6-SCREENS.md`.
+- Baseline filled slow-API: Home 0.333 desktop / 0.123 mobile,
+  Workflows mobile 0.307, Automations desktop 0.163; filled
+  warm all-36 also exposed Files 0.166 and Projects
+  0.105/0.263. Root cause: reserves shaped for the empty
+  account.
+- Remembered settled-shape skeletons (Home, My prompts,
+  automations, workflows, agents, projects), Home first page
+  capped (5 notes / 6 activity / 5 needs), project list capped
+  at 6, fixed project-select widths, My-prompts heading kept,
+  icon box + font preload + tab-weight, Knowledge Export
+  pinned, welcome/telling/composer/activity/image/security/
+  skills reserves, 44px touch rows, 16px touch fields, plain
+  words.
+- After: filled slow warm 31/31 PASS, worst 0.017 (Automations
+  desktop), Home 0.002/0.012, Workflows mobile 0.002, Files
+  0.015/0.003, Projects 0.012/0.003; fresh all-36 worst 0.024
+  desktop / 0.015 mobile before the last reserves. Static pins
+  + neighbours 55 passed, slop 0 FAIL/1 WARN, icons clean.
+- Honest remaining: first-ever filled open still shifts
+  (nothing remembered yet), tab strip shifts ~12-14px on
+  programmatic open, CLS reduced not zero, owner retest
+  pending. No zero-defect claim.
+
 ## Fix-and-perfect round 5 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice 45, Jarvis 36, screens 11 groups,
   speed 5, reliability 6, security 10, blackbox 1 = 114 numbered
