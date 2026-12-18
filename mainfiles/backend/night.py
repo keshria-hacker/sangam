@@ -291,6 +291,15 @@ def _parse_run_after(raw: Any) -> datetime:
 # Queue
 # ---------------------------------------------------------------------------
 
+def _bounded_limit(limit: Any, default: int, maximum: int) -> int:
+    """FIX6-JARVIS: int(inf)/int(nan) crashed list/run-due."""
+    try:
+        value = int(limit or default)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return max(1, min(value, maximum))
+
+
 def item_out(item: NightItem) -> dict[str, Any]:
     return {
         "id": item.id, "kind": item.kind, "title": item.title,
@@ -335,6 +344,14 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
             "A chat night task needs the message text to deliver.")
     if not isinstance(model, str):
         raise ValueError("model must be text.")  # noqa: TRY004 — ValueError is the 422 contract
+    # FIX6-JARVIS: overlong title/task/model were silently cut at
+    # storage — an agent task truncated mid-instruction ran anyway.
+    if len(title.strip()) > 200:
+        raise ValueError("A night task title is at most 200 characters.")
+    if len(task.strip()) > 8000:
+        raise ValueError("A night task is at most 8000 characters.")
+    if len(model.strip()) > 200:
+        raise ValueError("model is at most 200 characters.")
     prefs, _blob = await load_prefs(db, user_id)
     if not prefs["enabled"]:
         raise ValueError(
@@ -431,7 +448,12 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
         if existing is not None:
             # A finished item with the same key is history; queueing
             # again is a new decision, under a fresh key.
-            key = f"{key}:{uuid.uuid4().hex[:8]}"[:200]
+            # FIX6-JARVIS: slicing the suffixed key back to 200
+            # chars dropped the suffix for a full-length key, so
+            # the insert collided and the finished item was
+            # returned as if deduped — nothing was re-queued.
+            suffix = f":{uuid.uuid4().hex[:8]}"
+            key = key[:200 - len(suffix)] + suffix
 
     queued_count = (await db.execute(select(func.count()).where(
         NightItem.user_id == user_id,
@@ -478,7 +500,7 @@ async def list_items(db: Any, *, user_id: str, night_date: str = "",
         query = query.where(NightItem.status == status)
     rows = (await db.execute(
         query.order_by(NightItem.run_after, NightItem.created_at)
-        .limit(max(1, min(int(limit or 50), 200))))).scalars().all()
+        .limit(_bounded_limit(limit, 50, 200)))).scalars().all()
     return list(rows)
 
 
@@ -673,10 +695,14 @@ async def _run_one_locked(db: Any, item: NightItem, now: datetime,
                 f"(${prefs['max_budget_usd_per_item']:.2f}) is now "
                 f"below this task's cap (${float(cap):.2f}), so it "
                 "did not run. Queue it again inside the new cap.")
-        committed = sum(float(row.budget_usd_cap or 0) for row in started
+        # FIX6-JARVIS: a corrupt negative stored cap subtracted
+        # from tonight's committed total, widening the night cap.
+        committed = sum(float(row.budget_usd_cap) for row in started
                         if row.kind == "agent"
                         and isinstance(row.budget_usd_cap, (int, float))
-                        and math.isfinite(float(row.budget_usd_cap)))
+                        and not isinstance(row.budget_usd_cap, bool)
+                        and math.isfinite(float(row.budget_usd_cap))
+                        and float(row.budget_usd_cap) > 0)
         if committed + cap > prefs["max_budget_usd_per_night"]:
             return await _needs_you(
                 f"Tonight's budget cap "
@@ -820,7 +846,7 @@ async def run_due(db: Any, *, now: datetime | None = None, limit: int = 20,
     # FIX3-CHAT: page through due items in batches — quiet-held items
     # used to consume the whole batch, starving explicit-time items
     # behind them forever.
-    batch_size = max(1, min(int(limit or 20), 100))
+    batch_size = _bounded_limit(limit, 20, 100)
     rows: list[NightItem] = []
     held = 0
     offset = 0
@@ -880,6 +906,14 @@ async def run_due(db: Any, *, now: datetime | None = None, limit: int = 20,
 # ---------------------------------------------------------------------------
 # Morning report
 # ---------------------------------------------------------------------------
+
+def _report_signature(items: list[NightItem]) -> str:
+    """Identity of one night's outcome: which items, in which
+    states — order-independent, counts alone are not identity."""
+    material = sorted(f"{i.id}:{i.status}" for i in items)
+    return hashlib.sha256(
+        "\n".join(material).encode("utf-8")).hexdigest()[:16]
+
 
 def _report_payload(items: list[NightItem], night_date: str) -> dict[str, Any]:
     done = [i for i in items if i.status == "done"]
@@ -968,6 +1002,7 @@ async def morning_report(db: Any, *, user_id: str, night_date: str = "",
     items = await list_items(db, user_id=user_id, night_date=night_date,
                              limit=200)
     payload = _report_payload(items, night_date)
+    payload["signature"] = _report_signature(items)
     payload["scheduler_enabled"] = scheduler_enabled()
     if not scheduler_enabled():
         payload["scheduler_note"] = (
@@ -993,8 +1028,10 @@ async def morning_report(db: Any, *, user_id: str, night_date: str = "",
             lines.append(f"Needs you: {entry['title']} — {entry['detail']}")
         for entry in payload["done"][:5]:
             lines.append(f"Done: {entry['title']}")
-        signature = (f"{counts['done']}-{counts['failed']}-"
-                     f"{counts['needs_you']}-{counts['queued']}")
+        # FIX6-JARVIS: counts-only signature — a night whose items
+        # changed but whose counts did not (one failure swapped
+        # for another) was never re-told.
+        signature = _report_signature(items)
         _event, created, _reason = await tell(
             db, user_id=user_id, source="night", importance=importance,
             title=payload["summary"][:200], body="\n".join(lines)[:2000],
@@ -1050,7 +1087,8 @@ async def _tell_finished_nights(db: Any, now: datetime) -> int:
             items = await list_items(db, user_id=user_id,
                                      night_date=night_date, limit=200)
             if stored.get("counts") == _report_payload(
-                    items, night_date)["counts"]:
+                    items, night_date)["counts"] and \
+                    stored.get("signature") == _report_signature(items):
                 continue
         payload = await morning_report(
             db, user_id=user_id, night_date=night_date, now=now,

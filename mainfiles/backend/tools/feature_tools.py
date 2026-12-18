@@ -3887,6 +3887,11 @@ def _clean_wait(value: Any, default: float) -> tuple[float | None, str | None]:
         return default, None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None, "wait_seconds must be a number of seconds"
+    import math
+
+    # FIX6-JARVIS: NaN silently became a 0s wait, inf a 120s one.
+    if not math.isfinite(float(value)):
+        return None, "wait_seconds must be a number of seconds"
     return max(0.0, min(float(value), 120.0)), None
 
 
@@ -3903,10 +3908,26 @@ async def _resolve_agent(owner_id: str, ref: Any):
     from ..models import CustomAgent
 
     async with AsyncSessionLocal() as db:
+        # FIX6-JARVIS: exact id/name were searched only inside the
+        # newest 200 agents — an older specialist was "not found"
+        # however exactly he was named. Exact lookup first, then
+        # the bounded list for partial matching.
+        from sqlalchemy import func as _func
+
+        exact_rows = (await db.execute(
+            select(CustomAgent).where(
+                CustomAgent.user_id == owner_id,
+                or_(CustomAgent.id == ref,
+                    _func.lower(CustomAgent.name) == ref.lower())))
+        ).scalars().all()
         agents = (await db.execute(
             select(CustomAgent).where(CustomAgent.user_id == owner_id)
             .order_by(desc(CustomAgent.created_at)).limit(200))
         ).scalars().all()
+        seen_ids = {a.id for a in agents}
+        for agent in exact_rows:
+            if agent.id not in seen_ids:
+                agents.append(agent)
         for agent in agents:
             db.expunge(agent)
     if not agents:

@@ -3851,6 +3851,15 @@ async def ai_assist(mode: str, description: str,
     from .undo_journal import scrub_payload
 
     safe_definition = scrub_payload(definition or {})
+    if mode == "edit" and definition and \
+            len(json.dumps(safe_definition, default=str)) > 6000:
+        # FIX6-JARVIS: the edit prompt truncates the definition at
+        # 6,000 chars, so the model drafted from a partial graph
+        # and saving it silently dropped every step past the cut.
+        raise WorkflowError(
+            "This workflow is too large to edit from a description "
+            "safely (its steps do not fit the drafting prompt), so "
+            "nothing was changed. Edit it in Work > Workflows.")
     if mode in ("explain", "debug"):
         system = ("You explain Sangam automations in plain, friendly "
                   "language. Be brief and concrete.")

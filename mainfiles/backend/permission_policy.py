@@ -43,13 +43,19 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         # FIX5-JARVIS: flag order/spelling variants (-fr, -r -f,
         # --recursive --force) and home/system targets bypassed the
         # one -rf shape; scoped paths (./build, /tmp/x) stay allowed.
+        # FIX6-JARVIS: /home itself, ${HOME}, $HOME/., the cwd
+        # itself (./..//*) and the other system roots bypassed.
         re.compile(r"\brm\b[^;&|]*"
                    r"(?:-[a-zA-Z]*[rf][a-zA-Z]*\b|--recursive\b|--force\b)"
                    r"[^;&|]*"
                    r"(?:^|[\s'\"])"
                    r"(?:/|/\*|~|~/|~\*|\$HOME|\$HOME/|\$HOME/\*|"
-                   r"/home/[^/\s'\"]+/?|/etc/?|/usr/?|/var/?|/bin/?|"
-                   r"/sbin/?|/boot/?|/root/?)"
+                   r"\$HOME/\.|\$\{HOME\}|\$\{HOME\}/|"
+                   r"\$\{HOME\}/\*|\.|\.\.|\*|"
+                   r"/home/?|/home/[^/\s'\"]+/?|/etc/?|/usr/?|"
+                   r"/var/?|/bin/?|/sbin/?|/boot/?|/root/?|/opt/?|"
+                   r"/lib/?|/lib64/?|/srv/?|/mnt/?|/media/?|/sys/?|"
+                   r"/proc/?|/dev/?)"
                    r"(?:\s|;|$|'|\")"),
         "Use a scoped path instead (e.g. `rm -rf ./build`) and confirm "
         "the directory listing first.",
@@ -62,7 +68,8 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "destructive-bash/dd-device",
-        re.compile(r"\bdd\b[^;&|]*\bof\s*=\s*/dev/"),
+        # FIX6-JARVIS: quoted of="/dev/sda" bypassed.
+        re.compile(r"\bdd\b[^;&|]*\bof\s*=\s*['\"]?/dev/"),
         "Writing raw bytes to a device is irreversible. Use a file "
         "target inside the workspace instead.",
     ),
@@ -70,7 +77,9 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "destructive-bash/device-write",
         # FIX5-JARVIS: /dev/null & friends are the harmless sink
         # every script uses; real devices stay denied.
-        re.compile(r">\s*/dev/(?!null\b|stdout\b|stderr\b|fd/)[a-z]+"),
+        # FIX6-JARVIS: tee /dev/sda is the same device write.
+        re.compile(r"(?:>|\btee\b[^;&|]*)\s*['\"]?/dev/"
+                   r"(?!null\b|stdout\b|stderr\b|fd/)[a-z]+"),
         "Redirecting output to a device is irreversible. Redirect to a "
         "workspace file instead.",
     ),
@@ -81,19 +90,31 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         "loops without a bound.",
     ),
     (
-        "destructive-bash/chmod-root",
+        "destructive-bash/chmod-root",  # chmod/chown recursive system root
         # FIX5-JARVIS: \b/\b can never match (slash is a non-word
         # char on both sides), so chmod -R 777 / was allowed.
-        re.compile(r"\bchmod\b[^;&|]*(?:-R|--recursive)\b[^;&|]*"
-                   r"(?:^|[\s'\"])/(?:\s|;|$|'|\")"),
+        # FIX6-JARVIS: recursive chmod/chown on a system root
+        # (/etc, /usr, /home…) was allowed; only / itself denied.
+        re.compile(r"\b(?:chmod|chown)\b[^;&|]*"
+                   r"(?:-[a-zA-Z]*R[a-zA-Z]*|--recursive)\b[^;&|]*"
+                   r"(?:^|[\s'\"])"
+                   r"(?:/|/etc/?|/usr/?|/var/?|/bin/?|/sbin/?|"
+                   r"/boot/?|/root/?|/home/?|/opt/?|/lib/?|/sys/?|"
+                   r"/proc/?|/dev/?)"
+                   r"(?:\s|;|$|'|\")"),
         "Recursive permission changes on / break the host. Scope the "
         "change to a workspace path.",
     ),
     (
         "destructive-bash/force-push-default",
         # --force-with-lease is the safer spelling, not this rule.
-        re.compile(r"\bgit\s+push\b[^;&|]*--force(?!-with-lease)\b"
-                   r"[^;&|]*\b(main|master)\b"),
+        # FIX6-JARVIS: -f and the +refspec force spellings, and
+        # HEAD:main, bypassed the --force-only pattern.
+        re.compile(r"\bgit\s+push\b[^;&|]*"
+                   r"(?:(?:--force(?!-with-lease)\b"
+                   r"|(?<![-\w])-[a-zA-Z]*f[a-zA-Z]*\b)[^;&|]*"
+                   r"\b(?:main|master)\b"
+                   r"|\+(?:HEAD:)?(?:main|master)\b)"),
         "Force-pushing the default branch rewrites shared history. "
         "Push to a feature branch, or force-push by hand after review.",
     ),

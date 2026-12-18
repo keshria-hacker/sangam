@@ -21,9 +21,12 @@ Rules (never nag):
   budget. A source he switched off produces no telling at all.
 * Dedupe: one row per dedupe key. A repeat scan bumps the repeat
   count; an acknowledged telling is not re-created while its row
-  is retained (FIX5-REL: acknowledged rows prune after 90 days /
-  beyond 5,000 per user, stale pending info after 90 days; pending
-  needs-you/urgent are never pruned unseen).
+  is retained (FIX5-REL/FIX6-JARVIS: acknowledged rows prune after
+  90 days / beyond 5,000 per user, stale pending info after 90
+  days; pending needs-you/urgent prune only after a year with no
+  re-tell, or beyond 5,000 pending per user, oldest needs-you
+  first — a still-live source re-creates its telling on the next
+  collect, so bounding never silences a live need).
 * Acknowledgement is tracked (when + how). An unacknowledged
   needs-you/urgent telling is re-told **once** after a wait
   (escalation), then left alone — REQ-I-16's "re-told once, never
@@ -53,7 +56,7 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from .telling_models import TellingEvent
@@ -84,15 +87,24 @@ CALENDAR_SOON = timedelta(minutes=60)
 BACKFILL_WINDOW = timedelta(days=7)
 # FIX5-REL retention (bounded, honest): acknowledged tellings and
 # stale pending *info* tellings are pruned after this long, and
-# acknowledged rows are hard-capped per user. Pending needs-you /
-# urgent tellings are NEVER pruned unseen. Pruning an acknowledged
-# row ends its dedupe-forever guarantee after 90 days: a source
-# still live then (an overdue reminder, a crossed budget cap) may
-# be told once more — that is stated, not hidden. The 7-day
-# notification backfill cannot resurrect a 90-day-old telling.
+# acknowledged rows are hard-capped per user. Pruning an
+# acknowledged row ends its dedupe-forever guarantee after 90 days:
+# a source still live then (an overdue reminder, a crossed budget
+# cap) may be told once more — that is stated, not hidden. The
+# 7-day notification backfill cannot resurrect a 90-day-old telling.
+# FIX6-JARVIS: pending needs-you/urgent were never pruned, so a
+# year of ignored failures grew the queue (and every digest read)
+# without bound. They now prune only when BOTH stamps are over a
+# year old — a live source re-tells on every collect and refreshes
+# updated_at, so a live need is never pruned — and pending
+# important rows are hard-capped per user (oldest needs-you first,
+# urgent last; a pruned live-source telling is re-created by the
+# next collect because its dedupe row is gone).
 ACK_RETENTION = timedelta(days=90)
 PENDING_INFO_RETENTION = timedelta(days=90)
 ACK_MAX_PER_USER = 5000
+PENDING_IMPORTANT_RETENTION = timedelta(days=365)
+PENDING_IMPORTANT_MAX_PER_USER = 5000
 
 DEFAULT_PREFS: dict[str, Any] = {
     "enabled": True,
@@ -636,7 +648,12 @@ async def _resolve_stale_sources(db: Any, user_id: str, now: datetime) -> int:
             note = (await db.execute(select(Notification).where(
                 Notification.user_id == user_id,
                 Notification.dedup_key == dedup))).scalars().first()
-            stale = note is not None and bool(note.read)
+            # FIX6-JARVIS: a deleted/pruned inbox row left its
+            # needs-you telling pending forever. Source gone =
+            # resolved — but only when the key really parses back
+            # (a hashed 200-char key does not, FIX4 precedent).
+            stale = (bool(note.read) if note is not None
+                     else len(key) < 200)
         if stale:
             row.status = "acknowledged"
             row.acknowledged_at = now
@@ -651,14 +668,18 @@ async def _resolve_stale_sources(db: Any, user_id: str, now: datetime) -> int:
 async def prune_tellings(
     db: Any, *, user_id: str, now: datetime | None = None,
 ) -> int:
-    """Bounded retention (FIX5-REL). Returns rows pruned.
+    """Bounded retention (FIX5-REL/FIX6-JARVIS). Returns rows pruned.
 
     Deletes, owner-scoped only: acknowledged tellings older than
     ACK_RETENTION (a corrupt row with no ack stamp ages by its
     update/create stamp), pending *info* tellings older than
-    PENDING_INFO_RETENTION, and acknowledged rows beyond
-    ACK_MAX_PER_USER (oldest first). Pending needs-you/urgent rows
-    are never deleted unseen, however old. Never commits — the
+    PENDING_INFO_RETENTION, acknowledged rows beyond
+    ACK_MAX_PER_USER (oldest first), pending needs-you/urgent rows
+    whose create AND update stamps are both older than
+    PENDING_IMPORTANT_RETENTION (a live source refreshes the
+    update stamp on every collect, so it is never pruned), and
+    pending important rows beyond PENDING_IMPORTANT_MAX_PER_USER
+    (oldest needs-you first, urgent last). Never commits — the
     caller owns the transaction (telling precedent)."""
     moment = _naive_utc(now)
     ack_age = func.coalesce(
@@ -680,6 +701,42 @@ async def prune_tellings(
         < moment - PENDING_INFO_RETENTION,
     ).execution_options(synchronize_session=False))
     pruned += result.rowcount or 0
+    important_age = func.coalesce(
+        TellingEvent.updated_at, TellingEvent.created_at)
+    result = await db.execute(delete(TellingEvent).where(
+        TellingEvent.user_id == user_id,
+        TellingEvent.status == "pending",
+        TellingEvent.importance.in_(("needs-you", "urgent")),
+        func.coalesce(TellingEvent.created_at,
+                      TellingEvent.updated_at)
+        < moment - PENDING_IMPORTANT_RETENTION,
+        important_age < moment - PENDING_IMPORTANT_RETENTION,
+    ).execution_options(synchronize_session=False))
+    pruned += result.rowcount or 0
+    important_count = (await db.execute(select(func.count()).where(
+        TellingEvent.user_id == user_id,
+        TellingEvent.status == "pending",
+        TellingEvent.importance.in_(("needs-you", "urgent")),
+    ))).scalar() or 0
+    excess_important = important_count - PENDING_IMPORTANT_MAX_PER_USER
+    if excess_important > 0:
+        # Oldest needs-you first; urgent rows go only when the cap
+        # cannot be met from needs-you rows alone.
+        oldest = (await db.execute(
+            select(TellingEvent.id).where(
+                TellingEvent.user_id == user_id,
+                TellingEvent.status == "pending",
+                TellingEvent.importance.in_(("needs-you", "urgent")),
+            ).order_by(
+                # needs-you (rank 1) before urgent (rank 2)
+                case((TellingEvent.importance == "urgent", 1),
+                          else_=0),
+                important_age).limit(excess_important))).scalars().all()
+        if oldest:
+            result = await db.execute(delete(TellingEvent).where(
+                TellingEvent.id.in_(oldest),
+            ).execution_options(synchronize_session=False))
+            pruned += result.rowcount or 0
     ack_count = (await db.execute(select(func.count()).where(
         TellingEvent.user_id == user_id,
         TellingEvent.status == "acknowledged",

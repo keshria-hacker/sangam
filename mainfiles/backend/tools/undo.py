@@ -145,7 +145,8 @@ UNDO_SPECS: dict[str, tuple[str, str | None, str | None]] = {
                      "in Work > Activity."),
     "test_workflow_node": ("none", None,
                            "The step test already ran for real; "
-                           "nothing was saved."),
+                           "a write step's effect was saved/sent "
+                           "and cannot be undone from here."),
     # P48-DELEGATE: undoing a delegation stops the run (real
     # POST cancel route below); cancelling itself cannot be undone.
     "delegate_to_agent": ("restore", "delegation.id",
@@ -250,6 +251,15 @@ def undo_descriptor(tool_name: str,
                 "method": "POST", "label": "Undo",
                 "reason": "Kept in the undo journal."}
     kind, locator, reason = spec
+    # FIX6-JARVIS: a deduped repeat created nothing — its Undo
+    # (cancel the night task / stop the delegation) would act on
+    # the original from a call that did nothing.
+    if result.get("created") is False or (
+            isinstance(result.get("delegation"), dict)
+            and result["delegation"].get("deduplicated")):
+        return {"kind": "none",
+                "reason": "That already existed, so this call "
+                          "changed nothing to undo."}
     if kind == "restore" and tool_name in _JOURNAL_ONLY_RESTORE:
         # The snapshot could not be kept (too large, secret-shaped
         # file, no owner): say so instead of a note-only restore.
