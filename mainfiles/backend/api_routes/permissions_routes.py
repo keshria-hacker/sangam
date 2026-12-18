@@ -28,7 +28,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_user
 from ..database import get_db
 from ..models import ToolPermission
-from ..permission_policy import PERMISSION_MATRIX, TOOL_PERMISSION_CHOICES
+from ..permission_policy import (
+    PERMISSION_MATRIX,
+    TOOL_PERMISSION_CHOICES,
+    reserve_tool_choice_write,
+    strongest_choice,
+)
 from .common import router
 
 
@@ -42,9 +47,15 @@ async def list_tool_permissions(db: AsyncSession = Depends(get_db),
     rows = (await db.execute(
         select(ToolPermission).where(ToolPermission.user_id == user.id)
     )).scalars().all()
-    stored = {r.tool: r.choice for r in rows}
+    # FIX5-REL: duplicate rows resolve safest-first, matching
+    # load_tool_choice — the list must show what enforcement does.
+    grouped: dict[str, list[str]] = {}
+    for r in rows:
+        grouped.setdefault(r.tool, []).append(r.choice)
+    stored = {tool: strongest_choice(choices)
+              for tool, choices in grouped.items()}
     return {"tools": [
-        {"tool": tool, "tier": tier, "choice": stored.get(tool, "ask")}
+        {"tool": tool, "tier": tier, "choice": stored.get(tool) or "ask"}
         for tool, tier in sorted(PERMISSION_MATRIX.items())
     ]}
 
@@ -59,18 +70,25 @@ async def set_tool_permission(tool: str, payload: ToolChoiceIn,
         raise HTTPException(
             status_code=422,
             detail=f"choice must be one of {list(TOOL_PERMISSION_CHOICES)}")
-    row = (await db.execute(
+    # FIX5-REL: reserve before upsert so concurrent writes cannot
+    # both insert; collapse any duplicates already stored so the
+    # one-row-per-(user, tool) contract heals on the next write.
+    await reserve_tool_choice_write(db, user.id)
+    rows = (await db.execute(
         select(ToolPermission).where(
             ToolPermission.user_id == user.id, ToolPermission.tool == tool)
-    )).scalars().first()
-    if row is None:
+    )).scalars().all()
+    if not rows:
         row = ToolPermission(
             id=f"tperm-{uuid.uuid4().hex[:12]}",
             user_id=user.id, tool=tool, choice=payload.choice)
         db.add(row)
     else:
+        row = rows[0]
         row.choice = payload.choice
         row.updated_at = datetime.now(UTC)
+        for extra in rows[1:]:
+            await db.delete(extra)
     await db.commit()
     await db.refresh(row)
     return {"tool": tool, "tier": PERMISSION_MATRIX[tool], "choice": row.choice}

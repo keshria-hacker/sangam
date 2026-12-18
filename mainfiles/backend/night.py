@@ -69,6 +69,40 @@ _ACTIVE_RUNS: set[str] = set()
 # concurrent runners cannot both pass the item/budget caps.
 _CAP_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
 
+
+def _release_cap_lock(key: tuple[str, str], lock: asyncio.Lock) -> None:
+    """Release a cap lock and forget it when nobody waits on it
+    (FIX5-REL: the dict otherwise grew one entry per user-night
+    forever). A waiter registers before parking, and the fetch +
+    acquire in _run_one has no await between them, so an unlocked
+    lock with no waiters has no other holder-to-be."""
+    lock.release()
+    if (not lock.locked() and not getattr(lock, "_waiters", None)
+            and _CAP_LOCKS.get(key) is lock):
+        _CAP_LOCKS.pop(key, None)
+
+
+async def _reserve_user_write_lock(db: Any, user_id: str) -> None:
+    """Atomic cap reserve across sessions/processes (FIX5-REL).
+
+    The per-process cap lock cannot serialise two Sangam processes
+    (or two sessions whose counts cannot see each other's
+    uncommitted rows) sharing one database: both read "under cap"
+    and both inserted/claimed. A no-op UPDATE of the owner's row
+    takes SQLite's write lock for this transaction (the
+    record_turn_failure precedent), so a competing reserve waits
+    (bounded busy timeout) and then counts the winner's committed
+    row. The caller must commit/rollback promptly — queue callers
+    commit immediately, the run path commits at claim/needs-you.
+    A missing user row reserves nothing; owner-scoped checks still
+    refuse downstream."""
+    from .models import User  # noqa: PLC0415 — lazy: import cycle
+
+    await db.execute(
+        update(User).where(User.id == user_id)
+        .values(username=User.username)
+        .execution_options(synchronize_session=False))
+
 DEFAULT_PREFS: dict[str, Any] = {
     "enabled": True,
     "max_items_per_night": 6,
@@ -164,6 +198,18 @@ async def load_prefs(db: Any, user_id: str) -> tuple[dict[str, Any], dict]:
     pref = await db.get(UserPreference, user_id)
     blob = parse_settings_blob(pref.settings_json if pref else None)
     return _prefs_from_blob(blob), blob
+
+
+async def _load_prefs_fresh(db: Any, user_id: str) -> dict[str, Any]:
+    """Prefs read past the session identity map (FIX5-REL): after
+    waiting on the cap reserve, a cap lowered by another session
+    must apply — db.get would return the cached row."""
+    from .models import UserPreference  # noqa: PLC0415
+    from .settings_blob import parse_settings_blob  # noqa: PLC0415
+
+    raw = (await db.execute(select(UserPreference.settings_json).where(
+        UserPreference.user_id == user_id))).scalar()
+    return _prefs_from_blob(parse_settings_blob(raw))
 
 
 async def save_prefs(db: Any, user_id: str, payload: Any) -> dict[str, Any]:
@@ -340,6 +386,23 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
                 "so nothing was queued.")
     zone = _zone(telling_prefs.get("timezone"))
     night_date = night_date_for(start, zone)
+
+    # FIX5-REL: atomic reserve before dedupe + cap count, so two
+    # sessions/processes cannot both pass the per-night cap (the
+    # count below now sees every committed winner). Caps are
+    # re-read fresh after the wait; the caller commits promptly.
+    await _reserve_user_write_lock(db, user_id)
+    prefs = await _load_prefs_fresh(db, user_id)
+    if not prefs["enabled"]:
+        raise ValueError(
+            "Night work is switched off in night settings; "
+            "nothing was queued.")
+    if kind == "agent" and (
+            cap > prefs["max_budget_usd_per_item"]
+            or cap > prefs["max_budget_usd_per_night"]):
+        raise ValueError(
+            "That cap is above your night cap now, so nothing was "
+            "queued. Lower it, or raise the cap in night settings.")
 
     key = None
     if dedupe_key:
@@ -540,7 +603,7 @@ async def _run_one(  # noqa: PLR0915 — claim, caps, execute, report in one pla
     try:
         return await _run_one_locked(db, item, now, prefs)
     finally:
-        lock.release()
+        _release_cap_lock((user_id, night_date), lock)
 
 
 async def _run_one_locked(db: Any, item: NightItem, now: datetime,
@@ -554,6 +617,11 @@ async def _run_one_locked(db: Any, item: NightItem, now: datetime,
 
     item_id, user_id, night_date = item.id, item.user_id, item.night_date
     title, kind, cap = item.title, item.kind, item.budget_usd_cap
+    # FIX5-REL: atomic reserve across sessions/processes before the
+    # cap check + claim (the asyncio cap lock only serialises this
+    # process). Held until the claim / needs-you commit below, so a
+    # competing runner then counts this item as started.
+    await _reserve_user_write_lock(db, user_id)
     # FIX4-JARVIS: prefs/item captured before the cap lock can go
     # stale while waiting behind a long run — a cap lowered (or
     # night work switched off) in the meantime must still apply.
@@ -562,7 +630,7 @@ async def _run_one_locked(db: Any, item: NightItem, now: datetime,
         await db.refresh(fresh)
         title, kind, cap = fresh.title, fresh.kind, fresh.budget_usd_cap
         night_date = fresh.night_date
-    prefs, _blob = await load_prefs(db, user_id)
+    prefs = await _load_prefs_fresh(db, user_id)
 
     async def _needs_you(detail: str) -> dict[str, Any]:
         result = await db.execute(

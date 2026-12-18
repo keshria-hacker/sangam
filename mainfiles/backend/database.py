@@ -16,6 +16,16 @@ from .config import settings
 
 _engine = None
 
+# FIX5-REL: how long a write waits on SQLite's lock before the
+# plain 503 ("busy, not saved, try again"). Was 30 s — a locked
+# write hung the request (and the phone) for half a minute before
+# saying anything. 8 s still rides out legitimate short write
+# transactions (chat persistence, cap reserves, imports commit in
+# well under it) and fails sooner/safer when another process truly
+# holds the database. Nothing is half-saved either way: the failed
+# transaction rolls back whole.
+SQLITE_BUSY_TIMEOUT_SECONDS = 8
+
 
 def _sqlite_pool_kwargs(url: str) -> dict[str, Any]:
     """Pool settings for a SQLite URL (P11-PERF).
@@ -58,7 +68,8 @@ def _create_engine():
     }
     database_url: Any = settings.DATABASE_URL
     if str(settings.DATABASE_URL).startswith("sqlite"):
-        _connect_args = {"timeout": 30, "check_same_thread": False}
+        _connect_args = {"timeout": SQLITE_BUSY_TIMEOUT_SECONDS,
+                         "check_same_thread": False}
         _engine_kwargs.update(_sqlite_pool_kwargs(str(settings.DATABASE_URL)))
         # WB-STARTUP: config percent-quotes the default DB path (a
         # folder containing ? or # would otherwise truncate the URL),
@@ -127,6 +138,11 @@ def get_engine():
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys = ON")
             cursor.execute("PRAGMA journal_mode = WAL")
+            # FIX5-REL: same bounded busy wait on every pooled
+            # connection, not only the connect-arg path.
+            cursor.execute(
+                f"PRAGMA busy_timeout = "
+                f"{SQLITE_BUSY_TIMEOUT_SECONDS * 1000}")
             synchronous = _sqlite_synchronous()
             if synchronous is not None:
                 cursor.execute(f"PRAGMA synchronous = {synchronous}")

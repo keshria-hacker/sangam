@@ -19,8 +19,11 @@ Rules (never nag):
   he explicitly enabled spoken urgent tellings.
 * Per-source toggles: job, approval, reminder, calendar, automation,
   budget. A source he switched off produces no telling at all.
-* Dedupe: one row per dedupe key, forever. A repeat scan bumps the
-  repeat count; an acknowledged telling is never re-created.
+* Dedupe: one row per dedupe key. A repeat scan bumps the repeat
+  count; an acknowledged telling is not re-created while its row
+  is retained (FIX5-REL: acknowledged rows prune after 90 days /
+  beyond 5,000 per user, stale pending info after 90 days; pending
+  needs-you/urgent are never pruned unseen).
 * Acknowledgement is tracked (when + how). An unacknowledged
   needs-you/urgent telling is re-told **once** after a wait
   (escalation), then left alone — REQ-I-16's "re-told once, never
@@ -50,7 +53,7 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from .telling_models import TellingEvent
@@ -79,6 +82,17 @@ ESCALATE_AFTER = {"needs-you": timedelta(hours=4), "urgent": timedelta(hours=1)}
 CALENDAR_SOON = timedelta(minutes=60)
 # Notification backfill window for collect_sources.
 BACKFILL_WINDOW = timedelta(days=7)
+# FIX5-REL retention (bounded, honest): acknowledged tellings and
+# stale pending *info* tellings are pruned after this long, and
+# acknowledged rows are hard-capped per user. Pending needs-you /
+# urgent tellings are NEVER pruned unseen. Pruning an acknowledged
+# row ends its dedupe-forever guarantee after 90 days: a source
+# still live then (an overdue reminder, a crossed budget cap) may
+# be told once more — that is stated, not hidden. The 7-day
+# notification backfill cannot resurrect a 90-day-old telling.
+ACK_RETENTION = timedelta(days=90)
+PENDING_INFO_RETENTION = timedelta(days=90)
+ACK_MAX_PER_USER = 5000
 
 DEFAULT_PREFS: dict[str, Any] = {
     "enabled": True,
@@ -634,6 +648,59 @@ async def _resolve_stale_sources(db: Any, user_id: str, now: datetime) -> int:
     return closed
 
 
+async def prune_tellings(
+    db: Any, *, user_id: str, now: datetime | None = None,
+) -> int:
+    """Bounded retention (FIX5-REL). Returns rows pruned.
+
+    Deletes, owner-scoped only: acknowledged tellings older than
+    ACK_RETENTION (a corrupt row with no ack stamp ages by its
+    update/create stamp), pending *info* tellings older than
+    PENDING_INFO_RETENTION, and acknowledged rows beyond
+    ACK_MAX_PER_USER (oldest first). Pending needs-you/urgent rows
+    are never deleted unseen, however old. Never commits — the
+    caller owns the transaction (telling precedent)."""
+    moment = _naive_utc(now)
+    ack_age = func.coalesce(
+        TellingEvent.acknowledged_at, TellingEvent.updated_at,
+        TellingEvent.created_at)
+    pruned = 0
+    result = await db.execute(delete(TellingEvent).where(
+        TellingEvent.user_id == user_id,
+        TellingEvent.status == "acknowledged",
+        ack_age < moment - ACK_RETENTION,
+    ).execution_options(synchronize_session=False))
+    pruned += result.rowcount or 0
+    result = await db.execute(delete(TellingEvent).where(
+        TellingEvent.user_id == user_id,
+        TellingEvent.status == "pending",
+        TellingEvent.importance == "info",
+        func.coalesce(TellingEvent.created_at,
+                      TellingEvent.updated_at)
+        < moment - PENDING_INFO_RETENTION,
+    ).execution_options(synchronize_session=False))
+    pruned += result.rowcount or 0
+    ack_count = (await db.execute(select(func.count()).where(
+        TellingEvent.user_id == user_id,
+        TellingEvent.status == "acknowledged",
+    ))).scalar() or 0
+    excess = ack_count - ACK_MAX_PER_USER
+    if excess > 0:
+        oldest = (await db.execute(
+            select(TellingEvent.id).where(
+                TellingEvent.user_id == user_id,
+                TellingEvent.status == "acknowledged",
+            ).order_by(ack_age).limit(excess))).scalars().all()
+        if oldest:
+            result = await db.execute(delete(TellingEvent).where(
+                TellingEvent.id.in_(oldest),
+            ).execution_options(synchronize_session=False))
+            pruned += result.rowcount or 0
+    if pruned:
+        await db.flush()
+    return pruned
+
+
 async def collect_sources(
     db: Any, *, user_id: str, now: datetime | None = None,
     prefs: dict | None = None,
@@ -649,6 +716,11 @@ async def collect_sources(
         prefs, _blob = await load_prefs(db, user_id)
     counts = {source: 0 for source in SOURCES}
     counts["resolved"] = 0
+    # FIX5-REL: retention runs on every collect (next open / digest
+    # / briefing), even when telling is switched off — switching it
+    # off must not freeze unbounded growth in place.
+    counts["pruned"] = await prune_tellings(
+        db, user_id=user_id, now=moment)
     if not prefs["enabled"]:
         return counts
 

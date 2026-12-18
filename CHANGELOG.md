@@ -85,6 +85,27 @@
   and not taken. Tests: test_fix5_speed 7 new; fix5+fix4+fix3 15
   passed, p51+p9+p11+opt8 41 passed (isolated). Record:
   `docs/planning/fix5/SPEED.md`. Owner retest pending, no push.
+## Fix-and-perfect round 5 — FIX5-REL reliability (2026-12-18)
+- Reliability hunt on branch `fix5-rel`, phases stopped, no new
+  features, counts 729/4/0, local only, no push: provider hang now
+  ends at a 300 s route-level idle cap on both chat streams (plain
+  stopped-sending words, partial text kept, provider closed);
+  night item/budget caps are atomic across sessions/processes
+  (DB reserve before queue count and run claim, caps re-read
+  fresh); telling retention bounded (acknowledged 90 days /
+  5,000 per user, stale pending info 90 days, pending
+  needs-you/urgent never pruned unseen); locked write fails at an
+  8 s busy timeout (was 30 s) with plain 503 + Retry-After,
+  nothing half-saved; allow_always semantics fixed (chat honours
+  stored deny/ask for every tool, sensitive settings still ask
+  under a set_setting grant, duplicate permission rows resolve
+  safest-first and heal on write); unbounded lock dicts (night
+  cap, artifact KV, executor mutation) drain on release. Tests:
+  test_fix5_reliability 14 new failing-first; neighbours green
+  (62 + 31 + 30 across chat/voice, telling, night, permissions,
+  fix4 reliability/jarvis, executor, artifact KV). Record:
+  `docs/planning/fix5/RELIABILITY.md`. Owner retest pending, no
+  zero-defect claim.
 
 ## Fix-and-perfect round 4 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice, Jarvis, screens CLS, speed, reliability, security, blackbox), 92 numbered defects/fix groups merged (chat/voice 28, Jarvis 37, screens 7 CLS groups, speed 3, reliability 4 groups, security 12, blackbox 1), phases stopped, no new features, counts 729/4/0, local only, no push. Seam: local-model plain next-step words survive provider-error normalisation (+1 regression test), health plain-error pins, telling boundary re-base, duplication audit Alembic 72, first-load pins re-based to merged measured truth, encoding/ruff probe cleanup, tabs fixture parseSSE-cancel tolerance. Milestone 9,443 passed-equivalent / 0 genuine / 112 skipped of 9,580 collected (24 round-robin sections over 703 top-level files + integration 42/42 reconciled: raw 9,397 passed / 39 failed / 31 errors / 112 skipped of 9,579 — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 14 seam/shape failures fixed and delta-verified, 31 disk-full split-run errors in section 7 proven green standalone in the delta set, +1 seam regression test after the raw run; no single green full run claimed); tabs 406 PASS, smoke 155 PASS, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 72 (head `f3undo1a2b3`) / 186 JS / 709 test files (703 top-level) / 30 tabs / 94 tools / 46 step types / 181 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 436,313 B gz source (325,270 B served wire after JS/HTML/CSS comment-strip, -20% vs round 3 wire 406,568; budget 455,000, 18,687 B headroom). Records `docs/planning/fix4/*.md`. Owner retest pending; no zero-defect claim.

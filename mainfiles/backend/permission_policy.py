@@ -291,19 +291,52 @@ PERMISSION_MATRIX: dict[str, str] = {
 TOOL_PERMISSION_CHOICES = ("ask", "allow_always", "deny_always")
 
 
+# FIX5-REL: duplicate rows for one (user, tool) exist in the wild
+# (concurrent upserts; the table has no unique constraint), and
+# .first() let whichever row the database returned first decide —
+# a duplicate allow_always could shadow a deny_always. Resolution
+# fails towards asking/denying, never towards granting.
+_CHOICE_STRENGTH = {"deny_always": 3, "ask": 2, "allow_always": 1}
+
+
+def strongest_choice(choices: Any) -> str | None:
+    """The safest of possibly-duplicate stored choices (junk values
+    from a corrupt row grant nothing and are ignored)."""
+    valid = [c for c in choices if c in _CHOICE_STRENGTH]
+    if not valid:
+        return None
+    return max(valid, key=lambda c: _CHOICE_STRENGTH[c])
+
+
 async def load_tool_choice(db: Any, user_id: str, tool_name: str) -> str | None:
     """Stored per-tool choice for one account, or None when unset."""
     from sqlalchemy import select
 
     from .models import ToolPermission
 
-    row = (await db.execute(
-        select(ToolPermission).where(
+    rows = (await db.execute(
+        select(ToolPermission.choice).where(
             ToolPermission.user_id == user_id,
             ToolPermission.tool == tool_name,
         )
-    )).scalars().first()
-    return row.choice if row is not None else None
+    )).scalars().all()
+    return strongest_choice(rows)
+
+
+async def reserve_tool_choice_write(db: Any, user_id: str) -> None:
+    """Atomic upsert reserve across sessions (FIX5-REL): a no-op
+    UPDATE of the owner's row takes SQLite's write lock for this
+    transaction (record_turn_failure precedent), so two concurrent
+    choice writes serialise instead of both inserting duplicates.
+    The caller commits promptly after the upsert."""
+    from sqlalchemy import update  # noqa: PLC0415
+
+    from .models import User  # noqa: PLC0415
+
+    await db.execute(
+        update(User).where(User.id == user_id)
+        .values(username=User.username)
+        .execution_options(synchronize_session=False))
 
 
 @dataclass(frozen=True)
