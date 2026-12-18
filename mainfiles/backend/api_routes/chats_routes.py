@@ -50,7 +50,14 @@ from backend.artifact_staging import (
     stage_reply_document, visible_reply_family,
 )
 from .chat_media import prune_generated_media
-from .common import chat_text_matches, get_user_preference, json_body, router, visible_chat_scope
+from .common import (
+    chat_text_matches,
+    content_disposition,
+    get_user_preference,
+    json_body,
+    router,
+    visible_chat_scope,
+)
 from backend.file_preview import read_file_preview  # P33-PERF: light helper, files routes are lazy
 from ..media_store import media_attachment_url, media_file_response, read_media_items
 from ..project_access import MAX_PROJECT_SNAPSHOT_BYTES, _owned_project, lock_owned_project, project_context_revision
@@ -1522,10 +1529,19 @@ async def get_chat_attachment(
         recorded = await get_generated_media_owner(db, attachment_id)
         if recorded is not None and recorded != current_user.id:
             raise HTTPException(status_code=404, detail="Attachment not found in this message")
-        return Response(source.generated_content, media_type=source.generated_mime, headers={
+        # FIX17-BACKEND: filename/mime are sanitised at generation
+        # today, but a legacy/corrupt row must still serve: the
+        # raw interpolation raised UnicodeEncodeError on a Hindi
+        # name (misleading 422) and let CR/LF corrupt the header.
+        mime = source.generated_mime or ""
+        if not re.fullmatch(r"[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+",
+                            mime):
+            mime = "application/octet-stream"
+        return Response(source.generated_content, media_type=mime, headers={
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": f'inline; filename="{source.generated_filename}"',
+            "Content-Disposition": content_disposition(
+                source.generated_filename, "inline"),
         })
     if attachment_id in (source.file_ids or "").split(",") and re.fullmatch(r"[a-f0-9]{12}", attachment_id):
         preview = await read_file_preview(attachment_id, db, current_user.id)

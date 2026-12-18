@@ -16,6 +16,7 @@ from typing import Any
 # --- Re-exported types and values (single source of truth: backend/providers) ---
 from .providers import (
     CURATED_MODELS,
+    InvalidModelIdError,
     MODELS,
     PROVIDERS,
     ModelInfo,

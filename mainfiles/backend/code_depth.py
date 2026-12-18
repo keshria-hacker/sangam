@@ -50,6 +50,23 @@ _TEST_BASH = re.compile(
 class CodeDepthError(ValueError):
     pass
 
+# FIX17-BACKEND: shape guards for the free-form depth payloads.
+# Wrong shapes crashed as bare 500s (int("bogus") in the route,
+# iterating an int task list) or silently mangled input (a task
+# string split into one-letter tasks, port 22.9 truncated to 22).
+def _need_text(value, field: str, default: str = "") -> str:
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise CodeDepthError(f"{field} must be text")
+    return value
+
+
+def _need_whole(value, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise CodeDepthError(f"{field} must be a whole number")
+    return value
+
 
 def classify_approval(mode: str, tool: str, args: dict | None) -> dict:
     """Conservative auto-approval classifier. Returns allow|ask + reason.
@@ -59,14 +76,21 @@ def classify_approval(mode: str, tool: str, args: dict | None) -> dict:
     paths, paths escaping the workspace (``..``/absolute), commits, or
     arbitrary code execution.
     """
-    args = args or {}
-    mode = (mode or "ask").strip().lower()
+    if args is None:
+        args = {}
+    if not isinstance(args, dict):
+        # A safety classifier fails closed: unusable args can
+        # never auto-allow, whatever the mode/tool.
+        return {"decision": "ask",
+                "reason": "tool arguments were not an object"}
+    mode = _need_text(mode, "mode", "ask").strip().lower() or "ask"
+    tool = _need_text(tool, "tool")
     if mode not in PERMISSION_MODES:
         raise CodeDepthError(f"Unknown permission mode: {mode!r}")
     if tool in _READ_ONLY:
         return {"decision": "allow", "reason": "read-only tool"}
     if mode in ("accept-edits", "auto") and tool in _EDIT_TOOLS:
-        path = str(args.get("path") or "")
+        path = args.get("path") if isinstance(args.get("path"), str) else ""
         if not path or path.startswith(("/", "~")) or ".." in Path(path).parts:
             return {"decision": "ask", "reason": "edit path outside workspace shape"}
         if _PROTECTED.search(path):
@@ -74,7 +98,8 @@ def classify_approval(mode: str, tool: str, args: dict | None) -> dict:
         return {"decision": "allow",
                 "reason": f"{mode}: workspace edit auto-approved"}
     if mode == "auto" and tool == "run_bash":
-        cmd = str(args.get("command") or "").strip()
+        cmd = (args.get("command")
+               if isinstance(args.get("command"), str) else "").strip()
         if _SAFE_BASH.match(cmd):
             return {"decision": "allow", "reason": "auto: read-only command"}
         if _TEST_BASH.match(cmd):
@@ -98,7 +123,8 @@ _PANE_ACTIONS = {"navigate", "click", "type", "extract", "screenshot",
 
 
 def _check_pane_url(url: str) -> str:
-    parsed = urlparse(url or "")
+    url = _need_text(url, "url")
+    parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise CodeDepthError("Pane URL must be http(s) with a host.")
     if parsed.username or parsed.password:
@@ -107,6 +133,7 @@ def _check_pane_url(url: str) -> str:
 
 
 def pane_create(owner: str, url: str, label: str = "") -> dict:
+    label = _need_text(label, "label")
     _check_pane_url(url)
     with _panes_lock:
         mine = [p for p in _panes.values()
@@ -219,12 +246,16 @@ def pane_snapshot(page_html: str) -> dict:
 
 # ---------------------------------------------------------------- batch/headless
 def plan_batch(tasks: list[str], max_parallel: int = 4) -> dict:
-    clean = [t.strip() for t in tasks if t and t.strip()]
+    if not isinstance(tasks, list) or not all(
+            isinstance(t, str) for t in tasks):
+        raise CodeDepthError("tasks must be a list of task text")
+    max_parallel = _need_whole(max_parallel, "max_parallel")
+    clean = [t.strip() for t in tasks if t.strip()]
     if not clean:
         raise CodeDepthError("Batch needs at least one task.")
     if len(clean) > 30:
         raise CodeDepthError("Batch is capped at 30 tasks.")
-    parallel = max(1, min(int(max_parallel), 8))
+    parallel = max(1, min(max_parallel, 8))
     return {"tasks": clean, "count": len(clean), "max_parallel": parallel,
             "headless": True,
             "note": "Each task runs isolated; results collected, none auto-merged."}
@@ -249,6 +280,8 @@ async def run_batch(tasks: list[str], runner, max_parallel: int = 4) -> dict:
 
 
 def headless_argv(task: str, permission_mode: str = "ask") -> list[str]:
+    permission_mode = _need_text(permission_mode, "permission_mode", "ask")
+    task = _need_text(task, "task")
     if permission_mode not in PERMISSION_MODES:
         raise CodeDepthError(f"Unknown permission mode: {permission_mode!r}")
     if not task.strip():
@@ -387,15 +420,20 @@ def machine_add(owner: str, name: str, host: str, user: str,
         raise CodeDepthError(
             f"Refused fields: {', '.join(sorted(extra))}. "
             "Sangam stores no passwords — key path only.")
-    if not _HOST.match(host or "") or not _USER.match(user or ""):
+    name = _need_text(name, "name")
+    host = _need_text(host, "host")
+    user = _need_text(user, "user")
+    key_path = _need_text(key_path, "key_path")
+    port = _need_whole(port, "port")
+    if not _HOST.match(host) or not _USER.match(user):
         raise CodeDepthError("Invalid host or user.")
-    if not (1 <= int(port) <= 65535):
+    if not (1 <= port <= 65535):
         raise CodeDepthError("Invalid port.")
     if key_path and not key_path.startswith(("/", "~")):
         raise CodeDepthError("key_path must be an absolute or ~/ path.")
     machine = {"id": uuid.uuid4().hex[:12], "owner": owner,
                "name": (name or host)[:80], "host": host, "user": user,
-               "port": int(port), "key_path": key_path}
+               "port": port, "key_path": key_path}
     with _machines_lock:
         # Re-registering the same machine returns the existing
         # entry instead of growing the registry with duplicates.
@@ -403,7 +441,7 @@ def machine_add(owner: str, name: str, host: str, user: str,
             if (existing["owner"] == owner
                     and existing["host"] == host
                     and existing["user"] == user
-                    and existing["port"] == int(port)):
+                    and existing["port"] == port):
                 return {k: v for k, v in existing.items()
                         if k != "owner"}
         if len(_machines) >= _MAX_MACHINES_TOTAL:

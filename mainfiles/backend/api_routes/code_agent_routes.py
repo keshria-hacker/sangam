@@ -1298,6 +1298,13 @@ async def _code_model_text(db, user_id: str, model: str | None,
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
+        from ..llm import InvalidModelIdError
+
+        if isinstance(exc, InvalidModelIdError):
+            raise HTTPException(
+                status_code=422,
+                detail=(f"That model is not available ({model_id}). "
+                        "Pick a model in Settings and try again.")) from exc
         raise HTTPException(
             status_code=503,
             detail=f"Model did not answer: {str(exc)[:200]}") from exc
@@ -1419,8 +1426,8 @@ async def depth_panes(user=Depends(get_current_user)):
 @router.post("/code-agent/depth/panes", status_code=201)
 async def depth_pane_create(payload: _DepthIn, user=Depends(get_current_user)):
     from ..code_depth import pane_create
-    return _depth(pane_create, user.id, str(payload.data.get("url") or ""),
-                  str(payload.data.get("label") or ""))
+    return _depth(pane_create, user.id, payload.data.get("url"),
+                  payload.data.get("label"))
 
 
 @router.post("/code-agent/depth/panes/{pane_id}/act")
@@ -1436,12 +1443,15 @@ async def depth_pane_act(pane_id: str, payload: _DepthIn,
 @router.post("/code-agent/depth/batch/plan")
 async def depth_batch_plan(payload: _DepthIn, user=Depends(get_current_user)):
     from ..code_depth import headless_argv, plan_batch
-    tasks = payload.data.get("tasks") or []
-    plan = _depth(plan_batch, [str(t) for t in tasks],
-                  int(payload.data.get("max_parallel") or 4))
+    # FIX17-BACKEND: raw shapes to the core guards — str()/int()
+    # here crashed on wrong types and split a task string into
+    # one-letter tasks.
+    plan = _depth(plan_batch, payload.data.get("tasks"),
+                  4 if payload.data.get("max_parallel") is None
+                  else payload.data.get("max_parallel"))
     plan["headless_argv"] = _depth(
         headless_argv, plan["tasks"][0],
-        str(payload.data.get("permission_mode") or "ask"))
+        payload.data.get("permission_mode"))
     return plan
 
 
@@ -1456,11 +1466,12 @@ async def depth_machines(user=Depends(get_current_user)):
 async def depth_machine_add(payload: _DepthIn, user=Depends(get_current_user)):
     from ..code_depth import machine_add
     data = dict(payload.data)
-    return _depth(machine_add, user.id, str(data.pop("name", "") or ""),
-                  str(data.pop("host", "") or ""),
-                  str(data.pop("user", "") or ""),
-                  int(data.pop("port", 22) or 22),
-                  str(data.pop("key_path", "") or ""), **data)
+    port = data.pop("port", None)
+    return _depth(machine_add, user.id, data.pop("name", None),
+                  data.pop("host", None),
+                  data.pop("user", None),
+                  22 if port is None else port,
+                  data.pop("key_path", None), **data)
 
 
 @router.post("/code-agent/depth/helpers")
@@ -1483,7 +1494,7 @@ async def depth_helpers(payload: _DepthIn, user=Depends(get_current_user)):
         return cd.ci_gate_plan()
     if kind == "classify":
         return _depth(cd.classify_approval,
-                      str(data.get("mode") or "ask"),
-                      str(data.get("tool") or ""), data.get("args") or {})
+                      data.get("mode"), data.get("tool"),
+                      data.get("args"))
     from fastapi import HTTPException
     raise HTTPException(status_code=422, detail=f"Unknown helper: {kind!r}")
