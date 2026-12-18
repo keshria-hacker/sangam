@@ -1180,8 +1180,10 @@ async def prune_artifacts(payload: RetentionPruneIn,
     Returns how many were removed."""
     from datetime import timedelta
 
-    if payload.days < 1:
-        raise HTTPException(status_code=422, detail="days must be >= 1")
+    if payload.days < 1 or payload.days > 36500:
+        # FIX18: huge days overflowed timedelta into a bare 500.
+        raise HTTPException(status_code=422,
+                            detail="days must be between 1 and 36500")
     cutoff = datetime.now(UTC) - timedelta(days=payload.days)
     # FIX12-PERF/REL: id-only select + chunked bulk deletes (the
     # old path ORM-deleted row by row), and the reproduce-manifest

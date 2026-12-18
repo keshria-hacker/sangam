@@ -40,6 +40,10 @@ def resolve_contained(root: Path, rel: str) -> Path:
     """Resolve ``rel`` inside ``root``; raise on escape (incl. symlinks)."""
     root = Path(root).resolve()
     rel = (rel or "").strip()
+    if "\x00" in rel:
+        # FIX18-BACKEND: Path.resolve() raises a bare ValueError on a
+        # NUL byte — every workspace route 500'd on path="a\0b".
+        raise WorkspaceError("path must not contain a null byte")
     if rel in ("", "."):
         return root
     if Path(rel).is_absolute():

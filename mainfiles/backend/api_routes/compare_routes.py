@@ -907,7 +907,15 @@ async def synthesize_compare(  # noqa: PLR0912, PLR0915 — blind + claim paths
         if blind_run is not None:
             out["blind"] = True
     except Exception as exc:
+        from ..llm import InvalidModelIdError
+
         status = "error"
+        if isinstance(exc, InvalidModelIdError):
+            # FIX18-BACKEND: unusable model id = client input (422),
+            # not a provider failure (502). FIX17 learn precedent.
+            error = ("That model is not available. Pick a model in "
+                     "Settings and try again.")
+            raise HTTPException(status_code=422, detail=error) from exc
         error = sanitize_error(normalize_error(exc).message)[:500] \
             if not isinstance(exc, ValueError) else str(exc)
         raise HTTPException(status_code=502, detail=error) from exc
@@ -978,7 +986,15 @@ async def review_response(
             "reviewer_model": payload.reviewer_model,
         }
     except Exception as exc:
+        from ..llm import InvalidModelIdError
+
         status = "error"
+        if isinstance(exc, InvalidModelIdError):
+            # FIX18-BACKEND: unusable model id = client input (422),
+            # not a provider failure (502). FIX17 learn precedent.
+            error = ("That model is not available. Pick a model in "
+                     "Settings and try again.")
+            raise HTTPException(status_code=422, detail=error) from exc
         error = sanitize_error(normalize_error(exc).message)[:500] \
             if not isinstance(exc, ValueError) else str(exc)
         raise HTTPException(status_code=502, detail=error) from exc

@@ -955,7 +955,7 @@ async def create_pack(payload: PackIn, user=Depends(get_current_user)):
         target = root / target
     try:
         resolved = target.resolve()
-    except OSError as exc:
+    except (OSError, ValueError) as exc:  # ValueError: NUL byte (FIX18)
         raise HTTPException(status_code=422, detail=f"unresolvable path: {exc}") from exc
     if not _is_path_allowed(resolved):
         raise HTTPException(
@@ -979,7 +979,7 @@ async def refresh_code_map(payload: CodeMapIn, user=Depends(get_current_user)):
     target = Path(payload.path) if payload.path else root
     if not target.is_absolute():
         target = root / target
-    if not _is_path_allowed(target.resolve()):
+    if not _is_path_allowed(target):  # FIX18: helper resolves; NUL-safe
         raise HTTPException(status_code=403, detail="Path must stay inside the workspace root.")
     # OPT-1 (D-OPT1-1): a manual refresh keeps its synchronous-refresh
     # semantics (the caller waits for the fresh graph) but the build
@@ -1001,7 +1001,7 @@ async def code_change_impact(payload: ChangeImpactIn, user=Depends(get_current_u
     target = Path(payload.path) if payload.path else root
     if not target.is_absolute():
         target = root / target
-    if not _is_path_allowed(target.resolve()):
+    if not _is_path_allowed(target):  # FIX18: helper resolves; NUL-safe
         raise HTTPException(status_code=403, detail="Path must stay inside the workspace root.")
     # OPT-1 (D-OPT1-1): the build never runs on the event loop — a
     # stale graph is served at once while the rebuild runs behind it.
@@ -1020,7 +1020,7 @@ async def code_map_analysis(payload: CodeMapIn, user=Depends(get_current_user)):
     target = Path(payload.path) if payload.path else root
     if not target.is_absolute():
         target = root / target
-    if not _is_path_allowed(target.resolve()):
+    if not _is_path_allowed(target):  # FIX18: helper resolves; NUL-safe
         raise HTTPException(status_code=403, detail="Path must stay inside the workspace root.")
     # OPT-1 (D-OPT1-1): off the event loop, stale served meanwhile.
     graph, _warning = await code_graph.ensure_fresh_graph_async(target)

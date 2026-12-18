@@ -114,6 +114,11 @@ _PAT_SENSITIVE_SETTINGS = frozenset({
     "customCss", "customCssEnabled",
     "voiceEngineBaseUrl", "graphServerBaseUrl",
     "accountSystemPrompt",
+    # FIX18-BACKEND: approval-gate strength is session-only — a PAT
+    # could empty requireApproval (write_file/run_bash no longer
+    # ask) or lower the typed-decision auto-approve threshold,
+    # weakening the human gate its own agent runs then pass.
+    "requireApproval", "decisionConfidenceThreshold",
 })
 
 

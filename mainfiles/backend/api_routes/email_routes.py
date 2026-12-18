@@ -160,6 +160,8 @@ async def sync_email_account(account_id: str, request: Request,
     payload = {}
     try:
         payload = await json_body(request)
+    except HTTPException:
+        raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001 — empty body is fine
         payload = {}
     try:
@@ -191,6 +193,8 @@ async def search_email_account(account_id: str, request: Request,
         raise HTTPException(status_code=422, detail="Account is disabled")
     try:
         payload = await json_body(request)
+    except HTTPException:
+        raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
     try:
@@ -374,6 +378,8 @@ async def triage_email_message(message_id: str, request: Request,
     payload = {}
     try:
         payload = await json_body(request)
+    except HTTPException:
+        raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
     return {"id": msg.id, "triage": await triage_message(
@@ -389,6 +395,8 @@ async def triage_email_bulk(request: Request,
     payload = {}
     try:
         payload = await json_body(request)
+    except HTTPException:
+        raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
     stmt = select(EmailMessageRow).where(
@@ -567,6 +575,8 @@ async def create_reply_draft(message_id: str, request: Request,
     payload = {}
     try:
         payload = await json_body(request)
+    except HTTPException:
+        raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
     note = None
@@ -596,6 +606,8 @@ async def send_email_draft(draft_id: str, request: Request,
     payload = {}
     try:
         payload = await json_body(request)
+    except HTTPException:
+        raise  # FIX18: json_body's plain 422 was swallowed; action ran with defaults
     except Exception:  # noqa: BLE001
         payload = {}
     if payload.get("confirm") is not True:
