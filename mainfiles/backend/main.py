@@ -638,10 +638,16 @@ def create_app() -> FastAPI:
                     _startup_warning("MCP servers", exc)
             # Phase 3: workflow scheduler loop (opt-in via env, off in tests).
 
-            from .workflows import start_workflow_scheduler
+            # FIX7-REL: guarded like every sibling step — this was
+            # the one unguarded step, so its failure killed every
+            # reconcile and loop after it in this background task.
+            try:
+                from .workflows import start_workflow_scheduler
 
-            app.state.deferred_loop_tasks.append(
-                    _asyncio.create_task(start_workflow_scheduler()))
+                app.state.deferred_loop_tasks.append(
+                        _asyncio.create_task(start_workflow_scheduler()))
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("workflow scheduler", exc)
             # P3-3: run-trigger scheduler loop (opt-in via
             # SANGAM_RUN_TRIGGERS=1, off by default — no silent scheduled
             # runs). Best-effort — startup never fails on it.
@@ -721,6 +727,21 @@ def create_app() -> FastAPI:
                                 "were marked interrupted.", _stale_backups)
             except Exception as exc:  # noqa: BLE001
                 _startup_warning("backup recovery", exc)
+            # FIX7-REL: media/crawl/automation rows left pending or
+            # running by a crash settle the same way (stale window
+            # inside; fresh and checkpoint-paused rows untouched).
+            # Best-effort — startup never fails on it.
+            try:
+                from .database import AsyncSessionLocal as _JobSession
+                from .job_recovery import reconcile_stale_jobs
+
+                async with _JobSession() as _job_db:
+                    _stale_jobs = await reconcile_stale_jobs(_job_db)
+                if _stale_jobs:
+                    logger.info("{} unfinished job(s) from last time "
+                                "were marked interrupted.", _stale_jobs)
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("job recovery", exc)
             # P7-8: calendar reminder + subscription-refresh loop
             # (minutely; off in TEST_MODE, where tests drive it directly).
             try:
