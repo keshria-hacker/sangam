@@ -196,3 +196,75 @@ def test_corrupt_skill_pack_persona_files_do_not_crash(tmp_path):
     assert _parse_persona(persona) is None
     persona.write_bytes(b"---\n\xff\xfe\n---\nbody")
     assert _parse_persona(persona) is None
+
+
+# ------------------------------------------------------- 5. git secrets
+def _git_repo(tmp_path):
+    import shutil
+    import subprocess
+
+    if not shutil.which("git"):
+        return None
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def run(*args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True,
+                       capture_output=True, text=True)
+
+    run("init", "-q")
+    run("config", "user.email", "a@b.c")
+    run("config", "user.name", "A")
+    (repo / ".env").write_text("KEY=old\n")
+    (repo / "a.txt").write_text("x\n")
+    run("add", "-A")
+    run("commit", "-qm", "init")
+    (repo / ".env").write_text("KEY=NEWSECRETVALUE\n")
+    (repo / "a.txt").write_text("y\n")
+    (repo / ".env.local").write_text("TOPSECRET=1\n")
+    return repo
+
+
+def test_git_diff_and_commit_secret_pathspec_bypass(tmp_path):
+    from backend.code_workspace import WorkspaceError, commit_paths, git_diff
+
+    repo = _git_repo(tmp_path)
+    if repo is None:
+        return
+    for kwargs in ({}, {"scope": "."}, {"path": "*.env"}, {"scope": ":/"}):
+        diff = git_diff(repo, **kwargs)["diff"]
+        assert "NEWSECRETVALUE" not in diff, kwargs
+    assert "a.txt" in git_diff(repo)["diff"]
+    for paths in (["*.env"], ["."]):
+        try:
+            commit_paths(repo, "probe", paths)
+        except WorkspaceError:
+            pass
+        else:  # pragma: no cover
+            raise AssertionError(f"secret commit via {paths} succeeded")
+    # Ordinary explicit commit still works.
+    assert commit_paths(repo, "probe", ["a.txt"])["committed"]
+
+
+def test_crew_and_verification_diff_secret_and_symlink(tmp_path):
+    from backend.crew import worker_diff
+    from backend.run_verification import reconstruct_diff_from_git
+
+    repo = _git_repo(tmp_path)
+    if repo is None:
+        return
+    outside = tmp_path / "outside.txt"
+    outside.write_text("OUTSIDESECRET\n")
+    (repo / "link.txt").symlink_to(outside)
+
+    crew = worker_diff(repo, repo)
+    assert "NEWSECRETVALUE" not in crew["diff"]
+    assert "TOPSECRET" not in crew["diff"]
+    assert "OUTSIDESECRET" not in crew["diff"]
+
+    verify = reconstruct_diff_from_git(
+        [".env", "a.txt", ".env.local", "link.txt"], root=repo)
+    assert "NEWSECRETVALUE" not in verify["diff"]
+    assert "TOPSECRET" not in verify["diff"]
+    assert "OUTSIDESECRET" not in verify["diff"]
+    assert "a.txt" in verify["diff"]

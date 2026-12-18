@@ -58,6 +58,24 @@ def is_secret_name(name: str) -> bool:
     return bool(SECRET_NAME_RE.search(name))
 
 
+# FIX14-BACKEND: git pathspec magic/globs bypassed the secret-file
+# refusal — a whole-repo or "*.env" diff returned .env contents
+# verbatim, and commit_paths(["*.env"]) staged+committed it (the
+# basename check saw "*.env", not ".env"). User paths now ride as
+# :(literal) pathspecs, and every diff carries exclude pathspecs
+# mirroring SECRET_NAME_RE so secret contents never render, even
+# in a whole-repo diff. Names still list in status/tree.
+SECRET_PATHSPEC_EXCLUDES = tuple(
+    f":(exclude,glob,icase)**/{pattern}" for pattern in (
+        ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx",
+        "*.keystore", "id_rsa*", "id_ed25519*", "id_ecdsa*",
+        "*credentials*", "*secret*"))
+
+
+def literal_pathspec(path: str) -> str:
+    return f":(literal){path}"
+
+
 def _git(root: Path, args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(["git", "-C", str(root), *args],
@@ -168,7 +186,7 @@ def git_status(root: Path, scope: str = "") -> dict[str, Any]:
         resolve_contained(root, scope)
     args = ["status", "--porcelain=v2", "--branch"]
     if scope:
-        args += ["--", scope]
+        args += ["--", literal_pathspec(scope)]
     proc = _git(root, args)
     if proc.returncode != 0:
         raise WorkspaceError(f"git status failed: {proc.stderr.strip()[:300]}")
@@ -213,8 +231,8 @@ def git_diff(root: Path, scope: str = "", staged: bool = False,
     args = ["diff", "--stat=200", "--patch"]
     if staged:
         args.append("--cached")
-    if pathspec:
-        args += ["--", pathspec]
+    args += ["--", literal_pathspec(pathspec) if pathspec else ".",
+             *SECRET_PATHSPEC_EXCLUDES]
     proc = _git(root, args)
     if proc.returncode != 0:
         raise WorkspaceError(f"git diff failed: {proc.stderr.strip()[:300]}")
@@ -243,7 +261,7 @@ def git_log(root: Path, limit: int = 20, scope: str = "") -> dict[str, Any]:
     fmt = "%H%x1f%h%x1f%an%x1f%aI%x1f%s"
     args = ["log", f"-{limit}", f"--format={fmt}"]
     if scope:
-        args += ["--", scope]
+        args += ["--", literal_pathspec(scope)]
     proc = _git(root, args)
     if proc.returncode != 0:
         raise WorkspaceError(f"git log failed: {proc.stderr.strip()[:300]}")
@@ -444,10 +462,38 @@ def commit_paths(root: Path, message: str, paths: list[str]) -> dict[str, Any]:
         clean.append(path)
     if not clean:
         raise WorkspaceError("no paths listed — refusing to stage everything")
-    add = _git(root, ["add", "--", *clean])
+    # FIX14-BACKEND: a directory path ("." / a folder) expands to
+    # every changed file under it — check the expanded candidate
+    # set (working tree + already staged) for secret-like files
+    # BEFORE staging anything, so "." cannot commit .env.
+    literal = [literal_pathspec(path) for path in clean]
+    candidates: set[str] = set()
+    status = _git(root, ["status", "--porcelain=v1", "-z", "--", *literal])
+    if status.returncode == 0:
+        entries = status.stdout.split("\0")
+        index = 0
+        while index < len(entries):
+            entry = entries[index]
+            index += 1
+            if len(entry) < 4:
+                continue
+            candidates.add(entry[3:])
+            if entry[0] in "RC" or entry[1] in "RC":
+                index += 1  # rename/copy source path follows
+    staged = _git(root, ["diff", "--cached", "--name-only", "-z",
+                         "--", *literal])
+    if staged.returncode == 0:
+        candidates.update(p for p in staged.stdout.split("\0") if p)
+    for candidate in sorted(candidates):
+        if is_secret_name(Path(candidate).name):
+            raise WorkspaceError(
+                f"refusing to commit secret-like file: {candidate} "
+                "(list the files to commit explicitly)")
+    add = _git(root, ["add", "--", *literal])
     if add.returncode != 0:
         raise WorkspaceError(f"git add failed: {add.stderr.strip()[:300]}")
-    proc = _git(root, ["commit", "-m", message, "--", *clean], timeout=120)
+    proc = _git(root, ["commit", "-m", message, "--", *literal],
+                timeout=120)
     if proc.returncode != 0:
         raise WorkspaceError(
             f"git commit failed: {(proc.stdout + proc.stderr).strip()[:500]}")
