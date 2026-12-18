@@ -297,9 +297,12 @@ function positionProfilePopup() {
     top = window.innerHeight - popupH - viewportPad;
   }
 
-  // Center horizontally on profile section, clamped to viewport
-  let left = rect.left + (rect.width / 2) - 130;
-  left = Math.max(viewportPad, left);
+  // FIX13-UITABS: align the popup's left edge with the profile row's
+  // left edge (one deliberate column edge). The old centre formula
+  // subtracted a hard-coded 130px for a 232px card, landing the menu
+  // 14px off-centre at a random-looking offset.
+  let left = Math.max(viewportPad, Math.min(rect.left,
+    window.innerWidth - popup.offsetWidth - viewportPad));
 
   popup.style.left = left + 'px';
   popup.style.top = top + 'px';

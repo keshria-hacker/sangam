@@ -416,7 +416,10 @@ function showContextMenu(chatId, x, y, trigger) {
     '<button data-action="delete" class="ctx-menu-danger"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>'
   ].join('');
   _contextMenuEl.classList.add('show');
-  _contextMenuEl.style.left = Math.max(8, Math.min(x, window.innerWidth - _contextMenuEl.offsetWidth - 8)) + 'px';
+  // FIX13-UITABS: x is the trigger's right edge; align the menu's
+  // right edge to it using the menu's real width (the old caller
+  // guessed 160px, so the wider menu landed at a random offset).
+  _contextMenuEl.style.left = Math.max(8, Math.min(x - _contextMenuEl.offsetWidth, window.innerWidth - _contextMenuEl.offsetWidth - 8)) + 'px';
   _contextMenuEl.style.top = Math.max(8, Math.min(y, window.innerHeight - _contextMenuEl.offsetHeight - 8)) + 'px';
   const buttons = [..._contextMenuEl.querySelectorAll('button')];
   buttons[0]?.focus({ preventScroll: true });
@@ -481,7 +484,7 @@ function closeContextMenu() {
 function startInlineRename(chatId) {
   var item = elements.chatHistory.querySelector('[data-chat-id="' + chatId + '"]');
   if (!item) return;
-  var span = item.querySelector('span');
+  var span = item.querySelector('.chat-item-title');
   var currentTitle = span ? span.textContent : '';
   var input = document.createElement('input');
   input.type = 'text';
@@ -504,6 +507,7 @@ function startInlineRename(chatId) {
       renameChat(chatId, val);
     }
     var restoredSpan = document.createElement('span');
+    restoredSpan.className = 'chat-item-title';
     restoredSpan.textContent = save && val ? val : currentTitle;
     input.replaceWith(restoredSpan);
   }
@@ -963,11 +967,14 @@ function buildChatItem(chat, isPinned) {
   var summaryHtml = chat.summary
     ? '<span class="chat-item-summary">' + escapeHtml(chat.summary.slice(0, 80)) + (chat.summary.length > 80 ? '…' : '') + '</span>'
     : '';
+  // FIX13-UITABS: title + summary stack in one text column (the
+  // summary used to sit BESIDE the title in the flex row, truncating
+  // both to fragments), and the duplicate thumbtack is gone — a
+  // pinned row's icon already is the thumbtack, and the hover pin on
+  // unpinned rows promised an action that does not exist there.
   item.innerHTML = [
     '<i class="' + iconClass + ' chat-icon" aria-hidden="true"></i>',
-    '<span>' + escapeHtml(chat.title) + '</span>',
-    summaryHtml,
-    '<span class="chat-item-pin"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></span>',
+    '<span class="chat-item-text"><span class="chat-item-title">' + escapeHtml(chat.title) + '</span>' + summaryHtml + '</span>',
     // FIX8-UIUX: name the chat in the row action.
     '<button type="button" class="chat-item-menu-btn" tabindex="-1" title="More actions" aria-label="More actions for ' + escapeHtml(chat.title) + '"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>'
   ].join('');
@@ -997,7 +1004,7 @@ function buildChatItem(chat, isPinned) {
       e.preventDefault();
       const trigger = e.target.closest('.chat-item-menu-btn');
       const rect = trigger.getBoundingClientRect();
-      showContextMenu(chat.id, rect.right - 160, rect.bottom + 4, trigger);
+      showContextMenu(chat.id, rect.right, rect.bottom + 6, trigger);
       return;
     }
     e.preventDefault();
@@ -1008,7 +1015,7 @@ function buildChatItem(chat, isPinned) {
   item.addEventListener('keydown', openHandler);
 
   item.addEventListener('dblclick', function(e) {
-    if (e.target.closest('.chat-item-menu-btn, .chat-item-pin')) return;
+    if (e.target.closest('.chat-item-menu-btn')) return;
     startInlineRename(chat.id);
   });
 

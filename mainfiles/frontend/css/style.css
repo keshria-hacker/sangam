@@ -7151,3 +7151,94 @@ input[type="range"]{accent-color:var(--accent);}
    chip with dead space before the remove button. */
 .file-chip{max-width:280px;}
 .file-chip-info{flex:1 1 auto;}
+
+/* FIX13-UITABS: sidebar / tab strip / artifact panel — every control in
+   a deliberate place, premium rhythm in Sangam's paper+chalk identity.
+   Reference standard (Claude/ChatGPT-class chrome, measured pattern,
+   no branding/code copied; full table in
+   docs/planning/fix13/FIX13-UITABS.md): sidebar column 260-280px with
+   one 10px inset axis; rows 36-40px, radius 8-10px, 14px titles;
+   section labels 11px semibold on the icon axis; one top-chrome axis
+   (brand, sidebar toggle, tabs, "+" share a centre line); tabs
+   36px tall, 13px, flush with the strip hairline; menus radius 12px,
+   36px rows, aligned to their trigger's edge with a 6-8px gap;
+   shadows only on floating menus, one hairline per boundary.
+   Measured before (1280px, probe_fix13_uitabs.py): toggle centre
+   2px above brand centre and its right edge 2px past the column;
+   closed-sidebar toggle floating over the chat at (8,56); RTL toggle
+   stranded mid-content; "+" centre 4px above tab centre (the 36px
+   "+" alone set the 43px strip height, tabs floated 9px down);
+   history rows ending 10px short of the column (scrollbar gutter);
+   two profile hairlines 19px apart; search field 50px tall, taller
+   than the 38px primary action; phone drawer translucent with page
+   text bleeding through; New chat 38px on touch. */
+/* One chrome axis: toggle right edge = column right edge, centre =
+   brand centre; logical inset so RTL mirrors instead of stranding
+   the toggle in the middle of the content. */
+.sidebar-toggle{left:auto;inset-inline-start:calc(var(--sidebar-w) - var(--space-5) - 40px);
+  top:calc(var(--space-6) + var(--space-1) - 2px);
+  transition:inset-inline-start var(--dur-med) var(--ease),top var(--dur-med) var(--ease);}
+/* Closed: the toggle joins the tab-strip row (same centre line as the
+   tabs) and the strip reserves its place — no floating chip over the
+   conversation. */
+@media (min-width:901px){
+  .app-shell.sidebar-closed .sidebar-toggle{left:auto;inset-inline-start:var(--space-4);top:2px;
+    background:transparent;border-color:transparent;box-shadow:none;}
+  .app-shell.sidebar-closed .tab-strip{padding-inline-start:56px;}
+  .tab-strip{transition:background var(--dur-med) var(--ease),padding-inline-start var(--dur-med) var(--ease);}
+}
+@media (pointer:coarse){
+  .sidebar-toggle{inset-inline-start:calc(var(--sidebar-w) - var(--space-5) - 44px);
+    top:calc(var(--space-6) + var(--space-1) - 4px);}
+  .sidebar .new-chat-btn{min-height:44px;}
+}
+@media (min-width:901px) and (pointer:coarse){
+  .app-shell.sidebar-closed .sidebar-toggle{top:6px;}
+}
+/* Tab strip rhythm: tabs and "+" one height, one centre line, bottoms
+   flush with the hairline; 13px labels (was 12px, the smallest text
+   in the chrome). Coarse pointers keep the 44px floor. */
+@media (min-width:761px){
+  .tab{min-height:36px;font-size:var(--text-sm);gap:var(--space-3);
+    padding-inline:var(--space-5);}
+  .tab i{font-size:var(--text-sm);}
+}
+.tab-add{margin-bottom:0;}
+@media (pointer:coarse){.tab{min-height:44px;}.tab-add{width:44px;height:44px;}}
+/* Sidebar column: one inset axis (icon left edge 20px at 280px),
+   primary action first in the hierarchy, search a field not a slab. */
+.new-chat-btn{min-height:40px;font-size:var(--text-body);
+  padding-inline:var(--space-5);box-shadow:0 1px 2px rgba(var(--accent-rgb),.28);}
+.sidebar-search{padding:var(--space-1) var(--space-2) var(--space-1) var(--space-5);
+  border-radius:var(--radius-10);}
+/* History rows end on the column edge; the scrollbar lives at the
+   sidebar edge instead of eating 10px of every row. */
+.chat-history{margin-inline:calc(var(--space-2) * -1) calc(var(--space-5) * -1);
+  padding-inline:var(--space-2) 0;}
+.chat-history-label{padding-inline:var(--space-5);}
+.chat-item-text{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;}
+.chat-item-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.chat-item-summary{margin-left:0;color:var(--text-tertiary);line-height:1.35;}
+.chat-item-menu-btn{border-radius:var(--radius-sm);}
+.chat-group-export-btn{border-radius:var(--radius-sm);}
+/* One hairline above the profile row, not two. */
+.sidebar-footer{border-top:none;padding-top:var(--space-3);}
+.profile-section{margin-top:0;}
+/* Menus: one row rhythm everywhere (36px, 13px), radius 12px card. */
+.profile-popup{width:min(260px,calc(100vw - 20px));}
+.profile-popup-card{width:100%;}
+.profile-popup-item{min-height:36px;font-size:var(--text-sm);}
+.chat-context-menu{border-radius:var(--radius-12);}
+.chat-context-menu button{min-height:36px;font-size:var(--text-sm);
+  border-radius:var(--radius-sm);}
+.tool-picker-menu button{min-height:36px;border-radius:var(--radius-sm);}
+/* Artifact panel close: quiet chip on the panel's inset axis. */
+.tool-split-close{top:var(--space-5);right:auto;inset-inline-end:var(--space-5);
+  min-height:36px;border-radius:var(--radius-10);box-shadow:var(--shadow-1);}
+/* Phone drawer: opaque paper (page text bled through the 84% chrome
+   tint), close button on the column's right edge. */
+@media (max-width:900px){
+  .sidebar-header{padding-inline-end:0;}
+  body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"]) .sidebar{
+    background:var(--surface-panel);}
+}
