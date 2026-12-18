@@ -46,7 +46,6 @@ import {
 } from './message_view.js';
 import { createAutoscroll } from './autoscroll.js';
 import { orderedProjectSources, SOURCE_PRIORITY } from '../knowledge/project_sources.js';
-import { startChatStreamMetrics } from '../analytics/stream_metrics.js';
 
 const PREVIEW_BYTES = 4096;
 const TEXT_PREVIEW_TYPES = new Set(['txt', 'md', 'csv', 'json', 'html', 'xml', 'py', 'java', 'js', 'c', 'cpp', 'cs', 'go', 'rs', 'php', 'sql', 'r']);
@@ -4075,7 +4074,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    let responseRequestId = null; // Request correlation ID (Phase 2)
    let aborted = false;
    let responseController;
-    const streamMetrics = startChatStreamMetrics();
+    // FIX9-SPEED: opt-in stream metrics (off by default) loads
+    // lazily — its static import dragged it and shared/features.js
+    // into the first-load graph even though app.js already
+    // lazy-loads analytics after start. Best-effort: metrics
+    // attach when the module lands, generation never waits on it.
+    let streamMetrics = null;
+    import('../analytics/stream_metrics.js')
+      .then((m) => { streamMetrics = m.startChatStreamMetrics(); })
+      .catch(() => {});
     // Phase 4: Track tool calls, citations, artifacts for message persistence
     let toolCalls = [];
     let citations = [];
