@@ -114,10 +114,14 @@ export function resolveSurfaceId(raw) {
   const key = raw.trim().toLowerCase().replaceAll('_', ' ')
     .replace(/\s+/g, ' ')
     .replace(/\s+(tab|page|section|surface|screen)$/, '');
-  return ALIAS_TO_SURFACE.get(key) || null;
+  if (ALIAS_TO_SURFACE.has(key)) return ALIAS_TO_SURFACE.get(key);
+  // FIX5-JARVIS mirror: create_image / "create image tab" dotted
+  // spellings resolved in the backend but not here (drift).
+  const dotted = key.replaceAll(' ', '.');
+  return Object.hasOwn(SURFACE_ALIASES, dotted) ? dotted : null;
 }
 
-const OPEN_RE = /^\s*(?:please\s+)?(?:sangam[,\s]+)?(?:open|show|go to|take me to|launch|bring up)\s+(?:the\s+|my\s+)?([a-z][a-z .&-]*?)(?:\s+(?:tab|page|section|surface|screen))?\s*((?:and|then|,)\s+.+)?(?:\s+please)?[.!]?\s*$/i;
+const OPEN_RE = /^\s*(?:please\s+)?(?:sangam[,\s]+)?(?:open(?:\s+up)?|show(?:\s+me)?|go to|take me to|launch|bring up)\s+(?:the\s+|my\s+)?([a-z][a-z .&-]*?)(?:\s+(?:tab|page|section|surface|screen))?\s*((?:and|then|,)\s+.+)?(?:\s+please)?[.!]?\s*$/i;
 
 /**
  * Parse a deterministic open intent. Returns

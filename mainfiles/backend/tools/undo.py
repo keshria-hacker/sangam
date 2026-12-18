@@ -268,7 +268,7 @@ def undo_descriptor(tool_name: str,
                              and not isinstance(created_id, bool))):
             return {"kind": "delete",
                     "path": template.format(
-                        id=quote(str(created_id), safe="")),
+                        id=quote(str(created_id).strip(), safe="")),
                     "label": "Undo"}
         return {"kind": "none",
                 "reason": "Undo is not available for this result."}
@@ -281,7 +281,7 @@ def undo_descriptor(tool_name: str,
             if isinstance(created_id, str) and created_id.strip():
                 return {"kind": "restore",
                         "path": template.format(
-                            id=quote(created_id, safe="")),
+                            id=quote(created_id.strip(), safe="")),
                         "method": "POST", "label": "Undo",
                         "reason": reason or ""}
             return {"kind": "restore", "reason": reason or ""}
@@ -294,8 +294,9 @@ def undo_descriptor(tool_name: str,
                     and version_id.strip()):
                 return {"kind": "restore",
                         "path": template.format(
-                            id=quote(created_id, safe=""),
-                            version_id=quote(version_id, safe="")),
+                            id=quote(created_id.strip(), safe=""),
+                            version_id=quote(version_id.strip(),
+                                             safe="")),
                         "method": "POST", "label": "Undo",
                         "reason": reason or ""}
         return {"kind": "restore", "reason": reason or ""}

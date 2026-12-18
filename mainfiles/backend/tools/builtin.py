@@ -160,9 +160,26 @@ async def read_file_handler(path: str) -> dict[str, Any]:
     if not target.is_file():
         return {"error": f"Not a file: {path}"}
 
+    # FIX5-JARVIS: a secret-shaped file inside the workspace root
+    # (.env, keys) was readable whole by the model, and any file
+    # was read unbounded. Refuse secret files (examples allowed);
+    # cap the rest and say so.
+    name = target.name.lower()
+    if not name.endswith((".example", ".sample", ".template")) and (
+            name == ".env" or name.startswith(".env.")
+            or name.endswith((".pem", ".key", ".p12", ".pfx"))
+            or name.startswith(("id_rsa", "id_ed25519", "credentials"))
+            or "secret" in name):
+        return {"error": "That looks like a secret file — it is not "
+                "read into the chat. Ask the user to share only the "
+                "specific value that is needed."}
     try:
-        content = target.read_text(encoding="utf-8")
-        return {"content": content, "path": str(target), "size": len(content)}
+        with target.open(encoding="utf-8") as handle:
+            content = handle.read(200_001)
+        truncated = len(content) > 200_000
+        content = content[:200_000]
+        return {"content": content, "path": str(target),
+                "size": target.stat().st_size, "truncated": truncated}
     except UnicodeDecodeError:
         return {"error": f"File is not valid UTF-8 text: {path}"}
 
@@ -207,16 +224,28 @@ async def list_files_handler(path: str = ".", pattern: str = "*") -> dict[str, A
     if not target.is_dir():
         return {"error": f"Not a directory: {path}"}
 
+    # FIX5-JARVIS: pattern "../*" escaped the directory and
+    # relative_to raised uncaught; "**/*" enumerated unbounded.
+    if os.path.isabs(pattern) or ".." in Path(pattern).parts:
+        return {"error": "pattern must stay inside the directory"}
     files = []
+    truncated = False
     for item in target.glob(pattern):
-        rel = item.relative_to(target)
+        try:
+            rel = item.relative_to(target)
+        except ValueError:
+            continue
+        if len(files) >= 500:
+            truncated = True
+            break
         files.append({
             "name": str(rel),
             "type": "directory" if item.is_dir() else "file",
             "size": item.stat().st_size if item.is_file() else None,
         })
 
-    return {"files": files, "path": str(target)}
+    return {"files": files, "path": str(target),
+            "truncated": truncated}
 
 
 list_files_tool = ToolDefinition(
@@ -273,6 +302,11 @@ async def execute_code_handler(code: str, language: str = "python", timeout: int
             proc.kill()
             await proc.wait()
             return {"error": f"Code execution timed out after {timeout}s"}
+        except BaseException:
+            # FIX5-JARVIS: Stop/cancel left the child running.
+            proc.kill()
+            await proc.wait()
+            raise
 
         return {
             "stdout": stdout.decode("utf-8", errors="replace"),
@@ -325,7 +359,11 @@ async def generate_image_handler(
     try:
         from ..image_gen import generate_images
 
-        attachments = generate_images(prompt, style=style, size=size, n=1, owner_id=owner_id)
+        # FIX5-JARVIS: sync engine call blocked the event loop
+        # (chat, Stop, other tools froze) for the whole generation.
+        attachments = await asyncio.to_thread(
+            generate_images, prompt, style=style, size=size, n=1,
+            owner_id=owner_id)
     except Exception as exc:  # noqa: BLE001 — report, never raise
         return {"error": f"Image generation failed: {exc}"}
     if not attachments:
@@ -532,6 +570,8 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
         return {"error": f"Access denied: path outside workspace root: {path}"}
     # SG-0088 (D-WS2-3): diff against the previous content (a new file
     # diffs as all additions) so the Code workspace can show the change.
+    if target.is_dir():
+        return {"error": f"That path is a directory: {path}"}
     existed = target.is_file()
     previous_exact: str | None = None
     try:
@@ -545,6 +585,12 @@ async def write_file_handler(path: str, content: str) -> dict[str, Any]:
     except (OSError, UnicodeDecodeError):
         previous = ""
         previous_exact = None
+    if existed and previous_exact is not None \
+            and previous_exact == content:
+        # FIX5-JARVIS: identical rewrite journaled a no-op undo
+        # entry (retention then prunes real ones sooner).
+        return {"ok": True, "path": str(target), "size": len(content),
+                "changed": False, "diff": ""}
     try:
         # P22-PERF: atomic overwrite — truncate-first write_text
         # destroys the user's file if the disk fills mid-write.
@@ -610,6 +656,15 @@ async def edit_file_handler(path: str, old_text: str, new_text: str) -> dict[str
         content = target.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         return {"error": f"File is not valid UTF-8 text: {path}"}
+    if not old_text:
+        # FIX5-JARVIS: "" is "in" every file and replace("", x, 1)
+        # prepended x — a weak model's empty old_text silently
+        # inserted at the top instead of being refused.
+        return {"error": "old_text is empty — give the exact text "
+                "to replace"}
+    if old_text == new_text:
+        return {"ok": True, "path": str(target), "replacements": 0,
+                "changed": False, "diff": ""}
     if old_text not in content:
         return {"error": "old_text not found in file (exact match required)"}
     count = content.count(old_text)
@@ -678,7 +733,13 @@ async def run_bash_handler(command: str, timeout: int = 60) -> dict[str, Any]:
             out, err = await _asyncio.wait_for(proc.communicate(), timeout=timeout)
         except TimeoutError:
             proc.kill()
+            await proc.wait()
             return {"error": f"Command timed out after {timeout}s", "command": command}
+        except BaseException:
+            # FIX5-JARVIS: Stop/cancel left the shell running.
+            proc.kill()
+            await proc.wait()
+            raise
         return {
             "ok": proc.returncode == 0,
             "returncode": proc.returncode,
@@ -908,6 +969,12 @@ async def calendar_update_event_handler(
             return {"error": str(exc)}
         from ..undo_journal import calendar_snapshot, journal_add, state_fingerprint
         previous = calendar_snapshot(ev)
+        if all(getattr(ev, key, None) == value
+               for key, value in values.items()):
+            # FIX5-JARVIS: no-field/same-value update journaled
+            # a no-op undo entry.
+            return {"ok": True, "event": event_out(ev),
+                    "changed": False}
         for key, value in values.items():
             setattr(ev, key, value)
         await db.flush()
@@ -975,7 +1042,9 @@ async def calendar_delete_event_handler(event_id: str) -> dict[str, Any]:
         await db.delete(ev)
         await db.commit()
     result = {"ok": True, "deleted": event_id,
-              "note": "Deleted. Undo can bring it back."}
+              "note": ("Deleted. Undo can bring it back."
+                       if entry is not None else
+                       "Deleted. This cannot be undone.")}
     if entry is not None:
         result["undo_journal_id"] = entry.id
     return result
@@ -1024,14 +1093,24 @@ async def email_list_messages_handler(query: str | None = None,
     if unread_only:
         stmt = stmt.where(EmailMessageRow.seen.is_(False))
     if query:
-        like = f"%{query.strip()}%"
-        stmt = stmt.where(or_(EmailMessageRow.subject.ilike(like),
-                              EmailMessageRow.sender.ilike(like),
-                              EmailMessageRow.body_text.ilike(like)))
+        # FIX5-JARVIS: %/_ were LIKE wildcards, not search text.
+        escaped = (query.strip().replace("\\", "\\\\")
+                   .replace("%", "\\%").replace("_", "\\_"))
+        like = f"%{escaped}%"
+        stmt = stmt.where(or_(
+            EmailMessageRow.subject.ilike(like, escape="\\"),
+            EmailMessageRow.sender.ilike(like, escape="\\"),
+            EmailMessageRow.body_text.ilike(like, escape="\\")))
     async with AsyncSessionLocal() as db:
         rows = (await db.execute(stmt.order_by(
             EmailMessageRow.date_at.desc().nullslast()).limit(
-            max(1, min(int(limit or 20), 50))))).scalars().all()
+            # FIX5-JARVIS: int(inf) OverflowError was uncaught.
+            max(1, min(int(limit or 20)
+                       if isinstance(limit, int) or
+                       (isinstance(limit, float)
+                        and limit == limit
+                        and abs(limit) != float("inf")) else 20,
+                       50))))).scalars().all()
     return {"messages": [{
         "message_id": m["id"], "subject": m["subject"],
         "sender": m["sender"], "date_at": m["date_at"],

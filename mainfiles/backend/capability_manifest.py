@@ -454,7 +454,9 @@ def resolve_setting_key(raw: str) -> str | None:
     # accept the key with different case ("FontSize", "fontsize").
     squashed = lowered.replace(" ", "")
     for known in READABLE_SETTINGS:
-        if known.lower() == squashed:
+        # FIX5-JARVIS: "lan_enabled"/"LAN enabled" missed
+        # LAN_ENABLED (underscores kept on the known side only).
+        if known.lower().replace("_", "") == squashed:
             return known
     return None
 
@@ -478,7 +480,10 @@ for _sid, _info in SURFACES.items():
         # First surface wins an alias; ids themselves always resolve.
         _ALIAS_TO_SURFACE.setdefault(_alias, _sid)
 
-_OPEN_VERBS = r"(?:open|show|go to|take me to|launch|bring up)"
+# FIX5-JARVIS: "show me the calendar" / "open up image" — the
+# two most natural phrasings — fell through to the model.
+_OPEN_VERBS = (r"(?:open(?:\s+up)?|show(?:\s+me)?|go to|"
+               r"take me to|launch|bring up)")
 _OPEN_RE = re.compile(
     r"^\s*(?:please\s+)?(?:sangam[,\s]+)?" + _OPEN_VERBS +
     r"\s+(?:the\s+|my\s+)?(?P<what>[a-z][a-z .&-]*?)"
@@ -498,7 +503,9 @@ def resolve_surface(raw: str) -> str | None:
         return raw.strip()
     # FIX4-JARVIS: weak models write create_image / work_night for
     # the dotted surface ids.
-    dotted = raw.strip().lower().replace("_", ".")
+    dotted = re.sub(r"\s+(tab|page|section|surface|screen)$", "",
+                    raw.strip().lower()).replace("_", ".")
+    dotted = re.sub(r"\s+", ".", dotted)
     if dotted in SURFACES:
         return dotted
     return _ALIAS_TO_SURFACE.get(key)

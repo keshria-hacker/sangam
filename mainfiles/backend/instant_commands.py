@@ -298,6 +298,11 @@ def _due_at(due: dict[str, Any],
                                   second=0, microsecond=0)
         if due.get("day") == "tomorrow":
             local += timedelta(days=1)
+        elif local <= now_local:
+            # FIX5-JARVIS: "today at 9 am" said at noon created a
+            # past-due reminder that told immediately; next_at
+            # already rolled forward — day_at now does too.
+            local += timedelta(days=1)
     elif kind == "next_at":
         local = now_local.replace(hour=int(due["hour"]),
                                   minute=int(due["minute"]),
