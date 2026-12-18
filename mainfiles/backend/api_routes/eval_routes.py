@@ -27,7 +27,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -310,14 +310,20 @@ async def task_eval_results(
 ):
     """Scored runs for one task (newest first)."""
     task = await _get_owned_task(db, task_id, user.id)
+    # FIX15-SPEED: only the 1,000-char excerpt is ever shown —
+    # substr in SQL instead of hauling every full reply (200 rows).
     rows = (
         await db.execute(
-            select(EvalResult)
+            select(EvalResult.id, EvalResult.task_id, EvalResult.model,
+                   EvalResult.score, EvalResult.passed,
+                   EvalResult.checks_json,
+                   func.substr(EvalResult.reply, 1, 1000).label("reply"),
+                   EvalResult.created_at)
             .where(EvalResult.task_id == task.id, EvalResult.user_id == user.id)
             .order_by(desc(EvalResult.created_at))
             .limit(200)
         )
-    ).scalars().all()
+    ).all()
     return {"task_id": task.id, "results": [_result_out(r) for r in rows]}
 
 
@@ -346,12 +352,16 @@ async def eval_results_summary(
     """Per-model pass rate / average score over all the user's eval runs."""
     rows = (
         await db.execute(
-            select(EvalResult)
+            select(EvalResult.id, EvalResult.task_id, EvalResult.model,
+                   EvalResult.score, EvalResult.passed,
+                   EvalResult.checks_json,
+                   func.substr(EvalResult.reply, 1, 1000).label("reply"),
+                   EvalResult.created_at)
             .where(EvalResult.user_id == user.id)
             .order_by(desc(EvalResult.created_at))
             .limit(500)
         )
-    ).scalars().all()
+    ).all()
     per_model: dict[str, dict] = {}
     for row in rows:
         agg = per_model.setdefault(row.model, {"runs": 0, "passes": 0, "score_sum": 0.0})

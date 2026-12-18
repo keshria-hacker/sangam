@@ -175,9 +175,14 @@ async def media_history(  # noqa: PLR0913,PLR0917 — filter params + deps
                         user=Depends(get_current_user)):
     """One owner-scoped history: media jobs + owned generated media."""
 
+    # FIX15-SPEED: light columns (updated_at/user_id never read);
+    # input/result JSON are the payload and stay.
     rows = (await db.execute(
-        select(MediaJob).where(MediaJob.user_id == user.id)
-        .order_by(desc(MediaJob.created_at)).limit(500))).scalars().all()
+        select(MediaJob.id, MediaJob.kind, MediaJob.status,
+               MediaJob.input_json, MediaJob.result_json,
+               MediaJob.error, MediaJob.created_at)
+        .where(MediaJob.user_id == user.id)
+        .order_by(desc(MediaJob.created_at)).limit(500))).all()
     items: list[dict] = []
     for job in rows:
         inp, result = loads_or(job.input_json, {}), loads_or(job.result_json, {})
@@ -190,10 +195,11 @@ async def media_history(  # noqa: PLR0913,PLR0917 — filter params + deps
             "result": result if isinstance(result, dict) else {},
         })
     owned = (await db.execute(
-        select(ChatGeneratedMediaOwnership)
+        select(ChatGeneratedMediaOwnership.media_id,
+               ChatGeneratedMediaOwnership.claimed_at)
         .where(ChatGeneratedMediaOwnership.owner_id == user.id)
         .order_by(desc(ChatGeneratedMediaOwnership.claimed_at))
-        .limit(500))).scalars().all()
+        .limit(500))).all()
     for row in owned:
         items.append({
             "id": row.media_id, "source": "generated", "kind": "image",

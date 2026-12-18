@@ -4,6 +4,7 @@ and per-message feedback endpoints.
 """
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, time, timedelta
+import asyncio
 import json
 from hashlib import sha256
 import re
@@ -1020,7 +1021,11 @@ async def export_chat(
                  if msg.role in ("user", "assistant")]
         created_iso = chat.created_at.isoformat() if chat.created_at else ""
         if format == "pdf":
-            return Response(render_chat_pdf(chat.title, chat.model, created_iso, pairs),
+            # FIX15-SPEED: PDF layout of a long chat is pure CPU
+            # (~164 ms for 200 pairs measured) — off the loop.
+            pdf = await asyncio.to_thread(
+                render_chat_pdf, chat.title, chat.model, created_iso, pairs)
+            return Response(pdf,
                             media_type="application/pdf", headers=headers)
         return PlainTextResponse(
             render_chat_text(chat.title, chat.model, created_iso, pairs),

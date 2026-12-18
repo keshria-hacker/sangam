@@ -246,11 +246,21 @@ async def _owned_run(db: AsyncSession, run_id: str, user_id: str) -> EvalSuiteRu
     return run
 
 
-async def _run_results(db: AsyncSession, run_id: str) -> list[EvalSuiteResult]:
+async def _run_results(db: AsyncSession, run_id: str) -> list:
+    # FIX15-SPEED: only the 1,000-char reply excerpt is ever
+    # shown — substr in SQL instead of 1,000 full replies.
     return list((await db.execute(
-        select(EvalSuiteResult).where(EvalSuiteResult.run_id == run_id)
+        select(EvalSuiteResult.id, EvalSuiteResult.run_id,
+               EvalSuiteResult.case_id,
+               func.substr(EvalSuiteResult.reply, 1, 1000).label("reply"),
+               EvalSuiteResult.model, EvalSuiteResult.passed,
+               EvalSuiteResult.score, EvalSuiteResult.checks_json,
+               EvalSuiteResult.tags_json, EvalSuiteResult.latency_ms,
+               EvalSuiteResult.error, EvalSuiteResult.human_label,
+               EvalSuiteResult.created_at)
+        .where(EvalSuiteResult.run_id == run_id)
         .order_by(EvalSuiteResult.created_at, EvalSuiteResult.id)
-        .limit(1000))).scalars().all())
+        .limit(1000))).all())
 
 
 def _result_dict(r: EvalSuiteResult) -> dict:
@@ -979,11 +989,13 @@ async def label_result(suite_id: str, result_id: str, payload: LabelIn,
 async def calibration(suite_id: str, db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
     suite = await _owned_suite(db, suite_id, user.id)
+    # FIX15-SPEED: calibration reads label/passed/checks only.
     rows = list((await db.execute(
-        select(EvalSuiteResult).where(
+        select(EvalSuiteResult.human_label, EvalSuiteResult.passed,
+               EvalSuiteResult.checks_json).where(
             EvalSuiteResult.suite_id == suite.id,
             EvalSuiteResult.human_label.is_not(None))
-        .limit(1000))).scalars().all())
+        .limit(1000))).all())
     labelled = [{
         "human": r.human_label, "auto_passed": bool(r.passed),
         "scorer_types": [c.get("type") for c in _loads(r.checks_json, [])],

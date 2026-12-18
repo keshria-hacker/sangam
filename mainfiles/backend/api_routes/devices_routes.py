@@ -38,6 +38,7 @@ darkens the whole non-loopback surface before routing).
 """
 from __future__ import annotations
 
+import asyncio
 import secrets
 from datetime import UTC, datetime
 
@@ -680,7 +681,9 @@ async def get_cert(user=Depends(get_current_user)):
 async def regenerate_cert(db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     try:
-        info = generate_cert()
+        # FIX15-SPEED: RSA-2048 keygen + cert write off-loop
+        # (measured 57-591 ms of pure CPU on this VM).
+        info = await asyncio.to_thread(generate_cert)
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=redact_error_message(str(exc))) from exc
     result = await db.execute(select(PairedDevice).where(

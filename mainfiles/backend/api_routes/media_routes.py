@@ -183,11 +183,15 @@ async def export_media(media_id: str, current_user=Depends(get_current_user)):
     if len(data) > _MEDIA_EXPORT_MAX_BYTES:
         raise HTTPException(
             status_code=422, detail="Media is too large to export as a JSON bundle")
+    # FIX15-SPEED: encoding up to 8 MiB (~21 ms measured) in the
+    # threadpool, like the read above it.
+    encoded = await run_in_threadpool(
+        lambda: base64.b64encode(data).decode("ascii"))
     return {
         "format": "sangam.media",
         "version": 1,
         "attachment": attachment.model_dump(mode="json"),
-        "data_b64": base64.b64encode(data).decode("ascii"),
+        "data_b64": encoded,
     }
 
 
@@ -212,8 +216,16 @@ async def import_media(payload: MediaImportIn, current_user=Depends(get_current_
     preserved verbatim. The bytes are validated exactly like an
     upload (extension/mime allowlist + image header check).
     """
+    # FIX15-SPEED: refuse by encoded length BEFORE decoding — the
+    # old shape decoded an unbounded string whole (a second full
+    # copy in memory + CPU on the loop) and only then checked the
+    # 8 MiB cap. 4*ceil(8 MiB/3) is the longest valid encoding of
+    # an in-cap payload.
+    if len(payload.data_b64) > 4 * ((_MEDIA_EXPORT_MAX_BYTES + 2) // 3):
+        raise HTTPException(status_code=422, detail="Imported media is empty or too large")
     try:
-        data = base64.b64decode(payload.data_b64, validate=True)
+        data = await run_in_threadpool(
+            base64.b64decode, payload.data_b64, validate=True)
     except (base64.binascii.Error, ValueError):
         raise HTTPException(status_code=422, detail="data_b64 is not valid base64") from None
     if not data or len(data) > _MEDIA_EXPORT_MAX_BYTES:

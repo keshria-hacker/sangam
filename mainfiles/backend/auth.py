@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from loguru import logger
-from sqlalchemy import func, select
+from sqlalchemy import delete as _sa_delete, func, select, update as _sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import settings
@@ -201,14 +201,13 @@ async def _clean_expired_sessions(db: AsyncSession) -> None:
 
 async def _create_session(user: User, db: AsyncSession, response: Response | None = None, request: Request = None) -> AuthTokenOut:
     token = _issue_token()
-    # Clean old sessions for this user (keep only the latest)
-    result = await db.execute(
-        select(AuthSession).where(AuthSession.user_id == user.id)
-    )
-    for old_session in result.scalars().all():
-        await db.delete(old_session)
-    await db.commit()
-
+    # Clean old sessions for this user (keep only the latest).
+    # FIX15-SPEED: one bulk DELETE + the insert in a single commit
+    # — login used to load every old session row whole and pay two
+    # commit fsyncs.
+    await db.execute(
+        _sa_delete(AuthSession).where(AuthSession.user_id == user.id)
+        .execution_options(synchronize_session=False))
     db.add(AuthSession(
         user_id=user.id,
         token_hash=_hash_token(token),
@@ -592,12 +591,15 @@ async def change_password(payload: ChangePasswordIn, request: Request,
     if not current_token and authorization and authorization.lower().startswith("bearer "):
         current_token = authorization[7:].strip()
     current_hash = _hash_token(current_token) if current_token else None
-    revoked = 0
-    result = await db.execute(select(AuthSession).where(AuthSession.user_id == user.id))
-    for session in result.scalars().all():
-        if session.token_hash != current_hash:
-            await db.delete(session)
-            revoked += 1
+    # FIX15-SPEED: bulk revoke (rowcount is the revoked count);
+    # a missing current token revokes all, as the row loop did —
+    # SQL ``!= NULL`` would have matched nothing.
+    _revoke = _sa_delete(AuthSession).where(
+        AuthSession.user_id == user.id)
+    if current_hash is not None:
+        _revoke = _revoke.where(AuthSession.token_hash != current_hash)
+    revoked = (await db.execute(
+        _revoke.execution_options(synchronize_session=False))).rowcount or 0
     # FIX7-SEC: a password change is how an owner reacts to a
     # possibly-known password, so credentials minted under the old
     # one must not survive it (the reset path already does this).
@@ -608,17 +610,15 @@ async def change_password(payload: ChangePasswordIn, request: Request,
     from .account_security import revoke_all_pats
     from .lan_pairing import PairedDevice
 
-    devices_revoked = 0
-    result = await db.execute(
-        select(PairedDevice).where(
-            PairedDevice.user_id == user.id,
-            PairedDevice.revoked_at.is_(None),
-        )
-    )
-    for device in result.scalars().all():
-        if device.token_hash != current_hash:
-            device.revoked_at = datetime.now(UTC)
-            devices_revoked += 1
+    _revoke_devices = _sa_update(PairedDevice).where(
+        PairedDevice.user_id == user.id,
+        PairedDevice.revoked_at.is_(None))
+    if current_hash is not None:
+        _revoke_devices = _revoke_devices.where(
+            PairedDevice.token_hash != current_hash)
+    devices_revoked = (await db.execute(
+        _revoke_devices.values(revoked_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False))).rowcount or 0
     await revoke_all_pats(db, user.id)
     await db.commit()
     return {"message": "Password changed.",
@@ -781,23 +781,20 @@ async def reset_password(payload: ResetPasswordIn, db: AsyncSession = Depends(ge
     user.password_hash = await _hash_password_async(pw, user.password_salt)
 
     # Invalidate ALL existing sessions so every client must re-login
-    result = await db.execute(
-        select(AuthSession).where(AuthSession.user_id == user.id)
-    )
-    for session in result.scalars().all():
-        await db.delete(session)
+    # (FIX15-SPEED: bulk delete, not load-and-delete per row).
+    await db.execute(
+        _sa_delete(AuthSession).where(AuthSession.user_id == user.id)
+        .execution_options(synchronize_session=False))
     # A password reset also revokes every paired LAN device: a stolen
     # phone token must not survive the credential it was paired under.
     from .lan_pairing import PairedDevice  # local import: avoids import cycles via routes
 
-    result = await db.execute(
-        select(PairedDevice).where(
+    await db.execute(
+        _sa_update(PairedDevice).where(
             PairedDevice.user_id == user.id,
-            PairedDevice.revoked_at.is_(None),
-        )
-    )
-    for device in result.scalars().all():
-        device.revoked_at = datetime.now(UTC)
+            PairedDevice.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False))
     # P7-2 (D-P72-6): a password reset is account recovery — it also
     # clears TOTP (a lost authenticator must not lock the owner out
     # after recovery) and revokes every personal API token (a stolen

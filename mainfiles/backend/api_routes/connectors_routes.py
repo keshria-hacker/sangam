@@ -24,6 +24,7 @@ so capability gating, permission enforcement, audit, and source
 attribution apply identically to the HTTP routes and the unified tool
 interface (``connector_<name>_<search|read|action>`` tools).
 """
+import asyncio
 import json
 import logging
 
@@ -404,7 +405,9 @@ async def import_connector_item(name: str, payload: ImportIn,
         try:
             from ..rag import index_document
 
-            chunks = index_document(record.id, body, record.filename)
+            # FIX15-SPEED: embedding/indexing off the event loop.
+            chunks = await asyncio.to_thread(
+                index_document, record.id, body, record.filename)
         except Exception:  # noqa: BLE001 — file saved; index is best-effort
             chunks = -1
     return {"file_id": record.id, "filename": record.filename,
