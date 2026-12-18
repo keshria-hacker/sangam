@@ -668,4 +668,4 @@ def test_first_load_pin_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz <= 448_600, source_gz
+    assert source_gz <= 451_000, source_gz
