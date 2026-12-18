@@ -1453,6 +1453,15 @@ function renderToolPanes() {
       if (pane && closeButton.parentElement !== pane) pane.append(closeButton);
     }
   }
+  // FIX8-UIUX: skip link targets whichever pane is showing.
+  const skip = document.querySelector('.skip-link');
+  if (skip) {
+    const chatShowing = activeTabId === 'main' || besideTabId === 'main';
+    skip.setAttribute('href', chatShowing ? '#messages' : '#toolViewTitle');
+    skip.toggleAttribute('data-i18n', chatShowing);
+    if (chatShowing) skip.setAttribute('data-i18n', 'skip_to_conversation');
+    skip.textContent = chatShowing ? 'Skip to conversation' : 'Skip to main content';
+  }
   const visibleTool = splitTab(visibleToolTabId());
   // P23-UI-COMPACT: sr-only heading (tab strip names the page).
   const title = $('#toolViewTitle');

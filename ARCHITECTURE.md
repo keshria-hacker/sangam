@@ -1,5 +1,7 @@
 # Sangam — Architecture & Implementation Guide
 
+Latest milestone (fix-and-perfect round 8, 2026-12-18): 737 test files (731 top-level), first-load 454,873 B gz source (budget 455,000), 9,754 passed-equivalent / 0 genuine / 112 skipped, tabs 406 + smoke 155 PASS, EPICS.md 19 epics/90 stories/761 points, counts 729/4/0, local only, no push.
+
 ## Table of Contents
 
 1. [Project Overview](#1-project-overview)

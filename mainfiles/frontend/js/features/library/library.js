@@ -937,7 +937,7 @@ function skillCardHtml(c, discoverById) {
     <div class="lib-card" data-skill="${escapeHtml(c.id)}" data-lock-name="${escapeHtml(c.name)}"
       data-skill-search="${escapeHtml(searchHay)}">
       <div class="lib-card-head"><strong>${escapeHtml(c.name)}</strong>${kindBadge(c.cat || 'skill')}</div>
-      <p class="lib-desc">${escapeHtml(c.desc || 'No description.')}</p>
+      <p class="lib-desc" title="${escapeHtml(c.desc || '')}">${escapeHtml(c.desc || 'No description.')}</p>
       ${statusLine}
       <p class="settings-hint" data-lock-status>Loading lock status…</p>
       <div class="lib-card-foot">
@@ -967,7 +967,7 @@ function packCardHtml(p, ext, real, discoverById) {
   return `
     <div class="lib-card" data-pack="${escapeHtml(p.name)}" data-skill-search="${escapeHtml(searchHay)}">
       <div class="lib-card-head"><strong>${escapeHtml(p.name)}</strong><span class="lib-kind">pack</span></div>
-      <p class="lib-desc">${escapeHtml(p.description || '')}</p>
+      <p class="lib-desc" title="${escapeHtml(p.description || '')}">${escapeHtml(p.description || '')}</p>
       <p class="lib-effect">Turning this on loads the pack's ${members.length} skill${members.length === 1 ? '' : 's'} so agents can use ${members.length === 1 ? 'it' : 'them'}; turning it off unloads ${members.length === 1 ? 'it' : 'them'}.</p>
       <p class="settings-hint">Available v${escapeHtml(p.available_version || p.version || '?')} · Pinned <span data-saved-version></span>${members.length ? ` · Members (${members.length}): ${escapeHtml(memberText)}` : ''}</p>
       <div class="lib-card-foot">
@@ -1017,7 +1017,7 @@ function renderDiscoverySummary(discEl, { skills, packs, discovery, discoveryFai
       ${orphans.map((s) => `
         <div class="lib-card" data-discovered-skill="${escapeHtml(s.id)}">
           <div class="lib-card-head"><strong>${escapeHtml(s.name || s.id)}</strong><span class="lib-kind">${escapeHtml(s.status || '')}</span></div>
-          <p class="lib-desc">${escapeHtml(s.description || '')}</p>
+          <p class="lib-desc" title="${escapeHtml(s.description || '')}">${escapeHtml(s.description || '')}</p>
           <p class="settings-hint">${escapeHtml(s.origin === 'pack' ? `Pack: ${s.pack || ''}` : s.origin === 'cooking' ? 'External cooking workspace' : 'Built-in')}</p>
           <p class="settings-hint">${escapeHtml(statusLabel(s))}</p>
           <p class="settings-hint">License: ${escapeHtml(s.license || 'UNKNOWN')}</p>
@@ -1880,7 +1880,7 @@ function renderReference(wrap, state) {
       <article class="sg-card">
         <div class="sg-card-head"><strong>${escapeHtml(e.name)}</strong>
           <span class="kn-chip">${escapeHtml(e.kind)}</span></div>
-        <p class="sg-card-text">${escapeHtml(e.description)}</p>
+        <p class="sg-card-text" title="${escapeHtml(e.description)}">${escapeHtml(e.description)}</p>
         <dl class="sg-card-meta">
           <dt>Risk</dt><dd>${escapeHtml(e.risk)}</dd>
           ${e.sangam_equivalent ? `<dt>In Sangam</dt><dd>${escapeHtml(e.sangam_equivalent)}</dd>` : ''}
@@ -1944,7 +1944,7 @@ function renderToolCatalog(wrap) {
     <h3>Tool catalog</h3>
     <p class="settings-hint" data-catalog-meta>Loading…</p>
     <div class="kn-mem-controls">
-      <input type="text" class="provider-key-input flex-1" data-catalog-q
+      <input type="search" enterkeyhint="search" class="provider-key-input flex-1" data-catalog-q
         placeholder="Search tools…" aria-label="Tool catalog search">
     </div>
     <div class="sg-card-grid" data-catalog-list></div>
@@ -1967,7 +1967,7 @@ function renderToolCatalog(wrap) {
       <article class="sg-card">
         <div class="sg-card-head"><strong>${escapeHtml(tool.name)}</strong>
           <span class="kn-chip">${escapeHtml(tool.category)}</span></div>
-        <p class="sg-card-text">${escapeHtml(tool.description)}</p>
+        <p class="sg-card-text" title="${escapeHtml(tool.description)}">${escapeHtml(tool.description)}</p>
         <dl class="sg-card-meta">
           <dt>Inputs</dt><dd>${escapeHtml((tool.inputs || []).join(', ') || 'none')}</dd>
           <dt>Access</dt><dd>${tool.read_only ? 'read-only' : 'writes'} · safety ${escapeHtml(tool.safety_level)} · cost ${escapeHtml(tool.cost_tier)}</dd>

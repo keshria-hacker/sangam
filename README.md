@@ -1,5 +1,7 @@
 <div align="center">
 
+Latest milestone (fix-and-perfect round 8, 2026-12-18): 737 test files (731 top-level), first-load 454,873 B gz source (budget 455,000), 9,754 passed-equivalent / 0 genuine / 112 skipped, tabs 406 + smoke 155 PASS, EPICS.md 19 epics/90 stories/761 points, counts 729/4/0, local only, no push.
+
 <p align="center">
   <img
     src="docs/header.png"
@@ -53,7 +55,7 @@ OpenAI-compatible gateway.
 > built; voice cloning, FaceSwap, own-app analytics and OS tweaking are not
 > built and stay flagged for the owner's decision.
 
-Release changes and upgrade notes are in the [changelog](CHANGELOG.md). The
+The full user journey as epics and stories — welcome → account → login → chat → everything inside, with story points and low-level design — is in [docs/planning/EPICS.md](docs/planning/EPICS.md). Release changes and upgrade notes are in the [changelog](CHANGELOG.md). The
 [development history](docs/planning/CODEX_PROGRESS.md#working-history) links the
 research, implementation checkpoints, test results, and current handoff.
 

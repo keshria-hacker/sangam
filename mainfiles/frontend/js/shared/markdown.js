@@ -260,60 +260,58 @@ const SUPPORTED_LANGUAGES = new Set([
  * Converts $$...$$ and $...$ to HTML spans that KaTeX can render.
  */
 function preprocessKaTeX(markdown) {
-  // Handle display math: $$...$$
-  // We need to be careful to not match inside code blocks
-  let processed = markdown;
-
-  // Split by code blocks to avoid processing math inside them
-  // FIX6-CHAT: tilde fences are code too — maths inside them was
-  // preprocessed as prose.
-  const codeBlockRegex = /(```[\s\S]*?(?:```|(?![\s\S])))|(~~~[\s\S]*?(?:~~~|(?![\s\S])))|(`[^`]*`)/g;
+  // FIX8-CHAT: protect link destinations, indented/long-fence
+  // code, reference definitions and autolinks from maths.
+  const protectedRegex = new RegExp([
+    // Fenced code, any fence length (closing fence must match).
+    String.raw`^[ ]{0,3}(\`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ ]{0,3}\1[^\n]*(?:\n|$)|(?![\s\S]))`,
+    // Indented code after a blank line.
+    String.raw`(?:^|\n\n)(?:(?: {4}|\t)[^\n]*(?:\n|$))+`,
+    // Link/image destination and reference definitions.
+    String.raw`\]\((?:[^()]|\([^()]*\))*\)`,
+    String.raw`^[ ]{0,3}\[[^\]]+\]:[^\n]*`,
+    // Autolinks.
+    String.raw`<https?:\/\/[^>\s]+>`,
+    // Inline code, any backtick run, not across a blank line.
+    String.raw`(\`+)(?:[^\n]|\n(?!\n))*?\2`,
+  ].join('|'), 'gm');
   const parts = [];
   let lastIndex = 0;
-
   let match;
-  while ((match = codeBlockRegex.exec(processed)) !== null) {
-    // Add text before the code block
-    parts.push(processed.slice(lastIndex, match.index));
-    // Add the code block unchanged
-    parts.push(match[0]);
-    lastIndex = codeBlockRegex.lastIndex;
-  }
-
-  // Add remaining text after last code block
-  parts.push(processed.slice(lastIndex));
-
-  // Process each non-code part for math
-  for (let i = 0; i < parts.length; i++) {
-    // Skip code blocks (odd indices)
-    if (i % 2 === 0) {
-      let text = parts[i];
-
-      // Process display math: $$...$$
-      text = text.replace(/(?<!\\)\$\$([\s\S]*?)\$\$/g, (match, mathContent) => {
-        // Escape HTML in math content to prevent XSS
-        const escaped = escapeHtml(mathContent);
-        return `<span class="math-display">${escaped}</span>`;
-      });
-
-      // Process inline math: $...$
-      text = text.replace(/(?<!\\)\$([^$\s](?:[^$\n]*?[^$\s])?)\$/g,
-        (match, mathContent, offset, whole) => {
-          // FIX6-CHAT: currency is not maths — '$5 and $10' rendered
-          // '5 and' as KaTeX. A closing $ immediately followed by a
-          // digit is the next amount's opening $, not a maths close.
-          if (/\d/.test(whole[offset + match.length] || '')) return match;
-          if (/^\d[\d,.]*\s+(?:and|or|to)\b/.test(mathContent)) return match;
-          // Escape HTML in math content to prevent XSS
-          const escaped = escapeHtml(mathContent);
-          return `<span class="math-inline">${escaped}</span>`;
-        });
-
-      parts[i] = text;
+  while ((match = protectedRegex.exec(markdown)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push({ text: markdown.slice(lastIndex, match.index) });
     }
+    parts.push({ text: match[0], keep: true });
+    lastIndex = protectedRegex.lastIndex;
+    if (match[0] === '') protectedRegex.lastIndex += 1;
+  }
+  if (lastIndex < markdown.length) {
+    parts.push({ text: markdown.slice(lastIndex) });
   }
 
-  return parts.join('');
+  for (const part of parts) {
+    if (part.keep) continue;
+    let text = part.text;
+    // Display math $$...$$ ($$$y$$$ is one equation).
+    text = text.replace(/(?<!\\)\$\$\$?([\s\S]*?)\$\$\$?/g,
+      (whole, mathContent) => {
+        if (!mathContent.trim()) return whole;
+        return `<span class="math-display">${escapeHtml(mathContent)}</span>`;
+      });
+    // Inline math: $...$
+    text = text.replace(/(?<!\\)\$([^$\s](?:[^$\n]*?[^$\s])?)\$/g,
+      (whole, mathContent, offset, all) => {
+        // FIX6-CHAT: currency is not maths — '$5 and $10' rendered
+        // '5 and' as KaTeX. A closing $ immediately followed by a
+        // digit is the next amount's opening $, not a maths close.
+        if (/\d/.test(all[offset + whole.length] || '')) return whole;
+        if (/^\d[\d,.]*\s+(?:and|or|to)\b/.test(mathContent)) return whole;
+        return `<span class="math-inline">${escapeHtml(mathContent)}</span>`;
+      });
+    part.text = text;
+  }
+  return parts.map((part) => part.text).join('');
 }
 
 /**
@@ -324,7 +322,8 @@ function preprocessMermaid(markdown) {
   // Split by code blocks to find mermaid blocks.
   // FIX7-CHAT: CRLF replies, ```Mermaid capitals and ~~~ fences
   // rendered as plain code instead of a diagram.
-  const codeBlockRegex = /(```|~~~)[ \t]*(\w+)?[ \t]*\r?\n([\s\S]*?)\1/g;
+  // FIX8-CHAT: info strings / longer fences still diagrams.
+  const codeBlockRegex = /(`{3,}|~{3,})[ \t]*(\w+)?(?:[ \t][^\n]*)?\r?\n([\s\S]*?)\1/g;
   const parts = [];
   let lastIndex = 0;
 
