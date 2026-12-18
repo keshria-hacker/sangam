@@ -236,8 +236,11 @@ def test_cancel_running_and_past_start_undo_refuse(tmp_path, monkeypatch):
         uid = await _user_id()
         token = tool_owner_id.set(uid)
         try:
+            # FIX5-JARVIS: explicit starts >5 min past are refused
+            # at queue time; inside the grace window the item
+            # queues and undo must still refuse.
             past = (datetime.now(UTC).replace(tzinfo=None)
-                    - timedelta(hours=1)).isoformat()
+                    - timedelta(minutes=1)).isoformat()
             queued = await queue_for_night_handler(
                 title="Late brief", kind="briefing", run_after=past)
             assert queued["ok"], queued

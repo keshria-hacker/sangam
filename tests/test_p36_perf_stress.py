@@ -113,8 +113,8 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
     from backend.skills.api_skills import router as skills_router
 
     ensure_all()
-    assert len(router.routes) == 1283  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
-    assert len(public_router.routes) == 17
+    assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card
     assert len(skills_router.routes) == 45
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
@@ -260,8 +260,8 @@ from backend import api
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1283, len(router.routes)
-assert len(public_router.routes) == 17, len(public_router.routes)
+assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
+assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card, len(public_router.routes)
 assert len(Base.metadata.tables) == 188
 assert "create_media_job" in vars(api)
 assert "get_media" in vars(api)

@@ -13022,6 +13022,7 @@ def verify_ui_polish_contrast_keyboard(page, url):
 
 def verify_ui_polish_streaming_frames(page, url):
     # D-UI-6: rAF-coalesced flushes cap DOM updates at display refresh.
+    # FIX5: first delta paints immediately; the other 199 coalesce.
     page.goto(url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="reply"></main>')
     result = page.evaluate('''async () => {
@@ -13055,12 +13056,12 @@ def verify_ui_polish_streaming_frames(page, url):
               maxGap: Math.round(Math.max(...gaps) * 10) / 10,
               p95Gap: Math.round(gaps[Math.floor(gaps.length * 0.95)] * 10) / 10};
     }''')
-    assert result['beforeFrame'] == {'emits': 0, 'chars': 0}, result
-    assert result['afterFrames'] == {'emits': 1, 'chars': 1490}, result
+    assert result['beforeFrame'] == {'emits': 1, 'chars': 6}, result
+    assert result['afterFrames'] == {'emits': 2, 'chars': 1490}, result
     assert result['frames'] == 60, result
     assert result['p95Gap'] <= 50, result
     assert result['maxGap'] <= 150, result
-    print(f"PASS: 200 deltas coalesce into 1 flush; 60-frame stream p95 gap {result['p95Gap']}ms, max {result['maxGap']}ms")
+    print(f"PASS: first delta immediate, 199 deltas coalesce into 1 flush; 60-frame stream p95 gap {result['p95Gap']}ms, max {result['maxGap']}ms")
     # Under reduced motion the stream cursor animation is frozen by CSS.
     page.set_content('<link rel="stylesheet" href="/css/style.css"><span class="stream-cursor" id="cursorProbe"></span>')
     page.emulate_media(reduced_motion='reduce')

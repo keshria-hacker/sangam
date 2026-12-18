@@ -27,7 +27,7 @@ def _read(rel):
 def _node(script):
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        capture_output=True, text=True, timeout=60, cwd=ROOT,
+        check=False, capture_output=True, text=True, timeout=60, cwd=ROOT,
     )
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout.strip().splitlines()[-1])
@@ -261,8 +261,12 @@ def test_artifact_deltas_coalesce_per_frame():
 def test_citations_deduped_in_final_reply():
     src = _read(CHAT)
     cite = src[src.index("citation: (event)"):]
-    cite = cite[:700]
-    assert "citations.some" in cite
+    cite = cite[:900]
+    # FIX5 seam: a repeat citation is an update — it replaces the
+    # saved copy (no duplicate, no revert to the first excerpt in
+    # the final reply).
+    assert "citations.findIndex" in cite
+    assert "citations[citeAt] = citation" in cite
 
 
 def test_agent_and_council_replies_spoken_and_clear_stale_failure():

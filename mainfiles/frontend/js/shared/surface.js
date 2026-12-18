@@ -316,8 +316,11 @@ function fixLoading(root) {
     // aria-live, e.g. Files "Loading projects…") keeps its plain
     // words. Skeletonising it grew the line 19px -> 62px, then it
     // settled empty and collapsed, bouncing everything below twice.
-    const dedicated = (el.role === 'status' || el.hasAttribute('aria-live'))
-      && (el.id || [...el.attributes].some((a) => a.name.startsWith('data-')));
+    // FIX5 seam: any role=status/aria-live line is dedicated —
+    // requiring an id/data-* attribute skeletonised the revision
+    // diff status (role removed, never restored), so its plain
+    // error words lost their live region entirely.
+    const dedicated = el.role === 'status' || el.hasAttribute('aria-live');
     if (dedicated) continue;
     el.dataset.sgLoading = '1';
     el.classList.add('sg-loading');

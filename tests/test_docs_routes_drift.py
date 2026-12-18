@@ -620,9 +620,13 @@ def test_current_shape_pointers_match_measured_tree():
     # Phase 50 (686/(680)/454,510 B) numbers remain as dated
     # history.
     for needle in ("693 test files", "(687 top-level)", "426,415 B",
-                   "102/1,303", "86.39%"):
+                   "102/1,303", "86.39%",
+                   # FIX5 seam: round-5 close shape pointers.
+                   "716 test files", "(710 top-level)", "441,750 B",
+                   "9,554 passed-equivalent"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
+    assert "Latest milestone (fix-and-perfect round 5 complete," in arch
     assert "Latest milestone (Phase 51 close," in arch
     assert "9,219 passed-equivalent" in arch
     # Beginner cold-open truth (WB-STARTUP): browser auto-opens, one

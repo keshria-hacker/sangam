@@ -206,8 +206,11 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # only those fields (+1,271 B served).
     # FIX3 seam re-base: GET /chats gained the honoured `limit`
     # query param (FIX3-PERF); paths/tables unchanged.
+    # FIX5 seam re-base: shared-agent card moved to the public
+    # router (FIX5-SEC); paths/tables unchanged, only that
+    # operation's auth param left; fix5 route descriptions grew.
     assert hashlib.sha256(blob).hexdigest() == (
-        "59283cad9ae9f28a149180cb07e4fb0c5fcd2d68588f51a274fc1e0f00ef820d")
+        "4836931dcd7587a58d73bfc871aa06b640eed52c4a4a7879df3f8257f1086614")
     assert len(Base.metadata.tables) == 188
 
 
@@ -217,7 +220,9 @@ def test_openapi_served_cached_bytes_etag_gzip():
     from starlette.responses import JSONResponse
 
     spec = app.openapi()
-    client = TestClient(app, raise_server_exceptions=False)
+    client = TestClient(app, raise_server_exceptions=False,
+                        base_url="http://127.0.0.1",
+                        client=("127.0.0.1", 50000))  # FIX5-SEC loopback-only docs
     plain = client.get("/openapi.json",
                        headers={"Accept-Encoding": "identity"})
     assert plain.status_code == 200
@@ -227,7 +232,7 @@ def test_openapi_served_cached_bytes_etag_gzip():
     # schema; cached bytes still byte-identical serving.
     # Phase 45 seam: +5,560 B of P45-AUTO notebook
     # idempotency_key schema (see hash pin above).
-    assert len(plain.content) == 2385650  # FIX3 seam: +774 B chats `limit` param (FIX3-PERF); was 2,384,876 at Phase 51 seam
+    assert len(plain.content) == 2387989  # FIX5 seam: +2,339 B fix5 route descriptions, shared-card auth param removed (spec diff verified path-by-path)
     etag = plain.headers["etag"]
     again = client.get("/openapi.json", headers={
         "Accept-Encoding": "identity", "If-None-Match": etag})

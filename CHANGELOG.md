@@ -1,5 +1,42 @@
 # Sangam changelog
 
+## Fix-and-perfect round 5 COMPLETE — seam + milestone (2026-12-18)
+- Seven hunts merged (chat/voice 45, Jarvis 36, screens 11 groups,
+  speed 5, reliability 6, security 10, blackbox 1 = 114 numbered
+  defects/fix groups), phases stopped, no new features/tools/
+  settings, counts 729/4/0, local only, no push. Records
+  `docs/planning/fix5/*.md`.
+- Seam fixes (4 genuine): stream idle cap 300s sat below the
+  declared 330s tool bound, now 360s (supersedes the reliability
+  section's 300s figure below); dropped-event sequence advance
+  poisoned by foreign far-ahead events, now contiguous-only;
+  citation update reverted in the final reply, now replaces the
+  saved copy; role=status lines without id/data-* were
+  skeletonised and lost their live region, now any
+  status/aria-live line keeps plain words.
+- Milestone 9,554 passed-equivalent / 0 genuine / 112 skipped of
+  9,691 collected (24 round-robin sections over 710 top-level
+  files + integration 42/42 reconciled: raw 9,487 passed / 83
+  failed / 9 errors / 112 skipped — 25 known virtual-adapter LAN
+  failures, 58 seam/shape failures fixed and delta-verified, 9
+  disk-full split-run errors proven green standalone; no single
+  green full run claimed). Tabs 406 PASS, smoke 155 PASS. Gates
+  green (slop 0 FAIL/1 deliberate WARN, duplication 0, 186/186
+  modules parse+link, icons, skills 46+index, reference 95,
+  ruff tests).
+- Shape 1,352 endpoint rows / 111 route modules / 1,282 protected
+  + 18 public router routes / 2,374 OpenAPI paths / 188 tables /
+  Alembic 73 (head `f5sec1a2b3c4`) / 186 JS / 716 test files
+  (710 top-level) / 30 tabs / 94 tools / 181 settings / 178
+  icons / 46 skills / first-load 441,750 B gz source (314,746 B
+  served wire; budget 455,000).
+- Honest remaining: owner retest pending, cold local-model first
+  reply still seconds-scale, CLS reduced not zero, wake word not
+  shipped (SG-0676 Partial; SG-0095/SG-0184/SG-0189 stay
+  Partial), live legs unexercised, no whole-app Host validation,
+  plain-http LAN cookie in clear, CSP still allows
+  unsafe-inline/unsafe-eval + cdnjs. No zero-defect claim.
+
 ## Fix-and-perfect round 5 — FIX5-CHAT-VOICE (2026-12-18)
 - Chat/voice hunt, no new features, counts 729/4/0, 45 numbered
   defects: first token paints immediately (no double-rAF TTFT),
@@ -25,6 +62,7 @@
   Tests: test_fix5_chat_voice 44 (all failed on baseline).
   Record: `docs/planning/fix5/CHAT-VOICE.md`. Owner retest
   pending, no push.
+
 ## Fix-and-perfect round 5 — FIX5-JARVIS (2026-12-18)
 - Jarvis hunt, no new features/tools/settings (94 tools), counts
   729/4/0, phases stopped, no push: sensitive-setting Allow-gate
@@ -46,6 +84,7 @@
   model/start mismatch, report junk cap, snapshot retention.
   36 numbered defects. Tests: test_fix5_jarvis 20 new. Record:
   `docs/planning/fix5/JARVIS.md`. Owner retest pending.
+
 ## Fix-and-perfect round 5 — FIX5-SCREENS CLS + place-keeping (2026-12-18)
 - Screens hunt, phases stopped, no new features, counts 729/4/0:
   root cause of most remaining CLS was the surface enhancer running
@@ -68,6 +107,7 @@
   CLS-only); static pins + neighbours 71 passed; slop gate
   0 FAIL/1 WARN; modules 186/186. Record
   `docs/planning/fix5/SCREENS.md`. Owner retest pending, no push.
+
 ## Fix-and-perfect round 5 — FIX5-SPEED (2026-12-18)
 - Speed hunt, no new features, counts 729/4/0: served JS/CSS are
   now whitespace-compacted by the same lexers that strip comments
@@ -85,6 +125,7 @@
   and not taken. Tests: test_fix5_speed 7 new; fix5+fix4+fix3 15
   passed, p51+p9+p11+opt8 41 passed (isolated). Record:
   `docs/planning/fix5/SPEED.md`. Owner retest pending, no push.
+
 ## Fix-and-perfect round 5 — FIX5-REL reliability (2026-12-18)
 - Reliability hunt on branch `fix5-rel`, phases stopped, no new
   features, counts 729/4/0, local only, no push: provider hang now
@@ -106,6 +147,7 @@
   fix4 reliability/jarvis, executor, artifact KV). Record:
   `docs/planning/fix5/RELIABILITY.md`. Owner retest pending, no
   zero-defect claim.
+
 ## Fix-and-perfect round 5 — FIX5-SEC security hunt (2026-12-18)
 - Security hunt, no new features/tools/functions/settings, counts
   729/4/0, phases stopped, no push: workflow `webhook_secret`
@@ -135,6 +177,7 @@
   75 + 123 + 4 + 13 + 84 passed (isolated `/dev/shm/f5sec`).
   Record: `docs/planning/fix5/SECURITY.md`. Owner retest
   pending, no push.
+
 ## Fix-and-perfect round 5 — FIX5-BB white/black box (2026-12-18)
 - White box: unauthenticated sweep of all 2,716 API ops 0 5xx;
   authenticated GET 1,016 ops only the deliberate Ollama-unreachable

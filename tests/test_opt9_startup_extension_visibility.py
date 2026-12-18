@@ -52,7 +52,7 @@ async def test_failed_extension_registration_surfaces_in_health(tmp_path, monkey
     try:
         async with (
             app.router.lifespan_context(app),
-            AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac,
+            AsyncClient(transport=ASGITransport(app=app, client=("127.0.0.1", 50000)), base_url="http://127.0.0.1") as ac,
         ):
             resp = await ac.get("/health")
     finally:
@@ -82,7 +82,7 @@ async def test_health_skipped_list_empty_when_nothing_fails(tmp_path, monkeypatc
     try:
         async with (
             app.router.lifespan_context(app),
-            AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac,
+            AsyncClient(transport=ASGITransport(app=app, client=("127.0.0.1", 50000)), base_url="http://127.0.0.1") as ac,
         ):
             resp = await ac.get("/health")
     finally:

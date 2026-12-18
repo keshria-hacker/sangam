@@ -104,7 +104,8 @@ class FrontendResponseControllerTests(unittest.TestCase):
         })
 
     def test_buffer_coalesces_multiple_deltas_before_flush(self):
-        """Verify that multiple rapid text_delta events are coalesced into a single flush."""
+        """FIX5: first delta paints immediately; later rapid deltas
+        coalesce into one flush."""
         seen = self._run_controller_script("""
             const seen = [];
             const controller = createResponseController({
@@ -116,13 +117,11 @@ class FrontendResponseControllerTests(unittest.TestCase):
             controller.handleSSE({event: 'response_event', data: JSON.stringify({type:'text_delta', message_id:'m1', sequence:2, content:'Hel'})});
             controller.handleSSE({event: 'response_event', data: JSON.stringify({type:'text_delta', message_id:'m1', sequence:3, content:'lo '})});
             controller.handleSSE({event: 'response_event', data: JSON.stringify({type:'text_delta', message_id:'m1', sequence:4, content:'World'})});
-            // Only one textDelta should have fired after flush
+            // First delta immediate + one coalesced flush
             controller.flush();
             console.log(JSON.stringify(seen));
         """)
-        # Should get exactly one textDelta with all content coalesced
-        self.assertEqual(len([s for s in seen if s[0] == 'text']), 1)
-        self.assertEqual(seen[0], ['text', 'Hel' + 'lo ' + 'World'])
+        self.assertEqual(seen, [['text', 'Hel'], ['text', 'lo World']])
 
     def test_flush_on_text_end(self):
         """Verify text_end triggers automatic flush of buffered content."""
@@ -157,14 +156,16 @@ class FrontendResponseControllerTests(unittest.TestCase):
             const send = (payload) => controller.handleSSE({event:'response_event', data:JSON.stringify(payload)});
             send({type:'message_start', message_id:'m1', sequence:0});
             send({type:'text_start', message_id:'m1', sequence:1});
-            send({type:'text_delta', message_id:'m1', sequence:2, content:'never-rendered'});
+            send({type:'text_delta', message_id:'m1', sequence:2, content:'first-paints'});
+            send({type:'text_delta', message_id:'m1', sequence:3, content:'never-rendered'});
             controller.destroy();
             const stats = controller.getRenderStats();
             await new Promise((r) => setTimeout(r, 20));
             console.log(JSON.stringify({seen, destroyed: stats.destroyed,
                 pendingTextChars: stats.pendingTextChars, flushCount: stats.flushCount}));
         """)
-        self.assertEqual(result["seen"], [])
+        # FIX5: first token already painted; pending rest dropped.
+        self.assertEqual(result["seen"], ["first-paints"])
         self.assertTrue(result["destroyed"])
         self.assertEqual(result["pendingTextChars"], 0)
         self.assertEqual(result["flushCount"], 0)

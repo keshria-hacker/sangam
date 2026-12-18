@@ -6111,10 +6111,10 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
      provider words on phones so counters share Format's row. */
   .composer-meta .composer-provider{display:none}
   .composer-meta{flex:0 1 auto;margin-left:auto;order:7}
-  .composer-controls{gap:4px}
+  .composer-controls{gap:var(--space-2)}
   .composer-controls .model-selector{flex:1 1 110px;min-width:110px}
   body .composer-controls>[data-format-toggle].pill-control{order:6;min-height:28px;
-    padding-top:2px;padding-bottom:2px}
+    padding-top:var(--space-1);padding-bottom:var(--space-1)}
   /* Settled controls are now 78px; the FIX4 CLS reserve (94px)
      would leave a blank band. Reserve the new settled height. */
   .composer-controls{min-height:4.875rem}}

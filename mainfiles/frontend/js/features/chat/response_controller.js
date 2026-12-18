@@ -339,8 +339,11 @@ export function createResponseController(handlers = {}, options = {}) {
     if (!started && event.type !== RESPONSE_EVENT_TYPES.MESSAGE_START) {
       // FIX5-CHAT-VOICE: a dropped event still advances the
       // sequence, or the next good event looks like a gap and the
-      // whole reply dies as "part missing".
-      if (Number.isInteger(event.sequence) && event.sequence > lastSequence) {
+      // whole reply dies as "part missing". FIX5 seam: only the
+      // next-expected sequence advances — a foreign event with a
+      // far-ahead sequence must not poison this stream.
+      if (Number.isInteger(event.sequence)
+          && event.sequence === lastSequence + 1) {
         lastSequence = event.sequence;
       }
       emit("warning", `Ignored ${event.type} before message_start.`);
@@ -349,7 +352,8 @@ export function createResponseController(handlers = {}, options = {}) {
 
     if (event.message_id) {
       if (messageId && messageId !== event.message_id) {
-        if (Number.isInteger(event.sequence) && event.sequence > lastSequence) {
+        if (Number.isInteger(event.sequence)
+            && event.sequence === lastSequence + 1) {
           lastSequence = event.sequence; // FIX5: dropped != missing
         }
         emit("warning", "Ignored response event for a different message id.");
@@ -360,7 +364,8 @@ export function createResponseController(handlers = {}, options = {}) {
 
     if (event.request_id) {
       if (requestId && requestId !== event.request_id) {
-        if (Number.isInteger(event.sequence) && event.sequence > lastSequence) {
+        if (Number.isInteger(event.sequence)
+            && event.sequence === lastSequence + 1) {
           lastSequence = event.sequence; // FIX5: dropped != missing
         }
         emit("warning", "Ignored response event for a different request id.");

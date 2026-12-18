@@ -4136,11 +4136,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           if (!citation) return;
           showCitationInNode(typingNode, citation);
           // FIX5: a repeated citation event must not duplicate in
-          // the saved/final reply.
+          // the saved/final reply. FIX5 seam: it is an update —
+          // replace the saved copy, or the final node reverts to
+          // the first excerpt the live node had already replaced.
           const citeKey = citation.id || citation.url || citation.title;
-          if (!citeKey || !citations.some((c) => (c.id || c.url || c.title) === citeKey)) {
-            citations.push(citation);
-          }
+          const citeAt = citeKey
+            ? citations.findIndex((c) => (c.id || c.url || c.title) === citeKey)
+            : -1;
+          if (citeAt >= 0) citations[citeAt] = citation;
+          else citations.push(citation);
         },
         artifactStart: (event) => {
           const meta = event.metadata?.artifact || event.metadata || {};

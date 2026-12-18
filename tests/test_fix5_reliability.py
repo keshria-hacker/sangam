@@ -458,3 +458,18 @@ def test_executor_mutation_locks_do_not_grow_forever(tmp_path):
         return len(executor._mutation_locks)
 
     assert asyncio.run(run()) == 0
+
+
+def test_idle_cap_sits_above_declared_tool_bound():
+    """FIX5 seam (jarvis x reliability): the executor honours a
+    declared tool bound up to 330 s (wait_timer/run_bash 300 s +
+    grace); the stream idle cap must sit above it or a legitimate
+    max-length tool call is cut as "model stopped sending"."""
+    from backend.api_routes.chat_stream_routes import (
+        PROVIDER_IDLE_TIMEOUT_SECONDS,
+    )
+
+    executor_src = (_ROOT / "mainfiles/backend/tools/"
+                    "executor.py").read_text(encoding="utf-8")
+    assert "330.0" in executor_src
+    assert PROVIDER_IDLE_TIMEOUT_SECONDS > 330

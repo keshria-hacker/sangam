@@ -143,9 +143,13 @@ SSE_HEARTBEAT_INTERVAL = 15
 # unbounded. No provider event for this long ends the stream with
 # plain words; partial text already received is kept. The cap sits
 # above every legitimate silence: provider per-read timeouts
-# (60–120 s), the default approval wait (120 s) and tool execution
-# between events, and a cold local-model load.
-PROVIDER_IDLE_TIMEOUT_SECONDS = 300
+# (60–120 s), the default approval wait (120 s), tool execution
+# between events, and a cold local-model load. FIX5 seam: the
+# executor honours declared tool bounds up to 330 s (wait_timer
+# 300 s, run_bash timeout 300 s, +15 s grace), so a 300 s cap cut
+# a legitimate max-length tool call at the finish line and closed
+# the provider under it; 360 s sits above that bound.
+PROVIDER_IDLE_TIMEOUT_SECONDS = 360
 
 # Sentinel item yielded by _with_idle_heartbeat when the idle cap
 # fires, so the route can keep partial text instead of failing the

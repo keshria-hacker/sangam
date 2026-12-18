@@ -150,12 +150,12 @@ def test_edit_file_empty_old_text_refused(tmp_path, monkeypatch):
     from backend.tools import builtin
 
     target = tmp_path / "a.txt"
-    target.write_text("hello\n")
+    target.write_text("hello\n", encoding="utf-8")
     monkeypatch.setattr(builtin, "_get_workspace_root",
                         lambda: tmp_path)
     result = _run(builtin.edit_file_handler("a.txt", "", "X"))
     assert "error" in result
-    assert target.read_text() == "hello\n"
+    assert target.read_text(encoding="utf-8") == "hello\n"
     same = _run(builtin.write_file_handler("a.txt", "hello\n"))
     assert same["changed"] is False
 
@@ -164,8 +164,8 @@ def test_read_file_secret_refused_and_list_pattern_contained(
         tmp_path, monkeypatch):
     from backend.tools import builtin
 
-    (tmp_path / ".env").write_text("KEY=secret\n")
-    (tmp_path / "ok.txt").write_text("fine\n")
+    (tmp_path / ".env").write_text("KEY=secret\n", encoding="utf-8")
+    (tmp_path / "ok.txt").write_text("fine\n", encoding="utf-8")
     monkeypatch.setattr(builtin, "_get_workspace_root",
                         lambda: tmp_path)
     assert "error" in _run(builtin.read_file_handler(".env"))
@@ -211,7 +211,7 @@ def test_surface_and_setting_spellings():
 
 def test_frontend_surface_mirror_grammar():
     js = (_ROOT / "mainfiles/frontend/js/features/chat/"
-          "surface_actions.js").read_text()
+          "surface_actions.js").read_text(encoding="utf-8")
     assert "show(?:\\s+me)?" in js
     assert "open(?:\\s+up)?" in js
     assert "dotted" in js
@@ -420,7 +420,7 @@ def test_telling_recurring_calendar_and_reminder_reschedule(
 
 def test_workflow_ai_assist_scrubs_secrets(monkeypatch):
     # The prompt built for the model must not carry step secrets.
-    import backend.workflows as workflows
+    from backend import workflows
 
     captured = {}
 

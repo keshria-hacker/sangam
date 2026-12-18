@@ -190,8 +190,11 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # only those fields (+1,271 B served).
     # FIX3 seam re-base: GET /chats gained the honoured `limit`
     # query param (FIX3-PERF); paths/tables unchanged.
+    # FIX5 seam re-base: shared-agent card moved to the public
+    # router (FIX5-SEC); paths/tables unchanged, only that
+    # operation's auth param left; fix5 route descriptions grew.
     assert hashlib.sha256(blob).hexdigest() == (
-        "59283cad9ae9f28a149180cb07e4fb0c5fcd2d68588f51a274fc1e0f00ef820d")
+        "4836931dcd7587a58d73bfc871aa06b640eed52c4a4a7879df3f8257f1086614")
     assert len(Base.metadata.tables) == 188
 
 
@@ -204,8 +207,8 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1283, len(router.routes)
-assert len(public_router.routes) == 17, len(public_router.routes)
+assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
+assert len(public_router.routes) == 18  # FIX5-SEC shared-agent card, len(public_router.routes)
 assert len(Base.metadata.tables) == 188
 print("kill-switch-ok")
 """
