@@ -66,14 +66,16 @@ _MAX_CACHE_ENTRIES = 128
 
 
 def _strip_css_comments(data: bytes) -> bytes:
-    """CSS with /* */ comments removed (/*! licence comments kept).
+    """CSS with /* */ comments removed and whitespace compacted
+    (/*! licence comments kept; line numbers preserved).
 
     FIX3-PERF: style.css rationale comments are 51 KB raw; served
     wire measured 83,786 B gz with them vs 59,555 B without (-29%
     on the biggest first-load file). Source keeps its comments.
     String-aware per CSS tokenisation (markers inside strings are
-    content; a string ends at its quote or a newline); each comment
-    becomes one space so token separation survives. Non-UTF-8
+    content; a string ends at its quote or a newline); a comment
+    becomes a space only where it was the token separator, and
+    FIX5-SPEED compacts served whitespace the same way. Non-UTF-8
     input passes through. Twin of backend.frontend_static's
     strip_css_comments — this process is stdlib-only and cannot
     import it; keep the two in step.
@@ -85,6 +87,20 @@ def _strip_css_comments(data: bytes) -> bytes:
     out: list[str] = []
     i, n = 0, len(text)
     quote: str | None = None
+
+    def separator(next_ch: str) -> str:
+        # One space only where removing it could merge two tokens or
+        # change a selector: descendant combinators (a .b, a :hover)
+        # keep theirs; space around { } ; , : > ( ) never separates
+        # anything CSS reads differently (calc() + and - keep theirs
+        # because neither side is in these sets).
+        prev_ch = out[-1][-1] if out and out[-1] else ""
+        if not prev_ch or not next_ch or prev_ch.isspace() \
+                or next_ch.isspace() or prev_ch in "{};:,>(" \
+                or next_ch in "{};,)>":
+            return ""
+        return " "
+
     while i < n:
         ch = text[i]
         if quote is not None:
@@ -105,8 +121,29 @@ def _strip_css_comments(data: bytes) -> bytes:
         if ch == "/" and i + 1 < n and text[i + 1] == "*":
             end = text.find("*/", i + 2)
             stop = n if end == -1 else end + 2
-            out.append(text[i:stop] if text.startswith("/*!", i) else " ")
+            if text.startswith("/*!", i):
+                out.append(text[i:stop])
+            else:
+                # Newlines survive (line numbers); a space survives
+                # only where the comment was the token separator.
+                newlines = text.count("\n", i, stop)
+                out.append("\n" * newlines if newlines
+                           else separator(text[stop] if stop < n else ""))
             i = stop
+            continue
+        if ch.isspace():
+            # FIX5-SPEED: indentation/alignment whitespace is ~15 KB
+            # raw on style.css alone and the phone parses it on every
+            # cold load. A run with newlines becomes just its
+            # newlines (line numbers + descendant separation both
+            # survive); a same-line run becomes one space or nothing.
+            j = i
+            while j < n and text[j].isspace():
+                j += 1
+            newlines = text.count("\n", i, j)
+            out.append("\n" * newlines if newlines
+                       else separator(text[j] if j < n else ""))
+            i = j
             continue
         out.append(ch)
         i += 1
@@ -119,9 +156,9 @@ _JS_TOKEN_RE = _re.compile(r"""
   | (?P<number>0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?
       |(?:\d[\d_]*)?\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?
       |\d[\d_]*(?:\.(?!\.))?(?:[eE][+-]?\d[\d_]*)?n?)
-  | (?P<ident>(?:[A-Za-z_$]|[^\x00-\x7f]|\\u[0-9a-fA-F]{4}
+  | (?P<ident>(?:[A-Za-z_$]|[^\x00-\x7f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]|\\u[0-9a-fA-F]{4}
       |\\u\{[0-9a-fA-F]+\})
-      (?:[\w$]|[^\x00-\x7f]|\\u[0-9a-fA-F]{4}
+      (?:[\w$]|[^\x00-\x7f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]|\\u[0-9a-fA-F]{4}
       |\\u\{[0-9a-fA-F]+\})*)
   | (?P<punct>>>>=|\*\*=|&&=|\|\|=|\?\?=|\.\.\.|===|!==|>>>
       |<<=|>>=|=>|==|!=|<=|>=|&&|\|\||\?\?|\?\.(?!\d)|\+\+|--
@@ -141,8 +178,9 @@ _JS_BLOCK_KEYWORDS = frozenset({
 
 
 def _strip_js_comments(data: bytes) -> bytes:  # noqa: PLR0911, PLR0912, PLR0915 — one branch per token kind
-    """JS with comments removed (licence /*! //! and //# source
-    directives kept); source files keep their comments.
+    """JS with comments removed and whitespace compacted
+    (licence /*! //! and //# source directives kept); source
+    files keep their comments and formatting.
 
     FIX4-SPEED: the eager JS graph carries ~160 KB of rationale
     comments that gzip cannot fold away (measured eager wire
@@ -235,8 +273,15 @@ def _strip_js_comments(data: bytes) -> bytes:  # noqa: PLR0911, PLR0912, PLR0915
             if comment.startswith("/*!"):
                 out.append(comment)
             else:
+                # Separators never stack with adjacent whitespace,
+                # so stripping the served form is a no-op.
                 newlines = comment.count("\n")
-                out.append("\n" * newlines if newlines else " ")
+                if newlines:
+                    if out and out[-1] == " ":
+                        out.pop()
+                    out.append("\n" * newlines)
+                elif not out or not out[-1].endswith((" ", "\n")):
+                    out.append(" ")
             i = end + 2
             continue
         if ch == "`":
@@ -258,9 +303,26 @@ def _strip_js_comments(data: bytes) -> bytes:  # noqa: PLR0911, PLR0912, PLR0915
         token = match.group()
         kind = match.lastgroup
         i = match.end()
-        out.append(token)
         if kind == "ws":
+            # FIX5-SPEED: served whitespace compaction. Indentation
+            # and alignment are ~500 KB raw across the JS corpus
+            # (eager graph ~9.6 KB gz) and the phone parses them on
+            # every cold load. A run containing line terminators
+            # becomes just those terminators as newlines (line
+            # numbers, ASI and restricted productions survive); any
+            # other run becomes one space, so tokens can never
+            # merge. Strings/templates/regex never reach here.
+            terminators = (token.count("\n") + token.count("\u2028")
+                           + token.count("\u2029") + token.count("\r")
+                           - token.count("\r\n"))
+            if terminators:
+                if out and out[-1] == " ":
+                    out.pop()
+                out.append("\n" * terminators)
+            elif not out or not out[-1].endswith((" ", "\n")):
+                out.append(" ")
             continue
+        out.append(token)
         if kind in ("string", "number"):
             prev = ("value", token)
             continue

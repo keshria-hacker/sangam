@@ -32,6 +32,7 @@ from ..providers.gemini import (
 )
 from ..providers.nvidia import nvidia_reasoning_options
 from ..providers.openai_models import openai_chat_profile
+from backend.providers.model_discovery import fetch_ollama_models
 from ..providers.ollama import (
     ollama_chat_capabilities,
     read_model_details,
@@ -172,8 +173,20 @@ async def get_provider_models(
     P51-FIX: ``?warm=<model>`` (Ollama only) also preloads that local
     model in the background when it is one of the installed models,
     so selecting it in the picker does not leave the first message
-    paying the cold load (owner laptop: 47 s for "hi")."""
-    entries = [_to_model_info(m) for m in await llm.list_models(db, user_id=user.id)]
+    paying the cold load (owner laptop: 47 s for "hi").
+
+    FIX5-SPEED: the Ollama branch used to build its answer from
+    ``llm.list_models`` — a live probe of *every* linked provider —
+    then throw all but the Ollama rows away. The preload therefore
+    only started after the slowest cloud catalogue answered (or
+    timed out), defeating the warm-up overlap, and setup's plain
+    ``GET /models/ollama`` paid the same full probe. Ollama rows
+    come from the same ``fetch_ollama_models`` the full catalogue
+    uses, so the answer is identical; only the wasted probes go."""
+    if provider == "ollama":
+        entries = [_to_model_info(m) for m in await fetch_ollama_models()]
+    else:
+        entries = [_to_model_info(m) for m in await llm.list_models(db, user_id=user.id)]
     if provider == "ollama" and warm:
         installed = {
             m.litellm_id.removeprefix("ollama/")

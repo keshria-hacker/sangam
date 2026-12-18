@@ -68,6 +68,23 @@
   CLS-only); static pins + neighbours 71 passed; slop gate
   0 FAIL/1 WARN; modules 186/186. Record
   `docs/planning/fix5/SCREENS.md`. Owner retest pending, no push.
+## Fix-and-perfect round 5 — FIX5-SPEED (2026-12-18)
+- Speed hunt, no new features, counts 729/4/0: served JS/CSS are
+  now whitespace-compacted by the same lexers that strip comments
+  (line numbers, ASI, template/string/regex content and CSS
+  descendant selectors preserved; twins byte-identical), first-load
+  served wire 325,270 -> 313,229 B gz (-3.7%, raw -95,038 B),
+  all-JS served 2,169,804 -> 2,125,162 B gz, source-graph 436,626 B
+  gz (budget 455,000 unchanged). Local-model warm-up starts in
+  parallel with the catalogue probe (saved default model) instead
+  of after it, `GET /models/ollama` answers from Ollama alone
+  instead of probing every linked provider before scheduling the
+  preload, and a tiny plain chat no longer pays an uncached
+  /api/show fetch before its first token. Tiny-context shrink
+  measured (warm TTFT ctx2048 1.18 s vs ctx4096 1.09 s contended)
+  and not taken. Tests: test_fix5_speed 7 new; fix5+fix4+fix3 15
+  passed, p51+p9+p11+opt8 41 passed (isolated). Record:
+  `docs/planning/fix5/SPEED.md`. Owner retest pending, no push.
 
 ## Fix-and-perfect round 4 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice, Jarvis, screens CLS, speed, reliability, security, blackbox), 92 numbered defects/fix groups merged (chat/voice 28, Jarvis 37, screens 7 CLS groups, speed 3, reliability 4 groups, security 12, blackbox 1), phases stopped, no new features, counts 729/4/0, local only, no push. Seam: local-model plain next-step words survive provider-error normalisation (+1 regression test), health plain-error pins, telling boundary re-base, duplication audit Alembic 72, first-load pins re-based to merged measured truth, encoding/ruff probe cleanup, tabs fixture parseSSE-cancel tolerance. Milestone 9,443 passed-equivalent / 0 genuine / 112 skipped of 9,580 collected (24 round-robin sections over 703 top-level files + integration 42/42 reconciled: raw 9,397 passed / 39 failed / 31 errors / 112 skipped of 9,579 — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 14 seam/shape failures fixed and delta-verified, 31 disk-full split-run errors in section 7 proven green standalone in the delta set, +1 seam regression test after the raw run; no single green full run claimed); tabs 406 PASS, smoke 155 PASS, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 72 (head `f3undo1a2b3`) / 186 JS / 709 test files (703 top-level) / 30 tabs / 94 tools / 46 step types / 181 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 436,313 B gz source (325,270 B served wire after JS/HTML/CSS comment-strip, -20% vs round 3 wire 406,568; budget 455,000, 18,687 B headroom). Records `docs/planning/fix4/*.md`. Owner retest pending; no zero-defect claim.
