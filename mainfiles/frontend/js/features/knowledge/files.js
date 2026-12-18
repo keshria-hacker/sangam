@@ -67,9 +67,9 @@ export async function renderFilesWorkspace(body) {
         <p aria-live="polite" data-upload-status></p>
       </details>
       <details data-search-index>
-        <summary>Search index</summary>
-        <p class="settings-hint">How your files are split for search and chat answers. Refreshing re-splits files with your current chunk settings; a file that fails keeps its old search entries.</p>
-        <p aria-live="polite" data-index-summary>Open to check the search index.</p>
+        <summary>How files are prepared for search</summary>
+        <p class="settings-hint">Sangam splits your files into small pieces so search and chat can find the right part. Refreshing prepares them again with your current settings; a file that fails keeps its old pieces.</p>
+        <p aria-live="polite" data-index-summary>Open to check how your files are prepared.</p>
         <div class="artifact-pages">
           <button class="btn-secondary" type="button" data-index-refresh-needed disabled>Refresh files that need it</button>
           <button class="btn-secondary" type="button" data-index-refresh-all disabled>Refresh all files</button>
@@ -77,7 +77,7 @@ export async function renderFilesWorkspace(body) {
           <button class="btn-secondary" type="button" data-index-resume hidden>Resume refreshing</button>
           <button class="btn-secondary" type="button" data-index-retry-failed hidden>Retry failed files</button>
         </div>
-        <progress data-index-progress hidden aria-label="Refreshing the search index"></progress>
+        <progress data-index-progress hidden aria-label="Preparing files for search again"></progress>
         <p aria-live="polite" data-index-status></p>
       </details>
       <p role="status" data-file-status></p>
@@ -85,8 +85,8 @@ export async function renderFilesWorkspace(body) {
       <button class="btn-secondary" type="button" data-file-retry hidden>Retry loading files</button>
       <ul aria-label="Uploaded files"></ul>
       <nav class="artifact-pages" aria-label="File pages">
-        <button class="btn-secondary" type="button" data-previous disabled>Previous files</button>
-        <button class="btn-secondary" type="button" data-next disabled>Next files</button>
+        <button class="btn-secondary" type="button" data-previous disabled title="You are on the first page">Previous files</button>
+        <button class="btn-secondary" type="button" data-next disabled title="No more files after this page">Next files</button>
       </nav>
     </section>`;
   const section = body.querySelector('section');
@@ -597,7 +597,9 @@ export async function renderFilesWorkspace(body) {
         : activeQuery ? searchNoResults(activeQuery) : projectId ? 'No files linked to this project.' : 'No uploaded files.';
       hasNextPage = Boolean(data.has_more);
       previous.disabled = page === 0;
+      previous.title = page === 0 ? 'You are on the first page' : '';
       next.disabled = sort.value === 'newest' ? !pageStarts[page + 1] : !hasNextPage;
+      next.title = next.disabled ? 'No more files after this page' : '';
       // R-55: no pager for an empty list.
       // D-P4-A3 (F-P2-17): no pager on a single page either — page 0
       // with no next page known. Later pages keep Previous; a next page

@@ -57,7 +57,7 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
     if (!Array.isArray(keys)) keys = [];
   } catch {
     keys = [];
-    showToast({ type: 'info', title: 'Provider keys', message: 'Backend unavailable — showing manual entry boxes.' });
+    showToast({ type: 'info', title: 'Provider keys', message: 'Sangam could not load your saved keys just now — you can still type a key below.' });
   }
   if (!wrap.isConnected) return;
 
@@ -73,29 +73,29 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
     // resolved and never masked — the viewer re-enters a key to use
     // the provider. Refresh is hidden: there is no key to refresh with.
     const legacy = Boolean(k.legacy);
-    const state = legacy ? 'Legacy key — re-enter to use' : (linked ? (k.masked_key || 'Linked') : 'Not linked');
+    const state = legacy ? 'Old key — type it again to use it' : (linked ? (k.masked_key || 'Connected') : 'Not connected');
     // P7-5: the key pool — every key with its honest state. A 429
     // benches one key (cooldown), a bad/exhausted key goes terminal
     // until re-enabled or replaced; siblings keep serving.
     const pool = Array.isArray(k.keys) ? k.keys : [];
     const poolRows = pool.map((entry) => {
       const locks = Array.isArray(entry.model_lockouts) ? entry.model_lockouts : [];
-      let entryState = entry.state || 'healthy';
+      let entryState = {healthy:'Working',cooldown:'Resting',terminal:'Stopped'}[entry.state] || entry.state || 'Working';
       if (entryState === 'cooldown' && entry.cooldown_seconds_remaining != null) {
-        entryState = `cooldown (${Math.ceil(entry.cooldown_seconds_remaining / 60)}m left)`;
+        entryState = `Resting — this key hit its limit (${Math.ceil(entry.cooldown_seconds_remaining / 60)} min left)`;
       } else if (entryState === 'terminal') {
-        entryState = `terminal: ${entry.terminal_reason || 'unusable'} — re-enable or replace`;
+        entryState = `Stopped: ${entry.terminal_reason || 'this key cannot be used'} — turn it back on or replace it`;
       }
       const lockText = locks.length
-        ? ` · locked: ${locks.map((l) => `${l.model_id} (${l.reason})`).join(', ')}` : '';
+        ? ` · paused for: ${locks.map((l) => `${l.model_id} (${l.reason})`).join(', ')}` : '';
       const name = entry.label ? `${entry.label} · ${entry.masked_key}` : entry.masked_key;
       return `
       <div class="provider-status-row provider-pool-row" data-pool-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">
         <span class="provider-label">${escapeHtml(name)}</span>
         <span class="provider-state ${entry.state === 'healthy' ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(entryState + lockText)}</span>
-        ${(entry.state !== 'healthy' || locks.length) ? `<button class="btn-secondary btn-sm reenable-key-btn" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Re-enable</button>` : ''}
-        <button class="btn-secondary btn-sm replace-pool-key-btn" title="Replace this key with the pasted key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Replace</button>
-        <button class="icon-btn remove-pool-key-btn" title="Remove this key" aria-label="Remove this key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+        ${(entry.state !== 'healthy' || locks.length) ? `<button class="btn-secondary btn-sm reenable-key-btn" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Turn back on</button>` : ''}
+        <button class="btn-secondary btn-sm replace-pool-key-btn" title="Replace this key with the one you pasted" aria-label="Replace this ${escapeHtml(providerLabel(pid))} key with the one you pasted" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}">Replace</button>
+        <button class="icon-btn remove-pool-key-btn" title="Remove this key" aria-label="Remove this ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}" data-key-id="${escapeHtml(entry.id)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`;
     }).join('');
     return `
@@ -105,11 +105,11 @@ export async function renderProviderKeysSection(container, drafts = new Map()) {
         <span class="provider-state ${linked ? 'online' : 'offline'}" style="font-family:var(--font-mono);">${escapeHtml(state)}</span>
         <input type="password" autocomplete="off" class="provider-key-input" placeholder="${linked ? 'Paste a new key to replace it…' : 'Paste API key…'}"
                data-provider="${escapeHtml(pid)}" aria-label="${escapeHtml(providerLabel(pid))} API key">
-        <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace primary key' : 'Save key'}" aria-label="${linked ? 'Replace primary key' : 'Save key'}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
-        ${(linked && !legacy) ? `<button class="btn-secondary btn-sm add-key-btn" title="Add the pasted key to this provider's pool — keys rotate when one is rate-limited" data-provider="${escapeHtml(pid)}">Add key</button>` : ''}
-        ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>` : ''}
-        ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Fetch models from API" aria-label="Refresh models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>` : ''}
-        ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Auto-assign defaults — test the key, then set the language and embedding models" aria-label="Auto-assign defaults" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button>` : ''}
+        <button class="btn-secondary btn-sm save-key-btn" title="${linked ? 'Replace primary key' : 'Save key'}" aria-label="${linked ? `Replace the main ${providerLabel(pid)} key` : `Save the ${providerLabel(pid)} key`}" data-provider="${escapeHtml(pid)}">${linked ? 'Replace' : 'Save'}</button>
+        ${(linked && !legacy) ? `<button class="btn-secondary btn-sm add-key-btn" title="Keep this as an extra key — Sangam switches to it when the main key hits its limit" aria-label="Add an extra ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}">Add key</button>` : ''}
+        ${linked ? `<button class="icon-btn remove-key-btn" title="Remove key" aria-label="Remove the ${escapeHtml(providerLabel(pid))} key" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>` : ''}
+        ${(linked && !legacy) ? `<button class="icon-btn refresh-models-btn" title="Ask ${escapeHtml(providerLabel(pid))} which models it offers" aria-label="Refresh ${escapeHtml(providerLabel(pid))} models" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>` : ''}
+        ${(linked && !legacy) ? `<button class="icon-btn auto-assign-btn" title="Test this key and pick sensible default models for you" aria-label="Pick default models for ${escapeHtml(providerLabel(pid))}" data-provider="${escapeHtml(pid)}"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button>` : ''}
       </div>${poolRows}`;
   }).join('');
   for (const input of list.querySelectorAll('input[data-provider]')) {
@@ -875,7 +875,7 @@ export function renderAboutSection(container) {
       <p class="settings-hint" data-about-credits>Third-party notices, adapted-code credits and licences: <button type="button" class="btn-secondary btn-sm" data-about-credits-open>Open Third-party notices</button></p>
       <h4>Support</h4>
       <p class="settings-hint" data-about-support>${escapeHtml(support.note || 'Sangam is self-hosted. Support is the in-app documentation above and the project repository.')}</p>
-      ${repo ? `<p><a href="${escapeHtml(repo)}" target="_blank" rel="noopener noreferrer">Project repository</a></p>` : ''}`;
+      ${repo ? `<p><a class="btn-secondary btn-sm" href="${escapeHtml(repo)}" target="_blank" rel="noopener noreferrer" aria-label="Project repository (opens in a new tab)">Project repository</a></p>` : ''}`;
     // D-POL-2 (R-56): the Credits button opens the same document as the
     // "Third-party notices" entry in the Documentation list above — it
     // must not duplicate that button's data-about-doc hook (the About
@@ -889,7 +889,7 @@ export function renderAboutSection(container) {
         const title = body.querySelector('[data-about-doc-title]');
         const text = body.querySelector('[data-about-doc-text]');
         title.textContent = button.textContent;
-        text.textContent = 'Loading…';
+        text.textContent = 'Loading this document…';
         view.hidden = false;
         view.open = true;
         try {

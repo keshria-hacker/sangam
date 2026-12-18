@@ -126,8 +126,8 @@ function renderCreatePanel(bodyEl, panel, goTrack) {
       createdJobId = data.id || null;
       saved = submitted;
       syncDraft();
-      status.textContent = `Job ${data.id} created (${data.status}).`;
-      showToast({ type: 'success', title: 'Media job created' });
+      status.textContent = 'Started — watch it in the gallery below.';
+      showToast({ type: 'success', title: 'Media job started' });
       loadJobs(bodyEl);
       // REF-9 (D-REF-17): creation and tracking share this surface —
       // a created job opens on the Track tab so the user watches it
@@ -175,9 +175,9 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
         <div class="sg-prompt-row">
           <select data-le-op class="provider-key-input" aria-label="Edit to do"></select>
         </div>
-        <label class="settings-hint">Media ID(s) — one, or several separated by commas for joining
+        <label class="settings-hint">Which media? Paste its ID from the gallery below — several, separated by commas, to join them
           <input data-le-ids class="provider-key-input" type="text"
-                 placeholder="e.g. a1b2c3d4e5f6" aria-label="Media IDs to edit">
+                 placeholder="e.g. a1b2c3d4e5f6" aria-label="Media to edit, by ID">
         </label>
         <div data-le-fields></div>
         <div class="sg-prompt-row">
@@ -222,7 +222,8 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
   // P40-UI33: no operation is known yet, so Run cannot fire an empty
   // operation while capabilities load — or after they fail to load.
   runBtn.disabled = true;
-  status.textContent = 'Checking local editing on this computer…';
+  runBtn.title = 'Checking if editing on this computer is ready…';
+  status.textContent = 'Checking if editing on this computer is ready…';
   mediaCapabilities().then((caps) => {
     if (!panel.isConnected) return;
     opSel.innerHTML = (caps.operations || []).map((op) =>
@@ -233,6 +234,7 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
         || 'Local editing is not available on this computer.';
     } else {
       runBtn.disabled = false;
+      runBtn.title = '';
       status.textContent = '';
     }
     syncFields();
@@ -245,7 +247,7 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
     if (runBtn.disabled) return;
     const mediaIds = panel.querySelector('[data-le-ids]').value
       .split(/[,\s]+/).map((v) => v.trim()).filter(Boolean);
-    if (!mediaIds.length) { status.textContent = 'Enter the media ID to edit.'; markInvalid(panel.querySelector('[data-le-ids]')); return; }
+    if (!mediaIds.length) { status.textContent = 'Paste the ID of the media to edit — it is shown under each gallery item.'; markInvalid(panel.querySelector('[data-le-ids]')); return; }
     const editOptions = {};
     fieldsBox.querySelectorAll('[data-le-field]').forEach((input) => {
       if (input.value !== '') editOptions[input.dataset.leField] = Number(input.value);
@@ -267,7 +269,7 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
       })).json();
       if (!bodyEl.isConnected) return;
       createdJobId = data.id || null;
-      status.textContent = `Job ${data.id} created (${data.status}).`;
+      status.textContent = 'Editing started — watch it in the gallery below.';
       showToast({ type: 'success', title: 'Local edit started' });
       loadJobs(bodyEl);
       goTrack();
@@ -286,7 +288,7 @@ function renderTrackPanel(bodyEl, panel, goCreate) {
   panel.innerHTML = `
       <section class="sg-panel" data-mj-gallery>
         <div class="sg-panel-head"><h3 class="sg-panel-title">Gallery</h3>
-          <button class="btn-secondary btn-sm" type="button" data-mj-refresh-all>Refresh</button>
+          <button class="btn-secondary btn-sm" type="button" data-mj-refresh-all aria-label="Refresh the gallery">Refresh gallery</button>
         </div>
         <label class="settings-hint">Search history
           <input class="provider-key-input" type="search" data-media-history-q
@@ -453,7 +455,7 @@ async function loadJobs(bodyEl) {
   }
   // P40-UI33: a refresh keeps the shown jobs on screen (labelled if
   // it fails) instead of wiping to Loading / an error-only box.
-  if (!box.dataset.hasJobs) box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  if (!box.dataset.hasJobs) box.innerHTML = '<p class="settings-hint" role="status">Loading your media…</p>';
   try {
     const data = await (await apiFetch('/media-jobs')).json();
     if (!bodyEl.isConnected || box.dataset.loadVersion !== current) return;
@@ -604,10 +606,12 @@ function renderRef2Panel(bodyEl, panel, goTrack) {
     panel.querySelector('[data-r2-fetch-note]').textContent =
       caps.fetch_url?.note || '';
     fetchBtn.disabled = !caps.fetch_url?.available;
+    fetchBtn.title = fetchBtn.disabled ? (caps.fetch_url?.note || 'Saving from a link is not available on this computer') : '';
     if (fetchBtn.disabled) fetchBtn.dataset.capsOff = '1';
     panel.querySelector('[data-r2-story-note]').textContent =
       caps.storyboard_video?.note || '';
     storyBtn.disabled = !caps.storyboard_video?.available;
+    storyBtn.title = storyBtn.disabled ? (caps.storyboard_video?.note || 'Making a storyboard film is not available on this computer') : '';
     if (storyBtn.disabled) storyBtn.dataset.capsOff = '1';
   }).catch(() => {
     if (panel.isConnected) status.textContent = 'Could not check this computer.';
@@ -626,7 +630,7 @@ function renderRef2Panel(bodyEl, panel, goTrack) {
       const data = await (await apiPost('/media-jobs', payload)).json();
       if (!bodyEl.isConnected) return;
       jobId = data.id || null;
-      status.textContent = `Job ${data.id} created (${data.status}).`;
+      status.textContent = 'Started — watch it in the gallery below.';
       loadJobs(bodyEl); goTrack();
       if (jobId) watchJob(bodyEl, status, jobId);
     } catch (err) {

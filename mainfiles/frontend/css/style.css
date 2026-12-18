@@ -4130,7 +4130,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
    sits above its button instead of beside it. */
 .hub-empty{grid-column:1 / -1;}
 .hub-empty p{margin:0 0 var(--space-4);}
-.hub-tools code{font-size:var(--text-label); background:var(--bg-elevated); padding:var(--space-1) var(--space-3); border-radius:var(--radius-4); color:var(--text-tertiary);}
+.hub-tools code{font-size:var(--text-meta); background:var(--bg-elevated); padding:var(--space-1) var(--space-3); border-radius:var(--radius-4); color:var(--text-tertiary);}
 .hub-actions{display:flex; gap:var(--space-3); margin-top:var(--space-2);}
 .hub-danger{color:var(--danger);}
 .hub-form{background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-12); padding:var(--space-9); margin-bottom:var(--space-8); max-width:640px;}
@@ -4704,7 +4704,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 .calendar-grid{display:grid; grid-template-columns:repeat(7,1fr); gap:var(--space-2);}
 .calendar-cell{display:flex; flex-direction:column; gap:var(--space-1); min-height:6.5rem; padding:var(--space-2); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md); overflow:hidden;}
 .calendar-grid-week .calendar-cell{min-height:12rem;}
-.calendar-cell-dim{opacity:.45;}
+.calendar-cell-dim{opacity:.68;}
 .calendar-cell-today{border-color:var(--accent);}
 .calendar-daynum{align-self:flex-start; background:none; border:none; color:inherit; font:inherit; font-weight:600; cursor:pointer; padding:0 var(--space-1); border-radius:var(--radius-sm);}
 .calendar-daynum:hover{background:var(--bg-hover);}
@@ -4715,13 +4715,14 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 .calendar-agenda-row{display:flex; justify-content:space-between; align-items:center; gap:var(--space-4); flex-wrap:wrap;}
 .calendar-panel{padding:var(--space-6); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md); display:flex; flex-direction:column; gap:var(--space-4);}
 .calendar-panel h4{margin:0;}
+.calendar-panel h5{margin:var(--space-4) 0 0; font-size:var(--text-sm);}
 .calendar-editor label{display:flex; flex-direction:column; gap:var(--space-1); font-size:var(--text-sm);}
 .calendar-io{display:flex; gap:var(--space-3); flex-wrap:wrap; align-items:end;}
 .calendar-io :is(input,select){min-width:0; max-width:100%;}
 .calendar-panel textarea{width:100%; box-sizing:border-box;}
 .calendar-io input[type="url"]{flex:1 1 18rem;}
 /* P12-CAPABILITY: clickable month overflow + event search. */
-.calendar-more{align-self:flex-start; background:none; border:none; color:inherit; font:inherit; font-size:var(--text-sm); opacity:.8; cursor:pointer; padding:var(--space-1) var(--space-2); border-radius:var(--radius-sm); min-height:32px;}
+.calendar-more{align-self:flex-start; background:none; border:none; color:inherit; font:inherit; font-size:var(--text-sm); opacity:.8; cursor:pointer; padding:var(--space-1) var(--space-2); border-radius:var(--radius-sm); min-height:36px;}
 .calendar-more:hover{background:var(--bg-hover); opacity:1;}
 .calendar-io input[type="search"]{flex:1 1 16rem;}
 @media (max-width:760px){
@@ -5086,7 +5087,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 /* Prose: one-line explanation, quiet Show details for the rest. */
 .sg-prose-toggle{
   background:none; border:none; padding:0 var(--space-2); cursor:pointer;
-  font:inherit; font-weight:600; color:var(--accent); min-height:32px;
+  font:inherit; font-weight:600; color:var(--accent); min-height:36px;
 }
 .sg-prose-toggle:hover{text-decoration:underline;}
 .sg-prose-toggle:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px; border-radius:var(--radius-4);}
@@ -5254,6 +5255,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
    pills ~26px — and category labels shouted in 10px capitals.
    One comfortable floor everywhere; nothing moves or disappears. */
 .btn-sm{min-height:36px;}
+a.btn-secondary,a.btn-primary{display:inline-flex; align-items:center;}
 .btn-primary,.btn-secondary,.btn-danger{min-height:40px;}
 .btn-primary.btn-sm,.btn-secondary.btn-sm,.btn-danger.btn-sm{min-height:36px;}
 .icon-btn{width:40px; height:40px;}
@@ -5284,7 +5286,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 /* Category labels read as words, not shouts: sentence case at a
    readable size (was 10px uppercase). */
 .lib-kind,.sp-quick-label,.auth-kicker{
-  font-size:var(--text-xs); text-transform:none; letter-spacing:0;
+  font-size:var(--text-meta); text-transform:none; letter-spacing:0;
 }
 .auth-kicker{font-family:inherit; font-weight:600;}
 /* Keyboard hints are for keyboards: on a narrow touch screen they
@@ -5390,7 +5392,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 .poster-bg{display:flex; flex-direction:column; gap:var(--space-3);
   border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
 .poster-swatches{display:flex; flex-wrap:wrap; gap:var(--space-3);}
-.poster-swatch{width:2rem; height:2rem; border-radius:50%; cursor:pointer;
+.poster-swatch{width:2.25rem; height:2.25rem; border-radius:50%; cursor:pointer;
   border:1px solid var(--border-strong); padding:0;}
 .poster-swatch.is-current{box-shadow:0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent);}
 .poster-check{display:flex; align-items:center; gap:var(--space-3);
@@ -5405,7 +5407,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
   background:none; border:none; color:var(--text-primary); font-size:var(--text-sm);
   text-align:start; cursor:pointer; min-width:0; min-height:36px; padding:var(--space-2) var(--space-3);}
 .poster-layer-pick span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-.poster-layer-btn{width:32px; height:32px; flex:none;}
+.poster-layer-btn{width:36px; height:36px; min-width:36px; min-height:36px; flex:none;}
 .poster-stage-col{display:flex; flex-direction:column; gap:var(--space-4); min-width:0;}
 .poster-zoom{display:flex; align-items:center; gap:var(--space-3);}
 .poster-stage-scroll{overflow:auto; border:1px solid var(--border-soft);
@@ -5469,7 +5471,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 .tool-tab-body summary{padding-block:var(--space-3); min-height:36px;
   box-sizing:border-box; cursor:pointer;}
 /* Calendar day numbers are buttons; give them a real target. */
-.calendar-daynum{min-width:32px; min-height:32px; text-align:center;}
+.calendar-daynum{min-width:36px; min-height:36px; text-align:center;}
 /* Sign-in help link: comfortable target, same quiet look. */
 .auth-forgot-link .auth-link-btn{min-height:40px; padding:var(--space-3) var(--space-4);}
 /* Canvas head hint wraps as its own line, never over the Starts row. */
@@ -5477,7 +5479,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 /* Shortcut hints on the empty chat: readable, not 10px. */
 .welcome-keyhints kbd{font-size:var(--text-xs);}
 /* Exact developer name under an extension's plain name. */
-.lib-exact-name{font-family:var(--font-mono); font-size:var(--text-xs);
+.lib-exact-name{font-family:var(--font-mono); font-size:var(--text-meta);
   color:var(--text-tertiary); overflow-wrap:anywhere;}
 /* Poster on a phone: the page first — opening a saved poster waits
    below the canvas instead of pushing it off the first screen. */
@@ -5486,7 +5488,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
   .poster-layout{order:1;}
 }
 /* Slide reorder arrows: real targets, not 24x22. */
-.slide-thumb-move button{min-width:32px; min-height:32px; cursor:pointer;}
+.slide-thumb-move button{min-width:36px; min-height:36px; cursor:pointer;}
 
 /* P12-DESIGN: snap guide lines while dragging a poster layer —
    a calm marigold rule, thin at any zoom. */

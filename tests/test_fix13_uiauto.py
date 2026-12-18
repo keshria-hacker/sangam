@@ -65,7 +65,7 @@ def test_workflow_rows_named_and_grouped():
     # Before: 9 identical names per row set (Run x3, Canvas x3...),
     # 9 controls wrapping ragged. Now title / run / actions lines,
     # every control named for its workflow, delete separated right.
-    for label in ("Run input JSON for", "Open canvas for",
+    for label in ("Input for running", "Open canvas for",
                   "Activity for", "Delete workflow ${"):
         assert label in WF, label
     assert 'class="wf-row-run"' in WF and 'class="wf-row-actions"' in WF

@@ -30,7 +30,9 @@ function settleIntentKey(scope, error) {
 export async function renderProjectsWorkspace(body) {
   body.innerHTML = `
     <section class="library">
-      <label>Project <select class="provider-key-input"></select></label>
+      <h3>Projects</h3>
+      <p class="settings-hint">A project keeps its own instructions, memory and chats together.</p>
+      <label>Open a project <select class="provider-key-input"></select></label>
       <label>Search projects <input type="search" class="provider-key-input" data-project-search
         placeholder="Search by name or instructions…" maxlength="200"></label>
       <label><input type="checkbox" data-show-archived> Show archived projects</label>
@@ -42,10 +44,10 @@ export async function renderProjectsWorkspace(body) {
         <label>Name <input class="provider-key-input" maxlength="80" required></label>
         <label>Chat instructions <textarea class="provider-key-input" rows="4" maxlength="2000"></textarea></label>
         <label>Default Chat model <select class="provider-key-input" data-project-model></select></label>
-        <label><input type="checkbox" data-project-tools checked> Allow model tools in project Chat</label>
+        <label><input type="checkbox" data-project-tools checked> Let the model use tools in project chat</label>
         <label>Project memory <textarea class="provider-key-input" rows="3" maxlength="2000" data-project-memory aria-describedby="projectMemoryHint"></textarea></label>
         <label><input type="checkbox" data-project-summary-memory aria-describedby="projectMemoryHint"> Use summaries from other conversations in this project</label>
-        <p class="settings-hint" id="projectMemoryHint">Chat can send this memory and enabled summaries to the model provider you select for this project.</p>
+        <p class="settings-hint" id="projectMemoryHint">Chat may send this memory, and summaries you switch on, to the model you choose for this project.</p>
         <label>Days before archive review
           <input class="provider-key-input" type="number" min="1" max="3650" step="1"
                  data-project-retention aria-describedby="projectRetentionHint">
@@ -54,18 +56,18 @@ export async function renderProjectsWorkspace(body) {
         <button type="submit" class="btn-primary">Create project</button>
       </form>
       <details>
-        <summary>Import project snapshot</summary>
-        <p>Import into a new project. Version 2 snapshots also restore project plans, saved documents, notes and available source text. Original uploaded files can be reattached separately.</p>
+        <summary>Import a saved project copy</summary>
+        <p>This creates a new project from a saved copy. Newer copies also bring back plans, saved documents, notes and source text. Original uploaded files can be added again separately.</p>
         <form data-project-import>
-          <label>Project snapshot <input type="file" accept=".json,application/json" required></label>
+          <label>Saved project copy <input type="file" accept=".json,application/json" required></label>
           <button type="submit" class="btn-secondary">Import as new project</button>
         </form>
       </details>
       <p role="status"></p>
-      <button type="button" class="btn-secondary" data-retry-project hidden>Retry loading Projects</button>
+      <button type="button" class="btn-secondary" data-retry-project hidden>Try loading projects again</button>
       <button type="button" class="btn-secondary" data-reload-settings hidden>Load latest settings and keep edits</button>
       <section data-project-members hidden>
-        <button type="button" class="btn-secondary" data-export>Export project snapshot</button>
+        <button type="button" class="btn-secondary" data-export>Download a copy of this project</button>
         <label><input type="checkbox" data-export-source-text> Include saved source text</label>
         <h3>Pack project</h3>
         <p class="settings-hint">Pack the whole project into one Markdown or XML file — file tree, per-file token counts and a total — to hand to a model. Files matching known credential formats refuse the pack and are named, never silently dropped. Large projects split into numbered parts instead of being truncated.</p>
@@ -877,6 +879,7 @@ export async function renderProjectsWorkspace(body) {
       save.disabled = name.disabled = instructions.disabled = defaultModel.disabled = allowTools.disabled
         = memory.disabled = summaryMemory.disabled = archiveRetention.disabled
         = Boolean(id) || showArchived.checked;
+      save.title = save.disabled ? 'Loading this project…' : '';
     }
     if (!preserveEditor || id !== memberDraftProject) members.hidden = true;
     plan.selectProject(id);
@@ -945,6 +948,7 @@ export async function renderProjectsWorkspace(body) {
       if (!preserveEditor && request === current && !members.hidden) {
         save.disabled = name.disabled = instructions.disabled = defaultModel.disabled = allowTools.disabled
           = memory.disabled = summaryMemory.disabled = archiveRetention.disabled = false;
+        save.title = '';
       }
     }
   }
@@ -1759,7 +1763,8 @@ export async function renderProjectsWorkspace(body) {
   async function loadInitialProjects() {
     retryProject.hidden = true;
     save.disabled = projects.disabled = showArchived.disabled = true;
-    status.textContent = 'Loading Projects…';
+    save.title = projects.title = showArchived.title = 'Loading your projects…';
+    status.textContent = 'Loading your projects…';
     try {
       await loadProjects();
       status.textContent = '';
@@ -1767,6 +1772,7 @@ export async function renderProjectsWorkspace(body) {
       projectLoadFailed(error, loadInitialProjects);
     } finally {
       save.disabled = projects.disabled = showArchived.disabled = false;
+      save.title = projects.title = showArchived.title = '';
     }
   }
 

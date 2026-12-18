@@ -119,7 +119,7 @@ async function renderPreview(root) {
     previewSources.set(root, code);
   } catch (err) {
     if (!root.isConnected || previewIds.get(root) !== seq || editor.value !== code) return;
-    preview.innerHTML = `<p class="team-error">Mermaid could not render this diagram: ${escapeHtml(err?.message || String(err))}</p>`;
+    preview.innerHTML = `<p class="team-error">This diagram could not be drawn yet (Mermaid): ${escapeHtml(err?.message || String(err))}</p>`;
   }
 }
 
@@ -134,10 +134,11 @@ function renderBrandOptions(root, brands) {
 export async function renderDiagramsSection(bodyEl) {
   bodyEl.innerHTML = `
     <div class="diagrams-section">
+      <h3 class="sr-only">Make a diagram</h3>
       <div class="diag-canvas">
         <div class="diag-controls">
           <p class="diag-start-label">Make a diagram yourself — no AI needed. Pick a type, add boxes and arrows below, or edit the text. The preview updates as you type.</p>
-          <div class="diagrams-picker" data-diag-picker><p class="settings-hint">Loading catalogue…</p></div>
+          <div class="diagrams-picker" data-diag-picker><p class="settings-hint" role="status">Loading diagram types…</p></div>
           <div class="diagrams-type-row">
             <label>Diagram type
               <select class="provider-key-input" data-diag-type-chooser aria-label="Diagram type">
@@ -163,7 +164,7 @@ export async function renderDiagramsSection(bodyEl) {
           </div>
           <div class="diagrams-editor-actions">
             <button class="btn-secondary btn-sm" type="button" data-diag-lint>Check diagram</button>
-            <span class="settings-hint">Checks labels and layout rules (lint).</span>
+            <span class="settings-hint">Checks labels and layout, and tells you what to fix.</span>
           </div>
           <div data-diag-lint-out role="status"></div>
           <div data-diag-import-out role="status"></div>
@@ -180,7 +181,7 @@ export async function renderDiagramsSection(bodyEl) {
               <button class="btn-secondary btn-sm" type="button" data-diag-open-import>Import file</button>
               <input type="file" data-diag-import hidden accept=".mmd,.mermaid,.drawio,.xml,.excalidraw,.json,.puml,.plantuml,.txt">
             </div>
-            <p class="settings-hint">An import is checked (grid, overlap, clipping, contrast) before it renders, and unparseable lines are reported with line numbers instead of dropped.</p>
+            <p class="settings-hint">Sangam checks an imported diagram before drawing it. Lines it cannot read are listed with their line numbers, never dropped quietly.</p>
           </details>
           <details class="diag-group">
             <summary>Brand style</summary>
@@ -214,8 +215,8 @@ export async function renderDiagramsSection(bodyEl) {
             <select class="provider-key-input" data-diag-saved aria-label="Saved diagrams">
               <option value="">Open a saved diagram…</option>
             </select>
-            <button class="btn-secondary btn-sm" type="button" data-diag-open>Open</button>
-            <button class="btn-secondary btn-sm" type="button" data-diag-copy>Copy</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-open aria-label="Open the saved diagram you picked">Open diagram</button>
+            <button class="btn-secondary btn-sm" type="button" data-diag-copy aria-label="Copy the saved diagram you picked">Copy diagram</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-saved-more hidden>Load more</button>
             <button class="btn-secondary btn-sm" type="button" data-diag-saved-retry hidden>Try loading saved diagrams again</button>
           </div>
@@ -233,7 +234,7 @@ export async function renderDiagramsSection(bodyEl) {
               <button class="btn-secondary btn-sm" type="button" data-diag-export-svg2>Export SVG (standalone)</button>
               <button class="btn-secondary btn-sm" type="button" data-diag-export-png2>Export PNG (2×)</button>
             </div>
-            <p class="settings-hint">Standalone exports are rendered by Sangam itself, with style tokens resolved.</p>
+            <p class="settings-hint">Standalone files carry their own colours and fonts, so they look the same anywhere.</p>
           </details>
           <div data-diag-text></div>
         </div>

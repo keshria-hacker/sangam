@@ -224,7 +224,7 @@ export async function renderKnowledgeTab(bodyEl) {
       </section>
       <section class="kn-section" data-study-section>
         <h3><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Learn</h3>
-        <div id="knStudyBody"><p class="settings-hint">Loading…</p></div>
+        <div id="knStudyBody"><p class="settings-hint" role="status">Loading…</p></div>
       </section>
       <section class="kn-section">
         <h3><i class="fa-solid fa-globe" aria-hidden="true"></i> Add from URL</h3>
@@ -1869,7 +1869,7 @@ async function loadMemories(bodyEl) {
   const isCurrent = () => box.isConnected && state.memoryRequest === request;
   const kind = bodyEl.querySelector('#knMemKind').value;
   const view = bodyEl.querySelector('#knMemView')?.value || 'list';
-  box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  box.innerHTML = '<p class="settings-hint" role="status">Loading memories…</p>';
   try {
     if (view === 'rooms') {
       await loadMemoryRooms(bodyEl, box, isCurrent);
@@ -1889,9 +1889,9 @@ async function loadMemories(bodyEl) {
         <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 160))}</span>
         ${m.room && m.room !== 'default' ? `<span class="kn-mem-room" title="Group / folder">${escapeHtml(m.room)}/${escapeHtml(m.drawer || 'general')}</span>` : ''}
         ${m.importance != null ? `<span class="kn-mem-imp" title="Importance">${Number(m.importance).toFixed(2)}</span>` : ''}
-        <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-        <button class="icon-btn kn-mem-move" title="Move to group/folder" aria-label="Move memory"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></button>
-        <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-mem-move" title="Move to group/folder" aria-label="Move memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`).join('');
     box.querySelectorAll('.kn-mem-edit').forEach((btn, i) => {
       btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory(items[i]));
@@ -1901,7 +1901,7 @@ async function loadMemories(bodyEl) {
     });
     wireForgetButtons(bodyEl, box, () => loadMemories(bodyEl));
   } catch {
-    if (isCurrent()) box.innerHTML = '<p class="settings-hint">Could not load memories.</p>';
+    if (isCurrent()) box.innerHTML = '<p class="settings-hint" role="alert">Memories could not be loaded just now. Your saved memories are safe — open this section again to retry.</p>';
   }
 }
 
@@ -1909,21 +1909,21 @@ async function loadMemories(bodyEl) {
 async function loadPinnedFacts(bodyEl) {
   const box = bodyEl.querySelector('#knPinned');
   if (!box) return;
-  box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  box.innerHTML = '<p class="settings-hint" role="status">Loading…</p>';
   try {
     const items = await (await apiFetch('/memory/rooms/default/pinned?limit=50')).json();
     if (!box.isConnected) return;
     if (!items.length) {
-      box.innerHTML = '<p class="settings-hint">No pinned facts yet.</p>';
+      box.innerHTML = '<p class="settings-hint">No pinned facts yet. Pin a memory and it stays here, easy to find.</p>';
       return;
     }
     box.innerHTML = items.map((m) => `
       <div class="kn-mem" data-id="${escapeHtml(m.id)}">
         <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">pinned</span>
         <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 160))}</span>
-        <button class="icon-btn kn-pin-edit" title="Edit" aria-label="Edit pinned fact"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-        <button class="icon-btn kn-pin-unpin" title="Unpin (keep as an ordinary memory)" aria-label="Unpin fact"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
-        <button class="icon-btn kn-pin-del" title="Forget" aria-label="Forget pinned fact"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-pin-edit" title="Edit" aria-label="Edit pinned fact: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-pin-unpin" title="Unpin (keep as an ordinary memory)" aria-label="Unpin fact: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
+        <button class="icon-btn kn-pin-del" title="Forget" aria-label="Forget pinned fact: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </div>`).join('');
     box.querySelectorAll('.kn-pin-edit').forEach((btn, i) => {
       btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory(items[i]));
@@ -2044,7 +2044,7 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
                 <span class="kn-room-count">${d.count}</span>
               </summary>
               <div class="kn-drawer-mems" data-room="${escapeHtml(room.name)}" data-drawer="${escapeHtml(d.name)}">
-                <p class="settings-hint">Loading…</p>
+                <p class="settings-hint" role="status">Loading…</p>
               </div>
             </details>`).join('')}
         </div>
@@ -2072,8 +2072,8 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
             <div class="kn-mem" data-id="${escapeHtml(m.id)}">
               <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">${escapeHtml(kindLabel(m.kind))}</span>
               <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 120))}</span>
-              <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
-              <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+              <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+              <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
             </div>`).join('');
           memsEl.querySelectorAll('.kn-mem-edit').forEach((btn, i) => {
             btn.addEventListener('click', () => knowledgeStates.get(bodyEl).editMemory({
@@ -2554,7 +2554,7 @@ async function loadObservations(bodyEl) {
   const request = Symbol();
   state.observationRequest = request;
   const isCurrent = () => box.isConnected && state.observationRequest === request;
-  box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  box.innerHTML = '<p class="settings-hint" role="status">Loading…</p>';
   try {
     const data = await (await apiFetch('/memory/observations?limit=20')).json();
     if (!isCurrent()) return;
@@ -2571,7 +2571,7 @@ async function loadObservations(bodyEl) {
 
 async function loadMemoryNotes(bodyEl) {
   const box = bodyEl.querySelector('#mrNotesList');
-  box.innerHTML = '<p class="settings-hint">Loading…</p>';
+  box.innerHTML = '<p class="settings-hint" role="status">Loading…</p>';
   try {
     const data = await (await apiFetch('/memory/notes')).json();
     const items = data.notes || [];

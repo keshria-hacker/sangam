@@ -106,7 +106,7 @@ function renderGallery(bodyEl, hostedGallery) {
   if (!g.length) {
     grid.innerHTML = galleryReadFailed
       ? '<div class="no-results">Saved gallery could not be read in this browser. New images you generate will still appear here.</div>'
-      : '<div class="no-results">No images yet — generate one above.</div>';
+      : '<div class="no-results">No images yet — describe one above and press Generate image.</div>';
     return;
   }
   const totalImages = getGallery().length + hostedGallery.length;
@@ -352,8 +352,8 @@ export async function renderImageTab(bodyEl) {
       <div class="image-studio-form">
         <textarea id="studioPrompt" rows="3" maxlength="2000" placeholder="Describe the image…" aria-label="Image prompt"></textarea>
         <div class="image-gen-row image-gen-controls">
-        <select id="studioEngine" class="provider-key-input" aria-label="Image generation engine" disabled>
-          <option value="configured">Configured engine</option>
+        <select id="studioEngine" class="provider-key-input" aria-label="Where the image is made" disabled>
+          <option value="configured">Sangam's image maker</option>
           <option value="openrouter">OpenRouter</option>
         </select>
           <select id="studioStyle" class="provider-key-input" aria-label="Style" disabled aria-busy="true"><option value="none">Loading styles…</option></select>
@@ -362,7 +362,7 @@ export async function renderImageTab(bodyEl) {
             <option value="1792x1024">Wide 1792×1024</option>
             <option value="1024x1792">Tall 1024×1792</option>
           </select>
-          <button class="btn-primary" id="studioGenerate" type="button" disabled>Generate</button>
+          <button class="btn-primary" id="studioGenerate" type="button" disabled aria-describedby="studioAvailability" aria-label="Generate this image">Generate image</button>
         </div>
         <div id="studioHosted" hidden>
           <div class="image-gen-row">
@@ -381,13 +381,13 @@ export async function renderImageTab(bodyEl) {
         </div>
         <div class="image-gen-status hidden" id="studioStatus" role="status">Generating… this can take a minute.</div>
         <div class="image-gen-row image-avail-row">
-          <p class="settings-hint" id="studioAvailability" role="status">Checking the image engine…</p>
+          <p class="settings-hint" id="studioAvailability" role="status">Checking if image making is ready…</p>
           <button class="btn-secondary btn-sm" id="studioStatusRetry" type="button" hidden>Check again</button>
         </div>
       </div>
       <details class="advanced-section"><summary>Edit a photo — rotate, flip, resize (works without AI)</summary>
       <div class="image-ops">
-        <p class="settings-hint">Pick a source image file, then run an operation. If the configured engine does not support an operation, you get a plain capability message — never a fake image. Making a picture bigger without an engine is a plain resize on this device, not AI upscaling.</p>
+        <p class="settings-hint">Pick a source image file, then run an operation. If an edit cannot be done here, Sangam says so plainly — never a fake image. Making a picture bigger on this device is a plain resize, not AI sharpening.</p>
         <div class="image-ops-files">
           <label>Source image <input type="file" id="opsSource" accept="image/*" aria-label="Source image"></label>
           <label>Mask (area to repaint) <input type="file" id="opsMask" accept="image/png" aria-label="Mask image"></label>
@@ -535,7 +535,7 @@ export async function renderImageTab(bodyEl) {
     keyEl.disabled = !safeBase;
     modelEl.disabled = !catalogBase || catalogBase !== safeBase || Boolean(catalogRequest);
     goBtn.disabled = !canGenerate() || generating;
-    goBtn.textContent = hosted ? 'Generate with OpenRouter' : 'Generate';
+    goBtn.textContent = hosted ? 'Generate with OpenRouter' : 'Generate image';
     if (hosted && !safeBase) hostedStatus.textContent = 'Use HTTPS or a local Sangam server to enter an OpenRouter API key.';
   }
 
@@ -616,7 +616,7 @@ export async function renderImageTab(bodyEl) {
     retryStatus.disabled = true;
     studioEnabled = opsEnabled = false;
     updateOpsButtons();
-    availability.textContent = 'Checking the image engine…';
+    availability.textContent = 'Checking if image making is ready…';
     available = false;
     updateGenerationControls();
     try {

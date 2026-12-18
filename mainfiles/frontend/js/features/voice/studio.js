@@ -27,19 +27,20 @@ export function renderVoiceStudio(bodyEl) {
         <h3>Read text aloud</h3>
         <textarea id="vsTtsText" rows="4" aria-label="Text to read aloud" placeholder="Type the words to hear them spoken…"></textarea>
         <div class="vs-controls">
-          <select id="vsVoice" class="provider-key-input" aria-label="Voice"><option value="">Default</option></select>
+          <label class="settings-hint">Reading voice
+            <select id="vsVoice" class="provider-key-input" aria-label="Reading voice"><option value="">Default voice</option></select></label>
           <label class="settings-hint">Speed
             <select id="vsSpeed" class="provider-key-input" aria-label="Speech speed">
               <option value="0.75">0.75×</option><option value="1" selected>1×</option>
               <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
             </select></label>
           <button class="btn-secondary" id="vsClean" type="button">Clean for reading</button>
-          <button class="btn-secondary" id="vsStop" type="button" disabled>Stop</button>
-          <button class="btn-primary" id="vsSpeak" type="button">Speak</button>
+          <button class="btn-secondary" id="vsStop" type="button" disabled title="Nothing is being read aloud yet" aria-label="Stop reading aloud">Stop</button>
+          <button class="btn-primary" id="vsSpeak" type="button" aria-label="Read this text aloud">Read aloud</button>
         </div>
         <p class="settings-hint" id="vsCount" role="status"></p>
         <p class="settings-hint hidden" id="vsVoiceNote" role="status"></p>
-        <p class="settings-hint">Clean for reading removes markdown and links so they are not read aloud. One reading holds up to 8,000 characters.</p>
+        <p class="settings-hint">Clean for reading removes formatting marks and links so they are not read aloud. One reading holds up to 8,000 characters.</p>
         <p id="vsTtsStatus" role="status"></p>
         <audio id="vsAudio" controls class="hidden"></audio>
         <div class="vs-controls vs-download-row hidden">
@@ -71,7 +72,7 @@ export function renderVoiceStudio(bodyEl) {
           <button class="btn-secondary" id="vsDownloadTranscript" type="button">Download transcript (.txt)</button>
           <button class="btn-secondary" id="vsDownloadSubtitles" type="button">Download subtitles (.srt)</button>
         </div>
-        <p class="settings-hint">Notetaker: this records your microphone. System audio is only capturable when you share a tab or screen and tick "share audio" in the browser picker — Sangam cannot hear your speakers on its own. The audio is deleted once the transcript is written; only the text stays.</p>
+        <p class="settings-hint">This records your microphone. To capture sound from a tab or screen, share it and tick "share audio" when asked — Sangam cannot hear your speakers on its own. The recording is deleted once the words are written; only the text stays.</p>
         <label class="settings-hint"><input type="checkbox" id="vsShareAudio"> Also capture shared tab/screen audio (browser will ask you to pick)</label>
       </section>
 
@@ -86,8 +87,10 @@ export function renderVoiceStudio(bodyEl) {
   const ttsStatus = bodyEl.querySelector('#vsTtsStatus');
   const speakBtn = bodyEl.querySelector('#vsSpeak');
   const stopBtn = bodyEl.querySelector('#vsStop');
+  const syncStopTitle = () => { stopBtn.title = stopBtn.disabled
+    ? 'Nothing is being read aloud yet' : 'Stop reading aloud'; };
   const audioEl = bodyEl.querySelector('#vsAudio');
-  audioEl.addEventListener('ended', () => { stopBtn.disabled = true; });
+  audioEl.addEventListener('ended', () => { stopBtn.disabled = true; syncStopTitle(); });
   let audioUrl = '';
   let synthesis;
   let transcription;
@@ -204,7 +207,7 @@ export function renderVoiceStudio(bodyEl) {
     const request = new AbortController();
     synthesis = request;
     speakBtn.disabled = true;
-    stopBtn.disabled = false;
+    stopBtn.disabled = false; syncStopTitle();
     ttsStatus.textContent = 'Preparing audio…';
     syncRequests();
     try {
@@ -242,24 +245,24 @@ export function renderVoiceStudio(bodyEl) {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
         utter.rate = Number(bodyEl.querySelector('#vsSpeed')?.value || 1);
-        utter.onend = utter.onerror = () => { stopBtn.disabled = true; };
+        utter.onend = utter.onerror = () => { stopBtn.disabled = true; syncStopTitle(); };
         window.speechSynthesis.speak(utter);
         completed = submitted; syncDraft();
-        ttsStatus.textContent = 'No voice engine connected, so your browser is reading this aloud. Connect a voice engine in Settings for downloadable audio.';
+        ttsStatus.textContent = 'No voice service is connected, so your browser is reading this aloud. Connect one in Settings to download the audio.';
       } else if (!disposed && !request.signal.aborted) {
-        ttsStatus.textContent = `Could not prepare audio. ${err.message} Connect a voice engine in Settings, or use a browser with built-in speech.`;
+        ttsStatus.textContent = `Could not prepare audio. ${err.message} Connect a voice service in Settings, or use a browser with built-in speech.`;
       }
     } finally {
       synthesis = null;
       speakBtn.disabled = false;
       // Stop stays live only while audio is playing or the browser
       // is reading; a finished/failed request has nothing to stop.
-      if (!audioUrl && !window.speechSynthesis?.speaking) stopBtn.disabled = true;
+      if (!audioUrl && !window.speechSynthesis?.speaking) stopBtn.disabled = true; syncStopTitle();
       syncRequests();
     }
   });
   stopBtn.addEventListener('click', () => {
-    stopBtn.disabled = true;
+    stopBtn.disabled = true; syncStopTitle();
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     if (synthesis) {
       synthesis.abort();

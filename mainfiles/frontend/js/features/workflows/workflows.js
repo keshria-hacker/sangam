@@ -417,7 +417,7 @@ async function loadTemplates(bodyEl) {
         <p class="settings-hint">${escapeHtml(t.description)}</p>
         <p class="settings-hint">${escapeHtml(t.category || 'Starters')} · ${(t.definition.nodes || []).length} steps · ${t.needs_ai ? 'needs a model' : 'works without AI'}${t.definition.subgraphs ? ' · subgraph' : ''}</p>
         <button class="btn-secondary btn-sm" type="button" data-template="${escapeHtml(t.id)}" aria-label="Use template: ${escapeHtml(t.name)}">Use template</button>
-      </div>`).join('') || '<p class="settings-hint">No templates available.</p>';
+      </div>`).join('') || '<p class="settings-hint">No templates right now — describe your automation above instead.</p>';
     syncRovingTabStops(box, '[data-template]');
     box.querySelectorAll('[data-template]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -635,7 +635,7 @@ async function loadWorkflows(bodyEl) {
     const items = data.workflows || [];
     rememberCount('workflows', Math.min(items.length, 50));
     if (!items.length) {
-      box.innerHTML = '<p class="settings-hint">No workflows yet. Start from a ready-made template below, or create one from JSON.</p><button class="btn-primary btn-sm" id="wfStartTemplate" type="button">Start from a template</button>';
+      box.innerHTML = '<p class="settings-hint">No workflows yet. Start from a ready-made template below, or describe one above and let Sangam draft it.</p><button class="btn-primary btn-sm" id="wfStartTemplate" type="button">Start from a template</button>';
       box.querySelector('#wfStartTemplate')?.addEventListener('click', () => {
         bodyEl.querySelector('#wfTemplates')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
       });
@@ -648,16 +648,16 @@ async function loadWorkflows(bodyEl) {
       <div class="kn-mem wf-list-row" data-id="${escapeHtml(w.id)}" role="group" aria-label="${escapeHtml(w.name)}">
         <span class="kn-mem-content wf-row-title"><strong>${escapeHtml(w.name)}</strong> <span class="settings-hint">· starts ${escapeHtml(w.trigger)}</span></span>
         <div class="wf-row-run">
-          <input type="text" class="provider-key-input wf-run-input flex-1" placeholder='Run input JSON, e.g. {"name": "Ada"}' aria-label="Run input JSON for ${escapeHtml(w.name)}">
+          <input type="text" class="provider-key-input wf-run-input flex-1" placeholder='Input for this run, e.g. {"name": "Ada"}' aria-label="Input for running ${escapeHtml(w.name)}">
           <button class="btn-secondary wf-run-btn" type="button" aria-label="Run ${escapeHtml(w.name)}">Run</button>
-          <button class="btn-secondary wf-bulk-btn" type="button" aria-label="Bulk run ${escapeHtml(w.name)}" title="Run once per object in a JSON array in the input box (max 20)">Bulk run</button>
+          <button class="btn-secondary wf-bulk-btn" type="button" aria-label="Run ${escapeHtml(w.name)} many times" title="Run once for each item in a list in the input box (max 20)">Run many</button>
         </div>
         <div class="wf-row-actions">
-          <button class="btn-secondary wf-canvas-btn" type="button" aria-label="Open canvas for ${escapeHtml(w.name)}">Canvas</button>
+          <button class="btn-secondary wf-canvas-btn" type="button" aria-label="Open canvas for ${escapeHtml(w.name)}">Open canvas</button>
           <button class="btn-secondary wf-runs-btn" type="button" aria-label="Activity for ${escapeHtml(w.name)}">Activity</button>
           <button class="btn-secondary wf-app-btn" type="button" aria-label="App form for ${escapeHtml(w.name)}">App form</button>
           <button class="btn-secondary wf-history-btn" type="button" aria-label="History for ${escapeHtml(w.name)}">History</button>
-          <button class="btn-secondary wf-bundle-btn" type="button" aria-label="Download bundle for ${escapeHtml(w.name)}">Bundle</button>
+          <button class="btn-secondary wf-bundle-btn" type="button" aria-label="Download bundle for ${escapeHtml(w.name)}">Download bundle</button>
           <button class="icon-btn wf-del-btn" type="button" title="Delete workflow" aria-label="Delete workflow ${escapeHtml(w.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
         <span class="settings-hint wf-row-status" data-wf-row-status role="status"></span>
@@ -684,7 +684,7 @@ async function loadWorkflows(bodyEl) {
           if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error();
         } catch {
           field.setAttribute('aria-invalid', 'true');
-          setRunStatus(state, id, 'Use a JSON object for workflow input.');
+          setRunStatus(state, id, 'Type the input like {"name": "Ada"} — or leave it empty.');
           field.focus();
           return;
         }
@@ -1862,7 +1862,7 @@ async function openCanvas(bodyEl, workflowId) {
         </select></label>
         <button class="btn-secondary" id="wfEdAddEdge" type="button">Add edge</button>
       </div>
-      <div>${def.edges.map((e) => `<span class="lib-kind">${escapeHtml(e.from)} → ${escapeHtml(e.to)}${e.on === 'error' ? ' (if it fails)' : e.on === 'success' ? ' (if it works)' : ''} <button class="icon-btn wf-edge-del" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-on="${escapeHtml(e.on || '')}" aria-label="Delete wire ${escapeHtml(e.from)} to ${escapeHtml(e.to)}" title="Delete this wire">×</button></span> `).join('') || '<p class="settings-hint">No edges yet.</p>'}</div>`;
+      <div>${def.edges.map((e) => `<span class="lib-kind">${escapeHtml(e.from)} → ${escapeHtml(e.to)}${e.on === 'error' ? ' (if it fails)' : e.on === 'success' ? ' (if it works)' : ''} <button class="icon-btn wf-edge-del" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" data-on="${escapeHtml(e.on || '')}" aria-label="Delete wire ${escapeHtml(e.from)} to ${escapeHtml(e.to)}" title="Delete this wire">×</button></span> `).join('') || '<p class="settings-hint">No wires yet — connect two steps to pass work between them.</p>'}</div>`;
     ed.querySelectorAll('[data-wf-field]').forEach((field) => {
       field.addEventListener('input', () => {
         const metaField = (meta?.fields || []).find((f) => f.name === field.dataset.wfField);
