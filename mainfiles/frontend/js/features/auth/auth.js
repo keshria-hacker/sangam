@@ -421,6 +421,7 @@ export async function initializeAuth() {
   // the manual Retry screen remains after that.
   const deadline = Date.now() + 90000;
   let attempt = 0;
+  let httpErrorAttempts = 0;
   while (true) {
     attempt += 1;
     try {
@@ -444,13 +445,18 @@ export async function initializeAuth() {
         lastError = null;
         break;
       } else if (!response.ok || typeof response.data?.registration_open !== 'boolean') {
-        throw new Error('Authentication service is unavailable');
+        // Backend answered with an error: not a cold start — a few
+        // quick retries, then the retry screen (FIX7 final seam).
+        const httpError = new Error('Authentication service is unavailable');
+        httpError.httpStatus = response.status;
+        throw httpError;
       }
       status = response.data;
       lastError = null;
       break;
     } catch (err) {
       lastError = err;
+      if (err.httpStatus && ++httpErrorAttempts >= 3) break;
       if (Date.now() >= deadline) break;
       const delay = Math.min(1000 * attempt, 5000);
       await new Promise(r => setTimeout(r, delay));
@@ -462,7 +468,10 @@ export async function initializeAuth() {
     const detail = lastError.name === 'AbortError'
       ? 'Sangam took too long to respond. Make sure Sangam is running, then click Retry.'
       : `Could not connect: ${lastError.message}`;
-    showAuthConnectionRetry('Could not reach Sangam', detail);
+    showAuthConnectionRetry(
+      localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN)
+        ? 'Could not verify the saved session' : 'Could not reach Sangam',
+      detail);
     return;
   }
 

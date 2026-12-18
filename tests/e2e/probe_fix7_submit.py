@@ -53,7 +53,7 @@ class Quiet(SimpleHTTPRequestHandler):
             super().copyfile(s, o)
 
 
-def api(base, path, data=None, token=None, method=None, csrf=None, raw=False):
+def api(base, path, data=None, token=None, method=None, csrf=None, raw=False):  # noqa: PLR0917 — probe helper, call sites read plainly
     h = {"Content-Type": "application/json"}
     if token:
         h["Authorization"] = f"Bearer {token}"
@@ -148,7 +148,7 @@ class Backend:
         return self.log_path.read_text(encoding="utf-8", errors="replace")
 
 
-def new_page(browser, furl, burl, width, height=850, mobile=False):
+def new_page(browser, furl, burl, width, height=850, mobile=False):  # noqa: PLR0917 — probe helper
     ctx = browser.new_context(
         viewport={"width": width, "height": height},
         is_mobile=mobile, has_touch=mobile,
@@ -252,7 +252,8 @@ def main():  # noqa: PLR0912, PLR0915 — linear demo script, checks are the poi
 
             # no-model chat: plain refusal, prompt not lost, no raw error
             box = page.locator("#messageInput").first
-            box.click(); box.fill("Hello Sangam, what can you do?")
+            box.click()
+            box.fill("Hello Sangam, what can you do?")
             page.wait_for_timeout(600)
             page.locator("#sendBtn").click()
             page.wait_for_timeout(9000)
@@ -373,7 +374,8 @@ def main():  # noqa: PLR0912, PLR0915 — linear demo script, checks are the poi
             ctx, page = new_page(browser, furl, mock.url, 1280)
             sign_in_ui(page, furl)
             box = page.locator("#messageInput").first
-            box.click(); box.fill("Say hello for the demo")
+            box.click()
+            box.fill("Say hello for the demo")
             page.wait_for_timeout(600)
             page.locator("#sendBtn").click()
             page.wait_for_timeout(9000)
@@ -394,7 +396,8 @@ def main():  # noqa: PLR0912, PLR0915 — linear demo script, checks are the poi
             directive = json.dumps({"tool": "create_note", "arguments": {
                 "title": "Demo tool note", "content": "Created by the agent tool."}})
             box = page.locator("#messageInput").first
-            box.click(); box.fill("Please create a note. " + directive)
+            box.click()
+            box.fill("Please create a note. " + directive)
             page.wait_for_timeout(600)
             page.locator("#sendBtn").click()
             page.wait_for_timeout(12000)
@@ -403,7 +406,8 @@ def main():  # noqa: PLR0912, PLR0915 — linear demo script, checks are the poi
                   "create_note" in txt or "Demo tool note" in txt
                   or "performed the requested" in txt, txt[-420:])
             check("mock leg: no page errors", not page._errs, page._errs[:4])
-            ctx.close(); browser.close()
+            ctx.close()
+            browser.close()
         # UI sign-in rotated the session; take a fresh API token
         st, reg = api(mock.url, "/api/auth/login",
                       {"username": USER, "password": PW})

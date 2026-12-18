@@ -220,7 +220,7 @@ def show(page, feat, wait=1500):
     page.wait_for_timeout(wait)
 
 
-def report(tag, m):
+def report(tag, m):  # noqa: PLR0912 — one branch per defect class
     flags = []
     if m["lowCCount"]:
         flags.append(f"CONTRAST x{m['lowCCount']} {m['lowC'][:6]}")
@@ -270,12 +270,11 @@ def login(page, furl, burl, user="fix7uiux"):
     return page
 
 
-def run(furl, burl):
+def run(furl, burl):  # noqa: PLR0912 — linear probe journey, branches are the checks
     api(burl, "/api/auth/register",
         {"username": "fix7uiux", "password": "Probe-Test-Password-123"})
     feats = (os.environ.get("F7U_FEATS", "").split(",")
              if os.environ.get("F7U_FEATS") else FEATURES)
-    mode = os.environ.get("F7U_MODE", "audit")
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=["--no-sandbox"])
         # ---- welcome + login, 360 + 1280, light ----
@@ -287,7 +286,7 @@ def run(furl, burl):
                 f"localStorage.setItem('sangam-api-base',{json.dumps(burl + '/api')});")
             page = ctx.new_page()
             errs = []
-            page.on("pageerror", lambda e: errs.append(str(e)[:140]))
+            page.on("pageerror", lambda e, errs=errs: errs.append(str(e)[:140]))
             page.goto(furl, wait_until="domcontentloaded", timeout=60000)
             page.wait_for_timeout(1200)
             report(f"welcome-{w}", page.evaluate(AUDIT))

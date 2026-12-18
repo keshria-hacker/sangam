@@ -75,6 +75,10 @@ def test_frontend_first_open_does_not_probe_auth_me():
     auth = (ROOT / "mainfiles/frontend/js/features/auth/auth.js").read_text()
     assert "fetchAuthProbe('/auth/me'" not in auth
     assert "status.authenticated" in auth
+    # A definite HTTP error is not a cold start: quick retries, then
+    # the saved-session retry dialog (smoke verify_saved_session_startup).
+    assert "httpErrorAttempts >= 3" in auth
+    assert "Could not verify the saved session" in auth
 
 
 def test_one_banner_line_and_calm_console():
@@ -124,8 +128,8 @@ def test_readme_quick_start_is_evaluator_honest():
 def test_port_conflict_foreign_app_left_alone(monkeypatch):
     """A foreign app on Sangam's port is reported, never killed."""
     module = _launcher()
-    monkeypatch.setattr(module, "_listener_pids", lambda port: {4242})
-    monkeypatch.setattr(module, "_is_sangam_process", lambda pid: False)
+    monkeypatch.setattr(module, "_listener_pids", lambda _port: {4242})
+    monkeypatch.setattr(module, "_is_sangam_process", lambda _pid: False)
     killed = []
     monkeypatch.setattr(module.os, "kill", lambda *a: killed.append(a))
     assert module.free_port(5500) == [4242]

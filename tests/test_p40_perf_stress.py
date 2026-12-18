@@ -362,7 +362,7 @@ def test_first_load_budget_and_chart_lazy():
     # still 2,636 B under the budget. Budget is 455,000 and is NOT
     # raised; the sub-pin trips ~2 KB before it.
     assert total_gz < 455_000, total_gz
-    assert total_gz <= 453_200  # FIX7 seam re-base: merged measured 452,280 source gz (fix7 chat/screens eager code + seam); budget 455,000 unchanged, 2,720 B headroom
+    assert total_gz <= 453_200  # FIX7 seam re-base: FIX7 final measured 453,064 source gz (UIUX/submit/customer + final seam); budget 455,000 unchanged, 1,936 B headroom
     message_view = (FRONTEND / "js/features/chat/message_view.js") \
         .read_text(encoding="utf-8")
     assert "import('./data_chart.js')" in message_view

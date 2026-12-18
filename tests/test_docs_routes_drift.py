@@ -622,11 +622,11 @@ def test_current_shape_pointers_match_measured_tree():
     for needle in ("693 test files", "(687 top-level)", "426,415 B",
                    "102/1,303", "86.39%",
                    # FIX7 seam: round-7 close shape pointers.
-                   "730 test files", "(726 top-level)", "452,280 B",
+                   "733 test files", "(727 top-level)", "453,064 B",
                    "9,731 passed-equivalent"):
         assert needle in readme, f"README current shape missing {needle!r}"
         assert needle in arch, f"ARCHITECTURE current shape missing {needle!r}"
-    assert "Latest milestone (fix-and-perfect round 7 complete," in arch  # FIX7 seam
+    assert "Latest milestone (fix-and-perfect round 7 FINAL," in arch  # FIX7 seam
     assert "Latest milestone (Phase 51 close," in arch
     assert "9,219 passed-equivalent" in arch
     # Beginner cold-open truth (WB-STARTUP): browser auto-opens, one
@@ -798,7 +798,7 @@ def test_current_shape_pointers_match_measured_tree():
     codex = _doc("docs/planning/CODEX_PROGRESS.md")
     assert codex.splitlines()[2].startswith("Updated 2026-12-18")  # FIX3 seam
     assert "Fix-and-perfect round 4 COMPLETE" in codex.splitlines()[2]  # FIX4 seam
-    assert "Phase 45–51 local only" in readme
+    assert "post-Phase-50 fix work local only" in readme  # FIX7 final: Phase 50 pushed bf07a074
     assert "Phase 45–51 local only" in coverage
     assert "style.css:5392" in docs_design
     assert "181 schema settings" in ui
@@ -1027,7 +1027,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "raw 9,135 passed / 40 failed" in evidence
     assert "9,078 passed-equivalent of 9,215 collected" in evidence
     assert "first-load 426,415 B gz; 693 test files (687 top-level)" in ui
-    assert "Phase 45–51 local only" in readme
+    assert "post-Phase-50 fix work local only" in readme  # FIX7 final: Phase 50 pushed bf07a074
     assert "(Phase 51 complete: 30 feature tabs" in runbook
     assert "181 settings, 94 tools, first-load 426,415 B gz" in runbook
     assert "Phase 45–51 local only" in runbook

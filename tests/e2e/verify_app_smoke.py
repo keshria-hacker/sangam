@@ -1260,7 +1260,7 @@ def verify_saved_session_startup(browser, frontend_url, backend_url, token):
             request = route.request
             if not request.url.startswith((frontend_url + '/', backend_url + '/')):
                 route.abort()
-            elif failure and request.method == 'GET' and request.url == f'{backend_url}/api/auth/me':
+            elif failure and request.method == 'GET' and request.url == f'{backend_url}/api/auth/status':
                 route.fulfill(status=failure, json={'detail': 'Fixture session check'},
                               headers={'Access-Control-Allow-Origin': frontend_url,
                                       'Access-Control-Allow-Credentials': 'true'})

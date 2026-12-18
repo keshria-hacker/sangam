@@ -50,7 +50,7 @@ class Quiet(SimpleHTTPRequestHandler):
             super().copyfile(s, o)
 
 
-def api(base, path, data=None, token=None, method=None, csrf=None, raw=False):
+def api(base, path, data=None, token=None, method=None, csrf=None, raw=False):  # noqa: PLR0917 — probe helper, call sites read plainly
     h = {"Content-Type": "application/json"}
     if token:
         h["Authorization"] = f"Bearer {token}"
@@ -145,7 +145,7 @@ class Backend:
         return self.log_path.read_text(encoding="utf-8", errors="replace")
 
 
-def new_page(browser, furl, burl, width, height=850, mobile=False):
+def new_page(browser, furl, burl, width, height=850, mobile=False):  # noqa: PLR0917 — probe helper
     ctx = browser.new_context(
         viewport={"width": width, "height": height},
         is_mobile=mobile, has_touch=mobile,
@@ -214,7 +214,8 @@ def clean(txt):
 
 def send_chat(page, text, wait=10000):
     box = page.locator("#messageInput").first
-    box.click(); box.fill(text)
+    box.click()
+    box.fill(text)
     page.wait_for_timeout(500)
     page.locator("#sendBtn").click()
     page.wait_for_timeout(wait)
@@ -294,7 +295,8 @@ def main():  # noqa: PLR0912, PLR0915
             check("J06 mobile 390: sign-in + key tabs, no overflow/errors",
                   page.locator("#messageInput").count() >= 0 and not mbad
                   and not page._errs, f"bad={mbad} errs={page._errs[:3]}")
-            ctx.close(); browser.close()
+            ctx.close()
+            browser.close()
 
         st, reg = api(fresh.url, "/api/auth/login",
                       {"username": USER, "password": PW})
@@ -367,7 +369,7 @@ def main():  # noqa: PLR0912, PLR0915
 
         # ---- calendar + email honesty (no mailbox connected)
         import datetime as _dt
-        now = _dt.datetime.now(_dt.timezone.utc)
+        now = _dt.datetime.now(_dt.UTC)
         st, ev = A("/api/calendar/events",
                    {"title": "College demo", "timezone": "UTC",
                     "starts_at": (now + _dt.timedelta(days=1)).isoformat(),
@@ -440,7 +442,8 @@ def main():  # noqa: PLR0912, PLR0915
         check("J23 QR pairing with LAN off refuses plainly (safe default)",
               st == 403 and "LAN" in json.dumps(pair), f"{st} {str(pair)[:140]}")
         st, cur = A("/api/user/settings")
-        settings = dict(cur.get("settings") or {}); settings["LAN_ENABLED"] = True
+        settings = dict(cur.get("settings") or {})
+        settings["LAN_ENABLED"] = True
         A("/api/user/settings", {"settings": settings}, method="PUT")
         st, pair = A("/api/devices/pairing/start", {"device_name": "Phone"})
         pid, code = pair.get("pairing_id"), pair.get("code")
@@ -462,7 +465,8 @@ def main():  # noqa: PLR0912, PLR0915
               lifecycle or plain_refusal,
               f"{st}/{st2}/{st3}/{st4} {str(pair)[:220]} {str(claim)[:120]}")
         # ---- restart: filled data survives
-        fresh.stop(); fresh.start()
+        fresh.stop()
+        fresh.start()
         st, reg = api(fresh.url, "/api/auth/login",
                       {"username": USER, "password": PW})
         tok2 = reg.get("access_token")
@@ -488,7 +492,8 @@ def main():  # noqa: PLR0912, PLR0915
             think = page.locator(".msg-thinking summary")
             expanded = False
             if think.count():
-                think.first.click(); page.wait_for_timeout(900)
+                think.first.click()
+                page.wait_for_timeout(900)
                 expanded = page.evaluate(
                     "!!document.querySelector('.msg-thinking details[open] "
                     ".msg-thinking-steps li')")
@@ -531,7 +536,8 @@ def main():  # noqa: PLR0912, PLR0915
                 check(f"J28 agent tool from prompt: {tool}", done, txt[-320:])
             check("J29 agent leg: no page errors", not page._errs,
                   page._errs[:4])
-            ctx.close(); browser.close()
+            ctx.close()
+            browser.close()
         st, reg = api(mock.url, "/api/auth/login",
                       {"username": USER, "password": PW})
         tok, csrf = reg.get("access_token"), reg.get("csrf_token")
