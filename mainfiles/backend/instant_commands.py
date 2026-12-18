@@ -42,7 +42,8 @@ _HELP = (
     "- Set a timer for 5 minutes\n"
     "- Are you listening? (honest microphone status)\n"
     "- Calculate 12 * 30 (also square/cube root, half/triple of 50, "
-    "average of 10, 20 and 30, do sau pachas jod pachas, "
+    "average of 10, 20 and 30, dedh sau jod pachas, "
+    "das aur bees ka ausat, "
     "samay kya hai, kal ki tareekh kya hai)\n"
     "- Convert 5 km to miles\n"
     "- Speak replies aloud / Stop speaking replies\n"
@@ -271,7 +272,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
         a = _number_value(word_percent.group(1))
         if a is None:
             hindi = _hindi_number_phrase(word_percent.group(1).split())
-            a = str(hindi) if hindi is not None else None
+            a = _fmt_num(hindi) if hindi is not None else None
         b = _number_value(word_percent.group(2))
         if a is not None and b is not None:
             return {"command": "calculate",
@@ -385,7 +386,7 @@ _HINDI_NUMBERS = {
     "लाख": 100_000,
 }
 _HINDI_OPERATORS = {
-    "jod": "+", "jodkar": "+", "जोड़": "+", "जोड़": "+",
+    "jod": "+", "jodkar": "+", "जोड़": "+", "जोड़": "+", "जमा": "+",
     "ghata": "-", "ghatao": "-", "घटा": "-", "घटाओ": "-",
     "guna": "*", "गुणा": "*", "bhaag": "/", "भाग": "/",
 }
@@ -398,15 +399,55 @@ _HINDI_SCALES = {"sau": 100, "सौ": 100, "hazaar": 1000, "hazar": 1000,
                  "लाख": 100_000, "crore": 10_000_000, "करोड़": 10_000_000}
 
 
-def _hindi_number_phrase(tokens: list[str]) -> int | None:
+# FIX18-E2E: Hindi fraction words are how people actually say
+# amounts ('dedh sau' = 150, 'dhai hazaar' = 2500, 'sadhe teen
+# sau' = 350, 'sava sau' = 125, 'paune do sau' = 175); every one
+# fell through to the model (FIX17 honest-remaining).
+_HINDI_FRACTIONS = {"dedh": 1.5, "डेढ़": 1.5, "dhai": 2.5,
+                    "ढाई": 2.5, "sava": 1.25, "सवा": 1.25}
+
+
+def _fmt_num(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else str(value)
+
+
+def _hindi_number_phrase(tokens: list[str]) -> float | None:
     """FIX17-E2E: compound Hindi numbers ('do sau pachas' = 250,
     'ek hazaar do sau' = 1200, 'ek lakh pachaas hazaar') — the
     single-token table made every compound sum fall through.
-    Strict: [unit scale]+ remainder, each scale once, descending."""
+    Strict: [unit scale]+ remainder, each scale once, descending.
+    FIX18-E2E: fraction prefix (dedh/dhai/sava/paune/sadhe)."""
     if not tokens:
         return None
     if len(tokens) == 1:
+        if tokens[0] in _HINDI_FRACTIONS:
+            return _HINDI_FRACTIONS[tokens[0]]
         return _HINDI_NUMBERS.get(tokens[0])
+    # Fraction prefix: [dedh|dhai|sava] [scale] [remainder], or
+    # 'sadhe <unit>' / 'paune <unit>' then optional scale/remainder.
+    frac, rest = None, tokens
+    if tokens[0] in _HINDI_FRACTIONS:
+        frac, rest = _HINDI_FRACTIONS[tokens[0]], tokens[1:]
+    elif tokens[0] in ("sadhe", "साढ़े", "paune", "पौने") \
+            and len(tokens) >= 2:
+        unit = _HINDI_NUMBERS.get(tokens[1])
+        if unit is None or not 1 <= unit <= 99:
+            return None
+        frac = unit + 0.5 if tokens[0] in ("sadhe", "साढ़े") \
+            else unit - 0.25
+        rest = tokens[2:]
+    if frac is not None:
+        if not rest:
+            return frac
+        if rest[0] in _HINDI_SCALES:
+            total = frac * _HINDI_SCALES[rest[0]]
+            if len(rest) == 1:
+                return total
+            remainder = _hindi_number_phrase(rest[1:])
+            if remainder is None or remainder >= _HINDI_SCALES[rest[0]]:
+                return None
+            return total + remainder
+        return None
     total, i, last_scale = 0, 0, None
     while i < len(tokens):
         word = tokens[i]
@@ -439,6 +480,45 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
         tokens = tokens[1:]
     while tokens and tokens[-1] in _HINDI_TAIL:
         tokens.pop()
+    joined = " ".join(tokens)
+    # FIX18-E2E: Hindi average ('das aur bees ka ausat') and
+    # percent change ('200 par 10 percent vriddhi/kami') fell
+    # through (FIX17 honest-remaining); English forms already work.
+    ausat = re.fullmatch(
+        r"(.+?)\s+(?:ka|का)\s+(?:ausat|औसत)", joined)
+    if ausat:
+        parts = re.split(r"\s*(?:,|aur|और)\s*", ausat.group(1))
+        values = []
+        for part in parts:
+            value = _number_value(part)
+            if value is None:
+                hindi = _hindi_number_phrase(part.split())
+                value = _fmt_num(hindi) if hindi is not None else None
+            if value is None:
+                values = []
+                break
+            values.append(value)
+        if len(values) >= 2:
+            return {"command": "calculate",
+                    "expression": f"({'+'.join(values)})/{len(values)}"}
+        return None
+    change = re.fullmatch(
+        r"(.+?)\s+(?:par|पर)\s+(.+?)\s*(?:%|percent|pratishat|प्रतिशत)"
+        r"\s+(?:ki\s+|की\s+)?(vriddhi|kami|वृद्धि|कमी)", joined)
+    if change:
+        base = _number_value(change.group(1))
+        if base is None:
+            hindi = _hindi_number_phrase(change.group(1).split())
+            base = _fmt_num(hindi) if hindi is not None else None
+        pct = _number_value(change.group(2))
+        if pct is None:
+            hindi = _hindi_number_phrase(change.group(2).split())
+            pct = _fmt_num(hindi) if hindi is not None else None
+        if base is not None and pct is not None:
+            sign = "+" if change.group(3) in ("vriddhi", "वृद्धि") else "-"
+            return {"command": "calculate",
+                    "expression": f"({base}){sign}({base})*({pct})/100"}
+        return None
     # FIX17-E2E: '50 ka aadha/dugna', '144 ka vargmool',
     # '200 ka 10 percent' (digit or Hindi-word amounts).
     ka = re.fullmatch(
@@ -448,7 +528,7 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
         value = _number_value(ka.group(1))
         if value is None:
             hindi = _hindi_number_phrase(ka.group(1).split())
-            value = str(hindi) if hindi is not None else None
+            value = _fmt_num(hindi) if hindi is not None else None
         if value is not None:
             word = ka.group(2)
             if word in ("vargmool", "वर्गमूल"):
@@ -466,7 +546,7 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
         pct = _number_value(ka_pct.group(2))
         if pct is None:
             hindi = _hindi_number_phrase(ka_pct.group(2).split())
-            pct = str(hindi) if hindi is not None else None
+            pct = _fmt_num(hindi) if hindi is not None else None
         if base is not None and pct is not None:
             return {"command": "calculate",
                     "expression": f"({pct}/100)*({base})"}
@@ -479,7 +559,8 @@ def _parse_hindi_arithmetic(low: str) -> dict[str, Any] | None:
     right = _hindi_number_phrase(tokens[i + 1:])
     if left is not None and right is not None:
         return {"command": "calculate",
-                "expression": f"{left}{_HINDI_OPERATORS[tokens[i]]}{right}"}
+                "expression": f"{_fmt_num(left)}"
+                              f"{_HINDI_OPERATORS[tokens[i]]}{_fmt_num(right)}"}
     return None
 
 
@@ -564,6 +645,32 @@ def _parse_convert(low: str) -> dict[str, Any] | None:
     the everyday unit converter exists, but voice/no-model chat
     could not reach it. Whole-message shape only; the converter
     itself refuses unknown/mismatched units plainly."""
+    # FIX18-E2E: Devanagari conversion ask ('५ किलोमीटर कितने
+    # मील होते हैं', '5 किलोमीटर को मील में बदलो') fell through
+    # (FIX17 honest-remaining). Known units only; unknown falls
+    # through rather than hijacking ordinary Hindi chat.
+    dev_units = {"किलोमीटर": "kilometre", "मीटर": "metre",
+                 "सेंटीमीटर": "centimetre", "मिलीमीटर": "millimetre",
+                 "मील": "mile", "गज": "yard", "फुट": "foot",
+                 "फ़ुट": "foot", "इंच": "inch", "किलोग्राम": "kilogram",
+                 "ग्राम": "gram", "पाउंड": "pound", "लीटर": "litre",
+                 "मिलीलीटर": "millilitre", "एकड़": "acre",
+                 "हेक्टेयर": "hectare"}
+    dev_conv = re.fullmatch(
+        r"(.+?)\s+(\S+)\s+(?:कितने|कितना)\s+(\S+)\s+"
+        r"(?:होते हैं|होता है|होंगे)", low) or re.fullmatch(
+        r"(.+?)\s+(\S+)\s+को\s+(\S+)\s+में\s+(?:बदलो|बदल दो)", low)
+    if dev_conv and dev_conv.group(2) in dev_units \
+            and dev_conv.group(3) in dev_units:
+        amount = _number_value(dev_conv.group(1))
+        if amount is None:
+            hindi = _hindi_number_phrase(dev_conv.group(1).split())
+            amount = _fmt_num(hindi) if hindi is not None else None
+        if amount is not None:
+            return {"command": "convert", "explicit": True,
+                    "text": f"{amount} {dev_units[dev_conv.group(2)]} to "
+                            f"{dev_units[dev_conv.group(3)]}"}
+        return None
     # FIX17-E2E: Hindi conversion ask ('5 kilometre ko mile mein
     # badlo', 'paanch kilometre kitne mile hote hain') fell through.
     hindi_conv = re.fullmatch(
@@ -577,7 +684,7 @@ def _parse_convert(low: str) -> dict[str, Any] | None:
         amount = _number_value(hindi_conv.group(1))
         if amount is None:
             hindi = _hindi_number_phrase(hindi_conv.group(1).split())
-            amount = str(hindi) if hindi is not None else None
+            amount = _fmt_num(hindi) if hindi is not None else None
         if amount is not None:
             return {"command": "convert", "explicit": True,
                     "text": f"{amount} {hindi_conv.group(2)} to "
@@ -621,6 +728,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # are the same commands with polite filler; the filler is not
     # part of the command. (Note/reminder text uses ``raw``.)
     low = re.sub(r"(?:\s+(?:please|now))+$", "", low).strip()
+    # FIX18-E2E: Devanagari digits ('५ किलोमीटर') are how a Hindi
+    # keyboard types numbers; normalise for matching only (raw
+    # note/reminder text is untouched).
+    low = low.translate(str.maketrans("०१२३४५६७८९", "0123456789"))
     if not low:
         return None
 
