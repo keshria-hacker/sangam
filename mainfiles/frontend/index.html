@@ -757,18 +757,18 @@ if (location.protocol === 'file:') {
       </span>
     </div>
     <h1>Reset password</h1>
-    <p>Enter your username to get a one-time reset token.</p>
+    <p>Enter your username. Sangam will show a one-time reset code here — save it, then use it to set a new password.</p>
     <div class="auth-field">
       <label for="authForgotUsername">Username</label>
       <input id="authForgotUsername" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="1" required>
     </div>
     <p class="auth-error hidden" id="authForgotError" role="alert"></p>
-    <button class="auth-submit" id="authForgotSubmit" type="button">Send reset token</button>
+    <button class="auth-submit" id="authForgotSubmit" type="button">Show my reset code</button>
     <div class="auth-token-box hidden" id="authTokenBox">
-      <p>Your one-time reset token:</p>
+      <p>Your one-time reset code — save it now:</p>
       <code id="authTokenText"></code>
       <div class="auth-token-actions">
-        <button class="auth-copy-btn" id="authCopyToken" type="button"><i class="fa-solid fa-copy" aria-hidden="true"></i> Copy</button>
+        <button class="auth-copy-btn" id="authCopyToken" type="button"><i class="fa-solid fa-copy" aria-hidden="true"></i> Copy code</button>
         <button class="auth-submit auth-continue-reset" id="authContinueReset" type="button">I've saved it — continue</button>
       </div>
     </div>
@@ -783,9 +783,9 @@ if (location.protocol === 'file:') {
       </span>
     </div>
     <h1>Set new password</h1>
-    <p>Enter the reset token and your new password.</p>
+    <p>Enter the reset code and your new password.</p>
     <div class="auth-field">
-      <label for="authResetToken">Reset token</label>
+      <label for="authResetToken">Reset code</label>
       <input id="authResetToken" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
     </div>
     <div class="auth-field">

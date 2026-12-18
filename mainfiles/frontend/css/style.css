@@ -7136,3 +7136,50 @@ input[type="range"]{accent-color:var(--accent);}
     display:inline-flex;align-items:center;gap:var(--space-3);
     font-size:var(--text-sm);margin:0;}
 }
+/* FIX15-UI: screens/buttons/content premium, nothing random
+   (docs/planning/fix15/). Measured before (probe_fix15_ui.py, real
+   backend, 1440/1024/800/390, light+dark): settings 80 of 115
+   controls at 12px (the .btn-sm token FIX14 left) beside 13px
+   inputs; every tool-body field on .provider-key-input at 12px
+   under 13px labels (automation form 18 of 33 controls, workflows
+   describe box, home note title); btn-sm 36px tall beside 40px
+   inputs/primaries in the same row (settings Reset, home Add note,
+   New automation/New blank primaries); home cards, profile row,
+   sidebar filter/toggle and mobile top-bar icons at the browser
+   default 13.3333px (no chosen size); the 641-900px top bar spread
+   its five items space-between across the full width (brand at
+   x190, new-chat x407, theme x578 at 800px) so no two controls
+   grouped; automation "Show details" landed mid-sentence wherever
+   the line wrapped; the hub form sat against the left edge with
+   465px of void on its right and its time field inline beside its
+   label while every other field stacked. One control rhythm in
+   tool surfaces (13px type, 40px height, 44 coarse), chosen type
+   in the chrome, grouped top-bar actions, disclosure on its own
+   line, centred form column. Composer untouched (worker A). */
+.tool-tab-body .btn-sm{font-size:var(--text-sm);min-height:40px;}
+.tool-tab-body .provider-key-input{font-size:var(--text-sm);}
+@media (pointer:coarse){
+  .tool-tab-body .btn-sm{min-height:44px;}
+}
+.mobile-topbar .icon-btn,#sidebarToggle,.sidebar-search-filter,
+.sidebar-drawer-close,
+.profile-section{font-size:var(--text-sm);}
+.home-card{font-size:var(--text-body);}
+@media (min-width:641px) and (max-width:900px){
+  .mobile-topbar{justify-content:flex-start;gap:var(--space-2);}
+  .mobile-brand{margin-inline-end:auto;}
+}
+.sg-prose-toggle{display:block;padding-inline:0;
+  margin-top:var(--space-1);text-align:start;}
+.tool-tab-body .hub-form{margin-inline:auto;}
+.hub-form input[type="time"],.hub-form input[type="date"]{
+  display:block;width:12rem;max-width:100%;margin-top:var(--space-2);}
+[data-qn-body]{border-radius:var(--radius-sm);
+  font-size:var(--text-sm);}
+@media (pointer:coarse){[data-qn-body]{font-size:var(--text-input-mobile);}}
+.home-section .sg-prompt-row{margin-top:var(--space-4);}
+/* Automation form measured 11px helper text under checkbox labels
+   and a 12px grey fieldset legend acting as a section heading. */
+.tool-tab-body .popover-check small{font-size:var(--text-meta);}
+.tool-tab-body .hub-tools-field legend{font-size:var(--text-sm);
+  font-weight:600;color:var(--text-secondary);}

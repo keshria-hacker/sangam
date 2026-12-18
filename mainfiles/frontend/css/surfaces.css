@@ -1021,3 +1021,37 @@
   .sp-setting-right input[type="number"],.sp-search input,
   .sp-multiselect select{font-size:var(--text-input-mobile);}
 }
+
+/* FIX15-UI: settings rows must stack before the label column
+   crushes (docs/planning/fix15/). Measured before: at 1024px the
+   settings page is 714px wide (280 sidebar + 250 categories), so
+   the fixed 264px control column + Reset left the label/description
+   column ~40px wide — descriptions rendered one word per line
+   ("the / image / studio / default."). Same crush at 800px, and the
+   sub-nav chips scrolled off the right edge mid-chip with no
+   affordance (Local models/Connection check clipped at 1024/800);
+   the wrapped Reset-all button kept its 16px destructive-separation
+   margin so it sat indented from the row edge. The page is its own
+   container: below 820px of page width (not viewport — closing the
+   sidebar widens the page and restores the two-column row) rows
+   stack label-over-control, chips wrap, header actions align to
+   the edge. Phone layout already stacked at <=760px viewport; the
+   container rule only makes the same stack deliberate there. */
+.sp-page{container-type:inline-size;}
+@container (max-width:820px){
+  .sp-setting-row{flex-direction:column;align-items:stretch;
+    gap:var(--space-4);}
+  .sp-setting-info{width:100%;}
+  .sp-setting-right{width:100%;}
+  .sp-subnav{flex-wrap:wrap;overflow-x:visible;}
+  .sp-actions .sp-danger{margin-left:0;}
+}
+/* Selects in setting rows kept the FIX13 36px floor while inputs
+   and (now) Reset sit at 40px — one row, one height. The stacked
+   grid also stretched the auto Reset column to fill the row
+   (140px at 1024, 196px at 800); tracks pack to the start edge. */
+.tool-tab-body .sp-setting-right select,
+.tool-tab-body .sp-setting-right input{min-height:40px;}
+@container (max-width:820px){
+  .sp-setting-right{justify-content:start;}
+}

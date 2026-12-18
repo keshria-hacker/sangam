@@ -766,7 +766,7 @@ export function initAuth() {
     elements.authForgotError.classList.add('hidden');
     elements.authTokenBox.classList.add('hidden');
     elements.authForgotSubmit.classList.remove('hidden');
-    elements.authForgotSubmit.textContent = 'Send reset token';
+    elements.authForgotSubmit.textContent = 'Show my reset code';
     elements.authForgotSubmit.disabled = false;
     elements.authForgotUsername.focus();
   });
@@ -787,7 +787,7 @@ export function initAuth() {
     }
     elements.authForgotError.classList.add('hidden');
     elements.authForgotSubmit.disabled = true;
-    elements.authForgotSubmit.textContent = 'Sending…';
+    elements.authForgotSubmit.textContent = 'Making your code…';
 
     try {
       const res = await apiFetch('/auth/forgot-password', {
@@ -813,7 +813,7 @@ export function initAuth() {
         plainAuthMessage(err, err.status, err.detail));
     } finally {
       elements.authForgotSubmit.disabled = false;
-      elements.authForgotSubmit.textContent = 'Send reset token';
+      elements.authForgotSubmit.textContent = 'Show my reset code';
     }
   });
 
@@ -860,7 +860,7 @@ export function initAuth() {
 
     if (!token) {
       showAuthError(elements.authResetError,
-        [elements.authResetToken], 'Please enter the reset token.');
+        [elements.authResetToken], 'Please enter the reset code.');
       return;
     }
     if (password.length < 10) {
