@@ -691,7 +691,10 @@ async def ingest_url(
     db.add(record)
     await db.commit()
     await db.refresh(record)
-    chunks = index_document(record.id, text, filename) if text else 0
+    # FIX15-SPEED: chunk+embed+vector-store is seconds of CPU/IO
+    # on a weak laptop — off the event loop (reindex already was).
+    chunks = await asyncio.to_thread(
+        index_document, record.id, text, filename) if text else 0
     # P21-EXTRACT: index_document returns -1 on failure; reporting
     # that as chunks_indexed with a success note hid a document
     # that search/RAG cannot find. Say so plainly.
@@ -794,7 +797,8 @@ async def _extract_and_save(  # noqa: PLR0913, PLR0917 — route context, all na
     db.add(record)
     await db.commit()
     await db.refresh(record)
-    chunks = index_document(record.id, stored, filename)
+    chunks = await asyncio.to_thread(
+        index_document, record.id, stored, filename)
     # P21-EXTRACT: -1 from index_document is a failure, not a count;
     # and a truncated extraction must say so in the save note too.
     note = "Saved to your knowledge."
@@ -1293,6 +1297,12 @@ async def _run_claimed_crawl(db, user, job, *, seed_url, max_depth,  # noqa: PLR
 
     cancelled = bool(summary.get("cancelled"))
     response_pages = []
+    # FIX15-SPEED: ids are pre-assigned (same 12-hex shape the
+    # column default mints) so every page row lands in ONE flush
+    # instead of a flush per page, and each page's chunk+embed
+    # indexing runs in a worker thread instead of freezing chat
+    # and polls for the whole crawl persist.
+    to_index: list[tuple[str, str, str]] = []
     for page in summary["pages"]:
         # P3-8 resume: pages already persisted by the interrupted
         # run are not re-persisted (their text is not in the resumed
@@ -1302,6 +1312,7 @@ async def _run_claimed_crawl(db, user, job, *, seed_url, max_depth,  # noqa: PLR
             continue
         text = page.get("text", "")
         record = UserFile(
+            id=_uuid.uuid4().hex[:12],
             filename=slug_from_url(page["url"]),
             owner_id=user.id,
             stored_path="",
@@ -1310,11 +1321,7 @@ async def _run_claimed_crawl(db, user, job, *, seed_url, max_depth,  # noqa: PLR
             extracted_text=text,
         )
         db.add(record)
-        await db.flush()
-        try:
-            index_document(record.id, text, record.filename)
-        except Exception:  # noqa: BLE001 — stored text still retrievable
-            pass
+        to_index.append((record.id, text, record.filename))
         db.add(
             CrawlPage(
                 id=f"cpg-{_uuid.uuid4().hex[:12]}",
@@ -1328,6 +1335,14 @@ async def _run_claimed_crawl(db, user, job, *, seed_url, max_depth,  # noqa: PLR
         )
         response_pages.append({k: v for k, v in page.items() if k != "text"})
         response_pages[-1]["file_id"] = record.id
+    if to_index:
+        await db.flush()
+        for file_id, text, filename in to_index:
+            try:
+                await asyncio.to_thread(
+                    index_document, file_id, text, filename)
+            except Exception:  # noqa: BLE001 — stored text still retrievable
+                pass
     # A cancelled crawl keeps the pages it already fetched (D-R4).
     # Conditional on still-running: a terminal state written by
     # anyone else is never clobbered back.

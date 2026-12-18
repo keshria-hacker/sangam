@@ -45,6 +45,7 @@ Honest limits:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
@@ -333,15 +334,17 @@ async def _ingest_url_for_source(
     from ..rag import index_document
 
     target = normalize_url(url)
+    # FIX15-SPEED: light columns only — dedupe needs ref+file_id,
+    # not every source row whole.
     rows = (await db.execute(
-        select(NotebookSource).where(
+        select(NotebookSource.ref, NotebookSource.file_id).where(
             NotebookSource.user_id == user_id,
             NotebookSource.kind == "url",
             NotebookSource.file_id.is_not(None))
-    )).scalars().all()
-    for row in rows:
-        if normalize_url(row.ref) == target and row.file_id:
-            return row.file_id, "ingested", ""
+    )).all()
+    for ref, file_id in rows:
+        if normalize_url(ref) == target and file_id:
+            return file_id, "ingested", ""
     try:
         text, _content_type = await fetch_page_text(url)
     except Exception as exc:  # noqa: BLE001 — best-effort ingest
@@ -357,7 +360,9 @@ async def _ingest_url_for_source(
     db.add(record)
     await db.flush()
     try:
-        index_document(record.id, text, record.filename)
+        # FIX15-SPEED: embedding/indexing off the event loop.
+        await asyncio.to_thread(
+            index_document, record.id, text, record.filename)
     except Exception:  # noqa: BLE001 — stored text still retrievable
         pass
     return record.id, "ingested", ""

@@ -1727,10 +1727,17 @@ def _summarize(results: list[dict]) -> list[dict]:
 async def dataset_results(dataset_id: str, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     dataset = await _owned_dataset(db, dataset_id, user.id)
+    # FIX15-SPEED: excerpt-only reply via substr (500 full replies
+    # hauled to show 1,000 chars each before).
     rows = (await db.execute(
-        select(EvalCaseResult).where(EvalCaseResult.dataset_id == dataset.id,
-                                     EvalCaseResult.user_id == user.id)
-        .order_by(desc(EvalCaseResult.created_at)).limit(500))).scalars().all()
+        select(EvalCaseResult.id, EvalCaseResult.case_id,
+               EvalCaseResult.model, EvalCaseResult.score,
+               EvalCaseResult.passed, EvalCaseResult.checks_json,
+               func.substr(EvalCaseResult.reply, 1, 1000).label("reply"),
+               EvalCaseResult.created_at)
+        .where(EvalCaseResult.dataset_id == dataset.id,
+               EvalCaseResult.user_id == user.id)
+        .order_by(desc(EvalCaseResult.created_at)).limit(500))).all()
     results = []
     for row in rows:
         try:

@@ -1340,7 +1340,11 @@ async def _restore_agent_version_locked(agent_id, version, db, current_user):
 async def agent_stats(agent_id: str, db: AsyncSession = Depends(get_db),
                       current_user=Depends(get_current_user)):
     agent = await _get_owned(agent_id, current_user.id, db)
-    rows = (await db.scalars(select(AgentRun).where(
+    # FIX15-SPEED: stats read status/steps/tokens/cost/created
+    # only — full rows hauled title/model/error text for 500 runs.
+    rows = (await db.execute(select(
+        AgentRun.status, AgentRun.steps_json, AgentRun.tokens,
+        AgentRun.cost_usd, AgentRun.created_at).where(
         AgentRun.user_id == current_user.id,
         AgentRun.agent_id == agent.id)
         .order_by(AgentRun.created_at.desc()).limit(500))).all()

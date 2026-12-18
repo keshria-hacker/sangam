@@ -6,6 +6,7 @@ occurrences in the window; the raw row is ``GET /calendar/events/{id}``.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
@@ -313,7 +314,9 @@ async def import_calendar(request: Request,
     if not text.strip():
         raise HTTPException(status_code=422, detail="No iCal text supplied")
     try:
-        parsed = parse_ics(text)
+        # FIX15-SPEED: up to 5 MB / 2,000 events of pure parsing
+        # (~107 ms measured) off the event loop.
+        parsed = await asyncio.to_thread(parse_ics, text)
         result = await upsert_imported_events(
             db, user.id, parsed["events"], source="import")
     except CalendarError as exc:

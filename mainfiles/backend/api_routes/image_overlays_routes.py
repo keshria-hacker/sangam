@@ -21,6 +21,7 @@ route uses. A sidecar owned by another account yields 404.
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -108,18 +109,28 @@ class TurnIn(BaseModel):
 
 @router.get("/images/{media_id}/grid")
 async def image_grid(media_id: str, user=Depends(get_current_user)):
-    _, stored = _media_or_404(media_id, user.id)
-    grid, token = _grid_for(media_id, _read_source(stored))
+    # FIX15-SPEED: sidecar read + whole-image read + dimension
+    # probe off the event loop (a 40 MP source froze chat/polls).
+    def _work():
+        _, stored = _media_or_404(media_id, user.id)
+        return _grid_for(media_id, _read_source(stored))
+
+    grid, token = await asyncio.to_thread(_work)
     return {"media_id": media_id, **grid, "grid_token": token}
 
 
 @router.get("/images/{media_id}/grid.png")
 async def image_grid_png(media_id: str, user=Depends(get_current_user)):
-    _, stored = _media_or_404(media_id, user.id)
-    source = _read_source(stored)
-    grid, _ = _grid_for(media_id, source)
+    # FIX15-SPEED: decode + draw + PNG-encode of up to 40 MP
+    # measured ~0.5-1.1 s at 9 MP on the loop — worker thread.
+    def _work():
+        _, stored = _media_or_404(media_id, user.id)
+        source = _read_source(stored)
+        grid, _token = _grid_for(media_id, source)
+        return render_grid_png(source, grid)
+
     try:
-        png = render_grid_png(source, grid)
+        png = await asyncio.to_thread(_work)
     except OverlayError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})

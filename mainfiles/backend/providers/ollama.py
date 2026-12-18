@@ -50,6 +50,18 @@ OLLAMA_KEEP_ALIVE = "30m"
 _preload_tasks: dict[str, asyncio.Task] = {}
 _preload_last: dict[str, float] = {}
 _ctx_tier_by_model: dict[str, int] = {}
+# FIX15-SPEED: per-model-name maps are bounded — model names are
+# user/provider supplied, so distinct names grew these forever.
+# Evicting the oldest only loses a cooldown / context tier (the
+# tier recomputes; worst case one reload), never correctness.
+_MODEL_MAP_MAX = 256
+
+
+def _bounded_put(mapping: dict, key: str, value) -> None:
+    mapping.pop(key, None)
+    mapping[key] = value
+    while len(mapping) > _MODEL_MAP_MAX:
+        mapping.pop(next(iter(mapping)))
 _SIZE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*([bm])\b", re.IGNORECASE)
 
 
@@ -123,7 +135,7 @@ def ollama_num_ctx(model_name: str, messages: list[dict],
     tier = min(tier, cap)
     previous = _ctx_tier_by_model.get(model_name, 0)
     tier = max(tier, previous)
-    _ctx_tier_by_model[model_name] = tier
+    _bounded_put(_ctx_tier_by_model, model_name, tier)
     return tier
 
 
@@ -244,8 +256,11 @@ def schedule_ollama_preload(model_name: str) -> bool:
         # FIX9-CHAT: nothing was scheduled (sync caller) — do not
         # poison the cooldown and block the next real trigger.
         return False
-    _preload_last[name] = now
-    _preload_tasks[name] = task
+    _bounded_put(_preload_last, name, now)
+    # Finished preload tasks are dropped, not kept per model name.
+    for _done in [k for k, v in _preload_tasks.items() if v.done()]:
+        del _preload_tasks[_done]
+    _bounded_put(_preload_tasks, name, task)
 
     def _clear_cooldown_on_failure(done: asyncio.Task, _name: str = name) -> None:
         if done.cancelled() or done.exception() is not None or not done.result():
