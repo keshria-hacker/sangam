@@ -25,8 +25,12 @@ export const HTTP_BANNER_TEXT =
   'LAN connection is not encrypted — anyone on this Wi-Fi can read your traffic.';
 
 export function isLoopbackHost(hostname) {
-  return hostname === 'localhost' || hostname === '127.0.0.1' ||
-    hostname === '[::1]' || hostname === '::1';
+  // FIX6-SEC: every loopback shape the Host allowlist accepts —
+  // *.localhost and the whole 127/8 block are this computer too,
+  // not a LAN exposure to warn about.
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host.endsWith('.localhost') ||
+    host === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
 }
 
 export function shouldShowHttpBanner() {

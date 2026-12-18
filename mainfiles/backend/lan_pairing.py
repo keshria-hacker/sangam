@@ -1086,12 +1086,84 @@ class LanGateMiddleware:
 _FRONTEND_DIR = BASE_DIR / "frontend"
 _STATIC_PASSTHROUGH = ("/api", "/v1", "/docs", "/redoc", "/openapi.json", "/health", "/mcp")
 
-_INDEX_CSP = (
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
-    "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-    "font-src 'self' data:; connect-src 'self' ws: wss:; "
+def extra_origins_from_env() -> list:
+    """SANGAM_EXTRA_ORIGINS entries (wildcard entries dropped)."""
+    return [
+        origin.strip()
+        for origin in os.environ.get("SANGAM_EXTRA_ORIGINS", "").split(",")
+        if origin.strip() and "*" not in origin
+    ]
+
+
+def app_content_security_policy(extra_origins=()) -> str:
+    """The one CSP for the app document and API responses.
+
+    FIX6-SEC audit (see docs/planning/fix6/FIX6-SEC.md): every
+    library is vendored (stabilisation batch 8), so the cdnjs
+    allowance is gone; no app or vendored code calls eval /
+    new Function (grep-verified, regression-tested), so
+    'unsafe-eval' is gone; connect-src no longer allows any ws:
+    host — same-origin sockets ride 'self', the split-origin dev
+    layout gets its two loopback ws origins, and each operator
+    extra origin gets its ws/wss twin.
+
+    'unsafe-inline' stays, proven load-bearing: sandboxed srcdoc
+    previews (HTML/React/design artifacts) inherit this policy,
+    and their inline scripts/styles/handlers are the feature;
+    index.html also carries two inline boot scripts and the UI
+    emits inline style attributes throughout. Removing it needs
+    artifact previews served from a dedicated endpoint with its
+    own policy — recorded as the honest remainder, not faked.
+    """
+    connect = ["'self'", "http://127.0.0.1:8001", "http://localhost:8001",
+               "ws://127.0.0.1:8001", "ws://localhost:8001"]
+    for origin in extra_origins:
+        connect.append(origin)
+        if origin.startswith("http://"):
+            connect.append("ws://" + origin[len("http://"):])
+        elif origin.startswith("https://"):
+            connect.append("wss://" + origin[len("https://"):])
+    return (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; "
+        "font-src 'self' data:; "
+        "connect-src " + " ".join(dict.fromkeys(connect)) + "; "
+        "media-src 'self' data: blob:; "
+        "worker-src 'self' blob:; "
+        "manifest-src 'self'; "
+        "frame-src 'self' blob: data:; "
+        "object-src 'none'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'")
+
+
+# Loopback-only developer docs (FIX5): FastAPI's Swagger/ReDoc pages
+# load their UI from jsdelivr with an inline boot script, which the
+# app CSP rightly blocks — /docs rendered blank. This wider policy
+# applies ONLY to those paths, which only a trusted-loopback caller
+# can reach at all (LanGate docs gate).
+DOCS_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net "
+    "https://fonts.googleapis.com; "
+    "font-src 'self' data: https://fonts.gstatic.com; "
+    "img-src 'self' data: https://fastapi.tiangolo.com; "
+    "connect-src 'self'; "
     "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; "
     "form-action 'self'")
+
+# One Permissions-Policy for document + API. microphone=(self):
+# voice input is a Sangam feature; the old microphone=() on API
+# responses never governed the document (the static fast path set
+# no policy at all), so the document now carries the real one.
+PERMISSIONS_POLICY = (
+    "accelerometer=(), camera=(), geolocation=(self), "
+    "gyroscope=(), magnetometer=(), microphone=(self), "
+    "payment=(), usb=()")
 
 
 def _static_response(rel_path: str, *, accept_encoding: str | None = None,
@@ -1115,7 +1187,12 @@ def _static_response(rel_path: str, *, accept_encoding: str | None = None,
     if response is not None and (
             rel_path in ("index.html", "") or "." not in rel_path.rsplit("/", 1)[-1]):
         # SPA document: the CSP/frame headers the bypassed
-        # SecurityHeadersMiddleware would have set.
-        response.headers.setdefault("Content-Security-Policy", _INDEX_CSP)
+        # SecurityHeadersMiddleware would have set (same builder,
+        # so the fast path and the middleware cannot drift).
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            app_content_security_policy(extra_origins_from_env()))
         response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault(
+            "Permissions-Policy", PERMISSIONS_POLICY)
     return response

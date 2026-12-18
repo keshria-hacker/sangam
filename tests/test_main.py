@@ -308,7 +308,7 @@ class SecurityHeadersTests(unittest.TestCase):
                 # Check other headers
                 self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
                 self.assertEqual(response.headers["X-Frame-Options"], "DENY")
-                self.assertEqual(response.headers["X-XSS-Protection"], "1; mode=block")
+                self.assertEqual(response.headers["X-XSS-Protection"], "0")  # FIX6-SEC: legacy auditor off
                 self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")
                 self.assertIn("Permissions-Policy", response.headers)
 
@@ -668,7 +668,7 @@ class SecurityHeadersMiddlewareTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
                 self.assertEqual(response.headers["X-Frame-Options"], "DENY")
-                self.assertEqual(response.headers["X-XSS-Protection"], "1; mode=block")
+                self.assertEqual(response.headers["X-XSS-Protection"], "0")  # FIX6-SEC: legacy auditor off
                 self.assertEqual(response.headers["Referrer-Policy"], "strict-origin-when-cross-origin")
                 self.assertIn("Permissions-Policy", response.headers)
 

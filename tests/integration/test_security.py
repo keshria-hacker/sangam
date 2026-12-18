@@ -136,7 +136,7 @@ class SecurityMiddlewareTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_xss_protection_header(self):
         resp = await self.client.get("/health")
-        self.assertEqual(resp.headers.get("x-xss-protection"), "1; mode=block")
+        self.assertEqual(resp.headers.get("x-xss-protection"), "0")  # FIX6-SEC: legacy auditor off
 
     async def test_content_type_options(self):
         resp = await self.client.get("/health")

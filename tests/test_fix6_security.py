@@ -159,3 +159,83 @@ def test_host_middleware_websocket_and_duplicate():
           "headers": [(b"host", b"192.168.1.42:8001")]}
     asyncio.run(call(ok))
     assert seen == ["http"]
+
+
+# ------------------------------------------------------------- CSP/headers
+
+def test_csp_tightened_no_cdn_no_eval_no_bare_ws():
+    from backend.lan_pairing import app_content_security_policy
+
+    csp = app_content_security_policy(
+        ["http://192.168.1.42:8001", "https://sangam.example.org"])
+    assert "cdnjs" not in csp and "jsdelivr" not in csp
+    assert "unsafe-eval" not in csp
+    assert "script-src 'self' 'unsafe-inline'" in csp
+    assert "style-src 'self' 'unsafe-inline'" in csp
+    # connect-src: no bare ws:/wss: scheme-wide allowance.
+    connect = csp.split("connect-src ")[1].split(";")[0].split()
+    assert "ws:" not in connect and "wss:" not in connect
+    assert "ws://127.0.0.1:8001" in connect
+    assert "ws://192.168.1.42:8001" in connect  # extra origin twin
+    assert "wss://sangam.example.org" in connect
+    for directive in ("default-src 'self'", "object-src 'none'",
+                      "frame-ancestors 'none'", "base-uri 'self'",
+                      "form-action 'self'", "worker-src 'self' blob:",
+                      "manifest-src 'self'",
+                      "media-src 'self' data: blob:",
+                      "frame-src 'self' blob: data:"):
+        assert directive in csp, directive
+
+
+def test_no_eval_or_new_function_in_frontend():
+    """The 'unsafe-eval' removal is only safe while this holds."""
+    import re
+
+    js_root = _ROOT / "mainfiles" / "frontend" / "js"
+    offenders = []
+    for path in js_root.rglob("*.js"):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if "new Function" in text:
+            offenders.append(f"{path.name}: new Function")
+        for match in re.finditer(r"(?<![\w$.])eval\s*\(", text):
+            # learn.js names eval() in a warning label/regex only.
+            if path.name == "learn.js":
+                continue
+            offenders.append(f"{path.name}: eval(")
+            break
+    assert offenders == []
+
+
+def test_csp_and_headers_on_document_api_and_docs(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+
+    doc = client.get("/", headers={"accept": "text/html"})
+    assert doc.status_code == 200
+    csp = doc.headers["content-security-policy"]
+    assert "unsafe-eval" not in csp and "cdnjs" not in csp
+    assert "microphone=(self)" in doc.headers["permissions-policy"]
+    assert doc.headers["x-frame-options"] == "DENY"
+
+    api = client.get("/api/health")
+    assert api.headers["content-security-policy"] == csp
+    assert api.headers["x-xss-protection"] == "0"
+    assert "microphone=(self)" in api.headers["permissions-policy"]
+
+    # Loopback docs keep a policy their jsdelivr UI can run under;
+    # the app policy itself never names the CDN.
+    docs = client.get("/docs")
+    assert docs.status_code == 200
+    assert "cdn.jsdelivr.net" in docs.headers["content-security-policy"]
+    assert "jsdelivr" in docs.text  # the UI really loads from there
+
+
+def test_frontend_inline_handler_and_print_script_removed():
+    view = (_ROOT / "mainfiles/frontend/js/features/chat/message_view.js"
+            ).read_text(encoding="utf-8")
+    assert "onerror=" not in view
+    for rel in ("js/features/create/hub.js",
+                "js/features/create/spreadsheet.js"):
+        text = (_ROOT / "mainfiles/frontend" / rel).read_text(
+            encoding="utf-8")
+        assert "<script>window.onload" not in text, rel
+        assert "win.onload = () => win.print()" in text, rel
