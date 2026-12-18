@@ -1333,7 +1333,15 @@ async def execute_automation(auto: Any, db: Any,
             except Exception:  # noqa: BLE001 — execution reads scalars
                 pass
             try:
-                bind = db.get_bind()
+                # FIX7-BB (live mini-model test): db.get_bind() on an
+                # AsyncSession returns the sync Engine, and
+                # AsyncSession(bind=sync) raises "AsyncEngine
+                # expected" — every heartbeat failed, so a long run's
+                # lease was never renewed. db.bind is the AsyncEngine.
+                bind = getattr(db, "bind", None) or db.get_bind()
+                from sqlalchemy.ext.asyncio import AsyncEngine  # noqa: PLC0415
+                if not isinstance(bind, AsyncEngine):
+                    bind = None
             except Exception:  # noqa: BLE001 — TTL bounds the lease
                 bind = None
             if bind is not None:

@@ -92,6 +92,12 @@ _TOOL_INTENT_WORDS = frozenset({
     "schedule", "remind", "note", "task", "calendar", "email",
     "file", "image", "draw", "generate", "download", "upload",
     "check", "save", "add", "update", "cancel", "play", "convert",
+    # FIX7-BB (live mini-model test): "Use the calculator tool to
+    # compute 17*24" matched no intent word, so tools were stripped
+    # from an explicit tool request and the model answered from
+    # memory. Calculation/tool/automation words keep the loop.
+    "calculate", "calculator", "compute", "multiply", "divide",
+    "subtract", "tool", "tools", "undo", "automation", "workflow",
 })
 
 
