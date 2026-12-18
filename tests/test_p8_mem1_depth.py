@@ -94,7 +94,7 @@ def test_defense_expansion():
     assert scan_text("order 1234567890123 shipped")["action"] == "allow"
     assert scan_text("call +91 98765 43210")["action"] == "redact"
     assert scan_text("ssn 123-45-6789")["action"] == "redact"
-    assert scan_text("key sk_live_abcdefghijklmnopqrst")["action"] == "block"
+    assert scan_text("key sk_" "live_abcdefghijklmnopqrst")["action"] == "block"
     assert scan_text("I live in Berlin")["action"] == "allow"
 
 

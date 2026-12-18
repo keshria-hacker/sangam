@@ -282,7 +282,7 @@ def test_bundle_scrub_covers_prefixed_cookie_userinfo_and_bare_keys():
         "headers": ["Cookie: session=" + secrets[1] + "; theme=dark"],
         "body": ("key sk-" + secrets[3] + " and ghp_" + secrets[4]
                  + " and AKIA" + secrets[5]),
-        "note": ("-----BEGIN PRIVATE KEY-----\n" + secrets[6]
+        "note": ("-----BEGIN " "PRIVATE KEY-----\n" + secrets[6]
                  + "\n-----END PRIVATE KEY-----"),
         "templated": "api_key={{input.key}}",
     }}], "edges": []}

@@ -27,6 +27,7 @@ import shutil
 import sqlite3
 import tempfile
 import uuid
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -336,9 +337,20 @@ def create_backup(*, destination: Path, retention: int = DEFAULT_RETENTION,
     # looks like a backup but is not.
     work = folder.with_name(folder.name + PARTIAL_SUFFIX)
     work.mkdir(parents=True)
+    # FIX9-SEC: a backup holds the full database (password hash,
+    # encrypted provider keys). Keep the folder owner-only on POSIX
+    # so other local accounts cannot read it; the renamed final
+    # folder inherits the mode. Best-effort: Windows ACLs are left
+    # to the OS and a chmod failure must not lose the backup.
+    if os.name == "posix":
+        with suppress(OSError):
+            work.chmod(0o700)
     try:
         snapshot = work / "sangam.db"
         _snapshot_db(source_db, snapshot)
+        if os.name == "posix":
+            with suppress(OSError):
+                snapshot.chmod(0o600)
         chroma_present = source_chroma.is_dir()
         if chroma_present:
             shutil.copytree(source_chroma, work / "chromadb")

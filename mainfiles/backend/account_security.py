@@ -16,8 +16,13 @@ Decisions (D-P72-1…D-P72-6):
   list its models). ``admin-lite`` = the rest of the API *except* account-security
   management: a PAT can never mint/revoke tokens, touch TOTP, set or
   test provider keys, manage paired devices, or call /auth/* (except
-  GET /auth/me). A leaked token therefore cannot make itself permanent
-  or widen its own reach.
+  GET /auth/me). FIX9-SEC: the same session-only rule covers every
+  credential-bearing configuration surface (gateway endpoint/key,
+  mailbox accounts, notify channels, telemetry, automation
+  integrations, CalDAV accounts) — changing only the destination
+  while the stored secret is preserved would send the owner's
+  secret to an attacker-chosen server on test/sync. A leaked token
+  therefore cannot make itself permanent or widen its own reach.
 * D-P72-2 PATs are shown exactly once at creation and stored only as a
   SHA-256 hash (the session/device-token pattern); a short prefix is
   kept so the owner can tell tokens apart in the list. Revocation and
@@ -105,6 +110,18 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # P8-EXT-1: declarative actions/filters are account configuration;
     # a chat-scoped key must not weaken the owner's redact filters.
     re.compile(r"^/ext(/|$)"),
+    # FIX9-SEC: credential-bearing configuration is session-only.
+    # Each of these pairs a destination with a stored secret that is
+    # preserved when only the destination changes, so a leaked
+    # admin-lite token could repoint the destination at its own
+    # server and harvest the secret on the next test/sync/status.
+    # Gateway config also sets the provider key outright.
+    re.compile(r"^/gateway/(config|sync)$"),
+    re.compile(r"^/email/accounts(/|$)"),
+    re.compile(r"^/notifications/(channels|gotify)(/|$)"),
+    re.compile(r"^/telemetry/(config|export)$"),
+    re.compile(r"^/automation-integrations(/|$)"),
+    re.compile(r"^/caldav/accounts(/|$)"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

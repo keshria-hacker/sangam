@@ -8,7 +8,7 @@
  * token (browser WebSockets cannot set Authorization headers, and a
  * token in the URL would leak into logs). Reconnects with backoff.
  */
-import { getApiBaseUrl } from './http.js';
+import { getApiBaseUrl, apiIsCrossOrigin } from './http.js';
 import { STORAGE_KEYS } from './constants.js';
 
 
@@ -31,7 +31,7 @@ function connect() {
   }
   socket.addEventListener('open', () => {
     reconnectMs = 1000;
-    const token = localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
+    const token = apiIsCrossOrigin() ? localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN) : null;
     if (token) socket.send(JSON.stringify({ type: 'auth', token }));
   });
   socket.addEventListener('message', (event) => {

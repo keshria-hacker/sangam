@@ -2,7 +2,7 @@
  * Auth feature - Authentication overlay, login, register, password reset.
  */
 
-import { getApiBaseUrl, apiFetch, apiPost } from '../../shared/http.js';
+import { getApiBaseUrl, apiFetch, apiPost, apiIsCrossOrigin } from '../../shared/http.js';
 import { showToast, showError } from '../../shared/toast.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
@@ -419,6 +419,7 @@ export async function initializeAuth() {
   // while Sangam was still starting, leaving a dead "Could not reach
   // Sangam" screen. Keep trying patiently for 90 s with plain words;
   // the manual Retry screen remains after that.
+  if (!apiIsCrossOrigin()) localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
   const deadline = Date.now() + 90000;
   let attempt = 0;
   let httpErrorAttempts = 0;
@@ -626,7 +627,8 @@ async function submitAuthForm(event) {
     }
     if (!response.ok) throw new Error(data.detail || 'Could not authenticate');
 
-    localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);
+    if (apiIsCrossOrigin()) localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, data.access_token);
+    else localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
     setProfile(data.username);
     markKnownUser();
     hideAuthOverlay();

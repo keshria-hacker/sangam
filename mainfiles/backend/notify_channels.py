@@ -234,6 +234,7 @@ def _smtp_send_default(config: dict, secret: str, target: str,
                        title: str, body: str) -> None:
     """Synchronous SMTP send (run in a thread by the caller)."""
     import smtplib  # noqa: PLC0415 — lazy: only the email channel needs SMTP
+    import ssl  # noqa: PLC0415
     from email.message import EmailMessage  # noqa: PLC0415
 
     msg = EmailMessage()
@@ -243,9 +244,23 @@ def _smtp_send_default(config: dict, secret: str, target: str,
     msg.set_content(body or title)
     host = str(config.get("host") or "")
     port = int(config.get("port") or 587)
+    use_tls = bool(config.get("use_tls", True))
+    # FIX9-SEC: never send the SMTP password in plaintext to a
+    # non-loopback host. A local relay (loopback) and a no-secret
+    # relay keep working; anything else must use TLS.
+    if secret and not use_tls and host.strip().lower() not in (
+            "localhost", "127.0.0.1", "::1", "[::1]"):
+        raise ValueError(
+            "Refusing to send the SMTP password without TLS "
+            "(plaintext) to a non-local mail server. Turn TLS on "
+            "for this email channel.")
     with smtplib.SMTP(host, port, timeout=TIMEOUT_SECONDS) as smtp:
-        if config.get("use_tls", True):
-            smtp.starttls()
+        if use_tls:
+            # FIX9-SEC: smtplib's default context does not verify
+            # the certificate (CERT_NONE, no hostname check), so a
+            # network attacker could present any certificate and
+            # capture the login. Verify like email_inbox does.
+            smtp.starttls(context=ssl.create_default_context())
         username = str(config.get("username") or msg["From"])
         if secret:
             smtp.login(username, secret)

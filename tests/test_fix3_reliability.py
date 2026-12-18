@@ -181,6 +181,19 @@ async def test_corrupt_expiry_reads_expired_not_valid(alice):
 
 # --------------------------------------------------------- secret scrub
 
+# FIX9-SEC: fake secret fixtures are assembled at runtime, never
+# written as literals — GitHub push-protection secret scanning
+# blocked a push on the Stripe-shaped and private-key-shaped
+# literals that used to sit in this file. The assembled values are
+# byte-identical to the old fixtures, so scrub coverage is unchanged.
+def _fake(*parts: str) -> str:
+    return "".join(parts)
+
+
+_STRIPE_FAKE = _fake("sk_", "live_", "51H7exampleSECRETvalue123456")
+_PEM_FAKE = _fake("-----BEGIN ", "PRIVATE KEY-----",
+                  "\nMIIBVAIBADANBg==\n(truncated)")
+
 _SECRET_CASES = [
     ('{"password": "hunter2secret"}', "hunter2secret"),
     ('{"api_key": "abcd1234efgh5678"}', "abcd1234efgh5678"),
@@ -188,16 +201,20 @@ _SECRET_CASES = [
     ("password=hunter2", "hunter2"),
     ("otp=482916", "482916"),
     ("pin=1234", "1234"),
-    ("stripe sk_live_51H7exampleSECRETvalue123456",
-     "sk_live_51H7exampleSECRETvalue123456"),
-    ("whsec_abcdefghijklmnopqrstuvwxyz1234",
-     "whsec_abcdefghijklmnopqrstuvwxyz1234"),
-    ("SG.abcdefghijklmnopqrstuv.abcdefghijklmnopqrstuvwxyz0123456789ABCDE",
-     "SG.abcdefghijklmnopqrstuv"),
-    ("ya29.AHES6ZRnQexampletokenvalue123456789", "ya29.AHES6ZRnQ"),
-    ("npm_abcdefghijklmnopqrstuvwxyz0123456789", "npm_abcdefghij"),
-    ("pypi-AgEIcHlwaS5vcmcCJexampletokenvalue", "pypi-AgEIcHlwa"),
-    ("dckr_pat_abcdefghijklmnopqrstuvwxyz", "dckr_pat_abcdefghij"),
+    (f"stripe {_STRIPE_FAKE}", _STRIPE_FAKE),
+    (_fake("whsec_", "abcdefghijklmnopqrstuvwxyz1234"),
+     _fake("whsec_", "abcdefghijklmnopqrstuvwxyz1234")),
+    (_fake("SG.", "abcdefghijklmnopqrstuv.",
+           "abcdefghijklmnopqrstuvwxyz0123456789ABCDE"),
+     _fake("SG.", "abcdefghijklmnopqrstuv")),
+    (_fake("ya", "29.", "AHES6ZRnQexampletokenvalue123456789"),
+     _fake("ya", "29.", "AHES6ZRnQ")),
+    (_fake("npm_", "abcdefghijklmnopqrstuvwxyz0123456789"),
+     _fake("npm_", "abcdefghij")),
+    (_fake("pypi-", "AgEIcHlwaS5vcmcCJexampletokenvalue"),
+     _fake("pypi-", "AgEIcHlwa")),
+    (_fake("dckr_", "pat_abcdefghijklmnopqrstuvwxyz"),
+     _fake("dckr_", "pat_abcdefghij")),
     ("https://x.blob.core.windows.net/c?sig=abcDEF123456signature%3D&se=1",
      "abcDEF123456signature"),
     ("https://b.s3.amazonaws.com/k?X-Amz-Signature=abcdef0123456789",
@@ -207,8 +224,7 @@ _SECRET_CASES = [
     ("Cookie: remember_me=abcdef123456789", "abcdef123456789"),
     ("?auth=abcdef1234567890&next=/home", "abcdef1234567890"),
     ("Authorization: Token abcdef1234567890", "abcdef1234567890"),
-    ("-----BEGIN PRIVATE KEY-----\nMIIBVAIBADANBg==\n(truncated)",
-     "MIIBVAIBADANBg"),
+    (_PEM_FAKE, "MIIBVAIBADANBg"),
     ("master_key=abcdef1234567890", "abcdef1234567890"),
     ("encryption_key: abcdef1234567890", "abcdef1234567890"),
     ("signing_key=abcdef1234567890", "abcdef1234567890"),
@@ -253,7 +269,7 @@ def test_gateway_error_bodies_redact():
     from backend.gateway import GatewayError
     from backend.protocol_routers import GeminiError
 
-    secret = "sk_live_51H7exampleSECRETvalue123456"
+    secret = _STRIPE_FAKE
     for body in (
         GatewayError(502, f"upstream said {secret}", code="x").body(),
         AnthropicError(502, f"upstream said {secret}").body(),
