@@ -504,7 +504,11 @@ async def graph_run(payload: GraphIn, user=Depends(get_current_user)):
 
     async def _produce():
         try:
-            out = execute_graph(payload.graph, handlers)
+            # FIX14-SPEED: graph nodes run TTS / image generation
+            # synchronously; inline execution stalled the event
+            # loop (every chat stream) for the whole graph.
+            out = await asyncio.to_thread(
+                execute_graph, payload.graph, handlers)
         except ValueError as exc:
             raise PreEffectRefusal(422, str(exc)) from exc
         except RuntimeError as exc:

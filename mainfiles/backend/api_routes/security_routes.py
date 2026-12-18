@@ -217,6 +217,37 @@ class BrowserIn(BaseModel):
     record_fallbacks: dict[str, dict] = Field(default_factory=dict)
 
 
+def _merge_heal_screenshots(heal_profile: Path, profile_dir: Path):
+    """Copy heal-pass screenshots into the run dir; drop the scratch
+    profile. Returns ``(mapping, error, completed)``: mapping is
+    heal-shot path -> run-shot path for every copy that landed (a
+    mid-loop failure keeps the copies already made, as the inline
+    version did), error is the OSError text or None, completed says
+    the whole merge finished (only then are screenshot_paths
+    remapped). FIX14-SPEED: runs in a thread — copying screenshots
+    and rmtree-ing a Chromium profile stalled the event loop."""
+    import shutil as _shutil
+
+    mapping: dict[str, str] = {}
+    try:
+        heal_shots = heal_profile / "screenshots"
+        main_shots = profile_dir / "screenshots"
+        if not heal_shots.is_dir():
+            return mapping, None, False
+        main_shots.mkdir(parents=True, exist_ok=True)
+        for shot in heal_shots.iterdir():
+            if not shot.is_file():
+                continue
+            target = main_shots / shot.name
+            _shutil.copyfile(shot, target)
+            mapping[str(shot)] = str(target)
+        return mapping, None, True
+    except OSError as exc:
+        return mapping, str(exc), False
+    finally:
+        _shutil.rmtree(heal_profile, ignore_errors=True)
+
+
 def _consequential_target(consequential: dict) -> str:
     """Display form of a consequential action's target for audit
     summaries: the selector, or role/name for an ultrafast (P3-17)
@@ -1367,36 +1398,28 @@ async def run_browser(run_id: str, payload: BrowserIn, db: AsyncSession = Depend
                     # screenshots dir (same basenames overwrite the
                     # pass-1 shots — the healed run is the one that
                     # stands) and drop the scratch profile.
-                    import shutil as _shutil
-
-                    try:
-                        heal_shots = heal_profile / "screenshots"
+                    mapping, merge_error, merge_done = \
+                        await asyncio.to_thread(
+                            _merge_heal_screenshots,
+                            heal_profile, profile_dir)
+                    for result in pass2.results:
+                        if isinstance(result, dict) \
+                                and result.get("screenshot") in mapping:
+                            result["screenshot"] = mapping[
+                                result["screenshot"]]
+                    if merge_done:
                         main_shots = profile_dir / "screenshots"
-                        if heal_shots.is_dir():
-                            main_shots.mkdir(parents=True, exist_ok=True)
-                            for shot in heal_shots.iterdir():
-                                if not shot.is_file():
-                                    continue
-                                target = main_shots / shot.name
-                                _shutil.copyfile(shot, target)
-                                for result in pass2.results:
-                                    if isinstance(result, dict) \
-                                            and result.get("screenshot") \
-                                            == str(shot):
-                                        result["screenshot"] = str(target)
-                            pass2.screenshot_paths = [
-                                str(main_shots / Path(p).name)
-                                for p in pass2.screenshot_paths]
-                    except OSError as exc:
+                        pass2.screenshot_paths = [
+                            str(main_shots / Path(p).name)
+                            for p in pass2.screenshot_paths]
+                    if merge_error is not None:
                         # P4-B2 (P2-11): replay results may reference
                         # screenshots that were never copied — log it
                         # so a missing-screenshot replay is diagnosable.
                         import logging as _logging
 
                         _logging.getLogger(__name__).warning(
-                            "Heal screenshot copy failed: %s", exc)
-                    finally:
-                        _shutil.rmtree(heal_profile, ignore_errors=True)
+                            "Heal screenshot copy failed: %s", merge_error)
                     replay_pass2_results = [
                         dict(r) if isinstance(r, dict) else r
                         for r in pass2.results]

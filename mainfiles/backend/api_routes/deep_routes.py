@@ -1238,6 +1238,9 @@ class _LessonPlayerEntry:
 
 _LESSON_PLAYERS: dict[str, _LessonPlayerEntry] = {}
 _TRANSIENT_PLAYER_TTL = 15 * 60
+# FIX14-SPEED: non-transient players never expire; without a cap
+# every create held its scenes for the process lifetime.
+_MAX_LESSON_PLAYERS = 256
 
 logger = logging.getLogger(__name__)
 
@@ -1293,14 +1296,19 @@ async def lesson_player_create(payload: LessonPlayerCreateIn, user: Any = Depend
     except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(422, str(exc)) from exc
     expires_at = None
+    now = monotonic()
+    # FIX14-SPEED: sweep expired transient players on every create
+    # (was only when the new player itself was transient), then cap
+    # the registry oldest-first.
+    expired = [key for key, entry in _LESSON_PLAYERS.items()
+               if entry.expires_at is not None and entry.expires_at <= now]
+    for key in expired:
+        del _LESSON_PLAYERS[key]
     if payload.transient:
-        now = monotonic()
-        expired = [key for key, entry in _LESSON_PLAYERS.items()
-                   if entry.expires_at is not None and entry.expires_at <= now]
-        for key in expired:
-            del _LESSON_PLAYERS[key]
         expires_at = now + _TRANSIENT_PLAYER_TTL
     _LESSON_PLAYERS[pid] = _LessonPlayerEntry(owner_id, player, expires_at)
+    while len(_LESSON_PLAYERS) > _MAX_LESSON_PLAYERS:
+        _LESSON_PLAYERS.pop(next(iter(_LESSON_PLAYERS)))
     return {"player_id": pid, "snapshot": player.snapshot()}
 
 

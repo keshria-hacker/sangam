@@ -636,6 +636,9 @@ def prompt_cache_kwargs(provider_id: str | None, owner: str, model: str,  # noqa
             "prompt_cache_system": provider_id == "anthropic"}
 
 
+# FIX14-SPEED: bounded LRU — one entry per distinct system-prompt
+# prefix previously accumulated for the process lifetime.
+_MAX_AFFINITY_ENTRIES = 512
 _affinity: dict[tuple[str, str], dict[str, Any]] = {}
 
 
@@ -650,8 +653,11 @@ def record_affinity(owner: str, messages: list[dict], model: str,
                     provider_id: str | None) -> None:
     prefix = _prefix_hash(messages)
     if owner and prefix and provider_id in PROMPT_CACHE_PROVIDERS:
+        _affinity.pop((owner, prefix), None)  # refresh LRU recency
         _affinity[(owner, prefix)] = {
             "model": model, "provider": provider_id, "at": time.time()}
+        while len(_affinity) > _MAX_AFFINITY_ENTRIES:
+            _affinity.pop(next(iter(_affinity)))
 
 
 def affinity_model(owner: str, messages: list[dict]) -> str | None:
