@@ -261,8 +261,24 @@ def _trigger_out(row: RunTrigger) -> dict:
     }
 
 
+def _pat_trigger_guard(request: Request, payload: TriggerIn) -> None:
+    """FIX13-SEC: a PAT may draft a disabled trigger; enabling one
+    is scheduled execution outliving the token, and a webhook
+    trigger mints a shown-once credential that fires it."""
+    from ..account_security import request_is_pat
+
+    if request_is_pat(request) and (payload.enabled
+                                    or payload.kind == "webhook"):
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot enable a trigger or create "
+                   "a webhook trigger — save a disabled draft for "
+                   "the owner to review and switch on.")
+
+
 @router.post("/run-triggers", status_code=201)
-async def create_trigger(payload: TriggerIn, db: AsyncSession = Depends(get_db),
+async def create_trigger(payload: TriggerIn, request: Request,
+                         db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """P41-AUTO-AGENT: one trigger per intent — a double-click or
     lost response used to create a second (possibly enabled)
@@ -275,6 +291,7 @@ async def create_trigger(payload: TriggerIn, db: AsyncSession = Depends(get_db),
                            payload.catchup_policy)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    _pat_trigger_guard(request, payload)
     shown_once: dict = {}
 
     async def _produce():
@@ -340,6 +357,7 @@ async def get_trigger(trigger_id: str, db: AsyncSession = Depends(get_db),
 
 @router.put("/run-triggers/{trigger_id}")
 async def update_trigger(trigger_id: str, payload: TriggerIn,
+                         request: Request,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     row = await db.get(RunTrigger, trigger_id)
@@ -354,6 +372,7 @@ async def update_trigger(trigger_id: str, payload: TriggerIn,
                            payload.catchup_policy)
     if err:
         raise HTTPException(status_code=422, detail=err)
+    _pat_trigger_guard(request, payload)
     next_fire = (next_cron_fire(payload.cron_expr, datetime.now(UTC))
                  if payload.kind == "cron" else None)
     result = await db.execute(

@@ -18,7 +18,7 @@ from backend.run_guardrails import (
     release_run_idempotency,
 )
 from backend.single_call_once import KeyedIn, run_create_once
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -104,14 +104,30 @@ def _serialize(a: Automation) -> dict:
     }
 
 
+def _pat_automation_guard(request: Request, payload: AutomationIn) -> None:
+    """FIX13-SEC: a PAT may draft a disabled automation for the
+    owner to review; enabling one is scheduled execution that
+    outlives the token (agent actions run with tools)."""
+    from ..account_security import request_is_pat
+
+    if request_is_pat(request) and payload.enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="An API token cannot enable an automation — "
+                   "save it disabled for the owner to review and "
+                   "switch on.")
+
+
 @router.post("/automations", status_code=201)
-async def create_automation(payload: AutomationIn, db: AsyncSession = Depends(get_db),
+async def create_automation(payload: AutomationIn, request: Request,
+                            db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     # P40-AUTO-AGENT: validation first (a refusal burns no intent),
     # then one claim per create intent — a double-click or lost
     # response used to create a second enabled automation that
     # fired (and spent) on the same schedule.
     expires_at = _validate(payload)
+    _pat_automation_guard(request, payload)
 
     async def _produce():
         auto = Automation(
@@ -159,6 +175,7 @@ async def get_automation(automation_id: str, db: AsyncSession = Depends(get_db),
 
 @router.put("/automations/{automation_id}")
 async def update_automation(automation_id: str, payload: AutomationIn,
+                            request: Request,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     auto = await db.get(Automation, automation_id)
@@ -170,6 +187,7 @@ async def update_automation(automation_id: str, payload: AutomationIn,
     seen = (auto.name, auto.trigger, auto.action, auto.config_json,
             auto.enabled, auto.expires_at)
     expires_at = _validate(payload)
+    _pat_automation_guard(request, payload)
     result = await db.execute(
         update(Automation).where(
             Automation.id == automation_id,

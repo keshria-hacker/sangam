@@ -102,8 +102,24 @@ async def get_user_settings(db: AsyncSession = Depends(get_db),
                   "migration": report})
 
 
+#: FIX13-SEC: settings a PAT may not change. LAN flags expose the
+#: app to the local network (and revive paired devices), custom
+#: CSS runs in the owner's browser, engine base URLs repoint
+#: speech/graph traffic, and the account system prompt is
+#: persistent instruction injection into every chat. A PAT
+#: sending the owner's current values back unchanged (a full-blob
+#: save) still passes; only a change is refused.
+_PAT_SENSITIVE_SETTINGS = frozenset({
+    "LAN_ENABLED", "LAN_ALLOW_HTTP", "LAN_REQUIRE_TLS",
+    "customCss", "customCssEnabled",
+    "voiceEngineBaseUrl", "graphServerBaseUrl",
+    "accountSystemPrompt",
+})
+
+
 @router.put("/user/settings")
-async def put_user_settings(payload: SettingsIn, db: AsyncSession = Depends(get_db),
+async def put_user_settings(payload: SettingsIn, request: Request,
+                            db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     from backend.settings_blob import settings_write_lock
 
@@ -132,15 +148,43 @@ async def put_user_settings(payload: SettingsIn, db: AsyncSession = Depends(get_
         # P9-STRESS: the frontend sends schema keys only; backend-owned
         # internal keys already stored must survive a settings save.
         merged = dict(payload.settings)
+        stored = {}
         if pref is not None and pref.settings_json:
             try:
                 stored = json.loads(pref.settings_json)
             except (ValueError, TypeError, RecursionError):
                 stored = {}
+            if not isinstance(stored, dict):
+                stored = {}
             if isinstance(stored, dict):
                 for key in INTERNAL_SETTINGS_KEYS:
                     if key in stored and key not in merged:
                         merged[key] = stored[key]
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            from ..schema_migration import SETTINGS_TABLE
+
+            def _current(key):
+                if key in stored:
+                    return stored[key]
+                return SETTINGS_TABLE.get(key, {}).get("default")
+
+            changed = sorted(
+                key for key in _PAT_SENSITIVE_SETTINGS
+                if key in merged and merged[key] != _current(key))
+            if changed:
+                raise HTTPException(
+                    status_code=403,
+                    detail="An API token cannot change these "
+                           f"settings: {', '.join(changed)}. The "
+                           "owner must change them in a signed-in "
+                           "session.")
+            # Omitting a sensitive key in a full-blob save must not
+            # silently reset it either — carry the stored value.
+            for key in _PAT_SENSITIVE_SETTINGS:
+                if key in stored and key not in merged:
+                    merged[key] = stored[key]
         migrated, report = migrate_settings(merged)
         if pref is None:
             pref = UserPreference(user_id=user.id)

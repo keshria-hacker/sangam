@@ -324,6 +324,46 @@ def _expanded(definition: dict) -> dict:
         raise WorkflowError(str(exc)) from exc
 
 
+def pat_dangerous_nodes(definition: dict) -> list[str]:
+    """Node ids a PAT may not plant in a workflow draft (FIX13-SEC).
+
+    A personal API token may draft a benign manual workflow for the
+    owner to review, but these steps carry authority the token
+    itself does not have: sending email, running a skill or an
+    agent team, writing/appending workspace files, notifying an
+    external webhook, invoking another workflow (whose steps are
+    not visible here), or spending a saved integration secret as a
+    bearer token to a caller-chosen URL. Planting one in a draft
+    the owner later enables — or running it through the webhook
+    credential a create response used to hand the token — would
+    launder that authority. Draft-mode email, inbox notify and
+    plain http steps without a saved secret stay allowed.
+    """
+    try:
+        nodes = _expanded(definition).get("nodes") or []
+    except WorkflowError:
+        return ["<unexpandable>"]
+    dangerous: list[str] = []
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        ntype = node.get("type")
+        config = node.get("config") if isinstance(
+            node.get("config"), dict) else {}
+        bad = (
+            ntype in ("skill", "agent", "file_write", "file_append",
+                      "workflow")
+            or (ntype == "email" and config.get("mode") == "send")
+            or (ntype == "notify"
+                and config.get("channel", "inbox") != "inbox")
+            or (ntype == "http_request"
+                and bool(config.get("integration_id")
+                         or config.get("secret_ref"))))
+        if bad:
+            dangerous.append(str(node.get("id") or ntype))
+    return dangerous
+
+
 def validate_definition(definition: dict) -> list[str]:
     """Validate a workflow definition. Returns node ids in topo order.
 
@@ -1571,6 +1611,25 @@ def _workspace_path(raw: str, *, for_write: bool = False):
     if target != root and root not in target.parents:
         raise WorkflowError(
             "file steps stay inside your Sangam workspace folder")
+    # FIX13-SEC: the workspace root defaults to the Sangam install
+    # folder, so a file step could read .env / key files into a run
+    # record (and onward to an http step) or write .git/hooks —
+    # the read_file tool and the code workspace already refuse
+    # secret-like names; file steps did not. Refuse secret-like
+    # basenames (examples allowed, the read_file precedent) and
+    # anything under a .git directory, for reads and writes alike.
+    # Checked on the resolved target so a symlink with an innocent
+    # name pointing at a secret file is refused too.
+    from .code_workspace import is_secret_name
+
+    rel_parts = target.relative_to(root).parts if target != root else ()
+    name = target.name.lower()
+    if ".git" in rel_parts or (
+            not name.endswith((".example", ".sample", ".template"))
+            and is_secret_name(target.name)):
+        raise WorkflowError(
+            "file steps cannot read or write secret-like files "
+            "(.env, keys, credentials) or .git internals")
     return target
 
 

@@ -173,6 +173,53 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # Every human approval gate, whatever surface raised it
     # (media-job, security-run, eval/dataset/proposal approve...).
     re.compile(r"^/[^?]+/(approve|decide)$"),
+    # FIX13-SEC: the same execution / persistence / send / publish /
+    # credential-mint authority reached through other doors. An
+    # admin-lite PAT could still run a code block (sandbox or the
+    # owner's full-privilege Jupyter), write+run a workspace file,
+    # run/resume/replay a workflow (email-send, skill, file-write
+    # and saved-integration-secret steps included), step a single
+    # node in the playground, fire an automation/trigger, queue
+    # night work, send an email draft by supplying confirm=true
+    # itself, mint share links / signed download URLs / embed keys,
+    # publish pages, download a model file, run a backup, point a
+    # watched folder or calendar subscription at a new source,
+    # set a notification webhook, flip global feature presets,
+    # import a whole settings blob, or claim legacy files/designs.
+    # Each is session-only now. Ordinary admin-lite writes (chats,
+    # notes, tasks, calendar events, benign manual workflow and
+    # disabled automation drafts the owner reviews) are unchanged;
+    # route-level guards in the workflow/automation/trigger/
+    # settings handlers refuse the dangerous shapes of those
+    # drafts (enabled schedules, secret/send/skill steps, LAN and
+    # custom-CSS settings) that a path pattern cannot see.
+    re.compile(r"^/chat/code-run$"),
+    re.compile(r"^/code-agent/(run|workspace/file|workspace/run|"
+               r"git/commit)$"),
+    re.compile(r"^/(designs|files)/[^/]+/claim$"),
+    re.compile(r"^/workflows/(playground/step|test-node|"
+               r"external/(config|test|submit))$"),
+    re.compile(r"^/workflows/[^/]+/(run|app/run|bulk-run)$"),
+    re.compile(r"^/workflows/[^/]+/runs/[^/]+/"
+               r"(rerun-changed|rerun-from-step|resume|redirect|replay)$"),
+    re.compile(r"^/automations/[^/]+/run$"),
+    re.compile(r"^/run-triggers/[^/]+/fire$"),
+    re.compile(r"^/night/(queue|run-due|settings)(/|$)"),
+    re.compile(r"^/email/drafts/[^/]+/send$"),
+    re.compile(r"^/(chats|agents|quick-notes)/[^/]+/share$"),
+    re.compile(r"^/devqa/chat/presets/share$"),
+    re.compile(r"^/artifacts/[^/]+/signed-url$"),
+    re.compile(r"^/distribution/(pages|embeds|revoke-all)(/|$)"),
+    re.compile(r"^/models/hf/download$"),
+    re.compile(r"^/backups/run$"),
+    re.compile(r"^/knowledge/watched-folders(/[^/]+)?$"),
+    re.compile(r"^/calendar/subscriptions(/[^/]+)?$"),
+    re.compile(r"^/devqa/platform/(notifications/webhook|services)"
+               r"(/|$)"),
+    re.compile(r"^/presets/[^/]+/(apply|undo)$"),
+    re.compile(r"^/user/data-import$"),
+    re.compile(r"^/hunt-campaigns/[^/]+/dry-run-plans/[^/]+/execute$"),
+    re.compile(r"^/security/runs/[^/]+/browser(/resume)?$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
@@ -270,6 +317,23 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
         and method == "POST"
         and any(pattern.match(rel) for pattern in _CHAT_SCOPE_WRITES)
     )
+
+
+def request_is_pat(request) -> bool:
+    """True when this request authenticated with a PAT.
+
+    Route-level guards for shapes a path pattern cannot see
+    (FIX13-SEC) use this: ``get_current_user`` gives a PAT in the
+    Authorization header priority over any session cookie and
+    refuses an invalid/revoked PAT outright, so a handler that is
+    running at all with a ``sg_pat_`` bearer present is running
+    under that token's scopes, never the cookie session's.
+    """
+    authorization = ""
+    headers = getattr(request, "headers", None)
+    if headers is not None:
+        authorization = headers.get("authorization") or ""
+    return authorization.lower().startswith("bearer " + PAT_PREFIX)
 
 
 # ---------------------------------------------------------------------------
@@ -398,18 +462,24 @@ async def verify_totp_or_recovery(
     """
     candidate = (code or "").strip()
     if looks_like_recovery_code(candidate):
-        row = await db.scalar(
-            select(TotpRecoveryCode).where(
+        # FIX13-SEC: claim atomically. The read-check-write let two
+        # concurrent logins presenting the same recovery code both
+        # read used_at=None and both succeed — a single-use code
+        # used twice. One conditional UPDATE arbitrates: only the
+        # request that flips used_at from NULL wins.
+        from sqlalchemy import update as _update
+
+        result = await db.execute(
+            _update(TotpRecoveryCode)
+            .where(
                 TotpRecoveryCode.user_id == credential.user_id,
                 TotpRecoveryCode.code_hash == recovery_code_hash(candidate),
                 TotpRecoveryCode.used_at.is_(None),
             )
-        )
-        if row is None:
-            return False
-        row.used_at = datetime.now(UTC)
+            .values(used_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False))
         await db.commit()
-        return True
+        return bool(result.rowcount)
     try:
         secret = decrypt_secret(credential.secret_encrypted)
     except Exception:
@@ -419,9 +489,26 @@ async def verify_totp_or_recovery(
     )
     if counter is None:
         return False
-    credential.last_counter = counter
+    # FIX13-SEC: same claim for the TOTP counter — two concurrent
+    # logins with the same 30-second code both passed the replay
+    # check against the stale last_counter. The UPDATE applies
+    # only while the stored counter is still behind this one.
+    from sqlalchemy import or_ as _or
+    from sqlalchemy import update as _update
+
+    result = await db.execute(
+        _update(TotpCredential)
+        .where(
+            TotpCredential.user_id == credential.user_id,
+            _or(TotpCredential.last_counter.is_(None),
+                TotpCredential.last_counter < counter),
+        )
+        .values(last_counter=counter)
+        .execution_options(synchronize_session=False))
     await db.commit()
-    return True
+    if result.rowcount:
+        credential.last_counter = counter
+    return bool(result.rowcount)
 
 
 async def clear_totp(db: AsyncSession, user_id: str) -> None:
