@@ -569,8 +569,11 @@ export async function startApplication() {
 
   // Load providers and models from backend
   try {
-    await loadProvidersAndModels();
-    await sidebarLoadChatList();
+    // FIX4-SPEED: models and the chat list are independent reads
+    // (both swallow their own errors: handleLoadError / quiet
+    // retry), so boot overlaps them instead of paying both
+    // latencies in series before the first chat can open.
+    await Promise.all([loadProvidersAndModels(), sidebarLoadChatList()]);
     elements.backendDownState?.classList.add('hidden');
     const rememberedChat = takeRememberedChatId();
     const messageLink = /^#chat=([a-f0-9]{12})(?:&message=([a-f0-9]{12}))?$/.exec(window.location.hash);

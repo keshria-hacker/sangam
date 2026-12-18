@@ -35,6 +35,7 @@ import argparse
 import contextlib
 import gzip
 import mimetypes
+import re as _re
 import socket
 import threading
 from datetime import UTC, datetime
@@ -58,7 +59,7 @@ COMPRESSIBLE_PREFIXES = (
     "application/json",
     "application/manifest+json",
 )
-COMPRESSIBLE_SUFFIXES = (".js", ".css", ".html", ".json", ".svg", ".map", ".webmanifest")
+COMPRESSIBLE_SUFFIXES = (".js", ".mjs", ".css", ".html", ".json", ".svg", ".map", ".webmanifest")
 MIN_COMPRESS_BYTES = 1024
 # The frontend tree compresses to ~2 MB total; 128 entries is far above it.
 _MAX_CACHE_ENTRIES = 128
@@ -112,6 +113,312 @@ def _strip_css_comments(data: bytes) -> bytes:
     return "".join(out).encode("utf-8")
 
 
+_JS_TOKEN_RE = _re.compile(r"""
+    (?P<ws>\s+)
+  | (?P<string>'(?:\\[\s\S]|[^'\\\n])*'|"(?:\\[\s\S]|[^"\\\n])*")
+  | (?P<number>0[xX][0-9a-fA-F_]+n?|0[bB][01_]+n?|0[oO][0-7_]+n?
+      |(?:\d[\d_]*)?\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?
+      |\d[\d_]*(?:\.(?!\.))?(?:[eE][+-]?\d[\d_]*)?n?)
+  | (?P<ident>(?:[A-Za-z_$]|[^\x00-\x7f]|\\u[0-9a-fA-F]{4}
+      |\\u\{[0-9a-fA-F]+\})
+      (?:[\w$]|[^\x00-\x7f]|\\u[0-9a-fA-F]{4}
+      |\\u\{[0-9a-fA-F]+\})*)
+  | (?P<punct>>>>=|\*\*=|&&=|\|\|=|\?\?=|\.\.\.|===|!==|>>>
+      |<<=|>>=|=>|==|!=|<=|>=|&&|\|\||\?\?|\?\.(?!\d)|\+\+|--
+      |\+=|-=|\*=|%=|&=|\|=|\^=|<<|>>|\*\*|.)
+""", _re.VERBOSE)
+_JS_REGEX_RE = _re.compile(
+    r"/(?:\\.|[^/\\\[\n]|\[(?:\\.|[^\]\\\n])*\])+/[a-zA-Z]*")
+_JS_REGEX_KEYWORDS = frozenset({
+    "await", "case", "delete", "do", "else", "in", "instanceof",
+    "new", "return", "throw", "typeof", "void", "yield"})
+_JS_VALUE_KEYWORDS = frozenset({
+    "false", "null", "super", "this", "true", "undefined"})
+_JS_CONTROL_PAREN = frozenset({
+    "catch", "for", "if", "switch", "while", "with"})
+_JS_BLOCK_KEYWORDS = frozenset({
+    "do", "else", "finally", "try"})
+
+
+def _strip_js_comments(data: bytes) -> bytes:  # noqa: PLR0911, PLR0912, PLR0915 — one branch per token kind
+    """JS with comments removed (licence /*! //! and //# source
+    directives kept); source files keep their comments.
+
+    FIX4-SPEED: the eager JS graph carries ~160 KB of rationale
+    comments that gzip cannot fold away (measured eager wire
+    306,704 -> 227,444 B gz, -26%; every lazy tab likewise), plus
+    the phone parses those bytes on every cold load. Only the
+    served (gzip) bytes drop them, the FIX3 CSS precedent.
+
+    This is a real lexer, not a regex sweep: strings, template
+    literals (including ${} interpolations, where comments are
+    stripped), and regex literals are tokenised, and regex-vs-
+    division is decided from the previous significant token with
+    paren/brace kind stacks (control parens and block braces allow
+    a following regex; value parens/braces mean division). A block
+    comment becomes its own newlines (line numbers and ASI
+    restricted productions survive) or one space; a line comment
+    drops to its newline. Anything the lexer cannot tokenise
+    cleanly (unterminated string/template/regex/comment,
+    unbalanced interpolation) returns the input untouched —
+    fail-closed, never a guess. Non-UTF-8 passes through.
+    The same scanner lives in scripts/serve_frontend.py
+    (stdlib-only process, cannot import this module); keep the
+    two in step (test-pinned byte-identical on the whole corpus).
+    """
+    # Minified bundles (average line > 200 chars: mermaid, KaTeX,
+    # marked, purify) have no rationale comments to strip — only
+    # licence banners, which are kept anyway — and lexing 2.9 MB
+    # of mermaid cost ~2 s CPU for zero bytes saved. Skip them;
+    # Sangam source averages <= 111 chars/line, so nothing real
+    # is skipped, and skipping is always the safe direction.
+    if len(data) > 200 * (data.count(b"\n") + 1):
+        return data
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    out: list[str] = []
+    i, n = 0, len(text)
+    if text.startswith("#!"):
+        end = text.find("\n")
+        end = n if end == -1 else end
+        out.append(text[:end])
+        i = end
+    # prev: (category, text) of last significant token; category is
+    # "value" (a following / is division) or "op" (regex allowed).
+    prev: tuple[str, str] = ("op", "")
+    parens: list[bool] = []       # True = control paren
+    # One stack for templates and braces: "tpl" (template body),
+    # "interp" (${ } interpolation), "block", "object".
+    stack: list[str] = []
+    while i < n:
+        # Template literal body: copy verbatim until ` or ${.
+        if stack and stack[-1] == "tpl":
+            start = i
+            while i < n:
+                ch = text[i]
+                if ch == "\\":
+                    i += 2
+                    continue
+                if ch == "`":
+                    i += 1
+                    stack.pop()
+                    out.append(text[start:i])
+                    prev = ("value", "`")
+                    break
+                if ch == "$" and i + 1 < n and text[i + 1] == "{":
+                    out.append(text[start:i + 2])
+                    i += 2
+                    stack.append("interp")
+                    prev = ("op", "${")
+                    break
+                i += 1
+            else:
+                return data  # unterminated template
+            continue
+        ch = text[i]
+        if ch == "/" and i + 1 < n and text[i + 1] in "/*":
+            if text[i + 1] == "/":
+                end = text.find("\n", i)
+                end = n if end == -1 else end
+                comment = text[i:end]
+                if comment.startswith("//!") or \
+                        comment.startswith("//#"):
+                    out.append(comment)
+                i = end
+                continue
+            end = text.find("*/", i + 2)
+            if end == -1:
+                return data  # unterminated comment
+            comment = text[i:end + 2]
+            if comment.startswith("/*!"):
+                out.append(comment)
+            else:
+                newlines = comment.count("\n")
+                out.append("\n" * newlines if newlines else " ")
+            i = end + 2
+            continue
+        if ch == "`":
+            stack.append("tpl")
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and prev[0] == "op":
+            match = _JS_REGEX_RE.match(text, i)
+            if match is None:
+                return data  # unterminated regex: fail closed
+            out.append(match.group())
+            i = match.end()
+            prev = ("value", "/re/")
+            continue
+        match = _JS_TOKEN_RE.match(text, i)
+        if match is None:  # pragma: no cover - punct matches any char
+            return data
+        token = match.group()
+        kind = match.lastgroup
+        i = match.end()
+        out.append(token)
+        if kind == "ws":
+            continue
+        if kind in ("string", "number"):
+            prev = ("value", token)
+            continue
+        if kind == "ident":
+            if prev[1] in (".", "?."):
+                prev = ("value", token)
+            elif token in _JS_REGEX_KEYWORDS:
+                prev = ("op", token)
+            else:
+                prev = ("value", token)
+            continue
+        # punctuators
+        if token == "(":
+            parens.append(prev[1] in _JS_CONTROL_PAREN)
+            prev = ("op", token)
+        elif token == ")":
+            if not parens:
+                return data
+            control = parens.pop()
+            prev = ("op", token) if control else ("value", token)
+        elif token == "{":
+            stack.append(_brace_kind(prev))
+            prev = ("op", token)
+        elif token == "}":
+            if not stack or stack[-1] == "tpl":
+                return data
+            kind_brace = stack.pop()
+            prev = ("op", token) if kind_brace in ("interp", "block") \
+                else ("value", token)
+        elif token in ("++", "--"):
+            # Postfix after a value, prefix before one.
+            prev = ("value", token) if prev[0] == "value" \
+                else ("op", token)
+        elif token == "]":
+            prev = ("value", token)
+        else:
+            prev = ("op", token)
+    if stack or parens:
+        return data  # unbalanced: fail closed
+    return "".join(out).encode("utf-8")
+
+
+def _brace_kind(prev: tuple[str, str]) -> str:
+    """Classify a { as block or object/pattern from the previous
+    significant token. Expression position (after an operator,
+    (, [, ,, :, ?, =, or a regex keyword like return) is an object
+    literal or destructuring pattern; statement position (start,
+    ;, }, block keywords, after ) or a value) is a block. Arrow
+    bodies (=> {) are blocks."""
+    category, token = prev
+    if token == "=>":
+        return "block"
+    if token in _JS_BLOCK_KEYWORDS:
+        return "block"
+    if category == "op":
+        return "object"
+    return "block"
+
+
+_HTML_RAW_TEXT = frozenset({
+    "iframe", "noembed", "noframes", "noscript", "plaintext",
+    "script", "style",
+    "textarea", "title", "xmp"})
+
+
+def _strip_html_comments(data: bytes) -> bytes:  # noqa: PLR0911, PLR0912, PLR0915 — one branch per markup kind
+    """HTML with <!-- --> comments removed; source keeps them.
+
+    FIX4-SPEED: index.html carries 62 rationale comments (6,946 B
+    raw, 13,458 -> 10,545 B gz, -22%) and it is no-store, so every
+    reload on the phone re-pays them. Only the served (gzip) bytes
+    drop them, the FIX3 CSS precedent.
+
+    Tag-aware scanner, not a regex sweep: comment markers inside
+    attribute values, raw-text elements (script/style/textarea/
+    title/...), and CDATA sections are content and survive; a
+    removed comment becomes its own newlines so line numbers
+    survive. Conditional comments (<!--[if ...]>) are kept.
+    Anything unterminated (comment, tag, raw-text element, CDATA)
+    returns the input untouched — fail-closed. Non-UTF-8 passes
+    through. The same scanner lives in scripts/serve_frontend.py
+    (stdlib-only process, cannot import this module); keep the
+    two in step (test-pinned byte-identical).
+    """
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        lt = text.find("<", i)
+        if lt == -1:
+            out.append(text[i:])
+            break
+        out.append(text[i:lt])
+        if text.startswith("<!--", lt):
+            if text.startswith("<!--[if", lt):
+                end = text.find("-->", lt + 4)
+                if end == -1:
+                    return data
+                out.append(text[lt:end + 3])
+                i = end + 3
+                continue
+            end = text.find("-->", lt + 4)
+            if end == -1:
+                return data
+            out.append("\n" * text.count("\n", lt, end + 3))
+            i = end + 3
+            continue
+        if text.startswith("<![CDATA[", lt):
+            end = text.find("]]>", lt + 9)
+            if end == -1:
+                return data
+            out.append(text[lt:end + 3])
+            i = end + 3
+            continue
+        # A tag (or bogus markup): copy to its closing >, honouring
+        # quoted attribute values.
+        j = lt + 1
+        quote = None
+        while j < n:
+            ch = text[j]
+            if quote is not None:
+                if ch == quote:
+                    quote = None
+            elif ch in "\"'":
+                quote = ch
+            elif ch == ">":
+                break
+            j += 1
+        if j >= n:
+            return data
+        tag = text[lt:j + 1]
+        out.append(tag)
+        i = j + 1
+        # Raw-text element: copy its content verbatim to the
+        # matching close tag.
+        name = _html_tag_name(tag)
+        if name in _HTML_RAW_TEXT and not tag.rstrip().endswith("/>"):
+            close = text.lower().find("</" + name, i)
+            if close == -1:
+                return data
+            out.append(text[i:close])
+            i = close
+    return "".join(out).encode("utf-8")
+
+
+def _html_tag_name(tag: str) -> str:
+    """Lowercase element name of an opening tag, else ""."""
+    if len(tag) < 3 or not tag[1].isalpha():
+        return ""
+    end = 1
+    while end < len(tag) and (tag[end].isalnum() or tag[end] == "-"):
+        end += 1
+    return tag[1:end].lower()
+
+
 def _is_compressible(path: Path) -> bool:
     if path.suffix.lower() in COMPRESSIBLE_SUFFIXES:
         return True
@@ -156,6 +463,10 @@ class CompressedHandler(SimpleHTTPRequestHandler):
         raw = path.read_bytes()
         if path.suffix.lower() == ".css":
             raw = _strip_css_comments(raw)
+        elif path.suffix.lower() in (".js", ".mjs"):
+            raw = _strip_js_comments(raw)
+        elif path.suffix.lower() in (".html", ".htm"):
+            raw = _strip_html_comments(raw)
         if encoding == "br":
             blob = brotli.compress(raw, quality=6)
         else:

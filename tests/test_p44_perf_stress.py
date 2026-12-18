@@ -231,11 +231,13 @@ def test_static_gzip_cache_concurrent_cold_load():
         t.join(timeout=60)
     assert not errors, errors
     # Every concurrent answer for a file is byte-identical gzip of
-    # the file on disk.
+    # the served form of the file on disk (FIX4-SPEED: JS comments
+    # are stripped on serve; source keeps them).
     for rel in files:
         assert len(bodies[rel]) == 1, rel
         raw = (fs.FRONTEND_DIR / rel).read_bytes()
-        assert gzip.decompress(next(iter(bodies[rel]))) == raw
+        assert gzip.decompress(next(iter(bodies[rel]))) == \
+            fs.strip_js_comments(raw)
     # Accounting is exact: no double-counted bytes, bound honoured,
     # nothing left in flight.
     with fs._gzip_lock:
