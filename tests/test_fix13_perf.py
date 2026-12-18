@@ -460,6 +460,13 @@ def test_json_gzip_large_body_off_loop():
 
 def test_first_load_budget_and_no_dead_import():
     app_js = (_FRONTEND / "js/app.js").read_text(encoding="utf-8")
+    # FIX13 seam: surface CSS (Settings/Knowledge/Create/Library) is
+    # async — print-media link flipped at boot, never render-blocking.
+    index_html = (_FRONTEND / "index.html").read_text(encoding="utf-8")
+    assert 'id="surfaceStyles" rel="stylesheet" ' \
+        'href="css/surfaces.css?v=1" media="print"' in index_html
+    assert "surfaceStyles.media = 'all'" in app_js
+    assert (_FRONTEND / "css/surfaces.css").is_file()
     assert "builtin_contributions" not in app_js.split("registerNavHandler")[0] \
         or "import './features/palette/builtin_contributions" not in app_js
     import_re = re.compile(
@@ -483,5 +490,6 @@ def test_first_load_budget_and_no_dead_import():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    # FIX13 measured 450,129 (was 450,618 at d51b414f).
+    # FIX13 seam measured 448,750 merged (was 462,211 before the
+    # seam; surface CSS lazy-loads async, budget 455,000).
     assert source_gz <= 450_200, source_gz

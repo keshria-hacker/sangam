@@ -9,7 +9,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
-CSS = (FE / "css/style.css").read_text(encoding="utf-8")
+# FIX13 seam: surface styles ship in css/surfaces.css (async);
+# read shipped CSS in cascade order.
+CSS = ((FE / "css/style.css").read_text(encoding="utf-8")
+       + (FE / "css/surfaces.css").read_text(encoding="utf-8"))
 HUB = (FE / "js/features/create/hub.js").read_text(encoding="utf-8")
 SHEET = (FE / "js/features/create/spreadsheet.js").read_text(encoding="utf-8")
 SLIDES = (FE / "js/features/create/slide_editor.js").read_text(encoding="utf-8")

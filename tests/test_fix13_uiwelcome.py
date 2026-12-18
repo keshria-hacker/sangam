@@ -52,7 +52,8 @@ def test_token_row_and_account_rows():
     assert ".profile-popup-item{min-height:40px" in BLOCK
     assert "@media (pointer:coarse){.profile-popup-item{min-height:44px;}}" in BLOCK
     # Popup shares the profile row's start edge, clamped both sides.
-    assert "let left = rect.left;" in AUTH
+    # Merged truth (FIX13-UITABS clamp formula won the seam).
+    assert "let left = Math.max(viewportPad, Math.min(rect.left," in AUTH
     assert "window.innerWidth - popup.offsetWidth - viewportPad" in AUTH
 
 

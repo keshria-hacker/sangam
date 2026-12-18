@@ -677,6 +677,12 @@ async function init() {
     renderPairPage();
     return;
   }
+  // Surface styles (Settings/Knowledge/Create/Library) load async so
+  // they never block the welcome/chat first paint; flip the print-
+  // media sheet on now, before any surface tab can open (FIX13 seam).
+  const surfaceStyles = document.getElementById('surfaceStyles');
+  if (surfaceStyles) surfaceStyles.media = 'all';
+
   // Initialize DOM references
   initDOM();
 

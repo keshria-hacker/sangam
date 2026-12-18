@@ -34,7 +34,14 @@
      message actually contains a diagram. -->
 
 <!-- App styles (cache-busting v3 for Paper/Ink design system) -->
-<link rel="stylesheet" href="css/style.css?v=8">
+<link rel="stylesheet" href="css/style.css?v=9">
+<!-- Surface styles (Settings/Knowledge/Create/Library + FIX13 docs/
+     automation/media): no first-screen selectors, so they must not
+     block first paint. media="print" fetches at low priority without
+     blocking render; app.js flips it to "all" at boot, long before a
+     surface tab can open. Order after style.css preserves cascade. -->
+<link id="surfaceStyles" rel="stylesheet" href="css/surfaces.css?v=1" media="print">
+<noscript><link rel="stylesheet" href="css/surfaces.css?v=1"></noscript>
 
 <!-- PWA -->
 <link rel="manifest" href="manifest.json">

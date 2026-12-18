@@ -6,7 +6,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
-CSS = (FE / "css/style.css").read_text(encoding="utf-8")
+# FIX13 seam: surface styles ship in css/surfaces.css (async);
+# read shipped CSS in cascade order.
+CSS = ((FE / "css/style.css").read_text(encoding="utf-8")
+       + (FE / "css/surfaces.css").read_text(encoding="utf-8"))
 SECTION = CSS[CSS.index("/* ---------- FIX13-UIMEDIA"):]
 IMAGE = (FE / "js/features/image/image.js").read_text(encoding="utf-8")
 VOICE = (FE / "js/features/voice/studio.js").read_text(encoding="utf-8")

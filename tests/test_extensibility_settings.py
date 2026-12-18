@@ -62,10 +62,11 @@ class TestThemeTokenDrift:
         for name, kind in js_tokens.items():
             assert _THEME_TOKENS[name] == kind, name
 
-    def test_token_count_is_49_grouped(self) -> None:
-        """FIN-1 grouped set 13 → 41; P38-CUSTOMIZE → 49."""
-        assert len(_THEME_TOKENS) == 49
-        assert len(_parse_theme_tokens_js()) == 49
+    def test_token_count_is_50_grouped(self) -> None:
+        """FIN-1 grouped set 13 → 41; P38-CUSTOMIZE → 49; FIX11-UI
+        adds --border-control (field boundary) → 50, both sides."""
+        assert len(_THEME_TOKENS) == 50
+        assert len(_parse_theme_tokens_js()) == 50
 
 
 # ----------------------------------------------------------------------------
@@ -203,10 +204,10 @@ class TestValidateCustomThemeTokens:
         }
         assert validate_custom_theme_tokens(json.dumps(old)) is True
 
-    def test_full_49_token_map_valid(self) -> None:
+    def test_full_50_token_map_valid(self) -> None:
         full = {name: ("10px" if kind == "length" else "#112233")
                 for name, kind in _THEME_TOKENS.items()}
-        assert len(full) == 49
+        assert len(full) == 50
         assert validate_custom_theme_tokens(json.dumps(full)) is True
 
 
@@ -337,7 +338,7 @@ class TestExtensibilitySettingsApi:
         assert stored["customThemeTokens"] == json.dumps(tokens)
 
     def test_put_unknown_fin1_token_422(self, api_client) -> None:
-        """FIN-1: a token outside the 49 (e.g. the syntax palette) is refused."""
+        """FIN-1: a token outside the 50 (e.g. the syntax palette) is refused."""
         headers = self._auth_headers(api_client)
         resp = api_client.put("/api/user/settings", json={
             "settings": {"customThemeTokens": json.dumps({"--hljs-keyword": "#d73a49"})},

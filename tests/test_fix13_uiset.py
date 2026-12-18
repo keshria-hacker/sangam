@@ -43,7 +43,10 @@ SCHEMA = (FE / "js/shared/settings_schema.js").read_text(encoding="utf-8")
 PAGE = (FE / "js/features/settings/settings_page.js").read_text(encoding="utf-8")
 PREFS = (FE / "js/features/settings/preferences_section.js").read_text(encoding="utf-8")
 LANG = (FE / "js/features/settings/language_section.js").read_text(encoding="utf-8")
-CSS = (FE / "css/style.css").read_text(encoding="utf-8")
+# FIX13 seam: surface styles ship in css/surfaces.css (async);
+# read shipped CSS in cascade order.
+CSS = ((FE / "css/style.css").read_text(encoding="utf-8")
+       + (FE / "css/surfaces.css").read_text(encoding="utf-8"))
 
 
 def _node(expr):
