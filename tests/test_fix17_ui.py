@@ -17,7 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
-BLOCK = CSS[CSS.index("FIX17-UI: premium placement"):]
+BLOCK = CSS[CSS.index("FIX17-UI: premium placement"):
+            CSS.index("FIX18-UI: search-row focus")]
 
 
 def test_block_desktop_only_and_brace_balanced():

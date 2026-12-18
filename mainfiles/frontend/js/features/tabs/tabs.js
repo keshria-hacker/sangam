@@ -1739,8 +1739,10 @@ export function initTabs() {
   initTabKeyboard();
   const addButton = $('#tabAdd');
   addButton?.setAttribute('aria-haspopup', 'dialog');  // P8 picker is a dialog with search + buttons
-  addButton?.addEventListener('click', (e) => {
-    e.stopPropagation();
+  addButton?.addEventListener('click', () => {
+    // No stopPropagation: other menus' outside-click close (profile)
+    // must see this click, or two menus stay open at once. The
+    // picker's own document handler already ignores #tabAdd.
     openTabPicker();
   });
   addButton?.addEventListener('keydown', (event) => {
