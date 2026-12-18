@@ -10,11 +10,21 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.skills.conformance import SPEC_URL, template_skill_text
-
 from ..database import get_db
-from .registry import InvocationType, SkillCategory, get_registry
-from .router import get_router
+
+# FIX6-SPEED: registry/router/conformance load on first /skills
+# request, not at startup (main mounts this router eagerly).
+# Helpers keep handler bodies unchanged.
+def get_registry():
+    from .registry import get_registry as _get
+
+    return _get()
+
+
+def get_router():
+    from .router import get_router as _get
+
+    return _get()
 
 router = APIRouter(prefix="/skills", tags=["skills"])
 
@@ -65,6 +75,8 @@ async def list_skills(
 @router.get("/categories")
 async def list_categories():
     """Return all known skill categories."""
+    from .registry import SkillCategory
+
     return [c.value for c in SkillCategory]
 
 
@@ -116,6 +128,7 @@ async def suggest_skills(ctx: dict):
         " ".join(ctx.get("keywords", [])),
     ])
     matches = rg.search(query)
+    from .registry import InvocationType
 
     auto = [s for s in matches if s.invocation in (InvocationType.AUTO, InvocationType.BOTH)]
     user = [s for s in matches if s.invocation == InvocationType.USER]
@@ -298,6 +311,8 @@ async def skill_provenance_review():
 async def skill_template():
     """Return the bundled template-skill SKILL.md — the starting point
     for every new Sangam skill — plus the spec reference URL."""
+    from backend.skills.conformance import SPEC_URL, template_skill_text
+
     return {"skill_md": template_skill_text(), "spec": SPEC_URL}
 
 

@@ -36,7 +36,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from .models import Automation, Notification, WorkflowRun
-from .security_guardrails import audit_row
+# FIX6-SPEED: security_guardrails (31 KB) loads when a notification
+# is recorded, not when the eager bell routes import this module.
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +155,8 @@ async def record_notification_with_created(  # noqa: PLR0913 — db + identity +
             select(Notification).where(Notification.dedup_key == dedup_key)
         )).scalars().first()
         return existing, False
+    from .security_guardrails import audit_row
+
     db.add(audit_row(
         run_id=run_id or dedup_key, user_id=user_id,
         action="notification.recorded",

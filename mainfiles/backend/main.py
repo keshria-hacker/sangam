@@ -202,6 +202,15 @@ def _warm_first_chat_paths(delay_seconds: float = 1.0) -> None:
         _get_encoding_for_model("default")
     except Exception as exc:  # noqa: BLE001
         logger.debug(f"Tokenizer warm-up skipped: {exc}")
+    try:
+        # FIX6-SPEED: tool machinery (builtin registry + executor +
+        # hooks) left the startup import; warm it here, during
+        # welcome/sign-in, so the first tool-capable chat turn does
+        # not pay it inline. Plain chat never waits on this.
+        from .tools import builtin as _builtin_tools  # noqa: F401
+        from .tools import executor as _tool_executor  # noqa: F401
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"Tool warm-up skipped: {exc}")
     logger.debug("First-chat paths warmed")
 
 

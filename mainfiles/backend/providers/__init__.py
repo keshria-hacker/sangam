@@ -22,16 +22,15 @@ from ..response_events import (
     ResponseEventType,
     normalize_error,
 )
-from ..tools import (
-    ToolCall,
-    executor,
-)
-from ..tools import (
-    registry as tool_registry,
-)
-from ..tools.registry import is_tool_retryable
-from ..tools.calculator import arithmetic_tool
+# FIX6-SPEED: light tool submodules only at startup. The executor
+# (+ hooks) and builtin registry population load at tool-use time
+# below; importing them here put ~360 ms of tool machinery on the
+# startup path via backend.llm. ``arithmetic_tool`` was imported
+# and never used here.
 from ..tools.charts import CHART_MIMES, requested_chart_tool
+from ..tools.registry import is_tool_retryable
+from ..tools.registry import registry as tool_registry
+from ..tools.schemas import ToolCall
 
 # Import provider implementations to register them
 from . import (
@@ -795,6 +794,12 @@ async def stream_response_events(
     standard_tools = claude_native or deepseek_native or local_tools or bool(
         model_info and model_info.capabilities and model_info.capabilities.tools
     )
+    if allow_tools:
+        # FIX6-SPEED: builtin tools used to register as a side
+        # effect of importing backend.tools at startup; register
+        # them now, on the first tool-capable turn (idempotent,
+        # import-cached after the first call).
+        from ..tools import builtin as _builtin_tools  # noqa: F401
     while tool_round < MAX_TOOL_ROUNDS:
         tools = None
         # P9-AGENT-LIVE structured fallback state for this round: a
@@ -1122,7 +1127,9 @@ async def stream_response_events(
                                  "so it was not done."),
                         data={"ok": False, "approved": False},
                         error="not approved", is_error=True)
-            executed = await executor.execute_planned(approved_calls) \
+            from ..tools.executor import executor as _tool_executor
+
+            executed = await _tool_executor.execute_planned(approved_calls) \
                 if approved_calls else []
             tool_results = [denied_results.get(i)
                             for i in range(len(tool_calls_to_execute))]
