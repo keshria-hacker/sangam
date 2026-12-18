@@ -589,7 +589,18 @@ def normalize_error(  # noqa: PLR0912
         msg = ("The provider took too long to answer and the request "
                "timed out. Your message is kept — try again, or pick "
                "a faster or local model.")
-    elif isinstance(exc, httpx.NetworkError) or "connection" in lower or "network" in lower:
+    elif isinstance(exc, httpx.NetworkError) or any(
+            phrase in lower for phrase in (
+                "connection error", "connection refused",
+                "connection reset", "connection closed",
+                "connection aborted", "connection terminated",
+                "peer closed", "server disconnected",
+                "remote protocol", "failed to connect",
+                "network error", "network is unreachable",
+                "name or service not known", "nodename nor servname")):
+        # Narrow phrases only: bare "connection" also matches
+        # Sangam's own plain empty-stream wording ("connection ended
+        # before any reply arrived"), which must pass through.
         category = Errteamstegory.NETWORK_ERROR
         retryable = True
         msg = ("Sangam could not reach the provider — check your "
