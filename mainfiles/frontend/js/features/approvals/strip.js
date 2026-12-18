@@ -125,9 +125,8 @@ function wireItem(row, item, refresh) {
       return;
     }
     const { dictateOnce } = await import('../voice/controller.js');
-    showToast({ type: 'info', title: 'Listening — say yes or no',
-      message: 'Tap Answer by voice again when you have finished speaking.' });
-    dictateOnce(async (transcript) => {
+    // FIX6-CHAT: only promise listening once it really started.
+    const started = dictateOnce(async (transcript) => {
       if (row.dataset.stripBusy) return;
       setRowBusy(row, true);
       try {
@@ -143,6 +142,10 @@ function wireItem(row, item, refresh) {
         setRowBusy(row, false);
       }
     });
+    if (started) {
+      showToast({ type: 'info', title: 'Listening — say yes or no',
+        message: 'Tap Answer by voice again when you have finished speaking.' });
+    }
   });
   row.querySelector('[data-strip-always]')?.addEventListener('click', async () => {
     if (row.dataset.stripBusy) return;

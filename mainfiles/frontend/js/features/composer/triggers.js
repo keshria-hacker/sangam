@@ -178,7 +178,7 @@ export function initComposerTriggers(textarea, signal, {
   }, { signal });
 
   textarea.addEventListener('keydown', (e) => {
-    if (e.isComposing || menu.classList.contains('hidden')) return;
+    if (e.isComposing || e.keyCode === 229 || menu.classList.contains('hidden')) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault(); e.stopImmediatePropagation();
       active = (active + 1) % items.length; render();

@@ -1,5 +1,28 @@
 # Sangam changelog
 
+## Fix-and-perfect round 6 — FIX6-CHAT (2026-12-18)
+- Chat/voice/composer hunt, no new features, counts 729/4/0, 27
+  numbered defects: multi-tab draft merge (baseline + versions +
+  tombstones — stale tabs no longer erase/revert/resurrect other
+  tabs' drafts, same-chat conflicts keep both tabs' words,
+  workspace drafts keyed by workspace+chat, pending prompts kept
+  per tab, storage-event live refresh); streaming channels flush
+  in arrival order, pre-start provider errors surface, non-string
+  deltas dropped, flush finalizes honestly; IME guards (composer
+  Escape, slash/trigger 229, format toolbar, voice Escape/dialog/
+  edit, hotkey repeat); queued upload-send cancellable; /spec and
+  pure-open queue behind streaming and never strand attachments;
+  parallel attachment uploads + duplicate skip; paste threshold
+  clamped; regenerate validates before removing the reply; edit
+  preserves exact text; currency is not maths, tilde fences are
+  code, stream paint preserves table/code scroll; speech cleaning
+  omits unclosed fences/HTML/markers; voice approval second tap
+  finishes, dictate-once transcribing says so, hotkey no longer
+  retargets, barge grace restarts each reply; local-model plain
+  error instructions survive guidance; mobile keyboard resizes
+  layout; warm-on-select latch expires. Record
+  `docs/planning/fix6/FIX6-CHAT.md`. Local only, no push.
+
 ## Fix-and-perfect round 5 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice 45, Jarvis 36, screens 11 groups,
   speed 5, reliability 6, security 10, blackbox 1 = 114 numbered

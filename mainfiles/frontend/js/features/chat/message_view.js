@@ -1990,11 +1990,14 @@ function buildMessageNode(msg, {
             showToast({ type: 'info', title: 'Still generating', message: 'Wait for the response to finish before editing.' });
             return;
           }
-          const text = ta.value.trim();
+          // FIX6-CHAT: exact text — trimming destroyed intentional
+          // leading/trailing whitespace (indented code) and made an
+          // unchanged padded message look changed.
+          const text = ta.value;
           // P48-UI41: an empty save silently cancelled the edit
           // and restored the original — the user's clearing looked
           // accepted, then undone. Keep the editor and say why.
-          if (!text) {
+          if (!text.trim()) {
             showToast({ type: 'info', title: 'Message cannot be empty', message: 'Write something, or Cancel to keep the original.' });
             ta.focus();
             return;

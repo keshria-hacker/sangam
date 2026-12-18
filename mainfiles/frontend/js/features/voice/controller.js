@@ -159,6 +159,13 @@ export async function speak(text, node = null) {
 export function cleanForSpeech(text) {
   return String(text || '')
     .replace(/```[\s\S]*?```/g, ' [code omitted] ')
+    // FIX6-CHAT: an unclosed fence (stopped/truncated reply) was
+    // read aloud in full; HTML tags and quote/list markers too.
+    .replace(/```[\s\S]*$/g, ' [code omitted] ')
+    .replace(/~~~[\s\S]*?(?:~~~|$)/g, ' [code omitted] ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -285,16 +292,31 @@ export function getDictState() { return dictState; }
 /** P47-VOICE: dictate one utterance to a callback instead of a
  * field (voice approval yes/no). Same mic/STT path as dictation. */
 export function dictateOnce(callback) {
+  // FIX6-CHAT: tapped again while THIS one-shot recording runs, the
+  // tap finishes it (the approval card says 'tap again when you
+  // have finished') — discarding and re-listening meant voice
+  // approval could never finish from its own button.
+  if (dictState === 'recording' && dictCallback) {
+    dictCallback = callback;
+    stopRecording(false);
+    return true;
+  }
+  if (dictState === 'transcribing' || dictStarting) {
+    showToast({ type: 'info', title: 'Still transcribing',
+      message: 'Wait a moment, then tap Answer by voice again.' });
+    return false;
+  }
   // FIX5-CHAT-VOICE: tapped while dictating into the composer, the
   // old code stopped THAT recording and delivered it there — the
   // callback (approval yes/no) never heard anything. Discard the
   // current take and listen fresh for the callback.
   if (dictState === 'recording') stopRecording(true);
-  if (dictState !== 'idle') return;
+  if (dictState !== 'idle') return false;
   lastBlob = null; // fresh listen intent, not a retry
   dictCallback = callback;
   dictTarget = null;
   void toggleRecording();
+  return true;
 }
 
 /** P16-REF2: dictate into the field you are in (inside Sangam only —
@@ -302,6 +324,13 @@ export function dictateOnce(callback) {
  * P47-VOICE: password/secret fields and data-no-dictation opt-outs
  * are never dictated into. */
 export function dictateIntoFocused() {
+  // FIX6-CHAT: pressed while already recording, the hotkey stops
+  // that take and delivers to its original field — retargeting
+  // first landed the words in whatever field had focus now.
+  if (dictState !== 'idle' || dictStarting) {
+    void toggleRecording();
+    return;
+  }
   const el = document.activeElement;
   const ok = el && !el.disabled && !el.readOnly
     && !el.closest?.('[data-no-dictation]')

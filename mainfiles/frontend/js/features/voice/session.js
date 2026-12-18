@@ -210,6 +210,7 @@ export function initVoiceSession() {
       void startBargeMonitor();
     } else if (state === 'idle') {
       stopBargeMonitor();
+      speakingSince = 0; // FIX6-CHAT: grace restarts each reply
     }
   });
   document.addEventListener('sangam:dictation-interim', (e) => {
@@ -229,8 +230,8 @@ export function initVoiceSession() {
     if (!id || announcedApprovals.has(id)) return;
     announcedApprovals.add(id);
     const prompt = sensitive
-      ? `Approval needed: ${label}. This one needs your tap on Allow or Deny.`
-      : `Approval needed: ${label}. Say yes or no, or tap Allow or Deny.`;
+      ? `Approval needed: ${label || 'a request'}. This one needs your tap on Allow or Deny.`
+      : `Approval needed: ${label || 'a request'}. Say yes or no, or tap Allow or Deny.`;
     setVoiceCaption(prompt);
     // FIX5-CHAT-VOICE: never talk over a spoken reply or a live
     // recording (the mic would transcribe Sangam itself) — the
