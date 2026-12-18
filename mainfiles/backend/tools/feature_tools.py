@@ -2689,15 +2689,17 @@ async def _wf_save_draft(owner_id: str, name: str, definition: dict,
     import secrets
 
     from ..models import Workflow
+    from ..security import try_encrypt_webhook_secret
     from ..token_hash import hash_token
 
     wf = Workflow(
         id=f"wf-{uuid.uuid4().hex[:12]}", user_id=owner_id,
         name=name[:200], definition_json=json.dumps(definition),
         trigger=trigger,
-        # FIX4-SEC: hash at rest, like the HTTP create path.
+        # FIX4-SEC/FIX5-SEC: token hashed, secret encrypted at rest.
+        # The draft secret is never shown; None if no MASTER_KEY.
         webhook_token=hash_token(secrets.token_urlsafe(24)),
-        webhook_secret=secrets.token_urlsafe(24),
+        webhook_secret=try_encrypt_webhook_secret(secrets.token_urlsafe(24)),
         enabled=False, next_run=None,
         created_at=datetime.now(UTC), updated_at=datetime.now(UTC))
     async with AsyncSessionLocal() as db:

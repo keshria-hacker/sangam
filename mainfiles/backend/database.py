@@ -249,7 +249,7 @@ async def _add_missing_columns(conn: Any) -> None:
             "share_visibility":
                 "ALTER TABLE custom_agents ADD COLUMN share_visibility VARCHAR(16) NOT NULL DEFAULT 'private'",
             "share_token":
-                "ALTER TABLE custom_agents ADD COLUMN share_token VARCHAR(48)",
+                "ALTER TABLE custom_agents ADD COLUMN share_token VARCHAR(80)",
         },
         "undo_journal": {
             "updated_at": "ALTER TABLE undo_journal ADD COLUMN updated_at DATETIME",
@@ -454,6 +454,83 @@ async def _add_missing_columns(conn: Any) -> None:
                 existing.add(column.name)
             except Exception:
                 pass
+
+
+async def _protect_legacy_secrets(conn: Any) -> None:
+    """FIX5-SEC: encrypt/hash legacy plaintext secrets at startup.
+
+    ``workflows.webhook_secret`` (HMAC key) and
+    ``custom_agents.share_token`` (bearer link) were plaintext at
+    rest. New writes store ``enc:v1:`` Fernet / ``sha256:`` hash
+    (backend/security.py); this sweep upgrades rows that predate
+    that — including a restored old backup — so plaintext does not
+    linger until first use. Existing signed webhooks and share
+    links keep working: the raw values are unchanged, only their
+    stored form is. Idempotent (prefixed rows are skipped) and
+    best-effort: a missing/invalid MASTER_KEY leaves webhook
+    secrets untouched (the webhook handler still verifies the
+    legacy form and upgrades on first use once a key exists) and
+    never blocks startup. SQLite does not enforce VARCHAR length,
+    so widened values fit existing tables; the Alembic revision
+    widens the declared types for strict databases.
+    """
+    import logging as _logging
+    import re as _re
+
+    from sqlalchemy import text
+
+    from .security import (
+        EncryptionError,
+        encrypt_webhook_secret,
+        hash_share_token,
+    )
+
+    log = _logging.getLogger(__name__)
+    try:
+        rows = (await conn.execute(text(
+            "SELECT id, share_token FROM custom_agents "
+            "WHERE share_token IS NOT NULL "
+            "AND share_token NOT LIKE 'sha256:%'"))).fetchall()
+        if not isinstance(rows, (list, tuple)):
+            rows = []
+        for row_id, stored in rows:
+            if not isinstance(stored, str) or not stored:
+                continue
+            # A bare 64-hex value cannot be a minted raw token
+            # (those are 40 chars); it is already a hash missing
+            # its prefix — prefix it, do not hash the hash.
+            upgraded = ("sha256:" + stored
+                        if _re.fullmatch(r"[0-9a-f]{64}", stored)
+                        else hash_share_token(stored))
+            await conn.execute(
+                text("UPDATE custom_agents SET share_token = :v "
+                     "WHERE id = :id"),
+                {"v": upgraded, "id": row_id})
+    except Exception as exc:  # noqa: BLE001 — never block startup
+        log.warning("Legacy share-token protection skipped: %s", exc)
+    try:
+        rows = (await conn.execute(text(
+            "SELECT id, webhook_secret FROM workflows "
+            "WHERE webhook_secret IS NOT NULL "
+            "AND webhook_secret NOT LIKE 'enc:v1:%'"))).fetchall()
+        if not isinstance(rows, (list, tuple)):
+            rows = []
+        for row_id, stored in rows:
+            if not isinstance(stored, str) or not stored:
+                continue
+            try:
+                upgraded = encrypt_webhook_secret(stored)
+            except EncryptionError:
+                log.warning(
+                    "Legacy webhook secrets left unencrypted: "
+                    "MASTER_KEY is missing or invalid")
+                break
+            await conn.execute(
+                text("UPDATE workflows SET webhook_secret = :v "
+                     "WHERE id = :id"),
+                {"v": upgraded, "id": row_id})
+    except Exception as exc:  # noqa: BLE001 — never block startup
+        log.warning("Legacy webhook-secret protection skipped: %s", exc)
 
 
 async def _rebuild_provider_keys_pk(conn: Any) -> None:
@@ -1144,6 +1221,7 @@ async def init_db() -> None:
             await _create_all_if_needed(conn)
             await _add_missing_columns(conn)
             await _rebuild_provider_keys_pk(conn)
+            await _protect_legacy_secrets(conn)
             await ensure_perf_indexes(conn)
     except Exception as exc:
         # FIX3-REL: a corrupt/non-database file at the DB path used

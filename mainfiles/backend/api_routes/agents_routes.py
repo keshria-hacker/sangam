@@ -79,7 +79,8 @@ from ..models import (
     ProjectFile,
     UploadedFile,
 )
-from .common import router
+from ..security import hash_share_token, is_hashed_share_token
+from .common import public_router, router
 
 ALL_TOOLS = sorted(set(CHAT_AGENT_TOOLS) | set(CODE_AGENT_TOOLS))
 
@@ -561,7 +562,7 @@ async def _record_run_diary(agent_id: str, user_id: str, task: str,
         pass
 
 
-@router.get("/agents/shared/{token}")
+@public_router.get("/agents/shared/{token}")
 async def shared_agent_card(token: str, db: AsyncSession = Depends(get_db)):
     """Public read-only card for a link-shared agent (no sign-in).
 
@@ -569,12 +570,32 @@ async def shared_agent_card(token: str, db: AsyncSession = Depends(get_db)):
     system prompt, tools, skills and knowledge (see share_card).
     Turning sharing off clears the token, so old links die at once.
     """
+    # FIX5-SEC: this route sat on the protected router, whose
+    # bind_tool_owner dependency requires sign-in — the "anyone
+    # with the link" card was unreachable for its recipient (the
+    # test passed only via the client's cookie jar). It now sits
+    # on public_router like the shared-note/chat siblings. The
+    # stored value is sha256:<hex>; a legacy plaintext row still
+    # resolves and is upgraded on first use. Uniform 404 either
+    # way, private no-store headers like the sibling share pages.
     agent = await db.scalar(select(CustomAgent).where(
-        CustomAgent.share_token == token,
+        CustomAgent.share_token == hash_share_token(token),
         CustomAgent.share_visibility == "link"))
     if agent is None:
+        agent = await db.scalar(select(CustomAgent).where(
+            CustomAgent.share_token == token,
+            CustomAgent.share_visibility == "link"))
+        if agent is not None and not is_hashed_share_token(
+                agent.share_token):
+            agent.share_token = hash_share_token(token)
+            await db.commit()
+    if agent is None:
         raise HTTPException(status_code=404, detail="Shared agent not found")
-    return share_card(agent)
+    return JSONResponse(share_card(agent), headers={
+        "Cache-Control": "private, no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Robots-Tag": "noindex, nofollow, noarchive",
+    })
 
 
 @router.get("/agents/skill-graph")
@@ -795,7 +816,11 @@ async def set_agent_share(agent_id: str, payload: ShareIn,
     killing the link just shown. One claimed intent mints once;
     the share path rides shown_once (never stored, so a replay
     cannot re-show it) and different intents serialise on the
-    mutation lock so two rotates cannot both show a live link."""
+    mutation lock so two rotates cannot both show a live link.
+    FIX5-SEC: the token is hashed at rest and shown once; turning
+    sharing on again without rotate returns share_path=None (the
+    existing link still works, it just cannot be re-shown — turn
+    sharing off and on, or rotate, for a fresh link)."""
     agent = await _get_owned(agent_id, current_user.id, db)
     visibility = (payload.visibility or "").strip().lower()
     if visibility not in SHARE_VISIBILITIES:
@@ -808,15 +833,24 @@ async def set_agent_share(agent_id: str, payload: ShareIn,
         async with _AGENT_MUTATION_LOCK:
             fresh = await _get_owned(agent_id, current_user.id, db)
             fresh.share_visibility = visibility
+            raw_token = None
             if visibility == "private":
                 fresh.share_token = None
             elif payload.rotate or not fresh.share_token:
-                fresh.share_token = new_share_token()
+                # FIX5-SEC: only the hash is stored; the raw link
+                # is shown once in this response, like every other
+                # share token. It cannot be re-shown later.
+                raw_token = new_share_token()
+                fresh.share_token = hash_share_token(raw_token)
+            elif not is_hashed_share_token(fresh.share_token):
+                # Legacy plaintext row, sharing already on: show
+                # the existing link this once, then hash it.
+                raw_token = fresh.share_token
+                fresh.share_token = hash_share_token(raw_token)
             await db.commit()
             await db.refresh(fresh)
             shown_once["share_path"] = (
-                f"/api/agents/shared/{fresh.share_token}"
-                if fresh.share_token else None)
+                f"/api/agents/shared/{raw_token}" if raw_token else None)
             return {"agent_id": fresh.id,
                     "visibility": fresh.share_visibility}
 

@@ -56,6 +56,9 @@ from ..contracts import PaginationParams, redact_error_message
 from ..database import get_db
 from ..jsonutil import loads_or
 from ..models import UserPreference, Workflow, WorkflowRun, WorkflowRunEvent
+from ..security import (EncryptionError, decrypt_webhook_secret,
+                        encrypt_webhook_secret, is_encrypted_webhook_secret,
+                        try_encrypt_webhook_secret)
 from ..token_hash import hash_token
 from backend.single_call_once import (
     KeyedIn,
@@ -114,6 +117,29 @@ def _webhook_token_matches(stored: str | None, supplied: str | None) -> bool:
     if len(stored) == 64 and all(c in "0123456789abcdef" for c in stored):
         return secrets.compare_digest(hash_token(supplied), stored)
     return secrets.compare_digest(supplied, stored)
+
+
+def _new_webhook_secret() -> tuple[str, str]:
+    """(raw secret shown once, enc:v1: Fernet stored at rest).
+
+    FIX5-SEC: the HMAC secret was plaintext at rest, so a database
+    or backup leak handed out a live signing key for every
+    workflow. It cannot be hashed — verification needs the raw
+    key — so it is encrypted with MASTER_KEY (the ProviderKey /
+    TOTP pattern). Raises EncryptionError when no usable
+    MASTER_KEY exists: the create path fails closed with the named
+    503 instead of storing plaintext.
+    """
+    raw = secrets.token_urlsafe(24)
+    return raw, encrypt_webhook_secret(raw)
+
+
+def _mint_unshown_webhook_secret() -> str | None:
+    """Encrypted secret for mint paths that never show it
+    (template / bundle import): None when encryption is
+    unavailable — no credential was handed out, so nothing usable
+    is lost and nothing plaintext is stored."""
+    return try_encrypt_webhook_secret(secrets.token_urlsafe(24))
 
 
 # P31-AUTO-AGENT: idempotency on every remaining new-run entry path.
@@ -398,7 +424,7 @@ async def instantiate_template(template_id: str, payload: TemplateIn,
             definition_json=json.dumps(definition), trigger="manual",
             enabled=False,
             webhook_token=_new_webhook_token()[1],
-            webhook_secret=secrets.token_urlsafe(32), )
+            webhook_secret=_mint_unshown_webhook_secret(), )
         db.add(wf)
         await db.commit()
         await db.refresh(wf)
@@ -753,6 +779,7 @@ async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(
 
     async def _produce():
         raw_token, token_hash = _new_webhook_token()
+        raw_secret, stored_secret = _new_webhook_secret()
         wf = Workflow(
             id=f"wf-{uuid.uuid4().hex[:12]}",
             user_id=user.id,
@@ -760,7 +787,7 @@ async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(
             definition_json=json.dumps(payload.definition),
             trigger=payload.trigger,
             webhook_token=token_hash,
-            webhook_secret=secrets.token_urlsafe(24),
+            webhook_secret=stored_secret,
             enabled=payload.enabled,
             next_run=(parse_schedule(payload.trigger)
                       if payload.trigger != "manual"
@@ -771,7 +798,7 @@ async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(
         await db.refresh(wf)
         out = _wf_out(wf)
         shown_once["webhook_token"] = raw_token
-        shown_once["webhook_secret"] = wf.webhook_secret
+        shown_once["webhook_secret"] = raw_secret
         shown_once["webhook_url"] = f"/api/workflows/{wf.id}/webhook?token={raw_token}"
         return out
 
@@ -1464,8 +1491,28 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
     if not authed and wf and wf.webhook_secret:
         sig = request.headers.get("x-sangam-signature", "")
         if sig.startswith("sha256="):
-            expected = _hmac.new(wf.webhook_secret.encode(), raw_body, hashlib.sha256).hexdigest()
-            authed = secrets.compare_digest(sig[len("sha256="):], expected)
+            # FIX5-SEC: stored form is enc:v1: Fernet; a legacy
+            # plaintext row still verifies (back-compat) and is
+            # upgraded on first successful use. A secret that
+            # cannot be decrypted (MASTER_KEY changed) is simply
+            # not authenticated — uniform 404, never a 500 that
+            # confirms the workflow exists.
+            try:
+                raw_secret = decrypt_webhook_secret(wf.webhook_secret)
+            except EncryptionError:
+                raw_secret = None
+            if raw_secret:
+                expected = _hmac.new(
+                    raw_secret.encode(), raw_body,
+                    hashlib.sha256).hexdigest()
+                authed = secrets.compare_digest(
+                    sig[len("sha256="):], expected)
+                if authed and not is_encrypted_webhook_secret(
+                        wf.webhook_secret):
+                    upgraded = try_encrypt_webhook_secret(raw_secret)
+                    if upgraded is not None:
+                        wf.webhook_secret = upgraded
+                        await db.commit()
     if not wf or not authed:
         raise HTTPException(status_code=404, detail="Workflow not found")
     raw_key = (request.headers.get("idempotency-key") or "").strip()
@@ -1583,7 +1630,7 @@ async def import_workflow_bundle(payload: BundleImportIn,
             name=payload.name or name, definition_json=json.dumps(definition),
             # Importing never activates: paused + manual until reviewed.
             trigger="manual", enabled=False, webhook_token=_new_webhook_token()[1],
-            webhook_secret=secrets.token_urlsafe(24), next_run=None)
+            webhook_secret=_mint_unshown_webhook_secret(), next_run=None)
         db.add(wf)
         await db.commit()
         await db.refresh(wf)
