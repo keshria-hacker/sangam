@@ -6657,7 +6657,7 @@ input[type="range"]{accent-color:var(--accent);}
      gutter beside the composer so both centre on one axis. Padding,
      not overflow-y:scroll — overflow clipped the More menu that
      opens above the composer (FIX13 seam, ref4 Tune unreachable). */
-  .composer-wrap{padding-inline:var(--space-8) calc(var(--space-8) + 8px);}
+  .composer-wrap{padding-inline:var(--space-8) calc(var(--space-8) + var(--space-4));}
   .composer{max-width:calc(var(--chat-max-w) - var(--space-8) * 2);
     padding:var(--space-4);}
   .composer-textarea{padding:var(--space-2) var(--space-4);}
@@ -6836,6 +6836,7 @@ input[type="range"]{accent-color:var(--accent);}
   .sidebar-header{padding-inline-end:0;}
   body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="none"]) .sidebar{
     background:var(--surface-panel);}
+}
 /* FIX13-UIWELCOME: welcome/login/account placement + premium pass.
    Standard studied (no branding copied): Claude sign-in split
    composition, 16/24/32 spacing, 16/8 radii; ChatGPT auth one
@@ -6976,3 +6977,72 @@ input[type="range"]{accent-color:var(--accent);}
 }
 /* FIX13 documents/automation/media placement lives in
    css/surfaces.css (async, FIX13 seam). */
+
+/* FIX14-UI: premium reference-based placement (docs/planning/fix14/).
+   Measured before (probe_fix14_ui.py, real backend): the FIX13 seam
+   left an unclosed @media(max-width:900px) above FIX13-UIWELCOME, so
+   on desktop the welcome/login block never applied (login card 460px,
+   inputs/submit 44px at 14/13.33px, Namaste 24px, language select
+   beside its label) while phones got the new geometry. Closing that
+   brace (above) restores the measured FIX13 intent; the rules below
+   reconcile what the seam left in conflict and fix the states
+   FIX13 did not centre. Reference pattern (Claude/ChatGPT/Muse,
+   ranges, no branding copied): composer text >= message text,
+   menus radius 12-16 with 36-44px rows, one menu rhythm, toasts on
+   the 16px inset grid, tabs one height at every desktop width. */
+/* Profile popup: FIX13-UITABS (260px column width, 36px menu rows)
+   and FIX13-UIWELCOME (248px, 40px rows) conflicted; the seam's
+   brace accident silently picked UITABS on desktop and UIWELCOME on
+   phones. One deliberate rhythm now: column width, menu rows,
+   44px on coarse pointers; UIWELCOME header/avatar/padding stay. */
+.profile-popup,.profile-popup-card{width:min(260px,calc(100vw - 20px));}
+.profile-popup-item{min-height:36px;}
+@media (pointer:coarse){.profile-popup-item{min-height:44px;}}
+/* Model name was 12px beside 13px More/Format in the same control
+   row. One control size. (Composer text itself already tracks the
+   user's font-size setting at the reading size — verified 14px at
+   the 14px default, same as the user's own bubble.) */
+.composer-controls .model-selector-btn{font-size:var(--text-sm);}
+/* Slash/trigger menu: radius 10 and browser-default 13.33px rows
+   beside the 14px-radius More/model menus; in short windows its
+   320px could cover the whole composer. Menu radius, chosen type,
+   viewport cap, scrolls inside itself. */
+.slash-menu,.trigger-menu{border-radius:var(--radius-md);
+  max-height:min(320px,calc(100dvh - 180px));}
+.slash-item{font-size:var(--text-sm);line-height:1.45;min-height:40px;}
+/* Attachment chips sat 4px inside the composer's inner edge
+   (file-chips inline padding) with an 8px radius and 12px name
+   beside 13px controls. Chips share the textarea/control edge,
+   card radius, control type; remove target 36px (44 coarse). */
+.file-chips{padding-inline:0;}
+.file-chip{border-radius:var(--radius-12);font-size:var(--text-sm);}
+.file-chip-remove{min-width:36px;min-height:36px;}
+@media (pointer:coarse){.file-chip-remove{min-width:44px;min-height:44px;}}
+/* Toasts floated on a 14px inset with an off-token 11px radius and
+   11px body text. The 16px grid, card radius, readable type;
+   close target already 32px (44 coarse) from earlier rounds. */
+.toast-container{top:var(--space-8);right:var(--space-8);
+  width:min(320px,calc(100vw - var(--space-16)));}
+.toast{border-radius:var(--radius-12);padding:var(--space-6);}
+.toast-icon{width:24px;height:24px;border-radius:var(--radius-sm);}
+.toast-text strong{font-size:var(--text-sm);}
+.toast-text span{font-size:var(--text-meta);}
+/* Tabs dropped to 32px at 641-760px (the 36px rhythm started at
+   761px) while the strip and "+" stayed 36/41px, so the tab floated
+   off the chrome axis at split-screen/200%-zoom widths. */
+@media (min-width:641px) and (max-width:760px){
+  .tab{min-height:36px;font-size:var(--text-sm);}
+  .tab-add{width:36px;height:36px;}
+}
+/* Message/welcome edge vs composer edge at 641-900px: column
+   padding 14px put the reading edge 2px left of the composer while
+   the right edges matched. Asymmetric inline padding (16 start /
+   14 end, logical so RTL mirrors) puts both edges on the composer
+   grid; desktop >=901px already shared the edge. */
+@media (min-width:641px) and (max-width:900px){
+  .chat-column{padding-inline-start:var(--space-8);
+    padding-inline-end:var(--space-7);}
+}
+/* Settings sub-navigation chips kept 36px on coarse pointers
+   beside 44px categories. One touch floor. */
+@media (pointer:coarse){.sp-subnav-chip{min-height:44px;}}
