@@ -9,7 +9,9 @@ import { showConfirmDialog } from '../../shared/confirm.js';
 import { STORAGE_KEYS } from '../../shared/constants.js';
 import { initSettingsAccount, setSetting } from '../../shared/settings_store.js';
 import { t } from '../../shared/i18n.js';
-import { initWelcomePanel, markKnownUser, storedWelcomeLang } from './welcome.js';
+// FIX18-SPEED: the welcome panel lazy-loads (see initializeAuth);
+// only its tiny storage helpers are eager, via welcome_store.js.
+import { isReturningUser, markKnownUser, storedWelcomeLang } from './welcome_store.js';
 import { openSettings } from '../settings/open.js';
 import { restoreWorkspaceSession } from '../tabs/tabs.js';
 import { clearDraftRecoveryForLogout, initDraftRecovery } from '../chat/draft_recovery.js';
@@ -438,6 +440,14 @@ export async function initializeAuth() {
   // Show loading overlay
   elements.authOverlay.setAttribute('aria-labelledby', 'authLoadingText');
   showAuthOverlay();
+  // FIX18-SPEED: first-run / signed-out visitors will see the welcome
+  // panel — start its download now, in parallel with the status
+  // probe, so first paint is unchanged. A returning user (known-user
+  // mark set) most likely has a live session and never downloads it;
+  // if the session has expired it loads on demand below instead.
+  const welcomePromise = isReturningUser()
+    ? null
+    : import('./welcome.js').catch(() => null);
   elements.authLoading.classList.remove('hidden');
   elements.authLoadingRetry.classList.add('hidden');
   elements.authLoadingText.classList.remove('auth-loading-text--done');
@@ -544,9 +554,18 @@ export async function initializeAuth() {
   // language, Begin — no fields); click/tap/Enter shows sign-in with
   // the language carried through. Greeting off = plain sign-in. A
   // device warning must be seen at once, so it starts at sign-in.
-  _welcomeFlow = initWelcomePanel(elements.authForm, {
-    registering, startAtSignin: Boolean(deviceDetail),
-  });
+  const welcomeModule = await (welcomePromise
+    ?? import('./welcome.js').catch(() => null));
+  if (welcomeModule) {
+    _welcomeFlow = welcomeModule.initWelcomePanel(elements.authForm, {
+      registering, startAtSignin: Boolean(deviceDetail),
+    });
+  } else {
+    // Panel files unreachable (stale copy): plain sign-in still works.
+    _welcomeFlow = null;
+    document.getElementById('authWelcomeStage')?.classList.add('hidden');
+    document.getElementById('authSigninStage')?.classList.remove('hidden');
+  }
   const paintAuthWords = () => {
     elements.authTitle.textContent = t(registering ? 'welcome_create_account' : 'welcome_sign_in');
     elements.authSubmit.textContent = t(registering ? 'welcome_create' : 'welcome_signin_btn');
