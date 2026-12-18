@@ -11,6 +11,20 @@ import { apiFetch, apiPost } from '../../shared/http.js';
 import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 
+// FIX7-SCREENS: the local-edit and ref2 panels both ask what this
+// computer can do when Media opens — one shared answer (in-flight
+// plus a short window, so installing an engine still shows up on a
+// later open) instead of two identical requests on a phone.
+let capsCache = null;
+function mediaCapabilities() {
+  if (!capsCache || Date.now() - capsCache.at > 15000) {
+    const promise = apiFetch('/media-edit/capabilities').then((r) => r.json());
+    capsCache = { at: Date.now(), promise };
+    promise.catch(() => { if (capsCache?.promise === promise) capsCache = null; });
+  }
+  return capsCache.promise;
+}
+
 
 // P24-UI17: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking a file clears it.
@@ -209,7 +223,7 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
   // operation while capabilities load — or after they fail to load.
   runBtn.disabled = true;
   status.textContent = 'Checking local editing on this computer…';
-  apiFetch('/media-edit/capabilities').then((r) => r.json()).then((caps) => {
+  mediaCapabilities().then((caps) => {
     if (!panel.isConnected) return;
     opSel.innerHTML = (caps.operations || []).map((op) =>
       `<option value="${escapeHtml(op.id)}" data-note="${escapeHtml(op.note)}">${escapeHtml(op.label)}</option>`).join('');
@@ -583,7 +597,7 @@ function renderRef2Panel(bodyEl, panel, goTrack) {
   const status = panel.querySelector('[data-r2-status]');
   const fetchBtn = panel.querySelector('[data-r2-fetch]');
   const storyBtn = panel.querySelector('[data-r2-story]');
-  apiFetch('/media-edit/capabilities').then((r) => r.json()).then((caps) => {
+  mediaCapabilities().then((caps) => {
     if (!panel.isConnected) return;
     panel.querySelector('[data-r2-fetch-note]').textContent =
       caps.fetch_url?.note || '';

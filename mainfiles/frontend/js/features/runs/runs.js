@@ -277,7 +277,7 @@ export function renderRunsTab(bodyEl) {
       </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title" id="qualityTitle">Quality loop</h3></div>
-        <div id="qualityLoop" role="region" aria-labelledby="qualityTitle"><p class="settings-hint">Loading…</p></div>
+        <div id="qualityLoop" role="region" aria-labelledby="qualityTitle"><p class="settings-hint">Quality checks load when you scroll here.</p></div>
       </div>
       <!-- P4-A4 (F-P2-33): the runs themselves first; the cross-links are a
            footer, not the top of the page. (F-P2-34): no tautologies — the
@@ -474,7 +474,20 @@ export function renderRunsTab(bodyEl) {
         qualityEl.querySelector('[data-quality-retry]')?.addEventListener('click', loadQuality);
       });
     };
-    loadQuality();
+    // FIX7-SCREENS: the quality panel sits far below the fold and
+    // fired 4 requests on every Activity open (12 total — slow on a
+    // phone). Load it when it approaches the viewport instead; the
+    // placeholder above reserves its place in plain words.
+    if (typeof IntersectionObserver === 'function') {
+      const watcher = new IntersectionObserver((entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        watcher.disconnect();
+        if (qualityEl.isConnected) loadQuality();
+      }, { rootMargin: '600px' });
+      watcher.observe(qualityEl);
+    } else {
+      loadQuality();
+    }
   }
   return snapshot.dispose;
 }
@@ -606,7 +619,7 @@ async function submitCrewRun(bodyEl, form) {
   const crewSplit = bodyEl.querySelector('#crewSplit');
   if (crewStart) crewStart.disabled = true;
   if (crewSplit) crewSplit.disabled = true;
-  crewStatusText(bodyEl, 'Starting crew run — worktrees are created first, then the workers start…');
+  crewStatusText(bodyEl, 'Starting crew run — separate copies are made first, then the workers start…');
   try {
     const crew = await (await apiPost('/crew/runs', {
       task, repo, subtasks: subtasks.length ? subtasks : null,
@@ -926,7 +939,7 @@ function crewWorkerHtml(crew, worker) {
     ? (cleanup.removed
       ? `${escapeHtml(wt.rel || wt.path)} — removed after merge`
       : `${escapeHtml(wt.rel || wt.path)} (branch ${escapeHtml(wt.branch || '')})`)
-    : 'no worktree';
+    : 'no separate copy';
   const diff = worker.diff || {};
   const files = Array.isArray(diff.files) ? diff.files : [];
   const notes = Array.isArray(worker.review_notes) ? worker.review_notes : [];
@@ -1015,7 +1028,7 @@ async function submitCrewReview(bodyEl, crewId, workerId) {
     const rejected = (data.rejected || []).length;
     crewStatusText(bodyEl, data.deduplicated
       ? 'Review note already landed — not added or run again.'
-      : `Review note: ${kept} kept, ${rejected} rejected${data.reran ? ' — worker re-ran in its worktree.' : '.'}`);
+      : `Review note: ${kept} kept, ${rejected} rejected${data.reran ? ' — worker re-ran in its separate copy.' : '.'}`);
     if (rejected) {
       showToast({ type: 'info', title: 'Review note rejected', message: 'The line is not a changed line in the worker diff.' });
     }

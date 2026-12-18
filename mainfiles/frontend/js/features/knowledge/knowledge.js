@@ -613,6 +613,11 @@ export async function renderKnowledgeTab(bodyEl) {
     const status = bodyEl.querySelector('#knPinStatus');
     const text = input.value.trim();
     if (!text) { status.textContent = 'Enter a fact to pin.'; input.focus(); return; }
+    // FIX7-SCREENS: one pin in flight — a double Enter/tap created
+    // the same pinned fact twice.
+    const pinBtn = event.target.querySelector('[type="submit"]');
+    if (pinBtn?.disabled) return;
+    if (pinBtn) pinBtn.disabled = true;
     status.textContent = 'Pinning fact…';
     try {
       const res = await apiFetch('/memory', {
@@ -628,6 +633,8 @@ export async function renderKnowledgeTab(bodyEl) {
       loadMemories(bodyEl);
     } catch (err) {
       status.textContent = `Could not pin fact: ${err.message}`;
+    } finally {
+      if (pinBtn) pinBtn.disabled = false;
     }
   });
   // R-18: the export description lives on the Export button it describes.

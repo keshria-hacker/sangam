@@ -395,6 +395,10 @@ async function wireTeamMailboxBoard(bodyEl) {
     const subject = section.querySelector('#tmSubject').value.trim();
     const body = section.querySelector('#tmBody').value.trim();
     if (!id || !to || !body) return;
+    // FIX7-SCREENS: one send in flight — a double tap sent twice.
+    const sendBtn = event.target.querySelector('[type="submit"]');
+    if (sendBtn?.disabled) return;
+    if (sendBtn) sendBtn.disabled = true;
     sendStatus.textContent = '';
     try {
       await (await apiFetch(`/teams/${encodeURIComponent(id)}/mailbox/messages`, {
@@ -407,6 +411,8 @@ async function wireTeamMailboxBoard(bodyEl) {
       sendStatus.textContent = 'Message sent.';
     } catch (err) {
       sendStatus.textContent = `Could not send: ${err?.message || err}`;
+    } finally {
+      if (sendBtn) sendBtn.disabled = false;
     }
   });
   taskForm.addEventListener('submit', async (event) => {
@@ -414,6 +420,9 @@ async function wireTeamMailboxBoard(bodyEl) {
     const id = teamId();
     const title = section.querySelector('#tmTaskTitle').value.trim();
     if (!id || !title) return;
+    const taskBtn = event.target.querySelector('[type="submit"]');
+    if (taskBtn?.disabled) return;
+    if (taskBtn) taskBtn.disabled = true;
     boardStatus.textContent = '';
     try {
       await (await apiFetch(`/teams/${encodeURIComponent(id)}/board/tasks`, {
@@ -424,6 +433,8 @@ async function wireTeamMailboxBoard(bodyEl) {
       await loadBoard();
     } catch (err) {
       boardStatus.textContent = `Could not add task: ${err?.message || err}`;
+    } finally {
+      if (taskBtn) taskBtn.disabled = false;
     }
   });
   section.querySelector('#tmRestart')?.addEventListener('click', async (event) => {

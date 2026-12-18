@@ -429,19 +429,19 @@ function renderSkills(wrap, state) {
       <h3><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Skill recommendations and repository inventory</h3>
       <div id="libRecommend" class="lib-section"><p class="settings-hint">Loading recommendations…</p></div>
       <div id="libStackSuggest" class="lib-section">
-        <h4>Stack suggestions for this workspace</h4>
+        <h4>Suggested skills for this workspace</h4>
         <p class="settings-hint">Suggest-only — nothing installs until you click Install.</p>
-        <button class="btn-secondary btn-sm" id="libStackDetectBtn" type="button">Detect stack</button>
+        <button class="btn-secondary btn-sm" id="libStackDetectBtn" type="button">Check my tools</button>
         <div id="libStackResult" role="status"></div>
       </div>
       <div id="libDiscovery" class="lib-section"><p class="settings-hint">Loading discovered skills…</p></div>
       <details class="advanced-section" data-lib-advanced>
         <summary>Advanced skill tools</summary>
         <div class="lib-section">
-          <h4>Install dry-run preview</h4>
-          <p class="settings-hint">Preview a local skill directory (server path) without writing anything.</p>
-          <input class="provider-key-input" id="libDryRunSource" placeholder="Server path to a skill directory" aria-label="Dry-run source path">
-          <button class="btn-secondary btn-sm" id="libDryRunBtn" type="button">Dry-run preview</button>
+          <h4>Preview an install first</h4>
+          <p class="settings-hint">Look at a skill folder on this computer before installing — nothing is written.</p>
+          <input class="provider-key-input" id="libDryRunSource" placeholder="Folder path on this computer" aria-label="Skill folder to preview">
+          <button class="btn-secondary btn-sm" id="libDryRunBtn" type="button">Preview first (nothing installed)</button>
           <div id="libDryRunResult"></div>
         </div>
       </details>
@@ -1088,7 +1088,7 @@ function wireDryRunPreview(wrap) {
       out.innerHTML = `<p class="settings-hint">Would install ${escapeHtml(data.name)} (${data.file_count} files) to ${escapeHtml(data.destination)} — nothing written.</p>
         <ul class="lib-risks">${data.files.map((f) => `<li>${escapeHtml(f.path)} — ${escapeHtml(String(f.sha256).slice(0, 12))}… (${f.size} bytes)</li>`).join('')}</ul>`;
     } catch (err) {
-      out.innerHTML = `<p class="team-error">Dry-run failed: ${escapeHtml(err?.message || String(err))}</p>`;
+      out.innerHTML = `<p class="team-error">Preview failed: ${escapeHtml(err?.message || String(err))}</p>`;
     } finally {
       btn.disabled = false;
     }

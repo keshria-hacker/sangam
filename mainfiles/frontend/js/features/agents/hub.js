@@ -31,6 +31,19 @@ function markInvalid(field) {
 // hand retry after a lost response replays instead of duplicating
 // the agent or minting a second share link. Rotated after any
 // definitive answer.
+// FIX7-SCREENS: My agents and the delegate picker both load the
+// agent list when Work opens — share one in-flight answer instead
+// of two identical requests. Only the in-flight window is shared,
+// so a create/edit reload always reads fresh.
+let agentsInFlight = null;
+function fetchAgents() {
+  if (!agentsInFlight) {
+    agentsInFlight = apiFetch('/agents').then((r) => r.json())
+      .finally(() => { agentsInFlight = null; });
+  }
+  return agentsInFlight;
+}
+
 const agentIntents = new Map();
 function agentIntentKey(scope) {
   if (!agentIntents.has(scope)) {
@@ -147,8 +160,7 @@ async function wireDelegatePanel(bodyEl) {
   }
 
   try {
-    const res = await apiFetch('/agents');
-    const data = await res.json();
+    const data = await fetchAgents();
     const agents = Array.isArray(data) ? data : (data.agents || []);
     select.innerHTML = agents.length
       ? agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')
@@ -952,7 +964,7 @@ function openBuilder4(bodyEl) {
 async function loadMine(bodyEl) {
   const wrap = bodyEl.querySelector('#hubMine');
   try {
-    const agents = await (await apiFetch('/agents')).json();
+    const agents = await fetchAgents();
     rememberCount('my-agents', Array.isArray(agents) ? agents.length : 0);
     if (!agents.length) {
       // REF-9 (M-P29, principle 4): the empty state names the job and
