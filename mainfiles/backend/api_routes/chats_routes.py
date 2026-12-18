@@ -598,6 +598,25 @@ async def _existing_import_fingerprints(db: AsyncSession, user_id: str, fingerpr
     return set(rows)
 
 
+def _sangam_transcript_fingerprint(transcript) -> str:
+    """Content identity for a Sangam transcript (FIX11-E2E).
+
+    Foreign imports already dedupe by fingerprint; a Sangam export
+    re-imported twice duplicated the conversation in history. Same
+    recipe as foreign_chat_import (title + ordered role/content), so
+    an edited transcript is a different fingerprint and imports as a
+    new chat, while the same file never duplicates.
+    """
+    digest = sha256()
+    digest.update((transcript.conversation.title or "").strip().encode("utf-8"))
+    for message in transcript.messages:
+        digest.update(b"\0")
+        digest.update(message.role.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(message.content.encode("utf-8"))
+    return digest.hexdigest()
+
+
 @router.post("/chats/import/preview")
 async def preview_chat_import(
     request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
@@ -605,10 +624,14 @@ async def preview_chat_import(
     """Count what an import file holds, without writing anything (P7-1)."""
     kind, parsed = _parse_import_file(await _read_import_body(request))
     if kind == "sangam":
+        fingerprint = _sangam_transcript_fingerprint(parsed)
+        existing = await _existing_import_fingerprints(
+            db, current_user.id, [fingerprint])
         return {
             "format": "sangam", "label": "Sangam conversation",
             "conversation_count": 1, "message_count": len(parsed.messages),
-            "duplicate_count": 0, "skipped_empty": 0,
+            "duplicate_count": 1 if fingerprint in existing else 0,
+            "skipped_empty": 0,
             "titles": [parsed.conversation.title or "Imported conversation"],
         }
     fingerprints = [c.fingerprint for c in parsed.conversations]
@@ -757,6 +780,22 @@ async def _import_foreign(db, request, current_user, parsed) -> dict:
     }
 
 
+async def _sangam_import_identity(db, user_id, transcript, legacy):
+    """(fingerprint, duplicate-response-or-None) for a Sangam import."""
+    fingerprint = _sangam_transcript_fingerprint(transcript)
+    if legacy:
+        return fingerprint, None
+    existing = await db.scalar(select(Chat).where(
+        Chat.owner_id == user_id,
+        Chat.import_fingerprint == fingerprint))
+    if existing is None:
+        return fingerprint, None
+    return fingerprint, {"id": existing.id, "title": existing.title,
+                         "model": existing.model,
+                         "message_count": len(transcript.messages),
+                         "deduplicated": True, "duplicate_count": 1}
+
+
 @router.post("/chats/import", status_code=201)
 async def import_chat_transcript(
     request: Request, db: AsyncSession = Depends(get_db), current_user=Depends(get_current_user),
@@ -824,9 +863,16 @@ async def import_chat_transcript(
         # and is never treated as cross-install identity). An old export
         # with no provenance imports importer-owned, exactly as before.
         legacy = provenance_is_legacy(source.provenance)
+        # FIX11-E2E: re-importing the same Sangam export must not
+        # duplicate history (foreign imports already dedupe).
+        fingerprint, duplicate = await _sangam_import_identity(
+            db, current_user.id, transcript, legacy)
+        if duplicate is not None:
+            return duplicate
         chat = Chat(title=source.title.strip() or "Imported conversation",
                     owner_id=None if legacy else current_user.id,
                     model=source.model, created_at=created_at, updated_at=now,
+                    import_source="sangam", import_fingerprint=fingerprint,
                     use_saved_memory=await new_chat_uses_saved_memory(db, current_user.id, request))
         db.add(chat)
         await db.flush()
