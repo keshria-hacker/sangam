@@ -35,6 +35,7 @@ No frontend change. Synthetic secrets only; no network.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import io
 import os
 import struct
@@ -537,10 +538,8 @@ def test_skill_package_archive_actual_cap(tmp_path):
     # streaming path handles a lying header without extractall.
     # A member whose CRC/size lie must surface as a plain refusal
     # or a clean install — never a silent partial tree.
-    try:
+    with contextlib.suppress(ValueError):
         install_package_archive(archive, packs_root=tmp_path / "packs")
-    except ValueError:
-        pass
 
 
 # ------------------------------------------------------------ 8. races

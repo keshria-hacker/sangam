@@ -219,7 +219,8 @@ def test_frontend_office_surface():
                    "Project report slides", "Insert table",
                    "Handout (PDF, 2 slides a page)"):
         assert needle in hub, needle
-    css = (_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+    css = ((_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+           + (_ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8"))
     assert ".sheet-chart" in css and ".sheet-frozen" in css
 
 

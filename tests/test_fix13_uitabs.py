@@ -31,7 +31,7 @@ def test_toggle_on_chrome_axis_and_logical():
     assert "inset-inline-start:calc(var(--sidebar-w) - var(--space-5) - 40px)" in BLOCK
     assert "transition:inset-inline-start" in BLOCK
     # Closed: toggle joins the tab-strip row, strip reserves its place.
-    assert ".app-shell.sidebar-closed .tab-strip{padding-inline-start:56px;}" in BLOCK
+    assert ".app-shell.sidebar-closed .tab-strip{padding-inline-start:calc(var(--space-24) + var(--space-4));}" in BLOCK  # =56px, tokenised seam
     assert ".app-shell.sidebar-closed .sidebar-toggle{left:auto;" in BLOCK
     # Coarse 44px toggle keeps the same right edge.
     assert "calc(var(--sidebar-w) - var(--space-5) - 44px)" in BLOCK
@@ -45,7 +45,9 @@ def test_tab_strip_one_centre_line():
 
 
 def test_sidebar_column_rhythm():
-    assert ".new-chat-btn{min-height:40px;font-size:var(--text-body)" in BLOCK
+    # Seam folded the override into the single base definition
+    # (D-POL-18); values unchanged, checked in the whole sheet.
+    assert "min-height:40px;" in CSS and "font-size:var(--text-body); margin-bottom" in CSS
     assert ".sidebar .new-chat-btn{min-height:44px;}" in BLOCK  # coarse
     assert ".sidebar-search{padding:var(--space-1) var(--space-2)" in BLOCK
     # Rows end on the column edge; scrollbar at the sidebar edge.

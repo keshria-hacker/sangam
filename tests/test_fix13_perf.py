@@ -490,6 +490,6 @@ def test_first_load_budget_and_no_dead_import():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    # FIX13 seam measured 448,750 merged (was 462,211 before the
+    # FIX13 seam measured 448,843 merged (was 462,211 before the
     # seam; surface CSS lazy-loads async, budget 455,000).
     assert source_gz <= 450_200, source_gz

@@ -50,7 +50,18 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CSS = ROOT / "mainfiles/frontend/css/style.css"
+class _ShippedCss:
+    """style.css + surfaces.css in cascade order (FIX13 seam split:
+    surface styles lazy-load async; the audit covers all shipped CSS,
+    line numbers are in the concatenated sheet)."""
+
+    def read_text(self, encoding="utf-8"):
+        base = ROOT / "mainfiles/frontend/css"
+        return ((base / "style.css").read_text(encoding=encoding)
+                + (base / "surfaces.css").read_text(encoding=encoding))
+
+
+CSS = _ShippedCss()
 CONSTANTS_JS = ROOT / "mainfiles/frontend/js/shared/constants.js"
 KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 
@@ -163,7 +174,11 @@ KNOWLEDGE_JS = ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js"
 # FIX3 seam re-base: fix-round CSS insertions shifted preview/QR/OLED
 # lines +1 and scrims after 2938 +1; same literals/values, hex total
 # still 138, rgba total still 97, verified by scanning.
-TOKEN_RANGES = [(18, 140), (143, 210), (213, 284), (389, 394), (474, 481), (1831, 1839), (2026, 2043), (5395, 5395)]  # FIX7 seam: measured (+2 vs pin)
+# FIX13 seam re-base: shipped CSS = style.css + surfaces.css; ranges
+# re-scanned (exact brace spans). Token blocks added since FIN-4
+# (swatch teal, prefers-contrast text, print, code-theme) are ranges
+# now; outside them only the same 11 waived hex / 9 scrims remain.
+TOKEN_RANGES = [(17, 143), (146, 214), (217, 289), (395, 400), (482, 492), (1841, 1849), (2036, 2049), (4894, 4894), (6357, 6357), (6377, 6399)]
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{3,8}\b")
 RGBA_RE = re.compile(r"rgba?\([^)]*\)")
@@ -239,17 +254,17 @@ def _contrast(a, b):
 # (verified by scan; preview/QR lines also -1 for a duplicate-rule
 # deletion in the same fix).
 WAIVED_HEX = [  # FIX7 seam re-base: same 11 literals, FIX7 CSS +2 lines. P49 milestone re-base: same 11 literals; P49 CSS moved diagram +2, preview frames 4452->4456, 4453->4457 and QR 4955->4959 (the #fff is the pre-existing D-FIN-4-2 waived literal, not new)
-    (766, "#fff"),    # D-FIN-4-4 gallery overlay glyph
-    (1874, "#fff"),   # D-FIN-4-1 diagram canvas
-    (1874, "#222"),   # D-FIN-4-1 diagram text
-    (1882, "#222"),   # D-FIN-4-1 diagram text fill
-    (1883, "#e7edf5"),  # D-FIN-4-1 diagram node fill
-    (1883, "#556781"),  # D-FIN-4-1 diagram strokes
-    (1884, "#556781"),  # D-FIN-4-1 diagram edge strokes
-    (1885, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (4459, "#fff"),   # D-FIN-4-2 HTML preview frame
-    (4460, "#fff"),   # D-FIN-4-2 React preview frame
-    (4962, "#fff"),   # D-FIN-4-3 QR quiet zone
+    (775, "#fff"),    # D-FIN-4-4 gallery overlay glyph
+    (1884, "#fff"),   # D-FIN-4-1 diagram canvas
+    (1884, "#222"),   # D-FIN-4-1 diagram text
+    (1892, "#222"),   # D-FIN-4-1 diagram text fill
+    (1893, "#e7edf5"),  # D-FIN-4-1 diagram node fill
+    (1893, "#556781"),  # D-FIN-4-1 diagram strokes
+    (1894, "#556781"),  # D-FIN-4-1 diagram edge strokes
+    (1895, "#556781"),  # D-FIN-4-1 diagram marker fill
+    (7365, "#fff"),   # D-FIN-4-2 HTML preview frame (surfaces.css)
+    (7366, "#fff"),   # D-FIN-4-2 React preview frame (surfaces.css)
+    (4462, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
 
@@ -274,11 +289,11 @@ def test_tokenised_sites_use_text_primary():
     assert "#fff" not in m.group(0)
 
 
-def test_hex_total_is_138_after_tokenisation():
+def test_hex_total_is_173_after_tokenisation():
     # 119 at base (plan §1.3, re-measured) minus the 2 tokenised literals
     # plus FIN-3's 6 swatch hex values inside the token block.
     total = sum(len(HEX_RE.findall(line)) for line in _lines())
-    assert total == 138, f"{total} hex literals (expected 138)"  # P6-B: +10 HC tokens; P7-11b: +5 OLED
+    assert total == 173, f"{total} hex literals (expected 173)"  # FIX13 seam re-scan: token blocks added since FIN-4 (print/code-theme/HC/OLED/swatch), same 11 waived outside
 
 
 def test_no_hex_outside_token_blocks_except_waived():
@@ -309,24 +324,24 @@ def test_no_hex_outside_token_blocks_except_waived():
 # 2977->2982, 2987->2992; values identical, rgba total still 93.
 # P8-FIX-3: same 8 scrims, same values, Phase 8 line shifts only.
 WAIVED_SCRIMS = [  # FIX7 seam re-base: same 9 scrims, +2 lines. P49 milestone re-base: same 9 scrims/values; P49 CSS moved sidebar 1117->1119, compare 1295->1297, preview 2934->2938, modal 3114->3118, confirm 3259->3263, devices 3269->3273, slide 4443->4447
-    (761, "rgba(0,0,0,.6)"),    # gallery gradient
-    (766, "rgba(0,0,0,.5)"),    # gallery icon button
-    (1121, "rgba(10,10,12,.6)"),  # sidebar scrim
-    (1299, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
-    (2941, "rgba(0,0,0,.55)"),   # file-preview dialog backdrop
-    (3121, "rgba(10,10,12,.6)"),  # modal overlay
-    (3266, "rgba(10,10,12,.6)"),  # confirm overlay
-    (3276, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
-    (4450, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES)
+    (770, "rgba(0,0,0,.6)"),    # gallery gradient
+    (775, "rgba(0,0,0,.5)"),    # gallery icon button
+    (1131, "rgba(10,10,12,.6)"),  # sidebar scrim
+    (1309, "rgba(0,0,0,.55)"),   # chat-compare dialog backdrop
+    (2953, "rgba(0,0,0,.55)"),   # file-preview dialog backdrop
+    (3133, "rgba(10,10,12,.6)"),  # modal overlay
+    (3278, "rgba(10,10,12,.6)"),  # confirm overlay
+    (3288, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
+    (7356, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES, surfaces.css)
 ]
 
 
-def test_rgb_total_is_97():
+def test_rgb_total_is_106():
     # Was 95 at FIN-4; the polish round consolidated one focus rule
     # (background + inset box-shadow rgba -> a single box-shadow rgba),
     # removing 2 token-derived rgba() occurrences. No scrim changed.
     total = sum(len(RGBA_RE.findall(line)) for line in _lines())
-    assert total == 97, f"{total} rgb()/rgba() occurrences (expected 97)"  # P6-B: HC focus ring; P10: slide-present scrim; P38: +2 token-derived (composer/tab-bar tint)
+    assert total == 106, f"{total} rgb()/rgba() occurrences (expected 106)"  # FIX13 seam re-scan of shipped CSS  # P6-B: HC focus ring; P10: slide-present scrim; P38: +2 token-derived (composer/tab-bar tint)
 
 
 def test_numeric_rgba_outside_token_blocks_is_only_the_waived_scrims():
@@ -395,5 +410,5 @@ def test_card_radius_split_distribution_is_pinned():
     # deleted with the sidebar collapse removal in the 2026-12-09
     # sidebar-minimal round.)
     text = CSS.read_text(encoding="utf-8")
-    assert text.count("var(--radius-10)") == 28  # P7-19: +4; P8: +1; P10: +3; P11: +2; P12: +1; P15: +1 review card; P17: +1 plan review card; P38 milestone: +1 composer square radius tokenised
-    assert text.count("var(--radius-12)") == 14  # P7-19: +3 tokenised P7 surfaces; FIX3 seam re-base: +1 tokenised site in fix rounds, verified by scan
+    assert text.count("var(--radius-10)") == 42  # FIX13 UI surfaces tokenised radii (was 28)  # P7-19: +4; P8: +1; P10: +3; P11: +2; P12: +1; P15: +1 review card; P17: +1 plan review card; P38 milestone: +1 composer square radius tokenised
+    assert text.count("var(--radius-12)") == 35  # FIX13 UI surfaces tokenised radii (was 14)  # P7-19: +3 tokenised P7 surfaces; FIX3 seam re-base: +1 tokenised site in fix rounds, verified by scan

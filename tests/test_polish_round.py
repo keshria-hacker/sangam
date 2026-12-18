@@ -9,7 +9,16 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CSS = ROOT / "mainfiles/frontend/css/style.css"
+class _ShippedCss:
+    """style.css + surfaces.css in cascade order (FIX13 seam split)."""
+
+    def read_text(self, encoding="utf-8"):
+        base = ROOT / "mainfiles/frontend/css"
+        return ((base / "style.css").read_text(encoding=encoding)
+                + (base / "surfaces.css").read_text(encoding=encoding))
+
+
+CSS = _ShippedCss()
 JS = ROOT / "mainfiles/frontend/js"
 INDEX = ROOT / "mainfiles/frontend/index.html"
 BACKEND = ROOT / "mainfiles/backend"

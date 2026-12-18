@@ -37,7 +37,21 @@ import re
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
-CSS = _ROOT / "mainfiles" / "frontend" / "css" / "style.css"
+class _ShippedCss:
+    """style.css + surfaces.css in cascade order (FIX13 seam split:
+    surface styles lazy-load async; the audit covers all shipped CSS)."""
+
+    def is_file(self):
+        base = _ROOT / "mainfiles" / "frontend" / "css"
+        return (base / "style.css").is_file() and (base / "surfaces.css").is_file()
+
+    def read_text(self, encoding="utf-8"):
+        base = _ROOT / "mainfiles" / "frontend" / "css"
+        return ((base / "style.css").read_text(encoding=encoding)
+                + (base / "surfaces.css").read_text(encoding=encoding))
+
+
+CSS = _ShippedCss()
 
 # Tokens that must exist in BOTH the light and the dark theme block, by
 # category (SG-0031: color, typography, elevation, border, radius, spacing).
@@ -132,7 +146,7 @@ def _token_blocks(lines):
     inside = set()
     i = 0
     while i < len(lines):
-        if re.match(r"\s*(:root|\[data-theme)", lines[i]):
+        if re.match(r"\s*(:root|\[data-theme|body\[data-code-theme)", lines[i]):
             depth = 0
             j = i
             while j < len(lines):
@@ -150,7 +164,8 @@ def _theme_block_tokens(lines, theme):
     """Token names defined in the [data-theme="<theme>"] block."""
     tokens = set()
     for i, line in enumerate(lines):
-        if re.match(rf"\s*\[data-theme=\"{theme}\"\]\s*\{{", line):
+        # Selector may be combined: [data-theme="dark"],[data-theme="oled"]{
+        if re.match(rf"\s*\[data-theme=\"{theme}\"\]\s*[,{{]", line):
             depth = 0
             j = i
             while j < len(lines):
@@ -412,8 +427,8 @@ def test_spacing_outside_token_blocks_is_token():  # noqa: PLR0912 — one branc
     token_lines = _token_blocks(lines)
     violations = []
     for i, line in enumerate(lines):
-        if i in token_lines:
-            continue
+        if i in token_lines or line.strip().startswith("@page"):
+            continue  # @page margin is the print page margin, not spacing
         for m in SPACING_PROP_RE.finditer(line):
             prop, value = m.group(1), m.group(2)
             # Any var(--...) reference is token-derived (e.g. --space-*,

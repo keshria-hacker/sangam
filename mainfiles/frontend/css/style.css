@@ -98,6 +98,10 @@ html{transition:background var(--dur-med) var(--ease);}
   --text-prose-h4:clamp(1.1rem, 1.05rem + 0.5vw, 1.25rem);
   --text-prose-h5:clamp(1rem, 0.98rem + 0.25vw, 1.1rem);
   --text-prose-h6:clamp(0.95rem, 0.93rem + 0.1vw, 1rem);
+  /* Chat message headings (FIX12 measured 26/22/18/16/15/14px; calmer
+     than document prose, tokenised in the FIX13 seam). */
+  --text-chat-h1:1.625rem; --text-chat-h2:1.375rem; --text-chat-h3:1.125rem;
+  --text-chat-h4:1rem; --text-chat-h5:.9375rem; --text-chat-h6:.875rem;
   /* Spacing scale (SG-0031, D-P0X-2) — 2px grid: --space-N = N×2px.
      --space-px is the hairline exception for border-adjacent 1px values.
      Odd literals round half-up to the nearest even step (±1px). */
@@ -928,12 +932,13 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
    the accent look and the compact-sidebar sizing previously overrode this
    rule from two later blocks; both are merged here, same computed result). */
 .new-chat-btn{
-  display:flex; align-items:center; gap:var(--space-4); width:100%; padding:var(--space-4) var(--space-6);
-  min-height:38px;
+  display:flex; align-items:center; gap:var(--space-4); width:100%;
+  padding-block:var(--space-4); padding-inline:var(--space-5);
+  min-height:40px;
   background:var(--accent); color:var(--on-accent); border:none; border-radius:var(--radius-10);
-  font-weight:600; font-size:var(--text-sm); margin-bottom:var(--space-4);
+  font-weight:600; font-size:var(--text-body); margin-bottom:var(--space-4);
   transition:opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease);
-  box-shadow:0 4px 14px rgba(var(--accent-rgb),.18);
+  box-shadow:0 1px 2px rgba(var(--accent-rgb),.28);
 }
 .new-chat-btn:hover{opacity:1; filter:brightness(1.06);}
 .new-chat-btn:active{transform:scale(.98);}
@@ -6597,12 +6602,12 @@ input[type="range"]{accent-color:var(--accent);}
 }
 .msg-author{font-size:var(--text-meta);font-weight:600;color:var(--text-secondary);}
 .msg-actions{margin-top:var(--space-3);}
-.assistant-response h1{font-size:1.625rem;}
-.assistant-response h2{font-size:1.375rem;}
-.assistant-response h3{font-size:1.125rem;}
-.assistant-response h4{font-size:1rem;}
-.assistant-response h5{font-size:.9375rem;}
-.assistant-response h6{font-size:.875rem;}
+.assistant-response h1{font-size:var(--text-chat-h1);}
+.assistant-response h2{font-size:var(--text-chat-h2);}
+.assistant-response h3{font-size:var(--text-chat-h3);}
+.assistant-response h4{font-size:var(--text-chat-h4);}
+.assistant-response h5{font-size:var(--text-chat-h5);}
+.assistant-response h6{font-size:var(--text-chat-h6);}
 .assistant-response p{margin-bottom:var(--space-6);}
 .assistant-response li{margin-bottom:var(--space-2);}
 .assistant-response blockquote{
@@ -6777,7 +6782,7 @@ input[type="range"]{accent-color:var(--accent);}
 @media (min-width:901px){
   .app-shell.sidebar-closed .sidebar-toggle{left:auto;inset-inline-start:var(--space-4);top:2px;
     background:transparent;border-color:transparent;box-shadow:none;}
-  .app-shell.sidebar-closed .tab-strip{padding-inline-start:56px;}
+  .app-shell.sidebar-closed .tab-strip{padding-inline-start:calc(var(--space-24) + var(--space-4));}
   .tab-strip{transition:background var(--dur-med) var(--ease),padding-inline-start var(--dur-med) var(--ease);}
 }
 @media (pointer:coarse){
@@ -6800,8 +6805,6 @@ input[type="range"]{accent-color:var(--accent);}
 @media (pointer:coarse){.tab{min-height:44px;}.tab-add{width:44px;height:44px;}}
 /* Sidebar column: one inset axis (icon left edge 20px at 280px),
    primary action first in the hierarchy, search a field not a slab. */
-.new-chat-btn{min-height:40px;font-size:var(--text-body);
-  padding-inline:var(--space-5);box-shadow:0 1px 2px rgba(var(--accent-rgb),.28);}
 .sidebar-search{padding:var(--space-1) var(--space-2) var(--space-1) var(--space-5);
   border-radius:var(--radius-10);}
 /* History rows end on the column edge; the scrollbar lives at the

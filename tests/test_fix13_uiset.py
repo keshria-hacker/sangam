@@ -52,7 +52,8 @@ CSS = ((FE / "css/style.css").read_text(encoding="utf-8")
 def _node(expr):
     out = subprocess.run(
         ["node", "--input-type=module", "-e", expr],
-        cwd=ROOT, capture_output=True, text=True, timeout=60)
+        cwd=ROOT, capture_output=True, text=True, timeout=60,
+        check=False)
     assert out.returncode == 0, out.stderr
     return out.stdout.strip()
 
