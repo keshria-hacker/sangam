@@ -37,26 +37,43 @@ from typing import Any
 # presence of a scary word, so `rm -rf ./build` stays allowed.
 # ---------------------------------------------------------------------------
 
+# FIX7-JARVIS: dot/home/system targets in every spelling a shell
+# accepts (./, ../, ./*, ~/*, ${HOME}/., /etc/., /etc/*,
+# /home/<user>/*) bypassed the FIX6 list, which named only the
+# bare forms. Scoped paths (./build, /home/user/project, /tmp/x)
+# stay allowed: a target below must be the whole directory (or
+# its whole contents via /*), never a named child.
+_SYSTEM_ROOTS = (r"(?:etc|usr|var|bin|sbin|boot|root|opt|lib|lib64|"
+                 r"srv|mnt|media|sys|proc|dev)")
+_RM_TARGET = (
+    r"(?:/(?:\*|\.)?|~[A-Za-z0-9_-]*(?:/(?:\*|\.)?)?"
+    r"|\$(?:HOME|\{HOME\})(?:/(?:\*|\.)?)?"
+    r"|\.\./?|\.(?:/(?:\*|\.)?)?|\.\*(?:/\*)?"
+    r"|(?:\.\./)+\.\.(?:/(?:\*|\.)?)?"
+    r"|(?:\.\./)+\*|\*"
+    r"|/home(?:/[^/\s'\"]+)?(?:/(?:\*|\.)?)?"
+    r"|/" + _SYSTEM_ROOTS + r"(?:/(?:\*|\.)?)?)")
+_RM_FLAG = r"(?:-[a-zA-Z]*[rf][a-zA-Z]*\b|--recursive\b|--force\b)"
+_CHMOD_TARGET = (
+    r"(?:/|~[A-Za-z0-9_-]*/?|\$(?:HOME|\{HOME\})/?"
+    r"|\./?|\.\./?"
+    r"|/home(?:/[^/\s'\"]+)?/?"
+    r"|/" + _SYSTEM_ROOTS + r"/?)")
+_GIT_FORCE = (r"(?:--force(?!-with-lease)\b"
+              r"|(?<![-\w])-[a-zA-Z]*f[a-zA-Z]*\b)")
+_GIT_DEFAULT = r"(?<![\w/-])(?:main|master)(?![\w/-])"
+
 DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     (
         "destructive-bash/rm-root",
-        # FIX5-JARVIS: flag order/spelling variants (-fr, -r -f,
-        # --recursive --force) and home/system targets bypassed the
-        # one -rf shape; scoped paths (./build, /tmp/x) stay allowed.
-        # FIX6-JARVIS: /home itself, ${HOME}, $HOME/., the cwd
-        # itself (./..//*) and the other system roots bypassed.
-        re.compile(r"\brm\b[^;&|]*"
-                   r"(?:-[a-zA-Z]*[rf][a-zA-Z]*\b|--recursive\b|--force\b)"
-                   r"[^;&|]*"
-                   r"(?:^|[\s'\"])"
-                   r"(?:/|/\*|~|~/|~\*|\$HOME|\$HOME/|\$HOME/\*|"
-                   r"\$HOME/\.|\$\{HOME\}|\$\{HOME\}/|"
-                   r"\$\{HOME\}/\*|\.|\.\.|\*|"
-                   r"/home/?|/home/[^/\s'\"]+/?|/etc/?|/usr/?|"
-                   r"/var/?|/bin/?|/sbin/?|/boot/?|/root/?|/opt/?|"
-                   r"/lib/?|/lib64/?|/srv/?|/mnt/?|/media/?|/sys/?|"
-                   r"/proc/?|/dev/?)"
-                   r"(?:\s|;|$|'|\")"),
+        # Flag before target, or target before flag (GNU rm
+        # permutes options: `rm / -rf` really is recursive).
+        re.compile(
+            r"\brm\b(?:[^;&|]*" + _RM_FLAG + r"[^;&|]*"
+            r"(?:^|[\s'\"])" + _RM_TARGET
+            + r"|\s+['\"]?" + _RM_TARGET
+            + r"['\"]?\s+[^;&|]*" + _RM_FLAG + r")"
+            r"(?:\s|;|$|'|\"|&)"),
         "Use a scoped path instead (e.g. `rm -rf ./build`) and confirm "
         "the directory listing first.",
     ),
@@ -78,43 +95,54 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         # FIX5-JARVIS: /dev/null & friends are the harmless sink
         # every script uses; real devices stay denied.
         # FIX6-JARVIS: tee /dev/sda is the same device write.
-        re.compile(r"(?:>|\btee\b[^;&|]*)\s*['\"]?/dev/"
-                   r"(?!null\b|stdout\b|stderr\b|fd/)[a-z]+"),
+        # FIX7-JARVIS: cp/mv/install onto a device and
+        # shred/wipefs/blkdiscard of one are the same write;
+        # reading a device (cp /dev/sda backup.img) stays allowed
+        # because the device must be the final argument there.
+        re.compile(
+            r"(?:(?:>|\btee\b[^;&|]*)\s*['\"]?/dev/"
+            r"(?!null\b|stdout\b|stderr\b|fd/)[a-z]+"
+            r"|\b(?:cp|mv|install)\b[^;&|]*\s['\"]?/dev/"
+            r"(?!null\b|stdout\b|stderr\b|fd/)[a-z][\w-]*"
+            r"['\"]?(?:;|$|&)"
+            r"|\b(?:shred|wipefs|blkdiscard)\b[^;&|]*\s['\"]?/dev/"
+            r"(?!null\b|stdout\b|stderr\b|fd/)[a-z]+)"),
         "Redirecting output to a device is irreversible. Redirect to a "
         "workspace file instead.",
     ),
     (
         "destructive-bash/fork-bomb",
-        re.compile(r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;"),
+        # FIX7-JARVIS: a named bomb (bomb(){ bomb|bomb& };bomb)
+        # bypassed the colon-only pattern.
+        re.compile(r"([A-Za-z_]\w*|:)\s*\(\s*\)\s*\{\s*\1\s*\|"
+                   r"\s*\1\s*&\s*\}\s*;"),
         "Fork bombs exhaust the host. Do not run process-spawning "
         "loops without a bound.",
     ),
     (
-        "destructive-bash/chmod-root",  # chmod/chown recursive system root
-        # FIX5-JARVIS: \b/\b can never match (slash is a non-word
-        # char on both sides), so chmod -R 777 / was allowed.
-        # FIX6-JARVIS: recursive chmod/chown on a system root
-        # (/etc, /usr, /home…) was allowed; only / itself denied.
+        "destructive-bash/chmod-root",
+        # FIX7-JARVIS: recursive chmod/chown on ~, a home
+        # directory itself, or ./ bypassed the system-root list.
         re.compile(r"\b(?:chmod|chown)\b[^;&|]*"
                    r"(?:-[a-zA-Z]*R[a-zA-Z]*|--recursive)\b[^;&|]*"
-                   r"(?:^|[\s'\"])"
-                   r"(?:/|/etc/?|/usr/?|/var/?|/bin/?|/sbin/?|"
-                   r"/boot/?|/root/?|/home/?|/opt/?|/lib/?|/sys/?|"
-                   r"/proc/?|/dev/?)"
-                   r"(?:\s|;|$|'|\")"),
+                   r"(?:^|[\s'\"])" + _CHMOD_TARGET
+                   + r"(?:\s|;|$|'|\"|&)"),
         "Recursive permission changes on / break the host. Scope the "
         "change to a workspace path.",
     ),
     (
         "destructive-bash/force-push-default",
         # --force-with-lease is the safer spelling, not this rule.
-        # FIX6-JARVIS: -f and the +refspec force spellings, and
-        # HEAD:main, bypassed the --force-only pattern.
-        re.compile(r"\bgit\s+push\b[^;&|]*"
-                   r"(?:(?:--force(?!-with-lease)\b"
-                   r"|(?<![-\w])-[a-zA-Z]*f[a-zA-Z]*\b)[^;&|]*"
-                   r"\b(?:main|master)\b"
-                   r"|\+(?:HEAD:)?(?:main|master)\b)"),
+        # FIX7-JARVIS: `git -C repo push …`, force after the
+        # branch (`push origin main --force`) and
+        # `+HEAD:refs/heads/main` bypassed; a branch merely
+        # containing main (main-feature) is not the default.
+        re.compile(
+            r"\bgit\b(?:\s+-[Cc]\s+\S+)*\s+push\b[^;&|]*"
+            r"(?:" + _GIT_FORCE + r"[^;&|]*" + _GIT_DEFAULT
+            + r"|" + _GIT_DEFAULT + r"[^;&|]*" + _GIT_FORCE
+            + r"|\+(?:HEAD:)?(?:refs/heads/)?"
+            r"(?:main|master)(?![\w/-]))"),
         "Force-pushing the default branch rewrites shared history. "
         "Push to a feature branch, or force-push by hand after review.",
     ),

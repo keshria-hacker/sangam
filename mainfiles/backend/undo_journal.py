@@ -93,7 +93,17 @@ _SECRET_KEY_RE = re.compile(
     r"accountkey|dsn|otp|totp|(?<![a-z])pin(?![a-z])|"
     r"(?<![a-z])(?:jwt|salt|cvv|cvc)(?![a-z])|card[_-]?number|"
     r"connection[_-]?string|seed[_-]?phrase|mnemonic|signature|"
-    r"keystore|(?<![a-z])(?:ssh|pgp|gpg)(?![a-z]))", re.IGNORECASE)
+    r"keystore|(?<![a-z])(?:ssh|pgp|gpg)(?![a-z])|"
+    # FIX7-JARVIS: code/link/uri/financial siblings (approval
+    # preview parity; client_id/public_key stay readable).
+    r"recovery[_-]?code|backup[_-]?code|verification[_-]?code|"
+    r"one[_-]?time[_-]?code|security[_-]?code|oauth[_-]?code|"
+    r"signed[_-]?url|presigned[_-]?url|share[_-]?url|"
+    r"magic[_-]?link|reset[_-]?link|mongodb[_-]?uri|"
+    r"connection[_-]?uri|service[_-]?account[_-]?key|"
+    r"access[_-]?key[_-]?id|(?<![a-z])(?:iban|ssn)(?![a-z])|"
+    r"account[_-]?number|routing[_-]?number|"
+    r"social[_-]?security[_-]?number)", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry
 # {"key": "theme"} and must survive journaling.
@@ -182,6 +192,11 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
             r"(?i)('authorization'\s*:\s*')"
             r"(?:token|apikey|api-key)\s+[^']+(')",
             r"\1[redacted]\2", scrubbed)
+        # FIX7-JARVIS: signed-URL query secrets (?key=/?sig=) —
+        # the approval preview scrubbed them, the journal did not.
+        scrubbed = re.sub(
+            r"(?i)([?&](?:key|sig|signature))=[^&\s\"',}\]]+",
+            r"\1=[redacted]", scrubbed)
         if scrubbed != value:
             return scrubbed
     return value
@@ -332,11 +347,13 @@ async def journal_add(db: AsyncSession, user_id: str, *, action: str,
         return None
     # FIX6-JARVIS: the label is list output (bell panel / tool) —
     # a title carrying api_key=… rode there unscrubbed.
-    from .response_events import redact_secrets
+    from .agent_runtime.approval import _scrub_preview_text
 
     entry = UndoJournalEntry(
         user_id=user_id, action=action[:64], surface=surface[:32],
-        label=redact_secrets(label or action)[:200],
+        # FIX7-JARVIS: label scrub parity with the preview
+        # (signed-url/code labels, not only labelled secrets).
+        label=_scrub_preview_text(label or action)[:200],
         inverse_kind=inverse_kind,
         payload_json=encoded, status="pending", actor=actor[:16],
         updated_at=_now())
@@ -630,6 +647,50 @@ async def _delete_artifact(db: AsyncSession, user_id: str,
     return f"Removed the document '{title}' that was created."
 
 
+_REDACTED_MARKERS = ("[redacted — never journaled]", "[redacted]",
+                     "***REDACTED***")
+
+
+def _contains_redacted(value: Any) -> bool:
+    text = value if isinstance(value, str) else json.dumps(
+        value, default=str, ensure_ascii=False)
+    return any(marker in text for marker in _REDACTED_MARKERS)
+
+
+def _merge_redacted(snapshot: Any, current: Any) -> Any:
+    """Snapshot with redacted leaves refilled from current state.
+
+    FIX7-JARVIS: a workflow definition_json is journaled as a
+    string, so secret scrubbing mangles it (even breaking the
+    JSON); restoring it verbatim destroyed the secret. Where the
+    current definition still holds the same step/config leaf, the
+    real value merges back; anything unmergeable stays marked so
+    the caller can refuse plainly instead.
+    """
+    if isinstance(snapshot, str) and _contains_redacted(snapshot):
+        return current if current is not None else snapshot
+    if isinstance(snapshot, dict):
+        current_dict = current if isinstance(current, dict) else {}
+        return {key: _merge_redacted(item, current_dict.get(key))
+                for key, item in snapshot.items()}
+    if isinstance(snapshot, list):
+        current_list = current if isinstance(current, list) else []
+        # Match list entries by id when both sides carry one
+        # (workflow nodes), else by position.
+        by_id = {item.get("id"): item for item in current_list
+                 if isinstance(item, dict) and item.get("id")}
+        out = []
+        for index, item in enumerate(snapshot):
+            match = None
+            if isinstance(item, dict) and item.get("id") in by_id:
+                match = by_id[item.get("id")]
+            elif index < len(current_list):
+                match = current_list[index]
+            out.append(_merge_redacted(item, match))
+        return out
+    return snapshot
+
+
 async def _restore_workflow(db: AsyncSession, user_id: str,
                             payload: dict[str, Any]) -> str:
     from .automations import parse_schedule
@@ -651,6 +712,17 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
         if mode != "recreate":
             raise UndoError("That workflow is gone, so its previous "
                             "state cannot be put back.")
+        if _contains_redacted(snap.get("definition_json") or ""):
+            # FIX7-JARVIS: the snapshot's secret was scrubbed at
+            # journal time and the workflow is gone, so there is
+            # nothing to merge it back from — restoring would
+            # write a broken placeholder as the live secret.
+            raise UndoError(
+                "That workflow's steps held a secret, which is "
+                "never kept in the undo journal, so undo cannot "
+                "bring it back safely. Nothing was changed; "
+                "recreate it in Work > Workflows and re-enter "
+                "the secret there.")
         # Recreated OFF, always: undoing a delete must not silently
         # reactivate a schedule. Webhook secrets were never
         # journaled; fresh ones are minted on the next save/rotate.
@@ -686,9 +758,32 @@ async def _restore_workflow(db: AsyncSession, user_id: str,
     expected = str(payload.get("after_fingerprint") or "")
     if expected and state_fingerprint(workflow_snapshot(wf)) != expected:
         raise _changed_since("Workflow", wf.name)
+    previous_definition = str(snap.get("definition_json")
+                              or wf.definition_json)
+    if _contains_redacted(previous_definition):
+        # FIX7-JARVIS: refill scrubbed secret leaves from the
+        # current definition (same step id); refuse if any
+        # placeholder cannot be refilled.
+        try:
+            snapshot_def = json.loads(previous_definition)
+        except ValueError:
+            snapshot_def = None
+        try:
+            current_def = json.loads(wf.definition_json or "{}")
+        except ValueError:
+            current_def = {}
+        merged = (_merge_redacted(snapshot_def, current_def)
+                  if isinstance(snapshot_def, dict) else None)
+        if merged is None or _contains_redacted(merged):
+            raise UndoError(
+                "That workflow's previous steps held a secret, "
+                "which is never kept in the undo journal, and it "
+                "cannot be put back safely from the current "
+                "steps. Nothing was changed; edit it in "
+                "Work > Workflows instead.")
+        previous_definition = json.dumps(merged)
     wf.name = str(snap.get("name") or wf.name)[:200]
-    wf.definition_json = str(snap.get("definition_json")
-                             or wf.definition_json)
+    wf.definition_json = previous_definition
     wf.trigger = str(snap.get("trigger") or wf.trigger)[:64]
     wf.version = int(wf.version or 1) + 1
     # FIX4-JARVIS: a manual/event trigger has no next run — keeping
@@ -794,6 +889,16 @@ async def _restore_automation(db: AsyncSession, user_id: str,
                 "Nothing was changed.")
         config = snap.get("config") \
             if isinstance(snap.get("config"), dict) else {}
+        # FIX7-JARVIS: dropping redacted secret keys while the
+        # automation stays ON broke its next run (or left a
+        # webhook unauthenticated). Refill secret leaves from
+        # the current config; drop only what cannot be refilled.
+        try:
+            current_config = json.loads(auto.config_json or "{}")
+        except (ValueError, RecursionError):
+            current_config = {}
+        if isinstance(current_config, dict):
+            config = _merge_redacted(config, current_config)
         auto.name = str(snap.get("name") or auto.name)[:200]
         auto.trigger = str(snap.get("trigger") or auto.trigger)[:64]
         auto.action = str(snap.get("action") or auto.action)[:32]

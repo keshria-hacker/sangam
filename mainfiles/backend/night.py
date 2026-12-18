@@ -910,7 +910,12 @@ async def run_due(db: Any, *, now: datetime | None = None, limit: int = 20,
 def _report_signature(items: list[NightItem]) -> str:
     """Identity of one night's outcome: which items, in which
     states — order-independent, counts alone are not identity."""
-    material = sorted(f"{i.id}:{i.status}" for i in items)
+    # FIX7-JARVIS: detail/title are part of the outcome — a
+    # changed failure reason with the same status was never
+    # re-told.
+    material = sorted(
+        f"{i.id}:{i.status}:{getattr(i, 'title', '')}:"
+        f"{getattr(i, 'detail', '') or ''}" for i in items)
     return hashlib.sha256(
         "\n".join(material).encode("utf-8")).hexdigest()[:16]
 
@@ -1032,13 +1037,17 @@ async def morning_report(db: Any, *, user_id: str, night_date: str = "",
         # changed but whose counts did not (one failure swapped
         # for another) was never re-told.
         signature = _report_signature(items)
-        _event, created, _reason = await tell(
+        _event, _created, _reason = await tell(
             db, user_id=user_id, source="night", importance=importance,
             title=payload["summary"][:200], body="\n".join(lines)[:2000],
             dedupe_key=f"night-report:{night_date}:{signature}",
             surface="work", now=moment, prefs=telling_prefs)
-        payload["told"] = _event is not None
-        if _event is not None:
+        # FIX7-JARVIS: an already-acknowledged telling is not
+        # told again; counting it as told lied and updated
+        # told_at on every report read.
+        payload["told"] = bool(
+            _event is not None and _event.status == "pending")
+        if payload["told"]:
             row.told_at = moment
             await db.flush()
     return payload

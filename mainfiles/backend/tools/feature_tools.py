@@ -2689,6 +2689,21 @@ def _wf_clean_key(key: Any) -> tuple[str | None, str | None]:
         return None, str(exc)
 
 
+def _wf_scope(base: str, payload: Any) -> str:
+    """Idempotency scope bound to the payload (FIX7-JARVIS).
+
+    A key reused for a different definition/node/input replayed
+    the first result (the direct-node test scope was even empty
+    ids). Same key + same payload still replays exactly once.
+    """
+    import hashlib
+
+    material = json.dumps(payload, sort_keys=True, default=str,
+                          ensure_ascii=False)
+    digest = hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
+    return f"{base}:{digest}"
+
+
 def _wf_spend_steps(definition: dict) -> list[dict]:
     return [n for n in definition.get("nodes") or []
             if isinstance(n, dict)
@@ -2742,9 +2757,11 @@ async def _wf_once(  # noqa: PLR0913 — all inputs named, helper precedent
 
 def _wf_validated(definition: Any) -> tuple[dict | None, str | None]:
     """Repair shape slips, then validate_definition decides."""
-    if isinstance(definition, dict) and \
-            "[redacted — never journaled]" in json.dumps(
-                definition, default=str, ensure_ascii=False):
+    if isinstance(definition, dict) and any(
+            marker in json.dumps(definition, default=str,
+                                 ensure_ascii=False)
+            for marker in ("[redacted — never journaled]",
+                           "[redacted]", "***REDACTED***")):
         # FIX4-JARVIS: a definition copied from a redacted read must
         # not overwrite the real secret with the placeholder.
         return None, ("That definition contains a redacted secret "
@@ -2914,7 +2931,10 @@ async def create_workflow_handler(  # noqa: PLR0911,PLR0913,PLR0917 — tool arg
             return result
 
         return await _wf_once(
-            owner_id, scope="tool-create-workflow-draft",
+            owner_id, scope=_wf_scope(
+                "tool-create-workflow-draft",
+                {"name": name, "description": description,
+                 "trigger": trigger}),
             label="workflow draft", key=key, produce=_produce,
             model_id=model, text=description)
 
@@ -2932,7 +2952,10 @@ async def create_workflow_handler(  # noqa: PLR0911,PLR0913,PLR0917 — tool arg
 
     if key:
         return await _wf_once(
-            owner_id, scope="tool-create-workflow",
+            owner_id, scope=_wf_scope(
+                "tool-create-workflow",
+                {"name": name, "definition": validated,
+                 "trigger": trigger}),
             label="workflow draft", key=key, produce=_produce)
     return await _produce()
 
@@ -3180,7 +3203,10 @@ async def update_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 — 
             owner_id,
             # FIX5-JARVIS: same key on a different workflow
             # replayed the first workflow's result.
-            scope=f"tool-update-workflow-edit:{workflow_id}",
+            scope=_wf_scope(
+                f"tool-update-workflow-edit:{workflow_id}",
+                {"name": name, "description": description,
+                 "trigger": trigger}),
             label="workflow edit", key=key, produce=_produce,
             model_id=model, text=description)
 
@@ -3201,7 +3227,10 @@ async def update_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 — 
 
     if key:
         return await _wf_once(
-            owner_id, scope=f"tool-update-workflow:{workflow_id}",
+            owner_id, scope=_wf_scope(
+                f"tool-update-workflow:{workflow_id}",
+                {"name": name, "definition": validated,
+                 "trigger": trigger}),
             label="workflow edit", key=key, produce=_produce)
     return await _produce()
 
@@ -3540,9 +3569,12 @@ async def run_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0915 — gate, claim
     terminal = {"succeeded", "succeeded_with_errors", "failed",
                 "awaiting_input", "paused", "cancelled",
                 "interrupted"}
-    waited = 0.0
+    # FIX7-JARVIS: deadline, not counted sleeps (poll time counts).
+    import time as _time
+
+    deadline = _time.monotonic() + 20.0
     run_out = None
-    while waited < 20.0:
+    while _time.monotonic() < deadline:
         async with AsyncSessionLocal() as db:
             row = await db.get(WorkflowRun, run_id)
             if row is not None:
@@ -3555,8 +3587,8 @@ async def run_workflow_handler(  # noqa: PLR0911,PLR0912,PLR0915 — gate, claim
                 if row is not None:
                     run_out = _wf_run_out(row, definition)
             break
-        await asyncio.sleep(0.1)
-        waited += 0.1
+        await asyncio.sleep(
+            min(0.1, max(0.0, deadline - _time.monotonic())))
     await _settle()
     status = (run_out or {}).get("status") or "running"
     note = {
@@ -3689,13 +3721,19 @@ async def test_workflow_node_handler(  # noqa: PLR0911,PLR0912,PLR0913,PLR0917 �
             if isinstance(node.get("config"), dict) else None
         model = model or await _wf_default_model(owner_id)
         return await _wf_once(
-            owner_id, scope=f"tool-test-workflow-node:{workflow_id}:{node_id}",
+            owner_id, scope=_wf_scope(
+                f"tool-test-workflow-node:{workflow_id}:{node_id}",
+                {"node": node, "input": input,
+                 "node_outputs": node_outputs}),
             label="workflow step test", key=key, produce=_produce,
             model_id=model,
             text=json.dumps(node, default=str)[:4000])
     if key:
         return await _wf_once(
-            owner_id, scope=f"tool-test-workflow-node:{workflow_id}:{node_id}",
+            owner_id, scope=_wf_scope(
+                f"tool-test-workflow-node:{workflow_id}:{node_id}",
+                {"node": node, "input": input,
+                 "node_outputs": node_outputs}),
             label="workflow step test", key=key, produce=_produce)
     return await _produce()
 
@@ -3872,12 +3910,17 @@ async def _wait_delegation(owner_id: str, run_id: str,
     slow ones honestly report "running")."""
     import asyncio
 
+    # FIX7-JARVIS: counted sleeps ignored poll time, so on a slow
+    # laptop the wait overran its bound (and the executor timeout
+    # killed the handler while the delegation kept spending).
+    import time as _time
+
+    deadline = _time.monotonic() + wait_seconds
     run, agent_name = await _delegation_row(owner_id, run_id)
-    waited = 0.0
     while (run is not None and run.status not in _DELEGATION_TERMINAL
-           and waited < wait_seconds):
-        await asyncio.sleep(0.1)
-        waited += 0.1
+           and _time.monotonic() < deadline):
+        await asyncio.sleep(
+            min(0.1, max(0.0, deadline - _time.monotonic())))
         run, agent_name = await _delegation_row(owner_id, run_id)
     return run, agent_name
 

@@ -140,7 +140,9 @@ def validate_prefs(payload: Any) -> dict[str, Any]:
         raise ValueError("Telling settings must be an object.")
     unknown = set(payload) - set(DEFAULT_PREFS)
     if unknown:
-        raise ValueError(f"Unknown telling setting(s): {', '.join(sorted(unknown))}.")
+        raise ValueError("Unknown telling setting(s): "
+                         + ", ".join(sorted(str(k) for k in unknown))
+                         + ".")
     prefs: dict[str, Any] = {
         "enabled": DEFAULT_PREFS["enabled"],
         "quiet_start": DEFAULT_PREFS["quiet_start"],
@@ -204,11 +206,30 @@ def _prefs_from_blob(blob: dict) -> dict[str, Any]:
         # FIX5-JARVIS: one corrupt field re-enabled telling (and
         # every source) even when he had switched it off. Salvage
         # the explicit off switches; defaults for the rest.
+        # FIX7-JARVIS: salvage every valid field, not only the
+        # switches — one corrupt quiet_start discarded a valid
+        # timezone/quiet pair, so tellings held/released at the
+        # wrong local time.
         prefs = validate_prefs({})
         if isinstance(stored.get("enabled"), bool):
             prefs["enabled"] = stored["enabled"]
         if isinstance(stored.get("speak_urgent"), bool):
             prefs["speak_urgent"] = stored["speak_urgent"]
+        quiet = {key: stored.get(key)
+                 for key in ("quiet_start", "quiet_end")}
+        try:
+            salvaged = validate_prefs(quiet)
+            prefs["quiet_start"] = salvaged["quiet_start"]
+            prefs["quiet_end"] = salvaged["quiet_end"]
+        except ValueError:
+            pass  # corrupt/incomplete pair: defaults, never half
+        timezone = stored.get("timezone")
+        if isinstance(timezone, str) and timezone.strip():
+            try:
+                prefs["timezone"] = validate_prefs(
+                    {"timezone": timezone})["timezone"]
+            except ValueError:
+                pass
         sources = stored.get("sources")
         if isinstance(sources, dict):
             for name, value in sources.items():

@@ -242,6 +242,12 @@ def undo_descriptor(tool_name: str,
     # "restoring" a change that never happened) is untruthful.
     if result.get("error") or result.get("ok") is False:
         return None
+    # FIX7-JARVIS: a deduplicated repeat changed nothing, even
+    # when the copied result carries the original's journal id.
+    if result.get("deduplicated") is True:
+        return {"kind": "none",
+                "reason": "That already existed, so this call "
+                          "changed nothing to undo."}
     # P48-UNDO: a journaled action undoes through the journal —
     # exactly once, owner-scoped — whatever its per-tool kind.
     journal_id = result.get("undo_journal_id")
