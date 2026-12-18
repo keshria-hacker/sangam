@@ -238,7 +238,7 @@ MEASURE = r"""
 """
 
 CHAT_SHELL = """
-<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
 <div class="chat-column" id="chatColumn">
   <div class="messages" id="messages" aria-live="polite" aria-relevant="additions"></div>
   <div class="composer-wrap"><div class="composer" id="composer">
@@ -271,7 +271,7 @@ def _render_chat(page, theme):
 
 
 def _render_surface(page, module, export, theme):
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="surface"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="surface"></main>')
     _set_theme(page, theme)
     parts = export.split(":")
     mod, fn = parts[0], parts[1] if len(parts) > 1 else None
@@ -318,7 +318,7 @@ def _check_dialog(page, url):
             page.goto(url)
             # No fetch stub here: the route interception below must see the
             # real requests (the stub would shadow it with canned responses).
-            page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="projectsTest"></main>')
+            page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="projectsTest"></main>')
             _set_theme(page, 'dark')
             page.evaluate("""async () => {
                 const {renderProjectsWorkspace} = await import('/js/features/knowledge/projects.js');

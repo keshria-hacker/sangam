@@ -1025,7 +1025,7 @@ def verify_openrouter_image_studio(app_page):
         generated.append(route)
 
     page.route(shell, lambda route: route.fulfill(content_type='text/html', body=(
-        '<link rel="stylesheet" href="/css/style.css"><div id="toastContainer"></div><main id="imageTest"></main>'
+        '<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><div id="toastContainer"></div><main id="imageTest"></main>'
     )))
     page.route('**/api/image/status', image_status)
     page.route('**/api/image/generate', hold_generation)

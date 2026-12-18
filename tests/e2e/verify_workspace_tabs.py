@@ -416,7 +416,7 @@ def verify_sidebar_archive_menu(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <aside id="sidebar">
           <!-- D-SB-4/5: the Archived pill is gone — the fixture mirrors
                the real sidebar, where Filters is the docked icon-button
@@ -502,7 +502,7 @@ def verify_history_project_filters(page, url):
     page.goto(url)
     # D-SB-5: the fixture mirrors the real sidebar — Filters is the
     # funnel icon-button docked inside the search field, not a pill.
-    page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
         <div class="sidebar-search">
         <input id="searchChats" type="search" aria-label="Search chat history">
         <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-label="Filters" title="Filter chat history">
@@ -556,7 +556,7 @@ def verify_history_project_filters(page, url):
 def verify_history_read_recovery(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
         <input id="searchChats" type="search" aria-label="Search chat history">
         <nav id="chatHistory" aria-label="Chat history"></nav></aside>''')
     page.evaluate('''async () => {
@@ -645,7 +645,7 @@ def verify_history_read_recovery(page, url):
 def verify_history_pagination(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
         <input id="searchChats" type="search" aria-label="Search chat history">
         <nav id="chatHistory" aria-label="Chat history"></nav></aside>''')
     page.evaluate('''async () => {
@@ -1070,7 +1070,7 @@ def verify_palette_retry(page, url):
     try:
         page.goto(url)
         page.clock.install()
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><button id="returnFocus">Workspace</button>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><button id="returnFocus">Workspace</button>')
         page.locator('#returnFocus').focus()
         page.evaluate('''async () => {
             window.palette = await import('/js/features/palette/palette.js');
@@ -1262,7 +1262,7 @@ def verify_fin5_filters_zero_chats(page, url):
     page.goto(url)
     # D-SB-5: the fixture mirrors the real sidebar — Filters is the
     # funnel icon-button docked inside the search field, not a pill.
-    page.set_content('''<link rel="stylesheet" href="/css/style.css"><aside id="sidebar">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
         <div class="sidebar-search">
         <input id="searchChats" type="search" aria-label="Search chat history">
         <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-label="Filters" title="Filter chat history">
@@ -1376,7 +1376,7 @@ def verify_offline_banner(page, url):
     page.set_viewport_size({'width': 1280, 'height': 800})
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="offlineBanner" class="offline-banner" role="status" hidden>You are offline — the backend is unreachable. Provider calls are paused until the connection returns.</div>
         <div id="chatView"><textarea aria-label="Chat draft">draft</textarea></div>
         <div id="toolView"><h2>Media Studio</h2></div>
@@ -1405,7 +1405,7 @@ def verify_sidebar_layout(page, url):
     def mount():
         page.goto(url)
         page.set_content('''
-            <link rel="stylesheet" href="/css/style.css">
+            <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
             <aside class="sidebar" id="sidebar" style="height: 400px;">
               <button id="sidebarDrawerClose">Close menu</button>
               <button id="newChatBtn">New chat</button>
@@ -1665,7 +1665,7 @@ def verify_chat_autoscroll_reduced_motion(page, url):
 def verify_long_conversation(page, url):
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="welcomeScreen"></div><div id="messages"></div>
         <div id="skeletonWrap" class="hidden"></div>
         <div id="errorState" class="hidden"><strong></strong><p></p></div>
@@ -1762,7 +1762,7 @@ def verify_rich_chat_replies(page, url):
         print('SKIP: rich Markdown fixture needs the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="testReply"></main><div id="toastContainer"></div>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="testReply"></main><div id="toastContainer"></div>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     code = ('/* A comment\n   across lines */\n\n'
@@ -2081,7 +2081,7 @@ def verify_mermaid_non_flowchart_text_views(page, url):
         print('SKIP: Mermaid text-view fixture needs the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="testReply"></main><div id="toastContainer"></div>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="testReply"></main><div id="toastContainer"></div>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     markdown = (
@@ -2136,7 +2136,7 @@ def verify_mermaid_non_flowchart_text_views(page, url):
 
 def verify_artifacts_workspace(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="artifactsTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="artifactsTest"></main>')
     pending_filter = []
     failures = {'preview': 1, 'search': 1}
 
@@ -2362,7 +2362,7 @@ def verify_artifacts_workspace(page, url):
 def verify_artifact_write_protection(page, url):
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
             <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -2494,7 +2494,7 @@ def _ref9_open_shell(page, url, populated):
     """
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
             <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -2742,7 +2742,7 @@ def verify_files_recovery(page, url):
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 700})
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="files-test"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="files-test"></main>')
     page.evaluate('''async () => {
         const {renderFilesWorkspace} = await import('/js/features/knowledge/files.js');
         window.fileCalls = [];
@@ -2879,7 +2879,7 @@ def verify_project_deletion_review(page, url):
     page.goto(url)
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 750})
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="projectsTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="projectsTest"></main>')
     reviews = 0
     submissions = []
     pending = []
@@ -2972,7 +2972,7 @@ def verify_project_deletion_review(page, url):
 
 def verify_project_member_drafts(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
           <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -3087,7 +3087,7 @@ def verify_project_source_option_preserved(page, url):
     # replaced only once the new values arrive, so the selection is
     # kept THROUGHOUT the reload, not just restored after it.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
           <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -3281,7 +3281,7 @@ def verify_projects_recovery(page, url):
 
 def verify_web_search_settings_recovery(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="webTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="webTest"></main>')
     page.evaluate('''async () => {
       window.manualQueries = [];
       window.searchProvider = 'brave';
@@ -3435,7 +3435,7 @@ def verify_research_workspace(page, url):
 
 def verify_research_report_keyboard_scroll(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="researchTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="researchTest"></main>')
     long_line = 'A very long cited report line with no breaks at all. ' * 12
 
     def route_setup(route):
@@ -3486,7 +3486,7 @@ def verify_citation_grounding_inspector(page, url):
     # route stores (and streams) carry the flag; the panel renders it
     # from m.generation.
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><div class="workspace-content"></div>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><div class="workspace-content"></div>')
     page.route('**/api/runs/live', lambda route: route.fulfill(json={'runs': []}))
     try:
         page.evaluate('''async () => {
@@ -3537,7 +3537,7 @@ def verify_citation_grounding_inspector(page, url):
 
 def verify_inspector_citation_excerpts(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><div class="workspace-content"></div>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><div class="workspace-content"></div>')
     page.route('**/api/runs/live', lambda route: route.fulfill(json={'runs': []}))
     try:
         page.evaluate('''async () => {
@@ -3842,7 +3842,7 @@ def verify_design_draft_ownership(page, url):
     previous_viewport = page.viewport_size
     page.set_viewport_size({'width': 1280, 'height': 850})
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="designTest" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="designTest" class="tool-tab-body"></main>')
     saved_storage = page.evaluate('Object.entries(localStorage)')
     requests = []
     run_route = '**/api/code-agent/run'
@@ -4024,7 +4024,7 @@ def verify_design_log_announces(page, url):
     previous_viewport = page.viewport_size
     page.set_viewport_size({'width': 1280, 'height': 850})
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="designTest" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="designTest" class="tool-tab-body"></main>')
     saved_storage = page.evaluate('Object.entries(localStorage)')
     requests = []
     run_route = '**/api/code-agent/run'
@@ -4490,7 +4490,7 @@ def verify_media_job_draft(page, url):
 def verify_chat_preset_availability(page, url):
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="composer-popover-wrap">
           <button id="modeBtn">Mode</button><div id="modePopover" class="composer-popover hidden"></div>
         </div>
@@ -4607,7 +4607,7 @@ def verify_agent_mode_truthfulness(page, url):
     # setting must also reach /agent/run instead of the old hardcoded 8.
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
           <button id="modeBtn">Mode</button><div id="modePopover" class="composer-popover hidden"></div>
           <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
@@ -4902,7 +4902,7 @@ def verify_deepseek_tune_follows_thinking_mode(page, url):
 
 def verify_mistral_tune_profiles(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div style="position:absolute;top:60vh;left:20px" class="composer-popover-wrap">
           <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
         </div>
@@ -4968,7 +4968,7 @@ def verify_mistral_tune_profiles(page, url):
 
 def verify_diagnostics_preview(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="doctorFixture"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="doctorFixture"></main>')
     page.evaluate('''async () => {
       const realFetch = window.fetch;
       window.doctorRequests = [];
@@ -5033,7 +5033,7 @@ def verify_diagnostics_preview(page, url):
 
 def verify_groq_tune_profiles(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
           <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
         </div>
@@ -5084,7 +5084,7 @@ def verify_heuristic_reasoning_model_hides_tune_effort(page, url):
     # invent low/medium/high/extra_high for such models and the invented
     # effort was forwarded to the provider verbatim.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="composer-popover-wrap" style="position:absolute;top:60vh;left:20px">
           <button id="tuneBtn">Tune</button><div id="tunePopover" class="composer-popover hidden"></div>
         </div>
@@ -5757,7 +5757,7 @@ def verify_service_settings_actions(page, url):
 def verify_devices_drafts(page, url):
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
             <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -6025,7 +6025,7 @@ def verify_destructive_confirmations_sn(page, url):
 
 def verify_model_fit_recovery(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="fit-test"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="fit-test"></main>')
     page.evaluate('''async () => {
         const {renderModelFitSection} = await import('/js/features/create/fit.js');
         window.modelCalls = [];
@@ -6117,7 +6117,7 @@ def verify_writing_preview_ordering(page, url):
     # button's enlarged hit area (P9-UI floor) and opens the close
     # dialog instead of switching tabs — a harness geometry artifact,
     # not the real flex tab-list layout.
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip" role="tablist"><div id="mainTab" class="tab" role="tab" data-tab-id="main">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div><div id="chatView"></div>
         <div id="toolView" class="hidden"><h2 id="toolViewTitle"></h2>
@@ -6420,7 +6420,7 @@ def verify_chat_feedback_matrix(page, url):
     # 404). Server-side persistence itself is proven by
     # tests/test_message_feedback.py and is cited, not re-proven here.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div class="messages" id="messages"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -6629,7 +6629,7 @@ def verify_streaming_code_view(page, url):
         print('SKIP: streaming code needs the pinned parser and sanitizer')
         return
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="owner" style="width:320px;max-width:100%">
           <div data-chat-field="messages"></div>
           <textarea data-chat-field="messageInput"></textarea>
@@ -6710,7 +6710,7 @@ def verify_streaming_code_view(page, url):
 
 def verify_streaming_evidence_view(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="owner" style="width:320px;max-width:100%">
           <div data-chat-field="messages"></div>
           <textarea data-chat-field="messageInput"></textarea>
@@ -6837,7 +6837,7 @@ def verify_reasoning_rewrite_finalisation(page, url):
         print('SKIP: reasoning/rewrite finalisation fixture needs the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="owner" style="width:320px;max-width:100%">
           <div data-chat-field="messages"></div>
           <textarea data-chat-field="messageInput"></textarea>
@@ -6934,7 +6934,7 @@ def verify_reasoning_rewrite_finalisation(page, url):
 
 def verify_compare_and_arena(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="compare-test" class="tool-tab-body"></main>')
     page.evaluate('''async () => {
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
         window.compareCalls = [];
@@ -7056,7 +7056,7 @@ def verify_compare_and_arena(page, url):
 
 def verify_compare_analysis(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="compare-test" class="tool-tab-body"></main>')
     page.evaluate('''async () => {
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
         window.compareCalls = [];
@@ -7134,7 +7134,7 @@ def verify_compare_reply_cap_disclosed(page, url):
     # SG-0054: Compare sends a fixed 500-token reply cap; the tab must say
     # so instead of leaving the cap undisclosed.
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="compare-test" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="compare-test" class="tool-tab-body"></main>')
     page.evaluate('''async () => {
         const {renderCompareTab} = await import('/js/features/compare/compare.js');
         window.compareCalls = [];
@@ -7171,7 +7171,7 @@ def verify_compare_reply_cap_disclosed(page, url):
 
 def verify_analytics_leaderboard(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="analytics-test" class="tool-tab-body"></main>')
     page.evaluate('''async () => {
         const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
         window.fetch = async url => {
@@ -7198,7 +7198,7 @@ def verify_analytics_leaderboard(page, url):
 
 def verify_analytics_activity_text_view(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="analytics-test" class="tool-tab-body"></main>')
     days = [{'day': f'2026-11-{18 + i:02d}', 'count': (i * 3) % 11 + 1} for i in range(14)]
     page.evaluate('''async (days) => {
         const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
@@ -7294,7 +7294,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Library (Prompts): built-in templates render in a grid of cards.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="lib" class="tool-tab-body"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="lib" class="tool-tab-body"></main>')
         page.evaluate('''async () => {
             const {renderLibrarySection} = await import('/js/features/library/library.js');
             await renderLibrarySection(document.getElementById('lib'), 'templates');
@@ -7311,7 +7311,7 @@ def verify_zoom_beyond_chat_projects(page, url):
         # Research: wide cited report (already a named scroll region) plus a
         # long unbroken source title and URL.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="researchTest"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="researchTest"></main>')
         long_line = 'A very long cited report line with no breaks at all. ' * 12
 
         def route_research(route):
@@ -7358,7 +7358,7 @@ def verify_zoom_beyond_chat_projects(page, url):
         # Analytics: full stats with long unbroken model/provider/type names,
         # the Requests bars and their text view open.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="analytics-test" class="tool-tab-body"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="analytics-test" class="tool-tab-body"></main>')
         days = [{'day': f'2026-11-{18 + i:02d}', 'count': (i * 3) % 11 + 1} for i in range(14)]
         page.evaluate('''async (days) => {
             const {renderAnalyticsTab} = await import('/js/features/analytics/analytics.js');
@@ -7391,7 +7391,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Runs: live run with a long title, history and workflow runs.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="activityTest"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="activityTest"></main>')
         page.evaluate('''async () => {
             const {renderRunsTab} = await import('/js/features/runs/runs.js');
             const originalInterval = window.setInterval;
@@ -7425,7 +7425,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Settings page: full page with its controls and reset action.
         page.goto(url)
-        page.set_content('''<link rel="stylesheet" href="/css/style.css"><main id="settings-test"></main>
+        page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="settings-test"></main>
             <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
         page.evaluate('''async () => {
             window.store = await import('/js/shared/settings_store.js');
@@ -7497,7 +7497,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Media: job creation form plus an empty job list.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mediaTest" class="tool-tab-body"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mediaTest" class="tool-tab-body"></main>')
         page.evaluate('''async () => {
             const {renderMediaTab} = await import('/js/features/media/media.js');
             await renderMediaTab(document.getElementById('mediaTest'));
@@ -7515,7 +7515,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Files: search form, upload disclosure and an empty file list.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="filesTest" class="tool-tab-body"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="filesTest" class="tool-tab-body"></main>')
         page.route('**/api/projects**', lambda route: route.fulfill(json={'projects': []}))
         page.route('**/api/files**', lambda route: route.fulfill(json={'files': [], 'has_more': False}))
         try:
@@ -7538,7 +7538,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Design: brief row, Generate button and preview pane.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="designTest" class="tool-tab-body"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="designTest" class="tool-tab-body"></main>')
         page.evaluate('''async () => {
             const {renderDesignTab} = await import('/js/features/design/design-studio.js');
             renderDesignTab(document.getElementById('designTest'));
@@ -7556,7 +7556,7 @@ def verify_zoom_beyond_chat_projects(page, url):
 
         # Compare: prompt, two model pickers with long names, Compare button.
         page.goto(url)
-        page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="cmpTest" class="tool-tab-body"></main>')
+        page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="cmpTest" class="tool-tab-body"></main>')
         page.route('**/api/models**', lambda route: route.fulfill(json={'models': [
             {'id': 'prov::model-one-with-a-very-long-name', 'name': 'Model One with a very long name', 'provider': 'prov'},
             {'id': 'prov::model-two', 'name': 'Model Two', 'provider': 'prov'}]}))
@@ -7589,7 +7589,7 @@ def verify_rich_workspace_previews(page, url):
         print('SKIP: workspace Markdown previews need the pinned parser and sanitizer')
         return
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <section id="documents-preview" class="tool-tab-body"></section>
         <section id="comparison-preview" class="tool-tab-body" hidden></section>''')
     for path in libraries:
@@ -7669,7 +7669,7 @@ def verify_study_and_team_rich_results(page, url):
         print('SKIP: Study and Teams previews need the pinned parser and sanitizer')
         return
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <section id="study-rich" class="tool-tab-body"></section>
         <section id="team-rich" class="tool-tab-body" hidden></section>''')
     for path in libraries:
@@ -7745,7 +7745,7 @@ def verify_study_and_team_rich_results(page, url):
 
 def verify_chat_comparison_metadata(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip"><div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
         <div id="chatView"><button id="compare">Compare</button></div>
@@ -7858,7 +7858,7 @@ def verify_chat_comparison_metadata(page, url):
 
 def verify_chat_comparison_citation_excerpts(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip"><div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
         <div id="chatView"><button id="compare">Compare</button></div>
@@ -7938,7 +7938,7 @@ def verify_markdown_images(page, url):
         print('SKIP: Markdown image checks need the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdImagesTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mdImagesTest"></main>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     tracker_requests = []
@@ -8071,7 +8071,7 @@ def verify_markdown_images_streaming(page, url):
         print('SKIP: Markdown image checks need the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdImagesStream"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mdImagesStream"></main>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     tracker_requests = []
@@ -8126,7 +8126,7 @@ def verify_markdown_external_links(page, url):
         print('SKIP: Markdown external-link checks need the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdLinksTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mdLinksTest"></main>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     # Context-level routes: the popup the link opens is a different page
@@ -8196,7 +8196,7 @@ def verify_markdown_external_links_streaming(page, url):
         print('SKIP: Markdown external-link checks need the pinned CDN files in test-results')
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="mdLinksStream"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="mdLinksStream"></main>')
     for name in libraries:
         page.add_script_tag(path=str(fixture_root / name))
     page.evaluate('''async () => {
@@ -8336,7 +8336,7 @@ def verify_chat_draft_storage(page, url):
 
 def verify_chat_tool_selection(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><div id="extraChat" class="tool-tab-body"></div>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><div id="extraChat" class="tool-tab-body"></div>')
     page.evaluate(r'''async () => {
         const source = new DOMParser().parseFromString(await (await fetch('/index.html')).text(), 'text/html');
         for (const id of ['chatView', 'chatWorkspaceTemplate']) document.body.appendChild(source.getElementById(id));
@@ -8522,7 +8522,7 @@ def verify_running_workspace_close(page, url):
 
 def verify_code_workspace_recovery(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
           <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -8639,7 +8639,7 @@ def verify_code_workspace_recovery(page, url):
 
 def verify_devqa_draft_protection(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
             <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -9137,7 +9137,7 @@ def verify_media_job_refresh_keeps_focus(page, url):
 
 def verify_settings_reset_confirm_traps_focus(page, url):
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css"><main id="settings-test"></main>
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="settings-test"></main>
         <div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>''')
     page.evaluate('''async () => {
         window.store = await import('/js/shared/settings_store.js');
@@ -9232,7 +9232,7 @@ def verify_in_app_reduced_motion_freezes_animation(page, url):
     # blink, skeleton shimmer) kept iterating at 0.01ms per cycle instead
     # of running once and stopping.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <span class="stream-cursor" id="cursorProbe"></span>
         <div class="skeleton-lines" id="shimmerProbe"><span></span></div>''')
 
@@ -10241,7 +10241,7 @@ def verify_learn_recipient(page, url):
     that received the prompt. Fails on the stashed frontend baseline,
     where the lesson response carried no visible recipient."""
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="study-recipient"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="study-recipient"></main>')
     page.evaluate('''async () => {
         const {renderLearnTab} = await import('/js/features/learn/learn.js');
         window.fetch = async () => Response.json({topic:'Complete lessons', lesson:'Lesson body.',
@@ -10262,7 +10262,7 @@ def verify_learn_recipient(page, url):
 
 def verify_study_scenes(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="study-scenes"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="study-scenes"></main>')
     lesson = (
         'Opening context for the lesson.\n\n'
         '\x60\x60\x60md\n## Check yourself\nANSWER: This is a visible example.\n\x60\x60\x60\n\n'
@@ -10335,7 +10335,7 @@ def verify_study_narration(page, url):
         audio.writeframes(bytes(8000))
     page.goto(url)
     page.set_viewport_size({'width': 320, 'height': 700})
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="study-narration"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="study-narration"></main>')
     page.evaluate('''async (wav) => {
         const {renderLearnTab} = await import('/js/features/learn/learn.js');
         const root = document.querySelector('#study-narration');
@@ -11117,7 +11117,7 @@ def verify_saved_attachment_and_revision_tabs(page, url):
 
     def boot(user):
         page.goto(url)
-        page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
             <div id="tabStrip"><div id="mainTab" data-tab-id="main" role="tab">Chat</div>
             <div id="toolTabList"></div><button id="tabAdd">+</button></div>
             <div id="workspaceViews"><div id="chatView"><textarea aria-label="Chat draft">Keep this draft</textarea></div>
@@ -11366,7 +11366,7 @@ def verify_settings_portability(page, url):
     viewport = page.viewport_size
     page.set_viewport_size({'width': 320, 'height': 700})
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="settings-test"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="settings-test"></main>')
     page.evaluate('''async () => {
         window.store = await import('/js/shared/settings_store.js');
         window.writes = [];
@@ -11441,7 +11441,7 @@ def verify_settings_portability(page, url):
 
 def verify_export_download_surfaces(page, url):
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="exportTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="exportTest"></main>')
     snapshot = {'version': 1, 'project': {'name': 'Exportable'}, 'conversations': []}
     chat_json = {'format': 'sangam.chat', 'version': 1,
                  'conversation': {'id': 'chat-1', 'title': 'Export chat'},
@@ -11700,7 +11700,7 @@ def verify_workspace_preset_account(page):
 # checklists". Each check below proves one checklist item in Chromium.
 
 _TAB_SHELL = '''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
             <h2 id="toolViewTitle"></h2><div id="toolViewBody"></div>
@@ -11788,7 +11788,7 @@ def verify_data_analysis_workspace(page, url):
     # completion; and the Data section renders inside the Create hub
     # next to Documents/Code (SG-0709).
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css">'
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">'
                      '<main id="daTest"></main><div id="toastContainer"></div>')
     preview = {'row_count': 6000,
                'columns': [{'name': 'city', 'kind': 'text'},
@@ -11960,7 +11960,7 @@ def verify_document_artifact_capability(page, url):
     # existing renderer, and invalid React source shows an error instead
     # of executing.
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css">'
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">'
                      '<main><div id="reactTest"></div><div id="chartTest"></div>'
                      '<div id="badTest"></div><div id="listTest"></div></main>')
     counter = """function App() {
@@ -12251,7 +12251,7 @@ def verify_app_shell_tabs_topbar(page, url):
     page.set_viewport_size({'width': 800, 'height': 800})
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <header class="mobile-topbar"><span class="mobile-brand">Sangam</span>
           <button id="mobileSidebarToggle">Mobile menu</button>
           <button id="themeToggle">Theme</button></header>
@@ -12360,7 +12360,7 @@ def verify_ink_paper_visual_language(page, url):
     # actions / selected states, never body text.
     page.goto(url)
     page.set_content('''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <aside class="sidebar" id="sidebar"><button class="btn-primary" id="primaryBtn">New chat</button>
           <p class="body-copy">Plain body text</p></aside>
         <header class="mobile-topbar"><span class="mobile-brand">Sangam</span></header>
@@ -12595,7 +12595,7 @@ def verify_files_offline_state(page, url):
     # spin forever. Modelled on verify_files_recovery, with the route
     # aborted instead of a 503.
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="files-test"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="files-test"></main>')
     page.route('**/api/files**', lambda route: route.abort('internetdisconnected'))
     page.route('**/api/projects**', lambda route: route.abort('internetdisconnected'))
     try:
@@ -12622,7 +12622,7 @@ def verify_ui_polish_typography_reading(page, url):
     long_para = ('The quick brown fox jumps over the lazy dog. ' * 12).strip()
     page.goto(url)
     page.set_content(f'''
-        <link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="sp-header"><h2>Settings</h2></div>
         <div class="chat-column"><div class="messages" id="messages">
           <div class="msg user"><div class="msg-body">
@@ -12706,7 +12706,7 @@ def verify_ui_polish_response_actions(page, url):
     # D-UI-4/D-UI-5/D-UI-13 (actions slice): quiet, grouped, gated actions
     # rendered by the real message renderer.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="messages" id="messages"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
     page.wait_for_timeout(300)
@@ -12789,7 +12789,7 @@ def verify_ui_polish_long_response(page, url):
     paras = ''.join(f'<p>Paragraph {i}: ' + ('Long response body text. ' * 12) + '</p>' for i in range(300))
     wide_table = '<div class="table-scroll"><table><tr>' + ''.join(f'<th>Column {i}</th>' for i in range(12)) + '</tr><tr>' + ''.join(f'<td>cell value {i} here</td>' for i in range(12)) + '</tr></table></div>'
     page.goto(url)
-    page.set_content(f'''<link rel="stylesheet" href="/css/style.css">
+    page.set_content(f'''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
       <div id="chatScroll" style="height:600px; overflow-y:auto;">
         <div class="chat-column"><div class="messages"><div class="msg assistant"><div class="msg-body">
         <article class="assistant-response" id="longReply">{paras}{wide_table}</article>
@@ -12828,7 +12828,7 @@ def verify_ui_polish_long_response(page, url):
 def verify_ui_polish_rendering_parity(page, url):
     # D-UI-10/D-UI-12: surfaces x widths parity matrix, no overflow/clipping.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
       <div class="app-shell">
         <aside class="sidebar" id="sidebar">
           <div class="sidebar-brand"><span class="brand-name">Sangam</span></div>
@@ -12894,7 +12894,7 @@ def verify_ui_polish_contrast_keyboard(page, url):
     # full keyboard walkthrough. The physical screen-reader pass stays
     # BLOCKED (out of reach here) and is not claimed by this check.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
       <a href="#messages" class="skip-link">Skip to conversation</a>
       <header class="topbar"><button class="model-selector-btn" aria-label="Choose model"><span class="model-name">Model</span></button></header>
       <div id="chatScroll" class="chat-scroll"><div class="chat-column"><div class="messages" id="messages">
@@ -13048,7 +13048,7 @@ def verify_ui_polish_streaming_frames(page, url):
     # D-UI-6: rAF-coalesced flushes cap DOM updates at display refresh.
     # FIX5: first delta paints immediately; the other 199 coalesce.
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="reply"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="reply"></main>')
     result = page.evaluate('''async () => {
       const {createResponseController} = await import('/js/features/chat/response_controller.js');
       let emits = 0, chars = 0;
@@ -13087,7 +13087,7 @@ def verify_ui_polish_streaming_frames(page, url):
     assert result['maxGap'] <= 150, result
     print(f"PASS: first delta immediate, 199 deltas coalesce into 1 flush; 60-frame stream p95 gap {result['p95Gap']}ms, max {result['maxGap']}ms")
     # Under reduced motion the stream cursor animation is frozen by CSS.
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><span class="stream-cursor" id="cursorProbe"></span>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><span class="stream-cursor" id="cursorProbe"></span>')
     page.emulate_media(reduced_motion='reduce')
     duration_ms = page.evaluate('''() => {
       const raw = getComputedStyle(document.getElementById('cursorProbe')).animationDuration;
@@ -13178,7 +13178,7 @@ def verify_ui_polish_smooth_scroll(page, url):
 def verify_ui_polish_lazy_mounts(page, url):
     # D-UI-8: lazy mounts show loading + recovery states and stay fast.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip" role="tablist">
         <div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
@@ -13531,7 +13531,7 @@ def _open_code_tab(page, url):
     # order by the caller).
     page.goto(url)
     page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="tabStrip"><button id="mainTab">Chat</button><div id="toolTabList"></div></div>
         <div id="chatView"></div><div id="toolView" class="hidden">
@@ -13668,7 +13668,7 @@ def verify_command_code_separation(page, url):
     expect(terminal.locator('.term-copy')).to_be_visible()
     # A chat message keeps its code block, tool call and prose apart.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div class="messages" id="messages"></div>''')
     if not _load_markdown_libs(page):
         return
@@ -13718,7 +13718,7 @@ def verify_response_action_parity(page, url):
     # code blocks, Retry on a failed retryable tool call, Save as
     # document on artifacts.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div class="messages" id="messages"></div>''')
     if not _load_markdown_libs(page):
@@ -13789,7 +13789,7 @@ def verify_feedback_thumbs_down(page, url):
     # verify_chat_feedback_matrix; backend persistence by
     # tests/test_message_feedback.py — both cited, not re-proven.)
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div class="messages" id="messages"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -13881,7 +13881,7 @@ def verify_feedback_states_matrix(page, url):
     # visually distinct toast types.
     page.goto(url)
     page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=url.rsplit('/', 1)[0])
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div class="messages" id="messages"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -13984,7 +13984,7 @@ def verify_agents_knowledge_sources(page, url):
     # (DELETE captured, empty state returns). Retrieval scoping and the
     # run wiring are proven by tests/test_workspace_features_cluster.py.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="hubTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14058,7 +14058,7 @@ def verify_prompt_library(page, url):
     # removes one (confirm accepted), and "Save as prompt" on a user
     # message saves it with the first line as the title.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="libTest"></div>
         <div class="messages" id="messages"></div>''')
@@ -14187,7 +14187,7 @@ def verify_about_section(page, url):
     # changelog, documents, credits and support links from GET /api/about,
     # and opening a document loads its text in-app.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="aboutTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14240,7 +14240,7 @@ def verify_usage_flag_off_offers_enable(page, url):
     # status text sat inside a host left hidden by the flag-off branch).
     # Clicking the button enables Analytics and renders real usage data.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <main id="settings-test"></main>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14305,7 +14305,7 @@ def verify_custom_shortcuts(page, url):
     # new binding (and no longer the old one); a reserved binding is
     # refused with a message and nothing is saved.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="shortcutsTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14383,7 +14383,7 @@ def verify_palette_contributions(page, url):
     # registry action now, the old builtin contribution was removed
     # as a duplicate of it (two entries, same destination).
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
 
@@ -14439,7 +14439,7 @@ def verify_theme_tokens(page, url):
     # inputs (49 tokens, P38-CUSTOMIZE) and the accent is driven through
     # [data-accent-picker] / [data-accent-input] / [data-accent-swatch].
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="tokensTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14770,7 +14770,7 @@ def verify_scheduled_briefings(page, url):
     # with include checkboxes that submit as config.include. Digest
     # contents are proven by tests/test_workspace_features_cluster.py.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="autoTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -14853,7 +14853,7 @@ def verify_project_members(page, url):
     # ?shared=true. Roles and revocation are proven by
     # tests/test_workspace_features_cluster.py.
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="projectsTest"></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="projectsTest"></main>')
     members = []
     calls = []
 
@@ -14931,7 +14931,7 @@ def verify_proactive_suggestions(page, url):
     # computation is proven by
     # tests/test_workspace_features_cluster.py.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="homeTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -15006,7 +15006,7 @@ def verify_overview_tab_survives_many_tabs(page, url):
     # and scroll. Reproduce that width here.
     page.set_viewport_size({'width': 1000, 'height': 800})
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="tabStrip" class="tab-strip" role="tablist">
         <div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
         <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
@@ -15216,7 +15216,7 @@ def verify_agents_tasks_view(page, url):
     # create a goal, select a goal to see its tasks; each task row links
     # its goal to that goal.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="agentsTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -15353,7 +15353,7 @@ def verify_project_tasks_knowledge(page, url):
     # for the owner; read-only for members). Task scoping is proven by
     # tests/test_workspace_completeness_cluster.py.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer"></div>
         <div id="projTest"></div>''')
     page.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
@@ -15471,7 +15471,7 @@ def verify_perf_stream_frames(page, url):
         print('SKIP: perf stream-frames needs the pinned parser and sanitizer.', flush=True)
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
     for fixture in fixtures:
         page.add_script_tag(path=str(fixture))
     # D-STAB2-20: the sample covers ~10 frames, so its p95 is
@@ -15559,7 +15559,7 @@ def verify_perf_stream_render(page, url):
         print('SKIP: perf stream-render needs the pinned parser and sanitizer.', flush=True)
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
     for fixture in fixtures:
         page.add_script_tag(path=str(fixture))
     result = page.evaluate('''async () => {
@@ -15652,7 +15652,7 @@ def verify_perf_long_run_heap(page, url):
         print('SKIP: perf long-run heap needs the pinned parser and sanitizer.', flush=True)
         return
     page.goto(url)
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="replyHost"><article class="assistant-response" id="reply"></article></main>')
     for fixture in fixtures:
         page.add_script_tag(path=str(fixture))
     result = page.evaluate('''async () => {
@@ -15728,7 +15728,7 @@ def verify_type_scale_computed_values(page, url):
     # 28px welcome h1, 13.5px suggestion card, 22px home hero).
     page.goto(url)
     page.set_viewport_size({'width': 1280, 'height': 800})
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <button class="tool-nav-item"><span>Nav</span></button>
         <div class="auth-card"><h1>Auth</h1></div>
         <div class="welcome-screen"><h1>Welcome</h1></div>
@@ -15785,7 +15785,7 @@ def verify_hub_run_panel_model_picker(page, url):
     try:
         def render():
             page.goto(url)
-            page.set_content('''<link rel="stylesheet" href="/css/style.css">
+            page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
                 <div id="toastContainer"></div>
                 <div id="hubTest" class="tool-tab-body"></div>''')
             page.evaluate('''async () => {
@@ -16093,7 +16093,7 @@ def verify_accessibility_audit(page, url):
         print(f'PASS: no horizontal overflow at {width}px viewport')
     page.set_viewport_size({'width': 1280, 'height': 800})
     # Reduced motion: the CSS guard freezes animations when emulated.
-    page.set_content('<link rel="stylesheet" href="/css/style.css"><span class="stream-cursor" id="cursorProbe"></span>')
+    page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><span class="stream-cursor" id="cursorProbe"></span>')
     page.emulate_media(reduced_motion='reduce')
     duration_ms = page.evaluate('''() => {
       const raw = getComputedStyle(document.getElementById('cursorProbe')).animationDuration;
@@ -16114,7 +16114,7 @@ def verify_accessibility_tree_main_flows(page, url):
     # item-named labels. The physical screen-reader pass stays BLOCKED
     # (out of reach here) and is not claimed by this check.
     page.goto(url)
-    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+    page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
         <div id="toastContainer" role="status" aria-live="polite" aria-atomic="false"></div>
         <div class="messages" id="messages"></div><div id="agentRun"></div>
         <div id="approvalLog"></div><div id="hubTest"></div><div id="createTest"></div>''')
@@ -16317,7 +16317,7 @@ def main():
                 return
             page.goto(f'http://127.0.0.1:{server.server_port}/package.json')
             # Real stylesheet and modules in a minimal shell, without auth/provider side effects.
-            page.set_content('''<link rel="stylesheet" href="/css/style.css">
+            page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
                 <div id="tabStrip" class="tab-strip" role="tablist">
                 <div id="mainTab" class="tab" data-tab-id="main" role="tab">Chat</div>
                 <div id="toolTabList" class="tab-list"></div><button id="tabAdd">+</button></div>
