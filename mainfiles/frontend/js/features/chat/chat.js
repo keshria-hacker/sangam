@@ -1883,7 +1883,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // returns the words instead of losing them.
     const currentText = [elements.messageInput?.value || '', ...queuedMessages]
       .filter((part) => part.trim()).join('\n\n');
-    drafts.set(getActiveChatId(), { text: currentText, ...draftReplyOptions() });
+    if (currentText || !drafts.has(getActiveChatId())) {
+      drafts.set(getActiveChatId(), { text: currentText, ...draftReplyOptions() });
+    }
     const entries = [...drafts].map(([id, { text, skipModelTools, toolNames, webSearch }]) => [
       id, text, { skipModelTools, toolNames, webSearch },
     ]);
@@ -2384,6 +2386,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // composer text is discarded, not remembered as a draft.
       await startNewChat({ restoreDraft: false });
       temporaryMode = false;
+      restoreComposerDraft(null);
     }
     syncTemporaryUi();
     elements.messageInput?.focus({ preventScroll: true });
@@ -5314,11 +5317,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     projectSourceDialog?.close();
     budgetDialog?.close();
     attachmentPreviewDialog?.close();
-    const leavingConversation = getActiveChatId() !== null;
     // P38-COMPOSER: queued words join the draft before it is
     // remembered, so leaving a chat never discards them.
+    // FIX10-CHAT: fresh drafts remembered too.
     clearQueue({ restore: true });
-    if (leavingConversation) rememberComposerDraft();
+    if (getActiveChatId() !== null || elements.messageInput?.value
+        || getAttachedFiles().length || projectSource) {
+      rememberComposerDraft();
+    }
     temporaryMode = false; // P7-1: a new chat is saved unless Temporary is on
     syncTemporaryUi();
     activeProjectId = undefined;
@@ -5340,8 +5346,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     renderLoadOlderButton();
     clearHistoryConflictAction();
     if (!preserveDraft) {
-      if (!leavingConversation || !restoreDraft) discardComposerDraft(null);
-      restoreComposerDraft(null);
+      if (restoreDraft) {
+        restoreComposerDraft(null);
+      } else {
+        if (elements.messageInput) elements.messageInput.value = '';
+        setAttachedFiles([]);
+        if (isPinned) resetMessageTools();
+        renderFileChips();
+        scheduleDraftSnapshot();
+      }
       // P4-G6: abandoning an interrupted first turn must not abandon its
       // typed prompt; surface it in the new-chat composer instead.
       if (restoreDraft) restorePendingSubmittedDraft(null);

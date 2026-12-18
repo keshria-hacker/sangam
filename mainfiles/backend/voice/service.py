@@ -108,7 +108,9 @@ def _clean_for_tts(text: str) -> str:
     text = re.sub(r"<mailto:([^>\s]+)>", r"\1", text, flags=re.I)
     text = re.sub(r"<([\w.+-]+@[\w-]+(?:\.[\w-]+)+)>", r"\1", text)
     text = re.sub(r"<https?://[^>\s]+>", "link", text)
-    text = re.sub(r"<[^>]+>", " ", text)
+    # FIX10-CHAT: only tag-shaped spans are markup — '5 < 6 and
+    # 7 > 4' was spoken as '5 4', the comparison eaten as a tag.
+    text = re.sub(r"<!--[\s\S]*?-->|<\/?[A-Za-z][^>]*>|<![^>]*>", " ", text)
     text = _html.unescape(text)
     text = re.sub(r"&[a-z]+;", " ", text, flags=re.I)
     text = re.sub(r"^\s*>\s?", "", text, flags=re.M)
@@ -375,13 +377,26 @@ def synthesize_chunked(text: str, voice_id: str | None = None,
         raise VoiceError("No TTS engine available.")
     parts, mime = [], None
     for chunk in chunks:
-        audio, chunk_mime = engine.synthesize(chunk["text"], voice_id)  # type: ignore[union-attr]
-        parts.append(audio)
+        # FIX10-CHAT: same plain-failure floor as synthesize() —
+        # an engine exception/empty chunk escaped raw or joined
+        # into silent/corrupt audio, and only the LAST chunk's
+        # mime was checked (mixed formats joined anyway).
+        try:
+            audio, chunk_mime = engine.synthesize(chunk["text"], voice_id)  # type: ignore[union-attr]
+        except VoiceError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise VoiceError(f"Speech synthesis failed: {exc}") from exc
+        if not isinstance(audio, (bytes, bytearray)) or not audio:
+            raise VoiceError(
+                "Speech synthesis failed: the engine returned no audio.")
+        if not isinstance(chunk_mime, str) or "wav" not in chunk_mime:
+            raise VoiceError(
+                f"Chunked TTS needs WAV output to join chunks safely; "
+                f"engine returned {chunk_mime}. Synthesise chunks "
+                "individually instead.")
+        parts.append(bytes(audio))
         mime = chunk_mime
-    if mime and "wav" not in mime:
-        raise VoiceError(
-            f"Chunked TTS needs WAV output to join chunks safely; engine "
-            f"returned {mime}. Synthesise chunks individually instead.")
     try:
         joined = join_wav_bytes(parts, gap_ms=gap_ms) if len(parts) > 1 else parts[0]
     except ValueError as exc:

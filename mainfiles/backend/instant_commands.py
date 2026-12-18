@@ -200,9 +200,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # validated again by the exact calculator before answering.
     # FIX8-CHAT: a leading minus ('calculate -5 + 3') and the spoken
     # times sign ('what is 2 x 3') are ordinary arithmetic.
+    # FIX10-CHAT: a leading bracket ('calculate (2+3)*4') is the
+    # same arithmetic; it fell to the model (or nothing offline).
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)\s+"
-        r"(-?[0-9][0-9.+*/() %x×\-]*)", low)
+        r"(-?(?:[0-9]|\()[0-9.+*/() %x×\-]*)", low)
     if match and re.search(r"[+*/%x×\-]", match.group(1)[1:]):
         expression = re.sub(r"(?<=\d)\s*[x×]\s*(?=\d)", "*",
                             match.group(1).strip())
@@ -229,6 +231,12 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                               text, flags=re.IGNORECASE)
             if filler:
                 text = filler.group(1).strip()
+        # FIX10-CHAT: 'note that' / 'note down' / 'note saying'
+        # saved the filler word itself as the note.
+        if ":" not in match.group(2) and text.strip(" .:").lower() in (
+                "that", "down", "saying", "about", "on", "regarding",
+                "of"):
+            return None
         return {"command": "note", "text": text[:2000]}
 
     match = re.match(r"remind me (?:to\s+)?(.+)$", raw,
@@ -260,6 +268,10 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     # 'take medicine daily') cannot be honoured by a one-shot
     # entry; saving one silently loses the recurrence.
     if _RECURRING_RE.search(rest):
+        return None
+    # FIX10-CHAT: 'remind me tomorrow' has a time but no task; it
+    # saved a no-time reminder titled 'tomorrow'.
+    if rest.strip(" .").lower() in ("tomorrow", "today"):
         return None
     title = rest.rstrip(".").strip()
     # FIX7-JARVIS: "…in 30 minutes please" kept "please" in the
@@ -385,7 +397,9 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
 # or at the end, so "call Friday's client" stays a plain reminder.
 _SECOND_TIME_RE = re.compile(
     r"(?:\b(?:tomorrow|today)(?!'s)\b"
-    r"|\bin\s+\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|days?)\b"
+    # FIX10-CHAT: \d+ not \d{1,4} — 'in 10000 days' slipped past
+    # every time pattern and saved a no-time reminder.
+    r"|\bin\s+\d+\s*(?:minutes?|mins?|hours?|hrs?|days?)\b"
     r"|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b)",
     re.IGNORECASE)
 
@@ -432,7 +446,7 @@ _UNSUPPORTED_TIME_RE = re.compile(
     # mid-title ("call in 2 hours and email mom" — the time is not
     # at the end, so nothing was honoured) saved no-time reminders.
     r"|\bon\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)\b"
-    r"|\bin\s+\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|days?)\b"
+    r"|\bin\s+\d+\s*(?:minutes?|mins?|hours?|hrs?|days?)\b"
     r"|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b)",
     re.IGNORECASE)
 

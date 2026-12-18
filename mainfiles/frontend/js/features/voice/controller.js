@@ -188,7 +188,8 @@ export function cleanForSpeech(text) {
     .replace(/<mailto:([^>\s]+)>/gi, '$1')
     .replace(/<([\w.+-]+@[\w-]+(?:\.[\w-]+)+)>/g, '$1')
     .replace(/<https?:\/\/[^>\s]+>/g, 'link')
-    .replace(/<[^>]+>/g, ' ')
+    // FIX10-CHAT: tag-shaped only (maths kept).
+    .replace(/<!--[\s\S]*?-->|<\/?[A-Za-z][^>]*>|<![^>]*>/g, ' ')
     // FIX7/8-CHAT: entities spoken as words, never by name.
     .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m) => {
       const common = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"',

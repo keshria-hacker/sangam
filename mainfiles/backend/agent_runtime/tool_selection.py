@@ -90,6 +90,11 @@ def _name_token_bonus(query: str, name: str) -> float:
         if len(token) > 4 and token.endswith("ed"):
             query_tokens.add(token[:-2])
             query_tokens.add(token[:-1])
+            # FIX10-CHAT: doubled-letter past tense ('stopped',
+            # 'cancelled') stemmed to stopp/cancell, never the
+            # tool-name verb — the -ing branch already dedoubled.
+            if len(token) > 5 and token[-3] == token[-4]:
+                query_tokens.add(token[:-3])
     matched = sum(1 for t in name_tokens if t in query_tokens)
     return _NAME_TOKEN_WEIGHT * matched / len(name_tokens)
 

@@ -187,8 +187,12 @@ def validate_prefs(payload: Any) -> dict[str, Any]:
             raise ValueError("sources must be an object of on/off switches.")
         unknown_sources = set(sources) - set(SOURCES)
         if unknown_sources:
+            # FIX10-CHAT: non-string keys crashed sorted()/join with
+            # TypeError, escaping _prefs_from_blob's salvage.
             raise ValueError(
-                f"Unknown telling source(s): {', '.join(sorted(unknown_sources))}.")
+                "Unknown telling source(s): "
+                + ", ".join(sorted(str(s) for s in unknown_sources))
+                + ".")
         for source, value in sources.items():
             if not isinstance(value, bool):
                 raise ValueError(f"sources.{source} must be true or false.")

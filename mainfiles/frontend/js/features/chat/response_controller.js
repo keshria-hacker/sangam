@@ -357,6 +357,11 @@ export function createResponseController(handlers = {}, options = {}) {
     try {
       event = typeof rawData === "string" ? JSON.parse(rawData) : rawData;
     } catch (err) {
+      // FIX10-CHAT: malformed after end = noise (FIX5 rule).
+      if (terminal) {
+        emit("warning", "Ignored malformed frame after terminal event.");
+        return;
+      }
       // FIX4-CHAT-VOICE: render what already arrived before the
       // error (same rule as the truncated message_end path).
       flushBuffers();
@@ -366,6 +371,7 @@ export function createResponseController(handlers = {}, options = {}) {
         retryable: false,
       });
       terminal = true;
+      terminalKind = "error";
       return;
     }
 
