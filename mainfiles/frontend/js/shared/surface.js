@@ -84,7 +84,8 @@ function fixLabels(root) {
       field.setAttribute('aria-label', name && !title.includes(name) ? `${title} ${name}` : title);
     } else if (name && (field.tagName !== 'INPUT'
       || ['text', 'search', 'url', 'email', 'number', ''].includes(field.type))) {
-      field.setAttribute('aria-label', field.tagName === 'SELECT' ? name : `${name} text`);
+      field.setAttribute('aria-label',
+        field.tagName === 'SELECT' || field.type === 'number' ? name : `${name} text`);
     }
   }
 }
@@ -201,6 +202,10 @@ function fixProse(root) {
       const open = restSpan.hidden;
       restSpan.hidden = !open;
       toggle.textContent = open ? 'Hide details' : 'Show details';
+      // FIX18-CONTENT: the name must start with the visible words
+      // in both states (it kept saying "Show details" when open).
+      toggle.setAttribute('aria-label',
+        `${open ? 'Hide' : 'Show'} details: ${lead.replace(/…$/, '').slice(0, 80)}`);
       toggle.setAttribute('aria-expanded', String(open));
     });
     el.replaceChildren(leadSpan, document.createTextNode(' '), toggle, restSpan);

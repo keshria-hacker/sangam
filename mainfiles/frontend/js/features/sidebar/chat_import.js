@@ -56,7 +56,7 @@ export function openChatImportDialog(trigger) {
     status.textContent = '';
     if (!file) return;
     if (!file.size || file.size > MAX_TRANSCRIPT_BYTES) {
-      status.textContent = 'Choose an export file up to 32 MiB.';
+      status.textContent = 'Choose an export file up to 32 MB.';
       input.value = '';
       markInvalid(input);
       return;

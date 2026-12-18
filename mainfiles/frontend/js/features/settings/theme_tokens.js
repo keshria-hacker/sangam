@@ -635,7 +635,7 @@ export function renderThemeTokensSection(container) {
 
   function importThemeText(text) {
     if (text.length > MAX_THEME_IMPORT_BYTES) {
-      showImportStatus('Choose a theme file under 256 KiB.', true);
+      showImportStatus('Choose a theme file under 256 KB.', true);
       return;
     }
     const parsed = parseThemeImport(text);
@@ -926,7 +926,7 @@ export function renderThemeTokensSection(container) {
     importFile.value = '';
     if (!file) return;
     try {
-      if (file.size > MAX_THEME_IMPORT_BYTES) throw new Error('Choose a theme file under 256 KiB.');
+      if (file.size > MAX_THEME_IMPORT_BYTES) throw new Error('Choose a theme file under 256 KB.');
       importThemeText(await file.text());
     } catch (error) {
       showImportStatus(error.message, true);

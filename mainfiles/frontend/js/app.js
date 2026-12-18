@@ -1,5 +1,5 @@
 /**
- * Sangam - Universal AI Chat Platform
+ * Sangam — all-in-one AI workspace
  * Main entry point - bootstraps all feature modules.
  */
 

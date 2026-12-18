@@ -1,6 +1,6 @@
 {
-  "background_color": "#121315",
-  "description": "One interface for every LLM provider. Chat, compare and build.",
+  "background_color": "#F3EDE0",
+  "description": "Chat, write, create and automate in one place, with the AI models you choose.",
   "display": "standalone",
   "icons": [
     {
@@ -23,10 +23,10 @@
     }
   ],
   "lang": "en",
-  "name": "Sangam \u2014 Universal AI Chat Platform",
+  "name": "Sangam — your all-in-one AI workspace",
   "orientation": "any",
   "scope": "./",
   "short_name": "Sangam",
   "start_url": "./",
-  "theme_color": "#121315"
+  "theme_color": "#F3EDE0"
 }

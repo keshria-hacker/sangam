@@ -115,7 +115,7 @@ export async function renderLifeSection(container) {
     </form>
     <p><button type="button" class="btn-secondary btn-sm" data-life-export>Export my life data (JSON)</button>
     <label class="btn-secondary btn-sm">Import my life data
-      <input type="file" data-life-import accept="application/json,.json" hidden></label>
+      <input type="file" data-life-import accept="application/json,.json" class="sr-only"></label>
     <button type="button" class="btn-secondary btn-sm" data-life-notify>Notify me about due reminders</button></p>`;
   container.appendChild(wrap);
 
@@ -342,7 +342,7 @@ export async function renderLifeSection(container) {
     try {
       const data = await apiPost('/life/reminders/notify-due', {}).then(jsonOrThrow);
       showToast({ type: 'success', title: 'Reminders',
-        message: `${data.due} due, ${data.notified} new notification(s).` });
+        message: `${data.due} due, ${data.notified} new ${data.notified === 1 ? 'notification' : 'notifications'}.` });
     } catch (err) { fail(err); }
     });
   });
@@ -849,7 +849,7 @@ export function renderEverydaySection(container) {
       downloadBlob(blob, 'sangam-pdf.pdf');
       out.textContent = form.get('operation') === 'compress' && after >= before
         ? 'It was already as small as it gets — original downloaded.'
-        : `Done: ${pages} page(s), downloaded.`;
+        : `Done: ${pages} ${pages === 1 ? 'page' : 'pages'}, downloaded.`;
     } catch (err) { out.textContent = err.message; } finally { release(); }
   });
   pdfForm.addEventListener('change', () => { $('[data-ev-pdf-out]').textContent = ''; });
@@ -1041,7 +1041,7 @@ export function renderEverydaySection(container) {
         { people, expenses }).then(jsonOrThrow);
       out.textContent = `Total ${data.currency} ${data.total}.`
         + (skipped.length
-          ? ` ${skipped.length} line(s) could not be read and were left out: `
+          ? ` ${skipped.length} ${skipped.length === 1 ? 'line' : 'lines'} could not be read and ${skipped.length === 1 ? 'was' : 'were'} left out: `
             + skipped.map((s) => `"${s}"`).join(', ')
             + '. Write each as: Name amount.' : '');
       $('[data-ev-split-result]').innerHTML = data.transfers.length

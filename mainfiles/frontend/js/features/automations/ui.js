@@ -249,9 +249,9 @@ async function loadTriggers(bodyEl) {
       <div class="hub-card${t.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(t.id)}">
         <div class="hub-card-head">
           <i class="fa-solid fa-bolt" aria-hidden="true"></i>
-          <strong>${escapeHtml(String(t.name || '(unnamed trigger)'))}</strong>
+          <strong>${escapeHtml(String(t.name || 'Untitled trigger'))}</strong>
           <label class="switch auto-toggle" title="${t.enabled ? 'Disable' : 'Enable'}">
-            <input type="checkbox" data-act="toggle"${t.enabled ? ' checked' : ''} aria-label="Enable trigger ${escapeHtml(t.name)}">
+            <input type="checkbox" data-act="toggle"${t.enabled ? ' checked' : ''} aria-label="Trigger ${escapeHtml(t.name)} on">
             <span class="switch-track"><span class="switch-thumb"></span></span>
           </label>
         </div>
@@ -261,8 +261,8 @@ async function loadTriggers(bodyEl) {
           <span class="auto-badge">if still running: ${escapeHtml({skip:'skip',queue:'wait in line',parallel:'run together'}[t.concurrency_policy] || 'skip')} · missed starts: ${escapeHtml({skip:'skip',once:'run once',all:'run each'}[t.catchup_policy] || 'skip')}</span>
         </div>
         <div class="auto-runs">
-          <span title="Last fired"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> ${escapeHtml(humanizeLast(t.last_fired_at))}</span>
-          <span title="Next fire"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(humanizeNext(t.next_fire_at, t.enabled))}</span>
+          <span title="Last run"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> ${escapeHtml(humanizeLast(t.last_fired_at))}</span>
+          <span title="Next run"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(humanizeNext(t.next_fire_at, t.enabled))}</span>
         </div>
         <div class="hub-actions">
           <button class="btn-secondary btn-sm" data-act="fire" data-auto-action aria-label="Run now: trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
@@ -529,9 +529,9 @@ async function loadAutomations(bodyEl) {
       <div class="hub-card${a.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(a.id)}">
         <div class="hub-card-head">
           <i class="fa-solid ${icon}" aria-hidden="true"></i>
-          <strong>${escapeHtml(String(a.name || '(unnamed automation)'))}</strong>
+          <strong>${escapeHtml(String(a.name || 'Untitled automation'))}</strong>
           <label class="switch auto-toggle" title="${a.enabled ? 'Disable' : 'Enable'}">
-            <input type="checkbox" data-act="toggle"${a.enabled ? ' checked' : ''} aria-label="Enable automation ${escapeHtml(a.name)}">
+            <input type="checkbox" data-act="toggle"${a.enabled ? ' checked' : ''} aria-label="Automation ${escapeHtml(a.name)} on">
             <span class="switch-track"><span class="switch-thumb"></span></span>
           </label>
         </div>
@@ -1164,16 +1164,16 @@ async function loadIntegrations(bodyEl) {
       wrap.innerHTML = '<p class="settings-hint">No connections yet. Add one to send automatic-run results to Slack, GitHub, or another app.</p>';
       return;
     }
-    wrap.innerHTML = (allIntegrations.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allIntegrations.length} integrations.</p>` : '') + integrations.map((it) => {
+    wrap.innerHTML = (allIntegrations.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allIntegrations.length} connections.</p>` : '') + integrations.map((it) => {
       const scope = it.trigger_id ? `trigger ${it.trigger_id}` : 'all triggered runs';
       const secret = it.secret_set ? 'secret set' : 'no secret';
       return `
       <div class="hub-card${it.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(it.id)}">
         <div class="hub-card-head">
           <i class="fa-solid fa-share-nodes" aria-hidden="true"></i>
-          <strong>${escapeHtml(String(it.name || '(unnamed integration)'))}</strong>
+          <strong>${escapeHtml(String(it.name || 'Untitled connection'))}</strong>
           <label class="switch auto-toggle" title="${it.enabled ? 'Disable' : 'Enable'}">
-            <input type="checkbox" data-act="toggle"${it.enabled ? ' checked' : ''} aria-label="Enable integration ${escapeHtml(it.name)}">
+            <input type="checkbox" data-act="toggle"${it.enabled ? ' checked' : ''} aria-label="Connection ${escapeHtml(it.name)} on">
             <span class="switch-track"><span class="switch-thumb"></span></span>
           </label>
         </div>
@@ -1185,9 +1185,9 @@ async function loadIntegrations(bodyEl) {
         </div>
         <div class="auto-runs" data-attempts><p class="settings-hint">Loading attempts…</p></div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="test" data-auto-action aria-label="Test integration ${escapeHtml(it.name)}"><i class="fa-solid fa-vial" aria-hidden="true"></i> Test</button>
-          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit integration ${escapeHtml(it.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action title="Delete integration" aria-label="Delete integration ${escapeHtml(it.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button class="btn-secondary btn-sm" data-act="test" data-auto-action aria-label="Test connection ${escapeHtml(it.name)}"><i class="fa-solid fa-vial" aria-hidden="true"></i> Test</button>
+          <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit connection ${escapeHtml(it.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action title="Delete connection" aria-label="Delete connection ${escapeHtml(it.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`;
     }).join('');
@@ -1206,7 +1206,7 @@ async function loadIntegrations(bodyEl) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ...integration, enabled }),
           });
-          showToast({ type: 'success', title: enabled ? 'Integration enabled' : 'Integration paused' });
+          showToast({ type: 'success', title: enabled ? 'Connection on' : 'Connection paused' });
           await loadIntegrations(bodyEl);
         } catch (err) {
           showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message });
@@ -1239,14 +1239,14 @@ async function loadIntegrations(bodyEl) {
         if (card.dataset.busy) return;
         card.dataset.busy = '1'; cardBusy(card, true);
         const approvedDelete = await showConfirmDialog({
-          title: `Delete integration "${card.querySelector('strong').textContent}"?`,
+          title: `Delete connection "${card.querySelector('strong').textContent}"?`,
           message: 'Its recorded post attempts are deleted with it.',
           confirmLabel: 'Delete',
         });
         if (!approvedDelete) { delete card.dataset.busy; cardBusy(card, false); return; }
         try {
           await apiFetch(`/automation-integrations/${encodeURIComponent(id)}`, { method: 'DELETE' });
-          showToast({ type: 'success', title: 'Integration deleted' });
+          showToast({ type: 'success', title: 'Connection deleted' });
           await loadIntegrations(bodyEl);
         } catch (err) {
           showToast({ type: 'error', title: 'Delete failed', message: err?.message });
@@ -1256,7 +1256,7 @@ async function loadIntegrations(bodyEl) {
       loadIntegrationAttempts(card, id);
     });
   } catch (e) {
-    if (current()) loadError(wrap, 'integrations', e, () => loadIntegrations(bodyEl));
+    if (current()) loadError(wrap, 'connections', e, () => loadIntegrations(bodyEl));
   }
 }
 
@@ -1313,7 +1313,7 @@ async function openIntegrationForm(bodyEl, integration) {
   };
   wrap.innerHTML = `
     <form class="hub-form" id="intgForm">
-      <h4>${isEdit ? 'Edit integration' : 'New integration'}</h4>
+      <h4>${isEdit ? 'Edit connection' : 'New connection'}</h4>
       <p class="settings-hint" data-load-warning role="alert" hidden>Your triggers could not be loaded, so the scope list may be incomplete. Saving is held so the scope is not widened to all triggered runs by mistake.</p>
       <button type="button" class="btn-secondary btn-sm" data-load-retry hidden>Try loading triggers again</button>
       <label>Type
@@ -1336,7 +1336,7 @@ async function openIntegrationForm(bodyEl, integration) {
       </label>
       <label><input type="checkbox" name="enabled"${it.enabled !== false ? ' checked' : ''}> Enabled</label>
       <div class="hub-actions">
-        <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save integration' : 'Create integration'}</button>
+        <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save connection' : 'Create connection'}</button>
         <button type="button" class="btn-secondary btn-sm" data-cancel>Cancel</button>
       </div>
     </form>`;

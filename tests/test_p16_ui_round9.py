@@ -28,8 +28,8 @@ def test_automation_cards_named_per_item_and_no_primary_wall():
                   "Run now: automation ${escapeHtml(a.name)}",
                   "Edit automation ${escapeHtml(a.name)}",
                   "History for ${escapeHtml(a.name)}",
-                  "Test integration ${escapeHtml(it.name)}",
-                  "Edit integration ${escapeHtml(it.name)}"):
+                  "Test connection ${escapeHtml(it.name)}",
+                  "Edit connection ${escapeHtml(it.name)}"):
         assert f'aria-label="{label}"' in ui, label
     # Card actions are repeated actions, never the screen primary.
     assert 'btn-primary btn-sm" data-act="fire"' not in ui

@@ -62,8 +62,8 @@ export function renderDevQaPage(bodyEl) {
             <option value="python">Python</option>
             <option value="javascript">JavaScript</option>
           </select>
-          <label class="btn-secondary btn-sm" for="dqSecFile" style="cursor:pointer">Pick a file</label>
-          <input type="file" id="dqSecFile" hidden>
+          <label class="btn-secondary btn-sm" style="cursor:pointer">Pick a file
+            <input type="file" id="dqSecFile" class="sr-only"></label>
           <button type="button" class="btn-secondary" id="dqSecBtn" disabled>Run scan</button>
           <button type="button" class="btn-secondary" id="dqSecPocBtn" disabled>Run PoC-validated review</button>
           <button type="button" class="btn-secondary btn-sm" id="dqSecClear" aria-label="Clear the security check results">Clear</button>

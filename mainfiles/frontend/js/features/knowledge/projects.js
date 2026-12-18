@@ -1142,7 +1142,7 @@ export async function renderProjectsWorkspace(body) {
     const file = importFile.files[0];
     if (!file) return;
     if (file.size > 32 * 1024 * 1024) {
-      status.textContent = 'Project snapshot exceeds 32 MiB.';
+      status.textContent = 'Project snapshot is over 32 MB.';
       return;
     }
     if (hasProjectDraft()) {

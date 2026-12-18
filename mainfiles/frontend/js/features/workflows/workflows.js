@@ -167,7 +167,7 @@ export async function renderWorkflowsTab(bodyEl) {
             <button class="btn-secondary" id="wfCreateBtn">Create</button>
             <button class="btn-secondary" id="wfPreviewBtn" type="button">Preview execution order</button>
             <label class="btn-secondary">Import bundle
-              <input type="file" accept="application/json,.json" id="wfBundleImport" hidden></label>
+              <input type="file" accept="application/json,.json" id="wfBundleImport" class="sr-only"></label>
           </div>
           <textarea id="wfDefinition" class="provider-key-input w-full font-mono" rows="12" style="margin-top:var(--space-4)" aria-label="Workflow definition JSON">${escapeHtml(EXAMPLE)}</textarea>
           <div id="wfCreateStatus" class="settings-hint" role="status"></div>

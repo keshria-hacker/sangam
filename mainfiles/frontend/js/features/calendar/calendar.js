@@ -117,7 +117,7 @@ export async function renderCalendarPage(bodyEl) {
         <h4>Bring in or take out your calendar</h4>
         <div class="calendar-io">
           <label class="btn-secondary btn-sm">Import .ics
-            <input type="file" accept=".ics,text/calendar" data-cal-import hidden>
+            <input type="file" accept=".ics,text/calendar" data-cal-import class="sr-only">
           </label>
           <button type="button" class="btn-secondary btn-sm" data-cal="export">Export .ics</button>
         </div>

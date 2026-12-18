@@ -554,8 +554,8 @@ export async function initializeAuth() {
   elements.authForm.addEventListener('sangam:welcome-lang', paintAuthWords);
   paintAuthWords();
   elements.authDescription.textContent = registering
-    ? 'Protects your providers and conversations on this device.'
-    : 'Your providers and conversations, on this device.';
+    ? 'Create your account on this device to protect your chats and settings.'
+    : 'Sign in to pick up your chats on this device.';
   elements.authConfirmWrap.classList.toggle('hidden', !registering);
   elements.authConfirmPassword.required = registering;
   // P7-2: the code field starts hidden; it appears only when the
@@ -762,6 +762,7 @@ export function initAuth() {
   elements.authForgotBtn?.addEventListener('click', () => {
     elements.authForm.classList.add('hidden');
     elements.authForgotForm.classList.remove('hidden');
+    elements.authOverlay.setAttribute('aria-labelledby', 'authForgotTitle');
     elements.authForgotUsername.value = '';
     elements.authForgotError.classList.add('hidden');
     elements.authTokenBox.classList.add('hidden');
@@ -841,6 +842,7 @@ export function initAuth() {
   elements.authContinueReset?.addEventListener('click', () => {
     elements.authForgotForm.classList.add('hidden');
     elements.authResetForm.classList.remove('hidden');
+    elements.authOverlay.setAttribute('aria-labelledby', 'authResetTitle');
     elements.authResetToken.value = elements.authTokenText.textContent;
     elements.authResetPassword.value = '';
     elements.authResetConfirm.value = '';
@@ -905,6 +907,17 @@ export function initAuth() {
       elements.authResetSubmit.textContent = 'Reset password';
     }
   });
+
+  // FIX18-CONTENT: forgot/reset are not <form>s, so Enter in a
+  // field did nothing. Enter means the step's main button.
+  for (const [form, submit] of [[elements.authForgotForm, elements.authForgotSubmit],
+      [elements.authResetForm, elements.authResetSubmit]]) {
+    form?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('input')) {
+        e.preventDefault(); submit?.click();
+      }
+    });
+  }
 
   // Retry auth connection
   elements.authRetryBtn?.addEventListener('click', () => { initializeAuth(); });

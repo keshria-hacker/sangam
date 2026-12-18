@@ -1,4 +1,4 @@
-/* ==================================================================   sangam — Universal AI Chat Platform
+/* ==================================================================   Sangam — all-in-one AI workspace
    Paper / Ink design system
    -------------------------------------------------------------------------
    PAPER (light, default): warm chalk-paper · ink-brown text · soft borders
@@ -452,6 +452,9 @@ a{color:var(--accent);}
   white-space: nowrap;
   border: 0;
 }
+/* FIX18-CONTENT: import labels wrap a focusable sr-only file input
+   (hidden inputs were keyboard-unreachable); show its focus. */
+label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focus-ring); outline-offset:2px;}
 
 /* Reduced motion support — one block (was two media blocks: the later
    block's .001ms values already won in the cascade, so the merged block
@@ -5719,6 +5722,7 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
   .sidebar-empty-hint-link{min-height:44px;display:inline-flex;align-items:center;}
   .toast-close{width:44px;height:44px;min-width:44px;min-height:44px;}
   .chat-item-menu-btn{width:44px;height:44px;}
+  .switch{min-height:44px;align-items:center;}
   .btn-primary,.btn-secondary,.btn-danger{min-height:44px;}
   .msg-actions button{min-width:44px;min-height:44px;}
   /* The P39 16px form floor lost on specificity to class rules like

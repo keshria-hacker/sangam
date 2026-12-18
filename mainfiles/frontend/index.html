@@ -6,40 +6,23 @@
 <title>Sangam — your all-in-one AI workspace</title>
 <meta name="description" content="Chat, write, create images and documents, and automate work in one place — with the AI models you choose, including free models on your own computer." />
 
-<!-- Fonts (self-hosted — no CDN dependency). FIX6: preload the
-     faces first paint uses, so text/icons do not swap width
-     after paint and shift tabs and headings. -->
+<!-- Self-hosted fonts; preload first-paint faces (no width swap). -->
 <link rel="preload" href="assets/fonts/Inter-400-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/Sora-400-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fontawesome/webfonts/fa-solid-900-subset.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/fonts/fonts.css">
 
-<!-- Icons (self-hosted Font Awesome 6.5.1 — no CDN dependency).
-     P12-PERF/P14-PERF: generated subset sheet + subset fonts with
-     every icon the UI names (scripts/subset_fontawesome.py); the
-     full sheet lazy-loads only if message HTML or custom CSS uses
-     other icons (shared/markdown.js). -->
+<!-- Self-hosted icon subset (scripts/subset_fontawesome.py); full sheet lazy-loads via markdown.js. -->
 <link rel="stylesheet" href="assets/fontawesome/css-subset.min.css">
 
-<!-- Highlight.js theme (base — swapped dynamically via data-code-theme) -->
-<!-- Vendored (stabilisation batch 8): highlight.js 11.11.0, no CDN dependency -->
+<!-- Vendored highlight.js theme, swapped via data-code-theme. -->
 <link id="hljs-theme" rel="stylesheet" href="js/vendor/highlight/github-dark.min.css">
 
-<!-- KaTeX for math rendering (vendored 0.16.9 — no CDN dependency).
-     OPT-8: lazy-loaded by shared/markdown.js on first use (ensureKaTeX),
-     not fetched on first load — math is rare, the lib is 277 KB + fonts. -->
-<!-- Mermaid.js for diagram rendering (vendored 10.6.1 — no CDN dependency).
-     OPT-8: lazy-loaded by shared/markdown.js on first use (ensureMermaid),
-     not fetched on first load — the lib is 2.9 MB and only needed when a
-     message actually contains a diagram. -->
+<!-- KaTeX + Mermaid are vendored and lazy-loaded by markdown.js on first use. -->
 
-<!-- App styles (cache-busting v3 for Paper/Ink design system) -->
+
 <link rel="stylesheet" href="css/style.css?v=9">
-<!-- Surface styles (Settings/Knowledge/Create/Library + FIX13 docs/
-     automation/media): no first-screen selectors, so they must not
-     block first paint. media="print" fetches at low priority without
-     blocking render; app.js flips it to "all" at boot, long before a
-     surface tab can open. Order after style.css preserves cascade. -->
+<!-- Surface styles: media="print" fetches without blocking first paint; app.js flips to "all" at boot. -->
 <link id="surfaceStyles" rel="stylesheet" href="css/surfaces.css?v=1" media="print">
 <noscript><link rel="stylesheet" href="css/surfaces.css?v=1"></noscript>
 
@@ -679,7 +662,7 @@ if (location.protocol === 'file:') {
       <div class="spinner-dot"></div>
     </div>
     <p class="auth-loading-text" id="authLoadingText" role="status" data-i18n="connecting">Connecting to Sangam…</p>
-    <p class="auth-loading-sub" id="authLoadingSub">Establishing secure connection&hellip;</p>
+    <p class="auth-loading-sub" id="authLoadingSub">One moment…</p>
     <!-- Error + retry — shown when all auto-retries are exhausted -->
     <div class="auth-loading-retry hidden" id="authLoadingRetry">
       <p class="auth-loading-errmsg" id="authLoadingErrmsg"></p>
@@ -711,7 +694,7 @@ if (location.protocol === 'file:') {
       <select id="authWelcomeLang" name="welcome_language"></select>
     </div>
     <button class="auth-submit auth-begin" id="authBegin" type="button">Begin</button>
-    <p class="auth-welcome-hint" id="authWelcomeHint">Tap anywhere or press Enter to continue</p>
+    <p class="auth-welcome-hint" id="authWelcomeHint">Click or tap anywhere, or press Enter, to continue</p>
     </div>
     </section>
     <section class="auth-stage auth-stage--auth hidden" id="authSigninStage" aria-labelledby="authTitle">
@@ -722,7 +705,7 @@ if (location.protocol === 'file:') {
       </span>
     </div>
     <h1 id="authTitle">Sign in to Sangam</h1>
-    <p id="authDescription">Sign in with your account on this device to pick up your chats.</p>
+    <p id="authDescription">Sign in to pick up your chats on this device.</p>
     <div class="auth-field">
       <label for="authUsername" data-i18n="username">Username</label>
       <input id="authUsername" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="3" required>
@@ -756,7 +739,7 @@ if (location.protocol === 'file:') {
         <img src="assets/logo.png" width="256" height="256" alt="" class="auth-logo app-logo">
       </span>
     </div>
-    <h1>Reset password</h1>
+    <h1 id="authForgotTitle">Reset password</h1>
     <p>Enter your username. Sangam will show a one-time reset code here — save it, then use it to set a new password.</p>
     <div class="auth-field">
       <label for="authForgotUsername">Username</label>
@@ -782,7 +765,7 @@ if (location.protocol === 'file:') {
         <img src="assets/logo.png" width="256" height="256" alt="" class="auth-logo app-logo">
       </span>
     </div>
-    <h1>Set new password</h1>
+    <h1 id="authResetTitle">Set new password</h1>
     <p>Enter the reset code and your new password.</p>
     <div class="auth-field">
       <label for="authResetToken">Reset code</label>
@@ -819,17 +802,23 @@ if (location.protocol === 'file:') {
       <div class="shortcut-row" data-shortcut-action="open-settings"><kbd>Ctrl</kbd><kbd>,</kbd><span>Open settings</span></div>
       <div class="shortcut-row" data-shortcut-action="switch-model"><kbd>Ctrl</kbd><kbd>M</kbd><span>Open model selector</span></div>
       <div class="shortcut-row" data-shortcut-action="toggle-theme"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd><span>Toggle theme</span></div>
-      <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>Enter</kbd><span>Send message</span></div>
+      <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>Enter</kbd><span>Send message (Enter also sends on wide screens, by default)</span></div>
       <div class="shortcut-row"><kbd>Esc</kbd><span>Close modals / dropdowns</span></div>
       <div class="shortcut-row" data-shortcut-action="focus-composer"><kbd>/</kbd><span>Focus message input</span></div>
       <div class="shortcut-row" data-shortcut-action="open-palette"><kbd>Ctrl</kbd><kbd>P</kbd><span>Open command palette</span></div>
+      <div class="shortcut-row" data-shortcut-action="search-content"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>F</kbd><span>Search everything</span></div>
+      <div class="shortcut-row" data-shortcut-action="shortcuts-help"><kbd>Ctrl</kbd><kbd>/</kbd><span>Show keyboard shortcuts</span></div>
       <div class="shortcut-row"><kbd>/</kbd><span>Open slash command menu (in the message input)</span></div>
       <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>I</kbd><span>Toggle Inspector panel</span></div>
       <div class="shortcut-row" data-shortcut-action="toggle-format-bar"><kbd>Alt</kbd><kbd>F</kbd><span>Toggle formatting bar</span></div>
       <div class="shortcut-row" data-shortcut-action="edit-last-prompt"><kbd>Alt</kbd><kbd>E</kbd><span>Edit last prompt</span></div>
       <div class="shortcut-row" data-shortcut-action="export-chat"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>E</kbd><span>Export chat</span></div>
       <div class="shortcut-row" data-shortcut-action="side-chat"><kbd>Alt</kbd><kbd>S</kbd><span>Side chat about last reply</span></div>
-      <div class="shortcut-row" data-shortcut-action="tab-1"><kbd>Alt</kbd><kbd>1</kbd><span>Go to tab 1 (Alt+2…5 for the next tabs)</span></div>
+      <div class="shortcut-row" data-shortcut-action="tab-1"><kbd>Alt</kbd><kbd>1</kbd><span>Go to tab 1</span></div>
+      <div class="shortcut-row" data-shortcut-action="tab-2"><kbd>Alt</kbd><kbd>2</kbd><span>Go to tab 2</span></div>
+      <div class="shortcut-row" data-shortcut-action="tab-3"><kbd>Alt</kbd><kbd>3</kbd><span>Go to tab 3</span></div>
+      <div class="shortcut-row" data-shortcut-action="tab-4"><kbd>Alt</kbd><kbd>4</kbd><span>Go to tab 4</span></div>
+      <div class="shortcut-row" data-shortcut-action="tab-5"><kbd>Alt</kbd><kbd>5</kbd><span>Go to tab 5</span></div>
       <div class="shortcut-row" data-shortcut-action="next-tab"><kbd>Alt</kbd><kbd>]</kbd><span>Next tab</span></div>
       <div class="shortcut-row" data-shortcut-action="prev-tab"><kbd>Alt</kbd><kbd>[</kbd><span>Previous tab</span></div>
       <div class="shortcut-row" data-shortcut-action="close-tab"><kbd>Alt</kbd><kbd>X</kbd><span>Close tab</span></div>

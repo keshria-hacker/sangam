@@ -63,7 +63,7 @@ export async function renderProfileSection(container, preserved = null) {
     ${field('Avatar (emoji or initials)', `<input data-profile-avatar maxlength="8" value="${escapeHtml(avatarText)}" placeholder="🙂">`)}
     </div>
     ${field('Avatar photo', `<input type="file" data-avatar-photo accept="image/png,image/jpeg,image/gif,image/webp" aria-describedby="sp-avatar-note">`)}
-    <p class="settings-note" id="sp-avatar-note" data-avatar-status>${profile.profileAvatar === 'photo'
+    <p class="settings-note" id="sp-avatar-note" data-avatar-status role="status">${profile.profileAvatar === 'photo'
       ? 'A photo is your avatar. Upload another to replace it, or remove it to go back to emoji/initials.'
       : 'Or upload a photo (PNG, JPEG, GIF or WebP, up to 2 MB). It is only shown to you.'}</p>
     ${profile.profileAvatar === 'photo' ? '<button type="button" class="btn-secondary" data-avatar-remove>Remove photo</button>' : ''}

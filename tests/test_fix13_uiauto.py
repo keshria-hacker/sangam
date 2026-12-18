@@ -118,7 +118,7 @@ def test_card_reload_restores_focus_and_delete_titles():
     assert "captureCardFocus" in AUTO and "restoreCardFocus" in AUTO
     assert AUTO.count("restoreCardFocus(wrap, keptFocus)") == 3
     for title in ('title="Delete trigger"', 'title="Delete automation"',
-                  'title="Delete integration"'):
+                  'title="Delete connection"'):
         assert title in AUTO, title
 
 
