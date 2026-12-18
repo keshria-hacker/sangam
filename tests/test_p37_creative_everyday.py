@@ -313,5 +313,5 @@ def test_routes_agent_and_ui_labels(tmp_path, monkeypatch):
     for label in ("Tiffin bill", "Coffee brew", "Resin mix",
                   "Drip irrigation", "Library fine",
                   "Excess baggage", "Barcode check",
-                  "Cron explainer"):
+                  "Explain a schedule code"):
         assert label in life
