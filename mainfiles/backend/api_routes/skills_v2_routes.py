@@ -694,13 +694,19 @@ async def edit_document_endpoint(payload: DocEditIn):
     fmt = (payload.format or "").lower()
     if fmt not in EXTENSIONS:
         raise HTTPException(400, f"Unsupported format: {payload.format}")
+    # FIX16-SPEED: decode + edit in one thread hop. The decode ran
+    # on the event loop (a near-8 MiB body is ~6 MiB of document,
+    # ~16 ms of pure CPU here) while the edit already threaded.
+    def _decode_and_edit():
+        try:
+            data = base64.b64decode(payload.document_b64, validate=True)
+        except (ValueError, base64.binascii.Error) as exc:
+            raise HTTPException(
+                422, f"document_b64 is not valid base64: {exc}") from exc
+        return edit_document(fmt, data, payload.find, payload.replace)
+
     try:
-        data = base64.b64decode(payload.document_b64, validate=True)
-    except (ValueError, base64.binascii.Error) as exc:
-        raise HTTPException(422, f"document_b64 is not valid base64: {exc}") from exc
-    try:
-        edited, count = await asyncio.to_thread(
-            edit_document, fmt, data, payload.find, payload.replace)
+        edited, count = await asyncio.to_thread(_decode_and_edit)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return Response(

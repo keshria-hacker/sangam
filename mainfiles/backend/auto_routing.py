@@ -572,8 +572,18 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
     return sorted(rows, key=lambda r: -r["score"])
 
 
+_COMBO_STATE_MAX = 256  # FIX16-SPEED: combo names are user-supplied
+
+
 def combo_state(user_id: str | None, combo_name: str) -> dict[str, Any]:
-    return _combo_state.setdefault((user_id or "", combo_name), {})
+    key = (user_id or "", combo_name)
+    state = _combo_state.pop(key, None)
+    if state is None:
+        state = {}
+        while len(_combo_state) >= _COMBO_STATE_MAX:
+            _combo_state.pop(next(iter(_combo_state)))
+    _combo_state[key] = state  # refresh recency
+    return state
 
 
 def record_combo_success(user_id: str | None, combo_name: str, model_id: str) -> None:
@@ -582,6 +592,8 @@ def record_combo_success(user_id: str | None, combo_name: str, model_id: str) ->
     state["last_good"] = model_id
     usage = state.setdefault("usage", {})
     usage[model_id] = usage.get(model_id, 0) + 1
+    while len(usage) > 256:  # FIX16-SPEED: per-model usage map bound
+        usage.pop(next(iter(usage)))
 
 
 def clear_combo_state() -> None:

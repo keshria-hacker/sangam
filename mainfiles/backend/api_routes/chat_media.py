@@ -1,5 +1,6 @@
 """Validate binary response events before saving them in conversation history."""
 
+import asyncio
 import base64
 import binascii
 import re
@@ -88,6 +89,30 @@ class GeneratedMediaBuffer:
         else:
             return event
         return event.model_copy(update={"metadata": {}, "content": None})
+
+    async def observe_async(self, event: ResponseEvent) -> ResponseEvent:
+        """``observe`` with large media decoded off the event loop.
+
+        FIX16-SPEED: an 8 MiB generated image/audio payload decoded
+        inline at MEDIA_END (~34 ms CPU here) stalled every other
+        stream/poll sharing the loop. Small payloads stay inline.
+        Semantics (budget, count, ordering) are observe()'s exactly:
+        the decode still completes before the next event is read.
+        """
+        if event.type == ResponseEventType.MEDIA_END:
+            url = event.metadata.get("media_url")
+            if not url and self._chunks is not None:
+                url = self._chunks.getvalue()
+            if (isinstance(url, str) and len(url) > 262_144
+                    and self._kind in ("image", "audio")
+                    and self._remaining
+                    and len(self.assets) < _COUNT_LIMIT):
+                await asyncio.to_thread(self._add, url)
+                self._kind = None
+                self._chunks = None
+                return event.model_copy(
+                    update={"metadata": {}, "content": None})
+        return self.observe(event)
 
     @property
     def _encoded_limit(self) -> int:

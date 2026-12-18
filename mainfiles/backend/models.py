@@ -45,14 +45,19 @@ class ProjectFile(ProjectSourceSettings, Base):
     __tablename__ = "project_files"
 
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
-    file_id: Mapped[str] = mapped_column(ForeignKey("uploaded_files.id", ondelete="CASCADE"), primary_key=True)
+    # FIX16-SPEED: reverse lookups (which projects link this file,
+    # file-delete cascade checks, project-context joins) scanned
+    # the whole link table — the PK only serves project-first.
+    file_id: Mapped[str] = mapped_column(ForeignKey("uploaded_files.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
 class ProjectDocument(ProjectSourceSettings, Base):
     __tablename__ = "project_documents"
 
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
-    artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id", ondelete="CASCADE"), primary_key=True)
+    # FIX16-SPEED: reverse lookups by artifact (project context,
+    # spec workflow) scanned the link table; PK is project-first.
+    artifact_id: Mapped[str] = mapped_column(ForeignKey("artifacts.id", ondelete="CASCADE"), primary_key=True, index=True)
 
 
 class ProjectSavedReply(Base):
@@ -437,6 +442,13 @@ class ChatTurnFailure(Base):
 
 class UploadedFile(Base):
     __tablename__ = "uploaded_files"
+    # FIX16-SPEED: this table had NO index at all — every owner
+    # list/search scanned all rows including extracted_text pages
+    # (seeded 20,000 files: owner list SCAN ~64 ms/query here).
+    __table_args__ = (
+        Index("ix_uploaded_files_owner_created",
+              "owner_id", "created_at", "id"),
+    )
 
     id: Mapped[str] = mapped_column(String(12), primary_key=True, default=new_id)
     owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))

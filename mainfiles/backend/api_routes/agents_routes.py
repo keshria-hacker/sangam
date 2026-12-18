@@ -101,6 +101,36 @@ APPROVAL_POLICIES = DEPTH_POLICIES  # + read_only (P8-AGENT-1)
 # claimed durably by run_create_once before produce.
 _AGENT_MUTATION_LOCK = CrossLoopLock()
 
+async def _allocate_agent_name(db, user_id: str, base: str,
+                               style: str) -> str:
+    """First free agent name for ``base`` (FIX16-SPEED).
+
+    The old allocation queried one FULL CustomAgent row (system
+    prompt included) per suffix tried — importing/duplicating when
+    50 copies already existed cost 51 queries — and a 100-char base
+    truncated the suffix away entirely, so the loop re-queried the
+    same taken name forever. One light name-only query now, and the
+    base is truncated to fit the suffix instead of the other way
+    round. Names for bases under the cap are byte-identical to
+    before ("Name", "Name (2)" / "Name copy", "Name copy 2").
+    """
+    base = base[:100]
+    prefix = base[:80].replace("\\", "\\\\").replace(
+        "%", "\\%").replace("_", "\\_")
+    taken = set((await db.scalars(select(CustomAgent.name).where(
+        CustomAgent.user_id == user_id,
+        CustomAgent.name.like(prefix + "%", escape="\\")))).all())
+    if base not in taken:
+        return base
+    suffix = 2
+    while True:
+        tail = f" ({suffix})" if style == "paren" else f" {suffix}"
+        candidate = base[:100 - len(tail)] + tail
+        if candidate not in taken:
+            return candidate
+        suffix += 1
+
+
 
 class AgentIn(KeyedIn):
     name: str = Field(min_length=1, max_length=100)
@@ -1154,13 +1184,9 @@ async def import_agent(payload: ImportIn, db: AsyncSession = Depends(get_db),
 
     async def _produce():
         async with _AGENT_MUTATION_LOCK:
-            name = (payload.name or clean["name"]).strip()[:100]
-            base, suffix = name, 2
-            while await db.scalar(select(CustomAgent).where(
-                    CustomAgent.user_id == current_user.id,
-                    CustomAgent.name == name)) is not None:
-                name = f"{base} ({suffix})"[:100]
-                suffix += 1
+            name = await _allocate_agent_name(
+                db, current_user.id,
+                (payload.name or clean["name"]).strip()[:100], "paren")
             agent = CustomAgent(
                 user_id=current_user.id, name=name, config_version=1,
                 description=clean["description"],
@@ -1212,13 +1238,8 @@ async def duplicate_agent(agent_id: str,
             except HTTPException as exc:
                 raise PreEffectRefusal(
                     exc.status_code, str(exc.detail)) from exc
-            base = f"{fresh.name} copy"[:100]
-            name, suffix = base, 2
-            while await db.scalar(select(CustomAgent).where(
-                    CustomAgent.user_id == current_user.id,
-                    CustomAgent.name == name)) is not None:
-                name = f"{base} {suffix}"[:100]
-                suffix += 1
+            name = await _allocate_agent_name(
+                db, current_user.id, f"{fresh.name} copy"[:100], "space")
             agent = CustomAgent(
                 user_id=current_user.id, name=name, config_version=1,
                 description=fresh.description,

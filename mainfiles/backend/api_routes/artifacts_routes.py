@@ -106,6 +106,79 @@ class ArtifactUpdate(KeyedIn):
     expected_version: int | None = Field(default=None, ge=1)
 
 
+
+def _validate_artifact_content(art_type: str, content: str,
+                               *, creating: bool) -> str:
+    """Type validation for artifact content (pure CPU).
+
+    Returns the content to store (poster designs canonicalised).
+    Raises HTTPException(422) with the same detail as before.
+    """
+    if creating and art_type == "react":
+        try:
+            validate_react_source(content)
+        except DocumentCapabilityError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if art_type == "slides":
+        # P10-SLIDES: a drag-editor deck is validated before it is
+        # stored; old markdown slides content is untouched by this
+        # check. Only slides artifacts: a doc quoting deck JSON is
+        # just text (P10-STRESS).
+        from ..slide_deck import SlideDeckError, validate_deck_content
+
+        try:
+            validate_deck_content(content)
+        except SlideDeckError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if creating and art_type == "figure":
+        # P3-23 (#89 anatomy, SVG-only): a figure artifact is its
+        # model, so creation re-runs the geometric self-audit — an
+        # intersecting figure, a readout that disagrees with the
+        # model, or a WebGL/shader payload cannot be saved.
+        from ..isometric_figures import validate_figure_content
+
+        try:
+            validate_figure_content(content)
+        except DocumentCapabilityError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if art_type == "sheet" and content.strip():
+        from ..spreadsheet import SpreadsheetError, is_workbook_content, parse_workbook
+        if is_workbook_content(content):
+            try:
+                parse_workbook(content)
+            except SpreadsheetError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if art_type == "poster":
+        # P10-DESIGN: a poster artifact is its design JSON — validate
+        # and store the canonical form, so a broken design cannot be
+        # saved and later fail at export time.
+        from ..poster_design import PosterDesignError, canonical_poster_content
+
+        try:
+            content = canonical_poster_content(content)
+        except PosterDesignError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return content
+
+
+async def _validate_artifact_content_async(
+        art_type: str, content: str, *, creating: bool) -> str:
+    """FIX16-SPEED: large artifact validation off the event loop.
+
+    A 15,000-cell workbook parse measured ~38 ms CPU here (deck /
+    poster / figure validation scale with content too, and content
+    rides the 40 MiB large body tier); inline it stalled chat and
+    phone polls on every big save. Small content stays inline — a
+    thread hop would cost more than the check.
+    """
+    if len(content) > 65_536:
+        return await run_in_threadpool(
+            _validate_artifact_content, art_type, content,
+            creating=creating)
+    return _validate_artifact_content(art_type, content,
+                                      creating=creating)
+
+
 @router.post("/artifacts", status_code=201)
 async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db),  # noqa: PLR0912 — one branch per artifact type's validator
                           user=Depends(get_current_user)):
@@ -113,50 +186,8 @@ async def create_artifact(payload: ArtifactIn, db: AsyncSession = Depends(get_db
 
     if payload.type not in ARTIFACT_TYPES:
         raise HTTPException(status_code=422, detail=f"Unknown artifact type: {payload.type!r}.")
-    if payload.type == "react":
-        try:
-            validate_react_source(payload.content)
-        except DocumentCapabilityError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-    # P10-SLIDES: a drag-editor deck is validated before it is stored;
-    # old markdown slides content is untouched by this check. Only
-    # slides artifacts: a doc quoting deck JSON is just text
-    # (P10-STRESS).
-    if payload.type == "slides":
-        from ..slide_deck import SlideDeckError, validate_deck_content
-
-        try:
-            validate_deck_content(payload.content)
-        except SlideDeckError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if payload.type == "figure":
-        # P3-23 (#89 anatomy, SVG-only): a figure artifact is its model,
-        # so creation re-runs the geometric self-audit — an intersecting
-        # figure, a readout that disagrees with the model, or a
-        # WebGL/shader payload cannot be saved.
-        from ..isometric_figures import validate_figure_content
-
-        try:
-            validate_figure_content(payload.content)
-        except DocumentCapabilityError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if payload.type == "sheet" and payload.content.strip():
-        from ..spreadsheet import SpreadsheetError, is_workbook_content, parse_workbook
-        if is_workbook_content(payload.content):
-            try:
-                parse_workbook(payload.content)
-            except SpreadsheetError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-    if payload.type == "poster":
-        # P10-DESIGN: a poster artifact is its design JSON — validate
-        # and store the canonical form, so a broken design cannot be
-        # saved and later fail at export time.
-        from ..poster_design import PosterDesignError, canonical_poster_content
-
-        try:
-            payload.content = canonical_poster_content(payload.content)
-        except PosterDesignError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    payload.content = await _validate_artifact_content_async(
+        payload.type, payload.content, creating=True)
     # P49-PERF: exactly-once sibling — validation above is pure and
     # runs before the claim (a refusal burns no intent); staging +
     # commit + manifest are the claimed effect. A double-tap or a
@@ -664,44 +695,18 @@ async def update_artifact(artifact_id: str, payload: ArtifactUpdate,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     if payload.content is not None:
-        art_type = await db.scalar(select(Artifact.type).where(
-            Artifact.id == artifact_id, Artifact.user_id == user.id))
-        if art_type == "sheet":
-            from ..spreadsheet import SpreadsheetError, is_workbook_content, parse_workbook
-            if is_workbook_content(payload.content):
-                try:
-                    parse_workbook(payload.content)
-                except SpreadsheetError as exc:
-                    raise HTTPException(status_code=422, detail=str(exc)) from exc
-    # P10-DESIGN: poster content is validated (and canonicalised)
-    # before the write lock; the type never changes, so this pre-read
-    # cannot race the update below. Another account's artifact is the
-    # same 404 as a missing one.
-    if payload.content is not None:
+        # FIX16-SPEED: one type read (was the same scalar query
+        # twice, once for sheet and once for poster/slides), and
+        # validation off the event loop for large content. The
+        # type never changes, so this pre-read cannot race the
+        # update below; another account's artifact is the same 404
+        # as a missing one.
         art_type = await db.scalar(select(Artifact.type).where(
             Artifact.id == artifact_id, Artifact.user_id == user.id))
         if art_type is None:
             raise HTTPException(status_code=404, detail="Artifact not found")
-        if art_type == "poster":
-            from ..poster_design import (
-                PosterDesignError,
-                canonical_poster_content,
-            )
-
-            try:
-                payload.content = canonical_poster_content(payload.content)
-            except PosterDesignError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
-        elif art_type == "slides":
-            # P10-SLIDES: refuse a broken deck before touching the
-            # saved version (slides artifacts only).
-            from ..slide_deck import SlideDeckError, validate_deck_content
-
-            try:
-                validate_deck_content(payload.content)
-            except SlideDeckError as exc:
-                raise HTTPException(status_code=422,
-                                    detail=str(exc)) from exc
+        payload.content = await _validate_artifact_content_async(
+            art_type, payload.content, creating=False)
     # P51-AUTO-AGENT: one intent per save — a lost response used
     # to append another version per retry. The exact row read is
     # claimed conditionally when expected_version guards the save
