@@ -8,7 +8,9 @@ Tries providers in priority order. Each provider has:
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import math
 import time
 from typing import Any
 
@@ -121,6 +123,14 @@ def choose_provider(candidates: list[str], strategy: str,
     billable = billable or set()
     costs = costs or {}
 
+    def _finite(value: Any) -> float | None:
+        # FIX9-CHAT: NaN/inf/bool are unknown numbers, never a
+        # winning cost, quota, or fraction (NaN comparisons made
+        # the first candidate "win" with reason "... (nan)").
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return float(value) if math.isfinite(value) else None
+
     def _healthy(pid: str) -> bool:
         st = states.get(pid, {})
         circuit = st.get("circuit")
@@ -133,8 +143,10 @@ def choose_provider(candidates: list[str], strategy: str,
             return False
         quota = st.get("quota") or {}
         remaining = quota.get("remaining")
-        if remaining is not None and remaining <= 0:
-            return False
+        if remaining is not None:
+            known = _finite(remaining)
+            if known is None or known <= 0:
+                return False
         return True
 
     healthy = [p for p in candidates if _healthy(p)]
@@ -154,9 +166,10 @@ def choose_provider(candidates: list[str], strategy: str,
                             "reason": "first healthy provider in priority order"}
     if strategy == "cost-optimized":
         def _cost(pid: str) -> float | None:
-            if pid in costs:
-                return costs[pid]
-            return (states.get(pid, {}) or {}).get("cost_per_1k")
+            raw = costs[pid] if pid in costs else (
+                states.get(pid, {}) or {}).get("cost_per_1k")
+            known = _finite(raw)
+            return known if known is not None and known >= 0 else None
         priced = [(pid, _cost(pid)) for pid in healthy]
         if all(c is None for _, c in priced):
             return healthy[0], {"strategy": strategy, "available": True,
@@ -166,22 +179,29 @@ def choose_provider(candidates: list[str], strategy: str,
         return pid, {"strategy": strategy, "available": True,
                      "reason": f"lowest known cost among healthy providers ({_cost(pid)})"}
     if strategy == "headroom":
-        def _remaining(pid: str) -> int:
-            return ((states.get(pid, {}) or {}).get("quota") or {}).get("remaining", 0) or 0
+        def _remaining(pid: str) -> float:
+            raw = ((states.get(pid, {}) or {}).get("quota") or {}).get("remaining", 0)
+            return _finite(raw) or 0.0
         pid = max(healthy, key=lambda p: (_remaining(p), -healthy.index(p)))
         return pid, {"strategy": strategy, "available": True,
                      "reason": f"most absolute quota remaining ({_remaining(pid)})"}
     if strategy == "quota-weighted":
         def _fraction(pid: str) -> float:
             q = (states.get(pid, {}) or {}).get("quota") or {}
-            limit = q.get("limit") or 0
-            return (q.get("remaining", 0) / limit) if limit else 0.0
+            limit = _finite(q.get("limit"))
+            remaining = _finite(q.get("remaining"))
+            if not limit or limit <= 0 or remaining is None:
+                return 0.0
+            return remaining / limit
         pid = max(healthy, key=lambda p: (_fraction(p), -healthy.index(p)))
         return pid, {"strategy": strategy, "available": True,
                      "reason": f"highest remaining quota fraction ({_fraction(pid):.2f})"}
     # round-robin
     state = round_robin_state if round_robin_state is not None else {}
-    idx = int(state.get("index", 0) or 0)
+    # FIX9-CHAT: a corrupt stored index restarts the rotation
+    # instead of crashing the send.
+    raw_idx = state.get("index", 0)
+    idx = raw_idx if type(raw_idx) is int and raw_idx >= 0 else 0
     order = candidates
     for step in range(len(order)):
         pid = order[(idx + step) % len(order)]
@@ -514,6 +534,9 @@ class FallbackChain:
             if quota:
                 quota.record()
             return result
+        except asyncio.CancelledError:
+            breaker.release_probe_now()  # FIX9-CHAT: never wedge half-open
+            raise
         except Exception:
             await breaker.record_failure()
             raise

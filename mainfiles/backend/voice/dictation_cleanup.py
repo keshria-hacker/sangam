@@ -34,9 +34,12 @@ _SPOKEN: list[tuple[str, str]] = [
 ]
 
 # FIX8-CHAT: 'uh-huh' / 'um-hmm' are answers, not fillers.
+# FIX9-CHAT: STT usually writes them unhyphenated ('uh huh',
+# 'mm hmm') — the first half was still eaten as a filler.
 _FILLERS = re.compile(
-    r"(?<![A-Za-z]-)\b(?:um+|uh+|erm+|hmm+)\b"
-    r"(?![-](?:huh|hmm)\b)[,\s]*", re.IGNORECASE)
+    r"(?<![A-Za-z]-)(?<!mm )(?<!uh )(?<!um )"
+    r"\b(?:um+|uh+|erm+|hmm+)\b"
+    r"(?![-\s](?:huh|hmm)\b)[,\s]*", re.IGNORECASE)
 
 
 def parse_custom_words(raw: str | dict | None) -> dict[str, str]:
@@ -116,10 +119,16 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     def _capitalise(match: re.Match) -> str:
         before = cleaned[:match.start()].rstrip()
         word = re.search(r"([A-Za-z]+(?:\.[A-Za-z]+)*)$", before)
-        if word and word.group(1).lower() in abbreviations:
+        if word and (word.group(1).lower() in abbreviations
+                     # FIX9-CHAT: a dotted acronym (U.S.A.) mid-
+                     # sentence is not a sentence end either.
+                     or re.fullmatch(r"(?:[A-Za-z]\.)*[A-Za-z]",
+                                     word.group(1)) and "." in word.group(1)):
             return match.group(0)
         return match.group(1) + match.group(2).upper()
 
-    cleaned = re.sub(r"(^|[.!?]\s+|\n)([a-z])", _capitalise, cleaned)
+    # FIX9-CHAT: a quoted sentence start capitalises too.
+    cleaned = re.sub(r"(^|[.!?]\s+“|[.!?]\s+|\n|^“)([a-z])",
+                     _capitalise, cleaned)
     return {"text": cleaned, "raw_text": raw,
             "changed": cleaned != raw.strip()}

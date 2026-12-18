@@ -118,10 +118,16 @@ def is_sensitive_tool(tool: str | None) -> bool:
     # separator or namespace style — 'server__delete_file',
     # 'file_delete', 'remove_note', 'email_send', 'delete-file',
     # 'mcp:delete_file' all slipped past the prefix check.
-    name = (tool or "").strip().lower()
+    raw = (tool or "").strip()
+    name = raw.lower()
     if name.rsplit(".", 1)[-1] in _SENSITIVE_EXPLICIT:
         return True
-    tokens = [t for t in re.split(r"[^a-z0-9]+", name) if t]
+    # FIX9-CHAT: camelCase spellings (deleteFile, sendEmail,
+    # executeCode, fileDelete) tokenised as one unknown word and
+    # slipped past — split case boundaries before tokenising.
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])",
+                    "_", raw)
+    tokens = [t for t in re.split(r"[^a-z0-9]+", spaced.lower()) if t]
     if "_".join(tokens) in _SENSITIVE_EXPLICIT:
         return True
     return any(token in _SENSITIVE_TOKENS for token in tokens)
@@ -168,6 +174,9 @@ _APPROVE = frozenset({
     # FIX8-CHAT: equally clear spoken forms.
     "please approve", "approve please", "please allow",
     "allow please", "yes do it", "okay yes", "go ahead please",
+    # FIX9-CHAT: equally clear forms STT actually produces.
+    "yeah please", "yep please", "ok go ahead", "okay go ahead",
+    "approve that", "allow that", "yes go ahead",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -175,12 +184,16 @@ _DENY = frozenset({
     "no cancel", "no deny",
     "no don't", "don't do it", "never mind", "no please",
     "please cancel", "cancel please",
+    "reject", "reject it", "reject that", "no way", "deny that",
 })
 
 
 def parse_spoken_decision(transcript: str | None) -> bool | None:
     """True = approve, False = deny, None = not a clear decision."""
-    text = re.sub(r"[^a-z' ]+", " ", (transcript or "").lower())
+    # FIX9-CHAT: STT writes a curly apostrophe ("don’t") — it was
+    # stripped to "don t" and decided nothing.
+    text = re.sub(r"[^a-z' ]+", " ",
+                  (transcript or "").lower().replace("’", "'"))
     text = re.sub(r"\s+", " ", text).strip()
     if not text or len(text.split()) > 4:
         return None

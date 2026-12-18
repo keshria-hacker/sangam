@@ -22,6 +22,7 @@ export function initGhostCompletion(textarea, signal, { getModel } = {}) {
   const composer = textarea.closest('.composer') || textarea.parentElement;
   composer.appendChild(overlay);
   signal?.addEventListener('abort', () => {
+    seq += 1; // FIX9-CHAT: an in-flight reply must not resurrect it
     overlay.remove(); clearTimeout(timer); delete textarea.dataset.ghostInit;
   }, { once: true });
 
@@ -48,7 +49,16 @@ export function initGhostCompletion(textarea, signal, { getModel } = {}) {
     rest.textContent = ghost;
     overlay.append(typed, rest);
   }
-  function clear() { ghost = ''; show(); }
+  // FIX9-CHAT: clearing also cancels the pending timer and
+  // stales any in-flight request — Escape/blur before the ghost
+  // appeared used to let it pop up anyway 650 ms later.
+  function clear() {
+    ghost = '';
+    clearTimeout(timer);
+    timer = null;
+    seq += 1;
+    show();
+  }
 
   textarea.addEventListener('input', () => {
     clear();
@@ -67,13 +77,20 @@ export function initGhostCompletion(textarea, signal, { getModel } = {}) {
         // still show the ghost.
         if (mine !== seq || textarea.value !== draft
             || getSetting('promptAutocomplete') !== true) return; // stale
-        ghost = String(data.completion || '');
+        ghost = typeof data?.completion === 'string' ? data.completion : '';
         show();
       } catch { /* no ghost is fine */ }
     }, 650);
   }, { signal });
 
   textarea.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && timer && !ghost
+        && !e.isComposing && e.keyCode !== 229) {
+      // FIX9-CHAT: cancel the pending ghost, but let Escape keep
+      // its other job (stopping a reply) — no preventDefault.
+      clear();
+      return;
+    }
     if (!ghost || e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Tab') {
       // FIX2-CHAT: the ghost completes the END of the draft; with

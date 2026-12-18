@@ -345,6 +345,19 @@ class CircuitBreaker:
             elif self._state == CircuitState.HALF_OPEN and self._probe_in_flight:
                 raise CircuitOpenError(self.name, 0.0)
 
+    def release_probe_now(self) -> None:
+        """FIX9-CHAT: a cancelled half-open probe (user pressed
+        Stop) recorded neither success nor failure, leaving
+        ``_probe_in_flight`` set forever — every later message was
+        refused with retry-after 0 until restart. Synchronous on
+        purpose: it must run inside a cancellation handler, where
+        awaiting the lock may never complete. The breaker returns
+        to open with its (already elapsed) cooldown, so the next
+        caller becomes the new probe."""
+        if self._state == CircuitState.HALF_OPEN and self._probe_in_flight:
+            self._probe_in_flight = False
+            self._state = CircuitState.OPEN
+
     async def record_success(self) -> None:
         async with self._lock:
             self._failures = 0

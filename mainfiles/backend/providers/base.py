@@ -171,7 +171,9 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
     def take() -> dict | None:
         message = "\n".join(data)
         data.clear()
-        if message == "[DONE]" or not message.strip():
+        # FIX9-CHAT: "[DONE] " (trailing space) is still done, not
+        # a malformed-JSON error at the end of a good reply.
+        if message.strip() == "[DONE]" or not message.strip():
             return None
         try:
             frame = json.loads(message)
@@ -181,7 +183,10 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             ) from exc
         return frame if isinstance(frame, dict) else None
 
-    async for line in iter_bounded_lines(response, SSE_FRAME_MAX_BYTES):
+    async for raw_line in iter_bounded_lines(response, SSE_FRAME_MAX_BYTES):
+        # FIX9-CHAT: a BOM before the first frame (some proxies)
+        # made the whole first frame invisible.
+        line = raw_line.lstrip("\ufeff")
         if line.startswith("data:"):
             payload = line[5:].lstrip(" ")
             size += len(payload) + 1
@@ -191,7 +196,7 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
             data.append(payload)
         elif not line and data:
             size = 0
-            if "\n".join(data) == "[DONE]":
+            if "\n".join(data).strip() == "[DONE]":
                 return
             frame = take()
             if frame is not None:
@@ -204,29 +209,42 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
 
 def parse_litellm_stream_chunk(chunk: Any) -> ProviderStreamChunk | None:
     """Extract canonical provider-boundary data from a LiteLLM chunk."""
-    choices = getattr(chunk, "choices", None) or []
+    choices = getattr(chunk, "choices", None)
+    # FIX9-CHAT: malformed shapes (choices as a dict, content as a
+    # parts list, tool_calls as a string) must never enter the
+    # reply as objects or per-character tool calls.
+    if not isinstance(choices, (list, tuple)):
+        choices = []
     choice = choices[0] if choices else None
     delta = getattr(choice, "delta", None) if choice is not None else None
     raw_finish_reason = getattr(choice, "finish_reason", None) if choice is not None else None
     raw_usage = getattr(chunk, "usage", None)
 
     text = getattr(delta, "content", None) if delta is not None else None
+    if not isinstance(text, str):
+        text = None
     reasoning = getattr(delta, "reasoning_content", None) if delta is not None else None
+    if not isinstance(reasoning, str):
+        reasoning = None
     # Tool calls from LiteLLM/OpenAI format
     raw_tool_calls = getattr(delta, "tool_calls", None) if delta is not None else None
     tool_calls = None
-    if raw_tool_calls:
+    if isinstance(raw_tool_calls, (list, tuple)) and raw_tool_calls:
         # Convert tool_calls to serializable dicts
         tool_calls = []
         for tc in raw_tool_calls:
             index = getattr(tc, "index", None)
+            name = getattr(getattr(tc, "function", None), "name", None)
+            arguments = getattr(getattr(tc, "function", None), "arguments", None)
             tc_dict = {
-                **({"index": index} if isinstance(index, int) else {}),
-                "id": getattr(tc, "id", None),
-                "type": getattr(tc, "type", "function"),
+                **({"index": index} if type(index) is int else {}),
+                "id": getattr(tc, "id", None) if isinstance(
+                    getattr(tc, "id", None), str) else None,
+                "type": getattr(tc, "type", "function") if isinstance(
+                    getattr(tc, "type", None), str) else "function",
                 "function": {
-                    "name": getattr(getattr(tc, "function", None), "name", None),
-                    "arguments": getattr(getattr(tc, "function", None), "arguments", None),
+                    "name": name if isinstance(name, str) else None,
+                    "arguments": arguments if isinstance(arguments, str) else None,
                 },
             }
             tool_calls.append(tc_dict)

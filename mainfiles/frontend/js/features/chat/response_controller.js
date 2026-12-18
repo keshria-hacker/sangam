@@ -222,13 +222,14 @@ export function createResponseController(handlers = {}, options = {}) {
     pendingTimers.add(timer);
   }
 
+  const dropChannel = (name) => { const at = bufferOrder.indexOf(name); if (at >= 0) bufferOrder.splice(at, 1); };
   function scheduleTextFlush() {
     if (textBufferScheduled) return;
     scheduleFlush((v) => { textBufferScheduled = v; }, () => {
       if (textBuffer.length > 0) {
         emit("textDelta", textBuffer);
         textBuffer = "";
-        bufferOrder.splice(bufferOrder.indexOf("text"), 1);
+        dropChannel("text");
       }
       onFlush("text");
     });
@@ -240,7 +241,7 @@ export function createResponseController(handlers = {}, options = {}) {
       if (reasoningBuffer.length > 0) {
         emit("reasoningDelta", reasoningBuffer);
         reasoningBuffer = "";
-        bufferOrder.splice(bufferOrder.indexOf("reasoning"), 1);
+        dropChannel("reasoning");
       }
       onFlush("reasoning");
     });
@@ -264,8 +265,7 @@ export function createResponseController(handlers = {}, options = {}) {
     }
     toolInputBuffer = "";
     replaceToolInput = false;
-    const at = bufferOrder.indexOf("tool");
-    if (at >= 0) bufferOrder.splice(at, 1);
+    dropChannel("tool");
   }
 
   /**
@@ -545,8 +545,8 @@ export function createResponseController(handlers = {}, options = {}) {
         // Backend emits tool_call_id; older events used tool_id — accept
         // both, or input deltas never flush (currentToolId stays null).
         const startKey = event.metadata?.tool_call_id || event.metadata?.tool_id || event.metadata?.id || null;
-        if (toolOpen && currentToolId !== startKey) {
-          emit("warning", "Ignored tool_start for different tool without closing previous.");
+        if (toolOpen) {
+          emit("warning", "Ignored duplicate tool_start.");
           return;
         }
         toolOpen = true;
@@ -558,9 +558,13 @@ export function createResponseController(handlers = {}, options = {}) {
           emit("warning", "Ignored tool_input_delta outside a tool block.");
           return;
         }
+        const md = event.metadata || {};
+        const deltaKey = md.tool_call_id || md.tool_id || md.id;
+        if (deltaKey && currentToolId && deltaKey !== currentToolId) return;
         if (event.metadata?.arguments != null) {
           const args = event.metadata.arguments;
-          toolInputBuffer = typeof args === 'string' ? args : JSON.stringify(args, null, 2);
+          try { toolInputBuffer = typeof args === 'string' ? args : JSON.stringify(args, null, 2); }
+          catch { toolInputBuffer = ''; }
           noteBuffered("tool");
           replaceToolInput = true;
           scheduleToolInputFlush();
@@ -688,7 +692,7 @@ export function createResponseController(handlers = {}, options = {}) {
     if (event === "error") {
       terminal = true;
       flushBuffers();
-      emit("error", { category: "unknown", message: data || "Provider request failed" });
+      emit("error", { category: "unknown", message: typeof data === "string" && data ? data : "Provider request failed" });
       return;
     }
     if (data === "[DONE]") {
@@ -697,12 +701,12 @@ export function createResponseController(handlers = {}, options = {}) {
       emit("messageEnd", { finish_reason: "stop" });
       return;
     }
-    if (data && data !== "[DONE]") emit("textDelta", data);
+    if (typeof data === "string" && data && data !== "[DONE]") emit("textDelta", data);
   }
 
   return {
     handleSSE(frame) {
-      if (destroyed || finalized) return;
+      if (destroyed || finalized || !frame) return;
       if (frame.event === "response_event") handleCanonical(frame.data);
       else handleLegacy(frame);
     },
