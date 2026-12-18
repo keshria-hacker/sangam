@@ -122,6 +122,14 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/telemetry/(config|export)$"),
     re.compile(r"^/automation-integrations(/|$)"),
     re.compile(r"^/caldav/accounts(/|$)"),
+    # FIX10-SEC: connector install/permissions/actions are
+    # credential-bearing configuration too — a custom manifest
+    # names the env vars whose values are POSTed to its
+    # token_url on callback, so an admin-lite token could
+    # register a connector pointing at its own server and
+    # harvest an OAuth client secret (or act with a stored
+    # OAuth token). Session-only like the surfaces above.
+    re.compile(r"^/connectors(/|$)"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

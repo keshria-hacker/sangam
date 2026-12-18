@@ -200,11 +200,15 @@ def needs_confirmation(dataset: Dataset) -> bool:
 
 
 def to_csv(dataset: Dataset) -> str:
+    from .csv_safety import csv_safe_cell  # noqa: PLC0415
+
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(dataset.column_names)
+    writer.writerow([csv_safe_cell(name)
+                     for name in dataset.column_names])
     for row in dataset.rows:
-        writer.writerow(["" if row.get(name) is None else row.get(name)
+        writer.writerow(["" if row.get(name) is None
+                         else csv_safe_cell(row.get(name))
                          for name in dataset.column_names])
     return buffer.getvalue()
 

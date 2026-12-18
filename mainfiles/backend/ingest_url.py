@@ -274,7 +274,7 @@ def resolve_configured_url(url: str) -> PinnedTarget:
 @asynccontextmanager
 async def pinned_stream(target: PinnedTarget, method: str, *,  # noqa: PLR0913 â€” one kwarg per request facet
                         headers: dict | None = None,
-                        content=None, json=None, params=None, auth=None,
+                        content=None, json=None, data=None, params=None, auth=None,
                         timeout=None, **client_kwargs):
     """Stream a request to a validated address; never re-resolves.
 
@@ -297,7 +297,8 @@ async def pinned_stream(target: PinnedTarget, method: str, *,  # noqa: PLR0913 â
         await client.__aenter__()
         stream = client.stream(
             method, pinned_url, headers=out_headers, content=content,
-            json=json, params=params, auth=auth, extensions=extensions)
+            json=json, data=data, params=params, auth=auth,
+            extensions=extensions)
         try:
             resp = await stream.__aenter__()
         except (httpx.ConnectError, httpx.ConnectTimeout) as exc:

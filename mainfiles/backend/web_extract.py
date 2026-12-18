@@ -2086,9 +2086,14 @@ def _make_table(caption: str, headers: list, rows: list,
         keys.append(key)
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
+    # FIX10-SEC: remote table cells are formula-injection
+    # carriers when the CSV is opened in a spreadsheet.
+    from .csv_safety import csv_safe_cell  # noqa: PLC0415
+
     if any(headers):
-        writer.writerow(headers)
-    writer.writerows(capped)
+        writer.writerow([csv_safe_cell(h) for h in headers])
+    writer.writerows([[csv_safe_cell(c) for c in row]
+                      for row in capped])
     return {
         "caption": caption,
         # P45-EXTRACT-RAG: a table's summary attribute is

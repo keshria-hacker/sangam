@@ -639,10 +639,12 @@ async def generate_document_endpoint(payload: DocGenIn):
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     safe_title = "".join(c if c.isalnum() or c in "-_" else "-" for c in payload.title)[:80] or "document"
+    from .common import content_disposition  # noqa: PLC0415
+
     return Response(
         content=data, media_type=MEDIA_TYPES[fmt],
         headers={"Content-Disposition":
-                 f'attachment; filename="{safe_title}.{EXTENSIONS[fmt]}"'})
+                 content_disposition(f"{safe_title}.{EXTENSIONS[fmt]}")})
 
 
 class DocEditIn(BaseModel):

@@ -39,7 +39,7 @@ from ..email_inbox import (
     test_account,
     triage_message,
 )
-from .common import email_text_matches, json_body, router
+from .common import content_disposition, email_text_matches, json_body, router
 
 
 def _bad(exc: EmailError):
@@ -354,11 +354,16 @@ async def download_email_attachment(message_id: str, attachment_id: str,
             status_code=422,
             detail="Attachment was too large to store locally; "
                    "open it in your mail provider")
-    safe_name = att.filename.replace('"', "").replace("\n", "")[:200] \
-        or "attachment"
-    return Response(content=att.content, media_type=att.content_type,
+    # FIX10-SEC: sender-chosen filename/content-type — safe
+    # disposition (unicode/CRLF) and never serve a sender's
+    # text/html or image/svg+xml inline-able type as-is; the
+    # attachment disposition plus nosniff keeps it a download.
+    return Response(content=att.content,
+                    media_type="application/octet-stream",
                     headers={"Content-Disposition":
-                             f'attachment; filename="{safe_name}"'})
+                             content_disposition(att.filename),
+                             "X-Content-Type-Options": "nosniff",
+                             "Cache-Control": "private, no-store"})
 
 
 @router.post("/email/messages/{message_id}/triage")

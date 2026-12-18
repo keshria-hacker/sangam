@@ -469,13 +469,14 @@ def _docx_zip_notes(path: Path, member: str, item: str) -> list[dict]:
     are skipped; comments keep their author and date.
     """
     try:
-        import xml.etree.ElementTree as ET  # noqa: PLC0415 — lazy, rare path
 
         with zipfile.ZipFile(path) as archive:
             if member not in archive.namelist():
                 return []
             blob = archive.read(member)
-        root = ET.fromstring(blob)
+        from .xml_safety import parse_xml_no_entities  # noqa: PLC0415
+
+        root = parse_xml_no_entities(blob)
         entries = []
         for node in root:
             if node.tag.rsplit("}", 1)[-1] != item:
@@ -507,13 +508,14 @@ def _docx_footnotes(doc) -> list[str]:
     """Real Word footnotes (word/footnotes.xml) — Sangam's own DOCX
     export writes them, so bringing the file back must keep them."""
     try:
-        import xml.etree.ElementTree as ET  # noqa: PLC0415 — lazy, rare path
 
         notes = []
         for part in doc.part.package.iter_parts():
             if str(getattr(part, "partname", "")) != "/word/footnotes.xml":
                 continue
-            root = ET.fromstring(part.blob)
+            from .xml_safety import parse_xml_no_entities  # noqa: PLC0415
+
+            root = parse_xml_no_entities(part.blob)
             for note in root:
                 kind = note.get(
                     "{http://schemas.openxmlformats.org/wordprocessingml"
@@ -1217,11 +1219,12 @@ def _odf_header_footer(archive, ctx: dict) -> tuple[list[str], list[str]]:
     headers: list[str] = []
     footers: list[str] = []
     try:
-        import xml.etree.ElementTree as ET  # noqa: PLC0415 — lazy, rare path
 
         if "styles.xml" not in archive.namelist():
             return headers, footers
-        root = ET.fromstring(archive.read("styles.xml"))
+        from .xml_safety import parse_xml_no_entities  # noqa: PLC0415
+
+        root = parse_xml_no_entities(archive.read("styles.xml"))
         for node in root.iter():
             local = _odf_local(node.tag)
             if local in ("header", "header-left", "footer", "footer-left"):
@@ -1235,7 +1238,6 @@ def _odf_header_footer(archive, ctx: dict) -> tuple[list[str], list[str]]:
 
 
 def _extract_odf(path: Path, extension: str) -> str:  # noqa: PLR0912 — text/sheet/slides in one reader
-    import xml.etree.ElementTree as ET  # noqa: PLC0415 — lazy, rare path
 
     label = extension.upper()
     ctx: dict = {"notes": [], "comments": [], "total": 0}
@@ -1245,7 +1247,9 @@ def _extract_odf(path: Path, extension: str) -> str:  # noqa: PLR0912 — text/s
                 return (f"[Could not extract text from this {label} file: "
                         "it has no content.xml — the file may be corrupt "
                         "or not really an OpenDocument file.]")
-            root = ET.fromstring(archive.read("content.xml"))
+            from .xml_safety import parse_xml_no_entities  # noqa: PLC0415
+
+            root = parse_xml_no_entities(archive.read("content.xml"))
             headers, footers = _odf_header_footer(archive, ctx)
     except Exception as exc:  # noqa: BLE001 — surfaced, never empty
         return f"[Could not extract text from this {label} file: {exc}]"
