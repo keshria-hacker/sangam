@@ -39,6 +39,8 @@ const CANDIDATE_RE = new RegExp(
   + '|time(?: is it)?|current time(?: is it)?|today(?: is it)?'
   + '|what(?:\'s| is) (?:today\'?s date|the date|today)'
   + '|what day is it|what is the date today|today\'?s date|the date(?: is it)?'
+  // FIX13-CHAT: FIX12 backend date forms the candidate never sent.
+  + '|date|what day is today|which day is today|tell me the date'
   + '|what needs me|what needs my attention|anything need me'
   + '|does anything need me|what happened|status digest'
   + '|turn (?:the )?volume (?:up|down)|volume (?:up|down)'
@@ -46,7 +48,14 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:play|pause|stop) (?:the )?(?:music|media|song)'
   + '|next (?:song|track)|lock (?:the )?(?:computer|screen|pc)'
   + '|(?:raise|lower|set) (?:the )?brightness.*'
-  + '|(?:calculate|compute|what is|what\'s) -?(?:[0-9]|\\()[0-9.+*/() %x×\\-]*'
+  + '|(?:calculate|compute|what is|what\'s) -?(?:[0-9]|\\()[0-9,.+*/() %x×\\-]*'
+  // FIX13-CHAT: FIX12 spoken arithmetic (percent/times/divided
+  // by…) the candidate never sent; backend grammar decides.
+  + '|(?:calculate|compute|what is|what\'s) -?[0-9][0-9,]*(?:\\.[0-9]+)?'
+  + '\\s*(?:%|percent)\\s+of\\s+-?[0-9][0-9,]*(?:\\.[0-9]+)?'
+  + '|(?:calculate|compute|what is|what\'s) -?[0-9][0-9,.+*/() %\\-]*'
+  + '(?:plus|minus|times|divided by|multiplied by|to the power(?: of)?)'
+  + '[0-9,.+*/() %\\-]*'
   + '|(?:note|make a note|take a note|take note|create a note|save a note'
   + '|note that|remember that)[:\\s]+.+'
   + '|remind me .+'

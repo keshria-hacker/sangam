@@ -236,7 +236,14 @@ export function cleanForSpeech(text) {
     // name"). Say them like a person would.
     .replace(/https?:\/\/\S+/g, link)
     .replace(/^\s*\|?[\s:|-]+\|\s*$/gm, ' ')
+    // FIX13-CHAT: table edge pipes became leading/trailing
+    // commas and emoji were spoken by name (server parity).
+    .replace(/^\s*\|\s*/gm, '')
+    .replace(/\s*\|\s*$/gm, '')
     .replace(/\|/g, ', ')
+    .replace(/\s+,/g, ',')
+    .replace(/(?:,\s*){2,}/g, ', ')
+    .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F\u200D]+/gu, ' ')
     .replace(/([A-Za-z0-9])_(?=[A-Za-z0-9])/g, '$1 ')
     .replace(/^#{1,6}\s*/gm, '')
     .replace(/[*_~]{1,3}/g, '')

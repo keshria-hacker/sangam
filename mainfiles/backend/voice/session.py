@@ -116,7 +116,57 @@ _SENSITIVE_TOKENS = frozenset({
     "disable", "deactivate", "drop", "truncate", "overwrite",
     "deploy", "merge", "commit", "reset", "kill", "terminate",
     "shutdown", "email", "message", "notify",
+    # FIX13-CHAT: run/book/order/format/restart/lock/post/reply/
+    # forward are execute/spend/destructive/egress siblings.
+    "run", "book", "order", "format", "restart", "reboot",
+    "lock", "unlock", "post", "reply", "forward",
 })
+
+# FIX13-CHAT: inflected forms (deletes, deleting, deletion,
+# publishing, dropped, notified, paid…) and concatenated
+# spellings (deletefile, sendemail, filedelete) tokenised as
+# unknown words and slipped past the exact-token check.
+_SENSITIVE_IRREGULAR = {"paid": "pay", "sent": "send",
+                        "bought": "buy"}
+# Stems long/distinctive enough for concatenated matching;
+# short verbs (run/buy/pay) stay exact-token only, so
+# runtime_status / buyout-style names are not tap-only.
+_SENSITIVE_STEMS = tuple(sorted(
+    (t for t in _SENSITIVE_TOKENS if len(t) >= 4),
+    key=len, reverse=True))
+
+
+def _token_is_sensitive(token: str) -> bool:
+    if token in _SENSITIVE_TOKENS:
+        return True
+    if _SENSITIVE_IRREGULAR.get(token) in _SENSITIVE_TOKENS:
+        return True
+    # Inflection bases: strip -ing/-ed/-er(s)/-ion/-es/-s, with
+    # dedoubling (dropped->drop), e-restore (deletion->delete)
+    # and y-restore (notified->notify).
+    bases = set()
+    for suffix in ("ing", "ed", "ers", "er", "ion", "es", "s"):
+        if token.endswith(suffix) and len(token) > len(suffix) + 2:
+            base = token[:-len(suffix)]
+            bases.update((base, base + "e"))
+            if len(base) > 3 and base[-1] == base[-2]:
+                bases.add(base[:-1])
+            if base.endswith("i"):
+                bases.add(base[:-1] + "y")
+    if bases & _SENSITIVE_TOKENS:
+        return True
+    if any(token.startswith(stem) for stem in _SENSITIVE_STEMS):
+        return True
+    # Suffix concatenation (filedelete) only for distinctive
+    # stems: clock/notebook/preset/skill must not read as
+    # lock/book/reset/kill.
+    return any(token.endswith(stem) for stem in _SENSITIVE_STEMS
+               if stem not in ("book", "order", "post", "lock",
+                               "reset", "merge", "grant", "share",
+                               "kill", "drop", "send", "email",
+                               "message", "charge", "spend",
+                               "shell", "bash", "exec", "push",
+                               "clear", "reply"))
 
 
 def is_sensitive_tool(tool: str | None) -> bool:
@@ -140,7 +190,7 @@ def is_sensitive_tool(tool: str | None) -> bool:
     tokens = [t for t in re.split(r"[^a-z0-9]+", spaced.lower()) if t]
     if "_".join(tokens) in _SENSITIVE_EXPLICIT:
         return True
-    return any(token in _SENSITIVE_TOKENS for token in tokens)
+    return any(_token_is_sensitive(token) for token in tokens)
 
 
 def voice_tool_manifest(enabled_tool_names) -> dict:
@@ -195,6 +245,10 @@ _APPROVE = frozenset({
     "yes thank you", "do it please", "ok thanks", "okay thanks",
     "allow it thanks", "confirm", "confirm it", "proceed",
     "sure", "sure please",
+    # FIX13-CHAT: equally clear forms decided nothing.
+    "yup", "okay do it", "please do it", "yes go ahead please",
+    "sure go ahead", "yes approve it", "ok approve",
+    "yes please thank you",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -206,6 +260,9 @@ _DENY = frozenset({
     "cancel that",  # FIX10-CHAT: 'cancel it' denied, this did not
     "no thank you", "deny it please", "cancel it please",
     "reject it please", "don't approve", "do not approve", "stop it",
+    # FIX13-CHAT: equally clear forms decided nothing.
+    "do not do it", "no don't do it", "please don't", "stop please",
+    "deny please", "reject please", "no stop", "never",
 })
 
 

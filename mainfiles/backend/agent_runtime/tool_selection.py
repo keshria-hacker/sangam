@@ -67,6 +67,21 @@ _IRREGULAR = {
     "taught": "teach", "caught": "catch", "paid": "pay", "sold": "sell",
     "told": "tell", "found": "find", "left": "leave", "kept": "keep",
     "held": "hold", "met": "meet", "won": "win", "lost": "lose",
+    # FIX13-CHAT: more irregular pasts / plural nouns never
+    # matched the tool-name verb/noun.
+    "chose": "choose", "drew": "draw", "drove": "drive",
+    "gave": "give", "got": "get", "knew": "know", "saw": "see",
+    "spoke": "speak", "broke": "break", "forgot": "forget",
+    "began": "begin", "ate": "eat", "fell": "fall", "grew": "grow",
+    "hid": "hide", "led": "lead", "lent": "lend", "meant": "mean",
+    "rode": "ride", "rose": "rise", "sang": "sing", "sat": "sit",
+    "slept": "sleep", "spent": "spend", "stole": "steal",
+    "threw": "throw", "understood": "understand", "woke": "wake",
+    "wore": "wear", "became": "become", "came": "come",
+    "did": "do", "went": "go", "children": "child",
+    "people": "person", "men": "man", "women": "woman",
+    "feet": "foot", "teeth": "tooth", "mice": "mouse",
+    "indices": "index", "analyses": "analysis",
 }
 
 
@@ -75,7 +90,14 @@ def _stem(token: str) -> str:
     token = token.lower()
     if len(token) > 4 and token.endswith("ies"):
         return token[:-3] + "y"  # FIX11-CHAT: studies -> study
-    if len(token) > 3 and token.endswith("s"):
+    # FIX13-CHAT: -es plurals stemmed to watche/fixe/classe, never
+    # the tool-name word; ss/us/is endings are not plurals
+    # (status/analysis/class kept whole on both sides).
+    if len(token) > 4 and token.endswith(
+            ("ches", "shes", "xes", "zes", "sses", "uses")):
+        return token[:-2]
+    if len(token) > 3 and token.endswith("s") \
+            and not token.endswith(("ss", "us", "is")):
         token = token[:-1]
     return token
 

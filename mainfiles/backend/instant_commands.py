@@ -247,10 +247,14 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return spoken_calc
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)\s+"
-        r"(-?(?:[0-9]|\()[0-9.+*/() %x×\-]*)", low)
+        r"(-?(?:[0-9]|\()[0-9,.+*/() %x×\-]*)", low)
     if match and re.search(r"[+*/%x×\-]", match.group(1)[1:]):
-        expression = re.sub(r"(?<=\d)\s*[x×]\s*(?=\d)", "*",
+        # FIX13-CHAT: "calculate 1,000 + 500" fell to the model;
+        # the spoken-percent form already accepted comma amounts.
+        expression = re.sub(r"(?<=\d),(?=\d)", "",
                             match.group(1).strip())
+        expression = re.sub(r"(?<=\d)\s*[x×]\s*(?=\d)", "*",
+                            expression)
         return {"command": "calculate", "expression": expression}
 
     # Note: keep the user's own words/case for the saved text.
@@ -336,10 +340,11 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     # call", "remind me tomorrow to call") saved a no-time
     # reminder titled with the whole phrase. Same grammar, front.
     lead = re.match(
-        r"in\s+(\d{1,4})\s*(minutes?|mins?|hours?|hrs?|days?)"
+        r"in\s+(\d{1,3}(?:,\d{3})+|\d{1,4})\s*"
+        r"(minutes?|mins?|hours?|hrs?|days?)"
         r"\s+to\s+(.+)$", title, flags=re.IGNORECASE)
     if lead:
-        amount = int(lead.group(1))
+        amount = int(lead.group(1).replace(',', ''))
         unit = lead.group(2).lower()
         minutes = amount * (1 if unit.startswith("min") else
                             60 if unit.startswith(("hour", "hr"))
@@ -383,10 +388,11 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                         "minute": minute}}
 
     match = re.search(
-        r"\s+in\s+(\d{1,4})\s*(minutes?|mins?|hours?|hrs?|days?)$",
+        r"\s+in\s+(\d{1,3}(?:,\d{3})+|\d{1,4})\s*"
+        r"(minutes?|mins?|hours?|hrs?|days?)$",
         title, flags=re.IGNORECASE)
     if match:
-        amount = int(match.group(1))
+        amount = int(match.group(1).replace(',', ''))
         unit = match.group(2).lower()
         minutes = amount * (1 if unit.startswith("min") else
                             60 if unit.startswith(("hour", "hr"))
@@ -400,7 +406,7 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
             return None
     if due["kind"] == "none":
         match = re.search(
-            r"\s+(tomorrow|today)(?:\s+at\s+"
+            r"\s+(?:by\s+)?(tomorrow|today)(?:\s+at\s+"
             r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?$",
             title, flags=re.IGNORECASE)
         if match:
@@ -461,7 +467,16 @@ _SECOND_TIME_RE = re.compile(
     r"(?:am|pm)\b"
     r"|\bat\s+\d{1,2}\s+in\s+the\s+(?:morning|afternoon|evening)\b"
     r"|\b(?:this|next)\s+(?:morning|afternoon|evening|night)\b"
-    r"|\bday\s+after\b)",
+    r"|\bday\s+after\b"
+    # FIX13-CHAT: a weekday / tonight / next-week / bare clock
+    # time / "later today" beside a parsed time fired at the
+    # parsed time with the stated one buried in the title.
+    r"|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|"
+    r"sunday)(?!'s)\b|\btonight\b"
+    r"|\bnext\s+(?:week|month|year)\b"
+    r"|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
+    r"|\blater\s+(?:today|tonight)\b|\blater\s*$"
+    r"|\bin\s+the\s+(?:morning|afternoon|evening)\b)",
     re.IGNORECASE)
 
 _RECURRING_RE = re.compile(
@@ -474,7 +489,11 @@ _RECURRING_RE = re.compile(
     r"|\beach\s+(?:day|morning|afternoon|evening|night|week|month)\b"
     r"|\bevery\s+\d+\s+(?:days?|weeks?|months?|hours?)\b"
     r"|\b(?:once|twice|thrice|\d+\s+times)\s+a\s+"
-    r"(?:day|week|month)\b|\bon\s+weekdays\b)",
+    r"(?:day|week|month)\b|\bon\s+weekdays\b"
+    # FIX13-CHAT: hourly / every-hour / every-N-minutes saved a
+    # one-shot no-time reminder, losing the recurrence silently.
+    r"|\bhourly\b|\bevery\s+(?:hour|minute)\b"
+    r"|\bevery\s+\d+\s+(?:minutes?|mins?)\b)",
     re.IGNORECASE)
 
 _UNSUPPORTED_TIME_RE = re.compile(
@@ -527,7 +546,26 @@ _UNSUPPORTED_TIME_RE = re.compile(
     r"|\bon\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|"
     r"nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?\b"
     r"|\bin\s+\d+\s*$|\bnext\s+day\b"
-    r"|\bday\s+after\s+tomorrow\b)",
+    r"|\bday\s+after\s+tomorrow\b"
+    # FIX13-CHAT: dot times, bare/this weekday, in-the-morning,
+    # after/around a clock time, years, numeric/ISO dates, a
+    # leading tomorrow/today with no "to", "in half hour" and
+    # "tomorrow 5 pm" all saved no-time reminders.
+    r"|\bat\s+\d{1,2}\.\d{2}\s*(?:am|pm)\b"
+    r"|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|"
+    r"sunday)(?!'s)\s*$"
+    r"|\b(?:this|next)\s+(?:monday|tuesday|wednesday|thursday|"
+    r"friday|saturday|sunday)\b"
+    r"|\bin\s+the\s+(?:morning|afternoon|evening)\b"
+    r"|\bafter\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
+    r"|\b(?:around|about)\s+\d{1,2}(?::\d{2})?\s*$"
+    r"|\bin\s+\d+\s*years?\b|\bin\s+(?:a|an|one)\s+year\b"
+    r"|\bon\s+\d{1,2}/\d{1,2}(?:/\d{2,4})?\b"
+    r"|\bon\s+\d{4}-\d{2}-\d{2}\b"
+    r"|^(?:tomorrow|today)\s+(?!at\b|\d)"
+    r"|\bin\s+half\s+(?:an\s+)?hour\b"
+    r"|\b(?:tomorrow|today)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
+    r"|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\s+(?:tomorrow|today)\b)",
     re.IGNORECASE)
 
 
