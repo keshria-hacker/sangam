@@ -614,8 +614,26 @@ async def import_project(request: Request, db: AsyncSession = Depends(get_db), u
     shown_once: dict = {}
 
     async def _produce():
-        return await _import_project_once(
-            db, user, snapshot, message_count, shown_once)
+        try:
+            return await _import_project_once(
+                db, user, snapshot, message_count, shown_once)
+        except Exception as exc:
+            # FIX6-REL: the snapshot import is one atomic
+            # transaction; a storage failure (locked past the 8 s
+            # busy wait, disk full, read-only) saved nothing.
+            # Answer plainly and release the idempotency intent so
+            # importing the same file again can succeed instead of
+            # replaying the recorded failure forever.
+            from ..database import plain_db_error
+
+            plain = plain_db_error(exc)
+            if plain is None or isinstance(exc, PreEffectRefusal):
+                raise
+            raise PreEffectRefusal(plain[0], (
+                "Sangam could not finish this import because its "
+                "database could not save just now. Nothing from "
+                "this project snapshot was saved. Wait a few "
+                "seconds, then import the same file again.")) from exc
 
     return await run_create_once(
         user.id, scope="project-import", label="project import",
@@ -671,16 +689,23 @@ async def _import_project_once(db, user, snapshot, message_count, shown_once):
         prepared.append((chat, conversation, updated))
     db.add_all(chat for chat, _, _ in prepared)
     await db.flush()
-    message_rows = [
-        {
-            "chat_id": chat.id,
-            "role": message.role,
-            "content": message.content,
-            "created_at": updated - timedelta(microseconds=len(conversation.messages) - position),
-        }
-        for chat, conversation, updated in prepared
-        for position, message in enumerate(conversation.messages, start=1)
-    ]
+    # FIX6-REL: insert in 500-row chunks (chat-import precedent)
+    # instead of one executemany carrying the whole snapshot; the
+    # import stays one atomic transaction, but no single statement
+    # or in-memory row list grows with the file.
+    message_rows: list[dict] = []
+    for chat, conversation, updated in prepared:
+        for position, message in enumerate(conversation.messages, start=1):
+            message_rows.append({
+                "chat_id": chat.id,
+                "role": message.role,
+                "content": message.content,
+                "created_at": updated - timedelta(
+                    microseconds=len(conversation.messages) - position),
+            })
+            if len(message_rows) >= 500:
+                await db.execute(Message.__table__.insert(), message_rows)
+                message_rows = []
     if message_rows:
         await db.execute(Message.__table__.insert(), message_rows)
     result = {"project": _project_settings(project), "conversations": len(snapshot.conversations),

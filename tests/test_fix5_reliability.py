@@ -313,8 +313,18 @@ def test_locked_write_fails_sooner_than_30s(tmp_path):
 
 async def _approval_setup(tmp_path, choices):
     from backend.models import ToolPermission
+    from sqlalchemy import text
 
     engine, maker = await _make_db(tmp_path)
+    if len({tool for tool, _choice in choices}) != len(choices):
+        # FIX6-REL: duplicate rows now need the legacy shape — the
+        # unique index (ix_tool_permissions_user_tool_unique)
+        # forbids them on a current database. Drop it to pin the
+        # safest-first resolution that still guards a pre-upgrade
+        # or partially-upgraded database.
+        async with engine.begin() as conn:
+            await conn.execute(text(
+                "DROP INDEX ix_tool_permissions_user_tool_unique"))
     async with maker() as db:
         for i, (tool, choice) in enumerate(choices):
             db.add(ToolPermission(id=f"tperm-fix5-{i}",

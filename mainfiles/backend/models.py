@@ -1255,6 +1255,15 @@ class ToolPermission(Base):
     """
 
     __tablename__ = "tool_permissions"
+    # FIX6-REL: the one-row-per-(user, tool) contract is now a DB
+    # unique index, not only writer discipline (FIX5 leftover).
+    # Existing databases are deduped safest-first at startup
+    # (database._dedupe_tool_permissions) before create_all can
+    # build this index, and by the f6rel Alembic revision.
+    __table_args__ = (
+        Index("ix_tool_permissions_user_tool_unique",
+              "user_id", "tool", unique=True),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)

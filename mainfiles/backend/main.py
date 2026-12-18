@@ -694,6 +694,22 @@ def create_app() -> FastAPI:
                                 "marked interrupted.", _interrupted_crews)
             except Exception as exc:  # noqa: BLE001
                 _startup_warning("crew recovery", exc)
+            # FIX6-REL: backup runs left ``running`` by a crash are
+            # marked failed the same way (stale window inside, so a
+            # live backup in another process is never falsely
+            # failed). Best-effort — startup never fails on it.
+            try:
+                from .backup_jobs import reconcile_stale_backup_runs
+                from .database import AsyncSessionLocal as _BackupSession
+
+                async with _BackupSession() as _backup_db:
+                    _stale_backups = await reconcile_stale_backup_runs(
+                        _backup_db)
+                if _stale_backups:
+                    logger.info("{} unfinished backup(s) from last time "
+                                "were marked interrupted.", _stale_backups)
+            except Exception as exc:  # noqa: BLE001
+                _startup_warning("backup recovery", exc)
             # P7-8: calendar reminder + subscription-refresh loop
             # (minutely; off in TEST_MODE, where tests drive it directly).
             try:

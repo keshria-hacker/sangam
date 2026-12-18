@@ -634,6 +634,38 @@ async def preview_chat_import(
     }
 
 
+def _import_storage_refusal(exc: BaseException, saved: int, total: int):
+    """Plain progress refusal for a storage failure mid-import (FIX6-REL).
+
+    Returns a ``PreEffectRefusal`` (intent released, so the same
+    idempotency key may retry) when ``exc`` is a recognised storage
+    failure — locked/busy past the 8 s wait, disk full, read-only —
+    else None. The wording says exactly how much is already saved
+    and that importing the same file again resumes: foreign
+    conversations dedupe by fingerprint, and the atomic paths
+    (single transcript, project snapshot) saved nothing.
+    """
+    from ..database import plain_db_error
+    from ..single_call_once import PreEffectRefusal
+
+    if isinstance(exc, PreEffectRefusal):
+        return None
+    plain = plain_db_error(exc)
+    if plain is None:
+        return None
+    status, _message = plain
+    if total > 1:
+        progress = (f"{saved} of {total} conversations from this "
+                    f"file are saved; the rest are not.")
+    else:
+        progress = "Nothing from this file was saved."
+    return PreEffectRefusal(status, (
+        f"Sangam could not finish this import because its database "
+        f"could not save just now. {progress} Wait a few seconds, "
+        f"then import the same file again — conversations already "
+        f"saved are recognised and skipped, never duplicated."))
+
+
 async def _import_foreign(db, request, current_user, parsed) -> dict:
     """Import foreign conversations as caller-owned chats (P7-1).
 
@@ -655,44 +687,64 @@ async def _import_foreign(db, request, current_user, parsed) -> dict:
     imported: list[dict] = []
     duplicates = 0
     total_messages = 0
-    for conversation, fingerprint in zip(parsed.conversations, fingerprints, strict=True):
-        if fingerprint in existing or fingerprint in seen:
-            duplicates += 1
-            continue
-        seen.add(fingerprint)
-        created_at = conversation.created_at or now
-        updated_at = conversation.updated_at or created_at
-        chat = Chat(
-            title=conversation.title, owner_id=current_user.id,
-            model=conversation.model, created_at=created_at,
-            updated_at=max(updated_at, created_at),
-            use_saved_memory=use_saved_memory,
-            import_source=parsed.format, import_fingerprint=fingerprint,
-        )
-        db.add(chat)
-        await db.flush()
-        previous = created_at
-        rows = []
-        for message in conversation.messages:
-            stamp = message.created_at or previous
-            if stamp < previous:
-                stamp = previous
-            previous = stamp
-            rows.append({"chat_id": chat.id, "role": message.role,
-                         "content": message.content, "model": message.model,
-                         "created_at": stamp})
-        for offset in range(0, len(rows), 500):
-            await db.execute(Message.__table__.insert(), rows[offset:offset + 500])
-        total_messages += len(rows)
-        imported.append({"id": chat.id, "title": chat.title,
-                         "model": chat.model, "message_count": len(rows)})
-    if imported:
-        db.add(audit_row(
-            run_id=imported[0]["id"], user_id=current_user.id, action="chat.import.foreign",
-            summary=(f"{len(imported)} conversation(s) imported by {current_user.id} "
-                     f"from a {parsed.label}; {duplicates} duplicate(s) skipped."),
-        ))
-    await db.commit()
+    # FIX6-REL: commit per conversation, not one transaction for the
+    # whole file. A very large export used to hold SQLite's write
+    # lock from first flush to final commit — every other writer
+    # (chat save, phone) hit the 8 s busy timeout and plain-503'd,
+    # and a failure near the end lost the entire import. Each
+    # conversation is now its own atomic chunk (chat + messages +
+    # audit together); the lock is released between chunks, saved
+    # conversations survive a later failure, and re-importing the
+    # same file skips them by fingerprint and resumes.
+    try:
+        for conversation, fingerprint in zip(parsed.conversations, fingerprints, strict=True):
+            if fingerprint in existing or fingerprint in seen:
+                duplicates += 1
+                continue
+            seen.add(fingerprint)
+            created_at = conversation.created_at or now
+            updated_at = conversation.updated_at or created_at
+            chat = Chat(
+                title=conversation.title, owner_id=current_user.id,
+                model=conversation.model, created_at=created_at,
+                updated_at=max(updated_at, created_at),
+                use_saved_memory=use_saved_memory,
+                import_source=parsed.format, import_fingerprint=fingerprint,
+            )
+            db.add(chat)
+            await db.flush()
+            previous = created_at
+            rows = []
+            for message in conversation.messages:
+                stamp = message.created_at or previous
+                if stamp < previous:
+                    stamp = previous
+                previous = stamp
+                rows.append({"chat_id": chat.id, "role": message.role,
+                             "content": message.content, "model": message.model,
+                             "created_at": stamp})
+            for offset in range(0, len(rows), 500):
+                await db.execute(Message.__table__.insert(), rows[offset:offset + 500])
+            db.add(audit_row(
+                run_id=chat.id, user_id=current_user.id,
+                action="chat.import.foreign",
+                summary=(f"1 conversation imported by {current_user.id} "
+                         f"from a {parsed.label} "
+                         f"({len(imported) + 1} of "
+                         f"{len(parsed.conversations)} in this file)."),
+            ))
+            entry = {"id": chat.id, "title": chat.title,
+                     "model": chat.model, "message_count": len(rows)}
+            await db.commit()
+            total_messages += len(rows)
+            imported.append(entry)
+    except Exception as exc:
+        refusal = _import_storage_refusal(
+            exc, len(imported) + duplicates, len(parsed.conversations))
+        if refusal is None:
+            raise
+        await db.rollback()
+        raise refusal from exc
     first = imported[0] if imported else {"id": None, "title": None, "model": ""}
     return {
         "id": first["id"], "title": first["title"], "model": first["model"],
@@ -740,7 +792,18 @@ async def import_chat_transcript(
     shown_once: dict = {}
 
     async def _produce():
-        out = await _import_once()
+        try:
+            out = await _import_once()
+        except Exception as exc:
+            # FIX6-REL: a storage failure on the atomic single-
+            # transcript path saved nothing; answer plainly and
+            # release the intent so the same key/file may retry
+            # (foreign imports convert inside _import_foreign with
+            # their saved-progress count).
+            refusal = _import_storage_refusal(exc, 0, 1)
+            if refusal is None:
+                raise
+            raise refusal from exc
         shown_once.update(out)
         return out
 

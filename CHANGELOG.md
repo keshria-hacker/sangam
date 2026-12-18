@@ -86,6 +86,32 @@
 - Telling strip no longer polls in a hidden tab. Phases stopped,
   no new features/tools/settings, counts 729/4/0, local only.
   Record `docs/planning/fix6/FIX6-SPEED.md`.
+## Fix-and-perfect round 6 — FIX6-REL reliability (2026-12-18)
+- Phases stopped, no new features/tools/settings, counts 729/4/0,
+  local only, no push. Record `docs/planning/fix6/FIX6-REL.md`.
+- ToolPermission gains a DB unique index on (user, tool) with
+  safest-first dedupe on both upgrade paths (startup
+  `_dedupe_tool_permissions` before `create_all`; Alembic
+  `f6rel1a2b3c4`, 74 revisions single head) — an old database
+  with duplicates upgrades keeping deny over allow, never dying
+  on the new index.
+- Very large foreign chat import commits per conversation instead
+  of holding one write transaction for the whole file; a storage
+  failure answers plain saved-progress and releases the
+  idempotency intent so importing the same file again resumes
+  (fingerprint dedupe, never duplicates). Single-transcript and
+  project-snapshot imports get the same plain nothing-saved retry.
+- Backups build in a `.partial` folder with an atomic manifest,
+  renamed only when complete; stale partials are pruned, one
+  un-deletable folder no longer sinks a verified backup, and
+  crash-orphaned `running` backup rows reconcile on startup.
+- Automation lease with an implausibly future heartbeat is
+  claimable instead of refusing every run forever.
+- Tests: `tests/test_fix6_reliability.py` 8 new (all failing
+  before); neighbours green (Alembic chain, FIX5 reliability,
+  backup ops, foreign import, permission matrix, export/import).
+  Honest remaining in the record; owner retest pending, no
+  zero-defect claim.
 
 ## Fix-and-perfect round 5 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice 45, Jarvis 36, screens 11 groups,

@@ -1192,13 +1192,22 @@ async def _claim_run_lease(db: Any, auto_id: str) -> str | None | bool:
     token = f"lease-{uuid.uuid4().hex}"
     now = _lease_now()
     stale_before = now - timedelta(seconds=_LEASE_TTL_SECONDS)
+    # FIX6-REL: an implausibly future heartbeat (corrupt row, clock
+    # set far ahead then corrected) was never "older than the TTL",
+    # so the automation was refused as already-running forever.
+    # A heartbeat more than one TTL in the future cannot be a live
+    # holder renewing on this clock, so it is claimable too. A
+    # holder whose clock is merely minutes ahead still holds: its
+    # renewals keep landing inside the window.
+    future_after = now + timedelta(seconds=_LEASE_TTL_SECONDS)
     try:
         result = await db.execute(
             update(Automation)
             .where(Automation.id == auto_id,
                    or_(Automation.running_token.is_(None),
                        Automation.running_since.is_(None),
-                       Automation.running_since < stale_before))
+                       Automation.running_since < stale_before,
+                       Automation.running_since > future_after))
             .values(running_token=token, running_since=now))
         if result.rowcount:
             await db.commit()
