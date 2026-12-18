@@ -80,7 +80,12 @@ export function createAutoscroll({ chatScroll, scrollBottomBtn, welcomeScreen })
   scrollBottomBtn?.addEventListener('click', resumeFollow, { signal: listeners.signal });
   const resize = new ResizeObserver(() => {
     if (!chatScroll.clientHeight) return;
-    if (following) scrollToBottom(false);
+    // FIX5-CHAT-VOICE: a composer growing (multiline draft) shrinks
+    // this viewport — only re-pin when the reader was actually at
+    // the bottom, never yank someone reading history near it.
+    if (following && distanceFromBottom() < FOLLOW_THRESHOLD_PX) {
+      scrollToBottom(false);
+    }
     updateJumpButton();
   });
   resize.observe(chatScroll);

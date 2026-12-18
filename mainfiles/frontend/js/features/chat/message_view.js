@@ -381,11 +381,18 @@ export function addThinkingStatus(node, text) {
   const item = document.createElement('li');
   item.textContent = line;
   list.appendChild(item);
-  while (list.children.length > 30) list.firstElementChild.remove();
+  // FIX5-CHAT-VOICE: while expanded and being read, keep far more
+  // steps — trimming removed the oldest under the reader's eyes.
+  const cap = section.querySelector('details')?.open ? 200 : 30;
+  while (list.children.length > cap) list.firstElementChild.remove();
 }
 
 export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
   const section = ensureThinkingPanel(node, opts);
+  // FIX5: honour a display-pref change made mid-reply, not only
+  // the value captured when the panel was created.
+  const livePref = opts.thinkingState?.getThinkingDisplay?.();
+  if (livePref) section.dataset.thinkingDisplay = livePref;
   const summary = section.querySelector('.msg-phase-status');
   const label = section.querySelector('.thinking-label');
   const labels = {
@@ -459,7 +466,12 @@ export function showReasoningInNode(node, text, opts = {}) {
     elapsedEl.textContent = secs > 0 ? `· ${secs}s` : '';
   }
   section.pendingReasoning = text || '';
-  if (displayPref === 'hide') return;
+  section.dataset.thinkingDisplay = displayPref; // FIX5: live pref
+  if (displayPref === 'hide') {
+    const el = section.querySelector('.msg-reasoning-content');
+    if (el) el.hidden = true;
+    return;
+  }
   // FIX2-CHAT: expanded Thinking re-rendered the whole reasoning
   // markdown on every token delta — visible jank with a fast local
   // model. Coalesce to one paint per animation frame, like the
@@ -909,6 +921,13 @@ export function showToolCallInNode(node, toolCall, source = null) {
   if (label === 'Running…') {
     if (!toolEl._toolStartedAt) toolEl._toolStartedAt = Date.now();
     const tick = () => {
+      // FIX5-CHAT-VOICE: a stopped/switched-away tool node must not
+      // keep a 1 s interval alive for the whole session.
+      if (!toolEl.isConnected && Date.now() - toolEl._toolStartedAt > 2000) {
+        clearInterval(toolEl._toolTimer);
+        toolEl._toolTimer = null;
+        return;
+      }
       const seconds = Math.floor((Date.now() - toolEl._toolStartedAt) / 1000);
       status.textContent = seconds >= 20
         ? `Still working… ${seconds}s` : `Running… ${seconds}s`;
@@ -1791,7 +1810,7 @@ function wireMessageActions(node) {
 export function userAvatarHtml() {
   const name = String(getSetting('displayName') || '').trim();
   const initials = name
-    ? name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
+    ? name.split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0] || '').join('').toUpperCase()
     : '';
   const fallback = initials
     ? `<span class="msg-avatar-initials">${escapeHtml(initials)}</span>`
@@ -1815,6 +1834,28 @@ const editDrafts = {
   set(id, text) { try { sessionStorage.setItem(`sangam-edit-draft:${id}`, text); } catch { /* private mode */ } },
   delete(id) { try { sessionStorage.removeItem(`sangam-edit-draft:${id}`); } catch { /* private mode */ } },
 };
+
+// FIX5-CHAT-VOICE: one final-render wiring, reused after version
+// paging (restoring pre-finalize HTML used to kill code actions,
+// the outline and citation links).
+function wireFinalResponse(node, chatId, msg) {
+  const response = node.querySelector('.assistant-response');
+  if (!response) return;
+  finalizeMarkdownRender(response);
+  addCodeDocumentActions(response, chatId, msg.id);
+  addResponseOutline(response);
+  for (const link of response.querySelectorAll('a[href]')) {
+    const index = /^#(?:cite|source)-(\d+)$/.exec(link.getAttribute('href'))?.[1];
+    const citation = index && node.querySelector(`[data-citation-index="${index}"]`);
+    if (!citation || link.dataset.citeWired) continue;
+    link.dataset.citeWired = '1';
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      citation.tabIndex = -1;
+      citation.focus();
+    });
+  }
+}
 
 function buildMessageNode(msg, {
   getMessages, subscribeMessages, getSelectedModel, getActiveChatId, getIsGenerating, regenerate, continueResponse,
@@ -1936,7 +1977,8 @@ function buildMessageNode(msg, {
 
         var adiv = document.createElement("div");
         adiv.className = "msg-edit-actions";
-        adiv.innerHTML = '<button class="msg-edit-save">Save</button><button class="msg-edit-cancel">Cancel</button>';
+        adiv.innerHTML = '<button class="msg-edit-save">Save</button><button class="msg-edit-cancel">Cancel</button>'
+          + '<span class="settings-hint">Enter saves · Shift+Enter new line · Esc cancels</span>';
         ta.after(adiv);
         ta.focus();
         ta.setSelectionRange(ta.value.length, ta.value.length);
@@ -2188,7 +2230,7 @@ function buildMessageNode(msg, {
       if (viewing === versions.length) article.innerHTML = currentHtml;
       else article.innerHTML = node._viewedText ? renderMarkdown(node._viewedText)
         : '<p class="settings-hint">This version is empty.</p>';
-      finalizeMarkdownRender(article);
+      wireFinalResponse(node, chatId, msg);
     };
     prev.addEventListener('click', () => { viewing = Math.max(0, viewing - 1); show(); });
     next.addEventListener('click', () => { viewing = Math.min(versions.length, viewing + 1); show(); });
@@ -2285,7 +2327,14 @@ function buildMessageNode(msg, {
     try {
       const res = await apiFetch('/files', { method: 'POST', body: form });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Save failed (${res.status})`);
+      const originalSaveHtml = saveBtn.innerHTML;
       saveBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Saved';
+      // FIX5: Saved is a moment, not a life sentence — re-enable
+      // so the reply can be saved again (e.g. after an edit).
+      setTimeout(() => {
+        saveBtn.disabled = false;
+        if (saveBtn.isConnected) saveBtn.innerHTML = originalSaveHtml;
+      }, 2500);
       showToast({ type: 'success', title: 'Answer saved', message: 'Saved as a file — find it in Create → Documents.' });
     } catch (err) {
       saveBtn.disabled = false;
@@ -2349,8 +2398,10 @@ function buildMessageNode(msg, {
   if (speakBtn) {
     const baseHtml = speakBtn.innerHTML;
     speakBtn.addEventListener('click', async () => {
-      const article = node.querySelector('article.assistant-response');
-      const text = article ? article.innerText : (msg.content || '');
+      // FIX5-CHAT-VOICE: speak the markdown source so cleanForSpeech
+      // omits code blocks — rendered innerText has no fences, so
+      // code was read aloud in full.
+      const text = node._viewedText ?? msg.content ?? '';
       if (!text.trim()) {
         showToast({ type: 'info', title: 'Nothing to read aloud' });
         return;
@@ -2530,22 +2581,7 @@ function buildMessageNode(msg, {
   });
 
   wireCustomActions(node, msg);
-  const response = node.querySelector('.assistant-response');
-  if (response) {
-    finalizeMarkdownRender(response);
-    addCodeDocumentActions(response, chatId, msg.id);
-    addResponseOutline(response);
-    for (const link of response.querySelectorAll('a[href]')) {
-      const index = /^#(?:cite|source)-(\d+)$/.exec(link.getAttribute('href'))?.[1];
-      const citation = index && node.querySelector(`[data-citation-index="${index}"]`);
-      if (!citation) continue;
-      link.addEventListener('click', (event) => {
-        event.preventDefault();
-        citation.tabIndex = -1;
-        citation.focus();
-      });
-    }
-  }
+  wireFinalResponse(node, chatId, msg);
   return node;
 }
 

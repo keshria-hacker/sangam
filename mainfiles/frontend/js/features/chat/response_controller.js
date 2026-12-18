@@ -124,6 +124,9 @@ export function createResponseController(handlers = {}, options = {}) {
   let lastSequence = -1;
   let missingEventCount = 0;
   let terminal = false;
+  let terminalKind = null; // 'end' | 'error' (FIX5-CHAT-VOICE)
+  let textEmittedInBlock = false;
+  let reasoningEmittedInBlock = false;
   let sawCanonical = false;
   let messageId = null;
   let requestId = null; // Track request_id from canonical events
@@ -325,19 +328,30 @@ export function createResponseController(handlers = {}, options = {}) {
     }
     sawCanonical = true;
 
-    if (terminal && event.type !== RESPONSE_EVENT_TYPES.ERROR) {
-      // Allow ERROR to propagate even after terminal (e.g., stream error after message_end)
+    if (terminal) {
+      // FIX5-CHAT-VOICE: an error frame after message_end is
+      // transport noise after a complete, saved reply — letting it
+      // through turned that reply into a failure. Terminal is final.
       emit("warning", `Ignored ${event.type} after terminal response event.`);
       return;
     }
 
     if (!started && event.type !== RESPONSE_EVENT_TYPES.MESSAGE_START) {
+      // FIX5-CHAT-VOICE: a dropped event still advances the
+      // sequence, or the next good event looks like a gap and the
+      // whole reply dies as "part missing".
+      if (Number.isInteger(event.sequence) && event.sequence > lastSequence) {
+        lastSequence = event.sequence;
+      }
       emit("warning", `Ignored ${event.type} before message_start.`);
       return;
     }
 
     if (event.message_id) {
       if (messageId && messageId !== event.message_id) {
+        if (Number.isInteger(event.sequence) && event.sequence > lastSequence) {
+          lastSequence = event.sequence; // FIX5: dropped != missing
+        }
         emit("warning", "Ignored response event for a different message id.");
         return;
       }
@@ -346,6 +360,9 @@ export function createResponseController(handlers = {}, options = {}) {
 
     if (event.request_id) {
       if (requestId && requestId !== event.request_id) {
+        if (Number.isInteger(event.sequence) && event.sequence > lastSequence) {
+          lastSequence = event.sequence; // FIX5: dropped != missing
+        }
         emit("warning", "Ignored response event for a different request id.");
         return;
       }
@@ -360,6 +377,7 @@ export function createResponseController(handlers = {}, options = {}) {
       if (lastSequence >= 0 && event.sequence > lastSequence + 1) {
         missingEventCount = Math.min(1_000_000, missingEventCount + event.sequence - lastSequence - 1);
         terminal = true;
+        terminalKind = "error";
         flush();
         emit("error", {
           category: "stream_error",
@@ -387,6 +405,7 @@ export function createResponseController(handlers = {}, options = {}) {
           return;
         }
         textOpen = true;
+        textEmittedInBlock = false;
         emit("textStart", event);
         break;
       case RESPONSE_EVENT_TYPES.TEXT_DELTA:
@@ -395,8 +414,16 @@ export function createResponseController(handlers = {}, options = {}) {
           return;
         }
         if (event.content) {
-          textBuffer += event.content;
-          scheduleTextFlush();
+          // FIX5-CHAT-VOICE: first token of a block emits now, not
+          // next frame — TTFT paid two rAFs (here + chat paint).
+          if (!textEmittedInBlock && !textBuffer) {
+            textEmittedInBlock = true;
+            emit("textDelta", event.content);
+          } else {
+            textEmittedInBlock = true;
+            textBuffer += event.content;
+            scheduleTextFlush();
+          }
         }
         break;
       case RESPONSE_EVENT_TYPES.TEXT_END:
@@ -414,6 +441,7 @@ export function createResponseController(handlers = {}, options = {}) {
           return;
         }
         reasoningOpen = true;
+        reasoningEmittedInBlock = false;
         emit("reasoningStart", event);
         break;
       case RESPONSE_EVENT_TYPES.REASONING_DELTA:
@@ -422,8 +450,14 @@ export function createResponseController(handlers = {}, options = {}) {
           return;
         }
         if (event.content) {
-          reasoningBuffer += event.content;
-          scheduleReasoningFlush();
+          if (!reasoningEmittedInBlock && !reasoningBuffer) {
+            reasoningEmittedInBlock = true;
+            emit("reasoningDelta", event.content);
+          } else {
+            reasoningEmittedInBlock = true;
+            reasoningBuffer += event.content;
+            scheduleReasoningFlush();
+          }
         }
         break;
       case RESPONSE_EVENT_TYPES.REASONING_END:
@@ -538,14 +572,17 @@ export function createResponseController(handlers = {}, options = {}) {
             retryable: false,
           });
           terminal = true;
+          terminalKind = "error";
           break;
         }
         terminal = true;
+        terminalKind = "end";
         flush();
         emit("messageEnd", event);
         break;
       case RESPONSE_EVENT_TYPES.ERROR:
         terminal = true;
+        terminalKind = "error";
         flush();
         emit("error", event.error || { category: "unknown", message: "Provider request failed" }, event);
         break;

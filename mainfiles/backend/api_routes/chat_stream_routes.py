@@ -2976,7 +2976,23 @@ async def temporary_chat_stream(
                     yield sse_event(json.dumps({"text": text}), event="token")
             yield sse_event(json.dumps({"temporary": True}), event="done")
         except Exception as exc:  # noqa: BLE001 — stream the honest error
-            yield sse_event(llm.sanitize_error(str(exc))[:500], event="error")
+            # FIX5-CHAT-VOICE: plain words like the main stream, not
+            # raw provider/OS text in a toast.
+            raw = llm.sanitize_error(str(exc))[:500]
+            low = raw.lower()
+            if "connect" in low or "refused" in low:
+                plain = ("Sangam could not reach the model. Check your "
+                         "connection, or pick a model on this computer — "
+                         "it needs no connection.")
+            elif "timed out" in low or "timeout" in low:
+                plain = "The model took too long to respond. Try again, or pick a smaller model."
+            elif "not found" in low or "does not exist" in low:
+                plain = "That model is not available. Pick another model and send again."
+            elif "rate limit" in low or "429" in low:
+                plain = "The model provider is limiting requests. Wait a moment and send again."
+            else:
+                plain = raw
+            yield sse_event(plain, event="error")
         finally:
             concurrency.release(generation_slot)
 
