@@ -92,10 +92,18 @@ def _clean(text: str) -> str:
 
 
 def _strip_prefix(text: str) -> str:
-    """Drop a leading 'Sangam,' / 'please' so spoken forms match."""
-    text = re.sub(r"^(?:hey\s+)?sangam[,!\s]+", "", text,
-                  flags=re.IGNORECASE)
-    text = re.sub(r"^please\s+", "", text, flags=re.IGNORECASE)
+    """Drop a leading 'Sangam,' / 'please' so spoken forms match.
+
+    FIX8-CHAT: 'Sangam, please …' and 'hey Sangam …' are how people
+    actually speak to it; both prefixes may stack."""
+    for _ in range(3):
+        stripped = re.sub(r"^(?:hey\s+)?sangam[,!\s]+", "", text,
+                          flags=re.IGNORECASE)
+        stripped = re.sub(r"^please\s+", "", stripped,
+                          flags=re.IGNORECASE)
+        if stripped == text:
+            break
+        text = stripped
     return text.strip()
 
 
@@ -110,6 +118,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return None
     raw = _strip_prefix(_clean(text))
     low = raw.lower().rstrip(".!?").strip()
+    # FIX8-CHAT: 'time please' / 'stop now' / 'what time is it now'
+    # are the same commands with polite filler; the filler is not
+    # part of the command. (Note/reminder text uses ``raw``.)
+    low = re.sub(r"(?:\s+(?:please|now))+$", "", low).strip()
     if not low:
         return None
 
@@ -162,12 +174,15 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     if re.fullmatch(
             r"(what('s| is) the )?(time|current time)"
             r"( is it| now)?", low) or low in (
-            "what time is it", "tell me the time"):
+            "what time is it", "tell me the time",
+            "can you tell me the time", "could you tell me the time",
+            "can you tell me what time it is"):
         return {"command": "time"}
     if re.fullmatch(
             r"(what('s| is) )?(today'?s date|the date|today)"
             r"( is it)?", low) or low in (
-            "what day is it", "what is the date today"):
+            "what day is it", "what is the date today",
+            "what's the date today", "can you tell me the date"):
         return {"command": "date"}
     if low in ("what needs me", "what needs my attention",
                "anything need me", "does anything need me",
@@ -183,16 +198,19 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
 
     # Arithmetic: only a bare expression after calculate/what is,
     # validated again by the exact calculator before answering.
+    # FIX8-CHAT: a leading minus ('calculate -5 + 3') and the spoken
+    # times sign ('what is 2 x 3') are ordinary arithmetic.
     match = re.fullmatch(
         r"(?:calculate|compute|what is|what's)\s+"
-        r"([0-9][0-9.+*/() %\-]*)", low)
-    if match and re.search(r"[+*/%\-]", match.group(1)):
-        return {"command": "calculate",
-                "expression": match.group(1).strip()}
+        r"(-?[0-9][0-9.+*/() %x×\-]*)", low)
+    if match and re.search(r"[+*/%x×\-]", match.group(1)[1:]):
+        expression = re.sub(r"(?<=\d)\s*[x×]\s*(?=\d)", "*",
+                            match.group(1).strip())
+        return {"command": "calculate", "expression": expression}
 
     # Note: keep the user's own words/case for the saved text.
     match = re.match(
-        r"(note|make a note|take a note|create a note|"
+        r"(note|make a note|take a note|take note|create a note|"
         r"save a note|note that|remember that)"
         r"(?:\s+saying|\s+that)?([:\s]+)(.+)$",
         raw, flags=re.IGNORECASE)
@@ -202,7 +220,10 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         # whose text was "about cats". The filler goes, unless a
         # colon made the words verbatim ("note: about cats").
         if ":" not in match.group(2) and "note" in match.group(1).lower():
-            filler = re.match(r"(?:about|on|regarding)\s+(.+)$",
+            # FIX8-CHAT: 'note down …' / 'make a note of …' saved
+            # the filler as the note text ('down buy milk').
+            filler = re.match(
+                r"(?:about|on|regarding|down|of)\s+(.+)$",
                               text, flags=re.IGNORECASE)
             if filler:
                 text = filler.group(1).strip()
@@ -233,6 +254,11 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     no-time reminder. An unparseable time phrase is kept in the
     title and no due time is invented.
     """
+    # FIX8-CHAT: a recurring reminder ('every day at 9 am',
+    # 'take medicine daily') cannot be honoured by a one-shot
+    # entry; saving one silently loses the recurrence.
+    if _RECURRING_RE.search(rest):
+        return None
     title = rest.rstrip(".").strip()
     # FIX7-JARVIS: "…in 30 minutes please" kept "please" in the
     # title and lost the time entirely.
@@ -343,6 +369,13 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
 # Time phrases a person plainly stated that the instant grammar
 # does not parse. Weekday names only count with a time preposition
 # or at the end, so "call Friday's client" stays a plain reminder.
+_RECURRING_RE = re.compile(
+    r"(?:\bevery\s+(?:day|morning|afternoon|evening|night|week|"
+    r"month|weekday|monday|tuesday|wednesday|thursday|friday|"
+    r"saturday|sunday)\b|\b(?:daily|weekly|monthly)\s*$"
+    r"|\b(?:daily|weekly|monthly)\s+at\b)",
+    re.IGNORECASE)
+
 _UNSUPPORTED_TIME_RE = re.compile(
     r"(?:\btonight\b|\bnext\s+(?:week|month|year)\b"
     r"|\bin\s+(?:a|an|one)\s+(?:minute|hour|day|week)\b"
@@ -352,7 +385,29 @@ _UNSUPPORTED_TIME_RE = re.compile(
     r"|\bon\s+(?:monday|tuesday|wednesday|thursday|friday|"
     r"saturday|sunday)\b"
     r"|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|"
-    r"sunday)\s+(?:morning|afternoon|evening|night)\b)",
+    r"sunday)\s+(?:morning|afternoon|evening|night)\b"
+    # FIX8-CHAT: more stated times this grammar cannot honour —
+    # 'at 5' (no am/pm), noon/midnight, next/this <day part>,
+    # 'by Friday', a calendar date, 'before/around 5 pm',
+    # 'in half an hour', 'after lunch'. Each used to save a
+    # no-time reminder that would never announce.
+    r"|\bat\s+(?:noon|midnight)\b"
+    r"|\bat\s+\d{1,2}(?::\d{2})?\s*$"
+    r"|^at\s+\d{1,2}(?::\d{2})?\s+to\b"
+    r"|\bat\s+\d{1,2}\s+in\s+the\s+(?:morning|afternoon|evening)\b"
+    r"|\bnext\s+(?:monday|tuesday|wednesday|thursday|friday|"
+    r"saturday|sunday|weekend)\b"
+    r"|\bthis\s+(?:morning|afternoon|evening|night|weekend)\b"
+    r"|\bby\s+(?:monday|tuesday|wednesday|thursday|friday|"
+    r"saturday|sunday|tomorrow|tonight)\b"
+    r"|\bon\s+\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|"
+    r"jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b"
+    r"|\b(?:before|around|about|by)\s+\d{1,2}(?::\d{2})?\s*"
+    r"(?:am|pm)\b"
+    r"|\bin\s+(?:half\s+an|a\s+few|a\s+couple(?:\s+of)?)\s+"
+    r"(?:minutes?|hours?)\b"
+    r"|\bin\s+\d+\.\d+\s*(?:minutes?|hours?)\b"
+    r"|\bafter\s+(?:lunch|dinner|breakfast)\b)",
     re.IGNORECASE)
 
 
@@ -531,9 +586,20 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
                     "on this computer.").replace(" 0", " ")
         if plan.get("timer_seconds"):
             secs = int(plan["timer_seconds"])
-            label = (f"{secs} seconds" if secs < 60 else
-                     f"{secs // 60} minutes" if secs % 60 == 0
-                     else f"{secs} seconds")
+            # FIX8-CHAT: '5400 seconds' / '60 minutes' is not how a
+            # person says a timer; use plain hours and minutes.
+            hours, rem = divmod(secs, 3600)
+            minutes, seconds = divmod(rem, 60)
+            parts = []
+            if hours:
+                parts.append(f"{hours} hour" + ("s" if hours != 1 else ""))
+            if minutes:
+                parts.append(f"{minutes} minute"
+                             + ("s" if minutes != 1 else ""))
+            if seconds or not parts:
+                parts.append(f"{seconds} second"
+                             + ("s" if seconds != 1 else ""))
+            label = " ".join(parts)
             return _result(
                 command,
                 f"Timer set for {label}. {when} Say undo to "

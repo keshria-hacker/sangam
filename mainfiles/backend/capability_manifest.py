@@ -483,7 +483,7 @@ for _sid, _info in SURFACES.items():
 # FIX5-JARVIS: "show me the calendar" / "open up image" — the
 # two most natural phrasings — fell through to the model.
 _OPEN_VERBS = (r"(?:open(?:\s+up)?|show(?:\s+me)?|go to|"
-               r"take me to|launch|bring up)")
+               r"take me to|launch|bring up|switch to)")
 _OPEN_RE = re.compile(
     r"^\s*(?:please\s+)?(?:sangam[,\s]+)?" + _OPEN_VERBS +
     r"\s+(?:the\s+|my\s+)?(?P<what>[a-z][a-z .&-]*?)"
@@ -516,8 +516,13 @@ def resolve_surface(raw: str) -> str | None:
     return _ALIAS_TO_SURFACE.get(key)
 
 
+# FIX8-CHAT: people say 'can you open…?', 'hey Sangam, open…',
+# 'Sangam, please open…' — the deterministic floor must hear the
+# natural spoken forms, not only the bare imperative.
 _OPEN_PREFIX_RE = re.compile(
-    r"^\s*(?:please\s+)?(?:sangam[,\s]+)?" + _OPEN_VERBS +
+    r"^\s*(?:hey\s+)?(?:sangam[,!\s]+)?(?:please\s+)?"
+    r"(?:(?:can|could|will|would)\s+you\s+(?:please\s+)?)?"
+    + _OPEN_VERBS +
     r"\s+(?:the\s+|my\s+)?(?P<rest>.+?)\s*$",
     re.IGNORECASE,
 )
@@ -554,7 +559,7 @@ def parse_open_intent(text: str) -> dict[str, Any] | None:
     match = _OPEN_PREFIX_RE.match(text.strip())
     if not match:
         return None
-    remainder = match.group("rest").strip().rstrip(".!").strip()
+    remainder = match.group("rest").strip().rstrip(".!?").strip()
     lowered = remainder.lower()
     for form, surface_id in _OPEN_CANDIDATES:
         if not lowered.startswith(form):
@@ -566,9 +571,10 @@ def parse_open_intent(text: str) -> dict[str, Any] | None:
         # Optional "tab/page/…" suffix after the surface name.
         tail = re.sub(r"^(?:tab|page|section|surface|screen)\b\s*",
                       "", tail, flags=re.IGNORECASE).strip()
-        if not tail or tail.lower() == "please":
+        if not tail or tail.lower() in (
+                "please", "now", "please now", "now please"):
             return {"surface_id": surface_id, "pure": True, "rest": ""}
-        rest_match = re.match(r"^(?:and|then|,)\s+(.+)$", tail,
+        rest_match = re.match(r"^(?:and|then|&|,)\s+(.+)$", tail,
                               flags=re.IGNORECASE | re.DOTALL)
         if not rest_match:
             continue
