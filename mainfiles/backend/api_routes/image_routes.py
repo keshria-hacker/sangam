@@ -593,6 +593,15 @@ def _decode_b64(value: str | None, field: str) -> bytes:
         raise HTTPException(status_code=422, detail=f"{field} is not valid base64") from exc
 
 
+async def _decode_b64_async(value: str | None, field: str) -> bytes:
+    """FIX14-SPEED: a 32 MB base64 payload decodes in ~114 ms of
+    pure CPU; inline in async endpoints that stalled the loop.
+    Small payloads stay inline (thread hop would cost more)."""
+    if value and len(value) > 262_144:
+        return await run_in_threadpool(_decode_b64, value, field)
+    return _decode_b64(value, field)
+
+
 def _save_op_images(results, method: str, owner_id: str, *,  # noqa: PLR0913 — results/owner + keyword-only recipe options
                     operation: str = "image-op", source_bytes: bytes | None = None,
                     arguments: dict | None = None, prompt: str | None = None):
@@ -680,7 +689,7 @@ async def _op_once(  # noqa: PLR0913 — op + intent inputs named
 @router.post("/image/vary")
 async def vary_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     _require_image_gen()
-    img = _decode_b64(payload.image_b64, "image_b64")
+    img = await _decode_b64_async(payload.image_b64, "image_b64")
     spend = _engine_spend_or_422("Vary", "vary", "variations")
     return await _op_once(
         current_user.id, scope="image-vary", label="image vary",
@@ -692,7 +701,7 @@ async def vary_image_endpoint(payload: ImageOpIn, current_user=Depends(get_curre
 @router.post("/image/upscale")
 async def upscale_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     _require_image_gen()
-    img = _decode_b64(payload.image_b64, "image_b64")
+    img = await _decode_b64_async(payload.image_b64, "image_b64")
     # Mirror image_ops.upscale: an engine must resolve (else 422
     # pre-claim); engine-native upscale spends, the Pillow fallback
     # is free local work (claim only).
@@ -712,8 +721,8 @@ async def upscale_image_endpoint(payload: ImageOpIn, current_user=Depends(get_cu
 @router.post("/image/inpaint")
 async def inpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     _require_image_gen()
-    img = _decode_b64(payload.image_b64, "image_b64")
-    mask = (_decode_b64(payload.mask_b64, "mask_b64")
+    img = await _decode_b64_async(payload.image_b64, "image_b64")
+    mask = (await _decode_b64_async(payload.mask_b64, "mask_b64")
             if payload.mask_b64 else None)
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for inpaint")
@@ -733,8 +742,8 @@ async def inpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_cu
 @router.post("/image/outpaint")
 async def outpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     _require_image_gen()
-    img = _decode_b64(payload.image_b64, "image_b64")
-    mask = (_decode_b64(payload.mask_b64, "mask_b64")
+    img = await _decode_b64_async(payload.image_b64, "image_b64")
+    mask = (await _decode_b64_async(payload.mask_b64, "mask_b64")
             if payload.mask_b64 else None)
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for outpaint")
@@ -750,10 +759,10 @@ async def outpaint_image_endpoint(payload: ImageOpIn, current_user=Depends(get_c
 @router.post("/image/image-prompt")
 async def image_prompt_endpoint(payload: ImageOpIn, current_user=Depends(get_current_user)):
     _require_image_gen()
-    img = _decode_b64(payload.image_b64, "image_b64")
+    img = await _decode_b64_async(payload.image_b64, "image_b64")
     if not payload.prompt:
         raise HTTPException(status_code=422, detail="prompt is required for image-prompt")
-    refs = [_decode_b64(r, "references_b64")
+    refs = [await _decode_b64_async(r, "references_b64")
             for r in payload.references_b64]
     # P38 pre-effect: no engine / unsupported op refuses before the
     # claim, so configuring an engine and retrying runs for real.
@@ -801,7 +810,7 @@ async def remove_background_endpoint(payload: ImageOpIn, current_user=Depends(ge
     """P8-MEDIA-1: engine segmentation when offered, else labelled
     local solid-background removal (see image_ops.remove_background)."""
     _require_image_gen()
-    img = _decode_b64(payload.image_b64, "image_b64")
+    img = await _decode_b64_async(payload.image_b64, "image_b64")
     # Engine segmentation spends; the local solid-background
     # fallback is free local work (claim only).
     engine = _image_ops.get_engine()
@@ -861,7 +870,7 @@ async def caption_image_endpoint(
     from ..multimodal_rag import image_element_node  # noqa: PLC0415 — lazy
     from ..pixel_rag import caption_image_node, vision_reader  # noqa: PLC0415 — lazy
 
-    img = _decode_b64(payload.image_b64, "image_b64")
+    img = await _decode_b64_async(payload.image_b64, "image_b64")
     node = image_element_node(payload.alt or "", "")
     _model_id, vision_fn = await vision_reader(db, user_id=current_user.id)
     if not _model_id or vision_fn is None:
@@ -897,7 +906,7 @@ async def describe_image_endpoint(
     configured, or the provider rejects the image, this returns 503 with
     a plain message — never a fabricated description."""
     _require_image_gen()
-    img = _decode_b64(payload.image_b64, "image_b64")
+    img = await _decode_b64_async(payload.image_b64, "image_b64")
     try:
         model_id = await llm.default_model_id(db, user_id=current_user.id)
     except Exception:
@@ -1025,7 +1034,7 @@ async def edit_image_endpoint(payload: ImageEditIn, current_user=Depends(get_cur
     generation provider and is never faked locally.
     """
     _require_image_gen()
-    img = _decode_b64(payload.image_b64, "image_b64")
+    img = await _decode_b64_async(payload.image_b64, "image_b64")
     # Unmapped instruction refuses pre-claim (burns no intent);
     # the mapped op is free local work (claim only).
     try:

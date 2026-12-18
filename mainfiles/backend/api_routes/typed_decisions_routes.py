@@ -19,6 +19,8 @@ api_routes/typed_decisions_routes.py — typed decisions API (P3-68).
 """
 
 import base64
+
+from starlette.concurrency import run_in_threadpool
 from typing import Any
 
 from backend import llm
@@ -91,6 +93,14 @@ def _decode_b64(value: str | None, field: str) -> bytes:
         raise HTTPException(
             status_code=422, detail=f"{field} is too small to be an image")
     return raw
+
+
+async def _decode_b64_async(value: str | None, field: str) -> bytes:
+    """FIX14-SPEED: large base64 decodes off the event loop (see
+    image_routes._decode_b64_async)."""
+    if value and len(value) > 262_144:
+        return await run_in_threadpool(_decode_b64, value, field)
+    return _decode_b64(value, field)
 
 
 def _image_part(raw: bytes) -> dict:
@@ -265,9 +275,9 @@ async def photo_vs_record(payload: PhotoVsRecordIn,
             validate_threshold(payload.threshold)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    reference = _decode_b64(payload.reference_image_b64,
+    reference = await _decode_b64_async(payload.reference_image_b64,
                             "reference_image_b64")
-    target = _decode_b64(payload.target_image_b64, "target_image_b64")
+    target = await _decode_b64_async(payload.target_image_b64, "target_image_b64")
     model_id = await _reserve_model(payload.engine, db, user)
     evidence: dict[str, Any] = {
         "check": "photo-vs-record",

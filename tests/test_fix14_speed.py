@@ -326,3 +326,28 @@ def test_lesson_player_registry_is_bounded(monkeypatch):
         assert first not in dr._LESSON_PLAYERS  # oldest evicted
     finally:
         dr._LESSON_PLAYERS.clear()
+
+
+def test_large_base64_decode_off_event_loop(monkeypatch):
+    """32 MB base64 decode measured ~114 ms CPU inline in async
+    image endpoints; large payloads decode in the threadpool,
+    small ones stay inline."""
+    import base64 as b64mod
+
+    import backend.api_routes.image_routes as ir
+
+    seen = {}
+    real = ir._decode_b64
+
+    def spy(value, field):
+        seen.setdefault("threads", []).append(threading.get_ident())
+        return real(value, field)
+
+    monkeypatch.setattr(ir, "_decode_b64", spy)
+    large = b64mod.b64encode(b"x" * 400_000).decode()
+    out = asyncio.run(ir._decode_b64_async(large, "image_b64"))
+    assert out == b"x" * 400_000
+    assert seen["threads"][0] != threading.get_ident()
+    small = b64mod.b64encode(b"tiny").decode()
+    assert asyncio.run(ir._decode_b64_async(small, "image_b64")) == b"tiny"
+    assert seen["threads"][1] == threading.get_ident()
