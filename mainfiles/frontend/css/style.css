@@ -7151,3 +7151,113 @@ input[type="range"]{accent-color:var(--accent);}
    chip with dead space before the remove button. */
 .file-chip{max-width:280px;}
 .file-chip-info{flex:1 1 auto;}
+
+/* FIX13-CHATBOX: reference-standard rebuild (docs/planning/fix13/
+   REFERENCE-SPECS.md). One grid, Send alone in the corner, menus as
+   single-column lists that never clip, deliberate placement for
+   every control. Desktop/tablet (>=641px) unless noted; the phone
+   layout the owner called okay is protected. */
+
+/* 1. One alignment grid: message text sat at x381-1169 while the
+   composer sat at x370-1190 and the compare bar ended at x1268 —
+   three grids on one screen. Composer outer edge now equals the
+   message content edge (column max minus its inline padding) and
+   the compare bar joins the same edge with full-size buttons. */
+@media (min-width:641px){
+  /* The scroll area loses its scrollbar width; reserve the same
+     gutter beside the composer so both centre on one axis. */
+  .composer-wrap{padding-inline:var(--space-8);overflow-y:scroll;
+    scrollbar-gutter:stable;scrollbar-color:transparent transparent;}
+  .composer-wrap::-webkit-scrollbar{width:10px;}
+  .composer-wrap::-webkit-scrollbar-thumb{background:transparent;}
+  .composer{max-width:calc(var(--chat-max-w) - var(--space-8) * 2);
+    padding:var(--space-4);}
+  .composer-textarea{padding:var(--space-2) var(--space-4);}
+  .composer-controls{padding:var(--space-2) 0 0;}
+  .composer-controls .model-selector-btn,
+  .composer-controls .pill-control{padding-inline:var(--space-4);}
+  .chat-compare-bar{
+    width:min(calc(var(--chat-max-w) - var(--space-8) * 2),
+      calc(100% - var(--space-8) * 2));
+    margin-inline:auto;padding-inline:0;gap:var(--space-2);
+    transform:translateX(-5px);}
+  .chat-compare-bar .chat-tool-btn{min-height:32px;opacity:1;
+    color:var(--text-secondary);padding:var(--space-2) var(--space-4);
+    border-radius:var(--radius-sm);}
+  .chat-compare-bar .chat-tool-btn:hover{background:var(--bg-hover);
+    color:var(--text-primary);}
+}
+
+/* 2. Send alone in the corner: plain "Sends to X" named the model a
+   second time in the same row (fix12 hid it only at narrow widths).
+   Mode/warning text (.has-warning) still shows at every width. */
+.composer-provider:not(.has-warning){display:none;}
+
+/* 3. A long provider model name stretched its button to 339px and
+   crowded the row; cap and ellipsise like the reference pickers. */
+@media (min-width:641px){
+  .composer-controls .model-name{display:inline-block;max-width:190px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    vertical-align:middle;}
+}
+
+/* 4. Model menu clipped off-screen in short windows (1024x480:
+   y=-25, search cut off). Cap to the viewport and scroll inside;
+   one menu radius (14px) shared with More. */
+.model-dropdown{max-height:min(440px,calc(100dvh - 120px));
+  border-radius:var(--radius-md);}
+.model-list{min-height:0;}
+.model-dropdown-search{padding:var(--space-4) var(--space-6);}
+.model-group-label{padding:var(--space-5) var(--space-5) var(--space-2);}
+
+/* 5. More was a ragged two-column grid on desktop (Chat|Tools, Tune
+   alone, Voice|checkbox...). A menu is a single-column list: 320px,
+   38px rows, one aligned icon column. Phones keep two columns
+   (fix4: one column was 43% of a phone screen). */
+@media (min-width:641px){
+  .composer-more{grid-template-columns:minmax(0,1fr);
+    width:min(320px,calc(100vw - var(--space-16)));
+    max-height:min(70dvh,520px);border-radius:var(--radius-md);
+    padding:var(--space-3);}
+  .composer-more .pill-control,.composer-more .query-mode-toggle{
+    min-height:38px;padding:var(--space-2) var(--space-4);
+    gap:var(--space-4);border-radius:var(--radius-sm);}
+  .composer-more .pill-control>i:first-child{width:18px;
+    text-align:center;flex:0 0 18px;}
+  .composer-more-group{margin:var(--space-4) var(--space-4) var(--space-2);}
+  .composer-more-group:first-child{margin-top:var(--space-2);}
+  /* A hidden row (reply-format label) still took a grid lane and
+     left a blank gap mid-menu: hidden means gone. */
+  .composer-more [hidden]{display:none !important;}
+  .composer-more .settings-hint{margin:0;}
+}
+
+/* 6. Sources panel grew the composer to 415px and its hint text
+   overlapped the note-search input (settings-hint negative margin).
+   It scrolls inside itself now; text and inputs keep their lanes.
+   Escape handling is in chat.js (close + focus back to Sources). */
+.nb-source-picker{max-height:min(46dvh,420px);overflow:auto;
+  border-radius:var(--radius-md);padding:var(--space-7);}
+.nb-source-picker .settings-hint{margin-top:0;}
+.nb-source-picker [data-note-picker-search]{display:block;width:100%;
+  margin-bottom:var(--space-4);}
+.nb-source-picker [data-note-picker-list] .settings-hint{margin:0;}
+
+/* 7. Reference sizes for the small chrome: follow-up chips were
+   21px, message actions 27px, code header a 49px band. */
+.chat-followup-chip{display:inline-flex;align-items:center;
+  min-height:32px;padding:var(--space-3) var(--space-6);}
+.msg-action-btn{min-height:32px;padding:var(--space-2) var(--space-5);}
+.msg-actions{gap:var(--space-2);}
+.code-block{border-radius:var(--radius-12);}
+.code-block-header{padding:var(--space-1) var(--space-6);}
+.code-block-controls{padding:var(--space-1) var(--space-3);}
+.assistant-response .table-scroll{border-radius:var(--radius-12);}
+
+/* 8. Welcome keyboard hints were unstyled plain text (the .kbd
+   class was never applied to the <kbd> elements) — quiet key pills
+   on the same rhythm as the suggestion cards. */
+.welcome-keyhints kbd{font-family:var(--font-mono);
+  background:var(--bg-elevated);border:1px solid var(--border-soft);
+  border-bottom-width:2px;border-radius:var(--radius-xs);
+  padding:var(--space-px) var(--space-3);color:var(--text-secondary);}

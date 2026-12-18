@@ -1748,6 +1748,21 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         updateSourcesButton();
       });
       panel.querySelector('#nbPickerDone').addEventListener('click', closeNotebookSourcePicker);
+      // FIX13-CHATBOX: the Sources panel closes like every other
+      // composer menu — Escape closes it and focus returns to the
+      // Sources button, instead of staying open over the chat (and
+      // growing the composer) until Done is found. Capture phase so
+      // it wins over the composer's Escape-stops-generation.
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !event.isComposing
+            && chatNotebookPickerPanel
+            && !chatNotebookPickerPanel.hidden) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeNotebookSourcePicker();
+          elements.sourcesBtn?.focus();
+        }
+      }, true);
     }
     const panel = chatNotebookPickerPanel;
     const wasHidden = panel.hidden;
