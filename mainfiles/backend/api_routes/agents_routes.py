@@ -1147,6 +1147,8 @@ async def list_agent_versions(agent_id: str, limit: int = 100,
             snap = json.loads(r.snapshot_json)
         except (ValueError, TypeError, RecursionError):
             snap = {}
+        if not isinstance(snap, dict):
+            snap = {}
         out.append({"version": r.version, "name": snap.get("name"),
                     "approval_policy": snap.get("approval_policy"),
                     "skill_names": snap.get("skill_names", []),

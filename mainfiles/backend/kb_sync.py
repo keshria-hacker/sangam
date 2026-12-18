@@ -886,6 +886,21 @@ async def _fetch_github_entries(source: WatchedFolder, existing_shas: dict,  # n
     from urllib.parse import quote  # noqa: PLC0415 — lazy
 
     get = transport or _github_get
+
+    def _github_json(body, what):
+        # FIX8-REL: a broken/hostile reply (invalid JSON, or valid
+        # JSON of the wrong shape) is a plain sync failure keeping
+        # the previous mirror — never an AttributeError crash.
+        try:
+            parsed = _json.loads(body)
+        except (ValueError, TypeError, RecursionError):
+            raise WatchedFolderError(
+                f"{what}: unreadable reply; previous mirror kept") from None
+        if not isinstance(parsed, dict):
+            raise WatchedFolderError(
+                f"{what}: unexpected reply shape; previous mirror kept")
+        return parsed
+
     repo = parse_github_repo(source.path)
     token = _source_token(source)
     branch = validate_remote_branch(getattr(source, "remote_branch", ""))
@@ -895,7 +910,8 @@ async def _fetch_github_entries(source: WatchedFolder, existing_shas: dict,  # n
                                  accept="application/vnd.github+json")
         if status != 200:
             raise _github_error(status, "Could not read repository")
-        branch = str(_json.loads(body).get("default_branch") or "")
+        branch = str(_github_json(body, "Could not read repository")
+                     .get("default_branch") or "")
         if not branch:
             raise WatchedFolderError("Repository has no default branch")
     status, body = await get(
@@ -903,7 +919,7 @@ async def _fetch_github_entries(source: WatchedFolder, existing_shas: dict,  # n
         token, accept="application/vnd.github+json")
     if status != 200:
         raise _github_error(status, "Could not list repository files")
-    tree = _json.loads(body)
+    tree = _github_json(body, "Could not list repository files")
     if tree.get("truncated"):
         raise WatchedFolderError(
             "Repository tree is too large for one sync; narrow the "
@@ -912,8 +928,9 @@ async def _fetch_github_entries(source: WatchedFolder, existing_shas: dict,  # n
     entries: list[RemoteEntry] = []
     skipped = 0
     total = 0
-    for item in tree.get("tree") or []:
-        if item.get("type") != "blob":
+    tree_items = tree.get("tree")
+    for item in tree_items if isinstance(tree_items, list) else []:
+        if not isinstance(item, dict) or item.get("type") != "blob":
             continue
         path = str(item.get("path") or "")
         if prefix and not path.startswith(prefix):
@@ -923,7 +940,11 @@ async def _fetch_github_entries(source: WatchedFolder, existing_shas: dict,  # n
             skipped += 1
             continue
         ext = rel.rsplit(".", 1)[-1].lower() if "." in rel else ""
-        size = int(item.get("size") or 0)
+        try:
+            size = int(item.get("size") or 0)
+        except (TypeError, ValueError):
+            skipped += 1
+            continue
         if ext not in GITHUB_SYNCABLE_EXTENSIONS or size > MAX_FILE_BYTES \
                 or total + size > MAX_TOTAL_BYTES \
                 or len(entries) >= MAX_FILES_PER_SYNC:

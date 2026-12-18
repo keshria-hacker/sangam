@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import httpx
 
 from .config import settings
-from .http_client import async_client  # P9-PERF: shared SSL context
+from .http_client import async_client, capped_response_text
 
 
 @dataclass
@@ -318,25 +318,27 @@ def _bounded_timeout(cap: httpx.Timeout, budget: float | None) -> httpx.Timeout:
 async def _fetch_ddg_lite(query: str, timeout: float | None = None) -> str:
     async with _search_client(
             timeout=_bounded_timeout(_DDG_LITE_TIMEOUT, timeout)) as client:
-        response = await client.post(
-            _DDG_LITE_URL,
-            data={"q": query, "kl": ""},
-            headers=_DDG_HEADERS,
-        )
-        response.raise_for_status()
-        return response.text
+        async with client.stream(
+                "POST", _DDG_LITE_URL,
+                data={"q": query, "kl": ""},
+                headers=_DDG_HEADERS) as response:
+            response.raise_for_status()
+            # FIX8-REL: results pages are tens of KB; never buffer
+            # an unbounded body from a broken/compromised endpoint.
+            return await capped_response_text(
+                response, max_bytes=2_000_000, max_chars=None)
 
 
 async def _fetch_ddg_html(query: str, timeout: float | None = None) -> str:
     async with _search_client(
             timeout=_bounded_timeout(_DDG_HTML_TIMEOUT, timeout)) as client:
-        response = await client.get(
-            _DDG_HTML_URL,
-            params={"q": query},
-            headers=_DDG_HEADERS,
-        )
-        response.raise_for_status()
-        return response.text
+        async with client.stream(
+                "GET", _DDG_HTML_URL,
+                params={"q": query},
+                headers=_DDG_HEADERS) as response:
+            response.raise_for_status()
+            return await capped_response_text(
+                response, max_bytes=2_000_000, max_chars=None)
 
 
 class _DDGDeadlineError(RuntimeError):

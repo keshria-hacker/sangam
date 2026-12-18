@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -379,6 +380,21 @@ _SECRET_KEY_HINTS = (
     "private_key", "verification_code", "otp", "pairing_code",
     "recovery_phrase", "backup_phrase", "csrf", "xsrf",
 )
+# FIX8-SEC: segment hints — "x-api-key" contains neither "api_key"
+# nor "apikey", and auth/bearer/session/cookie/webhook keys rode
+# through replay scrubbing verbatim. Segments (split on non-alnum)
+# so "author_name" is not an "auth" hit.
+_SECRET_KEY_SEGMENTS = frozenset({
+    "auth", "bearer", "session", "cookie", "webhook", "secret",
+    "password", "passwd", "passcode", "token", "credential",
+    "otp", "csrf", "xsrf", "apikey",
+})
+_SECRET_KEY_SAFE = frozenset({
+    "tokens", "total_tokens", "token_cap", "token_count",
+    "tokens_used", "input_tokens", "output_tokens",
+    # P38: benchmark provenance labels, not credentials.
+    "token_source", "token_source_note",
+})
 
 
 def scrub_replay_value(value: Any, key: str = "") -> Any:
@@ -390,11 +406,13 @@ def scrub_replay_value(value: Any, key: str = "") -> Any:
     # webhook_token_set must stay booleans in winner/replay answers.
     if isinstance(value, bool):
         return value
-    if any(hint in lowered for hint in _SECRET_KEY_HINTS) \
-            and lowered not in ("tokens", "total_tokens", "token_cap",
-                                # P38: benchmark provenance labels,
-                                # not credentials.
-                                "token_source", "token_source_note"):
+    segments = {part for part in re.split(r"[^a-z0-9]+", lowered) if part}
+    joined = re.sub(r"[^a-z0-9]", "", lowered)
+    if lowered not in _SECRET_KEY_SAFE and (
+            any(hint in lowered for hint in _SECRET_KEY_HINTS)
+            or segments & _SECRET_KEY_SEGMENTS
+            or "apikey" in joined or "accesskey" in joined
+            or "privatekey" in joined or "webhookurl" in joined):
         return "***REDACTED***"
     if isinstance(value, str):
         import re as _re  # noqa: PLC0415

@@ -519,7 +519,14 @@ async def inspect_hf_repo(repo: str, hardware: dict) -> dict:
                         "(over 10 MB).")
             import json as _json
 
-            payload = _json.loads(bytes(body))
+            try:
+                payload = _json.loads(bytes(body))
+            except (ValueError, RecursionError):
+                raise ValueError(
+                    "Hugging Face repo listing was unreadable.") from None
+            if not isinstance(payload, dict):
+                raise ValueError(
+                    "Hugging Face repo listing was unreadable.")
     files = parse_hf_files(payload, hardware)
     recommended = recommend_hf_file(files)
     # P8-MISC-1 per-model licence: from the repo's own cardData/tags,

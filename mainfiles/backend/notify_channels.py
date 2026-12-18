@@ -35,7 +35,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlparse
 
-from .http_client import async_client
+from .http_client import async_client, capped_response_text
 from sqlalchemy import delete, desc, select
 
 from .gotify import (
@@ -216,12 +216,15 @@ async def _http_post_default(url: str, json_body: dict,
                              raw_body: bytes | None = None) -> tuple[int, str]:
     async with async_client(timeout=TIMEOUT_SECONDS) as client:
         if raw_body is not None:
-            response = await client.post(
-                url, content=raw_body,
+            stream = client.stream(
+                "POST", url, content=raw_body,
                 headers={"Content-Type": "application/json", **(headers or {})})
         else:
-            response = await client.post(url, json=json_body, headers=headers or {})
-        return response.status_code, response.text[:2000]
+            stream = client.stream(
+                "POST", url, json=json_body, headers=headers or {})
+        async with stream as response:
+            return (response.status_code,
+                    await capped_response_text(response))
 
 
 _http_post = _http_post_default

@@ -258,7 +258,9 @@ async def answer_questions(approval_id: str, payload: AnswerIn,
         raise HTTPException(status_code=422,
                             detail="This approval is not a question set")
     try:
-        questions = json.loads(row.args_json or "{}").get("questions") or []
+        parsed = json.loads(row.args_json or "{}")
+        questions = (parsed.get("questions") or []
+                     if isinstance(parsed, dict) else [])
     except (ValueError, TypeError, RecursionError):
         questions = []
     answers, errors = validate_answers(questions, payload.answers)
