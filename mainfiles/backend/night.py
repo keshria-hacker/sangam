@@ -48,7 +48,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .night_models import NightItem, NightReport
@@ -1077,32 +1077,33 @@ async def _tell_finished_nights(db: Any, now: datetime) -> int:
     # FIX4-JARVIS: bounded to the last week — every tick scanned
     # every finished night in history, forever.
     since = (now - timedelta(days=7)).strftime("%Y-%m-%d")
+    # FIX13-PERF: one conditional-aggregate scan + one report preload
+    # for the whole tick (measured: 7 finished nights were 15
+    # queries — open count, ran count and report per night).
+    def _count(statuses):
+        return func.coalesce(func.sum(case(
+            (NightItem.status.in_(statuses), 1), else_=0)), 0)
+
     rows = (await db.execute(
-        select(NightItem.user_id, NightItem.night_date)
-        .where(NightItem.status.in_(TERMINAL),
-               NightItem.night_date >= since)
+        select(NightItem.user_id, NightItem.night_date,
+               _count(TERMINAL), _count(("queued", "running")),
+               _count(("done", "failed", "needs_you", "interrupted")))
+        .where(NightItem.night_date >= since)
         .group_by(NightItem.user_id, NightItem.night_date)
     )).all()
+    candidates = [(user_id, night_date)
+                  for user_id, night_date, terminal, open_count, ran
+                  in rows if terminal and not open_count and ran]
+    # A night where everything was cancelled before starting needs
+    # no morning telling (ran == 0 above).
+    reports: dict[tuple[str, str], NightReport] = {}
+    if candidates:
+        for report in (await db.execute(select(NightReport).where(
+                NightReport.night_date >= since))).scalars().all():
+            reports.setdefault((report.user_id, report.night_date), report)
     told = 0
-    for user_id, night_date in rows:
-        open_count = (await db.execute(select(func.count()).where(
-            NightItem.user_id == user_id,
-            NightItem.night_date == night_date,
-            NightItem.status.in_(("queued", "running"))))).scalar() or 0
-        if open_count:
-            continue
-        # A night where everything was cancelled before starting
-        # needs no morning telling.
-        ran_count = (await db.execute(select(func.count()).where(
-            NightItem.user_id == user_id,
-            NightItem.night_date == night_date,
-            NightItem.status.in_(
-                ("done", "failed", "needs_you", "interrupted"))))).scalar() or 0
-        if not ran_count:
-            continue
-        report = (await db.execute(select(NightReport).where(
-            NightReport.user_id == user_id,
-            NightReport.night_date == night_date))).scalars().first()
+    for user_id, night_date in candidates:
+        report = reports.get((user_id, night_date))
         if report is not None and report.told_at is not None:
             # Re-tell only if the counts changed since (signature
             # dedupe inside morning_report decides).

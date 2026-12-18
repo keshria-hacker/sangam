@@ -2760,37 +2760,45 @@ async def _run_node(
                 "file list step path is empty — give the step a "
                 "folder inside your Sangam workspace")
         folder = _workspace_path(rendered_folder)
-        if not folder.is_dir():
-            raise WorkflowError(
-                f"folder not found in workspace: {config.get('path')}")
         pattern = str(config.get("pattern") or "*")
-        found = (folder.rglob(pattern) if config.get("recursive")
-                 else folder.glob(pattern))
-        files = []
-        scanned = 0
-        truncated = False
-        for path in found:
-            scanned += 1
-            if scanned > 50_000:
-                truncated = True  # huge tree: stop, say so honestly
-                break
-            resolved = path.resolve()
-            if not path.is_file() or (
-                    resolved != root and root not in resolved.parents):
-                continue  # never list through a link out of the workspace
-            if ".sangam-intents" in resolved.relative_to(root).parts:
-                continue  # P15 append-intent ledger, not a user file
-            files.append(resolved.relative_to(root).as_posix())
-        # P26-AUTO-AGENT: sort before applying the limit and say so
-        # when it cuts — before, an arbitrary filesystem-order subset
-        # came back with truncated: False, claiming completeness.
-        files.sort()
+        recursive = bool(config.get("recursive"))
         limit = int(config.get("limit", 100))
-        if len(files) > limit:
-            truncated = True
-            files = files[:limit]
-        return {"files": files, "count": len(files),
-                "truncated": truncated}
+
+        # FIX13-PERF: the scan (glob + resolve + stat per entry, up
+        # to the 50k cap) ran on the event loop, freezing chat
+        # streaming for its whole duration on a big workspace tree.
+        def _scan() -> dict:
+            if not folder.is_dir():
+                raise WorkflowError(
+                    f"folder not found in workspace: {config.get('path')}")
+            found = (folder.rglob(pattern) if recursive
+                     else folder.glob(pattern))
+            files = []
+            scanned = 0
+            truncated = False
+            for path in found:
+                scanned += 1
+                if scanned > 50_000:
+                    truncated = True  # huge tree: stop, say so honestly
+                    break
+                resolved = path.resolve()
+                if not path.is_file() or (
+                        resolved != root and root not in resolved.parents):
+                    continue  # never list through a link out
+                if ".sangam-intents" in resolved.relative_to(root).parts:
+                    continue  # P15 append-intent ledger, not a user file
+                files.append(resolved.relative_to(root).as_posix())
+            # P26-AUTO-AGENT: sort before applying the limit and say
+            # so when it cuts — before, an arbitrary filesystem-order
+            # subset came back with truncated: False.
+            files.sort()
+            if len(files) > limit:
+                truncated = True
+                files = files[:limit]
+            return {"files": files, "count": len(files),
+                    "truncated": truncated}
+
+        return await asyncio.to_thread(_scan)
     if ntype == "file_append":
         rendered_path = render_template(config["path"], run_input,
                                         node_outputs)

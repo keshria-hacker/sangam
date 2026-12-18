@@ -31,11 +31,17 @@ Everything else — SSE above all — passes through byte-for-byte.
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import zlib
 from typing import Any
 
 MIN_COMPRESS_BYTES = 1024
+# FIX13-PERF: materialised bodies at/above this compress in a worker
+# thread — measured on the throttled VM, level-6 gzip of a 1 MB JSON
+# body is ~65 ms of event-loop stall (256 KB ~3.9 ms, 64 KB
+# ~0.6 ms); below it the thread hop would cost more than it saves.
+OFF_LOOP_BYTES = 65_536
 
 
 def _gzip_headers(headers: list, *, content_length: int | None) -> list:
@@ -126,7 +132,12 @@ class JsonGzipMiddleware:
                 if message.get("more_body"):
                     return
                 raw = b"".join(body_parts)
-                compressed = gzip.compress(raw, compresslevel=6, mtime=0)
+                if len(raw) >= OFF_LOOP_BYTES:
+                    compressed = await asyncio.to_thread(
+                        gzip.compress, raw, compresslevel=6, mtime=0)
+                else:
+                    compressed = gzip.compress(
+                        raw, compresslevel=6, mtime=0)
                 assert start is not None
                 if len(compressed) >= len(raw):
                     # Incompressible payload: serve the original bytes.

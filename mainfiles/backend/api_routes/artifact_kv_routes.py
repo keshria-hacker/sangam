@@ -235,6 +235,21 @@ async def batch_artifact_kv(
     """Atomic batch: every op applies or none does (one transaction)."""
     artifact = await _owned_artifact(artifact_id, current_user.id, db)
     async with artifact_kv_write_lock(artifact.id):
+        # FIX13-PERF: one preload + one totals aggregate for the whole
+        # batch, caps tracked in memory, one flush at the end
+        # (measured: 50 sets were 152 queries — select + totals +
+        # flush per op). Sequential semantics are unchanged: a get
+        # sees an earlier set/delete in the same batch, cap checks
+        # run in op order, and any refusal rolls everything back.
+        keys = list(dict.fromkeys(op.key for op in payload.operations))
+        entries: dict[str, ArtifactKVEntry | None] = {k: None for k in keys}
+        for row in (await db.execute(select(ArtifactKVEntry).where(
+                ArtifactKVEntry.artifact_id == artifact.id,
+                ArtifactKVEntry.key.in_(keys)))).scalars().all():
+            entries[row.key] = row
+        count, total = await _totals(artifact.id, db)
+        fresh: set[int] = set()       # entries created by this batch
+        pending_delete: set[str] = set()
         results: list[dict] = []
         try:
             for op in payload.operations:
@@ -242,29 +257,73 @@ async def batch_artifact_kv(
                     validate_key(op.key)
                 except KVValidationError as exc:
                     raise HTTPException(status_code=422, detail=str(exc)) from exc
+                entry = entries[op.key]
                 if op.op == "get":
-                    entry = (await db.execute(select(ArtifactKVEntry).where(
-                        ArtifactKVEntry.artifact_id == artifact.id,
-                        ArtifactKVEntry.key == op.key))).scalar_one_or_none()
                     results.append({
                         "op": "get", "key": op.key, "found": entry is not None,
                         "value": decode_value(entry.value_json) if entry else None,
                     })
                 elif op.op == "set":
-                    entry = await _apply_set(
-                        artifact, current_user.id, op.key, op.value, db)
+                    try:
+                        text, size = encode_value(op.value)
+                    except KVValidationError as exc:
+                        raise HTTPException(
+                            status_code=422, detail=str(exc)) from exc
+                    if entry is None and count >= MAX_KEYS_PER_ARTIFACT:
+                        raise HTTPException(
+                            status_code=422,
+                            detail=f"This artifact already holds "
+                                   f"{MAX_KEYS_PER_ARTIFACT} keys, "
+                                   "the per-artifact limit. "
+                                   "Delete a key first.")
+                    new_total = total - (entry.value_bytes if entry else 0) + size
+                    if new_total > MAX_TOTAL_BYTES:
+                        raise HTTPException(
+                            status_code=422,
+                            detail=f"Artifact storage would exceed "
+                                   f"{MAX_TOTAL_BYTES} bytes "
+                                   f"(currently {total}). "
+                                   "Delete or shrink a value first.")
+                    if entry is None:
+                        if op.key in pending_delete:
+                            # Recreate-after-delete in one batch: flush
+                            # the pending delete first so the unique
+                            # (artifact, key) index never sees both rows.
+                            await db.flush()
+                            pending_delete.clear()
+                        entry = ArtifactKVEntry(
+                            artifact_id=artifact.id,
+                            user_id=current_user.id, key=op.key,
+                            value_json=text, value_bytes=size)
+                        db.add(entry)
+                        fresh.add(id(entry))
+                        entries[op.key] = entry
+                        count += 1
+                    else:
+                        entry.value_json = text
+                        entry.value_bytes = size
+                        entry.updated_at = datetime.now(UTC)
+                    total = new_total
                     results.append({"op": "set", "key": op.key,
-                                    "bytes": entry.value_bytes})
+                                    "bytes": size})
                 else:  # delete
-                    result = await db.execute(sa_delete(ArtifactKVEntry).where(
-                        ArtifactKVEntry.artifact_id == artifact.id,
-                        ArtifactKVEntry.key == op.key))
-                    await db.flush()
+                    if entry is None:
+                        results.append({"op": "delete", "key": op.key,
+                                        "deleted": False})
+                        continue
+                    if id(entry) in fresh:
+                        db.expunge(entry)  # never reached the database
+                        fresh.discard(id(entry))
+                    else:
+                        await db.delete(entry)
+                        pending_delete.add(op.key)
+                    entries[op.key] = None
+                    count -= 1
+                    total -= entry.value_bytes
                     results.append({"op": "delete", "key": op.key,
-                                    "deleted": bool(result.rowcount)})
+                                    "deleted": True})
         except HTTPException:
             await db.rollback()
             raise
         await db.commit()
-        count, total = await _totals(artifact.id, db)
         return {"results": results, "count": count, "total_bytes": total}

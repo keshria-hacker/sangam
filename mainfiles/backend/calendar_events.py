@@ -55,6 +55,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import (
     and_,
+    delete as sa_delete,
     or_,
     select,
 )
@@ -1035,6 +1036,30 @@ async def upsert_imported_events(db, user_id: str, payloads: list[dict], *,
     """
     imported = updated = 0
     seen_uids: set[str] = set()
+    # FIX13-PERF: preload every referenced row in chunked IN queries
+    # (measured: 100-event import was 200 queries new / 100 existing —
+    # one select per event, plus a db.get per own-export UID). The
+    # maps preserve the old semantics exactly, including a duplicate
+    # UID inside one payload updating the row its first copy made.
+    uids = [p.get("external_uid") for p in payloads if p.get("external_uid")]
+    by_uid: dict[str, CalendarEvent] = {}
+    for start in range(0, len(uids), 500):
+        rows = (await db.execute(select(CalendarEvent).where(
+            CalendarEvent.user_id == user_id,
+            CalendarEvent.external_uid.in_(uids[start:start + 500])))
+        ).scalars().all()
+        for row in rows:
+            by_uid.setdefault(row.external_uid, row)
+    own_ids = [u[7:-7] for u in uids
+               if u.startswith("sangam-") and u.endswith("@sangam")]
+    by_own_id: dict[str, CalendarEvent] = {}
+    for start in range(0, len(own_ids), 500):
+        rows = (await db.execute(select(CalendarEvent).where(
+            CalendarEvent.id.in_(own_ids[start:start + 500])))
+        ).scalars().all()
+        for row in rows:
+            if row.user_id == user_id:
+                by_own_id[row.id] = row
     for payload in payloads:
         uid = payload.get("external_uid")
         values = normalise_event_payload(
@@ -1043,9 +1068,7 @@ async def upsert_imported_events(db, user_id: str, payloads: list[dict], *,
         own_export = False
         if uid:
             seen_uids.add(uid)
-            existing = (await db.execute(select(CalendarEvent).where(
-                CalendarEvent.user_id == user_id,
-                CalendarEvent.external_uid == uid))).scalars().first()
+            existing = by_uid.get(uid)
             if existing is None and uid.startswith("sangam-") \
                     and uid.endswith("@sangam"):
                 # FIX8-CUSTOMER: our own export writes UID
@@ -1053,8 +1076,8 @@ async def upsert_imported_events(db, user_id: str, payloads: list[dict], *,
                 # carry no external_uid), so re-importing that export
                 # into the same account duplicated every event instead
                 # of deduping by UID as documented. Resolve the id.
-                own = await db.get(CalendarEvent, uid[7:-7])
-                if own is not None and own.user_id == user_id:
+                own = by_own_id.get(uid[7:-7])
+                if own is not None:
                     existing = own
                     own_export = True
         if existing is not None:
@@ -1069,9 +1092,12 @@ async def upsert_imported_events(db, user_id: str, payloads: list[dict], *,
                 existing.subscription_id = subscription_id
             updated += 1
         else:
-            db.add(CalendarEvent(
+            created = CalendarEvent(
                 user_id=user_id, external_uid=uid, source=source,
-                subscription_id=subscription_id, **values))
+                subscription_id=subscription_id, **values)
+            db.add(created)
+            if uid:
+                by_uid[uid] = created
             imported += 1
     await db.flush()
     return {"imported": imported, "updated": updated, "seen_uids": seen_uids}
@@ -1111,13 +1137,18 @@ async def sync_subscription(db, sub: CalendarSubscription, *,
         result = await upsert_imported_events(
             db, sub.user_id, parsed["events"], source="subscription",
             subscription_id=sub.id)
-        stale = (await db.execute(select(CalendarEvent).where(
-            CalendarEvent.subscription_id == sub.id))).scalars().all()
-        removed = 0
-        for ev in stale:
-            if ev.external_uid and ev.external_uid not in result["seen_uids"]:
-                await db.delete(ev)
-                removed += 1
+        # FIX13-PERF: two columns + chunked bulk delete, not every
+        # stale row hydrated whole and ORM-deleted one by one.
+        stale = (await db.execute(select(
+            CalendarEvent.id, CalendarEvent.external_uid).where(
+            CalendarEvent.subscription_id == sub.id))).all()
+        stale_ids = [ev_id for ev_id, ev_uid in stale
+                     if ev_uid and ev_uid not in result["seen_uids"]]
+        for start in range(0, len(stale_ids), 500):
+            await db.execute(sa_delete(CalendarEvent).where(
+                CalendarEvent.id.in_(stale_ids[start:start + 500]))
+                .execution_options(synchronize_session=False))
+        removed = len(stale_ids)
         sub.last_synced_at = datetime.now(UTC).replace(tzinfo=None)
         sub.last_error = None
         await db.commit()

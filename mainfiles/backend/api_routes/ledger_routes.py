@@ -40,6 +40,7 @@ from backend.ledgers import (
     egress_out,
     evaluate_proposal,
     gate_threshold,
+    gate_thresholds,
     memory_write_gate,
     mine_proposals,
     preflight_egress,
@@ -189,13 +190,18 @@ async def egress_summary(db: AsyncSession = Depends(get_db),
         "events": int(count), "bytes_approx": int(total or 0)}
         for label, locality, count, total in grouped]
     categories: dict[str, int] = {}
-    for (categories_json,) in (await db.execute(
-            select(EgressEvent.categories_json)
-            .where(EgressEvent.user_id == user.id))).all():
+    # FIX13-PERF: group identical category blobs in SQL and parse
+    # each distinct blob once, multiplied by its row count — the
+    # old scan loaded + JSON-parsed one row per egress event ever
+    # (the fastest-growing table) to produce a handful of counts.
+    for categories_json, rows in (await db.execute(
+            select(EgressEvent.categories_json, func.count())
+            .where(EgressEvent.user_id == user.id)
+            .group_by(EgressEvent.categories_json))).all():
         for name, cat in _loads(categories_json, {}).items():
             if isinstance(cat, dict):
                 categories[name] = categories.get(name, 0) \
-                    + int(cat.get("count") or 0)
+                    + int(cat.get("count") or 0) * int(rows)
     return {
         "events": sum(e["events"] for e in by_destination),
         "leaving_machine_events": sum(
@@ -256,8 +262,7 @@ async def abstention_calibration(db: AsyncSession = Depends(get_db),
         AbstentionDecision.gate, AbstentionDecision.confidence,
         AbstentionDecision.acted, AbstentionDecision.outcome).where(
         AbstentionDecision.user_id == user.id))).all()
-    thresholds = {gate: await gate_threshold(db, user.id, gate)
-                  for gate in GATES}
+    thresholds = await gate_thresholds(db, user.id, GATES)
     return {**calibration_report([
         {"gate": gate, "confidence": confidence, "acted": acted,
          "outcome": outcome}
@@ -370,10 +375,9 @@ async def mine(db: AsyncSession = Depends(get_db),
     decisions = [decision_out(r) for r in (await db.scalars(
         select(AbstentionDecision).where(
             AbstentionDecision.user_id == user.id))).all()]
-    current = {}
-    for gate, key in (("rag", "rag_threshold"),
-                      ("memory_write", "memory_write_threshold")):
-        current[key] = await gate_threshold(db, user.id, gate)
+    _thresholds = await gate_thresholds(db, user.id, ("rag", "memory_write"))
+    current = {"rag_threshold": _thresholds["rag"],
+               "memory_write_threshold": _thresholds["memory_write"]}
     created = []
     for proposal in mine_proposals(decisions, current):
         row = ImprovementProposal(
