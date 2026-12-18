@@ -1055,3 +1055,61 @@
 @container (max-width:820px){
   .sp-setting-right{justify-content:start;}
 }
+
+/* FIX16-UI: one desktop grid + one control rhythm across tool tabs
+   (docs/planning/fix16/). Measured before (probe_fix16_ui.py, real
+   backend + Chromium, 1440px): switching Work/Create/Knowledge/
+   Library subtabs moved the content left edge 315px (Calendar/
+   Email/Security) -> 320px (Knowledge) -> 335px (Create/Voice/
+   Media/Data/Library) -> 355px (Agents panels) because page
+   containers padded 20px inside the tool body's own 20px and the
+   agent hub centred a second 1000px measure inside the shared
+   1080px one. Reference pattern (Claude/ChatGPT-class chrome): one
+   shared edge; nothing floats on its own grid. Desktop/tablet
+   only; phone geometry (owner: mobile okay) is untouched. */
+@media (min-width:641px){
+  .tool-tab-body > .agents-page,.tool-tab-body > .create-page,
+  .tool-tab-body .agents-page,.tool-tab-body .create-page,
+  .tool-tab-body .code-page{padding-inline:0;}
+  .tool-tab-body .agent-hub{max-width:none;padding-inline:0;}
+  .tool-tab-body .library{padding-inline:0;}
+  .tool-tab-body .library:has(> .library-tabs){padding-inline:0;}
+  .tool-tab-body .knowledge-view{max-width:var(--sg-measure);
+    padding-inline:0;box-sizing:border-box;}
+}
+/* Browser-default field type survived fix15 outside provider-key
+   fields: Calendar alone had 48 controls at 13.3333px (no chosen
+   size) beside 13px buttons, Email 4, Design 3, Security 2.
+   :where() keeps specificity at zero so every deliberate class
+   size (editor title, prompt boxes) still wins; coarse pointers
+   keep the 16px no-zoom rule from style.css (higher specificity). */
+:where(.tool-tab-body) :where(input,select,textarea,button){
+  font-size:var(--text-sm);}
+/* Plain .btn/.btn-secondary/.btn-primary had no height floor and
+   rendered 34px beside 40px fields in the same row (Artifacts
+   Refresh/Delete, Security Enable/Disable x11, Create security
+   run). One 40px row height in tool surfaces, 44px coarse;
+   :where() lets deliberate toolbar sizes keep theirs. */
+:where(.tool-tab-body) :where(.btn,.btn-secondary,.btn-primary){
+  min-height:40px;}
+@media (pointer:coarse){
+  :where(.tool-tab-body) :where(.btn,.btn-secondary,.btn-primary){
+    min-height:44px;}
+}
+/* .settings-hint carries a -6px top margin (tucks it under a
+   heading); as a standalone line in tool surfaces it overlapped
+   the control above by 6px (Security "No allowlist targets yet"
+   under Add target; Media field labels under their inputs,
+   probe overlap 79x6). Inside tool tabs the hint keeps its own
+   lane; heading+hint spacing grows by the same 6px, deliberate. */
+.tool-tab-body .settings-hint{margin-top:0;}
+/* Two labels ran their field mid-sentence: Media "Which media?
+   Paste its ID ... to join them [input]" and Email "Search drafts
+   [input]" with the placeholder truncated. Label above, field on
+   the panel edge at a readable width, like every other field. */
+.tool-tab-body label:has(> [data-le-ids]),
+.tool-tab-body label:has(> [data-draft-search]){
+  display:block;margin-top:var(--space-6);}
+.tool-tab-body [data-le-ids],.tool-tab-body [data-draft-search]{
+  display:block;width:min(28rem,100%);box-sizing:border-box;
+  margin-top:var(--space-2);}

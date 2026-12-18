@@ -7183,3 +7183,23 @@ input[type="range"]{accent-color:var(--accent);}
 .tool-tab-body .popover-check small{font-size:var(--text-meta);}
 .tool-tab-body .hub-tools-field legend{font-size:var(--text-sm);
   font-weight:600;color:var(--text-secondary);}
+
+/* FIX16-UI: chat chrome placement (docs/planning/fix16/). Measured
+   before (probe_fix16_ui.py, 1440px): the More menu opened against
+   the chat box's right edge (x917) while its trigger sat at x~753
+   — a menu detached from its button, unlike every reference menu
+   anchored to its trigger (chat.js now anchors it, clamped inside
+   the box; phones keep the right-edge sheet). The palette's
+   empty search list left a 12px blank band above an 11px hint;
+   assistant response time floated alone at the far right edge
+   (margin-left:auto) away from the author it describes; the chat
+   tools row ran 32px/12px under 36px tabs. */
+.palette-list:empty{display:none;}
+.palette-hint{font-size:var(--text-meta);}
+@media (min-width:641px){
+  .msg-response-time{margin-left:0;}
+  .msg-time,.msg-response-time{font-size:var(--text-meta);}
+  .chat-compare-bar .chat-tool-btn{min-height:36px;
+    font-size:var(--text-sm);}
+  .suggestion-card{line-height:1.45;}
+}

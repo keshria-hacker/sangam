@@ -5451,6 +5451,25 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           // and clamp horizontally inside the viewport.
           more.classList.remove('composer-more-down', 'composer-more-left');
           const btnRect = moreBtn.getBoundingClientRect();
+          // FIX16-UI: anchor the menu to its trigger on desktop —
+          // it opened against the composer's right edge, ~290px
+          // from the More button it belongs to (measured 1440px:
+          // trigger x~753, menu x917). Left edge on the trigger,
+          // clamped so the menu never leaves the composer. Phones
+          // keep the right-edge two-column sheet (owner: mobile
+          // okay); resize re-runs this, so the anchor stays true.
+          if (window.innerWidth >= 641 && more.offsetParent) {
+            const hostRect = more.offsetParent.getBoundingClientRect();
+            const maxLeft = Math.max(0,
+              hostRect.width - more.offsetWidth);
+            const left = Math.min(maxLeft,
+              Math.max(0, btnRect.left - hostRect.left));
+            more.style.left = `${left}px`;
+            more.style.right = 'auto';
+          } else {
+            more.style.left = '';
+            more.style.right = '';
+          }
           if (btnRect.top - more.offsetHeight < 8) {
             more.classList.add('composer-more-down');
           }
