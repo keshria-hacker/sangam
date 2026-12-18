@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,6 +46,16 @@ class NoteIn(BaseModel):
     title: str = ""
     body: str = ""
     pinned: bool = False
+    # FIX7-CUSTOMER: callers (and the create_note tool) naturally say
+    # "content"; silently dropping it saved an EMPTY note. Accept it
+    # as an alias for body instead of losing the customer's text.
+    content: str = ""
+
+    @model_validator(mode="after")
+    def _content_alias(self):
+        if self.content and not self.body:
+            self.body = self.content
+        return self
 
 
 class NotePatch(BaseModel):
