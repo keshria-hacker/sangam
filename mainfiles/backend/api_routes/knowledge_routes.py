@@ -260,8 +260,18 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
     true right now are shown. ``include_structure`` (P3-25) adds
     per-document section + element nodes with ``belongs_to`` edges,
     recomputed from each document's stored text."""
-    # Documents (uploaded files)
-    files = (await db.execute(select(UserFile).where(UserFile.visible_to(user.id)).limit(100))).scalars().all()
+    # Documents (uploaded files). FIX16-SPEED: light columns — the
+    # full rows hauled every file's extracted_text (and every
+    # chat's summary/memory columns) into Python for four display
+    # fields; extracted_text is fetched only when structures were
+    # actually asked for.
+    file_columns = [UserFile.id, UserFile.filename, UserFile.extension,
+                    UserFile.size_bytes]
+    if include_structure:
+        file_columns.append(UserFile.extracted_text)
+    files = (await db.execute(
+        select(*file_columns).where(UserFile.visible_to(user.id))
+        .limit(100))).all()
     documents = [
         {"id": f.id, "filename": f.filename, "mime_type": f.extension, "size": f.size_bytes}
         for f in files
@@ -269,8 +279,10 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
 
     # Chats visible to the same account in History.
     chats = (await db.execute(
-        select(Chat).where(visible_chat_scope(user.id)).order_by(Chat.updated_at.desc()).limit(50)
-    )).scalars().all()
+        select(Chat.id, Chat.title, Chat.model)
+        .where(visible_chat_scope(user.id))
+        .order_by(Chat.updated_at.desc()).limit(50)
+    )).all()
     chat_dicts = [{"id": c.id, "title": c.title, "model": c.model} for c in chats]
 
     memories = [
@@ -327,10 +339,12 @@ async def _load_knowledge_graph(  # noqa: PLR0913 — same 6-arg shape as get_kn
     if include_structure:
         from ..multimodal_rag import structure_out
 
-        structures = [
+        # FIX16-SPEED: structure extraction is pure CPU over each
+        # file's full stored text (100 files); off the event loop.
+        structures = await asyncio.to_thread(lambda: [
             structure_out(f.id, f.filename, f.extracted_text or "")
             for f in files
-        ]
+        ])
 
     return build_knowledge_graph(
         memories=memories, documents=documents,

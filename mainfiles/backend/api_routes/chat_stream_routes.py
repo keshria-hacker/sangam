@@ -2248,7 +2248,7 @@ async def chat_stream(  # noqa: PLR0912
                         return
                     if first_text_ms is None and event.type == ResponseEventType.TEXT_DELTA and (event.content or "").strip():
                         first_text_ms = round((time.monotonic() - stream_started_at) * 1000)
-                    yield sse_response_event(media.observe(event))
+                    yield sse_response_event(await media.observe_async(event))
                     if event.type == ResponseEventType.MESSAGE_END:
                         provider_completed = True
                         finish_reason = event.finish_reason

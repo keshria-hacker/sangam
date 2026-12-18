@@ -254,6 +254,7 @@ def _run_probe(argv: list[str], timeout: int = 30) -> tuple[bool, str]:
 # subprocess spawns per poll/render. Callers get a copy.
 _DETECT_CACHE: dict[str, tuple[float, dict]] = {}
 _DETECT_TTL_S = 60.0
+_DETECT_CACHE_MAX = 32  # FIX16-SPEED: keyed by interpreter path
 
 
 def _clear_detect_cache() -> None:
@@ -270,7 +271,14 @@ def detect_engines(python_exe: str | None = None) -> dict:
     if cached is not None and time.monotonic() - cached[0] < _DETECT_TTL_S:
         return copy.deepcopy(cached[1])
     result = _detect_engines_uncached(exe)
-    _DETECT_CACHE[exe] = (time.monotonic(), copy.deepcopy(result))
+    now = time.monotonic()
+    for stale in [k for k, (at, _v) in _DETECT_CACHE.items()
+                  if now - at >= _DETECT_TTL_S]:
+        _DETECT_CACHE.pop(stale, None)
+    _DETECT_CACHE.pop(exe, None)
+    while len(_DETECT_CACHE) >= _DETECT_CACHE_MAX:
+        _DETECT_CACHE.pop(next(iter(_DETECT_CACHE)))
+    _DETECT_CACHE[exe] = (now, copy.deepcopy(result))
     return result
 
 
