@@ -617,22 +617,32 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
             sensitive_setting = resolved in SENSITIVE_SETTINGS
         except Exception:  # noqa: BLE001 — unknown key: handler refuses
             sensitive_setting = False
-    if not user_id or (tool_call.name not in CHAT_APPROVAL_TOOLS
-                       and not sensitive_setting):
+    if not user_id:
         return True
+    gated = tool_call.name in CHAT_APPROVAL_TOOLS or sensitive_setting
+    # FIX5-REL per-tool semantics: the stored choice is read for
+    # EVERY tool, not only gated ones. Before, deny_always / ask on
+    # a non-gated tool was silently ignored in chat (the code-agent
+    # path honoured it), so "never" did not mean never. And
+    # allow_always on set_setting no longer covers sensitive keys:
+    # that grant was for ordinary settings, never a blanket for
+    # LAN reach / spend / approval rules.
+    choice = None
     try:
         from backend.permission_policy import load_tool_choice
 
         choice = await load_tool_choice(db, user_id, tool_call.name)
-        if choice == "allow_always":
-            return True
-        if choice == "deny_always":
-            # P19-AUTO-AGENT: a saved denial is a denial. Asking
-            # anyway let one Allow click override the user's stored
-            # "never" for a delete/publish/spend tool.
-            return False
-    except Exception:  # noqa: BLE001 — no stored choice readable: ask
-        pass
+    except Exception:  # noqa: BLE001 — unreadable choice: gate decides
+        choice = None
+    if choice == "deny_always":
+        # P19-AUTO-AGENT: a saved denial is a denial. Asking
+        # anyway let one Allow click override the user's stored
+        # "never" for a delete/publish/spend tool.
+        return False
+    if choice == "allow_always" and not sensitive_setting:
+        return True
+    if not gated and choice != "ask":
+        return True
     import os
 
     from backend.agent_runtime.approval import CHANNEL

@@ -183,19 +183,28 @@ async def approve_always(approval_id: str,
             status_code=409,
             detail="Approval already decided; decisions apply once")
     live = resolve_approval(approval_id, True, owner_id=user.id)
-    perm = (await db.execute(
+    # FIX5-REL: reserve + collapse duplicates (permissions_routes
+    # precedent) — a leftover duplicate deny row would otherwise
+    # shadow this grant under safest-first resolution.
+    from ..permission_policy import reserve_tool_choice_write  # noqa: PLC0415, TID252
+
+    await reserve_tool_choice_write(db, user.id)
+    perms = (await db.execute(
         select(ToolPermission).where(
             ToolPermission.user_id == user.id,
             ToolPermission.tool == row.tool)
-    )).scalars().first()
-    if perm is None:
+    )).scalars().all()
+    if not perms:
         perm = ToolPermission(
             id=f"tperm-{uuid.uuid4().hex[:12]}", user_id=user.id,
             tool=row.tool, choice="allow_always")
         db.add(perm)
     else:
+        perm = perms[0]
         perm.choice = "allow_always"
         perm.updated_at = datetime.now(UTC)
+        for extra in perms[1:]:
+            await db.delete(extra)
     await db.commit()
     _publish_approvals_changed(user.id, approval_id, decision="approved")
     return {"ok": True, "id": approval_id, "status": "approved",
