@@ -186,10 +186,15 @@ def chat_text_matches(term: str):
     # found nothing unless the exact phrase sat in one message.
     # A quoted search keeps exact-phrase semantics.
     stripped = term.strip()
-    if len(stripped) >= 2 and stripped[0] == stripped[-1] == '"':
+    if len(stripped) >= 2 and stripped[0] == stripped[-1] == '"' \
+            and stripped[1:-1].strip():
         term = stripped[1:-1]
     else:
-        words = [w for w in stripped.split() if w][:8]
+        # FIX9-CHAT: words past the eighth were silently ignored
+        # (false hits); an empty quoted search matched every chat
+        # (icontains ''). The cap is now generous, and '""' stays
+        # the literal quotes.
+        words = [w for w in stripped.split() if w][:32]
         if len(words) > 1:
             return and_(*(chat_text_matches(word) for word in words))
         term = stripped

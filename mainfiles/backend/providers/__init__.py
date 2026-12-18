@@ -456,6 +456,7 @@ async def _stream_with_resilience(
                 yielded_any = True
                 yield chunk
         except asyncio.CancelledError:
+            breaker.release_probe_now()  # FIX9-CHAT: never wedge half-open
             raise
         except Exception as exc:
             failure = normalize_error(exc, provider=provider_id)

@@ -54,10 +54,26 @@ _SIZE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*([bm])\b", re.IGNORECASE)
 
 
 def ollama_model_size_b(model_name: str) -> float | None:
-    """Parameter size in billions from a name like smollm2:360m."""
-    match = None
-    for match in _SIZE_RE.finditer(model_name or ""):
-        pass
+    """Parameter size in billions from a name like smollm2:360m.
+
+    FIX9-CHAT: the tag after the last colon is authoritative and
+    its FIRST size is the model — ``deepseek-r1:1.5b-distill-qwen-7b``
+    is a 1.5b model (the last match said 7b, losing every tiny-model
+    speed path), ``qwen3:30b-a3b`` is 30b, and a custom
+    ``my-1b-model:latest`` proves nothing (the name mention made it
+    "tiny", stripping tools and capping replies). A tag with no
+    size is unknown; only a tagless name is scanned whole.
+    """
+    name = (model_name or "").strip()
+    for prefix in ("ollama::", "ollama/"):
+        name = name.removeprefix(prefix)
+    name = name.removeprefix("ollama/")
+    if ":" in name:
+        match = _SIZE_RE.search(name.rsplit(":", 1)[1])
+    else:
+        match = None
+        for match in _SIZE_RE.finditer(name):
+            pass
     if match is None:
         return None
     value = float(match.group(1))
@@ -98,6 +114,10 @@ _TOOL_INTENT_WORDS = frozenset({
     # memory. Calculation/tool/automation words keep the loop.
     "calculate", "calculator", "compute", "multiply", "divide",
     "subtract", "tool", "tools", "undo", "automation", "workflow",
+    # FIX9-CHAT: live-information questions need web search; a tiny
+    # model answering weather/news/prices from memory invents them.
+    "weather", "forecast", "news", "headlines", "latest", "current",
+    "currently", "price", "prices", "stock", "stocks", "score",
 })
 
 
@@ -156,12 +176,14 @@ def schedule_ollama_preload(model_name: str) -> bool:
         return False
     if now - _preload_last.get(name, 0.0) < 60.0:
         return False
-    _preload_last[name] = now
     try:
         task = asyncio.get_running_loop().create_task(
             preload_ollama_model(name))
     except RuntimeError:
+        # FIX9-CHAT: nothing was scheduled (sync caller) — do not
+        # poison the cooldown and block the next real trigger.
         return False
+    _preload_last[name] = now
     _preload_tasks[name] = task
 
     def _clear_cooldown_on_failure(done: asyncio.Task, _name: str = name) -> None:
@@ -182,9 +204,13 @@ def saved_default_ollama_model(settings_json: object) -> str | None:
     except (ValueError, RecursionError):
         return None
     saved = str(blob.get("defaultModel") or "") if isinstance(blob, dict) else ""
-    for prefix in ("ollama::ollama/", "ollama/"):
-        if saved.startswith(prefix) and saved[len(prefix):]:
-            return saved[len(prefix):]
+    saved = saved.strip()
+    # FIX9-CHAT: catalogue ids are ollama::<name> (legacy
+    # ollama:<name>); only ollama::ollama/<name> warmed before, so
+    # most saved defaults paid the full cold load on first message.
+    for prefix in ("ollama::ollama/", "ollama::", "ollama/", "ollama:"):
+        if saved.startswith(prefix) and saved[len(prefix):].strip():
+            return saved[len(prefix):].strip()
     return None
 
 
@@ -343,9 +369,13 @@ def _native_messages(messages: list[dict]) -> list[dict]:
             continue
         native = {key: value for key, value in message.items() if key != "content_parts"}
         images = []
-        for part in message["content_parts"]:
+        parts = message["content_parts"]
+        for part in parts if isinstance(parts, list) else []:
             if isinstance(part, dict) and part.get("type") == "image_url":
-                url = part.get("image_url", {}).get("url", "")
+                image_url = part.get("image_url")
+                url = image_url.get("url", "") if isinstance(image_url, dict) else ""
+                if not isinstance(url, str):
+                    continue  # FIX9-CHAT: malformed part, never a crash
                 header, separator, data = url.partition(",")
                 if separator and header.startswith("data:image/") and header.endswith(";base64") and data:
                     images.append(data)
@@ -606,7 +636,10 @@ class OllamaProvider(BaseProvider):
                                 "input_tokens": chunk.get("prompt_eval_count"),
                                 "output_tokens": chunk.get("eval_count"),
                             }
-                            usage = {key: value for key, value in usage.items() if isinstance(value, int)}
+                            # FIX9-CHAT: bool is an int subclass and
+                            # counts cannot be negative.
+                            usage = {key: value for key, value in usage.items()
+                                     if type(value) is int and value >= 0}
                             # Check for tool calls in the message - normalize Ollama format to OpenAI format
                             ollama_tool_calls = message.get("tool_calls") or []
                             if not isinstance(ollama_tool_calls, list):
@@ -615,8 +648,6 @@ class OllamaProvider(BaseProvider):
                                 tc for tc in ollama_tool_calls if isinstance(tc, dict)]
                             tool_calls = None
                             if ollama_tool_calls:
-                                yielded_content = True  # Tool calls count as content
-                                saw_tool_calls = True
                                 # Normalize Ollama tool call format to OpenAI format
                                 # Ollama: {"id": "...", "function": {"index": 0, "name": "...", "arguments": {...}}}
                                 # OpenAI: {"id": "...", "type": "function", "function": {"name": "...", "arguments": "..."}}
@@ -625,25 +656,42 @@ class OllamaProvider(BaseProvider):
                                     func = tc.get("function") or {}
                                     if not isinstance(func, dict):
                                         func = {}
+                                    # FIX9-CHAT: a nameless call can
+                                    # never run; dropping it beats
+                                    # handing downstream name=None.
+                                    name = func.get("name")
+                                    if not isinstance(name, str) or not name.strip():
+                                        continue
                                     index = func.get("index")
                                     if type(index) is not int or index < 0:
                                         index = next_tool_index
                                     next_tool_index = max(next_tool_index, index + 1)
-                                    # Arguments might be a dict (Ollama) or string (OpenAI)
+                                    # Arguments might be a dict (Ollama) or string (OpenAI);
+                                    # anything else is JSON-encoded, never passed raw.
                                     args = func.get("arguments", {})
-                                    if isinstance(args, dict):
-                                        args = json.dumps(args)
+                                    if not isinstance(args, str):
+                                        args = json.dumps(args if args is not None else {})
+                                    call_id = tc.get("id")
                                     normalized = {
-                                        "id": tc.get("id") or f"ollama-{call_prefix}-{index}",
+                                        "id": call_id if isinstance(call_id, str) and call_id
+                                        else f"ollama-{call_prefix}-{index}",
                                         "index": index,
                                         "type": "function",
                                         "function": {
-                                            "name": func.get("name"),
+                                            "name": name,
                                             "arguments": args,
                                         },
                                     }
                                     tool_calls.append(normalized)
-                            if content or thinking or raw_finish or usage or tool_calls:
+                                if tool_calls:
+                                    yielded_content = True
+                                    saw_tool_calls = True
+                                else:
+                                    tool_calls = None
+                            # FIX9-CHAT: a bare done frame is still
+                            # the terminal chunk — dropping it left
+                            # the reply without a finish.
+                            if content or thinking or raw_finish or usage or tool_calls or chunk.get("done"):
                                 # Determine finish reason - Ollama uses "stop" even for tool calls
                                 finish_reason_val = None
                                 if raw_finish:
