@@ -89,7 +89,7 @@ def test_settings_schema_is_lazy_and_first_load_shrank():
     # grew the merged tree 450,075 -> 452,642 B gz; budget 455,000
     # unchanged (2,358 B headroom), tripwire follows measured tree.
     assert total_gz < 455_000, total_gz
-    assert total_gz <= 442_500  # FIX5 seam re-base: merged measured 441,530 source gz (fix5 chat/screens eager code; served wire 314,757 after whitespace compaction); budget 455,000 unchanged
+    assert total_gz <= 450_500  # FIX6 seam re-base: merged measured 449,361 source gz (fix6 chat/screens eager code); budget 455,000 unchanged
     # Eager importers read the core, not the schema.
     for rel in ("js/shared/settings_store.js",
                 "js/features/settings/appearance.js",

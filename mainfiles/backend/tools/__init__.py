@@ -17,6 +17,11 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
+# Light submodule: `from backend.tools import registry` must keep
+# giving the registry INSTANCE (it shadowed the submodule before
+# the lazy package), not the module.
+from .registry import registry  # noqa: E402,F401
+
 _LAZY: dict[str, str] = {
     "register_builtin_tools": ".builtin",
     "ToolExecutionError": ".executor",
@@ -25,7 +30,6 @@ _LAZY: dict[str, str] = {
     "ToolValidationError": ".executor",
     "executor": ".executor",
     "ToolRegistry": ".registry",
-    "registry": ".registry",
     "ToolCall": ".schemas",
     "ToolDefinition": ".schemas",
     "ToolResult": ".schemas",

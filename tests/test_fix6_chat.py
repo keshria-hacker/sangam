@@ -131,7 +131,7 @@ A.saveRecoverableDrafts([['aaaaaaaaaaaa', 'words from A']]);
 C.saveRecoverableDrafts([['aaaaaaaaaaaa', 'words from C']]);
 console.log(JSON.stringify(stored().drafts));
 """)
-    text = dict((d[0], d[1]) for d in out)["aaaaaaaaaaaa"]
+    text = {d[0]: d[1] for d in out}["aaaaaaaaaaaa"]
     assert "words from A" in text and "words from C" in text, out
 
 

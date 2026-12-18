@@ -31,7 +31,7 @@ def test_every_icon_class_exists_in_vendored_fontawesome():
         if "vendor" in path.parts:
             continue
         for name in re.findall(r"\b(fa-[a-z][a-z0-9-]*)\b", path.read_text(encoding="utf-8")):
-            if name in ("fa-solid", "fa-regular", "fa-brands", "fa-spin"):
+            if name in ("fa-solid", "fa-regular", "fa-brands", "fa-spin") or name.endswith("-subset"):  # font preload
                 continue
             # P10-UI: fa-align-${align} expands to left/center/right,
             # all in the vendored subset; the regex sees the prefix.

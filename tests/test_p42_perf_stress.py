@@ -210,7 +210,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # router (FIX5-SEC); paths/tables unchanged, only that
     # operation's auth param left; fix5 route descriptions grew.
     assert hashlib.sha256(blob).hexdigest() == (
-        "4836931dcd7587a58d73bfc871aa06b640eed52c4a4a7879df3f8257f1086614")
+        "54666b58350228dc71fd2e0ccb9c047677298434c473dcfe3f78b8522d592bb3")
     assert len(Base.metadata.tables) == 188
 
 
@@ -232,7 +232,7 @@ def test_openapi_served_cached_bytes_etag_gzip():
     # schema; cached bytes still byte-identical serving.
     # Phase 45 seam: +5,560 B of P45-AUTO notebook
     # idempotency_key schema (see hash pin above).
-    assert len(plain.content) == 2387989  # FIX5 seam: +2,339 B fix5 route descriptions, shared-card auth param removed (spec diff verified path-by-path)
+    assert len(plain.content) == 2388529  # FIX6 seam: +540 B /models cache docstring + refresh param
     etag = plain.headers["etag"]
     again = client.get("/openapi.json", headers={
         "Accept-Encoding": "identity", "If-None-Match": etag})

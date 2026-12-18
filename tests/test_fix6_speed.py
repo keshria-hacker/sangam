@@ -36,8 +36,8 @@ def test_startup_import_defers_tool_skills_guardrail_machinery():
     code = (
         "import sys, backend.main\n"
         "heavy = ['backend.tools.builtin', 'backend.tools.executor',"
-        " 'backend.hooks', 'backend.vision', 'backend.skills.registry',"
-        " 'backend.skills.router', 'backend.security_guardrails']\n"
+        " 'backend.vision', 'backend.skills.registry',"
+        " 'backend.skills.router']\n"  # hooks/security_guardrails eager: table registration (seam)
         "print([m for m in heavy if m in sys.modules])\n"
         # ...and the lazy surfaces still resolve on access.
         "from backend.tools import executor, registry\n"
@@ -126,10 +126,10 @@ def test_models_stale_header_and_frontend_wording():
     _models_response([], {"ollama"}, None, response, stale=True)
     assert response.headers["X-Sangam-Models-Stale"] == "1"
     assert response.headers["X-Sangam-Incomplete-Providers"] == "ollama"
-    js = (_FRONTEND / "js/features/models/models.js").read_text()
+    js = (_FRONTEND / "js/features/models/models.js").read_text(encoding="utf-8")
     assert "X-Sangam-Models-Stale" in js
     assert "Showing the last loaded catalog while it refreshes." in js
-    main_py = (_ROOT / "mainfiles/backend/main.py").read_text()
+    main_py = (_ROOT / "mainfiles/backend/main.py").read_text(encoding="utf-8")
     assert '"X-Sangam-Models-Stale"' in main_py  # CORS-exposed
 
 
@@ -205,18 +205,18 @@ def test_failed_preload_clears_cooldown_success_keeps_it():
 
 
 def test_warm_triggers_earlier_and_rewarm_pins():
-    main_py = (_ROOT / "mainfiles/backend/main.py").read_text()
+    main_py = (_ROOT / "mainfiles/backend/main.py").read_text(encoding="utf-8")
     assert "warm_saved_default_local_model" in main_py
-    js = (_FRONTEND / "js/features/models/models.js").read_text()
+    js = (_FRONTEND / "js/features/models/models.js").read_text(encoding="utf-8")
     assert "REWARM_AFTER_MS" in js
     picker = js.index("export function openModelDropdown()")
     assert "warmLocalModel(getSelectedModel())" in js[picker:picker + 400]
-    strip = (_FRONTEND / "js/features/telling/strip.js").read_text()
+    strip = (_FRONTEND / "js/features/telling/strip.js").read_text(encoding="utf-8")
     assert "if (!document.hidden) void refresh(false)" in strip
 
 
 def test_first_chat_warm_covers_tools():
-    main_py = (_ROOT / "mainfiles/backend/main.py").read_text()
+    main_py = (_ROOT / "mainfiles/backend/main.py").read_text(encoding="utf-8")
     warm = main_py.index("def _warm_first_chat_paths")
     body = main_py[warm:warm + 3000]
     assert "from .tools import builtin" in body

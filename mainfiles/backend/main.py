@@ -33,6 +33,12 @@ from .middleware.request_id import RequestIDMiddleware
 from .ratelimit import RateLimitMiddleware
 from .security import EncryptionError
 from .skills.api_skills import router as skills_router
+# FIX6 seam: hook-approval + security tables must register with
+# Base.metadata at import (188 tables); deferring their modules
+# dropped 6 tables from fresh-DB create_all. Self import cost is
+# ~27 ms; the heavy tool/skill machinery stays lazy.
+from . import hooks as _hooks  # noqa: F401
+from . import security_guardrails as _security_guardrails  # noqa: F401
 
 # Configure loguru for production-ready structured logs.
 # P9-PERF: enqueue=True moves formatting + sink I/O to loguru's

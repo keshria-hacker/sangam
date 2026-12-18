@@ -1301,3 +1301,14 @@ __all__ = [
 ]
 
 
+
+
+def __getattr__(name):
+    # FIX6 seam: `providers.executor` was an import side effect
+    # before the lazy-tools startup change; resolve it lazily so
+    # existing callers/tests keep working without eager import.
+    if name == "executor":
+        from ..tools.executor import executor as _executor
+        globals()["executor"] = _executor
+        return _executor
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

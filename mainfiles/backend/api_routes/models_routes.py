@@ -149,7 +149,7 @@ async def _catalog_fingerprint(db, user_id: str) -> str | None:
             if isinstance(parsed, dict):
                 virtual = {k: parsed.get(k) for k in ("modelCombos", "modelAliases")}
         material = repr((
-            user_id, sorted(db_keys.items()),
+            str(getattr(db.bind, "url", "")), user_id, sorted(db_keys.items()),
             sorted((k, v) for k, v in env_keys.items() if v),
             settings.OLLAMA_BASE_URL, settings.GATEWAY_BASE_URL,
             sorted(_inaccessible_models), mock_enabled(), virtual,
@@ -181,18 +181,24 @@ def _schedule_catalog_refresh(key: str, user_id: str) -> asyncio.Task:
     return task
 
 
-async def _cached_catalog(db, user_id: str):
+async def _cached_catalog(db, user_id: str, force: bool = False):
     """(models, incomplete, stale) — copies the caller may mutate."""
     key = await _catalog_fingerprint(db, user_id)
     if key is None:
         models, incomplete = await _fetch_catalog(db, user_id)
         return models, incomplete, False
-    cached = _catalog_cache.get(key)
+    cached = None if force else _catalog_cache.get(key)
     if cached is not None:
         fetched_at, models, incomplete = cached
         age = time.monotonic() - fetched_at
-        if age < _CATALOG_FRESH_SECONDS:
+        if age < _CATALOG_FRESH_SECONDS and not incomplete:
             return [m.model_copy(deep=True) for m in models], set(incomplete), False
+        if incomplete and age < _CATALOG_FRESH_SECONDS + _CATALOG_STALE_SECONDS:
+            # A partial catalogue revalidates at once (labelled
+            # stale) instead of sitting "fresh" while a provider
+            # recovers or a key gets rejected.
+            _schedule_catalog_refresh(key, user_id)
+            return [m.model_copy(deep=True) for m in models], set(incomplete), True
         if age < _CATALOG_FRESH_SECONDS + _CATALOG_STALE_SECONDS:
             _schedule_catalog_refresh(key, user_id)
             return [m.model_copy(deep=True) for m in models], set(incomplete), True
@@ -219,7 +225,7 @@ async def get_models(
     GET /models/catalogue, whose numbers are estimates, not live
     measurements.
     """
-    models, incomplete, stale = await _cached_catalog(db, user.id)
+    models, incomplete, stale = await _cached_catalog(db, user.id, force=bool(request and request.headers.get('x-sangam-refresh') == '1'))
     return _models_response(models, incomplete, request, response, stale=stale)
 
 

@@ -91,7 +91,7 @@ def verify_model_picker_recovery(page, url):
             window.$ = selector => document.querySelector(selector);
             const modelPicker = await import('/js/features/models/models.js');
             modelPicker.initModelSelector();
-            window.refreshModels = modelPicker.loadProvidersAndModels;
+            window.refreshModels = () => modelPicker.loadProvidersAndModels(true);
             await refreshModels();
         }''')
         picker = page.locator('#modelSelectorBtn')
@@ -1233,7 +1233,7 @@ def verify_fin5_model_picker_no_slug(page, url):
             window.$ = selector => document.querySelector(selector);
             const modelPicker = await import('/js/features/models/models.js');
             modelPicker.initModelSelector();
-            window.refreshModels = modelPicker.loadProvidersAndModels;
+            window.refreshModels = () => modelPicker.loadProvidersAndModels(true);
             await refreshModels();
         }''')
         picker = page.locator('#modelSelectorBtn')
@@ -6261,13 +6261,15 @@ def verify_privacy_overview(page, url):
         chat_keys = '''() => Object.keys(localStorage).filter(key =>
             key.startsWith('sangam:chat-drafts:') && key.endsWith(':privacy-fixture')).length'''
         expect(chat_box).to_be_checked()
-        assert page.evaluate(chat_keys) == 1
+        # FIX6-CHAT: no draft typed yet -> nothing stored (init no
+        # longer rewrites an empty snapshot over other tabs).
+        assert page.evaluate(chat_keys) == 0
         chat_box.uncheck()
         expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
         assert page.evaluate(chat_keys) == 0
         chat_box.check()
         expect(page.locator('[data-privacy-storage]')).to_have_text('Draft recovery preference updated.')
-        assert page.evaluate(chat_keys) == 1
+        assert page.evaluate(chat_keys) == 0  # still no draft typed
         doc_box = page.get_by_role('checkbox', name='Recover Documents drafts on reload')
         doc_keys = '''() => Object.keys(sessionStorage).filter(key =>
             key.startsWith('sangam:document-drafts:') && key.endsWith(':privacy-fixture')).length'''

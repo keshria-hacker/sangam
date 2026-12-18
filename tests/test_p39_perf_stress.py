@@ -247,7 +247,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # router (FIX5-SEC); paths/tables unchanged, only that
     # operation's auth param left; fix5 route descriptions grew.
     assert hashlib.sha256(blob).hexdigest() == (
-        "4836931dcd7587a58d73bfc871aa06b640eed52c4a4a7879df3f8257f1086614")
+        "54666b58350228dc71fd2e0ccb9c047677298434c473dcfe3f78b8522d592bb3")
     assert len(Base.metadata.tables) == 188
 
 

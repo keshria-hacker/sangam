@@ -469,6 +469,7 @@ a{color:var(--accent);}
   }
   .msg-phase-status .thinking-dot { animation: none; }
   .surface-highlight { transition: none; }  /* P47 surface highlight */
+  .sg-skel-card, .sg-skel-row, .sg-skel-note, .sg-skeleton-line { animation: none; }
 }
 
 /* High contrast mode support */
@@ -6725,9 +6726,6 @@ i.fa-solid,i.fa-regular,i.fa-brands{width:1.25em;text-align:center;}
   background:var(--surface-sunken);opacity:.55;animation:sg-skeleton-pulse 2.2s var(--ease) infinite alternate;}
 .sg-skel-note{height:5.1rem;border:1px solid var(--border-soft);border-radius:var(--radius-md);
   background:var(--surface-sunken);opacity:.55;animation:sg-skeleton-pulse 2.2s var(--ease) infinite alternate;}
-@media (prefers-reduced-motion:reduce){
-  .sg-skel-card,.sg-skel-row,.sg-skel-note,.sg-skeleton-line{animation:none;}
-}
 /* Home notes/activity: capped first page (5 notes, 6 activity
    lines) with skeleton notes shaped like settled cards. */
 [data-qn-list] .sg-skel-rows{margin-top:var(--space-4);}

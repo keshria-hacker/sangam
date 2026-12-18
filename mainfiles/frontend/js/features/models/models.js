@@ -16,6 +16,7 @@ import { PROVIDER_COLORS } from '../../shared/constants.js';
 let elements = {};
 let catalogRequest;
 let catalogState = 'loading';
+let catalogRefreshFailed = false;
 let providerState = 'loading';
 let selectionRequired = false;
 const PARTIAL_CATALOG_NOTICE = 'Some providers could not refresh. Earlier results remain available.';
@@ -27,7 +28,8 @@ let catalogSnapshot = null;
 
 export async function readModelCatalog(previous, options) {
   const headers = { ...(options?.headers || {}),
-    ...(catalogEtag && catalogSnapshot
+    ...(options?.force ? { 'X-Sangam-Refresh': '1' } : {}),
+    ...(catalogEtag && catalogSnapshot && !options?.force
       ? { 'X-Sangam-If-None-Match': catalogEtag } : {}) };
   const response = await apiFetch('/models', { ...options, headers });
   let entries;
@@ -98,7 +100,7 @@ export function initElements() {
  * Load providers and models from backend.
  * This is the main entry point called on app start.
  */
-export async function loadProvidersAndModels() {
+export async function loadProvidersAndModels(force = false) {
   // FIX5-SPEED: start warming the saved default local model now, in
   // parallel with the catalogue probe below. Before, the preload
   // only began after /models returned and selectModel ran, so the
@@ -116,7 +118,7 @@ export async function loadProvidersAndModels() {
   catalogRequest?.abort();
   const request = new AbortController();
   catalogRequest = request;
-  const options = { signal: request.signal };
+  const options = { signal: request.signal, force };
   setCatalogState('loading');
   providerState = 'loading';
   if (!getModels().length || elements.modelSelector?.classList.contains('open')) {
@@ -153,6 +155,7 @@ export async function loadProvidersAndModels() {
   try {
     const { models, partial, stale } = await readModelCatalog(getModels(), options);
     if (request.signal.aborted) return;
+    catalogRefreshFailed = false;
     setCatalogState(partial ? 'partial' : stale ? 'stale' : 'ready');
     setModels(models);
 
@@ -251,6 +254,7 @@ function handleNoModels() {
  * Handle provider/model load error.
  */
 function handleLoadError(err) {
+  catalogRefreshFailed = true;
   setCatalogState(getModels().length ? 'stale' : 'error');
   if (catalogState === 'error') clearSelectedModel('Connection error', 'Model catalog unavailable');
   renderProviderFilters();
@@ -417,12 +421,12 @@ export function renderModelList(filter = '') {
   list.innerHTML = '';
   if (catalogState === 'stale' || catalogState === 'error' || catalogState === 'partial') {
     const notice = catalogState === 'partial' ? PARTIAL_CATALOG_NOTICE
-      : catalogState === 'stale' ? 'Showing the last loaded catalog while it refreshes.' : 'The model catalog could not load.';
+      : catalogState === 'stale' ? catalogRefreshFailed ? 'Refresh failed. Showing the last loaded catalog.' : 'Showing the last loaded catalog while it refreshes.' : 'The model catalog could not load.';
     list.innerHTML = `<p role="status" class="no-results">${notice}</p>
       <button type="button" class="btn-secondary" data-retry-models>Retry model catalog</button>`;
     list.querySelector('[data-retry-models]').addEventListener('click', () => {
       elements.modelSearch.focus();
-      void loadProvidersAndModels();
+      void loadProvidersAndModels(true);
     });
   }
 
@@ -577,7 +581,7 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
       (_pinned.includes(b.id) ? 1 : 0) - (_pinned.includes(a.id) ? 1 : 0));
     list.replaceChildren();
     const status = catalogState === 'loading' ? (choices.length ? 'Refreshing model catalog…' : 'Loading models…')
-      : catalogState === 'stale' ? 'Showing the last loaded catalog while it refreshes.'
+      : catalogState === 'stale' ? catalogRefreshFailed ? 'Refresh failed. Showing the last loaded catalog.' : 'Showing the last loaded catalog while it refreshes.'
         : catalogState === 'partial' ? PARTIAL_CATALOG_NOTICE
           : catalogState === 'error' ? 'The model catalog could not load.'
           : choices.length ? '' : 'No selectable models. Link a provider in Settings or start Ollama.';
@@ -595,7 +599,7 @@ export function wireWorkspaceModelPicker(trigger, { selectedId, choose, signal }
       retry.textContent = 'Retry model catalog';
       retry.addEventListener('click', () => {
         search.focus();
-        void loadProvidersAndModels();
+        void loadProvidersAndModels(true);
       });
       list.append(retry);
     }
@@ -689,7 +693,6 @@ export function renderProviderFilters() {
  */
 let lastWarmedLocalModel = '';
 let lastWarmedAt = 0;
-let lastWarmedLocalAt = 0;
 // P51-FIX: warm a selected local model in the background so the
 // first message does not pay its cold load (47 s for "hi" on the
 // owner's laptop). Fire-and-forget; the backend single-flights it.
@@ -703,16 +706,11 @@ export function warmLocalModel(model) {
   // so reselecting the same model later must warm it again.
   if (model?.provider === 'ollama' && model.name
       && (model.name !== lastWarmedLocalModel
-        || Date.now() - lastWarmedAt > 10 * 60 * 1000)) {
+        || Date.now() - lastWarmedAt > REWARM_AFTER_MS)) {
     lastWarmedLocalModel = model.name;
     lastWarmedAt = Date.now();
     apiFetch(`/models/ollama?warm=${encodeURIComponent(model.name)}`)
       .catch(() => { lastWarmedLocalModel = ''; lastWarmedAt = 0; });
-        || Date.now() - lastWarmedLocalAt > REWARM_AFTER_MS)) {
-    lastWarmedLocalModel = model.name;
-    lastWarmedLocalAt = Date.now();
-    apiFetch(`/models/ollama?warm=${encodeURIComponent(model.name)}`)
-      .catch(() => { lastWarmedLocalModel = ''; lastWarmedLocalAt = 0; });
   }
 }
 export function selectModel(model, opts = {}) {
@@ -890,7 +888,7 @@ export function initModelSelector() {
   subscribeProviders(updateProviderLabels);
 
   // Refresh model list when Smart gateway (or another source) syncs new models
-  window.addEventListener('sangam:models-changed', () => { loadProvidersAndModels(); });
+  window.addEventListener('sangam:models-changed', () => { loadProvidersAndModels(true); });
 
   elements.modelSelectorBtn?.addEventListener('click', (e) => {
     e.stopPropagation();

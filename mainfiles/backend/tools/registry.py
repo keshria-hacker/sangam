@@ -15,6 +15,23 @@ class ToolRegistry:
     def __init__(self):
         self._tools: dict[str, ToolDefinition] = {}
         self._enabled: set[str] = set()
+        self._suppress_builtin_autoload = False
+
+    def _ensure_builtin(self) -> None:
+        # FIX6 seam: builtin tools used to register as a side effect
+        # of importing the tools package; the lazy package (startup
+        # speed) removed that, so any registry read before an explicit
+        # warm found an empty registry ("Unknown tool" for calculate,
+        # no calculator offered). Load builtin once on first read of
+        # an empty registry; clear() suppresses re-load so tests and
+        # deliberate resets stay empty.
+        if self._tools or self._suppress_builtin_autoload:
+            return
+        self._suppress_builtin_autoload = True
+        try:
+            from . import builtin  # noqa: F401, PLC0415
+        finally:
+            self._suppress_builtin_autoload = bool(self._tools)
     
     def register(self, definition: ToolDefinition) -> None:
         """Register a tool definition, exactly once per definition.
@@ -54,10 +71,12 @@ class ToolRegistry:
     
     def get(self, name: str) -> ToolDefinition | None:
         """Get a tool definition by name."""
+        self._ensure_builtin()
         return self._tools.get(name)
     
     def get_enabled(self) -> list[ToolDefinition]:
         """Get all enabled tool definitions."""
+        self._ensure_builtin()
         return [self._tools[name] for name in self._enabled if name in self._tools]
     
     def enable(self, name: str) -> bool:
@@ -76,10 +95,12 @@ class ToolRegistry:
     
     def is_enabled(self, name: str) -> bool:
         """Check if a tool is enabled."""
+        self._ensure_builtin()
         return name in self._enabled and name in self._tools
 
     def list_all(self) -> list[str]:
         """List all registered tool names."""
+        self._ensure_builtin()
         return list(self._tools.keys())
     
     def to_openai_functions(self) -> list[dict[str, Any]]:
@@ -90,6 +111,7 @@ class ToolRegistry:
         """Clear all tools."""
         self._tools.clear()
         self._enabled.clear()
+        self._suppress_builtin_autoload = True
 
 
 def is_tool_retryable(name: str | None) -> bool:

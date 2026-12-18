@@ -1517,6 +1517,8 @@ async def test_model_catalog_exposes_partial_coverage_without_retaining_rejected
     assert "x-sangam-incomplete-providers" not in complete.headers
     assert providers.get_catalog_model(first_id) is not None
     stage = "partial"
+    from backend.api_routes.models_routes import reset_model_catalog_cache
+    reset_model_catalog_cache()  # FIX6: 30s fresh cache is the contract
     partial = await auth_client.get("/api/models", headers=origin)
     assert partial.status_code == 200
     assert partial.headers["x-sangam-incomplete-providers"] == "openrouter"
@@ -1525,6 +1527,7 @@ async def test_model_catalog_exposes_partial_coverage_without_retaining_rejected
     assert new_id in {model["id"] for model in partial.json()}
     assert providers.get_catalog_model(first_id) is not None
     stage = "rejected"
+    reset_model_catalog_cache()
     rejected = await auth_client.get("/api/models", headers=origin)
     assert rejected.status_code == 200
     assert "x-sangam-incomplete-providers" not in rejected.headers
@@ -1559,15 +1562,27 @@ async def test_model_catalog_cache_ignores_older_refresh(auth_client, monkeypatc
     monkeypatch.setattr(providers, "fetch_models_from_provider", fetch)
     monkeypatch.setattr(providers, "_catalog_models", {})
     monkeypatch.setattr(providers, "_openrouter_catalog_cache", OrderedDict())
+    # FIX6-SPEED: concurrent /models callers single-flight one
+    # probe (the second joins the first instead of racing a second
+    # refresh that could land older-over-newer in the catalogue).
     first = asyncio.create_task(auth_client.get("/api/models"))
     try:
         await asyncio.wait_for(started.wait(), timeout=10)
-        current = await auth_client.get("/api/models")
-        assert [m["id"] for m in current.json() if m["provider"] != "auto"] == [new_id]
+        second = asyncio.create_task(auth_client.get("/api/models"))
+        await asyncio.sleep(0.2)
+        assert requests == 1  # joined, not a second probe
     finally:
         release.set()
         older = await first
+        joined = await second
     assert [m["id"] for m in older.json() if m["provider"] != "auto"] == [old_id]
+    assert [m["id"] for m in joined.json() if m["provider"] != "auto"] == [old_id]
+    assert providers.get_catalog_model(old_id) is not None
+    # A later refresh replaces it; the older catalogue is gone.
+    from backend.api_routes.models_routes import reset_model_catalog_cache
+    reset_model_catalog_cache()
+    current = await auth_client.get("/api/models")
+    assert [m["id"] for m in current.json() if m["provider"] != "auto"] == [new_id]
     assert providers.get_catalog_model(new_id) is not None
     assert providers.get_catalog_model(old_id) is None
 

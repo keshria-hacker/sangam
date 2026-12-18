@@ -108,14 +108,17 @@ def test_mode_popover_arrow_keys():
 
 def test_primary_lists_loading_and_error_live_regions():
     hub = _js("features/agents/hub.js")
-    for text in ("Loading agents…", "Loading templates…",
+    # FIX6: agents loading is a skeleton label (helper renders it
+    # in an sr-only role=status span); the rest stay literal.
+    assert "'Loading agents…'" in hub
+    for text in ("Loading templates…",
                  "Loading repository workers…", "Loading routines…"):
         assert f'role="status">{text}' in hub, text
     assert 'role="alert">Could not load agents:' in hub
     auto = _js("features/automations/ui.js")
     for text in ("Loading automations…", "Loading triggers…",
                  "Loading integrations…"):
-        assert f'role="status">{text}' in auto, text
+        assert f"'{text}'" in auto, text  # skeleton label, sr-only status
     # P38-UI31: one loadError helper renders the alert for every list.
     assert 'role="alert">Could not load ${what}:' in auto
     assert "loadError(wrap, 'automations'" in auto

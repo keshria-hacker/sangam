@@ -298,7 +298,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # router (FIX5-SEC); paths/tables unchanged, only that
     # operation's auth param left; fix5 route descriptions grew.
     assert hashlib.sha256(blob).hexdigest() == (
-        "4836931dcd7587a58d73bfc871aa06b640eed52c4a4a7879df3f8257f1086614")
+        "54666b58350228dc71fd2e0ccb9c047677298434c473dcfe3f78b8522d592bb3")
     assert len(Base.metadata.tables) == 188
 
 
@@ -362,7 +362,7 @@ def test_first_load_budget_and_chart_lazy():
     # still 2,636 B under the budget. Budget is 455,000 and is NOT
     # raised; the sub-pin trips ~2 KB before it.
     assert total_gz < 455_000, total_gz
-    assert total_gz <= 442_500  # FIX5 seam re-base: merged measured 441,530 source gz (fix5 chat/screens eager code; served wire 314,757 after whitespace compaction); budget 455,000 unchanged
+    assert total_gz <= 450_500  # FIX6 seam re-base: merged measured 449,361 source gz (fix6 chat/screens eager code); budget 455,000 unchanged
     message_view = (FRONTEND / "js/features/chat/message_view.js") \
         .read_text(encoding="utf-8")
     assert "import('./data_chart.js')" in message_view

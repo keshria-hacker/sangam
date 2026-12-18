@@ -173,7 +173,7 @@ def saved_default_ollama_model(settings_json: object) -> str | None:
         return None
     try:
         blob = json.loads(settings_json)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     saved = str(blob.get("defaultModel") or "") if isinstance(blob, dict) else ""
     for prefix in ("ollama::ollama/", "ollama/"):
