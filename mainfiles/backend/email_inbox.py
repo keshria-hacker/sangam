@@ -169,6 +169,31 @@ def _check_address(value: Any, label: str) -> str:
     return addr
 
 
+def _clean_header_text(value: Any, limit: int) -> str:
+    """One-line header text (FIX14-BACKEND).
+
+    A subject / display name / filename pasted with CR/LF used to
+    save happily, then ``EmailMessage`` raised a bare ValueError at
+    send time — a 500 for what is really header injection the
+    stdlib refuses. Collapse every control character (CR/LF
+    included) to a space at normalise time and again at build
+    time (legacy/corrupt rows), so the draft sends as the one
+    line the owner sees, never as extra headers.
+    """
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(value or ""))
+    return re.sub(r" {2,}", " ", text).strip()[:limit]
+
+
+_CONTENT_TYPE_RE = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$")
+
+
+def _clean_content_type(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    return text if _CONTENT_TYPE_RE.match(text) \
+        else "application/octet-stream"
+
+
 def normalise_account_payload(payload: dict, *,
                               existing: EmailAccount | None = None) -> dict:
     """Validate an account create/update payload. Password is returned
@@ -209,8 +234,8 @@ def normalise_account_payload(payload: dict, *,
             "SMTP", "starttls"),
         "smtp_username": str(payload.get(
             "smtp_username", cur.smtp_username if cur else "") or "")[:320],
-        "from_name": str(payload.get(
-            "from_name", cur.from_name if cur else "") or "")[:120],
+        "from_name": _clean_header_text(payload.get(
+            "from_name", cur.from_name if cur else ""), 120),
         "enabled": bool(payload.get("enabled",
                                     cur.enabled if cur else True)),
     }
@@ -1025,9 +1050,9 @@ def _check_draft_attachments(values: Any) -> list[dict]:
                 f"Draft attachments are capped at "
                 f"{MAX_DRAFT_ATTACHMENT_TOTAL // 1_000_000} MB total")
         out.append({
-            "filename": str(item.get("filename") or "attachment")[:300],
-            "content_type": str(item.get("content_type")
-                                or "application/octet-stream")[:120],
+            "filename": _clean_header_text(
+                item.get("filename") or "attachment", 300) or "attachment",
+            "content_type": _clean_content_type(item.get("content_type")),
             "size": len(content),
             "content_b64": base64.b64encode(content).decode()})
     return out
@@ -1039,7 +1064,7 @@ def normalise_draft_payload(payload: dict) -> dict:
     return {
         "to": _check_recipients(payload.get("to"), "To"),
         "cc": _check_recipients(payload.get("cc"), "Cc"),
-        "subject": str(payload.get("subject") or "")[:500],
+        "subject": _clean_header_text(payload.get("subject"), 500),
         "body": str(payload.get("body") or "")[:MAX_BODY_CHARS],
         "attachments": _check_draft_attachments(payload.get("attachments")),
     }
@@ -1058,8 +1083,10 @@ def reply_draft_values(msg: EmailMessageRow, *,
                           [_safe_json_dict(msg.headers_json)
                            .get("references", ""), msg.message_id] if x)
     return {"to": [msg.sender] if msg.sender else [], "cc": [],
-            "subject": subject[:500], "body": body[:MAX_BODY_CHARS],
-            "in_reply_to": msg.message_id, "references": references[:2000]}
+            "subject": _clean_header_text(subject, 500),
+            "body": body[:MAX_BODY_CHARS],
+            "in_reply_to": _clean_header_text(msg.message_id, 500) or None,
+            "references": _clean_header_text(references, 2000) or None}
 
 
 async def ai_reply_body(db: Any, msg: EmailMessageRow,
@@ -1118,22 +1145,40 @@ _smtp_send = _smtp_send_default
 
 
 def build_mime(acct: EmailAccount, draft: EmailDraft) -> MimeMessage:
+    # FIX14-BACKEND: defence in depth for legacy/corrupt rows —
+    # every header value is re-cleaned/re-validated here, and any
+    # stdlib header refusal becomes a plain EmailError (the route
+    # maps it to 422), never a bare ValueError 500 at send time.
     mime = MimeMessage()
-    mime["From"] = formataddr((acct.from_name, acct.email_address)) \
-        if acct.from_name else acct.email_address
-    recipients = [str(r) for r in _safe_json_list(draft.to_json) if r]
-    if not recipients:
-        raise EmailError("Draft has no readable recipients; not sending")
-    mime["To"] = ", ".join(recipients)
-    cc = [str(r) for r in _safe_json_list(draft.cc_json) if r]
-    if cc:
-        mime["Cc"] = ", ".join(cc)
-    mime["Subject"] = draft.subject
-    if draft.in_reply_to:
-        mime["In-Reply-To"] = draft.in_reply_to
-    if draft.references:
-        mime["References"] = draft.references
-    mime.set_content(draft.body or "")
+    try:
+        from_name = _clean_header_text(acct.from_name, 120)
+        mime["From"] = formataddr(
+            (from_name, _check_address(acct.email_address, "account"))) \
+            if from_name else _check_address(acct.email_address, "account")
+        recipients = [_check_address(r, "To")
+                      for r in _safe_json_list(draft.to_json) if r]
+        if not recipients:
+            raise EmailError("Draft has no readable recipients; not sending")
+        mime["To"] = ", ".join(recipients)
+        cc = [_check_address(r, "Cc")
+              for r in _safe_json_list(draft.cc_json) if r]
+        if cc:
+            mime["Cc"] = ", ".join(cc)
+        mime["Subject"] = _clean_header_text(draft.subject, 500)
+        if draft.in_reply_to:
+            mime["In-Reply-To"] = _clean_header_text(draft.in_reply_to, 500)
+        if draft.references:
+            mime["References"] = _clean_header_text(draft.references, 2000)
+        body = draft.body or ""
+        body.encode("utf-8")  # lone surrogates cannot be sent
+        mime.set_content(body)
+    except EmailError:
+        raise
+    except (ValueError, UnicodeEncodeError) as exc:
+        raise EmailError(
+            "This draft contains characters that cannot be sent "
+            "in an email header or body. Edit it and send again."
+        ) from exc
     for att in _safe_json_list(draft.attachments_json):
         if not isinstance(att, dict) or not att.get("content_b64"):
             raise EmailError(
@@ -1145,13 +1190,18 @@ def build_mime(acct: EmailAccount, draft: EmailDraft) -> MimeMessage:
             raise EmailError(
                 "A draft attachment is damaged; not sending a partial "
                 "message. Remove it and attach the file again.") from None
-        maintype, _, subtype = str(
-            att.get("content_type") or "application/octet-stream"
-        ).partition("/")
-        mime.add_attachment(
-            content, maintype=maintype or "application",
-            subtype=subtype or "octet-stream",
-            filename=str(att.get("filename") or "attachment"))
+        maintype, _, subtype = _clean_content_type(
+            att.get("content_type")).partition("/")
+        try:
+            mime.add_attachment(
+                content, maintype=maintype, subtype=subtype,
+                filename=_clean_header_text(
+                    att.get("filename") or "attachment", 300)
+                or "attachment")
+        except (ValueError, UnicodeEncodeError) as exc:
+            raise EmailError(
+                "A draft attachment name cannot be sent. Rename it "
+                "and attach the file again.") from exc
     return mime
 
 
