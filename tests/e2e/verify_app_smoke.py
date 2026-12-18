@@ -1056,12 +1056,12 @@ def verify_openrouter_image_studio(app_page):
             await renderImageTab(document.getElementById('imageTest'));
         }'''
         page.evaluate(mount, 'image_fixture_owner')
-        engine = page.get_by_label('Image generation engine')
+        engine = page.get_by_label('Where the image is made')
         expect(engine).to_be_enabled()
         engine.select_option('openrouter')
         key = page.get_by_label('OpenRouter API key for this tab')
         model = page.get_by_label('OpenRouter image model')
-        generate = page.get_by_role('button', name='Generate with OpenRouter')
+        generate = page.get_by_role('button', name='Generate this image')
         load = page.get_by_role('button', name='Load models')
         expect(key).to_have_attribute('type', 'password')
         expect(load).to_be_disabled()
@@ -1540,6 +1540,12 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 media_only=False, share_only=False, design_only=False, perf_only=False, auto_search_only=False,
                 code_completeness_only=False, file_links_only=False, continue_retry_only=False, eval_only=False, db_path=None):
     with sync_playwright() as pw:
+        # FIX16-SMOKE: parallel verification workers share this VM;
+        # Playwright's 5s expect default flakes on exact-text checks
+        # (Files search stuck at 'Loading files…' past 5s under load,
+        # passing in <5s quiet). Assertions are unchanged; a genuinely
+        # stuck surface still fails, just after 15s instead of 5s.
+        expect.set_options(timeout=15000)
         browser = pw.chromium.launch()
         try:
             # Service-worker fetches bypass Playwright page routes.
@@ -1960,15 +1966,15 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             projects.get_by_role('textbox', name='Name', exact=True).fill('Browser project')
             projects.get_by_role('textbox', name='Chat instructions').fill('Use browser project terminology.')
             projects.get_by_role('combobox', name='Default Chat model').select_option('mock::smoke-test')
-            projects.get_by_role('checkbox', name='Allow model tools in project Chat').uncheck()
+            projects.get_by_role('checkbox', name='Let the model use tools in project chat').uncheck()
             projects.get_by_role('textbox', name='Project memory').fill('Editorial memory fixture')
             projects.get_by_role('checkbox', name='Use summaries from other conversations in this project').check()
             projects.get_by_role('spinbutton', name='Days before archive review').fill('15')
             projects.get_by_role('button', name='Create project').click()
             expect(projects.get_by_role('heading', name='Conversations')).to_be_visible()
-            expect(projects.get_by_role('combobox', name='Project', exact=True)).to_contain_text('Browser project')
+            expect(projects.get_by_role('combobox', name='Open a project', exact=True)).to_contain_text('Browser project')
             expect(projects.get_by_role('spinbutton', name='Days before archive review')).to_have_value('15')
-            project_picker = projects.get_by_role('combobox', name='Project', exact=True)
+            project_picker = projects.get_by_role('combobox', name='Open a project', exact=True)
             settings_project_id = project_picker.input_value()
             page.evaluate('''async (id) => {
                 const {apiPut} = await import('/js/shared/http.js');
@@ -2054,7 +2060,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.unroute(membership_route)
             files_chat.fill('/projects')
             files_chat.press('Enter')
-            projects.get_by_role('combobox', name='Project', exact=True).select_option(value=settings_project_id)
+            projects.get_by_role('combobox', name='Open a project', exact=True).select_option(value=settings_project_id)
             # D-STAB14-10: exactly one Remove per linked source — the
             # unified Knowledge list is the single place with the action
             # (a second copy in the per-kind list broke strict mode here).
@@ -2080,7 +2086,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             projects.get_by_role('button', name='Add webpage', exact=True).click()
             expect(projects.get_by_role('button', name='Remove https://example.com/project-brief')).to_be_visible()
             with page.expect_download() as project_download:
-                projects.get_by_role('button', name='Export project snapshot').click()
+                projects.get_by_role('button', name='Download a copy of this project').click()
                 expect(overlay).to_be_visible()
                 overlay.get_by_role('button', name='Export').click()
             snapshot = json.loads(project_download.value.path().read_text(encoding='utf-8'))
@@ -2095,7 +2101,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert snapshot['webpages'][0]['id'] == saved_webpage
             projects.get_by_role('checkbox', name='Include saved source text').check()
             with page.expect_download() as portable_download:
-                projects.get_by_role('button', name='Export project snapshot').click()
+                projects.get_by_role('button', name='Download a copy of this project').click()
                 expect(overlay).to_be_visible()
                 overlay.get_by_role('button', name='Export').click()
             portable = json.loads(portable_download.value.path().read_text(encoding='utf-8'))
@@ -2129,13 +2135,13 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             projects.get_by_role('button', name='Archive project', exact=True).click()
             expect(projects.get_by_text('Project archived.', exact=True)).to_be_visible()
             projects.get_by_role('checkbox', name='Show archived projects').check()
-            projects.get_by_role('combobox', name='Project', exact=True).select_option(label='Browser project')
+            projects.get_by_role('combobox', name='Open a project', exact=True).select_option(label='Browser project')
             expect(projects.get_by_role('button', name='Remove Saved project fixture')).to_be_visible()
             projects.get_by_role('button', name='Restore project', exact=True).click()
             expect(projects.get_by_text('Project restored.', exact=True)).to_be_visible()
             projects.get_by_role('checkbox', name='Show archived projects').uncheck()
-            expect(projects.get_by_role('combobox', name='Project', exact=True)).to_contain_text('Browser project')
-            projects.locator('summary', has_text='Import project snapshot').click()
+            expect(projects.get_by_role('combobox', name='Open a project', exact=True)).to_contain_text('Browser project')
+            projects.locator('summary', has_text='Import a saved project copy').click()
             projects.locator('form[data-project-import] input[type="file"]').set_input_files({
                 'name': 'project.json', 'mimeType': 'application/json',
                 'buffer': json.dumps(portable).encode('utf-8'),
@@ -2155,7 +2161,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(plan.get_by_role('region', name='Milestones')).to_contain_text('1 of 1 tasks done')
             expect(projects.get_by_role('textbox', name='Project memory')).to_have_value('Editorial memory fixture')
             expect(projects.get_by_role('button', name='Remove Saved project note')).to_be_visible()
-            assert projects.get_by_role('combobox', name='Project', exact=True).input_value() != snapshot['project']['id']
+            assert projects.get_by_role('combobox', name='Open a project', exact=True).input_value() != snapshot['project']['id']
             projects.get_by_role('searchbox', name='Find an uploaded file to add').fill('project-brief')
             with page.expect_response(lambda response: '/api/files?q=project-brief' in response.url):
                 projects.get_by_role('button', name='Find uploaded files').click()
@@ -2180,11 +2186,11 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#mainTab').click()
             expect(page.get_by_role('button', name='Project source', exact=True)).to_have_count(0)
             page.locator('[data-tab-id="tool-knowledge"]').click()
-            projects.get_by_role('combobox', name='Project', exact=True).select_option(value=snapshot['project']['id'])
+            projects.get_by_role('combobox', name='Open a project', exact=True).select_option(value=snapshot['project']['id'])
             expect(plan).to_contain_text('Last completed: Verify project replies')
             expect(plan.get_by_role('region', name='Milestones')).to_contain_text('1 of 1 tasks done')
             print('PASS: Project plans save milestones, tasks and a checkpoint and restore progress on reopening', flush=True)
-            project_picker = projects.get_by_role('combobox', name='Project', exact=True)
+            project_picker = projects.get_by_role('combobox', name='Open a project', exact=True)
             project_picker.select_option(value='')
             projects.get_by_role('textbox', name='Name', exact=True).fill('Project removal fixture')
             with page.expect_response(lambda response: response.url.endswith('/api/projects')
@@ -2667,7 +2673,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             provider_key_url = '**/api/settings/providers/gemini/key'
             page.route(provider_key_url, _route_collector(pending_provider_key))
             with page.expect_request(provider_key_url):
-                provider_section.locator('[data-provider="gemini"].provider-status-row').get_by_role('button', name='Save key').click()
+                provider_section.locator('[data-provider="gemini"].provider-status-row').get_by_role('button', name='Save the Gemini key').click()
             expect(provider_section.locator('[data-workspace-pending-action]')).to_have_count(1)
             provider_warnings = []
 
@@ -2681,7 +2687,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.unroute(provider_key_url)
             expect(gemini_key).to_have_value('synthetic-newer-gemini-draft')
             expect(groq_key).to_have_value('synthetic-unsaved-groq-draft')
-            expect(provider_section.locator('[data-provider="gemini"].provider-status-row').get_by_role('button', name='Save key')).to_be_enabled()
+            expect(provider_section.locator('[data-provider="gemini"].provider-status-row').get_by_role('button', name='Save the Gemini key')).to_be_enabled()
             expect(provider_section.locator('[data-workspace-pending-action]')).to_have_count(0)
             assert not page.evaluate('''() => [localStorage, sessionStorage].some(store =>
                 Object.values(store).some(value => value.includes('synthetic-newer-gemini-draft')))''')
@@ -2975,7 +2981,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 expect(font_family).to_have_value('system')
             finally:
                 page.unroute(put_url, hold_settings)
-            retry_save = settings.get_by_role('button', name='Retry save')
+            retry_save = settings.get_by_role('button', name='Try saving again')
             with page.expect_response(lambda response: response.url.endswith('/api/user/settings')
                                       and response.request.method == 'PUT') as retry_result:
                 retry_save.press('Enter')
@@ -3511,7 +3517,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#modePopover [data-mode="image"]').press('Enter')
             image_studio = page.locator('.image-studio')
             expect(image_studio.get_by_role('status')).to_contain_text('Image generation is disabled')
-            generate_image = image_studio.get_by_role('button', name='Generate', exact=True)
+            generate_image = image_studio.get_by_role('button', name='Generate this image', exact=True)
             expect(generate_image).to_be_disabled()
             page.unroute(image_status_route)
             page.route(image_status_route, lambda route: route.fulfill(json={'enabled': True, 'engine': 'fixture', 'styles': []}))
