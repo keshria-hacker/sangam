@@ -556,7 +556,16 @@ def static_file_response(
         candidate.relative_to(FRONTEND_DIR.resolve())
     except ValueError:
         return None
-    if not candidate.is_file():
+    try:
+        is_file = candidate.is_file()
+    except OSError:
+        # FIX6-BB BB6-3: an over-long path component (>255 bytes)
+        # raises ENAMETOOLONG from is_file() instead of answering
+        # False — the SPA fallback returned a bare 500. Such a name
+        # cannot be a real asset; fall through to the missing-asset
+        # handling below (index for extensionless, None otherwise).
+        is_file = False
+    if not is_file:
         if "." in candidate.name:
             return None
         candidate = FRONTEND_DIR / "index.html"

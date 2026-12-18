@@ -881,20 +881,29 @@ async def hive_archive_agent(agent_id: str, user: Any = Depends(get_current_user
 @router.post("/teams/hive/messages", status_code=201)
 async def hive_send_message(payload: HiveMessageIn, user: Any = Depends(get_current_user)):
     hive = _hive()
-    return _dump(hive.send_message(payload.sender, payload.recipient, payload.subject, payload.body,
-                                   reply_expected=payload.reply_expected, broadcast=payload.broadcast))
+    try:
+        return _dump(hive.send_message(payload.sender, payload.recipient, payload.subject, payload.body,
+                                       reply_expected=payload.reply_expected, broadcast=payload.broadcast))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/teams/hive/agents/{agent_id}/inbox")
 async def hive_inbox(agent_id: str, user: Any = Depends(get_current_user)):
     hive = _hive()
-    return {"messages": [_dump(m) for m in hive.inbox_messages(agent_id)]}
+    try:
+        return {"messages": [_dump(m) for m in hive.inbox_messages(agent_id)]}
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @router.get("/teams/hive/agents/{agent_id}/outbox")
 async def hive_outbox(agent_id: str, user: Any = Depends(get_current_user)):
     hive = _hive()
-    return {"messages": [_dump(m) for m in hive.outbox_messages(agent_id)]}
+    try:
+        return {"messages": [_dump(m) for m in hive.outbox_messages(agent_id)]}
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
 
 
 @router.post("/teams/hive/route")
@@ -1007,9 +1016,16 @@ class WorktreeAnnotateIn(BaseModel):
 
 @router.get("/teams/worktrees")
 async def worktree_list(repo: str, user: Any = Depends(get_current_user)):
-    from ..worktrees import list_worktrees
+    from ..worktrees import WorktreeError, list_worktrees
 
-    return {"worktrees": [_dump(w) for w in list_worktrees(_contained(repo))]}
+    # FIX6-BB BB6-1: a non-repo folder raised WorktreeError past the
+    # route (500); the sibling worktree routes already map it to 422.
+    try:
+        return {"worktrees": [_dump(w) for w in list_worktrees(_contained(repo))]}
+    except (WorktreeError, ValueError) as exc:
+        raise HTTPException(
+            422, "That folder is not a git repository Sangam can list worktrees for."
+        ) from exc
 
 
 @router.post("/teams/worktrees", status_code=201)
