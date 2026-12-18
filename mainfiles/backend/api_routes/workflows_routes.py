@@ -56,6 +56,7 @@ from ..contracts import PaginationParams, redact_error_message
 from ..database import get_db
 from ..jsonutil import loads_or
 from ..models import UserPreference, Workflow, WorkflowRun, WorkflowRunEvent
+from ..token_hash import hash_token
 from backend.single_call_once import (
     KeyedIn,
     PreEffectRefusal,
@@ -87,6 +88,32 @@ from .common import public_router, router
 RUN_STATUSES = {"pending", "running", "succeeded",
                 "succeeded_with_errors", "failed",
                 "awaiting_input", "paused", "cancelled", "interrupted"}
+
+
+def _new_webhook_token() -> tuple[str, str]:
+    """(raw token shown once, SHA-256 stored at rest).
+
+    FIX4-SEC: the workflow webhook token was stored in plaintext
+    (the run-trigger sibling already stored only a hash), so a
+    database/backup leak handed out a live trigger credential for
+    every workflow. The 64-char hex hash fits the existing
+    String(64) column — no schema change.
+    """
+    raw = secrets.token_urlsafe(24)
+    return raw, hash_token(raw)
+
+
+def _webhook_token_matches(stored: str | None, supplied: str | None) -> bool:
+    """Constant-time check against the stored hash, with a legacy
+    plaintext fallback for rows created before FIX4-SEC (32-char
+    values; a 64-char hex value is a hash). The webhook handler
+    upgrades a legacy row on first successful use.
+    """
+    if not stored or not supplied:
+        return False
+    if len(stored) == 64 and all(c in "0123456789abcdef" for c in stored):
+        return secrets.compare_digest(hash_token(supplied), stored)
+    return secrets.compare_digest(supplied, stored)
 
 
 # P31-AUTO-AGENT: idempotency on every remaining new-run entry path.
@@ -370,7 +397,7 @@ async def instantiate_template(template_id: str, payload: TemplateIn,
             # reviews it, then switches it on. Nothing auto-activates.
             definition_json=json.dumps(definition), trigger="manual",
             enabled=False,
-            webhook_token=secrets.token_urlsafe(24),
+            webhook_token=_new_webhook_token()[1],
             webhook_secret=secrets.token_urlsafe(32), )
         db.add(wf)
         await db.commit()
@@ -725,13 +752,14 @@ async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(
     shown_once: dict = {}
 
     async def _produce():
+        raw_token, token_hash = _new_webhook_token()
         wf = Workflow(
             id=f"wf-{uuid.uuid4().hex[:12]}",
             user_id=user.id,
             name=payload.name,
             definition_json=json.dumps(payload.definition),
             trigger=payload.trigger,
-            webhook_token=secrets.token_urlsafe(24),
+            webhook_token=token_hash,
             webhook_secret=secrets.token_urlsafe(24),
             enabled=payload.enabled,
             next_run=(parse_schedule(payload.trigger)
@@ -742,9 +770,9 @@ async def create_workflow(payload: WorkflowCreateIn, db: AsyncSession = Depends(
         await db.commit()
         await db.refresh(wf)
         out = _wf_out(wf)
-        shown_once["webhook_token"] = wf.webhook_token
+        shown_once["webhook_token"] = raw_token
         shown_once["webhook_secret"] = wf.webhook_secret
-        shown_once["webhook_url"] = f"/api/workflows/{wf.id}/webhook?token={wf.webhook_token}"
+        shown_once["webhook_url"] = f"/api/workflows/{wf.id}/webhook?token={raw_token}"
         return out
 
     return await run_create_once(
@@ -1426,8 +1454,13 @@ async def webhook_run(workflow_id: str, request: Request, token: str | None = No
         raise HTTPException(status_code=400, detail="Invalid JSON body") from None
     wf = await db.get(Workflow, workflow_id)
     authed = False
-    if wf and token and wf.webhook_token and secrets.compare_digest(token, wf.webhook_token):
+    if wf and _webhook_token_matches(wf.webhook_token, token):
         authed = True
+        if len(wf.webhook_token or "") != 64:
+            # Legacy plaintext row: upgrade to the hash now that the
+            # caller proved possession, so plaintext does not linger.
+            wf.webhook_token = hash_token(token)
+            await db.commit()
     if not authed and wf and wf.webhook_secret:
         sig = request.headers.get("x-sangam-signature", "")
         if sig.startswith("sha256="):
@@ -1549,7 +1582,7 @@ async def import_workflow_bundle(payload: BundleImportIn,
             id=f"wf-{uuid.uuid4().hex[:12]}", user_id=user.id,
             name=payload.name or name, definition_json=json.dumps(definition),
             # Importing never activates: paused + manual until reviewed.
-            trigger="manual", enabled=False, webhook_token=secrets.token_urlsafe(24),
+            trigger="manual", enabled=False, webhook_token=_new_webhook_token()[1],
             webhook_secret=secrets.token_urlsafe(24), next_run=None)
         db.add(wf)
         await db.commit()

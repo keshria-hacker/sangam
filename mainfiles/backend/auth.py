@@ -61,6 +61,11 @@ def _hash_password(password: str, salt: str) -> str:
     return hashlib.scrypt(password.encode("utf-8"), salt=bytes.fromhex(salt), n=2**14, r=8, p=1).hex()
 
 
+# Fixed salt for the unknown-user timing burn in login() — the
+# result is discarded; only the scrypt cost matters.
+_DUMMY_SALT = "00" * 16
+
+
 # SG-0592 (D-CQ-8): alias for the shared helper in token_hash.py.
 _hash_token = hash_token
 
@@ -116,12 +121,27 @@ async def verify_csrf(request: Request) -> None:
         return
     # P8-EXT-1: same reasoning for the Anthropic-shaped gateway —
     # a PAT in x-api-key is a header a cross-site form cannot set.
-    if (request.headers.get("x-api-key") or "").startswith("sg_pat_"):
+    # FIX4-SEC: only when no session cookie rides along. Ordinary
+    # /api routes ignore x-api-key and authenticate by the session
+    # cookie (get_current_user), so a fake "sg_pat_..." header next
+    # to a real session cookie used to skip this check entirely
+    # while the cookie still authenticated the request.
+    if (request.headers.get("x-api-key") or "").startswith("sg_pat_") \
+            and not request.cookies.get(AUTH_COOKIE_NAME):
         return
 
-    # Only enforce CSRF for cookie-based sessions (not Bearer token clients)
+    # Only enforce CSRF for cookie-based sessions (not Bearer token
+    # clients). FIX4-SEC: the session cookie is the ambient
+    # credential, so its presence is what triggers the check — a
+    # session cookie whose CSRF cookie was cleared/expired/tossed
+    # away must fail closed, not skip the double-submit check.
     cookie_token = request.cookies.get(CSRF_COOKIE_NAME)
     if not cookie_token:
+        if request.cookies.get(AUTH_COOKIE_NAME):
+            raise HTTPException(
+                status_code=403,
+                detail="CSRF token required. Include X-CSRF-Token header."
+            )
         return  # No cookie session = no CSRF risk
 
     header_token = request.headers.get(CSRF_HEADER_NAME)
@@ -401,7 +421,15 @@ async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSes
 
     await _clean_expired_sessions(db)
     user = await db.scalar(select(User).where(User.username == credentials.username.strip()))
-    if user is None or not hmac.compare_digest(user.password_hash, _hash_password(credentials.password, user.password_salt)):
+    if user is None:
+        # FIX4-SEC: burn the same scrypt work a wrong password for a
+        # real account pays. Returning immediately made "no such
+        # user" ~10x faster than "wrong password" (measured 85 ms
+        # vs 883 ms), a username-enumeration timing oracle behind
+        # the deliberately vague message.
+        _hash_password(credentials.password, _DUMMY_SALT)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
+    if not hmac.compare_digest(user.password_hash, _hash_password(credentials.password, user.password_salt)):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
 
     # P7-2 two-factor gate: only revealed after a correct password, so

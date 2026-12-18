@@ -94,6 +94,16 @@ def _make_workflow(client, headers, definition, name="Flow"):
     return resp.json()["id"]
 
 
+def _make_workflow_with_token(client, headers, definition, name="Flow"):
+    """FIX4-SEC: the stored webhook_token is a hash now; the raw
+    token exists only in the create response (shown once)."""
+    resp = client.post("/api/workflows", headers=headers,
+                       json={"name": name, "definition": definition})
+    assert resp.status_code in (200, 201), resp.text
+    body = resp.json()
+    return body["id"], body["webhook_token"]
+
+
 def _run_count(wf_id):
     async def _probe():
         from backend.database import AsyncSessionLocal
@@ -180,17 +190,7 @@ def test_webhook_redelivery_with_idempotency_key_runs_once(
         tmp_path, monkeypatch):
     client = _db_client(tmp_path, monkeypatch, "p31hook.db")
     headers, _ = _auth(client)
-    wf_id = _make_workflow(client, headers, _TEXT_DEF)
-
-    async def _token():
-        from backend.database import AsyncSessionLocal
-        from backend.models import Workflow
-
-        async with AsyncSessionLocal() as db:
-            wf = await db.get(Workflow, wf_id)
-            return wf.webhook_token
-
-    token = _run(_token())
+    wf_id, token = _make_workflow_with_token(client, headers, _TEXT_DEF)
     url = f"/api/workflows/{wf_id}/webhook?token={token}"
     # Fresh client: external callers have no session cookie (CSRF).
     from backend.main import create_app

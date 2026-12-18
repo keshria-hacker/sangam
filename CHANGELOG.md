@@ -18,6 +18,25 @@
   test_fix4_reliability 16 passed; affected subsets green after two
   message-narrowing seam fixes. Record:
   `docs/planning/fix4/RELIABILITY.md`. Owner retest pending, no push.
+## Fix-and-perfect round 4 — FIX4-SEC security white-box (2026-12-18)
+- White-box sweep (unauth surface, malformed fuzz, owner scoping,
+  CSRF, SSRF variants, secret scrub, traversal, upload caps, rate
+  limits), no new features, counts 729/4/0: session-cookie CSRF
+  fails closed without the CSRF cookie and a fake `x-api-key`
+  PAT header no longer skips CSRF beside a session cookie; login
+  unknown-user timing burn; `/api/v1` alias shares strict rate
+  tiers + buckets, global per-IP API ceiling, bounded limiter
+  store (lockout counters never evicted), Redis refused hits no
+  longer extend lockouts; scrub catches bare `sg_pat/page/embed`,
+  AWS secret access key, SharedAccessKey, Pwd, empty-user DSN,
+  PGP block, r8/xai/pplx; workflow webhook token hashed at rest
+  (legacy rows upgrade on first use); notebook note owner check;
+  budget CSV formula neutralise; drawio ENTITY refusal; media
+  proxy port/userinfo validation. Tests: test_fix4_security 24
+  new; auth 88, redaction/ratelimit, workflows, budgets/diagrams,
+  media/notebook subsets green (LAN pairing files fail only on
+  the known virtual-adapter VM check). Record:
+  `docs/planning/fix4/SECURITY.md`. Owner retest pending, no push.
 
 ## Fix-and-perfect round 3 COMPLETE — seam + milestone (2026-12-18)
 - Five hunts merged (chat/perf/white-black-box/reliability/screens-smooth), 41 numbered defects, phases stopped, no new features, counts 729/4/0, local only, no push. Seam: secret scrub keeps JSON structure (quote + escape backslash), corrupt caps fail closed as marked zero and heal, undo updated_at Alembic `f3undo1a2b3` (72), MASTER_KEY wording, Create section intent last-one-wins, 5xx-plain harness expectations, shape pins re-based to measured truth. Milestone 9,346 passed-equivalent / 0 genuine / 112 skipped of 9,483 collected (24 round-robin sections over 696 top-level files + integration 42/42 reconciled: raw 9,290 passed / 79 failed / 112 skipped of 9,481 — 25 known virtual-adapter LAN environment failures, 54 seam/shape failures fixed and delta-verified, 1 route-shadow split-run artifact proven standalone-green, +2 seam regression tests after the raw run; no single green full run claimed); tabs 406 PASS, smoke 155 PASS, probe 42/42, composer 88px desktop / 150px mobile with 44px floors. Shape 1,352 routes / 111 modules / 188 tables / Alembic 72 (head `f3undo1a2b3`) / 186 JS / 702 test files (696 top-level) / 30 tabs / 94 tools / 46 step types / 181 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 432,762 B gz source (406,568 B served wire after CSS comment-strip; budget 455,000, 22,238 B headroom). Owner retest pending; no zero-defect claim.

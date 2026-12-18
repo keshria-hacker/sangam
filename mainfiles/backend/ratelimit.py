@@ -70,6 +70,31 @@ EXEMPT_PATHS = {
     "/api/health", "/api/models/inaccessible/clear",
 }
 
+# FIX4-SEC: a generous global per-IP ceiling for API traffic, on top
+# of the per-path tiers. Per-path buckets alone are no brake at all
+# against hammering: varying the path (distinct ids, junk 404 paths)
+# minted a fresh 60/min bucket per spelling, so one client could
+# drive unbounded request volume. 600/min (10/s sustained) is far
+# above a real browser session (first load + polling) and only
+# bounds abuse. Static/frontend paths are not counted.
+GLOBAL_API_LIMIT = RateLimitConfig(requests=600, window_seconds=60, scope="ip")
+
+
+def canonical_path(path: str) -> str:
+    """The /api/v1 alias mount serves the same handlers as /api.
+
+    FIX4-SEC: ENDPOINT_LIMITS keyed on the literal path, so the
+    strict tiers (login 5/min, forgot-password 3/hour, ...) simply
+    did not apply under /api/v1/... — the alias fell back to the
+    60/min default. Canonicalising before lookup AND bucket-keying
+    makes both spellings share one tier and one bucket, so
+    alternating spellings cannot double the allowance either.
+    """
+    if path.startswith("/api/v1/"):
+        return "/api/" + path[len("/api/v1/"):]
+    return path
+
+
 # Test mode: set TEST_MODE=1 to disable rate limiting (for CI/tests)
 import os
 
@@ -124,11 +149,13 @@ class RateLimitMiddleware:
         if scope["type"] != "http" or TEST_MODE:
             await self.app(scope, receive, send)
             return
-        path = scope.get("path", "")
+        path = canonical_path(scope.get("path", ""))
         if path in self.exempt_paths:
             await self.app(scope, receive, send)
             return
-        limits = ENDPOINT_LIMITS.get(path, DEFAULT_LIMITS)
+        limits = list(ENDPOINT_LIMITS.get(path, DEFAULT_LIMITS))
+        if path.startswith(("/api/", "/v1/", "/v1beta/")):
+            limits.append(GLOBAL_API_LIMIT)
         client = scope.get("client")
         client_ip = client[0] if client else "unknown"
         user_id = self._get_user_id(Request(scope))
@@ -136,7 +163,9 @@ class RateLimitMiddleware:
 
         all_headers: dict[str, str] = {}
         for limit_config in limits:
-            if limit_config.scope == "user":
+            if limit_config is GLOBAL_API_LIMIT:
+                key = f"ip:{client_ip}:__global_api__"
+            elif limit_config.scope == "user":
                 if not user_id:
                     # P40-NIGHT: cookie-authenticated browser requests
                     # carry no Authorization header, so user_id is None.
