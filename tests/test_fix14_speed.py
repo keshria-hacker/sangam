@@ -1,0 +1,156 @@
+"""FIX14 hunt — speed / performance / memory (fix round 14).
+
+Measured before (base 0fc7bf11, SQL-counter + timing probe on the
+throttled VM): undo goal-restore relinking 200 tasks = 402 queries
+(~354 ms); background-turn reconcile (runs on every 3 s poll) loaded
+full turn rows — 20 queued turns with 50k content + 80k steer JSON
+each is ~2.6 MB hauled per poll to read id/status/chat_id; image
+mask feather of a 9 MP PNG ~1,019 ms, two-photo compare ~802 ms and
+pixel-RAG tile slicing of a 1600x8000 page ~1,653 ms all ran on the
+event loop; media graph execution (TTS/image nodes) and voice-ask
+TTS synthesis ran synchronously in async endpoints; the prompt-cache
+affinity registry grew one entry per distinct system-prompt prefix
+forever (2,000 prefixes -> 2,000 entries, never evicted).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+os.environ["TEST_MODE"] = "1"
+os.environ["SANGAM_MOCK_PROVIDER"] = "1"
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT / "mainfiles") not in sys.path:
+    sys.path.insert(0, str(_ROOT / "mainfiles"))
+
+
+def _setup_db(tmp_path, monkeypatch):
+    from backend.config import settings
+    from backend.database import Base, get_engine, reset_engine_for_testing
+
+    monkeypatch.setattr(
+        settings, "DATABASE_URL",
+        f"sqlite+aiosqlite:///{tmp_path / 'fix14.db'}")
+    reset_engine_for_testing()
+
+    async def _create_all():
+        from backend.database import _register_models
+
+        _register_models()
+        engine = get_engine()
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+    asyncio.run(_create_all())
+
+
+def _sql_counter():
+    from backend.database import get_engine
+    from sqlalchemy import event
+
+    counter = {"n": 0, "stmts": []}
+
+    @event.listens_for(get_engine().sync_engine, "before_cursor_execute")
+    def _count(_conn, _cursor, statement, *_args):
+        counter["n"] += 1
+        counter["stmts"].append(statement)
+
+    return counter
+
+
+async def _seed_user(db, uid="u1"):
+    from backend.models import User
+
+    db.add(User(id=uid, username=f"user-{uid}",
+                password_salt="s", password_hash="h"))
+    await db.flush()
+
+
+# ---------------------------------------------------------------- N+1 / row weight
+
+def test_undo_goal_relink_is_one_update_not_n_gets(tmp_path, monkeypatch):
+    _setup_db(tmp_path, monkeypatch)
+    from backend.database import AsyncSessionLocal
+    from backend.goal_models import Task
+    from backend.undo_journal import _restore_goal
+    from sqlalchemy import select
+
+    async def run():
+        async with AsyncSessionLocal() as db:
+            await _seed_user(db)
+            await _seed_user(db, "u2")
+            for i in range(200):
+                db.add(Task(id=f"task{i}", user_id="u1", title=f"T{i}"))
+            # Must NOT relink: another owner's, already-linked, missing,
+            # and a duplicate id (counted once, as before).
+            db.add(Task(id="other", user_id="u2", title="x"))
+            db.add(Task(id="linked", user_id="u1", title="x",
+                        goal_id=None))
+            await db.commit()
+            from backend.goal_models import Goal
+            db.add(Goal(id="g-other", user_id="u1", title="other"))
+            await db.flush()
+            linked = await db.get(Task, "linked")
+            linked.goal_id = "g-other"
+            await db.commit()
+        counter = _sql_counter()
+        async with AsyncSessionLocal() as db:
+            msg = await _restore_goal(db, "u1", {
+                "goal": {"id": "g1", "title": "G"},
+                "relink_task_ids": [f"task{i}" for i in range(200)]
+                + ["other", "linked", "missing", "task0"]})
+            await db.commit()
+        assert "200 task(s) linked back" in msg
+        # Was 402 queries for 200 tasks.
+        assert counter["n"] <= 8, counter["stmts"]
+        async with AsyncSessionLocal() as db:
+            rows = dict((await db.execute(
+                select(Task.id, Task.goal_id))).all())
+        assert rows["task199"] == "g1"
+        assert rows["other"] is None
+        assert rows["linked"] == "g-other"
+
+    asyncio.run(run())
+
+
+def test_reconcile_background_turns_reads_columns_only(
+        tmp_path, monkeypatch):
+    _setup_db(tmp_path, monkeypatch)
+    import backend.chat_depth as cd
+    from backend.database import AsyncSessionLocal
+    from backend.models import BackgroundTurn, Chat
+
+    monkeypatch.setattr(cd, "schedule_pump", lambda cid: None)
+
+    async def run():
+        async with AsyncSessionLocal() as db:
+            await _seed_user(db)
+            db.add(Chat(id="c1", owner_id="u1", title="t"))
+            await db.flush()
+            for i in range(5):
+                db.add(BackgroundTurn(
+                    id=f"t{i}", chat_id="c1", user_id="u1", model="m",
+                    content="x" * 50_000, status="queued",
+                    steer_json=json.dumps(["y" * 4000] * 20)))
+            db.add(BackgroundTurn(
+                id="dead", chat_id="c1", user_id="u1", model="m",
+                content="x" * 50_000, status="running"))
+            await db.commit()
+        counter = _sql_counter()
+        async with AsyncSessionLocal() as db:
+            out = await cd.reconcile_background_turns(db, "u1")
+        assert out == {"interrupted": 1, "resumed_chats": 1}
+        selects = [s for s in counter["stmts"]
+                   if s.lstrip().upper().startswith("SELECT")]
+        assert selects
+        # The 3 s poll must not haul content/steer_json per turn.
+        assert all("content" not in s and "steer_json" not in s
+                   for s in selects), selects
+
+    asyncio.run(run())

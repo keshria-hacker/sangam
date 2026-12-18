@@ -1249,13 +1249,23 @@ async def _restore_goal(db: AsyncSession, user_id: str,
     await db.flush()
     # Deleting a goal unlinks its tasks; undo relinks exactly the
     # ones that delete unlinked and that are still unlinked yours.
+    # FIX14-SPEED: one conditional UPDATE per 500-id chunk instead of
+    # a db.get per task (200 tasks was 402 queries). The WHERE clause
+    # is the old per-row check verbatim (yours + still unlinked), so
+    # another owner's / already-linked / missing ids simply do not
+    # match, and deduped ids count once as they did before.
+    relink_ids = list(dict.fromkeys(
+        str(t) for t in payload.get("relink_task_ids") or []))
     relinked = 0
-    for task_id in payload.get("relink_task_ids") or []:
-        task = await db.get(Task, str(task_id))
-        if task is not None and task.user_id == user_id \
-                and task.goal_id is None:
-            task.goal_id = goal_id
-            relinked += 1
+    for start in range(0, len(relink_ids), 500):
+        result = await db.execute(
+            update(Task)
+            .where(Task.id.in_(relink_ids[start:start + 500]),
+                   Task.user_id == user_id,
+                   Task.goal_id.is_(None))
+            .values(goal_id=goal_id)
+            .execution_options(synchronize_session=False))
+        relinked += result.rowcount or 0
     await db.flush()
     note = (f" {relinked} task(s) linked back to it."
             if relinked else "")

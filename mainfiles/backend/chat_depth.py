@@ -649,7 +649,12 @@ async def reconcile_background_turns(db: Any, user_id: str) -> dict:
     model may already have been billed); queued turns resume."""
     from .models import BackgroundTurn
 
-    rows = list(await db.scalars(select(BackgroundTurn).where(
+    # FIX14-SPEED: reconcile rides every 3 s background-turn poll;
+    # it only needs id/status/chat_id. Loading full rows hauled each
+    # turn's content (up to 100k chars) and steer_json per poll.
+    rows = list(await db.execute(select(
+        BackgroundTurn.id, BackgroundTurn.status,
+        BackgroundTurn.chat_id).where(
         BackgroundTurn.user_id == user_id,
         BackgroundTurn.status.in_(("running", "queued")))))
     interrupted = 0
