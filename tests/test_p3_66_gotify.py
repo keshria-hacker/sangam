@@ -339,6 +339,10 @@ def test_client_applies_ten_second_timeout(tmp_path, monkeypatch):
     class _FakeResponse:
         status_code = 200
         text = "{}"
+        encoding = "utf-8"
+
+        async def aiter_bytes(self):
+            yield b"{}"
 
     class _FakeClient:
         def __init__(self, timeout=None, **kwargs):
@@ -353,9 +357,18 @@ def test_client_applies_ten_second_timeout(tmp_path, monkeypatch):
         async def __aexit__(self, *exc):
             return False
 
-        async def post(self, url, json=None):  # noqa: ARG002 — the fake accepts httpx's post signature; the body is irrelevant
+        def stream(self, method, url, json=None):  # noqa: ARG002 — FIX8: sender streams with a body cap
             seen["url"] = url
-            return _FakeResponse()
+            seen["method"] = method
+
+            class _Stream:
+                async def __aenter__(self):
+                    return _FakeResponse()
+
+                async def __aexit__(self, *exc):
+                    return False
+
+            return _Stream()
 
     monkeypatch.setattr(httpx, "AsyncClient", _FakeClient)
     http_status, _body = asyncio.run(
