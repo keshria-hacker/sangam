@@ -1158,8 +1158,27 @@ def create_app() -> FastAPI:
     # fast while the router warm-up runs in the background.
     # --- Enhanced Health Endpoint ---
     @app.get("/health")
-    async def health_check():
-        """Comprehensive health check with dependency status."""
+    async def health_check(request: Request = None):
+        """Comprehensive health check with dependency status.
+
+        FIX5-SEC: the detailed body (version, feature flags,
+        extension/MCP inventory, circuit breakers, database and
+        Ollama state) is loopback-only (peer + Host, so a
+        DNS-rebinding site cannot read it either). Any other
+        caller — a LAN device with LAN on, a pairing/health
+        probe — gets plain liveness, the same shape as
+        /api/health, with no dependency detail and no database
+        probe to hammer. The laptop/launcher probe is loopback
+        and keeps the full readiness answer.
+        """
+        from .lan_pairing import is_trusted_loopback
+
+        client_host = request.client.host if request and request.client else None
+        host_header = request.headers.get("host") if request else None
+        if not is_trusted_loopback(client_host, host_header):
+            return JSONResponse(
+                content={"status": "ok", "app": settings.APP_NAME},
+                status_code=200)
         from sqlalchemy import text
 
         from .database import engine
@@ -1244,7 +1263,15 @@ def create_app() -> FastAPI:
         # API clients (Accept without text/html) keep the JSON info.
         if "text/html" in (request.headers.get("accept") or ""):
             return _frontend_file_response("index.html", request)
-        return {"app": settings.APP_NAME, "status": "running", "docs": "/docs"}
+        # FIX5-SEC: do not advertise the loopback-only docs
+        # surface to LAN/rebinding callers.
+        from .lan_pairing import is_trusted_loopback
+
+        client_host = request.client.host if request.client else None
+        if is_trusted_loopback(client_host, request.headers.get("host")):
+            return {"app": settings.APP_NAME, "status": "running",
+                    "docs": "/docs"}
+        return {"app": settings.APP_NAME, "status": "running"}
 
     # Public endpoints first (no auth required)
     app.include_router(public_router, prefix=settings.API_PREFIX)

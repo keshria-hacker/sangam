@@ -682,6 +682,45 @@ def is_loopback_host(host: str | None) -> bool:
     return host in ("localhost", "::1", "testclient") or host.startswith("127.")
 
 
+def _host_header_name(host_header: str | None) -> str:
+    """Hostname part of a Host header (port/brackets stripped)."""
+    host = (host_header or "").strip().lower()
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+    return host.split(":", 1)[0].strip("[]")
+
+
+def is_trusted_loopback(client_host: str | None,
+                        host_header: str | None) -> bool:
+    """True only for a loopback peer naming a loopback host.
+
+    FIX5-SEC: client IP alone is not enough for the developer /
+    recovery surfaces (docs, detailed health, dev reset token).
+    A DNS-rebinding site resolves to 127.0.0.1, so its requests
+    arrive from a loopback peer — but the Host header still names
+    the attacker's domain. Requiring both closes that read path
+    while the owner on the laptop (127.0.0.1 / localhost) is
+    unaffected. A missing Host header is not trusted.
+    "testserver" is TestClient's synthetic Host and is trusted
+    only with its synthetic "testclient" peer.
+    """
+    if not is_loopback_host(client_host):
+        return False
+    name = _host_header_name(host_header)
+    if not name:
+        return False
+    if name == "testserver":
+        return (client_host or "").strip().lower() == "testclient"
+    if name == "localhost":
+        return True
+    # Parse, never prefix-match: "127.0.0.1.evil.example" starts
+    # with 127. but is an attacker domain, not a loopback address.
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
 def lan_flags_from_blob(settings_json: str | None) -> tuple[bool, bool]:
     """(LAN_ENABLED, LAN_REQUIRE_TLS) from a settings blob; corrupt or
     wrong-type blobs read as off (fail-closed, P6-C precedent)."""
@@ -738,6 +777,17 @@ async def _lan_gate_flags(port: int | None = None) -> tuple[bool, bool]:
     return lan_on, require_tls
 
 
+_DOCS_PATHS = frozenset({
+    "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
+
+
+def _is_docs_path(path: str) -> bool:
+    # Trailing-slash spellings redirect to the canonical docs
+    # paths in FastAPI, so they are gated too.
+    return path in _DOCS_PATHS or path.rstrip("/") in (
+        "/docs", "/redoc")
+
+
 class LanGateMiddleware:
     """Pure-ASGI gate: any non-loopback request is rejected 403 unless
     the single user's LAN_ENABLED is on — toggling LAN off darkens the
@@ -760,6 +810,20 @@ class LanGateMiddleware:
             scheme = scope.get("scheme", "http")
             if not (lan_on and not (require_tls and scheme in ("http", "ws"))):
                 await self._reject(scope, send, lan_on and require_tls)
+                return
+        # FIX5-SEC: the API schema / interactive docs are a
+        # developer surface. With LAN on, any LAN device (and a
+        # DNS-rebinding site via loopback) could read the full
+        # route/schema inventory unauthenticated. Loopback-only
+        # (peer + Host) is the safe default; pairing and the
+        # phone UI never use these paths, and the owner on the
+        # laptop keeps /docs. Uniform 404, no existence hint.
+        if scope["type"] == "http" and _is_docs_path(scope.get("path", "")):
+            headers = dict(scope.get("headers") or [])
+            host_header = headers.get(b"host", b"").decode(
+                "latin-1", "ignore")
+            if not is_trusted_loopback(client[0], host_header):
+                await self._reject_docs(scope, send)
                 return
         if scope["type"] == "http" and scope.get("method") in ("GET", "HEAD"):
             path = scope.get("path", "/")
@@ -785,6 +849,16 @@ class LanGateMiddleware:
                         return
         await self.app(scope, receive, send)
         return
+
+    async def _reject_docs(self, scope, send):
+        body = json.dumps({"detail": "Not found"}).encode()
+        await send({"type": "http.response.start", "status": 404,
+                    "headers": [
+                        [b"content-type", b"application/json"],
+                        [b"content-length", str(len(body)).encode()],
+                        [b"cache-control", b"no-store"],
+                    ]})
+        await send({"type": "http.response.body", "body": body})
 
     async def _reject(self, scope, send, tls_block):
         if scope["type"] == "websocket":

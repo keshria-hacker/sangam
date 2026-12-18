@@ -94,6 +94,14 @@ CSRF_SKIP_PATHS = frozenset({
     "/api/devices/pairing/claim",
     "/api/v1/devices/pairing/request",
     "/api/v1/devices/pairing/claim",
+    # FIX5-SEC: the /api/v1 alias mounts the same auth handlers;
+    # the pairing spellings were listed but the auth ones were
+    # not, so a stale cookie blocked v1 login while /api login
+    # worked. Same handlers, same entry-point rule.
+    "/api/v1/auth/login",
+    "/api/v1/auth/register",
+    "/api/v1/auth/forgot-password",
+    "/api/v1/auth/reset-password",
 })
 
 
@@ -165,7 +173,7 @@ async def _clean_expired_sessions(db: AsyncSession) -> None:
     await db.commit()
 
 
-async def _create_session(user: User, db: AsyncSession, response: Response | None = None) -> AuthTokenOut:
+async def _create_session(user: User, db: AsyncSession, response: Response | None = None, request: Request = None) -> AuthTokenOut:
     token = _issue_token()
     # Clean old sessions for this user (keep only the latest)
     result = await db.execute(
@@ -186,6 +194,18 @@ async def _create_session(user: User, db: AsyncSession, response: Response | Non
 
     # Also set an HTTP-only cookie if a Response object is available
     if response is not None:
+        # FIX5-SEC: Secure whenever this login actually arrived
+        # over TLS (LAN TLS mode / https), not only when
+        # ENV=production — the default install is "development",
+        # so a phone logging in over LAN https got a cookie the
+        # browser would also send over plain http to the same
+        # host. The pairing claim already did this.
+        from .lan_pairing import tls_serving
+
+        secure_cookie = (
+            settings.ENV == "production" or tls_serving()
+            or (request is not None
+                and request.url.scheme == "https"))
         max_age = int(SESSION_LIFETIME.total_seconds())
         response.set_cookie(
             key=AUTH_COOKIE_NAME,
@@ -193,7 +213,7 @@ async def _create_session(user: User, db: AsyncSession, response: Response | Non
             max_age=max_age,
             expires=datetime.now(UTC) + SESSION_LIFETIME,
             httponly=True,
-            secure=settings.ENV == "production",
+            secure=secure_cookie,
             samesite="lax",
             path="/",
         )
@@ -205,7 +225,7 @@ async def _create_session(user: User, db: AsyncSession, response: Response | Non
             max_age=max_age,
             expires=datetime.now(UTC) + SESSION_LIFETIME,
             httponly=False,          # JS needs to read it
-            secure=settings.ENV == "production",
+            secure=secure_cookie,
             samesite="strict",
             path="/",
         )
@@ -370,7 +390,7 @@ async def auth_status(db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/register", response_model=AuthTokenOut, status_code=status.HTTP_201_CREATED)
-async def register(credentials: AuthCredentialsIn, response: Response, db: AsyncSession = Depends(get_db)):
+async def register(credentials: AuthCredentialsIn, response: Response, db: AsyncSession = Depends(get_db), request: Request = None):
     user_count = await db.scalar(select(func.count()).select_from(User))
     if user_count:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="An account already exists. Please sign in.")
@@ -396,11 +416,11 @@ async def register(credentials: AuthCredentialsIn, response: Response, db: Async
     )
     db.add(user)
     await db.flush()
-    return await _create_session(user, db, response)
+    return await _create_session(user, db, response, request=request)
 
 
 @router.post("/login", response_model=AuthTokenOut)
-async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSession = Depends(get_db)):
+async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSession = Depends(get_db), request: Request = None):
     # Brute-force lockout: a username locked out by too many failed logins
     # is rejected before any database work happens.
     store = await get_rate_limit_store()
@@ -450,7 +470,7 @@ async def login(credentials: AuthCredentialsIn, response: Response, db: AsyncSes
     # A correct password (and code, when enabled) clears the failure
     # counter so valid users are never locked out.
     await store.reset_limit(fail_key)
-    return await _create_session(user, db, response)
+    return await _create_session(user, db, response, request=request)
 
 
 @router.get("/me")
@@ -503,46 +523,80 @@ async def change_password(payload: ChangePasswordIn, request: Request,
 
 
 @router.post("/forgot-password", response_model=ForgotPasswordOut)
-async def forgot_password(payload: ForgotPasswordIn, db: AsyncSession = Depends(get_db)):
+async def forgot_password(payload: ForgotPasswordIn, db: AsyncSession = Depends(get_db), request: Request = None):
     """Request a password reset token.
 
-    In local/development mode (the default) the token is returned directly
-    in the response and shown inline in the UI — there's no email system,
-    and this is a single-user app running on your own machine, so that's
-    a reasonable trade-off for convenience.
+    FIX5-SEC: the token used to be returned to any unauthenticated
+    caller whenever ENV was not "production" — and development is
+    the default install (.env.example, launcher). With LAN on, any
+    device on the Wi-Fi that knew/guessed the username could mint
+    a reset token, set a new password, and take the account over;
+    a DNS-rebinding site could do the same from the owner's own
+    browser. The differing message also confirmed the username.
 
-    Once ``ENV=production`` is set (which the README already instructs
-    operators to do before exposing this app beyond localhost), the token
-    is NOT returned over HTTP. It's logged server-side instead (console +
-    logs/app.log), where only someone with shell/log access to the host
-    can read it — otherwise this endpoint would let anyone who knows a
-    username take over the account with zero authentication.
-
-    For a real production deployment, replace the server-side log line
-    below with an actual email-send call.
+    Now the token rides the response only for a trusted loopback
+    caller (loopback peer + loopback Host, development mode) —
+    the owner recovering on the laptop itself, shown inline in
+    the UI as before, since there is no email system. Every other
+    caller (LAN, rebinding Host, production) gets the same vague
+    answer whether or not the username exists, and the token is
+    logged server-side (console + logs/app.log) where only
+    someone with host access can read it. A new token also
+    invalidates every earlier unused one, so tokens cannot
+    accumulate. For a real production deployment, replace the
+    server-side log line with an actual email-send call.
     """
+    from .lan_pairing import is_trusted_loopback
+
+    client_host = request.client.host if request and request.client else None
+    host_header = request.headers.get("host") if request else None
+    show_token = (
+        settings.ENV != "production"
+        and is_trusted_loopback(client_host, host_header))
+    vague = ForgotPasswordOut(
+        message=(
+            "If that username exists, a password reset token has "
+            "been generated. For safety it is only shown on the "
+            "computer running Sangam (server console/logs) and "
+            "expires in 30 minutes."),
+        reset_token=None,
+    )
     user = await db.scalar(select(User).where(User.username == payload.username.strip()))
+    if not show_token:
+        # Timing uniformity for LAN/rebinding/production callers:
+        # the real-user path writes a token row and logs; without
+        # a comparable burn the vague message still leaks account
+        # existence through response time (login precedent).
+        _hash_password(payload.username.strip(), _DUMMY_SALT)
     if user is None:
-        # Deliberately vague — don't reveal whether the username exists
-        return ForgotPasswordOut(
-            message="If that username exists, a password reset token would be issued.",
-            reset_token=None,
-        )
+        # Deliberately vague — don't reveal whether the username
+        # exists. In trusted-loopback development the old wording
+        # is kept; everywhere else it matches the real-user answer.
+        if show_token:
+            return ForgotPasswordOut(
+                message="If that username exists, a password reset token would be issued.",
+                reset_token=None,
+            )
+        return vague
 
     now = datetime.now(UTC)
 
-    # Purge any previously expired tokens for this user
+    # Purge expired tokens and invalidate every earlier unused
+    # one: only the newest reset token is ever live.
     result = await db.execute(
         select(PasswordResetToken).where(
-            PasswordResetToken.expires_at <= now,
             PasswordResetToken.user_id == user.id,
         )
     )
     for stale in result.scalars().all():
-        await db.delete(stale)
+        expires = stale.expires_at
+        if expires is not None and expires.tzinfo is None:
+            expires = expires.replace(tzinfo=UTC)
+        if expires is None or expires <= now or not stale.used:
+            await db.delete(stale)
     await db.commit()
 
-    raw_token = _issue_token()
+    raw_token = secrets.token_urlsafe(32)
     db.add(PasswordResetToken(
         user_id=user.id,
         token_hash=_hash_token(raw_token),
@@ -550,23 +604,17 @@ async def forgot_password(payload: ForgotPasswordIn, db: AsyncSession = Depends(
     ))
     await db.commit()
 
-    if settings.ENV == "production":
-        # Never put the token on the wire in production — only whoever can
-        # read the server's own logs should be able to see it.
+    if not show_token:
+        # Never put the token on the wire for a LAN / rebinding /
+        # production caller — only whoever can read the server's
+        # own logs should be able to see it.
         logger.warning(
             "Password reset requested for user '{username}'. Reset token "
             "(valid 30 min): {token}",
             username=user.username,
             token=raw_token,
         )
-        return ForgotPasswordOut(
-            message=(
-                "If that username exists, a password reset token has been "
-                "generated. Check the server console/logs for the token "
-                "(it expires in 30 minutes)."
-            ),
-            reset_token=None,
-        )
+        return vague
 
     return ForgotPasswordOut(
         message="Use the token below to set a new password. It expires in 30 minutes.",
