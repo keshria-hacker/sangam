@@ -86,7 +86,7 @@ def test_first_load_headroom_reclaimed():
     # reclaimed ~3.1 KB but P40-UI33 eager settings/CSS added back;
     # merged tree measures 452,364 B gz (2,636 B headroom, budget
     # unchanged). Bound trips ~2 KB before the budget.
-    assert total_gz <= 453_200  # FIX7 seam re-base: FIX7 final measured 453,064 source gz (UIUX/submit/customer + final seam); budget 455,000 unchanged, 1,936 B headroom
+    assert total_gz <= 454_950  # FIX8 seam re-base: measured 454,873 source gz after seam compaction (FIX8 hunts grew first-load past budget; trimmed back, budget 455,000 unchanged, only 127 B headroom — next growth must lazy-load or trim)
 
 
 def test_lazy_entry_points_still_wired():

@@ -189,6 +189,9 @@ export function cleanForSpeech(text) {
     .replace(/<[^>]+>/g, ' ')
     // FIX7/8-CHAT: entities spoken as words, never by name.
     .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m) => {
+      const common = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"',
+        '&apos;': "'", '&#39;': "'", '&#x27;': "'", '&nbsp;': ' ' }[m.toLowerCase()];
+      if (common !== undefined) return common;
       try {
         const t = document.createElement('textarea');
         t.innerHTML = m;

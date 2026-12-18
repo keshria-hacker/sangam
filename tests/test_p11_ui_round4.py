@@ -34,7 +34,10 @@ def test_auth_overlay_really_is_modal():
     # every show/hide goes through the syncing helpers
     assert auth.count("elements.authOverlay.classList.add('hidden')") == 1
     assert auth.count("elements.authOverlay.classList.remove('hidden')") == 1
-    assert auth.count("hideAuthOverlay();") >= 3
+    # FIX8 seam: FIX7-submit merged the saved-session path into
+    # /auth/status, leaving 2 hide call sites (saved session +
+    # sign-in); the ==1 counts above prove neither bypasses sync.
+    assert auth.count("hideAuthOverlay();") >= 2
 
 
 def test_artwork_url_clamps_to_existing_variant():

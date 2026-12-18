@@ -229,31 +229,21 @@ def show(page, feat, wait=1300):
 
 
 def report(tag, m, cls=None):
-    flags = []
-    if m["overflow"] > 1:
-        flags.append(f"OVERFLOW {m['overflow']}")
-    if m["tiny"]:
-        flags.append(f"TINY {m['tiny']}")
-    if m["truncN"]:
-        flags.append(f"TRUNC-NO-TITLE x{m['truncN']} {m['trunc']}")
-    if m["dupNames"]:
-        flags.append(f"DUP-NAMES {m['dupNames']}")
-    if m["hoverN"]:
-        flags.append(f"HOVER-ONLY x{m['hoverN']} {m['hoverOnly']}")
-    if m["scrollNoFocus"]:
-        flags.append(f"SCROLL-NO-FOCUS {m['scrollNoFocus']}")
-    if m["inputs"]:
-        flags.append(f"INPUT-SEMANTICS {m['inputs']}")
-    if m["dots"]:
-        flags.append(f"COLOUR-ONLY-DOT {m['dots']}")
-    if m["sem"]:
-        flags.append(f"SEMANTICS {m['sem']}")
-    if m["links"]:
-        flags.append(f"LINK-NO-UNDERLINE {m['links']}")
-    if m["clipped"]:
-        flags.append(f"CLIPPED {m['clipped']}")
-    if cls and cls["cls"] > 0.1:
-        flags.append(f"CLS {cls}")
+    checks = [
+        (m["overflow"] > 1, f"OVERFLOW {m['overflow']}"),
+        (m["tiny"], f"TINY {m['tiny']}"),
+        (m["truncN"], f"TRUNC-NO-TITLE x{m['truncN']} {m['trunc']}"),
+        (m["dupNames"], f"DUP-NAMES {m['dupNames']}"),
+        (m["hoverN"], f"HOVER-ONLY x{m['hoverN']} {m['hoverOnly']}"),
+        (m["scrollNoFocus"], f"SCROLL-NO-FOCUS {m['scrollNoFocus']}"),
+        (m["inputs"], f"INPUT-SEMANTICS {m['inputs']}"),
+        (m["dots"], f"COLOUR-ONLY-DOT {m['dots']}"),
+        (m["sem"], f"SEMANTICS {m['sem']}"),
+        (m["links"], f"LINK-NO-UNDERLINE {m['links']}"),
+        (m["clipped"], f"CLIPPED {m['clipped']}"),
+        (cls and cls["cls"] > 0.1, f"CLS {cls}"),
+    ]
+    flags = [text for hit, text in checks if hit]
     print(f"[{tag}] title={m['title']!r} small={m['smallN']} {m['small'][:4]}"
           + (f" cls={cls['cls']}({cls['n']})" if cls else ""))
     for f in flags:
@@ -566,32 +556,31 @@ def main():
                    VOICE_TTS_ENGINE="none", VOICE_STT_ENGINE="none",
                    IMAGE_GEN_ENGINE="none")
         Path("/dev/shm/f8ui").mkdir(parents=True, exist_ok=True)
-        log = Path("/dev/shm/f8ui/backend.log").open("w")
-        proc = subprocess.Popen(
-            [sys.executable, "-u", "-c", BOOT.format(port=port)],
-            cwd=bcwd, env=env, stdout=log, stderr=subprocess.STDOUT)
-        try:
-            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-            deadline = time.monotonic() + 120
-            while time.monotonic() < deadline:
-                if proc.poll() is not None:
-                    raise RuntimeError(f"backend exited {proc.returncode}")
-                try:
-                    with opener.open(burl + "/api/health", timeout=1) as r:
-                        if r.status == 200:
-                            break
-                except Exception:
-                    time.sleep(0.5)
-            else:
-                raise RuntimeError("startup timeout")
-            run(furl, burl)
-        finally:
-            if proc.poll() is None:
-                proc.terminate()
-                with suppress(subprocess.TimeoutExpired):
-                    proc.wait(timeout=10)
-            log.close()
-            frontend.shutdown()
+        with Path("/dev/shm/f8ui/backend.log").open("w", encoding="utf-8") as log:
+            proc = subprocess.Popen(
+                [sys.executable, "-u", "-c", BOOT.format(port=port)],
+                cwd=bcwd, env=env, stdout=log, stderr=subprocess.STDOUT)
+            try:
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                deadline = time.monotonic() + 120
+                while time.monotonic() < deadline:
+                    if proc.poll() is not None:
+                        raise RuntimeError(f"backend exited {proc.returncode}")
+                    try:
+                        with opener.open(burl + "/api/health", timeout=1) as r:
+                            if r.status == 200:
+                                break
+                    except Exception:
+                        time.sleep(0.5)
+                else:
+                    raise RuntimeError("startup timeout")
+                run(furl, burl)
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    with suppress(subprocess.TimeoutExpired):
+                        proc.wait(timeout=10)
+                frontend.shutdown()
 
 
 if __name__ == "__main__":

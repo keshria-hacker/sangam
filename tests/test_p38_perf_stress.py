@@ -216,7 +216,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # router (FIX5-SEC); paths/tables unchanged, only that
     # operation's auth param left; fix5 route descriptions grew.
     assert hashlib.sha256(blob).hexdigest() == (
-        "ecf2535fb4324c4ec291f106c128990f5a2e9e6a84c5bd2d325cc3ecc9d35ca7")  # FIX7 seam re-base: structural diff vs base is only the change-password description (credential revocation) on /api + /api/v1; paths 2,374 unchanged
+        "eb8bdfcf94f1c36e0fca448d876d5ba14a65b91c5bb985f13c7b1cb10a1c4f89")  # FIX8 seam re-base: FIX7-customer schema fields (NoteIn.content, AuthStatusOut session fields + Authorization header) landed after the FIX7 pin; FIX8 skills descriptions restored, spec byte-identical to FIX7-final tree; paths 2,374 unchanged
     assert len(Base.metadata.tables) == 188
 
 

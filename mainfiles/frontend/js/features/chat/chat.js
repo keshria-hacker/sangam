@@ -2412,20 +2412,18 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const startedAt = Date.now();
     scrollToBottom(true);
     let failed = null;
+    const tune = workspaceTune?.read(); // FIX8-CHAT: Tune honoured here
     try {
       const response = await apiFetch('/chat/temporary/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: model.id,
-          // FIX8-CHAT: Tune was silently ignored here.
           temperature: canAdjustTemperature(model,
-            workspaceTune?.read().effort ?? getReasoningEffort())
-            ? (workspaceTune?.read().temperature ?? getTemperature())
-            : null,
+            tune?.effort ?? getReasoningEffort())
+            ? (tune?.temperature ?? getTemperature()) : null,
           max_tokens: replyLimitForModel(model,
-            workspaceTune?.read().tokens
-              ?? (isPinned ? getMaxTokens() : 'auto')),
+            tune?.tokens ?? (isPinned ? getMaxTokens() : 'auto')),
           messages: getMessages().slice(0, -1).slice(-200)
             .filter(({ role, content }) => (role === 'user' || role === 'assistant')
               && typeof content === 'string' && content.trim())
@@ -2950,27 +2948,20 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const text = draft.trim();
     const files = getAttachedFiles();
     const source = projectSource;
-    // FIX8-CHAT: temporary chat must never write/read outside
-    // itself — instant note/reminder/timer, spoken-replies
-    // setting, undo, what-needs-me, /spec and open-surface all
-    // escaped the no-save promise. Refuse plainly, keep the
-    // draft; read-only instant commands (stop/time/calculate)
-    // still work.
-    if (temporaryMode && text && files.length === 0 && !source) {
-      const writesOutside = /^(?:hey\s+)?(?:sangam[,!\s]+)?(?:please\s+)?(?:(?:make|take|create|save) a note|take note|note(?: that)?\b|remember that|remind me\b|(?:set (?:a )?timer|timer) for\b|undo\b|what needs (?:me|my attention)|anything need me|does anything need me|what happened|status digest|(?:turn (?:on|off) )?spoken replies(?: (?:on|off))?|speak replies|mute replies|(?:speak|read|stop speaking|stop reading|don't speak|do not speak) (?:replies|responses|answers))/i
-        .test(text);
-      let blocked = writesOutside || /^\/spec(\s|$)/.test(text);
+    // FIX8-CHAT: temporary chat never writes/reads outside itself;
+    // refuse plainly, keep the draft (read-only commands still work).
+    if (temporaryMode && text && !files.length && !source) {
+      let blocked = /^(?:hey\s+)?(?:sangam[,!\s]+)?(?:please\s+)?(?:(?:make|take|create|save) a note|take note|note(?: that)?\b|remember that|remind me\b|(?:set (?:a )?)?timer for\b|undo\b|what needs (?:me|my attention)|(?:anything|does anything) need me|what happened|status digest|(?:turn (?:on|off) )?spoken replies(?: (?:on|off))?|speak replies|mute replies|(?:speak|read|stop speaking|stop reading|don't speak|do not speak) (?:replies|responses|answers))/i
+        .test(text) || /^\/spec(\s|$)/.test(text);
       if (!blocked) {
         try {
-          const surfaceActions = await import('./surface_actions.js');
-          blocked = Boolean(surfaceActions.parseOpenIntent(text));
+          const { parseOpenIntent } = await import('./surface_actions.js');
+          blocked = Boolean(parseOpenIntent(text));
         } catch { /* pre-routing must never block sending */ }
       }
       if (blocked) {
         showToast({ type: 'info', title: 'Temporary chat is not saved',
-          message: 'That command would save, read or open something '
-            + 'outside this temporary chat. Turn Temporary off to use '
-            + 'it — your draft is kept.' });
+          message: 'That would save or open something outside this temporary chat. Turn Temporary off to use it — your draft is kept.' });
         return;
       }
     }
