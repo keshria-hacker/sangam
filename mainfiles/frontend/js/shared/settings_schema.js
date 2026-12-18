@@ -84,7 +84,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'codeTheme', label: 'Code theme', description: 'Color scheme for syntax highlighting.', type: 'select',
     options: [{ v: 'auto', l: 'Follow app theme' }, { v: 'github', l: 'GitHub light' }, { v: 'github-dark', l: 'GitHub dark' }],
     default: 'auto', category: 'appearance' },
-  { key: 'customThemeTokens', label: 'Custom theme tokens', description: 'Theme token overrides as JSON (token → value, e.g. {"--accent": "#2F6FB3"}). The Appearance section below is the easier way to edit these.', type: 'string',
+  { key: 'customThemeTokens', label: 'Custom colours (advanced)', description: 'Colour values written by hand as JSON (theme tokens, e.g. {"--accent": "#2F6FB3"}). The Appearance section below is the easier way to change colours.', type: 'string',
     default: '{}', category: 'appearance' },
   { key: 'savedThemes', label: 'Saved themes', description: 'Named saved themes as JSON ({"version": 1, "themes": [...]}). The Appearance section below is the easier way to edit these.', type: 'string',
     default: '{"version":1,"themes":[]}', category: 'appearance' },
@@ -280,7 +280,7 @@ export const SETTINGS_SCHEMA = [
     options: [{ v: 'auto', l: 'Auto' }, { v: '512', l: '512' }, { v: '1024', l: '1,024' },
               { v: '2048', l: '2,048' }, { v: '4096', l: '4,096' }, { v: '8192', l: '8,192' }],
     default: 'auto', category: 'chat' },
-  { key: 'routingRules', label: 'Routing rules', description: 'Keyword → model mappings (JSON array). The Routing rules section below is the easier way to edit these.', type: 'string',
+  { key: 'routingRules', label: 'Which model answers what (advanced)', description: 'Rules that send messages with certain words to a chosen model (routing rules, written as JSON). The section below is the easier way to edit these.', type: 'string',
     default: '[]', category: 'models' },
   { key: 'modelCombos', label: 'Model combos', description: 'Named model chains (JSON array). The Combos section below is the easier way to edit these.', type: 'string',
     default: '[]', category: 'models' },
@@ -290,15 +290,15 @@ export const SETTINGS_SCHEMA = [
     default: '{}', category: 'models' },
   { key: 'routingCostCapUsd', label: 'Per-run cost cap', description: 'Max estimated USD per run for routing selection. The cap excludes models whose estimated run cost exceeds it from preset selection; 0 = no limit.', type: 'number',
     default: 0, min: 0, max: 100, category: 'models' },
-  { key: 'contextCompression', label: 'Lossless context compression', description: 'Shrink large tool output and repeated blocks before sending (dedup, tabular JSON, command-aware truncation with a raw-retrieve marker). Exactly reversible; off by default. Savings show in Routes.', type: 'boolean',
+  { key: 'contextCompression', label: 'Shrink long tool output before sending', description: 'Makes very large tool results and repeated blocks smaller before they go to the model, without losing anything (lossless context compression). Off by default. Savings show in Routes.', type: 'boolean',
     default: false, category: 'models' },
-  { key: 'responseCache', label: 'Exact-match response cache', description: 'Reuse the stored reply for an identical deterministic request (temperature 0, no tools) instead of calling the provider again. Off by default.', type: 'boolean',
+  { key: 'responseCache', label: 'Reuse an identical reply', description: 'When you ask exactly the same thing in exactly the same way, Sangam can reuse the stored reply instead of asking the model again (response cache). Off by default.', type: 'boolean',
     default: false, category: 'models' },
-  { key: 'responseCacheTtlMinutes', label: 'Response cache lifetime (minutes)', description: 'How long an exact-match cached reply stays usable.', type: 'number',
+  { key: 'responseCacheTtlMinutes', label: 'How long a reused reply stays fresh (minutes)', description: 'How long a stored identical reply can be reused.', type: 'number',
     default: 60, min: 1, max: 10080, category: 'models' },
-  { key: 'promptCacheAffinity', label: 'Prompt-cache affinity', description: 'Send a stable prompt-cache key / cache breakpoint where the provider supports it, and prefer the model that already warmed this conversation prefix on fallback.', type: 'boolean',
+  { key: 'promptCacheAffinity', label: 'Keep the same model for a conversation', description: 'Where the provider supports it, Sangam reuses the part of the conversation it already sent (prompt cache) and prefers the model that already knows this chat. This can make replies faster and cheaper.', type: 'boolean',
     default: true, category: 'models' },
-  { key: 'contextRelay', label: 'Context relay on fallback', description: 'When a reply switches model mid-conversation, hand the new model a compact summary of the conversation so far.', type: 'boolean',
+  { key: 'contextRelay', label: 'Brief the new model when switching', description: 'When a reply switches model mid-conversation, Sangam hands the new model a short summary of the conversation so far (context relay), so it does not start cold.', type: 'boolean',
     default: true, category: 'models' },
   // REF-4 (D-REF-12): the Thinking block control is a 3-way select that
   // shares the Tune popover's store (localStorage 'sangam:thinking-display'
@@ -342,7 +342,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'webSearchMaxResults', label: 'Results per search', description: 'Maximum number of sources to use for a web search.', type: 'number',
     default: 5, min: 1, max: 10, category: 'research' },
   // P3-27: pixel RAG — read thin pages as screenshot tiles (off by default).
-  { key: 'pixelRagEnabled', label: 'Pixel RAG (screenshot reading)', description: 'When a research source\'s extracted text is thin, render the page in the headless browser and let the vision model read the table or layout from the screenshot.', type: 'boolean',
+  { key: 'pixelRagEnabled', label: 'Read thin pages as screenshots', description: 'When a research page gives Sangam very little text, it takes a screenshot and lets a vision model read the table or layout from the picture (Pixel RAG).', type: 'boolean',
     default: false, category: 'research' },
 
   // ---- Voice ----

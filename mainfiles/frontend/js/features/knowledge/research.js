@@ -16,7 +16,7 @@ function markInvalid(field) {
 const PROVIDER_LABELS = new Map([['duckduckgo', 'DuckDuckGo'], ['brave', 'Brave Search'], ['tavily', 'Tavily']]);
 
 export const RESEARCH_RECIPIENT_DISCLOSURE = `
-  <p class="settings-hint" data-search-provider aria-live="polite">Checking the web search provider…</p>
+  <p class="settings-hint" data-search-provider aria-live="polite">Checking which search service will receive your question…</p>
   <button type="button" class="btn-secondary btn-sm" data-search-refresh hidden>Refresh search setup</button>`;
 
 export function wireResearchRecipient(form, { manualTest = false } = {}) {
@@ -26,7 +26,9 @@ export function wireResearchRecipient(form, { manualTest = false } = {}) {
   let recipient = null;
   let pending = false;
   let refreshRevision = 0;
-  const sync = () => { run.disabled = pending || !recipient; };
+  const sync = () => { run.disabled = pending || !recipient;
+    run.title = pending ? 'Research is already running'
+      : !recipient ? 'Web search must be on first — see the note above' : ''; };
 
   async function refresh() {
     const revision = ++refreshRevision;
@@ -34,7 +36,7 @@ export function wireResearchRecipient(form, { manualTest = false } = {}) {
     recipient = null;
     sync();
     retry.disabled = true;
-    status.textContent = 'Checking the web search provider…';
+    status.textContent = 'Checking which search service will receive your question…';
     try {
       const data = await (await apiGet('/research/search-provider')).json();
       if (!form.isConnected || revision !== refreshRevision) return;
@@ -48,7 +50,7 @@ export function wireResearchRecipient(form, { manualTest = false } = {}) {
         status.textContent = 'Web search is off. Enable it in Research settings to run a new search.';
       }
     } catch {
-      if (form.isConnected && revision === refreshRevision) status.textContent = 'Could not check the web search provider.';
+      if (form.isConnected && revision === refreshRevision) status.textContent = 'Could not check the search service. Try Refresh search setup.';
     } finally {
       if (form.isConnected && revision === refreshRevision) {
         retry.hidden = Boolean(recipient);
@@ -73,7 +75,8 @@ export function wireResearchRecipient(form, { manualTest = false } = {}) {
 export async function renderResearchWorkspace(body) {
   body.innerHTML = `
     <section class="library">
-      <p class="settings-hint">Start a research report and browse research jobs, sources and cited notes.</p>
+      <h3>Research</h3>
+      <p class="settings-hint">Ask a question, and Sangam searches the web and writes a report with sources you can check.</p>
       <form class="field-stack" data-research-form>
         <label>Research question <textarea class="provider-key-input" rows="3" maxlength="2000" required></textarea></label>
         <fieldset data-depth-fieldset>
@@ -81,7 +84,7 @@ export async function renderResearchWorkspace(body) {
           <label><input type="radio" name="research-depth" value="speed"> Speed</label>
           <label><input type="radio" name="research-depth" value="balanced" checked> Balanced</label>
           <label><input type="radio" name="research-depth" value="deep"> Deep</label>
-          <span class="settings-hint" data-depth-hint>Speed: 2 questions, up to 3 results each, 4 pages read, summary report. Balanced: 4 questions, up to 5 results each, 10 pages read, full report. Deep: 6 questions, up to 8 results each, 20 pages read, recursive tree, full report.</span>
+          <span class="settings-hint" data-depth-hint>Speed: 2 questions, up to 3 results each, 4 pages read, summary report. Balanced: 4 questions, up to 5 results each, 10 pages read, full report. Deep: 6 questions, up to 8 results each, 20 pages read, follow-up searches where needed, full report.</span>
         </fieldset>
         <label>Source focus <select class="provider-key-input" data-focus>
           <option value="web" selected>All web</option>
@@ -89,20 +92,20 @@ export async function renderResearchWorkspace(body) {
           <option value="academic">Academic</option>
           <option value="news">News</option>
           <option value="docs">Docs</option>
-        </select><span class="settings-hint">Biases the search queries toward that kind of source. It is still ordinary web search, not a special index.</span></label>
+        </select><span class="settings-hint">Steers the search toward that kind of source. It is still ordinary web search.</span></label>
         <p class="settings-hint" data-clarify aria-live="polite"></p>
-        <label>Limit to domains (optional) <input type="text" class="provider-key-input" data-domains placeholder="example.com, docs.example.com" maxlength="500"><span class="settings-hint">Comma-separated bare domains. Only results from these sites are read; a bad domain is rejected, not ignored. Leave empty to search all web.</span></label>
-        <label><input type="checkbox" data-pixel-read> Read thin pages as screenshots <span class="settings-hint">When a source's extracted text is thin, render the page in the headless browser and let the vision model read the table or layout from the screenshot. Requires Pixel RAG in Research settings.</span></label>
+        <label>Only these websites (optional) <input type="text" class="provider-key-input" data-domains placeholder="example.com, docs.example.com" maxlength="500"><span class="settings-hint">Website names separated by commas, like example.com. Only these sites are read; a name Sangam cannot use is reported, not ignored. Leave empty to search the whole web.</span></label>
+        <label><input type="checkbox" data-pixel-read> Read thin pages as screenshots <span class="settings-hint">When a page gives Sangam very little text, it takes a screenshot and reads the table or layout from the picture. Turn this on in Settings, Research first.</span></label>
         ${RESEARCH_RECIPIENT_DISCLOSURE}
         <button type="submit" class="btn-primary" disabled>Run research</button>
         <button type="button" class="btn-secondary" data-review-plan>Review the plan first</button>
         <span class="settings-hint">See the searches first — edit, note, or skip any of them before anything runs.</span>
       </form>
       <label>Search past research <input type="search" class="provider-key-input" data-jobs-search maxlength="200" placeholder="Search question, report, or source…"></label>
-      <label>Recent research <select class="provider-key-input" data-jobs><option value="">Choose a job</option></select></label>
+      <label>Recent research <select class="provider-key-input" data-jobs><option value="">Choose past research</option></select></label>
       <button type="button" class="btn-secondary btn-sm" data-jobs-more hidden>Load older research</button>
       <span class="settings-hint" data-jobs-status role="status"></span>
-      <button type="button" class="btn-secondary btn-sm" data-jobs-delete disabled>Delete chosen research</button>
+      <button type="button" class="btn-secondary btn-sm" data-jobs-delete disabled title="Choose past research first">Delete chosen research</button>
       <button type="button" class="btn-secondary btn-sm" data-jobs-retry hidden>Try loading research history again</button>
       <p role="status"></p>
       <section data-results aria-label="Research results"></section>

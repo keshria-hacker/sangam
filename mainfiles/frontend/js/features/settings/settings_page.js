@@ -586,15 +586,15 @@ export function renderSettingsPage(bodyEl) {
         <div class="sp-header">
           <h2 id="spTitle">General</h2>
           <div class="sp-actions">
-            <button class="btn-secondary btn-sm" id="spExport" type="button" title="Download settings as JSON"><i class="fa-solid fa-download" aria-hidden="true"></i> Export</button>
-            <button class="btn-secondary btn-sm" id="spImportBtn" type="button" title="Import settings from JSON"><i class="fa-solid fa-upload" aria-hidden="true"></i> Import</button>
+            <button class="btn-secondary btn-sm" id="spExport" type="button" title="Download a copy of your settings (JSON file)"><i class="fa-solid fa-download" aria-hidden="true"></i> Export settings</button>
+            <button class="btn-secondary btn-sm" id="spImportBtn" type="button" title="Bring back settings from a copy you exported"><i class="fa-solid fa-upload" aria-hidden="true"></i> Import settings</button>
             <input type="file" id="spImportFile" accept="application/json" hidden>
             <button class="btn-secondary btn-sm sp-danger" id="spResetAll" type="button" title="Reset all settings to their defaults"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset all settings</button>
           </div>
         </div>
         <div class="sp-save-row">
           <p id="spSaveStatus" role="status" tabindex="-1"></p>
-          <button type="button" class="btn-secondary btn-sm" id="spRetrySave" hidden>Retry save</button>
+          <button type="button" class="btn-secondary btn-sm" id="spRetrySave" hidden>Try saving again</button>
         </div>
         <p id="spSearchStatus" class="sr-only" role="status"></p>
         <div class="sp-list" id="spList"></div>

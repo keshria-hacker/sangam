@@ -237,7 +237,7 @@ function renderTab(bodyEl, state) {
   const wrap = document.createElement('div');
   host.replaceChildren(wrap);
   if (needsExtensions && state.loading) {
-    wrap.innerHTML = '<p class="settings-hint">Loading…</p>';
+    wrap.innerHTML = '<p class="settings-hint" role="status">Loading the library…</p>';
   } else if (needsExtensions && state.loadError) {
     const error = document.createElement('p');
     error.className = 'settings-hint';
@@ -404,7 +404,7 @@ function renderSkills(wrap, state) {
       <label>Search skills <input type="search" class="provider-key-input" data-search-skills placeholder="Search skills…" aria-label="Search skills"></label>
       <span class="settings-hint" role="status" data-search-status></span>
     </div>
-    <div class="lib-grid" id="libSkillList"><p class="settings-hint">Loading skills…</p></div>
+    <div class="lib-grid" id="libSkillList"><p class="settings-hint" role="status">Loading skills…</p></div>
     <details class="sg-panel sg-panel-collapse" id="libNewSkill">
       <summary>New skill</summary>
       <div class="field-stack">
@@ -419,7 +419,7 @@ function renderSkills(wrap, state) {
     <div class="lib-section" id="libSkillProposals">
       <h3><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> Extracted skill proposals</h3>
       <p class="settings-hint">Patterns proposed from finished team runs. Approving only drafts the skill file.</p>
-      <div id="libProposalList"><p class="settings-hint">Loading proposals…</p></div>
+      <div id="libProposalList"><p class="settings-hint" role="status">Loading proposals…</p></div>
     </div>
     <div class="lib-section">
       <h3><i class="fa-solid fa-file-import" aria-hidden="true"></i> Imported drafts</h3>
@@ -427,14 +427,14 @@ function renderSkills(wrap, state) {
     </div>
     <div class="lib-section" id="libSkillsV2">
       <h3><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Skill recommendations and repository inventory</h3>
-      <div id="libRecommend" class="lib-section"><p class="settings-hint">Loading recommendations…</p></div>
+      <div id="libRecommend" class="lib-section"><p class="settings-hint" role="status">Loading recommendations…</p></div>
       <div id="libStackSuggest" class="lib-section">
         <h4>Suggested skills for this workspace</h4>
         <p class="settings-hint">Suggest-only — nothing installs until you click Install.</p>
         <button class="btn-secondary btn-sm" id="libStackDetectBtn" type="button">Check my tools</button>
         <div id="libStackResult" role="status"></div>
       </div>
-      <div id="libDiscovery" class="lib-section"><p class="settings-hint">Loading discovered skills…</p></div>
+      <div id="libDiscovery" class="lib-section"><p class="settings-hint" role="status">Loading discovered skills…</p></div>
       <details class="advanced-section" data-lib-advanced>
         <summary>Advanced skill tools</summary>
         <div class="lib-section">
@@ -633,7 +633,7 @@ function wireSkillCardActions(card, skillId) {
     const selected = ++revision;
     const isCurrent = () => detail.isConnected && selected === revision;
     detail.setAttribute('aria-busy', 'true');
-    detail.innerHTML = '<p class="settings-hint">Loading…</p>';
+    detail.innerHTML = '<p class="settings-hint" role="status">Loading details…</p>';
     try {
       const data = await (await apiFetch(path)).json();
       if (!isCurrent()) return;
@@ -651,7 +651,7 @@ function wireSkillCardActions(card, skillId) {
               ${risks.map((r) => `<li class="lib-risk-${r.level}"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${escapeHtml(r.msg)}</li>`).join('')}
             </ul>` : '<p class="settings-hint">No risks detected.</p>'}
           <h4>Server-side scan</h4>
-          <div data-server-scan><p class="settings-hint">Loading server scan…</p></div>
+          <div data-server-scan><p class="settings-hint" role="status">Checking this skill on the server…</p></div>
           <h4>Version pin</h4>
           <div class="lib-version-pin">
             <input class="provider-key-input" data-pin-version data-version-input placeholder="Pin version (e.g. 1.2.0)" aria-label="Skill pin version">
@@ -943,7 +943,7 @@ function skillCardHtml(c, discoverById) {
       <div class="lib-card-head"><strong>${escapeHtml(c.name)}</strong>${kindBadge(c.cat || 'skill')}</div>
       <p class="lib-desc" title="${escapeHtml(c.desc || '')}">${escapeHtml(c.desc || 'No description.')}</p>
       ${statusLine}
-      <p class="settings-hint" data-lock-status>Loading lock status…</p>
+      <p class="settings-hint" data-lock-status role="status">Checking which skills are locked…</p>
       <div class="lib-card-foot">
         <span class="settings-hint">v${escapeHtml(c.ext?.version || c.version || '?')}</span>
         <button class="btn-secondary btn-sm" data-preview data-skill-action type="button" aria-expanded="false" aria-label="Preview ${escapeHtml(c.name)}">Preview</button>
@@ -1011,8 +1011,8 @@ function renderDiscoverySummary(discEl, { skills, packs, discovery, discoveryFai
   const orphans = list.filter((s) => !skillIds.has(s.id) && !packMemberIds.has(s.id));
   const statusLabel = (s) => {
     if (s.status === 'loaded') return 'Loaded';
-    if (s.status === 'unparseable') return `Unparseable: ${s.reason || 'registry parser rejected the file'}`;
-    return s.pack ? `Available in pack ${s.pack} — enable to load` : 'Available — not loaded';
+    if (s.status === 'unparseable') return `Could not be read: ${s.reason || 'the file is not in a form Sangam can use'}`;
+    return s.pack ? `In the ${s.pack} pack — enable the pack to use it` : 'Available — not switched on';
   };
   discEl.innerHTML = `
     <h4>Discovered in this repository</h4>
@@ -1024,9 +1024,9 @@ function renderDiscoverySummary(discEl, { skills, packs, discovery, discoveryFai
           <p class="lib-desc" title="${escapeHtml(s.description || '')}">${escapeHtml(s.description || '')}</p>
           <p class="settings-hint">${escapeHtml(s.origin === 'pack' ? `Pack: ${s.pack || ''}` : s.origin === 'cooking' ? 'External cooking workspace' : 'Built-in')}</p>
           <p class="settings-hint">${escapeHtml(statusLabel(s))}</p>
-          <p class="settings-hint">License: ${escapeHtml(s.license || 'UNKNOWN')}</p>
+          <p class="settings-hint">Licence: ${escapeHtml(s.license || 'not stated')}</p>
           <div class="lib-card-foot">
-            ${s.status === 'discovered' && s.pack ? `<button class="btn-secondary btn-sm" type="button" data-discover-enable="${escapeHtml(s.pack)}">Enable pack ${escapeHtml(s.pack)}</button>` : ''}
+            ${s.status === 'discovered' && s.pack ? `<button class="btn-secondary btn-sm" type="button" data-discover-enable="${escapeHtml(s.pack)}" aria-label="Enable the ${escapeHtml(s.pack)} skill pack">Enable pack ${escapeHtml(s.pack)}</button>` : ''}
           </div>
         </div>`).join('')}
     </div>` : ''}
@@ -1406,7 +1406,7 @@ function capabilityControl(ext, state) {
       <button type="button" class="btn-secondary btn-sm" data-lib-features-link data-card-link aria-label="Manage ${escapeHtml(plainExtensionName(ext.name))} in Settings, Features">Settings → Features</button>`;
   }
   return `<span class="lib-status on">Always on</span>
-    <span class="settings-hint">Not toggleable</span>`;
+    <span class="settings-hint">Always available</span>`;
 }
 
 /** Re-read the enforced flag state into the visible capability statuses. */
@@ -1468,6 +1468,8 @@ function renderExtensions(wrap, state) {
   const shown = extensions.filter((e) => (kindFilter === 'all' || e.kind === kindFilter)
     && (!q || `${e.name} ${e.kind} ${e.description || ''}`.toLowerCase().includes(q)));
   wrap.innerHTML = `
+    <h3>Extensions</h3>
+    <p class="settings-hint">Extra abilities Sangam can use. Switch one off and it stops being offered; nothing is deleted.</p>
     <div class="sg-toolbar">
       <input type="search" class="provider-key-input flex-1" data-ext-search
         placeholder="Search extensions…" aria-label="Search extensions"
@@ -1899,7 +1901,7 @@ function renderReference(wrap, state) {
     const q = input.value.trim();
     // P45-UI38: shown entries stay while reloading; blanking to
     // Loading then failing read as an empty catalogue.
-    if (!loadedOnce) list.innerHTML = '<p class="settings-hint">Loading…</p>';
+    if (!loadedOnce) list.innerHTML = '<p class="settings-hint" role="status">Loading the catalogue…</p>';
     try {
       const data = await (await apiFetch(`/knowledge/catalogue?q=${encodeURIComponent(q)}`)).json();
       if (!wrap.isConnected || seq !== catalogueSeq) return;
@@ -1946,7 +1948,7 @@ function renderToolCatalog(wrap) {
   section.className = 'lib-section';
   section.innerHTML = `
     <h3>Tool catalog</h3>
-    <p class="settings-hint" data-catalog-meta>Loading…</p>
+    <p class="settings-hint" data-catalog-meta role="status">Loading the catalogue…</p>
     <div class="kn-mem-controls">
       <input type="search" enterkeyhint="search" class="provider-key-input flex-1" data-catalog-q
         placeholder="Search tools…" aria-label="Tool catalog search">
@@ -1961,7 +1963,7 @@ function renderToolCatalog(wrap) {
   let catalogLoaded = false;
   const draw = () => {
     if (!catalogLoaded) {
-      list.innerHTML = '<p class="settings-hint">Loading…</p>';
+      list.innerHTML = '<p class="settings-hint" role="status">Loading the catalogue…</p>';
       return;
     }
     const q = input.value.trim().toLowerCase();
@@ -2031,7 +2033,7 @@ function renderTemplates(wrap) {
       </div>
     </div>`;
   wrap.innerHTML = `
-    <div class="lib-section" id="libMyPrompts"><h3>My prompts</h3><div class="loading">Loading…</div></div>
+    <div class="lib-section" id="libMyPrompts"><h3>My prompts</h3><div class="loading" role="status">Loading your prompts…</div></div>
     <div class="lib-section"><h3>Document templates</h3>
       <div class="lib-grid">${ARTIFACT_TEMPLATES.map(card).join('')}</div></div>
     <div class="lib-section"><h3>Prompt templates</h3>
