@@ -189,7 +189,8 @@ class Hive:
     def _create_agent_locked(self, agent_id: str, role: str, cwd: str = "",
                              session: str = "", identity: str = "") -> AgentRecord:
         agent_id = (agent_id or "").strip()
-        if not agent_id or "/" in agent_id or "\\" in agent_id or agent_id in (".", ".."):
+        if (not agent_id or len(agent_id) > 200 or "/" in agent_id
+                or "\\" in agent_id or agent_id in (".", "..")):
             raise ValueError("agent_id must be a plain, non-empty name")
         registry = self.load_registry()
         if agent_id in registry:
@@ -235,7 +236,15 @@ class Hive:
     # ------------------------------------------------------------- mailboxes
 
     def _agent_dir(self, agent_id: str) -> Path:
-        return self.agents_dir / agent_id
+        # FIX6-BB BB6-2: an unchecked id reached the filesystem whole —
+        # a 300-char id raised ENAMETOOLONG past the inbox/outbox
+        # routes (500), and a slash/dotdot id could point the mailbox
+        # outside agents_dir. Same plain-name rule as create_agent.
+        name = (agent_id or "").strip()
+        if (not name or len(name) > 200 or "/" in name or "\\" in name
+                or name in (".", "..") or "\x00" in name):
+            raise ValueError("agent_id must be a plain, non-empty name")
+        return self.agents_dir / name
 
     def send_message(self, sender: str, recipient: str, subject: str, body: str,
                      reply_expected: bool = False, broadcast: bool = False) -> HiveMessage:

@@ -141,6 +141,28 @@
 - Tests: new `test_fix6_security.py` 12 passed; affected
   subsets 7 + 56 + 99 + 48 + 28 passed (isolated
   `/dev/shm/f6sec`); no full-suite claim.
+## Fix-and-perfect round 6 — FIX6-BB white/black-box sweep (2026-12-18)
+- Phases stopped, no new features/tools/settings, counts 729/4/0,
+  local only, no push. Record `docs/planning/fix6/FIX6-BB.md`.
+- White box: unauthenticated 2,716 ops 0 5xx; authenticated GET
+  982 (only deliberate Ollama-unreachable 503); query fuzz 1,638;
+  path fuzz 1,212; schema-mutation fuzz 13,422 over all mutating
+  ops 0 5xx; sentinel password/key never leaked (masked read-back
+  only); owner scoping clean across chats/notebooks/artifacts/
+  automations/workflows/projects (cross-user 404, no list leaks).
+- Black box: 216 opens (fresh+filled, desktop 1280, mobile
+  360/390/430, all 36 destinations) 0 flagged, journeys 9/9.
+  QR pairing lifecycle PASS end-to-end with simulated LAN
+  (honest virtual-adapter 409 verified first; claim exactly once,
+  revoke → 401). Real mini local model (`qwen2.5:0.5b`) chat
+  A-to-Z PASS incl. persistence, early-close health, plain
+  bad-model error; timings load-polluted, no speed claim.
+- Defects fixed (3): worktree-list non-repo 500 → plain 422
+  (BB6-1); hive inbox/outbox 500 on over-long/traversal agent id
+  → plain-name guard, 404/422 (BB6-2); SPA fallback bare 500 on
+  over-long path → index/404 (BB6-3). Regression
+  `tests/test_fix6_blackbox.py` 5 passed, neighbours 34 passed
+  isolated. No zero-defect claim; owner retest pending.
 
 ## Fix-and-perfect round 5 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice 45, Jarvis 36, screens 11 groups,
