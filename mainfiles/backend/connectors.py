@@ -230,7 +230,16 @@ def authorize_url(definition: ConnectorDefinition, redirect_uri: str, state: str
     }
     if definition.scopes:
         params[definition.scope_param] = " ".join(definition.scopes)
-    return f"{definition.authorize_url}?{urlencode(params)}"
+    # FIX14-BACKEND: an authorize_url already carrying a query or
+    # fragment got "?client_id=..." appended after it, so the
+    # provider never saw state/client_id. Merge properly.
+    from urllib.parse import parse_qsl, urlparse, urlunparse
+
+    parsed = urlparse(definition.authorize_url)
+    merged = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    merged.update(params)
+    return urlunparse(parsed._replace(
+        query=urlencode(merged), fragment=""))
 
 
 # ---------------------------------------------------------------------------
@@ -282,7 +291,11 @@ def _manifest_errors(data: object) -> list[str]:
         # http or credential-bearing URL must never be
         # registrable, even by the owner pasting a manifest.
         host = (parsed.hostname or "") if parsed else ""
-        loopback = host in ("localhost", "::1") or host.startswith("127.")
+        # FIX14-BACKEND: "127." prefix accepted 127.0.0.1.evil.example
+        # as loopback (the token exchange refused it later, but the
+        # authorize redirect still went there). Exact loopback only,
+        # matching resolve_configured_url.
+        loopback = host in ("localhost", "127.0.0.1", "::1")
         if parsed is None or not parsed.netloc \
                 or parsed.username or parsed.password \
                 or not (parsed.scheme == "https"

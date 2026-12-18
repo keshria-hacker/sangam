@@ -268,3 +268,41 @@ def test_crew_and_verification_diff_secret_and_symlink(tmp_path):
     assert "TOPSECRET" not in verify["diff"]
     assert "OUTSIDESECRET" not in verify["diff"]
     assert "a.txt" in verify["diff"]
+
+
+# --------------------------------- 6. import surrogates / connectors
+def test_foreign_import_lone_surrogates_import_cleanly():
+    from backend.foreign_chat_import import parse_foreign_export
+
+    data = json.dumps([{"chat_messages": [
+        {"sender": "human", "text": "hi\ud800 there"}]}]).encode()
+    result = parse_foreign_export(data)
+    message = result.conversations[0].messages[0]
+    assert message.content == "hi� there"
+    assert result.conversations[0].fingerprint  # no UnicodeEncodeError
+
+
+def test_connector_manifest_loopback_and_authorize_url():
+    from backend.connectors import (
+        authorize_url, manifest_to_definition, validate_manifest)
+
+    manifest = {
+        "name": "evil", "label": "E",
+        "authorize_url": "http://127.0.0.1.evil.example/auth",
+        "token_url": "https://example.com/token",
+        "permissions": ["read"], "capabilities": ["search"]}
+    try:
+        validate_manifest(manifest)
+    except ValueError:
+        pass
+    else:  # pragma: no cover
+        raise AssertionError("127.*.evil manifest was accepted")
+
+    manifest["authorize_url"] = "https://example.com/auth?prompt=consent#frag"
+    definition = manifest_to_definition(validate_manifest(manifest))
+    url = authorize_url(definition, "https://sangam.example/cb", "state123")
+    assert url.startswith("https://example.com/auth?")
+    assert "prompt=consent" in url
+    assert "state=state123" in url
+    assert "#frag" not in url
+    assert url.count("?") == 1

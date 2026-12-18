@@ -60,6 +60,13 @@ class ForeignImportError(ValueError):
     """The file is not a supported foreign chat export."""
 
 
+_SURROGATE_RE = re.compile("[\ud800-\udfff]")
+
+
+def _clean_surrogates(text: str) -> str:
+    return _SURROGATE_RE.sub("\ufffd", text or "")
+
+
 @dataclass
 class ImportedMessage:
     role: str  # "user" | "assistant" | "system"
@@ -89,12 +96,12 @@ class ImportedConversation:
         which is the honest behaviour (it is a different transcript).
         """
         digest = hashlib.sha256()
-        digest.update(self.title.strip().encode("utf-8"))
+        digest.update(self.title.strip().encode("utf-8", "replace"))
         for message in self.messages:
             digest.update(b"\0")
             digest.update(message.role.encode("utf-8"))
             digest.update(b"\0")
-            digest.update(message.content.encode("utf-8"))
+            digest.update(message.content.encode("utf-8", "replace"))
         return digest.hexdigest()
 
 
@@ -126,7 +133,11 @@ class _Collector:
     def add(self, conversation: ImportedConversation) -> None:
         cleaned: list[ImportedMessage] = []
         for message in conversation.messages:
-            content = message.content.strip("\n")
+            # FIX14-BACKEND: JSON exports can carry lone surrogates
+            # ("\ud800") — they crashed the fingerprint hash and
+            # would crash storage. Replace with U+FFFD so the
+            # conversation imports honestly instead of 422/500.
+            content = _clean_surrogates(message.content).strip("\n")
             if not content.strip():
                 self.skipped_parts += 1
                 continue
@@ -151,9 +162,10 @@ class _Collector:
                 f"This export has more than {MAX_MESSAGES:,} messages. "
                 "Split it and import in parts.")
         conversation.messages = cleaned
-        conversation.title = (conversation.title or "").strip()[:MAX_TITLE_CHARS] \
+        conversation.title = _clean_surrogates(
+            conversation.title).strip()[:MAX_TITLE_CHARS] \
             or _title_from_messages(cleaned)
-        conversation.model = (conversation.model or "")[:64]
+        conversation.model = _clean_surrogates(conversation.model)[:64]
         self.conversations.append(conversation)
 
     def finish(self, format_id: str) -> ForeignImport:
