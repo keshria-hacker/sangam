@@ -6950,3 +6950,88 @@ input[type="range"]{accent-color:var(--accent);}
 /* FIX11-UI: sidebar resize focus was a 2px 55%-accent line
    (~2.2:1 on paper); full accent, 3px, like the panel divider. */
 .sidebar-resize:focus-visible::after{width:3px;background:var(--accent);}
+
+/* FIX11-CHATBOX: one calm surface (no box-in-a-box), 14px text,
+   quiet pill row, Send alone bottom-right; phone heights/targets
+   protected, clipped model menu + 320px wrap fixed. Measured
+   before/after in docs/planning/fix11/FIX11-CHATBOX.md. */
+.composer{border-radius:var(--radius-lg);
+  padding:var(--space-4) var(--space-6) var(--space-4);
+  box-shadow:var(--shadow-1);}
+.composer:hover{box-shadow:var(--shadow-2);}
+.composer:focus-within{box-shadow:var(--shadow-2),
+  0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent);}
+/* One surface: the composer ring is the focus indicator, so the
+   textarea carries no outline/border of its own (box-in-a-box). */
+.composer-row{min-height:0;background:transparent;}
+.composer-textarea{font-size:calc(var(--text-base) * var(--font-scale));
+  line-height:1.55;padding:var(--space-2) var(--space-4);
+  min-height:32px;border-radius:0;}
+.composer .composer-textarea:focus,.composer .composer-textarea:focus-visible{
+  outline:none;border:none;box-shadow:none;}
+@media (forced-colors:active){
+  .composer:focus-within{outline:2px solid CanvasText;outline-offset:2px;}}
+.composer-controls{gap:var(--space-2);padding:var(--space-2) 0 0;}
+.composer-controls .model-selector{order:0;}
+/* Quiet meta, pushed right; Send is the last thing in the corner. */
+.composer-meta{flex:0 1 auto;margin-left:auto;min-width:0;}
+.composer-provider{white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;min-width:0;}
+.composer-controls .send-btn,.composer-controls :is(#stopBtn,.chat-stop-btn){
+  margin-left:0;flex:0 0 auto;}
+/* One dot, not two: the status dot stays, the provider dot lives
+   in the dropdown where providers are compared. */
+.composer-controls .model-selector-btn .provider-dot{display:none;}
+.model-dropdown{left:0;transform:translateY(6px);}
+.model-selector.open .model-dropdown{transform:translateY(0);}
+.composer-more{width:min(400px,calc(100vw - var(--space-16)));}
+@media (min-width:641px){
+  .composer-textarea{max-height:min(200px,40dvh);}
+  .composer-controls .icon-btn{width:36px;height:36px;
+    border-radius:var(--radius-pill);font-size:var(--text-sm);}
+  .composer-controls .icon-btn:hover{background:var(--bg-hover);
+    color:var(--text-primary);}
+  .composer-controls .model-selector-btn{height:36px;border-color:transparent;
+    background:transparent;
+    border-radius:var(--radius-pill);padding:var(--space-2) var(--space-5);
+    gap:var(--space-3);}
+  .composer-controls .model-name{font-size:var(--text-sm);}
+  .composer-controls .pill-control{min-height:36px;border-color:transparent;
+    background:transparent;
+    border-radius:var(--radius-pill);padding:var(--space-2) var(--space-5);
+    font-size:var(--text-sm);gap:var(--space-3);}
+  .composer-controls .send-btn,
+  .composer-controls :is(#stopBtn,.chat-stop-btn){
+    width:36px;height:36px;font-size:var(--text-sm);}
+  .composer-controls :focus-visible{outline:2px solid var(--focus-ring);
+    outline-offset:2px;box-shadow:none;}
+}
+@media (max-width:640px){
+  /* Protect the phone layout the owner called okay: same rows and
+     heights, Send back on the first row's right end. */
+  .composer{padding:var(--space-3) var(--space-5) var(--space-2);}
+  .composer-controls .model-selector{order:-1;flex:1 1 110px;min-width:0;}
+  .composer-textarea{min-height:44px;}
+  .composer-controls .model-selector-btn{width:100%;}
+  .composer-controls .model-name{max-width:none;min-width:0;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .composer-controls .send-btn,
+  .composer-controls :is(#stopBtn,.chat-stop-btn){order:5;}
+  .composer-controls>[data-format-toggle]{order:6;}
+  .composer-meta{order:7;}
+  /* Model menu anchors to the composer row, never off-screen. */
+  .composer-controls .model-selector{position:static;}
+  .model-dropdown{left:0;right:0;width:auto;
+    bottom:calc(100% + var(--space-4));transform:translateY(6px);}
+  .model-selector.open .model-dropdown{transform:translateY(0);}
+}
+@media (max-width:640px){
+  .composer-controls{padding-top:var(--space-1);}
+}
+@media (max-width:340px){
+  /* 320px: the model pill yields so Send stays on the first row. */
+  .composer-controls{gap:var(--space-1);}
+  .composer-controls .model-selector{flex:0 1 96px;}
+}
+/* OLED composer follows the black ground, not ink-brown. */
+:root[data-theme="oled"]{--composer-bg:color-mix(in srgb,var(--bg-elevated) 96%,transparent);}

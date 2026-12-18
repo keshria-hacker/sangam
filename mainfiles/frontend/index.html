@@ -431,25 +431,6 @@ if (location.protocol === 'file:') {
         </div>
 
         <div class="composer-controls">
-          <button type="button" class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files" data-i18n-aria="attach_files" data-i18n-title="attach_files">
-            <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
-          </button>
-          <button type="button" class="icon-btn" id="sourcesBtn" aria-controls="notebookSourcePicker" title="Knowledge sources — choose which notebook and watched-folder sources this question may use" aria-label="Knowledge sources" data-i18n-aria="knowledge_sources" aria-expanded="false">
-            <i class="fa-solid fa-book-open" aria-hidden="true"></i>
-          </button>
-          <button type="button" class="icon-btn hidden" id="micBtn" title="Dictate (speech to text)" aria-label="Dictate message" data-i18n-aria="dictate">
-            <i class="fa-solid fa-microphone" aria-hidden="true"></i>
-          </button>
-          <span class="dict-timer hidden" id="dictTimer" role="timer" aria-label="Recording time">0s</span>
-          <button type="button" class="icon-btn hidden dict-cancel" id="dictCancelBtn" title="Cancel dictation (discard)" aria-label="Cancel dictation">
-            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-          </button>
-          <button type="button" class="icon-btn hidden" id="imageBtn" title="Generate image" aria-label="Generate image" data-i18n-aria="generate_image" data-i18n-title="generate_image">
-            <i class="fa-solid fa-image" aria-hidden="true"></i>
-          </button>
-          <input type="file" id="fileInput" multiple hidden
-            accept=".pdf,.docx,.txt,.csv,.xlsx,.pptx,.odt,.ods,.odp,.json,.html,.xml,.py,.java,.js,.c,.cpp,.cs,.go,.rs,.php,.sql,.r">
-
           <div class="model-selector" id="modelSelector">
             <button type="button" class="model-selector-btn" id="modelSelectorBtn" aria-expanded="false" aria-controls="modelDropdown" title="Model — the AI that answers your next message. Click to switch models or providers.">
               <span class="provider-dot" style="--dot-color:#D97757"></span>
@@ -471,9 +452,33 @@ if (location.protocol === 'file:') {
             </div>
           </div>
 
-          <button type="button" class="pill-control composer-more-btn" id="composerMoreBtn" aria-expanded="false" aria-controls="composerMore" title="More message options — sources, background, temporary chat, activity and cost estimate">
-            <i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+          <button type="button" class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files" data-i18n-aria="attach_files" data-i18n-title="attach_files">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i>
           </button>
+          <button type="button" class="icon-btn" id="sourcesBtn" aria-controls="notebookSourcePicker" title="Knowledge sources — choose which notebook and watched-folder sources this question may use" aria-label="Knowledge sources" data-i18n-aria="knowledge_sources" aria-expanded="false">
+            <i class="fa-solid fa-book-open" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="icon-btn hidden" id="micBtn" title="Dictate (speech to text)" aria-label="Dictate message" data-i18n-aria="dictate">
+            <i class="fa-solid fa-microphone" aria-hidden="true"></i>
+          </button>
+          <span class="dict-timer hidden" id="dictTimer" role="timer" aria-label="Recording time">0s</span>
+          <button type="button" class="icon-btn hidden dict-cancel" id="dictCancelBtn" title="Cancel dictation (discard)" aria-label="Cancel dictation">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="icon-btn hidden" id="imageBtn" title="Generate image" aria-label="Generate image" data-i18n-aria="generate_image" data-i18n-title="generate_image">
+            <i class="fa-solid fa-image" aria-hidden="true"></i>
+          </button>
+          <input type="file" id="fileInput" multiple hidden
+            accept=".pdf,.docx,.txt,.csv,.xlsx,.pptx,.odt,.ods,.odp,.json,.html,.xml,.py,.java,.js,.c,.cpp,.cs,.go,.rs,.php,.sql,.r">
+
+          <button type="button" class="pill-control composer-more-btn" id="composerMoreBtn" aria-expanded="false" aria-controls="composerMore" title="More message options — sources, background, temporary chat, activity and cost estimate">
+            <span>More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+          </button>
+          <div class="composer-meta">
+            <span class="composer-provider" id="chatProviderNotice" hidden></span>
+            <span class="composer-usage" title="Requests counted by Sangam in the last hour, against each provider's hourly cap"><span class="approval-strip-pill" data-plan-pill hidden></span></span>
+            <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
+          </div>
           <button type="button" class="send-btn" id="sendBtn" title="Send message" aria-label="Send message" data-i18n-aria="send" data-i18n-title="send">
             <i class="fa-solid fa-arrow-up" id="sendBtnIcon" aria-hidden="true"></i>
           </button>
@@ -524,11 +529,6 @@ if (location.protocol === 'file:') {
           </label>
           <button type="button" class="pill-control chat-project-source" id="chatProjectSource" aria-haspopup="dialog" hidden>Project source</button>
           </div>
-          <div class="composer-meta">
-            <span class="composer-provider" id="chatProviderNotice" hidden></span>
-            <span class="composer-usage" title="Requests counted by Sangam in the last hour, against each provider's hourly cap"><span class="approval-strip-pill" data-plan-pill hidden></span></span>
-            <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog">~0 tokens</button>
-          </div>
         </div>
       </div>
     </div>
@@ -571,7 +571,7 @@ if (location.protocol === 'file:') {
         <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
             <div class="composer-row">
               <button type="button" class="icon-btn composer-attach" data-chat-field="attachBtn" aria-label="Attach files" data-i18n-aria="attach_files">
-                <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
               </button>
               <input type="file" data-chat-field="fileInput" multiple hidden>
               <textarea class="composer-textarea" data-chat-field="messageInput" rows="1"
@@ -604,7 +604,7 @@ if (location.protocol === 'file:') {
               <span class="settings-hint" data-chat-field="chatWorkspaceModeStatus" role="status" hidden></span>
               <div data-chat-field="chatWorkspaceTune"></div>
               <button type="button" class="pill-control composer-more-btn" data-chat-field="composerMoreBtn" aria-expanded="false" title="More message options — web search, sources, tools, background, temporary chat and cost estimate">
-                <i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+                <span>More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
               </button>
               <div class="composer-more" data-chat-field="composerMore" hidden>
               <label class="settings-hint">
