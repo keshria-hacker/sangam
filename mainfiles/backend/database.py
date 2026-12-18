@@ -668,6 +668,48 @@ async def _rebuild_provider_keys_pk(conn: Any) -> None:
             pass
 
 
+async def _dedupe_tool_permissions(conn: Any) -> None:
+    """Collapse duplicate ToolPermission rows safest-first (FIX6-REL).
+
+    The table gains a unique index on (user_id, tool)
+    (models.ToolPermission). An upgraded database may already hold
+    duplicates from the pre-constraint concurrent-upsert race;
+    building the index over them would fail startup, and keeping an
+    arbitrary row could keep an ``allow_always`` over a
+    ``deny_always``. So before ``create_all`` runs, duplicates are
+    deleted keeping, per (user, tool): the safest choice
+    (deny > ask > allow > junk — the FIX5 resolution order), then
+    the newest ``updated_at`` (a NULL stamp loses), then the
+    largest id for determinism. A missing table (fresh database) or
+    a shape too old to judge is left alone; ``create_all`` /
+    ``_add_missing_columns`` own those. Idempotent and tiny (one
+    row per tool per account). The f6rel Alembic revision carries
+    the same SQL for Alembic-managed databases.
+    """
+    from sqlalchemy import text
+
+    try:
+        columns = {row[1] for row in (await conn.execute(
+            text("PRAGMA table_info(tool_permissions)"))).fetchall()}
+    except Exception:
+        return
+    if not {"id", "user_id", "tool"} <= columns:
+        return
+    strength = (
+        "CASE choice WHEN 'deny_always' THEN 3 WHEN 'ask' THEN 2 "
+        "WHEN 'allow_always' THEN 1 ELSE 0 END DESC, "
+        if "choice" in columns else "")
+    stamp = ("COALESCE(updated_at, '') DESC, "
+             if "updated_at" in columns else "")
+    await conn.execute(text(
+        "DELETE FROM tool_permissions WHERE id IN ("
+        "SELECT id FROM ("
+        "SELECT id, ROW_NUMBER() OVER ("
+        "PARTITION BY user_id, tool ORDER BY "
+        f"{strength}{stamp}id DESC) AS rn "
+        "FROM tool_permissions) WHERE rn > 1)"))
+
+
 # ---------------------------------------------------------------------------
 # P13-PERF: history indexes + chat-search FTS (measured-not-landed in
 # P12-PERF; numbers in tests/test_p13_perf.py). The FTS table is a
@@ -1044,6 +1086,22 @@ async def ensure_perf_indexes(conn: Any) -> None:  # noqa: PLR0912 — one branc
                 await conn.execute(text(_ddl))
         except Exception:
             pass
+    # FIX6-REL: ToolPermission unique index for databases whose
+    # create_all was skipped/partial (init_db normally builds it
+    # after _dedupe_tool_permissions). Dedupe again inside the
+    # savepoint so a duplicate that arrived since cannot fail
+    # startup; safest-first resolution remains the fallback.
+    if "ix_tool_permissions_user_tool_unique" not in _existing \
+            and "tool_permissions" in _existing:
+        try:
+            async with conn.begin_nested():
+                await _dedupe_tool_permissions(conn)
+                await conn.execute(text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS "
+                    "ix_tool_permissions_user_tool_unique "
+                    "ON tool_permissions (user_id, tool)"))
+        except Exception:
+            pass
     await _refresh_fts_settings_optin(conn)
     for key in _FTS_SPECS:
         await _ensure_one_fts(conn, key)
@@ -1234,6 +1292,9 @@ async def init_db() -> None:
     _register_models()
     try:
         async with engine.begin() as conn:
+            # FIX6-REL: dedupe before create_all builds the new
+            # unique index over an upgraded database's duplicates.
+            await _dedupe_tool_permissions(conn)
             await _create_all_if_needed(conn)
             await _add_missing_columns(conn)
             await _rebuild_provider_keys_pk(conn)
