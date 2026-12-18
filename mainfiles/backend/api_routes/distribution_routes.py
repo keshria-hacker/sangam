@@ -29,7 +29,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select, update
+from sqlalchemy import and_, desc, func, literal_column, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..account_security import PersonalApiToken
@@ -927,26 +927,78 @@ def _prompt_item(prompt: SavedPrompt) -> dict:
             "tags": [t for t in tags if isinstance(t, str)]}
 
 
-async def _notebook_item(db: AsyncSession, notebook: Notebook) -> dict:
-    notes = (await db.execute(select(NotebookNote).where(
-        NotebookNote.notebook_id == notebook.id,
-        NotebookNote.user_id == notebook.user_id)
-        .limit(200))).scalars().all()
-    sources = (await db.execute(select(NotebookSource).where(
-        NotebookSource.notebook_id == notebook.id,
-        NotebookSource.user_id == notebook.user_id)
-        .limit(200))).scalars().all()
-    # Only URL sources travel: file/chat sources point at rows in the
-    # owner's account, and no ids or file bytes leave in a package.
-    url_sources = [{"kind": "url", "ref": src.ref,
-                    "context_mode": src.context_mode or "full"}
-                   for src in sources if src.kind == "url"]
-    return {"kind": "notebook", "name": notebook.name,
+async def _capped_by_notebook(db: AsyncSession, model, notebooks):
+    """Rows for many notebooks in ONE query, capped at 200 per
+    notebook (FIX9-SPEED: was two queries per notebook, so an
+    export-all of 100 notebooks cost 200 queries). The window
+    orders by rowid — the same scan order the old unordered
+    ``LIMIT 200`` returned — so which 200 travel is unchanged."""
+    owners = {nb.id: nb.user_id for nb in notebooks}
+    if not owners:
+        return {}
+    ranked = select(
+        model,
+        func.row_number().over(
+            partition_by=model.notebook_id,
+            order_by=literal_column("rowid")).label("rn"),
+    ).where(or_(*[and_(model.notebook_id == nb_id,
+                       model.user_id == owner)
+                  for nb_id, owner in owners.items()])).subquery()
+    rows = (await db.execute(
+        select(ranked).where(ranked.c.rn <= 200)
+        .order_by(ranked.c.notebook_id, ranked.c.rn))).mappings().all()
+    out: dict[str, list] = {nb_id: [] for nb_id in owners}
+    for row in rows:
+        out[row["notebook_id"]].append(row)
+    return out
+
+
+async def _notebook_items(db: AsyncSession,
+                          notebooks: list[Notebook]) -> list[dict]:
+    unique = list({nb.id: nb for nb in notebooks}.values())
+    notes_by = await _capped_by_notebook(db, NotebookNote, unique)
+    sources_by = await _capped_by_notebook(db, NotebookSource, unique)
+    items = {}
+    for notebook in unique:
+        notes = notes_by.get(notebook.id, [])
+        sources = sources_by.get(notebook.id, [])
+        # Only URL sources travel: file/chat sources point at rows in
+        # the owner's account, and no ids or file bytes leave.
+        url_sources = [{"kind": "url", "ref": src["ref"],
+                        "context_mode": src["context_mode"] or "full"}
+                       for src in sources if src["kind"] == "url"]
+        items[notebook.id] = {
+            "kind": "notebook", "name": notebook.name,
             "description": notebook.description or "",
-            "notes": [{"title": n.title, "content": n.content or ""}
-                      for n in notes],
+            "notes": [{"title": n["title"],
+                       "content": n["content"] or ""} for n in notes],
             "sources": url_sources,
             "omitted_sources": len(sources) - len(url_sources)}
+    return [items[nb.id] for nb in notebooks]
+
+
+async def _notebook_item(db: AsyncSession, notebook: Notebook) -> dict:
+    return (await _notebook_items(db, [notebook]))[0]
+
+
+async def _owned_in_order(db: AsyncSession, model, ids, user_id, label):
+    """Batched id lookup preserving caller order and duplicates
+    (FIX9-SPEED: was one db.get per id, up to 400). A missing or
+    foreign id is the same uniform 404 as before."""
+    if not ids:
+        return []
+    rows = (await db.execute(select(model).where(
+        model.id.in_(list(dict.fromkeys(ids))),
+        model.user_id == user_id))).scalars().all()
+    by_id = {row.id: row for row in rows}
+    out = []
+    for row_id in ids:
+        row = by_id.get(row_id)
+        if row is None:
+            raise HTTPException(status_code=404,
+                                detail=f"{label} not found.")
+        out.append(row)
+    return out
 
 
 def _note_item(note: NotebookNote) -> dict:
@@ -968,28 +1020,20 @@ async def export_package(payload: PackageExportIn,
             Notebook.user_id == user.id).limit(100))).scalars().all()
         items = ([_agent_item(a) for a in agents]
                  + [_prompt_item(p) for p in prompts]
-                 + [await _notebook_item(db, n) for n in notebooks])
+                 + await _notebook_items(db, list(notebooks)))
     else:
-        for agent_id in payload.agent_ids:
-            agent = await db.get(CustomAgent, agent_id)
-            if agent is None or agent.user_id != user.id:
-                raise HTTPException(status_code=404, detail="Agent not found.")
-            items.append(_agent_item(agent))
-        for prompt_id in payload.prompt_ids:
-            prompt = await db.get(SavedPrompt, prompt_id)
-            if prompt is None or prompt.user_id != user.id:
-                raise HTTPException(status_code=404, detail="Prompt not found.")
-            items.append(_prompt_item(prompt))
-        for notebook_id in payload.notebook_ids:
-            notebook = await db.get(Notebook, notebook_id)
-            if notebook is None or notebook.user_id != user.id:
-                raise HTTPException(status_code=404, detail="Notebook not found.")
-            items.append(await _notebook_item(db, notebook))
-        for note_id in payload.note_ids:
-            note = await db.get(NotebookNote, note_id)
-            if note is None or note.user_id != user.id:
-                raise HTTPException(status_code=404, detail="Note not found.")
-            items.append(_note_item(note))
+        agents = await _owned_in_order(
+            db, CustomAgent, payload.agent_ids, user.id, "Agent")
+        prompts = await _owned_in_order(
+            db, SavedPrompt, payload.prompt_ids, user.id, "Prompt")
+        notebooks = await _owned_in_order(
+            db, Notebook, payload.notebook_ids, user.id, "Notebook")
+        notes = await _owned_in_order(
+            db, NotebookNote, payload.note_ids, user.id, "Note")
+        items = ([_agent_item(a) for a in agents]
+                 + [_prompt_item(p) for p in prompts]
+                 + await _notebook_items(db, notebooks)
+                 + [_note_item(n) for n in notes])
     if not items:
         raise HTTPException(status_code=422, detail="Choose at least one agent, prompt, notebook or note to export.")
     if len(items) > 100:

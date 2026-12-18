@@ -32,7 +32,7 @@ from backend.conditional_json import conditional_json
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
@@ -282,6 +282,14 @@ async def agent_knowledge_context(db: AsyncSession, agent: CustomAgent,
     after attach never leaks into a run. Returns a list of
     {kind, ref, title, text} in attach order, capped per source and in
     total. Pure read — no model call.
+
+    FIX9-SPEED: sources resolve in a handful of batched queries
+    (was one per file source, three per project/notebook) and text
+    columns are substr-capped in SQL (was the full extracted text
+    of every file for a 2,000-char excerpt). The cap is generous
+    (8,192) and a whitespace-heavy text whose stripped excerpt
+    could reach past it falls back to the full read for that one
+    source, so excerpts stay byte-identical.
     """
     rows = (await db.execute(
         select(CustomAgentKnowledgeSource)
@@ -289,63 +297,175 @@ async def agent_knowledge_context(db: AsyncSession, agent: CustomAgent,
                CustomAgentKnowledgeSource.user_id == user_id)
         .order_by(CustomAgentKnowledgeSource.created_at, CustomAgentKnowledgeSource.id)
     )).scalars().all()
+    if not rows or budget <= 0:
+        return []
     from ..models import Notebook, NotebookNote, NotebookSource
+
+    fetch = AGENT_KNOWLEDGE_SOURCE_CHARS * 4 + 192
+
+    def capped(column):
+        return func.substr(column, 1, fetch), func.length(column)
+
+    file_refs = [r.ref for r in rows if r.kind == "file"]
+    project_refs = [r.ref for r in rows if r.kind == "project"]
+    notebook_refs = [r.ref for r in rows if r.kind == "notebook"]
+
+    files: dict[str, tuple] = {}
+    if file_refs:
+        text, text_len = capped(UploadedFile.extracted_text)
+        for row in (await db.execute(select(
+                UploadedFile.id, UploadedFile.filename, text, text_len)
+                .where(UploadedFile.id.in_(file_refs),
+                       UploadedFile.owner_id == user_id,
+                       UploadedFile.deletion_pending.is_(False)))).all():
+            files[row[0]] = row[1:]
+
+    projects: dict[str, str] = {}
+    project_parts: dict[str, list] = {}
+    project_truncated: set[str] = set()
+    if project_refs:
+        for pid, name in (await db.execute(select(Project.id, Project.name)
+                .where(Project.id.in_(project_refs),
+                       Project.user_id == user_id))).all():
+            projects[pid] = name
+        if projects:
+            links = (await db.execute(select(
+                ProjectFile.project_id, ProjectFile.file_id).where(
+                ProjectFile.project_id.in_(list(projects))))).all()
+            file_ids = list({fid for _pid, fid in links})
+            pfiles: dict[str, tuple] = {}
+            if file_ids:
+                text, text_len = capped(UploadedFile.extracted_text)
+                for row in (await db.execute(select(
+                        UploadedFile.id, UploadedFile.filename,
+                        text, text_len).where(
+                        UploadedFile.id.in_(file_ids),
+                        UploadedFile.owner_id == user_id,
+                        UploadedFile.deletion_pending.is_(False)))).all():
+                    pfiles[row[0]] = row[1:]
+            # Preserve the old scan order of the files query: parts
+            # follow pfiles insertion order within each project.
+            by_project: dict[str, list[str]] = {}
+            for pid, fid in links:
+                by_project.setdefault(pid, []).append(fid)
+            for pid, fids in by_project.items():
+                wanted = set(fids)
+                parts = []
+                for fid, (filename, text, text_len) in pfiles.items():
+                    if fid not in wanted or not text:
+                        continue
+                    if text_len and text_len > fetch:
+                        project_truncated.add(pid)
+                    parts.append(f"{filename}:\n{text}")
+                project_parts[pid] = parts
+
+    notebooks: dict[str, str] = {}
+    notebook_parts: dict[str, list] = {}
+    notebook_truncated: set[str] = set()
+    if notebook_refs:
+        for nid, name in (await db.execute(select(Notebook.id, Notebook.name)
+                .where(Notebook.id.in_(notebook_refs),
+                       Notebook.user_id == user_id))).all():
+            notebooks[nid] = name
+        if notebooks:
+            text, text_len = capped(NotebookNote.content)
+            notes_by: dict[str, list] = {}
+            for row in (await db.execute(select(
+                    NotebookNote.notebook_id, NotebookNote.title,
+                    text, text_len).where(
+                    NotebookNote.notebook_id.in_(list(notebooks)),
+                    NotebookNote.user_id == user_id))).all():
+                if row[2]:
+                    if row[3] and row[3] > fetch:
+                        notebook_truncated.add(row[0])
+                    notes_by.setdefault(row[0], []).append(
+                        f"{row[1]}:\n{row[2]}")
+            text, text_len = capped(NotebookSource.summary_text)
+            sources_by: dict[str, list] = {}
+            for row in (await db.execute(select(
+                    NotebookSource.notebook_id, text, text_len).where(
+                    NotebookSource.notebook_id.in_(list(notebooks)),
+                    NotebookSource.user_id == user_id))).all():
+                if row[1]:
+                    if row[2] and row[2] > fetch:
+                        notebook_truncated.add(row[0])
+                    sources_by.setdefault(row[0], []).append(row[1])
+            for nid in notebooks:
+                notebook_parts[nid] = (notes_by.get(nid, [])
+                                       + sources_by.get(nid, []))
+
+    async def full_text(source) -> str | None:
+        """Rare fallback: the exact pre-FIX9 full read, only when a
+        capped fetch cannot prove the stripped excerpt."""
+        if source.kind == "file":
+            row = await db.scalar(select(UploadedFile).where(
+                UploadedFile.id == source.ref,
+                UploadedFile.owner_id == user_id,
+                UploadedFile.deletion_pending.is_(False)))
+            return None if row is None else (row.extracted_text or "")
+        if source.kind == "project":
+            file_ids = (await db.scalars(select(ProjectFile.file_id).where(
+                ProjectFile.project_id == source.ref))).all()
+            parts = []
+            if file_ids:
+                full = (await db.execute(select(UploadedFile).where(
+                    UploadedFile.id.in_(file_ids),
+                    UploadedFile.owner_id == user_id,
+                    UploadedFile.deletion_pending.is_(False)))).scalars().all()
+                parts = [f"{f.filename}:\n{f.extracted_text}"
+                         for f in full if f.extracted_text]
+            return "\n\n".join(parts)
+        notes = (await db.execute(select(NotebookNote).where(
+            NotebookNote.notebook_id == source.ref,
+            NotebookNote.user_id == user_id))).scalars().all()
+        sources = (await db.execute(select(NotebookSource).where(
+            NotebookSource.notebook_id == source.ref,
+            NotebookSource.user_id == user_id))).scalars().all()
+        parts = [f"{n.title}:\n{n.content}" for n in notes if n.content]
+        parts += [s.summary_text for s in sources if s.summary_text]
+        return "\n\n".join(parts)
+
     out: list[dict] = []
     remaining = budget
     for source in rows:
         if remaining <= 0:
             break
-        text = ""
-        title = source.ref
+        truncated = False
         if source.kind == "file":
-            row = await db.scalar(select(UploadedFile).where(
-                UploadedFile.id == source.ref, UploadedFile.owner_id == user_id,
-                UploadedFile.deletion_pending.is_(False)))
-            if row is None:
+            found = files.get(source.ref)
+            if found is None:
                 continue
-            title = row.filename
-            text = row.extracted_text or ""
+            title, text, text_len = found
+            text = text or ""
+            truncated = bool(text_len and text_len > fetch)
         elif source.kind == "project":
-            project = await db.scalar(select(Project).where(
-                Project.id == source.ref, Project.user_id == user_id))
-            if project is None:
+            if source.ref not in projects:
                 continue
-            title = project.name
-            file_ids = (await db.scalars(select(ProjectFile.file_id).where(
-                ProjectFile.project_id == project.id))).all()
-            parts = []
-            if file_ids:
-                files = (await db.execute(select(UploadedFile).where(
-                    UploadedFile.id.in_(file_ids), UploadedFile.owner_id == user_id,
-                    UploadedFile.deletion_pending.is_(False)))).scalars().all()
-                for f in files:
-                    if f.extracted_text:
-                        parts.append(f"{f.filename}:\n{f.extracted_text}")
-            text = "\n\n".join(parts)
+            title = projects[source.ref]
+            text = "\n\n".join(project_parts.get(source.ref, []))
+            truncated = source.ref in project_truncated
         elif source.kind == "notebook":
-            notebook = await db.scalar(select(Notebook).where(
-                Notebook.id == source.ref, Notebook.user_id == user_id))
-            if notebook is None:
+            if source.ref not in notebooks:
                 continue
-            title = notebook.name
-            notes = (await db.execute(select(NotebookNote).where(
-                NotebookNote.notebook_id == notebook.id,
-                NotebookNote.user_id == user_id))).scalars().all()
-            sources = (await db.execute(select(NotebookSource).where(
-                NotebookSource.notebook_id == notebook.id,
-                NotebookSource.user_id == user_id))).scalars().all()
-            parts = [f"{n.title}:\n{n.content}" for n in notes if n.content]
-            parts += [s.summary_text for s in sources if s.summary_text]
-            text = "\n\n".join(parts)
+            title = notebooks[source.ref]
+            text = "\n\n".join(notebook_parts.get(source.ref, []))
+            truncated = source.ref in notebook_truncated
         else:
             continue
-        text = (text or "").strip()
-        if not text:
-            continue
         cap = min(AGENT_KNOWLEDGE_SOURCE_CHARS, remaining)
+        stripped = text.strip()
+        if truncated and len(stripped) < cap:
+            # Whitespace ate the capped fetch; the true excerpt may
+            # sit past it. Exact full read for this source only.
+            exact = await full_text(source)
+            if exact is None:
+                continue
+            stripped = exact.strip()
+        if not stripped:
+            continue
         out.append({"kind": source.kind, "ref": source.ref, "title": title,
-                    "text": text[:cap]})
-        remaining -= min(len(text), cap)
+                    "text": stripped[:cap]})
+        remaining -= min(len(stripped), cap)
     return out
 
 

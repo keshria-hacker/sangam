@@ -353,15 +353,16 @@ async def record_attempt(db: Any, *, user_id: str, channel: str, event_type: str
         http_status=http_status, error_summary=_sanitise_error(error_summary))
     db.add(attempt)
     await db.flush()
-    stale = (await db.execute(
-        select(NotifyDeliveryAttempt.id).where(
-            NotifyDeliveryAttempt.user_id == user_id,
-            NotifyDeliveryAttempt.channel == channel)
-        .order_by(desc(NotifyDeliveryAttempt.attempted_at), desc(NotifyDeliveryAttempt.id))
-        .offset(DELIVERY_RETENTION))).scalars().all()
-    if stale:
-        await db.execute(delete(NotifyDeliveryAttempt)
-                         .where(NotifyDeliveryAttempt.id.in_(stale)))
+    # FIX9-SPEED: bulk delete over a subquery (unbounded IN list
+    # before — see gotify._record_attempt).
+    stale = (select(NotifyDeliveryAttempt.id).where(
+        NotifyDeliveryAttempt.user_id == user_id,
+        NotifyDeliveryAttempt.channel == channel)
+        .order_by(desc(NotifyDeliveryAttempt.attempted_at),
+                  desc(NotifyDeliveryAttempt.id))
+        .offset(DELIVERY_RETENTION))
+    await db.execute(delete(NotifyDeliveryAttempt)
+                     .where(NotifyDeliveryAttempt.id.in_(stale)))
     return attempt
 
 

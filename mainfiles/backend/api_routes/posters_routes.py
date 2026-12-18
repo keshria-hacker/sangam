@@ -44,36 +44,77 @@ class PosterExportIn(BaseModel):
 
 
 async def _file_resolver(db: AsyncSession, user_id: str, design: dict):
-    """Pre-resolve uploaded-file image layers (owner/legacy visible)."""
-    resolved: dict[str, tuple[bytes, str]] = {}
-    for layer in design["layers"]:
-        if layer["type"] != "image" or layer["source"]["kind"] != "file":
-            continue
-        file_id = layer["source"]["file_id"]
-        if file_id in resolved:
-            continue
-        record = await db.scalar(select(UploadedFile).where(
-            UploadedFile.id == file_id,
+    """Pre-resolve uploaded-file image layers (owner/legacy visible).
+
+    FIX9-SPEED: one batched lookup for every distinct file layer
+    (was a query + stat + read per layer, sequentially, up to 100
+    layers) and one threadpool pass for the file reads. Errors
+    still name the first bad layer in layer order, and each read
+    is capped at the same 20 MB the stat check enforced (a file
+    that grows between stat and read no longer loads whole).
+    """
+    layers = [layer for layer in design["layers"]
+              if layer["type"] == "image"
+              and layer["source"]["kind"] == "file"]
+    file_ids = list(dict.fromkeys(
+        layer["source"]["file_id"] for layer in layers))
+    records: dict[str, UploadedFile] = {}
+    if file_ids:
+        rows = (await db.execute(select(UploadedFile).where(
+            UploadedFile.id.in_(file_ids),
             UploadedFile.visible_to(user_id),
-        ))
+        ))).scalars().all()
+        records = {row.id: row for row in rows}
+
+    def read_capped(path):
+        # P10-STRESS: never read an unbounded uploaded file into
+        # memory for one poster layer.
+        with path.open("rb") as fh:
+            data = fh.read(20 * 1024 * 1024 + 1)
+        return data if len(data) <= 20 * 1024 * 1024 else None
+
+    paths: dict[str, object] = {}
+    for file_id in file_ids:
+        record = records.get(file_id)
+        paths[file_id] = _original_path(record) if record else None
+    readable = {fid: path for fid, path in paths.items() if path}
+    contents: dict[str, bytes | None] = {}
+    if readable:
+        def read_all():
+            out = {}
+            for fid, path in readable.items():
+                try:
+                    out[fid] = read_capped(path)
+                except OSError:
+                    pass  # vanished mid-read: the 404 below names it
+            return out
+
+        contents = await run_in_threadpool(read_all)
+
+    resolved: dict[str, tuple[bytes, str]] = {}
+    seen: set[str] = set()
+    for layer in layers:
+        file_id = layer["source"]["file_id"]
+        if file_id in seen:
+            continue
+        seen.add(file_id)
+        record = records.get(file_id)
         mime = _VIEWABLE_MIME_TYPES.get(record.extension) if record else None
-        path = _original_path(record) if record else None
         if record is None or mime is None or mime == "application/pdf" \
-                or path is None:
+                or paths.get(file_id) is None \
+                or file_id not in contents:
             raise HTTPException(
                 status_code=404,
                 detail=f"The picture in layer '{layer['name']}' could not "
                        "be found. It may have been deleted or belong to "
                        "another account.")
-        # P10-STRESS: never read an unbounded uploaded file into
-        # memory for one poster layer.
-        if await run_in_threadpool(lambda p=path: p.stat().st_size) \
-                > 20 * 1024 * 1024:
+        data = contents.get(file_id)
+        if data is None:
             raise HTTPException(
                 status_code=422,
                 detail=f"The picture in layer '{layer['name']}' is "
                        "larger than 20 MB — use a smaller picture.")
-        resolved[file_id] = (await run_in_threadpool(path.read_bytes), mime)
+        resolved[file_id] = (data, mime)
     return lambda layer: resolved.get(layer["source"]["file_id"])
 
 
