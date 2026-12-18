@@ -2120,8 +2120,8 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(projects.get_by_text('Project restored.', exact=True)).to_be_visible()
             projects.get_by_role('checkbox', name='Show archived projects').uncheck()
             expect(projects.get_by_role('combobox', name='Project', exact=True)).to_contain_text('Browser project')
-            projects.get_by_text('Import project snapshot', exact=True).click()
-            projects.get_by_label('Project snapshot', exact=True).set_input_files({
+            projects.locator('summary', has_text='Import project snapshot').click()
+            projects.locator('form[data-project-import] input[type="file"]').set_input_files({
                 'name': 'project.json', 'mimeType': 'application/json',
                 'buffer': json.dumps(portable).encode('utf-8'),
             })

@@ -7035,3 +7035,8 @@ input[type="range"]{accent-color:var(--accent);}
 }
 /* OLED composer follows the black ground, not ink-brown. */
 :root[data-theme="oled"]{--composer-bg:color-mix(in srgb,var(--bg-elevated) 96%,transparent);}
+/* FIX11 seam: a toast below the chrome must never block the tab
+   strip's + button (smoke-proven intercept). Clicks pass through
+   the toast body; only its dismiss button takes pointer events. */
+.toast{pointer-events:none;}
+.toast .toast-close{pointer-events:auto;}

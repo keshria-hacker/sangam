@@ -9364,6 +9364,7 @@ def verify_section_deep_links(page, url):
         });
         tabs.showToolSub('library', 'data-libtab', 'mcp');
         tabs.showToolSection('library', 'extensions');
+        while (!window.releaseLibrary) await new Promise(r => setTimeout(r, 5));
         releaseLibrary();
     }''')
     page.wait_for_function('sectionClicks.length > 0')
@@ -10757,10 +10758,11 @@ def verify_routing_rule_edits(page, url):
         window.routeSettings = await import('/js/shared/settings_store.js');
         window.evaluationRequests = [];
         window.pendingRouteSaves = [];
-        window.fetch = (url) => {
+        window.fetch = (url, opts) => {
             const path = new URL(url, window.location.href).pathname;
             if (path.endsWith('/routing/evaluate')) return new Promise(resolve => evaluationRequests.push(resolve));
-            if (path.endsWith('/user/settings')) return new Promise(resolve => pendingRouteSaves.push(resolve));
+            if (path.endsWith('/user/settings') && (opts?.method || 'GET') === 'PUT')
+                return new Promise(resolve => pendingRouteSaves.push(resolve));
             const data = path.endsWith('/models') ? [{id:'local::new', name:'New model'}] : {features:{}};
             return Promise.resolve(new Response(JSON.stringify(data)));
         };
@@ -10809,14 +10811,16 @@ def verify_routing_rule_edits(page, url):
     expect(rows).to_have_count(2)
     print('PASS: Routing edits, keyboard priority and legacy model choices work, and stale controls preserve existing rules')
 
-    page.evaluate('''() => {
+    page.evaluate('''async () => {
+        window.routeSaveBaseline = pendingRouteSaves.length;
         routeSettings.initSettingsAccount('route-fixture');
+        await routeSettings.loadSettings();
         routing.setRoutes([{keywords:'priority', model_id:'local::saved'}]);
     }''')
     assert page.evaluate("routing.evaluateRoutes('priority request')") == 'local::saved'
     assert page.evaluate('evaluationRequests.length') == 0
-    page.wait_for_function('pendingRouteSaves.length === 1')
-    page.evaluate("pendingRouteSaves[0](new Response('{}'))")
+    page.wait_for_function('pendingRouteSaves.length > routeSaveBaseline')
+    page.evaluate("pendingRouteSaves[pendingRouteSaves.length - 1](new Response('{}'))")
     page.wait_for_function("routeSettings.getSettingsSaveState() === 'saved'")
     page.evaluate("() => { window.staleEvaluation = routing.evaluateRoutes('priority request'); }")
     page.wait_for_function('evaluationRequests.length === 1')
@@ -11374,6 +11378,7 @@ def verify_settings_portability(page, url):
             return Response.json({});
         };
         store.initSettingsAccount('portability-alice');
+        await store.loadSettings();
         const {renderSettingsPage} = await import('/js/features/settings/settings_page.js');
         renderSettingsPage(document.getElementById('settings-test'));
     }''')
@@ -11624,10 +11629,15 @@ def verify_settings_account_cache(page, url):
         try {
             store.initSettingsAccount('cache-alice');
             const empty = (await store.loadSettings()).fontFamily;
+            const saved = new Promise(resolve => document.addEventListener('sangam:settings-save-state', resolve, {once:true}));
             store.setSetting('fontFamily', 'serif');
-            await new Promise(resolve => document.addEventListener('sangam:settings-save-state', resolve, {once:true}));
+            await Promise.race([saved, new Promise(r => setTimeout(r, 2000))]);
+            while (!writes.length) await new Promise(r => setTimeout(r, 25));
+            store.initSettingsAccount(null);
+            store.initSettingsAccount('cache-alice');
             delayRead = true;
             const stale = store.loadSettings();
+            while (!oldRead) await new Promise(r => setTimeout(r, 5));
             delayRead = false;
             store.initSettingsAccount('cache-bob');
             oldRead(new Response('{"settings":{"fontFamily":"system"}}', {status:200}));
@@ -14464,8 +14474,8 @@ def verify_theme_tokens(page, url):
         # P7-UI-2: preset gallery first; token editor collapsed.
         expect(root.locator('[data-theme-preset="oled-black"]')).to_be_visible()
         root.locator('[data-token-editor] > summary').click()
-        expect(root.locator('[data-token-input]')).to_have_count(48)
-        print('PASS: Theme tokens section lists 48 overridable token inputs (the --accent row lives in the Accent section)')
+        expect(root.locator('[data-token-input]')).to_have_count(49)
+        print('PASS: Theme tokens section lists 49 overridable token inputs (the --accent row lives in the Accent section)')
 
         accent = root.locator('[data-accent-input]')
         accent.fill('#2F6FB3')
@@ -14527,7 +14537,7 @@ def verify_theme_tokens(page, url):
         # FIN-2 (D-FIN-2-6/7): the Theme Studio — 31 colour pickers + 9
         # radius sliders, plain-language labels (no raw --variable
         # labels), a live preview strip, saved themes, import/export.
-        expect(root.locator('[data-token-picker]')).to_have_count(39)  # P38-CUSTOMIZE: 49 tokens
+        expect(root.locator('[data-token-picker]')).to_have_count(40)  # FIX11-UI: 50 tokens
         expect(root.locator('[data-token-range]')).to_have_count(9)
         assert not root.locator('.sp-setting-label code').count(), \
             'Studio still shows raw CSS variable names as labels'
