@@ -71,7 +71,9 @@ _EXTRA_BLOCK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "shell-guard/pipe-to-shell",
-        re.compile(r"\b(curl|wget)\b[^;&|]*\|\s*(sh|bash|zsh)\b"),
+        # FIX9-JARVIS: curl … | sudo bash was only ask-tier.
+        re.compile(r"\b(curl|wget)\b[^;&|]*\|\s*"
+                   r"(?:sudo\s+|env\s+\S+\s+)?(sh|bash|zsh)\b"),
         "Piping a download straight into a shell runs unreviewed code. "
         "Download the file first, read it, then run it deliberately.",
     ),
@@ -85,6 +87,19 @@ _EXTRA_BLOCK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
 ]
 
 _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
+    (
+        "shell-guard/find-delete",
+        re.compile(r"\bfind\b[^;&|]*\s(?:-delete|-exec\s+rm)\b"),
+        "find -delete removes every match — confirm the scope first.",
+    ),
+    (
+        "shell-guard/chmod-system",
+        # FIX9-JARVIS: chmod 777 /etc/passwd was allow-tier.
+        re.compile(r"\b(?:chmod|chown)\b[^;&|]*\s"
+                   r"/(?:etc|usr|var|bin|sbin|boot|root|sys|proc)/"),
+        "Changing permissions on system files can break the host — "
+        "confirm the target.",
+    ),
     (
         "shell-guard/rm-scoped",
         re.compile(r"\brm\b[^;&|]*-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\b"),
@@ -123,7 +138,8 @@ _ASK_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "shell-guard/docker-destructive",
-        re.compile(r"\bdocker\b[^;&|]*\b(rm|rmi|system\s+prune|volume\s+rm)\b"),
+        # FIX9-JARVIS: docker volume prune was allow-tier.
+        re.compile(r"\bdocker\b[^;&|]*\b(rm|rmi|prune|volume\s+rm)\b"),
         "Removing containers, images or volumes is hard to undo — confirm.",
     ),
 ]
@@ -213,6 +229,25 @@ class CircuitBreaker:
     _loop_detector: Any = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
+        # FIX9-JARVIS: a NaN/negative/inf cap compared false against
+        # every spend, so the breaker silently never tripped (the
+        # budget-row fail-closed precedent). An invalid cap is a
+        # cap of zero headroom: check_budgets trips at once, plainly,
+        # instead of spending unbounded. 0/None still means no cap.
+        import math as _math
+
+        for field_name in ("max_tokens", "max_cost_usd"):
+            value = getattr(self, field_name)
+            if value is None:
+                setattr(self, field_name, 0)
+            elif isinstance(value, bool) or not isinstance(
+                    value, (int, float)) or not _math.isfinite(
+                    float(value)) or float(value) < 0:
+                setattr(self, field_name, -1)  # invalid: trips below
+        if isinstance(self.error_storm_limit, bool) or not isinstance(
+                self.error_storm_limit, int) \
+                or self.error_storm_limit < 1:
+            self.error_storm_limit = 5
         if self._loop_detector is None:
             from .hooks import LoopDetector
 
@@ -243,11 +278,17 @@ class CircuitBreaker:
     def check_budgets(self, total_tokens: int,
                       cost_usd: float | None) -> str | None:
         """Token/spend ceiling check. Returns a trip reason or None."""
+        if self.max_tokens < 0 or self.max_cost_usd < 0:
+            return ("Budget cap is not a valid amount, so the run "
+                    "stopped before spending. Fix it in the budget "
+                    "settings.")
         if self.max_tokens > 0 and total_tokens >= self.max_tokens:
             return (f"Token cap reached: {total_tokens} tokens used "
                     f"(cap {self.max_tokens}). Stopping the run.")
+        # FIX9-JARVIS: cost exactly at the cap kept spending (the
+        # token axis and budget rows both trip at >=).
         if self.max_cost_usd > 0 and cost_usd is not None \
-                and cost_usd > self.max_cost_usd:
+                and cost_usd >= self.max_cost_usd:
             return (f"Spend cap reached: ${cost_usd:.2f} spent "
                     f"(cap ${self.max_cost_usd:.2f}). Stopping the run.")
         return None
@@ -620,10 +661,19 @@ def worst_case_estimate(prompt_text: str, *, steps: int = 1,
     ``estimated_cost_usd=None`` — never an invented rate — and the
     token axis still enforces.
     """
-    steps = max(1, int(steps))
+    # FIX9-JARVIS: nan/inf/None steps crashed the estimate (and
+    # the run it was guarding); junk means one step.
+    try:
+        steps = max(1, int(steps))
+    except (TypeError, ValueError, OverflowError):
+        steps = 1
     prompt_tokens = max(1, (len(prompt_text or "") + 3) // 4)
     input_tokens = prompt_tokens * steps
-    output_tokens = max(0, int(output_tokens_per_step)) * steps
+    try:
+        per_step = max(0, int(output_tokens_per_step))
+    except (TypeError, ValueError, OverflowError):
+        per_step = WORST_CASE_OUTPUT_TOKENS_PER_STEP
+    output_tokens = per_step * steps
     cost = None
     if model_id:
         try:

@@ -46,7 +46,10 @@ from typing import Any
 _SYSTEM_ROOTS = (r"(?:etc|usr|var|bin|sbin|boot|root|opt|lib|lib64|"
                  r"srv|mnt|media|sys|proc|dev)")
 _RM_TARGET = (
-    r"(?:/(?:\*|\.)?|~[A-Za-z0-9_-]*(?:/(?:\*|\.)?)?"
+    # FIX9-JARVIS: //, /./, ~user/.* and any */.. final component
+    # (rm -rf sub/.. deletes the parent) were only ask-tier.
+    r"(?:/+(?:\./?|\*)?|~[A-Za-z0-9_-]*(?:/(?:\*|\.|\.\*)?)?"
+    r"|[^/\s'\"]+/\.\.(?:/(?:\*|\.))?"
     r"|\$(?:HOME|\{HOME\})(?:/(?:\*|\.)?)?"
     r"|\.\./?|\.(?:/(?:\*|\.)?)?|\.\*(?:/\*)?"
     r"|(?:\.\./)+\.\.(?:/(?:\*|\.)?)?"
@@ -129,6 +132,17 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
                    + r"(?:\s|;|$|'|\"|&)"),
         "Recursive permission changes on / break the host. Scope the "
         "change to a workspace path.",
+    ),
+    (
+        # FIX9-JARVIS: find / -delete (also ~, /etc) was allow in
+        # the classifier and absent here, so the chat executor hook
+        # path never blocked it either.
+        "destructive-bash/find-delete-root",
+        re.compile(r"\bfind\b\s+(?:/+|~[A-Za-z0-9_-]*/?|\$\{?HOME\}?/?"
+                   r"|/(?:etc|usr|var|home|root|opt|boot)\b[^;&|]*?)"
+                   r"[^;&|]*\s-delete\b"),
+        "Deleting everything under a root/home/system directory is "
+        "irreversible. Scope the delete to a workspace path.",
     ),
     (
         "destructive-bash/force-push-default",
@@ -483,6 +497,14 @@ class RiskPolicy:
         deny wins even under the "automatic" policy. ``stored_choice``
         is the account's persisted ToolPermission choice (None = unset).
         """
+        # FIX9-JARVIS: junk shapes crashed the gate (non-dict args,
+        # non-text policy) instead of deciding; a gate that crashes
+        # open in a caller that catches is no gate. Junk args ask.
+        if args is not None and not isinstance(args, dict):
+            return PolicyDecision(
+                decision="ask",
+                reason="Tool arguments were not an object, so this "
+                       "needs approval.")
         args = args or {}
         for rule in self.blacklist:
             if rule.matches(tool_name, args):
@@ -508,7 +530,8 @@ class RiskPolicy:
                     decision="allow", rule_id=rule.rule_id,
                     reason=f"Explicitly whitelisted by rule {rule.rule_id}.",
                 )
-        policy = (approval_policy or "default").strip().lower()
+        policy = (approval_policy.strip().lower()
+                  if isinstance(approval_policy, str) else "default")
         if policy in ("automatic", "auto", "never"):
             # May skip asking — never skips a blacklist denial (checked
             # above). Non-blacklisted calls are allowed outright.
@@ -524,7 +547,13 @@ class RiskPolicy:
             # "read-only by default" — fail closed and ask.
             needs_ask = PERMISSION_MATRIX.get(tool_name, "ask") == "ask"
         else:
-            needs_ask = tool_name in require_approval
+            # FIX9-JARVIS: a bare string matched by substring
+            # ("write" in "write_file" asked; worse, the reverse
+            # shape could allow). One name means that one tool.
+            required = ([require_approval]
+                        if isinstance(require_approval, str)
+                        else list(require_approval))
+            needs_ask = tool_name in required
         if needs_ask:
             return PolicyDecision(
                 decision="ask",

@@ -160,8 +160,22 @@ class ToolExecutor:
         retry_backoff_base: float = 0.1,
     ):
         self.registry = tool_registry or registry
-        self.default_timeout = default_timeout
-        self.max_result_size = max_result_size
+        # FIX9-JARVIS: junk bounds were honoured literally — an inf
+        # max_retries retried a transient read forever, a nan/zero
+        # timeout killed every call, a negative result cap mangled
+        # content. Bounds clamp to sane values at construction.
+        import math as _math
+
+        def _num(value, default, lo, hi):
+            if isinstance(value, bool) or not isinstance(
+                    value, (int, float)) or not _math.isfinite(
+                    float(value)):
+                return default
+            return max(lo, min(float(value), hi))
+
+        self.default_timeout = _num(default_timeout, 30.0, 0.1, 3600.0)
+        self.max_result_size = int(_num(max_result_size, 100000,
+                                        1000, 10_000_000))
         self._active_tasks = {}
         # HookRegistry from ..hooks, or None for the legacy behaviour.
         self.hooks = hooks
@@ -170,8 +184,9 @@ class ToolExecutor:
         # number of RETRIES after the first attempt (2 retries = 3
         # attempts); retry_backoff_base scales the sleep between
         # attempts (attempt * base seconds). Tests inject base 0.
-        self.max_retries = max_retries
-        self.retry_backoff_base = retry_backoff_base
+        self.max_retries = int(_num(max_retries, 2, 0, 5))
+        self.retry_backoff_base = _num(retry_backoff_base, 0.1,
+                                       0.0, 10.0)
 
     def _mutation_lock(self, tool_name: str, arguments: dict) -> tuple[str, asyncio.Lock] | None:
         if tool_name not in _MUTATING_FILE_TOOLS:
