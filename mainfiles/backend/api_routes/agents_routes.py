@@ -899,12 +899,18 @@ async def code_review_two_axis(payload: TwoAxisIn,
             raise PreEffectRefusal(422, "No model configured")
 
         async def complete(messages: list[dict]) -> str:
+            # FIX15-BACKEND: both axes run in parallel; sharing the
+            # request session across legs is concurrent AsyncSession
+            # use (compare/multi-ask precedent: one session per leg).
+            from ..database import AsyncSessionLocal
+
             parts: list[str] = []
-            async for chunk in llm.stream_completion(
-                    model_id, messages, db, temperature=0.3,
-                    user_id=current_user.id):
-                parts.append(chunk if isinstance(chunk, str)
-                             else (getattr(chunk, "text", None) or ""))
+            async with AsyncSessionLocal() as leg_db:
+                async for chunk in llm.stream_completion(
+                        model_id, messages, leg_db, temperature=0.3,
+                        user_id=current_user.id):
+                    parts.append(chunk if isinstance(chunk, str)
+                                 else (getattr(chunk, "text", None) or ""))
             return "".join(parts)
 
         result = await two_axis_review(

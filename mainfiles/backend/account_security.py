@@ -220,6 +220,45 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/user/data-import$"),
     re.compile(r"^/hunt-campaigns/[^/]+/dry-run-plans/[^/]+/execute$"),
     re.compile(r"^/security/runs/[^/]+/browser(/resume)?$"),
+    # FIX15-BACKEND: still-open doors of the same kinds. An
+    # admin-lite PAT could mint a phone-approval token and consume
+    # it to decide an approval itself; rewrite the budget and
+    # run-budget caps that bound its own spend; edit the security
+    # allowlist/catalog; flip feature flags (mcp/web_search/…) and
+    # extension toggles; pull/delete/copy/create/serve local
+    # models (download, disk, process spawn); push a PR by
+    # self-supplying confirm=true; run shell commands through the
+    # worktree runner, a chat background command, or the sandbox
+    # verify gate; steer/resume agent runs; spend subscription
+    # quota through a signed-in CLI; undo journal entries
+    # (delete/restore); claim legacy chats/media/memory (the
+    # designs/files claim precedent); queue/retry durable agent
+    # tasks (persisted execution, the night-queue precedent);
+    # prune artifacts in bulk; and probe arbitrary local
+    # voice-engine URLs. Cancels/aborts, reads, the budget
+    # preflight dry-run and ordinary admin-lite writes unchanged.
+    re.compile(r"^/teams/hooks/phone/(issue|consume)$"),
+    re.compile(r"^/budgets$"),
+    re.compile(r"^/run-budgets(/|$)"),
+    re.compile(r"^/security/(allowlist|catalog)(/|$)"),
+    re.compile(r"^/features/[^/]+$"),
+    re.compile(r"^/extensions/[^/]+/(enable|disable)$"),
+    re.compile(r"^/models/(ollama/(pull|copy|create)|[^/]+/serve|"
+               r"llama-cpp/(start|stop))$"),
+    re.compile(r"^/models/ollama/[^/]+$"),  # DELETE model (mutation-only list)
+    re.compile(r"^/code-agent/git/pr$"),
+    re.compile(r"^/teams/worktrees(/|$)"),
+    re.compile(r"^/chats/[^/]+/background-command$"),
+    re.compile(r"^/agent/runtime/(sandbox|branches/[^/]+/resume|"
+               r"runs/[^/]+/steer)(/|$)"),
+    re.compile(r"^/system/subscription-clis/[^/]+/ask$"),
+    re.compile(r"^/undo(/|$)"),
+    re.compile(r"^/(chats|chat-generated-media|media|memory)/"
+               r"[^/]+/claim$"),
+    re.compile(r"^/durable-tasks$"),
+    re.compile(r"^/durable-tasks/[^/]+/retry$"),
+    re.compile(r"^/artifacts/retention/prune$"),
+    re.compile(r"^/voice/engine/test$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

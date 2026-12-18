@@ -41,7 +41,7 @@ from ..chat_depth import (
 )
 from ..conditional_json import conditional_json
 from ..database import get_db
-from ..models import BackgroundTurn, Chat, Message
+from ..models import BackgroundTurn, Chat, Message, User
 from .common import router, visible_chat_scope
 
 
@@ -81,10 +81,19 @@ async def create_background_turn(chat_id: str, payload: BackgroundTurnIn,
     if not llm._resolve_model(payload.model):
         raise HTTPException(status_code=400, detail="Select an available model.")
     await reconcile_background_turns(db, current_user.id)
+    # FIX15-BACKEND: cap check + insert serialised on the owner's
+    # row write lock (night-queue precedent). Check-then-insert
+    # let concurrent creates all read "under cap" and all queue,
+    # bypassing MAX_QUEUED_PER_CHAT (spend + pump backlog).
+    await db.execute(
+        update(User).where(User.id == current_user.id)
+        .values(username=User.username)
+        .execution_options(synchronize_session=False))
     active = list(await db.scalars(select(BackgroundTurn.id).where(
         BackgroundTurn.chat_id == chat.id,
         BackgroundTurn.status.in_(("queued", "running")))))
     if len(active) >= MAX_QUEUED_PER_CHAT:
+        await db.rollback()
         raise HTTPException(
             status_code=429,
             detail=f"Too many background turns queued for this chat (max {MAX_QUEUED_PER_CHAT}).")
@@ -138,6 +147,9 @@ class SteerIn(BaseModel):
 async def steer_background_turn(turn_id: str, payload: SteerIn,
                                 db: AsyncSession = Depends(get_db),
                                 current_user=Depends(get_current_user)):
+    if not payload.message.strip():
+        raise HTTPException(status_code=422,
+                            detail="Steering message is empty.")
     # P38-STRESS: append is conditional on the exact queue read,
     # with a bounded re-read retry — two concurrent steers (or a
     # steer racing the drain) no longer lose one message to a

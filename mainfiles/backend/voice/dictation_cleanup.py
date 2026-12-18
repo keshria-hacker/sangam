@@ -53,7 +53,10 @@ def parse_custom_words(raw: str | dict | None) -> dict[str, str]:
     if isinstance(raw, str):
         try:
             data = json.loads(raw)
-        except json.JSONDecodeError as exc:
+        except (json.JSONDecodeError, RecursionError) as exc:
+            # FIX15-BACKEND: deep-nested JSON raised RecursionError
+            # past the route's ValueError mapping — a 500 for a
+            # plain bad your-words map.
             raise ValueError("your words must be a JSON object") from exc
     if not isinstance(data, dict):
         raise ValueError("your words must be a JSON object")  # noqa: TRY004 — route maps ValueError to 422

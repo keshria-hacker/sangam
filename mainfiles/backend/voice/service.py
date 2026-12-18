@@ -33,6 +33,18 @@ class VoiceError(RuntimeError):
     """A voice operation failed in a way the user can act on."""
 
 
+def _plain_engine_error(exc: Exception) -> str:
+    """Engine failure text, secret-scrubbed (FIX15-BACKEND).
+
+    Engine exceptions ride into API 503 details and voice-note
+    responses; an httpx error carries the request URL, which can
+    hold userinfo or a key, and provider bodies can echo the key
+    itself. The canonical scrub knows those shapes."""
+    from ..response_events import redact_secrets
+
+    return redact_secrets(str(exc))[:500]
+
+
 _tts_engine = None
 _stt_engine = None
 _tts_resolved = False
@@ -226,7 +238,7 @@ def synthesize(text: str, voice_id: str | None = None,
         raise
     except Exception as exc:  # noqa: BLE001
         logger.warning("TTS synthesis failed: %s", exc)
-        raise VoiceError(f"Speech synthesis failed: {exc}") from exc
+        raise VoiceError(f"Speech synthesis failed: {_plain_engine_error(exc)}") from exc
     # FIX9-CHAT: empty/non-bytes audio is a plain failure here,
     # not a silent no-sound success downstream.
     if not isinstance(audio, (bytes, bytearray)) or not audio:
@@ -260,7 +272,7 @@ def transcribe(audio: bytes, filename: str = "audio.webm",
         raise
     except Exception as exc:  # noqa: BLE001
         logger.warning("STT transcription failed: %s", exc)
-        raise VoiceError(f"Transcription failed: {exc}") from exc
+        raise VoiceError(f"Transcription failed: {_plain_engine_error(exc)}") from exc
     # FIX9-CHAT: a non-string engine return is a plain VoiceError,
     # never an AttributeError leaking as a 500.
     if not isinstance(text, str) or not text.strip():
@@ -303,7 +315,7 @@ def transcribe_with_language(
         raise
     except Exception as exc:  # noqa: BLE001
         logger.warning("STT transcription failed: %s", exc)
-        raise VoiceError(f"Transcription failed: {exc}") from exc
+        raise VoiceError(f"Transcription failed: {_plain_engine_error(exc)}") from exc
     if not isinstance(text, str) or not text.strip():
         raise VoiceError("No speech detected in the audio.")
     return text.strip(), _normalize_language(language)
@@ -406,7 +418,7 @@ def synthesize_chunked(text: str, voice_id: str | None = None,
         except VoiceError:
             raise
         except Exception as exc:  # noqa: BLE001
-            raise VoiceError(f"Speech synthesis failed: {exc}") from exc
+            raise VoiceError(f"Speech synthesis failed: {_plain_engine_error(exc)}") from exc
         if not isinstance(audio, (bytes, bytearray)) or not audio:
             raise VoiceError(
                 "Speech synthesis failed: the engine returned no audio.")
