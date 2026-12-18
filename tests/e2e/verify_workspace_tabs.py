@@ -15939,6 +15939,9 @@ def verify_accessibility_audit(page, url):
     # them visible, exactly as a user reaching them would.
     page.locator('#composerMoreBtn').click()
     expect(page.locator('#composerMoreBtn')).to_have_attribute('aria-expanded', 'true')
+    # FIX12 quiet token meta: the counter appears once a draft exists.
+    page.locator('#messageInput').fill('hello')
+    expect(page.locator('#tokenCounter')).to_be_visible()
     audit = page.evaluate('''() => {
       const out = {unnamed: [], dialogs: [], ariaRefsBroken: [], smallTargets: [],
         h1: 0, headingSkips: [], liveRegions: [], positiveTabindex: 0,
