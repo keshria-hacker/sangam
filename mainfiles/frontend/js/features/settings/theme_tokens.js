@@ -40,12 +40,15 @@
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { getDefault } from '../../shared/settings_schema.js';
 import {
-  THEME_TOKENS,
-  THEME_TOKEN_GROUPS,
   isValidTokenValue,
   parseStoredThemeTokens,
   validateThemeTokens,
 } from '../../shared/theme_tokens.js';
+// FIX18-SPEED: presentation catalogue is Settings-lazy, not first-load.
+import {
+  THEME_TOKENS,
+  THEME_TOKEN_GROUPS,
+} from '../../shared/theme_tokens_catalogue.js';
 import {
   ACCENT_PRESETS,
   MAX_THEME_IMPORT_BYTES,

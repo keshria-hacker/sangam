@@ -12,13 +12,21 @@
  */
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import {
-  SHORTCUT_ACTIONS,
+  SHORTCUT_ACTIONS as SHORTCUT_ACTION_BINDINGS,
   bindingDisplayParts,
   getEffectiveShortcuts,
   parseStoredShortcuts,
   validateShortcutsMap,
 } from '../../shared/shortcuts.js';
+// FIX18-SPEED: label/description text is Settings-lazy, not first-load.
+import { SHORTCUT_ACTION_TEXT } from '../../shared/shortcuts_catalogue.js';
 import { escapeHtml } from '../../shared/utils.js';
+
+const SHORTCUT_ACTIONS = SHORTCUT_ACTION_BINDINGS.map((action) => ({
+  ...action,
+  label: SHORTCUT_ACTION_TEXT[action.id]?.label ?? action.id,
+  description: SHORTCUT_ACTION_TEXT[action.id]?.description ?? '',
+}));
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 
