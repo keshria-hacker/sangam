@@ -634,13 +634,15 @@ function openTabActions(tab, anchor, x, y) {
   menu.className = 'tool-picker-menu tab-context-menu';
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', `${tab.title} tab actions`);
+  anchor.setAttribute('aria-haspopup', 'menu');
   anchor.setAttribute('aria-expanded', 'true');
   const lifetime = new AbortController();
   const close = (focus = false) => {
     lifetime.abort();
     menu.remove();
     closeTabActions = null;
-    anchor.setAttribute('aria-expanded', 'false');
+    anchor.removeAttribute('aria-haspopup');
+    anchor.removeAttribute('aria-expanded');
     if (focus) anchor.focus();
   };
   closeTabActions = close;
@@ -759,8 +761,10 @@ function renderTabStrip() {
       ? ' Right-click for tab actions, including "Show beside current tab" to split the view.'
       : ' Right-click for tab actions.';
     el.title = `Drag to move or use Ctrl+Shift+Arrow.${splitHint}`;
-    el.setAttribute('aria-haspopup', 'menu');
-    el.setAttribute('aria-expanded', 'false');
+    // FIX7-SCREENS: no aria-haspopup/aria-expanded on the tab itself —
+    // aria-expanded is not a tab state, and with aria-controls naming
+    // the visible panel a screen reader announced the selected tab as
+    // "collapsed". openTabActions adds both only while its menu is open.
     updateTabLabel(t, el);
     el.draggable = true;
     el.innerHTML = `<i class="fa-solid ${t.icon}" aria-hidden="true"></i><span>${t.title}</span>

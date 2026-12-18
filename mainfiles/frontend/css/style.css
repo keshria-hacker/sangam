@@ -664,7 +664,8 @@ a{color:var(--accent);}
 .run-board [data-board-stage][data-board-status="interrupted"]{color:var(--danger);}
 .run-board [data-board-gate]{border-top:1px solid var(--border-soft); margin-top:var(--space-5); padding-top:var(--space-5);}
 .run-board [data-board-gate] textarea{width:100%; margin-block:var(--space-3);}
-.ca-iter{display:flex; align-items:baseline; gap:var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
+.ca-iter{display:flex; align-items:baseline; gap:var(--space-4); font-size:var(--text-meta); color:var(--text-secondary); flex:none;}
+.ca-iter select{flex:none; width:7rem;}
 /* D-POL-2 (R-11): baseline alignment so the TDD tag sits on the
    text baseline instead of floating above the checkbox line. */
 /* D-P4-A3 (F-P2-19): the tag still rode high — the global .settings-hint

@@ -257,12 +257,18 @@ export function initApprovalStrip() {
   // More menu, not the chat header.
   const pillEl = document.querySelector('[data-plan-pill]');
 
-  async function refresh(force = false) {
+  async function refresh(force = false, coalesce = false) {
     // P43-PERF: a burst of live events used to fire overlapping
     // checks; a slow earlier answer could re-render over a fresher
     // one. One in flight, and a forced refresh that arrives during
     // it replays exactly once after, so nothing is missed.
-    if (refreshInFlight) { refreshPending = refreshPending || force; return; }
+    // FIX7-SCREENS: the connect-time snapshot is not news — the
+    // initial fetch already covers it, and replaying it fired
+    // /approvals/strip twice on every reload. It coalesces instead.
+    if (refreshInFlight) {
+      if (!coalesce) refreshPending = refreshPending || force;
+      return;
+    }
     refreshInFlight = true;
     try {
       await refreshOnce(force);
@@ -309,8 +315,10 @@ export function initApprovalStrip() {
 
   // P3-76: push refresh on live events; the 5s poll below is fallback.
   onLiveEvent((event) => {
-    if (event?.type === 'approvals_changed' || event?.type === 'run_transition'
-        || event?.type === 'run_created' || event?.type === 'snapshot') {
+    if (event?.type === 'snapshot') {
+      void refresh(true, true);
+    } else if (event?.type === 'approvals_changed' || event?.type === 'run_transition'
+        || event?.type === 'run_created') {
       void refresh(true);
     }
   });

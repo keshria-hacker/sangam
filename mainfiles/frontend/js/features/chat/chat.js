@@ -235,6 +235,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // creation/switching.
   let chatNotebookPickerPanel = null;
   let offlineBoundarySeq = 0;
+  // FIX7-SCREENS: providers-ready and models-ready both refresh the
+  // boundary at boot, each fetching /settings/providers. Share one
+  // answer for a short window; a key saved later still shows up.
+  let configuredProvidersCache = null;
   let replyMediaChoice;
   let attachmentPreviewDialog;
   let displayedChatId;
@@ -1477,7 +1481,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!line) return;
     const seq = ++offlineBoundarySeq;
     try {
-      const configured = await (await apiFetch('/settings/providers')).json();
+      if (!configuredProvidersCache
+          || Date.now() - configuredProvidersCache.at > 15000) {
+        const promise = apiFetch('/settings/providers').then((r) => r.json());
+        configuredProvidersCache = { at: Date.now(), promise };
+        promise.catch(() => {
+          if (configuredProvidersCache?.promise === promise) {
+            configuredProvidersCache = null;
+          }
+        });
+      }
+      const configured = await configuredProvidersCache.promise;
       if (seq !== offlineBoundarySeq || !line.isConnected) return;
       // Q1-CALM: with zero models the setup/welcome message already
       // says it once — this line would repeat it inside the composer
