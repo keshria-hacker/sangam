@@ -107,6 +107,23 @@ def get_engine():
 
         @event.listens_for(_engine.sync_engine, "connect")
         def _set_sqlite_pragmas(dbapi_connection, connection_record):
+            # FIX4-REL: blob bytes in a TEXT column made sqlite3 raise
+            # "Could not decode to UTF-8" on CAST(... AS VARCHAR)
+            # reads (chat detail/export) before any type processor
+            # could help. Decode with replacement instead: the damaged
+            # row stays readable/deletable, the surface never 500s.
+            # Blob-typed values (LargeBinary) are unaffected —
+            # text_factory only runs for TEXT-typed results.
+            _tolerant_text = lambda b: b.decode(  # noqa: E731
+                "utf-8", "replace")
+            for _target in (dbapi_connection,
+                            getattr(dbapi_connection,
+                                    "driver_connection", None)):
+                if _target is not None:
+                    try:
+                        _target.text_factory = _tolerant_text
+                    except Exception:  # noqa: BLE001 — best effort
+                        pass
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys = ON")
             cursor.execute("PRAGMA journal_mode = WAL")
@@ -154,6 +171,7 @@ class Base(DeclarativeBase):
     from .tolerant_types import TolerantDateTime as _TolerantDateTime
     from .tolerant_types import TolerantFloat as _TolerantFloat
     from .tolerant_types import TolerantInteger as _TolerantInteger
+    from .tolerant_types import TolerantString as _TolerantString
 
     type_annotation_map = {
         _datetime: _TolerantDateTime,
@@ -161,6 +179,9 @@ class Base(DeclarativeBase):
         int: _TolerantInteger,
         float: _TolerantFloat,
         bool: _TolerantBoolean,
+        # FIX4-REL: blob bytes in a text column read as replacement
+        # text, never bytes into JSON serialisation.
+        str: _TolerantString,
     }
 
 
@@ -1058,6 +1079,55 @@ def _safe_db_label() -> str:
     return url
 
 
+def plain_db_error(exc: BaseException) -> tuple[int, str] | None:
+    """Plain recovery wording for storage failures (FIX4-REL).
+
+    Disk-full, read-only, locked and damaged-database failures used
+    to reach the user as a generic 500 "Internal server error"
+    (measured: max_page_count disk-full note save, read-only DB
+    login, 30 s locked-write hang then 500) with no hint whether
+    their work was saved or what to do. Returns ``(status, message)``
+    for the recognised storage classes, else None. The raw exception
+    (paths, SQL) never reaches the message; it stays in server logs.
+    """
+    text = str(exc).lower()
+    if "database or disk is full" in text or "disk is full" in text \
+            or "no space left" in text:
+        return 507, (
+            "Your disk is full, so Sangam could not save this. "
+            "Nothing from this request was saved. Free some space, "
+            "then try again — your typed text is still in the box.")
+    if "readonly database" in text or "read-only database" in text \
+            or "attempt to write a readonly" in text:
+        return 503, (
+            "Sangam's database is read-only right now, so this could "
+            "not be saved. Check the database file and folder are "
+            "writable (not on a read-only drive), then try again.")
+    if "database is locked" in text or "database table is locked" in text \
+            or "database is busy" in text:
+        return 503, (
+            "Sangam's database was busy with another write, so this "
+            "was not saved. Wait a few seconds and try again.")
+    if "not a database" in text or "file is encrypted" in text \
+            or "database disk image is malformed" in text:
+        return 503, (
+            "Sangam's database file is damaged, so this could not be "
+            "saved. Restore it from a backup in Settings, or restart "
+            "Sangam — it will name the file and the safe recovery.")
+    if "unable to open database file" in text:
+        return 503, (
+            "Sangam could not open its database file, so this was "
+            "not saved. Check the folder still exists and is "
+            "writable and the disk is not full, then restart Sangam.")
+    if "no such table" in text or "no such column" in text:
+        return 503, (
+            "Sangam's database is missing part of its structure "
+            "(an upgrade may not have finished), so this was not "
+            "saved. Restart Sangam to finish the upgrade, then "
+            "try again.")
+    return None
+
+
 async def init_db() -> None:
     """Create / upgrade tables on startup — the live schema path.
 
@@ -1089,6 +1159,16 @@ async def init_db() -> None:
                 "file aside and start Sangam again to create a "
                 "fresh one (the moved file keeps your old data "
                 "for recovery).") from exc
+        # FIX4-REL: the other storage classes at startup (disk full,
+        # read-only, locked, missing folder) also get plain named
+        # recovery instead of a raw sqlite traceback. The file is
+        # never moved or overwritten automatically.
+        plain = plain_db_error(exc)
+        if plain is not None:
+            raise RuntimeError(
+                f"Sangam could not start its database "
+                f"({_safe_db_label()}). {plain[1]} Nothing was "
+                "changed automatically.") from exc
         raise
 
 

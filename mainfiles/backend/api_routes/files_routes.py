@@ -13,7 +13,8 @@ from backend.file_preview import _load_visible_upload, read_file_preview  # noqa
 from fastapi import Depends, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import String, case, cast, delete, func, literal, select, text, update
+from sqlalchemy import case, cast, delete, func, literal, select, text, update
+from ..tolerant_types import TolerantString as String  # FIX4-REL
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 

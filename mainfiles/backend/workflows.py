@@ -4478,8 +4478,8 @@ async def claim_workflow_run(db: Any, run: Any,
         await db.flush()
         return run
     from sqlalchemy import DateTime as _DT  # noqa: PLC0415
-    from sqlalchemy import String as _Str  # noqa: PLC0415
-    from sqlalchemy import Text as _Txt  # noqa: PLC0415
+    from .tolerant_types import TolerantString as _Str  # FIX4-REL
+    from .tolerant_types import TolerantText as _Txt  # FIX4-REL
     from sqlalchemy import func as _func  # noqa: PLC0415
     from sqlalchemy import insert as _insert  # noqa: PLC0415
     from sqlalchemy import literal as _literal  # noqa: PLC0415

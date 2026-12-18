@@ -49,7 +49,7 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import String
+from .tolerant_types import TolerantString as String  # FIX4-REL
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .config import BASE_DIR

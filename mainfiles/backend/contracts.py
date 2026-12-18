@@ -184,6 +184,7 @@ _HTTP_ERROR_CODES: dict[int, str] = {
     500: "internal_error",
     502: "bad_gateway",
     503: "service_unavailable",
+    507: "insufficient_storage",  # FIX4-REL disk-full plain recovery
 }
 
 

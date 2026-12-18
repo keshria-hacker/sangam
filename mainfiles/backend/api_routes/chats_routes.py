@@ -14,7 +14,8 @@ from anyio import CancelScope
 from fastapi import Depends, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StrictBool, ValidationError, model_validator
-from sqlalchemy import String, and_, cast, delete, func, literal, or_, select, text, update
+from sqlalchemy import and_, cast, delete, func, literal, or_, select, text, update
+from ..tolerant_types import TolerantString as String  # FIX4-REL
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
