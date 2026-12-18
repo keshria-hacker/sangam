@@ -28,10 +28,12 @@ export function getApiBaseUrl() {
 }
 
 
-/**
- * Get the current auth token from localStorage.
- */
+// FIX9-SEC
+export function apiIsCrossOrigin() {
+  try { return new URL(getApiBaseUrl(), location.href).origin !== location.origin; } catch { return false; }
+}
 function getAuthToken() {
+  if (!apiIsCrossOrigin()) return null;
   return localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
 }
 
