@@ -69,8 +69,8 @@ export async function renderEmailPage(bodyEl) {
         <h3 class="email-title">Email</h3>
         <div class="email-nav">
           <select data-email-account aria-label="Account"></select>
-          <button type="button" class="btn-secondary btn-sm" data-email="sync">Sync</button>
-          <button type="button" class="btn-secondary btn-sm" data-email="triage-all">Triage inbox</button>
+          <button type="button" class="btn-secondary btn-sm" data-email="sync">Get new mail</button>
+          <button type="button" class="btn-secondary btn-sm" data-email="triage-all" title="Sort your inbox into urgent, action needed, money, travel and more">Sort inbox</button>
           <button type="button" class="btn-primary btn-sm" data-email="compose">Compose</button>
           <button type="button" class="btn-secondary btn-sm" data-email="connect">Connect account</button>
         </div>
@@ -82,11 +82,11 @@ export async function renderEmailPage(bodyEl) {
         <section class="email-list-panel" aria-label="Messages">
           <div class="email-filters">
             <select data-email-folder aria-label="Folder"></select>
-            <input type="search" data-email-q placeholder="Search mail… (from:, subject:, unseen)"
+            <input type="search" data-email-q placeholder="Search mail by sender, subject or words…"
               aria-label="Search mail">
             <button type="button" class="btn-secondary btn-sm" data-email="server-search"
               title="Ask the mail server, including older mail not synced yet">Search server</button>
-            <select data-email-category aria-label="Triage category">
+            <select data-email-category aria-label="Sort category">
               <option value="">All categories</option>
               ${CATEGORIES.map((c) => `<option value="${c}">${c.replace('_', ' ')}</option>`).join('')}
             </select>
@@ -103,7 +103,7 @@ export async function renderEmailPage(bodyEl) {
               data-email-bulk-clear>Clear selection</button>
           </div>
           <p class="settings-hint" data-email-list-status role="status"></p>
-          <div data-email-list><p class="settings-hint">Loading…</p></div>
+          <div data-email-list><p class="settings-hint" role="status">Loading your mail…</p></div>
           <p class="settings-hint" data-email-count></p>
           <button type="button" class="btn-secondary btn-sm"
             data-email="load-more" hidden>Load more messages</button>
@@ -150,11 +150,11 @@ export async function renderEmailPage(bodyEl) {
     const hasAccount = state.accounts.length > 0;
     for (const action of ['sync', 'triage-all', 'server-search']) {
       const btn = bodyEl.querySelector(`[data-email="${action}"]`);
-      if (btn) btn.disabled = !hasAccount;
+      if (btn) { btn.disabled = !hasAccount; btn.title = hasAccount ? (btn.dataset.email === 'triage-all' ? 'Sort your inbox into urgent, action needed, money, travel and more' : '') : 'Connect a mail account first'; }
     }
     for (const sel of ['[data-email-folder]', '[data-email-q]', '[data-email-category]', '[data-email-unread]']) {
       const el = bodyEl.querySelector(sel);
-      if (el) el.disabled = !hasAccount;
+      if (el) { el.disabled = !hasAccount; el.title = hasAccount ? '' : 'Connect a mail account first'; }
     }
     const connectBtn = bodyEl.querySelector('[data-email="connect"]');
     const composeBtn = bodyEl.querySelector('[data-email="compose"]');
@@ -245,7 +245,7 @@ export async function renderEmailPage(bodyEl) {
     if (!state.messages.length) {
       list.innerHTML = `<p class="settings-hint">${state.unreadOnly
         ? 'No unread messages here.'
-        : 'No messages. Press Sync to fetch the latest mail.'}</p>`;
+        : 'No messages yet. Press Get new mail to fetch the latest.'}</p>`;
       countEl.textContent = '';
       moreBtn.hidden = true;
       return;
@@ -360,7 +360,7 @@ export async function renderEmailPage(bodyEl) {
       <div class="email-nav">
         <button type="button" class="btn-primary btn-sm" data-email="reply">Reply draft</button>
         <button type="button" class="btn-secondary btn-sm" data-email="ai-reply">AI reply draft</button>
-        <button type="button" class="btn-secondary btn-sm" data-email="ai-triage">AI triage</button>
+        <button type="button" class="btn-secondary btn-sm" data-email="ai-triage">Sort with AI</button>
         <button type="button" class="btn-secondary btn-sm" data-email="toggle-seen">${m.seen ? 'Mark unread' : 'Mark read'}</button>
       </div>
       <p class="settings-hint" data-email-reader-status></p>`;
@@ -406,7 +406,7 @@ export async function renderEmailPage(bodyEl) {
             { use_model: true });
           showToast({ type: 'success',
             title: out.triage?.category
-              ? `Triaged: ${out.triage.category} (${out.triage.source || 'rules'})`
+              ? `Sorted: ${String(out.triage.category).replaceAll('_', ' ')}`
               : 'Triaged' });
           if (out.triage?.note) {
             reader.querySelector('[data-email-reader-status]').textContent =

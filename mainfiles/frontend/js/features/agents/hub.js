@@ -969,7 +969,7 @@ async function loadMine(bodyEl) {
     if (!agents.length) {
       // REF-9 (M-P29, principle 4): the empty state names the job and
       // carries the one action that fills it, in the empty state itself.
-      wrap.innerHTML = '<div class="hub-empty"><p class="settings-hint">No custom agents yet. Create one to get started.</p>'
+      wrap.innerHTML = '<div class="hub-empty"><p class="settings-hint">No agents of your own yet. Create one above to get started.</p>'
         + '<button class="btn-secondary btn-sm" type="button" data-create-agent>Create an agent</button></div>';
       wrap.querySelector('[data-create-agent]').addEventListener('click', () => openForm(bodyEl, null));
       return;
@@ -1264,7 +1264,7 @@ async function openForm(bodyEl, agent) {
           <button type="button" class="btn-secondary btn-sm" data-mcp-copy-endpoint>Copy endpoint URL</button>
           <label>Client config (Claude Desktop)<textarea readonly rows="8" data-mcp-config class="provider-key-input">${escapeHtml(mcpClientConfig(agent))}</textarea></label>
           <button type="button" class="btn-secondary btn-sm" data-mcp-copy-config>Copy client config</button>
-          <p class="settings-hint">Replace <code>&lt;your Sangam API token&gt;</code> with a token from your account. The config never contains a real credential.</p>`
+          <p class="settings-hint">Replace <code>&lt;your Sangam API token&gt;</code> with a token from your account. This copy never contains your real secret.</p>`
           : '<p class="settings-hint">Save the agent first — the endpoint URL and client config appear here once it exists.</p>'}
         </div>
       </fieldset>
@@ -2434,7 +2434,7 @@ async function loadInsights(container) {
       <h4>Memories that help most</h4>${memories}
       ${(memory.memories || []).length > 5 ? `<p class="settings-hint">Showing the 5 memories that help most of ${(memory.memories || []).length}.</p>` : ''}
       <h4>Your week</h4>
-      <p class="settings-hint">${recap.runs} run(s) · ${recap.tokens} tokens · $${Number(recap.cost_usd || 0).toFixed(2)} · ${recap.approvals_decided} approval(s) decided · ${recap.chats} chat(s), ${recap.messages} message(s)${recap.busiest_day ? ` · busiest day ${escapeHtml(recap.busiest_day.date)} (${recap.busiest_day.runs} runs)` : ''}${recap.top_model ? ` · top model ${escapeHtml(recap.top_model.model)}` : ''}</p>`;
+      <p class="settings-hint">${recap.runs} runs · $${Number(recap.cost_usd || 0).toFixed(2)} estimated cost · ${recap.approvals_decided} approvals decided · ${recap.chats} chats, ${recap.messages} messages${recap.busiest_day ? ` · busiest day ${escapeHtml(recap.busiest_day.date)} (${recap.busiest_day.runs} runs)` : ''}${recap.top_model ? ` · top model ${escapeHtml(recap.top_model.model)}` : ''}</p>`;
   } catch (err) {
     el.innerHTML = `<p class="team-error">Could not load insights: ${escapeHtml(err?.message || String(err))}</p>`;
   }

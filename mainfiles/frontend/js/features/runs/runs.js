@@ -176,12 +176,12 @@ export function renderRunsTab(bodyEl) {
             <button type="button" class="btn-secondary btn-sm" id="runsRefresh" aria-label="Refresh runs">Refresh</button>
           </div>
         </div>
-        <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint">Loading…</p></div>
+        <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint" role="status">Loading what is running…</p></div>
         <div id="opsStrip" role="region" aria-label="Computer resources"><p class="settings-hint" role="status">Loading computer resources…</p></div>
       </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title" id="needsYouTitle">Needs you</h3></div>
-        <div id="needsYou" role="region" aria-labelledby="needsYouTitle"><p class="settings-hint">Loading…</p></div>
+        <div id="needsYou" role="region" aria-labelledby="needsYouTitle"><p class="settings-hint" role="status">Loading what needs you…</p></div>
       </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title" id="crewTitle">Crew runs</h3></div>
@@ -466,7 +466,7 @@ export function renderRunsTab(bodyEl) {
   const qualityEl = bodyEl.querySelector('#qualityLoop');
   if (qualityEl) {
     const loadQuality = () => {
-      qualityEl.innerHTML = '<p class="settings-hint">Loading…</p>';
+      qualityEl.innerHTML = '<p class="settings-hint" role="status">Loading the quality summary…</p>';
       import('./quality.js').then((m) => m.renderQualityPanel(qualityEl)).catch(() => {
         if (!qualityEl.isConnected) return;
         qualityEl.innerHTML = '<p class="settings-hint" role="alert">Quality loop could not load.</p>'
@@ -1444,7 +1444,7 @@ function renderLive(bodyEl, snapshot) {
   if (snapshot.error) html += `<p class="settings-hint" role="status">Could not refresh server runs: ${escapeHtml(snapshot.error)}</p>`;
   if (runs.length) html += listHtml(runs, '', renderRun);
   else if (snapshot.ready && !snapshot.error) html += '<p class="settings-hint">No live runs right now. Finished runs are in Run history below.</p>';
-  else if (!snapshot.error) html += '<p class="settings-hint">Loading…</p>';
+  else if (!snapshot.error) html += '<p class="settings-hint" role="status">Loading…</p>';
   if (html === snapshot.html) return;
   snapshot.html = html;
   wrap.dataset.empty = String(snapshot.ready && !snapshot.error && !runs.length);
@@ -1583,7 +1583,7 @@ function attachBrowserDownloadsToggles(wrap) {
       button.setAttribute('aria-expanded', String(open));
       if (!open) { panel.hidden = true; return; }
       panel.hidden = false;
-      panel.innerHTML = '<p class="settings-hint">Loading downloads…</p>';
+      panel.innerHTML = '<p class="settings-hint" role="status">Loading downloads…</p>';
       try {
         const data = await (await apiGet(`/security/runs/${encodeURIComponent(runId)}/downloads`)).json();
         if (!panel.isConnected) return;

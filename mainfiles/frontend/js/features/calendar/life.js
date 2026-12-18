@@ -87,7 +87,7 @@ export async function renderLifeSection(container) {
       <input type="text" name="category" placeholder="Category (optional)" aria-label="Category" maxlength="60">
       <input type="text" name="note" placeholder="Note (optional)" aria-label="Note (optional)" maxlength="2000">
       <input type="datetime-local" name="due_at" aria-label="Due (reminders)">
-      <button type="submit" class="btn-primary btn-sm">Add</button>
+      <button type="submit" class="btn-primary btn-sm" aria-label="Add this to your lists">Add to list</button>
     </form>
     <div class="sg-prompt-row">
       <input type="search" data-life-search class="provider-key-input"
@@ -404,7 +404,7 @@ export function renderEverydaySection(container) {
         <option value="90">90°</option><option value="180">180°</option>
         <option value="270">270°</option>
       </select>
-      <button type="submit" class="btn-primary btn-sm">Do it &amp; download</button>
+      <button type="submit" class="btn-primary btn-sm" aria-label="Do this PDF job and download the result">Do it &amp; download</button>
       <span data-ev-pdf-out role="status"></span>
     </form>
 
@@ -427,7 +427,7 @@ export function renderEverydaySection(container) {
         <span data-ev-format-out role="status"></span>
       </div>
       <textarea name="text" rows="6" aria-label="Data to tidy or check"
-        placeholder="Paste JSON, CSV or XML here"></textarea>
+        placeholder="Paste your data here (JSON, CSV or XML)"></textarea>
       <textarea data-ev-format-result rows="6" readonly aria-label="Result"
         placeholder="Result appears here"></textarea>
     </form>
@@ -441,7 +441,7 @@ export function renderEverydaySection(container) {
       <button type="submit" class="btn-secondary btn-sm">Make a password</button>
       <input type="text" data-ev-password-out readonly autocomplete="off" spellcheck="false" aria-label="New password"
         placeholder="New password appears here">
-      <button type="button" class="btn-secondary btn-sm" data-ev-password-copy>Copy</button>
+      <button type="button" class="btn-secondary btn-sm" data-ev-password-copy aria-label="Copy the new password">Copy password</button>
       <span data-ev-password-note role="status"></span>
     </form>
     <p class="settings-hint">Made on this device, never stored or sent anywhere.
@@ -501,7 +501,7 @@ export function renderEverydaySection(container) {
       <input type="number" name="rate_percent" placeholder="Rate % a year" aria-label="Rate percent" step="any">
       <input type="number" name="months" placeholder="Months (loan)" aria-label="Months" step="1">
       <input type="number" name="rate" placeholder="Exchange rate (currency)" aria-label="Exchange rate" step="any">
-      <button type="submit" class="btn-secondary btn-sm">Work it out</button>
+      <button type="submit" class="btn-secondary btn-sm" aria-label="Work out the money answer">Work it out</button>
       <span data-ev-money-out role="status"></span>
     </form>
     <p class="settings-hint">Currency uses only the rate you enter — Sangam
@@ -517,7 +517,7 @@ export function renderEverydaySection(container) {
       <input type="date" name="start" aria-label="Start date" required>
       <input type="date" name="end" aria-label="End date">
       <input type="number" name="days" placeholder="Days to add" aria-label="Days to add" step="1">
-      <button type="submit" class="btn-secondary btn-sm">Work it out</button>
+      <button type="submit" class="btn-secondary btn-sm" aria-label="Work out the date answer">Work it out</button>
       <span data-ev-dates-out role="status"></span>
     </form>
 
@@ -622,7 +622,7 @@ export function renderEverydaySection(container) {
           <option value="library_fine">Library fine (library book 12 days late, ₹5 a day, grace 3 days, cap ₹200)</option>
           <option value="excess_baggage">Excess baggage (baggage 23 kg allowed, bag 27.5 kg, ₹400 per extra kg)</option>
           <option value="barcode_check">Barcode check (barcode 9780306406157)</option>
-          <option value="cron_explain">Cron explainer (cron 30 9 * * 1-5)</option>
+          <option value="cron_explain">Explain a schedule code (cron 30 9 * * 1-5)</option>
           <option value="room_rent_split">Room rent split (room rent ₹9000, stayed 30, 20, 10 days)</option>
           <option value="maid_wage">Maid/cook wage (maid ₹4000 a month, 26 working days, absent 3 days)</option>
           <option value="water_tanker">Water tanker (tanker 5000 litres at ₹800, need 12000 litres)</option>
@@ -735,7 +735,7 @@ export function renderEverydaySection(container) {
           <option value="moringa_powder">Moringa powder (moringa 500 kg fresh leaves, 18 kg powder per 100 kg, sell ₹400 per kg)</option>
           <option value="chironji">Chironji (chironji 1000 kg fruit, 8 kg kernels per 100 kg fruit, sell ₹900 per kg)</option>
           <option value="camel_milk">Camel milk (camel milk 20 camels, 5 litre a camel a day, 60 days, sell ₹80 per litre)</option>
-          <option value="regex">Test a pattern (regex)</option>
+          <option value="regex">Test a text pattern (regex)</option>
         </select>
         <select name="mode" aria-label="How">
           <option value="title">Title Case</option>
@@ -808,7 +808,7 @@ export function renderEverydaySection(container) {
       <!-- P18-UI11: no aria-live here — it announced every second. -->
       <strong data-ev-focus-clock role="timer" aria-label="Time left">25:00</strong>
       <button type="button" class="btn-primary btn-sm" data-ev-focus-start>Start</button>
-      <button type="button" class="btn-secondary btn-sm" data-ev-focus-reset>Reset</button>
+      <button type="button" class="btn-secondary btn-sm" data-ev-focus-reset aria-label="Reset the focus timer">Reset timer</button>
       <span data-ev-focus-out role="status"></span>
     </div>
     <p class="settings-hint">A calm timer for one thing at a time. It beeps
@@ -825,7 +825,9 @@ export function renderEverydaySection(container) {
   const syncPdfFields = () => {
     const op = pdfForm.elements.operation.value;
     pdfForm.elements.angle.disabled = op !== 'rotate';
+    pdfForm.elements.angle.title = op === 'rotate' ? '' : 'Only used when you rotate pages';
     pdfForm.elements.pages.disabled = op === 'merge';
+    pdfForm.elements.pages.title = op === 'merge' ? 'Merging uses every page' : '';
     pdfForm.elements.pages.placeholder = op === 'merge'
       ? 'All pages are merged' : 'Pages, e.g. 1,3-5 (blank = all)';
   };

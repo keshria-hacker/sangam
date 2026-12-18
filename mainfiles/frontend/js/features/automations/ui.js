@@ -197,18 +197,18 @@ export async function renderAutomations(bodyEl) {
       <div class="hub-grid" id="autoList">${skeletonCards(rememberedCount('automations', 3), 'Loading automations…')}</div>
       <div id="autoDeliveries"></div>
       <div class="lib-section" id="triggerSection">
-        <h4>Scheduled triggers</h4>
-        <p class="settings-hint">Triggers are off by default and only run when enabled here — nothing fires silently. The background scheduler itself is off unless SANGAM_RUN_TRIGGERS=1. A trigger fires an automation or an inline agent task on a cron schedule, a webhook call, or an API call.</p>
+        <h4>Start automatically</h4>
+        <p class="settings-hint">A trigger starts an automation or an agent task for you — on a schedule, or when another app asks Sangam to. Triggers are off by default and only run when you switch them on here; nothing starts silently.</p>
         <button class="btn-secondary btn-sm" id="trgNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New trigger</button>
         <div id="trgFormWrap"></div>
         <div class="hub-grid" id="trgList">${skeletonCards(rememberedCount('triggers', 0), 'Loading triggers…')}</div>
       </div>
       <div class="lib-section" id="intgSection">
-        <h4>Result integrations</h4>
-        <p class="settings-hint">When a triggered run finishes, its result (run id, status, tokens, cost — never message text) is posted back to the integrations below. Slack posts to an incoming-webhook URL, GitHub opens one issue per finished run, and a webhook posts JSON with an optional HMAC signature. A failed post never fails the run; it is recorded here instead.</p>
-        <button class="btn-secondary btn-sm" id="intgNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New integration</button>
+        <h4>Send results elsewhere</h4>
+        <p class="settings-hint">When an automatic run finishes, Sangam can send a short result note to Slack, GitHub or another app you connect below — never your message text. If sending fails, the run itself still counts; the failure is recorded here.</p>
+        <button class="btn-secondary btn-sm" id="intgNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New connection</button>
         <div id="intgFormWrap"></div>
-        <div class="hub-grid" id="intgList">${skeletonCards(rememberedCount('integrations', 0), 'Loading integrations…')}</div>
+        <div class="hub-grid" id="intgList">${skeletonCards(rememberedCount('integrations', 0), 'Loading connections…')}</div>
       </div>
     </div>`;
 
@@ -237,14 +237,14 @@ async function loadTriggers(bodyEl) {
     const triggers = allTriggers.slice(0, 50);
     rememberCount('triggers', triggers.length);
     if (!triggers.length) {
-      wrap.innerHTML = '<p class="settings-hint">No triggers yet. Create one to fire an automation or an agent task on a schedule.</p>';
+      wrap.innerHTML = '<p class="settings-hint">No triggers yet. Create one to start an automation or an agent task on a schedule.</p>';
       return;
     }
     wrap.innerHTML = (allTriggers.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allTriggers.length} triggers.</p>` : '') + triggers.map((t) => {
       const target = t.target_kind === 'automation'
         ? `automation ${t.target_id || '—'}` : `agent task: ${(t.config?.task || '').slice(0, 60) || '—'}`;
       const schedule = t.kind === 'cron' ? (t.cron_expr || '—')
-        : t.kind === 'webhook' ? `webhook${t.webhook_token_set ? ' · token set' : ' · no token'}` : 'API call';
+        : t.kind === 'webhook' ? `another app calls Sangam${t.webhook_token_set ? ' · secret set' : ' · no secret yet'}` : 'a program asks (API)';
       return `
       <div class="hub-card${t.enabled ? '' : ' auto-disabled'}" data-id="${escapeHtml(t.id)}">
         <div class="hub-card-head">
@@ -258,7 +258,7 @@ async function loadTriggers(bodyEl) {
         <div class="hub-tools">
           <span class="auto-badge" title="${escapeHtml(schedule)}"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(schedule)}</span>
           <span class="auto-badge" title="${escapeHtml(target)}"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i> ${escapeHtml(target)}</span>
-          <span class="auto-badge">concurrency: ${escapeHtml(t.concurrency_policy || 'skip')} · catch-up: ${escapeHtml(t.catchup_policy || 'skip')}</span>
+          <span class="auto-badge">if still running: ${escapeHtml({skip:'skip',queue:'wait in line',parallel:'run together'}[t.concurrency_policy] || 'skip')} · missed starts: ${escapeHtml({skip:'skip',once:'run once',all:'run each'}[t.catchup_policy] || 'skip')}</span>
         </div>
         <div class="auto-runs">
           <span title="Last fired"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> ${escapeHtml(humanizeLast(t.last_fired_at))}</span>
@@ -360,18 +360,18 @@ async function openTriggerForm(bodyEl, trigger) {
       <p class="settings-hint" data-load-warning role="alert" hidden>Your automations could not be loaded, so the target list may be incomplete. A trigger aimed at an automation cannot be saved until the list loads.</p>
       <button type="button" class="btn-secondary btn-sm" data-load-retry hidden>Try loading automations again</button>
       <label>Name<input type="text" name="name" required maxlength="200" value="${escapeHtml(t.name || '')}" class="provider-key-input" placeholder="e.g. Morning brief trigger"></label>
-      <label>Kind
+      <label>Starts when
         <select name="kind" class="provider-key-input">
-          <option value="cron"${t.kind === 'cron' ? ' selected' : ''}>Cron schedule</option>
-          <option value="webhook"${t.kind === 'webhook' ? ' selected' : ''}>Webhook</option>
-          <option value="api"${t.kind === 'api' ? ' selected' : ''}>API call</option>
+          <option value="cron"${t.kind === 'cron' ? ' selected' : ''}>On a schedule (cron)</option>
+          <option value="webhook"${t.kind === 'webhook' ? ' selected' : ''}>Another app calls Sangam (webhook)</option>
+          <option value="api"${t.kind === 'api' ? ' selected' : ''}>A program asks (API)</option>
         </select>
       </label>
-      <label data-trg-kind="cron">Cron expression (5 fields)<input type="text" name="cron_expr" maxlength="100" value="${escapeHtml(t.cron_expr || '')}" class="provider-key-input" placeholder="0 9 * * *"></label>
-      <label>Target
+      <label data-trg-kind="cron">Schedule code (cron, 5 parts)<input type="text" name="cron_expr" maxlength="100" value="${escapeHtml(t.cron_expr || '')}" class="provider-key-input" placeholder="0 9 * * *"><span class="settings-hint">For example, 0 9 * * * means 9am every day.</span></label>
+      <label>What it starts
         <select name="target_kind" class="provider-key-input">
           <option value="automation"${t.target_kind !== 'agent_task' ? ' selected' : ''}>Automation</option>
-          <option value="agent_task"${t.target_kind === 'agent_task' ? ' selected' : ''}>Inline agent task</option>
+          <option value="agent_task"${t.target_kind === 'agent_task' ? ' selected' : ''}>A task for an agent</option>
         </select>
       </label>
       <label data-trg-target="automation">Automation
@@ -381,21 +381,21 @@ async function openTriggerForm(bodyEl, trigger) {
         </select>
       </label>
       <label data-trg-target="agent_task">Agent task<input type="text" name="task" maxlength="500" value="${escapeHtml(t.config?.task || '')}" class="provider-key-input" placeholder="What should the agent do?"></label>
-      <label>Concurrency when a previous fire is still running
+      <label>If the last run is still going
         <select name="concurrency_policy" class="provider-key-input">
-          <option value="skip"${t.concurrency_policy !== 'queue' && t.concurrency_policy !== 'parallel' ? ' selected' : ''}>Skip</option>
-          <option value="queue"${t.concurrency_policy === 'queue' ? ' selected' : ''}>Queue</option>
-          <option value="parallel"${t.concurrency_policy === 'parallel' ? ' selected' : ''}>Run in parallel</option>
+          <option value="skip"${t.concurrency_policy !== 'queue' && t.concurrency_policy !== 'parallel' ? ' selected' : ''}>Skip this one</option>
+          <option value="queue"${t.concurrency_policy === 'queue' ? ' selected' : ''}>Wait in line</option>
+          <option value="parallel"${t.concurrency_policy === 'parallel' ? ' selected' : ''}>Run at the same time</option>
         </select>
       </label>
-      <label>Catch-up for missed fires
+      <label>If a start was missed (Sangam was off)
         <select name="catchup_policy" class="provider-key-input">
-          <option value="skip"${t.catchup_policy !== 'once' && t.catchup_policy !== 'all' ? ' selected' : ''}>Skip missed</option>
-          <option value="once"${t.catchup_policy === 'once' ? ' selected' : ''}>Fire once</option>
-          <option value="all"${t.catchup_policy === 'all' ? ' selected' : ''}>Fire all missed (max 5)</option>
+          <option value="skip"${t.catchup_policy !== 'once' && t.catchup_policy !== 'all' ? ' selected' : ''}>Skip the missed ones</option>
+          <option value="once"${t.catchup_policy === 'once' ? ' selected' : ''}>Run once when Sangam is back</option>
+          <option value="all"${t.catchup_policy === 'all' ? ' selected' : ''}>Run each missed one (max 5)</option>
         </select>
       </label>
-      <label><input type="checkbox" name="enabled"${t.enabled ? ' checked' : ''}> Enabled (off by default)</label>
+      <label><input type="checkbox" name="enabled"${t.enabled ? ' checked' : ''}> Switched on (off by default)</label>
       <div class="hub-actions">
         <button type="submit" class="btn-primary btn-sm">${isEdit ? 'Save trigger' : 'Create trigger'}</button>
         <button type="button" class="btn-secondary btn-sm" data-cancel>Cancel</button>
@@ -832,11 +832,11 @@ async function openForm(bodyEl, auto) {
         <input type="time" name="schedule_time" value="${escapeHtml(scheduleTime)}" class="provider-key-input">
         <small class="settings-hint">For daily / weekdays / weekends. Leave empty to run at the time you create it.</small>
       </label>
-      <label>Timezone (optional)<input type="text" name="timezone" value="${escapeHtml(cfg.timezone || '')}" class="provider-key-input" placeholder="Asia/Kolkata — empty means UTC">
-        <small class="settings-hint">The time of day and cron times are read in this timezone.</small></label>
-      <label id="autoCronWrap" class="${isCron ? '' : 'hidden'}">Cron expression
-        <input type="text" name="cron" value="${escapeHtml(isCron ? trigger : '')}" class="provider-key-input" placeholder="0 9 * * *" aria-label="Cron expression">
-        <small class="settings-hint">5 fields: minute hour day-of-month month day-of-week, e.g. <code>0 9 * * *</code> = every day at 09:00</small>
+      <label>Timezone (optional)<input type="text" name="timezone" value="${escapeHtml(cfg.timezone || '')}" class="provider-key-input" placeholder="Asia/Kolkata — empty means world time (UTC)">
+        <small class="settings-hint">Times are read in this timezone.</small></label>
+      <label id="autoCronWrap" class="${isCron ? '' : 'hidden'}">Schedule code (cron)
+        <input type="text" name="cron" value="${escapeHtml(isCron ? trigger : '')}" class="provider-key-input" placeholder="0 9 * * *" aria-label="Schedule code (cron)">
+        <small class="settings-hint">5 parts: minute, hour, day of month, month, day of week — <code>0 9 * * *</code> means every day at 9am</small>
       </label>
       <label>Action
         <select name="action" id="autoAction" class="provider-key-input">
@@ -994,7 +994,7 @@ async function openForm(bodyEl, auto) {
     if (triggerChoice === 'custom') {
       triggerVal = (fd.get('cron') || '').trim();
       if (!triggerVal) {
-        showToast({ type: 'error', title: 'Cron expression required' });
+        showToast({ type: 'error', title: 'Type the schedule code first', message: 'For example, 0 9 * * * means 9am every day.' });
         markInvalid(form.elements['cron']);
         return;
       }
@@ -1161,7 +1161,7 @@ async function loadIntegrations(bodyEl) {
     const integrations = allIntegrations.slice(0, 50);
     rememberCount('integrations', integrations.length);
     if (!integrations.length) {
-      wrap.innerHTML = '<p class="settings-hint">No integrations yet. Add one to post triggered-run results back to Slack, GitHub, or a webhook.</p>';
+      wrap.innerHTML = '<p class="settings-hint">No connections yet. Add one to send automatic-run results to Slack, GitHub, or another app.</p>';
       return;
     }
     wrap.innerHTML = (allIntegrations.length > 50 ? `<p class="settings-hint">Showing the first 50 of ${allIntegrations.length} integrations.</p>` : '') + integrations.map((it) => {
@@ -1268,7 +1268,7 @@ async function loadIntegrationAttempts(card, integrationId) {
     const allAttempts = (Array.isArray(data.attempts) ? data.attempts : []).filter((a) => a && typeof a === 'object');
     const attempts = allAttempts.slice(0, 5);
     if (!attempts.length) {
-      wrap.innerHTML = '<span>No result posts yet.</span>';
+      wrap.innerHTML = '<span>No results sent yet — they will be listed here.</span>';
       return;
     }
     wrap.innerHTML = (allAttempts.length > 5
