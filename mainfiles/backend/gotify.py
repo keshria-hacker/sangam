@@ -52,7 +52,7 @@ import uuid
 from typing import Any
 from urllib.parse import urlencode, urlparse
 
-from .http_client import async_client
+from .http_client import async_client, capped_response_text
 from sqlalchemy import delete, desc, select
 
 
@@ -219,9 +219,10 @@ async def _http_post_default(url: str, json_body: dict) -> tuple[int, str]:
     failed attempt). The URL is never logged here — for Gotify it
     carries the token.
     """
-    async with async_client(timeout=GOTIFY_TIMEOUT_SECONDS) as client:
-        response = await client.post(url, json=json_body)
-        return response.status_code, response.text[:2000]
+    async with async_client(timeout=GOTIFY_TIMEOUT_SECONDS) as client, \
+            client.stream("POST", url, json=json_body) as response:
+        return (response.status_code,
+                await capped_response_text(response))
 
 
 # Module-level transport so tests can stub it without a live server.

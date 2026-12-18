@@ -192,6 +192,9 @@ function fixProse(root) {
     toggle.type = 'button';
     toggle.className = 'sg-prose-toggle';
     toggle.textContent = 'Show details';
+    // FIX8-UIUX: name each toggle by the sentence it expands.
+    toggle.setAttribute('aria-label',
+      `Show details: ${lead.replace(/…$/, '').slice(0, 80)}`);
     toggle.setAttribute('aria-expanded', 'false');
     toggle.setAttribute('aria-controls', id);
     toggle.addEventListener('click', () => {
@@ -357,9 +360,46 @@ function fixRawJson(root) {
   }
 }
 
+/* FIX8-UIUX: phone autocapitalise/autocorrect mangle exact values
+ * (code, paths, hosts, keys); prose fields stay untouched. */
+const EXACT_VALUE = /(api key|token|secret|password|username|\burl\b|endpoint|host|model|\bcode\b|command|file name|path|folder|domain)/i;
+function fixFieldSemantics(root) {
+  for (const field of root.querySelectorAll('input, textarea')) {
+    if (field.dataset.sgSemantics) continue;
+    const type = field.type || 'text';
+    if (/^(hidden|checkbox|radio|file|color|range)$/.test(type)) continue;
+    const hint = [field.placeholder, field.getAttribute('aria-label'),
+      field.name, field.id].join(' ');
+    if (/^(url|email|password)$/.test(type) || EXACT_VALUE.test(hint)) {
+      for (const [attr, value] of [['autocapitalize', 'none'],
+        ['autocorrect', 'off'], ['spellcheck', 'false']]) {
+        if (!field.hasAttribute(attr)) field.setAttribute(attr, value);
+      }
+    }
+    if (type === 'search' && !field.hasAttribute('enterkeyhint')) {
+      field.setAttribute('enterkeyhint', 'search');
+    }
+    field.dataset.sgSemantics = '1';
+  }
+}
+
+/* FIX8-UIUX: clamped card text carries its full words in title. */
+const CLAMP_SELECTOR = '.lib-card p,.hub-card p,.sg-card-text,.lib-card .settings-hint,.hub-card .settings-hint,.lib-desc';
+function fixClampedTitles(root) {
+  for (const el of root.querySelectorAll(CLAMP_SELECTOR)) {
+    if (el.title || el.dataset.sgClampTitle) continue;
+    if (el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 4) {
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text) { el.title = text; el.dataset.sgClampTitle = '1'; }
+    }
+  }
+}
+
 export function enhanceSurface(root) {
   if (!root || !root.querySelectorAll) return;
   fixLabels(root);
+  fixFieldSemantics(root);
+  fixClampedTitles(root);
   fixLoading(root);
   fixProse(root);
   fixDuplicateTitle(root);

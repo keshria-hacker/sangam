@@ -301,7 +301,7 @@ _SECRET_PATTERNS = [
     # P33-AUTO-AGENT: labelled siblings (access_key/passcode/
     # verification_code/…) rode through this canonical set while
     # the workflow scrubber already knew them.
-    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code|(?:recovery|backup)[_\-]?phrase)\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}(['\"]?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|webhook[_\-]?url|callback[_\-]?url|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code|(?:recovery|backup)[_\-]?phrase)\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}(['\"]?)"),
     # JWT-shaped tokens (three base64url segments, long middle segment).
     # FIX3-REL: shapes the memory-defense list already knew but the
     # canonical scrub missed, plus quoted-JSON assignments (provider
@@ -325,7 +325,7 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(authorization\s*:\s*(?:token|apikey|api-key)\s+)[^\s]+"),
     re.compile(r"(://)[A-Za-z0-9_\-]{20,}(@)"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])(((?:seed|recovery|backup)[_\- ]?phrase|mnemonic)\s*[:=]\s*)[a-z]+(?: [a-z]+){2,23}"),
-    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth)[\"']?\s*[:=]\s*[\"'])[^\"']+([\"'])"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|webhook[_\-]?url|callback[_\-]?url)[\"']?\s*[:=]\s*[\"'])[^\"']+([\"'])"),
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
     # P14-STRESS: share-link tokens ride in the URL path
     # (/notes/shared/<token>, /agents/shared/<token>), so request

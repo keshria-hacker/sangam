@@ -92,11 +92,51 @@ def _stt() -> object | None:
 
 
 def _clean_for_tts(text: str) -> str:
-    """Strip markdown/code that sounds bad spoken aloud."""
-    text = re.sub(r"```.*?```", " [code omitted] ", text, flags=re.S)
+    """Strip markdown/code that sounds bad spoken aloud.
+
+    FIX8-CHAT: this server path (voice answers, studio, lesson
+    player) spoke raw markdown the frontend cleaner already
+    handled — unclosed/tilde fences in full, URLs letter by
+    letter, table pipes, footnote markers, entities by name.
+    Same floor as cleanForSpeech in voice/controller.js.
+    """
+    import html as _html
+
+    text = re.sub(r"```[\s\S]*?(?:```|$)", " [code omitted] ", text)
+    text = re.sub(r"~~~[\s\S]*?(?:~~~|$)", " [code omitted] ", text)
+    text = re.sub(r"<([\w.+-]+@[\w-]+(?:\.[\w-]+)+)>", r"\1", text)
+    text = re.sub(r"<https?://[^>\s]+>", "link", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = _html.unescape(text)
+    text = re.sub(r"&[a-z]+;", " ", text, flags=re.I)
+    text = re.sub(r"^\s*>\s?", "", text, flags=re.M)
+    text = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+", "",
+                  text, flags=re.M)
+    text = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", text, flags=re.M)
+    text = re.sub(r"^\s*(?:-{3,}|\*{3,}|_{3,}|=+)\s*$", " ",
+                  text, flags=re.M)
+    text = re.sub(
+        r"^\s*(?:\|?\s*:?-{3,}:?\s*)+(?:\|\s*:?-{3,}:?\s*)*\|?\s*$",
+        " ", text, flags=re.M)
+    text = re.sub(r"^\[\^[^\]]+\]:\s*", "", text, flags=re.M)
+    text = re.sub(r"\[\^[^\]]+\]", "", text)
+    text = re.sub(r"\bwww\.[^\s)]+", "link", text)
     text = re.sub(r"`([^`]*)`", r"\1", text)
-    text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"^\[(?!\^)[^\]]+\]:\s*\S+.*$", " ",
+                  text, flags=re.M)
+    text = re.sub(r"!\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)",
+                  r"\1", text)
+    text = re.sub(r"\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)",
+                  r"\1", text)
+    text = re.sub(r"!?\[([^\]]+)\]\[[^\]]*\]", r"\1", text)
+    text = re.sub(r"\$\$([^$]+)\$\$", r"\1", text)
+    text = re.sub(r"\$([^$\n]+)\$",
+                  lambda m: m.group(1)
+                  if re.search(r"[A-Za-z\\^_{}]", m.group(1))
+                  else m.group(0), text)
+    text = re.sub(r"https?://\S+", "link", text)
+    text = text.replace("|", ", ")
+    text = re.sub(r"([A-Za-z0-9])_([A-Za-z0-9])", r"\1 \2", text)
     text = re.sub(r"^#{1,6}\s+", "", text, flags=re.M)
     text = re.sub(r"[*_~]{1,3}", "", text)
     return re.sub(r"\s+", " ", text).strip()

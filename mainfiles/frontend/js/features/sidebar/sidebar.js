@@ -735,7 +735,10 @@ function syncFilterButton() {
   button.disabled = knownEmpty;
   button.title = knownEmpty ? 'No conversations to filter yet' : 'Filter chat history';
   const count = Object.keys(historyFilters).length;
-  button.setAttribute('aria-label', count ? `Filters (${count})` : 'Filters');
+  // FIX8-UIUX: disabled reason goes in the name (title unreachable).
+  button.setAttribute('aria-label', knownEmpty
+    ? 'Filters (no conversations to filter yet)'
+    : count ? `Filters (${count})` : 'Filters');
   const badge = button.querySelector('.sidebar-search-filter-count');
   if (badge) {
     badge.hidden = !count;
@@ -965,7 +968,8 @@ function buildChatItem(chat, isPinned) {
     '<span>' + escapeHtml(chat.title) + '</span>',
     summaryHtml,
     '<span class="chat-item-pin"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></span>',
-    '<button type="button" class="chat-item-menu-btn" tabindex="-1" title="More actions" aria-label="More actions"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>'
+    // FIX8-UIUX: name the chat in the row action.
+    '<button type="button" class="chat-item-menu-btn" tabindex="-1" title="More actions" aria-label="More actions for ' + escapeHtml(chat.title) + '"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>'
   ].join('');
 
   var openHandler = function(e) {

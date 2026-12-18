@@ -158,7 +158,7 @@ def test_first_load_wire_after_whitespace_compaction():
     # Budget unchanged; wire measured ~313 KB gz at this batch
     # (325,270 before whitespace compaction).
     assert source_gz <= 455_000, source_gz
-    assert wire_gz <= 319_700, wire_gz  # FIX7 seam re-base: measured 319,548
+    assert wire_gz <= 321_250, wire_gz  # FIX8 seam re-base: measured 321,084 (UIUX field/clamp/skip-link + chat guard landed after the FIX8-CHAT pin; seam-compacted, source budget 455,000 unchanged at 454,873)
     assert wire_gz < source_gz - 115_000
 
 

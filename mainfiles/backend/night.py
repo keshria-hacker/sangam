@@ -1093,6 +1093,8 @@ async def _tell_finished_nights(db: Any, now: datetime) -> int:
                 stored = json.loads(report.summary_json or "{}")
             except (ValueError, TypeError, RecursionError):
                 stored = {}  # P48 seam: deep/corrupt blob degrades, re-tell
+            if not isinstance(stored, dict):
+                stored = {}
             items = await list_items(db, user_id=user_id,
                                      night_date=night_date, limit=200)
             if stored.get("counts") == _report_payload(

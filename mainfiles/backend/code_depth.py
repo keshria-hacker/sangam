@@ -85,6 +85,12 @@ def classify_approval(mode: str, tool: str, args: dict | None) -> dict:
 
 # ---------------------------------------------------------------- browser pane
 _MAX_PANES_PER_OWNER = 4
+# FIX8-REL: stopped panes were kept forever (create/stop loop =
+# unbounded growth, and pane_list re-shipped every one). Keep the
+# newest stopped panes for inspection, evict older stopped ones;
+# open panes are never evicted. Actions per pane are capped too.
+_MAX_PANES_TOTAL = 64
+_MAX_PANE_ACTIONS = 200
 _panes: dict[str, dict] = {}
 _panes_lock = threading.Lock()
 _PANE_ACTIONS = {"navigate", "click", "type", "extract", "screenshot",
@@ -116,6 +122,12 @@ def pane_create(owner: str, url: str, label: str = "") -> dict:
                 "actions": [{"action": "navigate", "url": url}],
                 "downloads": [], "uploads": []}
         _panes[pane["id"]] = pane
+        while len(_panes) > _MAX_PANES_TOTAL:
+            stopped = next((pid for pid, p in _panes.items()
+                            if p["state"] != "open"), None)
+            if stopped is None:
+                break
+            del _panes[stopped]
         return _pane_out(pane)
 
 
@@ -155,6 +167,7 @@ def pane_act(owner: str, pane_id: str, action: str,
         else:
             record["selector"] = str(detail.get("selector") or "")[:200]
         pane["actions"].append(record)
+        del pane["actions"][:-_MAX_PANE_ACTIONS]
         return _pane_out(pane)
 
 
@@ -360,6 +373,7 @@ def health_summary(checks: list[dict]) -> dict:
 
 
 # ---------------------------------------------------------------- SSH registry
+_MAX_MACHINES_TOTAL = 256
 _machines: dict[str, dict] = {}
 _machines_lock = threading.Lock()
 _HOST = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,253}$")
@@ -383,6 +397,19 @@ def machine_add(owner: str, name: str, host: str, user: str,
                "name": (name or host)[:80], "host": host, "user": user,
                "port": int(port), "key_path": key_path}
     with _machines_lock:
+        # Re-registering the same machine returns the existing
+        # entry instead of growing the registry with duplicates.
+        for existing in _machines.values():
+            if (existing["owner"] == owner
+                    and existing["host"] == host
+                    and existing["user"] == user
+                    and existing["port"] == int(port)):
+                return {k: v for k, v in existing.items()
+                        if k != "owner"}
+        if len(_machines) >= _MAX_MACHINES_TOTAL:
+            raise CodeDepthError(
+                f"At most {_MAX_MACHINES_TOTAL} machines can be "
+                "registered in one session.")
         _machines[machine["id"]] = machine
     return {k: v for k, v in machine.items() if k != "owner"}
 

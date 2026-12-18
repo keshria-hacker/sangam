@@ -101,13 +101,30 @@ WAKE_WORD = {
 }
 
 
+_SENSITIVE_TOKENS = frozenset({
+    "delete", "remove", "erase", "wipe", "purge", "trash",
+    "destroy", "publish", "send", "charge", "pay", "purchase",
+    "buy", "spend", "shell", "bash", "exec", "execute",
+    "enable", "activate", "push",
+})
+
+
 def is_sensitive_tool(tool: str | None) -> bool:
     """True when voice alone must not approve this tool."""
     # FIX7-CHAT: normalise case and any namespace prefix
     # ('mcp.delete_file', 'Delete_Note') — a spoken yes must not
     # slip past the sensitive gate on spelling.
-    name = (tool or "").strip().lower().rsplit(".", 1)[-1]
-    return name in _SENSITIVE_EXPLICIT or name.startswith(_SENSITIVE_PREFIXES)
+    # FIX8-CHAT: the verb anywhere in the name counts, under any
+    # separator or namespace style — 'server__delete_file',
+    # 'file_delete', 'remove_note', 'email_send', 'delete-file',
+    # 'mcp:delete_file' all slipped past the prefix check.
+    name = (tool or "").strip().lower()
+    if name.rsplit(".", 1)[-1] in _SENSITIVE_EXPLICIT:
+        return True
+    tokens = [t for t in re.split(r"[^a-z0-9]+", name) if t]
+    if "_".join(tokens) in _SENSITIVE_EXPLICIT:
+        return True
+    return any(token in _SENSITIVE_TOKENS for token in tokens)
 
 
 def voice_tool_manifest(enabled_tool_names) -> dict:
@@ -148,11 +165,16 @@ _APPROVE = frozenset({
     "yes", "yeah", "yep", "allow", "approve", "approved", "ok",
     "okay", "go ahead", "do it", "yes please", "allow it",
     "approve it", "yes allow", "yes approve",
+    # FIX8-CHAT: equally clear spoken forms.
+    "please approve", "approve please", "please allow",
+    "allow please", "yes do it", "okay yes", "go ahead please",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
     "don't", "dont", "no thanks", "deny it", "cancel it",
     "no cancel", "no deny",
+    "no don't", "don't do it", "never mind", "no please",
+    "please cancel", "cancel please",
 })
 
 

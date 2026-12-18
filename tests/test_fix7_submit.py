@@ -72,7 +72,7 @@ def test_auth_status_reports_valid_session(tmp_path, monkeypatch):
 
 
 def test_frontend_first_open_does_not_probe_auth_me():
-    auth = (ROOT / "mainfiles/frontend/js/features/auth/auth.js").read_text()
+    auth = (ROOT / "mainfiles/frontend/js/features/auth/auth.js").read_text(encoding="utf-8")
     assert "fetchAuthProbe('/auth/me'" not in auth
     assert "status.authenticated" in auth
     # A definite HTTP error is not a cold start: quick retries, then
@@ -82,7 +82,7 @@ def test_frontend_first_open_does_not_probe_auth_me():
 
 
 def test_one_banner_line_and_calm_console():
-    main = (ROOT / "mainfiles/backend/main.py").read_text()
+    main = (ROOT / "mainfiles/backend/main.py").read_text(encoding="utf-8")
     assert main.count("print(startup_banner()") == 1
     assert 'logger.info("Sangam is running.")' not in main
     assert 'os.environ.get("SANGAM_LOG_LEVEL", "WARNING")' in main
@@ -107,7 +107,7 @@ def test_launcher_calm_log_level_and_python_guard():
 
 
 def test_start_scripts_find_a_real_python():
-    sh = (ROOT / "start.sh").read_text()
+    sh = (ROOT / "start.sh").read_text(encoding="utf-8")
     assert "command -v python3" in sh
     bat = (ROOT / "start.bat").read_bytes()
     assert b"\r\n" in bat and bat.count(b"\n") == bat.count(b"\r\n")  # CRLF only
@@ -118,7 +118,7 @@ def test_start_scripts_find_a_real_python():
 
 
 def test_readme_quick_start_is_evaluator_honest():
-    readme = (ROOT / "README.md").read_text()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "Python 3.11–3.14" in readme
     assert "docs/planning/fix7/FIX7-SUBMIT.md" in readme
     assert "Phase 45–51" not in readme  # stale push state

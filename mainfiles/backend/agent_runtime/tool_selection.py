@@ -76,7 +76,20 @@ def _name_token_bonus(query: str, name: str) -> float:
     name_tokens = [_stem(t) for t in name.split("_") if t]
     if not name_tokens:
         return 0.0
-    query_tokens = {_stem(t) for t in re.findall(r"[a-z0-9]+", query.lower())}
+    # FIX8-CHAT: verb forms count — 'creating a daily automation'
+    # did not force-include create_automation, so narrowing could
+    # drop the very tool the sentence asks for.
+    query_tokens = set()
+    for token in re.findall(r"[a-z0-9]+", query.lower()):
+        query_tokens.add(_stem(token))
+        if len(token) > 5 and token.endswith("ing"):
+            query_tokens.add(token[:-3])
+            query_tokens.add(token[:-3] + "e")
+            if len(token) > 6 and token[-4] == token[-5]:
+                query_tokens.add(token[:-4])
+        if len(token) > 4 and token.endswith("ed"):
+            query_tokens.add(token[:-2])
+            query_tokens.add(token[:-1])
     matched = sum(1 for t in name_tokens if t in query_tokens)
     return _NAME_TOKEN_WEIGHT * matched / len(name_tokens)
 
@@ -98,7 +111,11 @@ def _cosine(a: Any, b: Any) -> float:
         norm_b += fy * fy
     if norm_a <= 0.0 or norm_b <= 0.0:
         return 0.0
-    return dot / (math.sqrt(norm_a) * math.sqrt(norm_b))
+    score = dot / (math.sqrt(norm_a) * math.sqrt(norm_b))
+    # FIX8-CHAT: a NaN/inf embedding component poisoned every
+    # score (sort order arbitrary, scores not even valid JSON on
+    # the run record). Non-finite is unknown: rank it last.
+    return score if math.isfinite(score) else 0.0
 
 
 def _description_text(name: str, description: str) -> str:

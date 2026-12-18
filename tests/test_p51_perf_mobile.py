@@ -62,7 +62,7 @@ def test_first_load_shrank_and_packs_are_lazy():
     # Base 454,510 B gz (490 B headroom); budget 455,000 unchanged.
     assert total_gz < 455_000, total_gz
     # Tripwire locks the rescue: measured 424,878 at this batch.
-    assert total_gz <= 453_200  # FIX7 seam re-base: FIX7 final measured 453,064 source gz (UIUX/submit/customer + final seam); budget 455,000 unchanged, 1,936 B headroom
+    assert total_gz <= 454_950  # FIX8 seam re-base: measured 454,873 source gz after seam compaction (FIX8 hunts grew first-load past budget; trimmed back, budget 455,000 unchanged, only 127 B headroom — next growth must lazy-load or trim)
     packs = sorted((_FRONTEND / "js/shared/i18n_packs").glob("*.js"))
     assert len(packs) == 24
     # Each lazy pack is small enough for a phone on LAN.

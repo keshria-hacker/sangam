@@ -126,7 +126,9 @@ def test_followup_chip_queue_keeps_typed_draft():
 
 def test_instant_command_waits_its_turn_while_generating():
     src = _read("features/chat/chat.js")
-    instant = src.split("isInstantCandidate", 1)[0][-500:]
+    # FIX8-CHAT: the temporary guard checks candidacy first; the
+    # routing call is the last occurrence.
+    instant = src[:src.rindex("isInstantCandidate")][-500:]
     assert "getIsGenerating()" in instant
 
 
@@ -153,7 +155,7 @@ def test_error_guidance_not_fooled_by_substrings():
 
 def test_temporary_stream_paints_coalesced_not_per_token():
     src = _read("features/chat/chat.js")
-    block = src.split("async function runTemporaryGeneration", 1)[1][:3500]
+    block = src.split("async function runTemporaryGeneration", 1)[1][:4500]  # FIX8: Tune fields added
     assert "requestAnimationFrame" in block
 
 

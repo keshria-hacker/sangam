@@ -256,7 +256,7 @@ function ensurePalette() {
       </div>
       <div class="palette-input-wrap">
         <i class="fa-solid fa-terminal" aria-hidden="true"></i>
-        <input id="paletteInput" placeholder="Search features and commands…" autocomplete="off" aria-label="Search features and commands"
+        <input id="paletteInput" type="search" enterkeyhint="search" autocapitalize="none" spellcheck="false" placeholder="Search features and commands…" autocomplete="off" aria-label="Search features and commands"
           role="combobox" aria-autocomplete="list" aria-controls="paletteList" aria-expanded="false">
       </div>
       <div class="palette-list" id="paletteList" role="listbox"></div>

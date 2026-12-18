@@ -122,3 +122,27 @@ def sync_client(**kwargs: Any) -> httpx.Client:
     ensure_loopback_proxy_bypass()
     kwargs.setdefault("verify", shared_ssl_context())
     return httpx.Client(**kwargs)
+
+
+async def capped_response_text(response: Any, *,
+                               max_bytes: int = 16384,
+                               max_chars: int | None = 2000) -> str:
+    """FIX8-REL/SEC: read at most ``max_bytes`` of a streamed
+    response and decode it (truncating, never raising on size).
+
+    Webhook/notify senders only ever use the first 2,000 chars of
+    a reply, but ``response.text[:2000]`` buffered the whole body
+    first — a hostile or broken endpoint streaming gigabytes
+    would OOM a weak laptop before the slice. Callers must pass a
+    response from ``client.stream(...)`` so the body is not
+    already downloaded; reading stops as soon as the cap is hit.
+    """
+    body = bytearray()
+    async for chunk in response.aiter_bytes():
+        body += chunk[:max_bytes - len(body)]
+        if len(body) >= max_bytes:
+            break
+    text = bytes(body).decode(
+        getattr(response, "encoding", None) or "utf-8",
+        errors="replace")
+    return text if max_chars is None else text[:max_chars]

@@ -398,11 +398,15 @@ async def platform_check_service(service_id: str, user=Depends(get_current_user)
             # trust_env=False: a health probe of a local service must never
             # be routed through an egress proxy (and proxy env parsing
             # must not break the probe).
+            # FIX8-REL: stream and close without reading the body —
+            # a health probe needs the status only, and a service
+            # streaming gigabytes must not be buffered whole.
             async with async_client(timeout=10.0, follow_redirects=False,
-                                         trust_env=False) as client:
-                resp = await client.get(row["url"], headers={"User-Agent": "Sangam-health/1.0"})
+                                         trust_env=False) as client, \
+                    client.stream("GET", row["url"],
+                                  headers={"User-Agent": "Sangam-health/1.0"}) as resp:
+                code = resp.status_code
             latency = round((time.monotonic() - start) * 1000, 1)
-            code = resp.status_code
         except Exception:
             code, latency = None, None
         status = devqa.service_status(code, latency)

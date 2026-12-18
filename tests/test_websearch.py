@@ -799,19 +799,27 @@ class DuckDuckGoSearchTests(unittest.IsolatedAsyncioTestCase):
 
         mock_response = MagicMock()
         mock_response.raise_for_status = MagicMock()
-        mock_response.text = "<html>results</html>"
+        mock_response.encoding = "utf-8"
+
+        async def _chunks():
+            yield b"<html>results</html>"
+
+        mock_response.aiter_bytes = _chunks
 
         mock_client = AsyncMock()
         mock_client.__aenter__.return_value = mock_client
-        mock_client.post.return_value = mock_response
+        stream_cm = AsyncMock()
+        stream_cm.__aenter__.return_value = mock_response
+        mock_client.stream = MagicMock(return_value=stream_cm)
         mock_client_class.return_value = mock_client
 
         from backend.websearch import _search_duckduckgo
         results = await _search_duckduckgo("query", 5)
 
-        mock_client.post.assert_called_once()
-        call_args = mock_client.post.call_args
-        self.assertEqual(call_args[0][0], "https://lite.duckduckgo.com/lite/")
+        mock_client.stream.assert_called_once()
+        call_args = mock_client.stream.call_args
+        self.assertEqual(call_args[0][0], "POST")
+        self.assertEqual(call_args[0][1], "https://lite.duckduckgo.com/lite/")
         self.assertEqual(call_args[1]["data"]["q"], "query")
         self.assertEqual(len(results), 1)
 
@@ -824,8 +832,8 @@ class DuckDuckGoSearchTests(unittest.IsolatedAsyncioTestCase):
         mock_client.__aenter__.return_value = mock_client
         # Both DuckDuckGo endpoints fail (D-OPT6-1 fallback): Lite
         # first, then the HTML endpoint — the error must name both.
-        mock_client.post.side_effect = httpx.HTTPError("Connection failed")
-        mock_client.get.side_effect = httpx.HTTPError("Connection failed")
+        mock_client.stream = MagicMock(
+            side_effect=httpx.HTTPError("Connection failed"))
         mock_client_class.return_value = mock_client
 
         from backend.websearch import _search_duckduckgo

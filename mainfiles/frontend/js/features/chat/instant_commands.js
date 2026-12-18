@@ -34,6 +34,8 @@ const CANDIDATE_RE = new RegExp(
   + ' (?:replies|responses|answers)(?: aloud)?'
   + '|turn off spoken replies|spoken replies off|mute replies'
   + '|what(?:\'s| is) the time|what time is it|tell me the time'
+  + '|can you tell me the time|could you tell me the time'
+  + '|can you tell me what time it is|can you tell me the date'
   + '|time|current time'
   + '|what(?:\'s| is) (?:today\'?s date|the date|today)'
   + '|what day is it|what is the date today|today\'?s date|the date'
@@ -44,11 +46,11 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:play|pause|stop) (?:the )?(?:music|media|song)'
   + '|next (?:song|track)|lock (?:the )?(?:computer|screen|pc)'
   + '|(?:raise|lower|set) (?:the )?brightness.*'
-  + '|(?:calculate|compute|what is|what\'s) [0-9][0-9.+*/() %\\-]*'
-  + '|(?:note|make a note|take a note|create a note|save a note'
+  + '|(?:calculate|compute|what is|what\'s) -?[0-9][0-9.+*/() %x×\\-]*'
+  + '|(?:note|make a note|take a note|take note|create a note|save a note'
   + '|note that|remember that)[:\\s]+.+'
   + '|remind me .+'
-  + ')[.!?]?\\s*$', 'i');
+  + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
  * intents are checked separately by surface_actions). */

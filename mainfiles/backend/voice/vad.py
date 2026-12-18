@@ -57,6 +57,13 @@ def decode_pcm_wav(data: bytes) -> tuple[np.ndarray, int]:
         raise ValueError(f"Not a readable WAV file: {exc}") from exc
     if nframes == 0:
         raise ValueError("Empty audio: the WAV contains no frames.")
+    # FIX8-CHAT: a truncated file reshaped into a raw numpy error
+    # ('cannot reshape array of size 295') instead of plain words.
+    expected = nframes * nchannels * sampwidth
+    if len(raw) < expected:
+        raise ValueError(
+            "This WAV file is truncated or incomplete, so it cannot "
+            "be read. Record or export it again.")
     if nchannels not in (1, 2):
         raise ValueError(f"Only mono or stereo WAV is supported, got {nchannels} channels.")
     if sampwidth == 1:
@@ -91,7 +98,14 @@ def detect_voice_activity(
     in seconds. Pure silence yields ``segments: []``.
     """
     import numpy as np
+    if not isinstance(frame_ms, int) or frame_ms <= 0:
+        raise ValueError("Frame length must be a positive number of "
+                         "milliseconds.")
+    if min_speech_ms < 0 or min_silence_ms < 0:
+        raise ValueError("Speech and silence lengths cannot be negative.")
     samples, rate = decode_pcm_wav(data)
+    if rate <= 0:
+        raise ValueError("This WAV file has no readable sample rate.")
     duration_s = len(samples) / rate
     frame_len = max(1, int(rate * frame_ms / 1000))
     n_frames = int(np.ceil(len(samples) / frame_len))

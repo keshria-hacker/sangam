@@ -108,7 +108,7 @@ export async function renderSetupPresets(body, focusPreset = null) {
           <strong>${escapeHtml(preset.label)}</strong>
           <span class="sp-cat-badge" data-applied-badge ${preset.name === applied ? '' : 'hidden'}>Applied</span>
         </div>
-        <p class="lib-desc">${escapeHtml(preset.description)}</p>
+        <p class="lib-desc" title="${escapeHtml(preset.description)}">${escapeHtml(preset.description)}</p>
         <div class="lib-card-meta-list">${list}</div>
         <div data-preview-region></div>
         <div class="lib-card-foot">
