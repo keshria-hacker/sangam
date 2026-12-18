@@ -21,6 +21,7 @@ import {
   cleanForSpeech, getDictState, isSpeaking, onVoiceState,
   stopAllVoice, stopSpeaking, toggleRecording,
 } from './controller.js';
+// FIX5: getDictState also gates approval speech (below).
 
 let active = false;
 let announcedApprovals = new Set();
@@ -59,8 +60,16 @@ function syncSessionUi() {
 /** Start listening for the next spoken turn. */
 export function listenForTurn() {
   if (!active) return;
-  if (getDictState() === 'idle') void toggleRecording();
-  setVoiceCaption('Listening… speak, then tap the microphone to send.');
+  const dict = getDictState();
+  if (dict === 'idle') {
+    void toggleRecording();
+    setVoiceCaption('Listening… speak, then tap the microphone to send.');
+  } else if (dict === 'transcribing') {
+    // FIX5-CHAT-VOICE: honest caption — it is not listening yet.
+    setVoiceCaption('Finishing transcription… tap the microphone when ready to speak.');
+  } else {
+    setVoiceCaption('Listening… speak, then tap the microphone to send.');
+  }
 }
 
 /** Barge-in: stop the spoken reply cleanly and listen instead. */
@@ -103,7 +112,10 @@ export function toggleVoiceSession() {
 export function noteVoiceReply(text) {
   if (!active || !text) return;
   const clean = cleanForSpeech(text);
-  setVoiceCaption(clean.length > 280 ? `${clean.slice(0, 280)}…` : clean);
+  if (clean.length <= 280) { setVoiceCaption(clean); return; }
+  // FIX5: truncate at a word boundary, not mid-word.
+  const cut = clean.lastIndexOf(' ', 280);
+  setVoiceCaption(`${clean.slice(0, cut > 40 ? cut : 280)}…`);
 }
 
 // --- Speak-to-interrupt monitor -------------------------------------
@@ -118,6 +130,7 @@ const BARGE_CHECKS = 3; // ~300 ms sustained
 const BARGE_GRACE_MS = 700;
 
 async function startBargeMonitor() {
+  if (!speakingSince) speakingSince = Date.now();
   if (!active || bargeStream || bargeStarting
       || !navigator.mediaDevices?.getUserMedia) return;
   bargeStarting = true;
@@ -189,8 +202,11 @@ export function initVoiceSession() {
   onVoiceState((state) => {
     syncSessionUi();
     if (!active) return;
-    if (state === 'speaking') {
-      speakingSince = Date.now();
+    // FIX5-CHAT-VOICE: barge-in covers TTS fetching too — speaking
+    // over Sangam while it fetched did nothing, then the reply
+    // started over the user.
+    if (state === 'speaking' || state === 'fetching') {
+      if (state === 'speaking') speakingSince = Date.now();
       void startBargeMonitor();
     } else if (state === 'idle') {
       stopBargeMonitor();
@@ -216,8 +232,12 @@ export function initVoiceSession() {
       ? `Approval needed: ${label}. This one needs your tap on Allow or Deny.`
       : `Approval needed: ${label}. Say yes or no, or tap Allow or Deny.`;
     setVoiceCaption(prompt);
+    // FIX5-CHAT-VOICE: never talk over a spoken reply or a live
+    // recording (the mic would transcribe Sangam itself) — the
+    // caption carries it, and the card is tappable either way.
+    if (isSpeaking() || getDictState() === 'recording') return;
     const { speak } = await import('./controller.js');
-    void speak(prompt);
+    if (active && !isSpeaking() && getDictState() !== 'recording') void speak(prompt);
   });
   syncSessionUi();
 }

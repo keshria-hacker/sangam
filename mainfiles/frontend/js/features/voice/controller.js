@@ -74,28 +74,53 @@ export async function speak(text, node = null) {
   stopSpeaking();
   const token = ++speechToken;
   const voiceId = getSetting('voiceId') || null;
+  // FIX5-CHAT-VOICE: speech speed reaches the server engine too
+  // (it supports it) — before, only the browser fallback honoured
+  // the setting and the main path silently ignored it.
+  const speedSetting = getSetting('voiceSpeed');
+  const speed = typeof speedSetting === 'number' && speedSetting > 0
+    ? Math.min(2, Math.max(0.5, speedSetting)) : null;
   const chunks = splitSpeechChunks(cleanForSpeech(text));
-  if (!chunks.length) return;
+  if (!chunks.length) {
+    showToast({ type: 'info', title: 'Nothing to read aloud' });
+    return;
+  }
   setSpeechState('fetching', node);
 
-  for (const [index, chunk] of chunks.entries()) {
-    if (token !== speechToken) return; // stopped/superseded
+  // FIX5-CHAT-VOICE: prefetch the next chunk while this one plays,
+  // so long replies do not pause for a synthesis round-trip
+  // between every chunk.
+  const fetchChunk = async (chunk) => {
     const controller = new AbortController();
     fetchController = controller;
     try {
       const res = await apiFetch('/voice/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: chunk, voice: voiceId }),
+        body: JSON.stringify({ text: chunk, voice: voiceId,
+          ...(speed && speed !== 1 ? { speed } : {}) }),
         signal: controller.signal,
       });
-      if (token !== speechToken) return;
       if (!res.ok) throw new Error(`TTS ${res.status}`);
       const buf = await res.arrayBuffer();
-      if (token !== speechToken) return;
       if (!buf.byteLength) throw new Error('empty audio');
-      const url = URL.createObjectURL(
-        new Blob([buf], { type: res.headers.get('content-type') || 'audio/wav' }));
+      return { buf, type: res.headers.get('content-type') || 'audio/wav' };
+    } finally {
+      if (fetchController === controller) fetchController = null;
+    }
+  };
+  let prefetched = fetchChunk(chunks[0]);
+  prefetched.catch(() => {}); // handled in the loop below
+  for (const [index, chunk] of chunks.entries()) {
+    if (token !== speechToken) return; // stopped/superseded
+    try {
+      const { buf, type } = await prefetched;
+      if (token !== speechToken) return;
+      if (index + 1 < chunks.length) {
+        prefetched = fetchChunk(chunks[index + 1]);
+        prefetched.catch(() => {});
+      }
+      const url = URL.createObjectURL(new Blob([buf], { type }));
       const audio = new Audio(url);
       currentAudio = audio;
       setSpeechState('speaking', node);
@@ -124,10 +149,6 @@ export async function speak(text, node = null) {
         if (token === speechToken) setSpeechState('idle');
       }
       return;
-    } finally {
-      // FIX3-CHAT: a superseded speak() must not clear the newer
-      // request's controller (Stop then could not abort it).
-      if (fetchController === controller) fetchController = null;
     }
   }
   if (token === speechToken) setSpeechState('idle');
@@ -141,6 +162,13 @@ export function cleanForSpeech(text) {
     .replace(/`([^`]*)`/g, '$1')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // FIX5-CHAT-VOICE: bare URLs, table pipes and snake_case were
+    // spoken raw ("h t t p s colon slash slash…", "user underscore
+    // name"). Say them like a person would.
+    .replace(/https?:\/\/\S+/g, 'link')
+    .replace(/^\s*\|?[\s:|-]+\|\s*$/gm, ' ')
+    .replace(/\|/g, ', ')
+    .replace(/([A-Za-z0-9])_([A-Za-z0-9])/g, '$1 $2')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/[*_~]{1,3}/g, '')
     .replace(/\s+/g, ' ')
@@ -173,15 +201,41 @@ async function browserSpeak(text, token, node) {
     const chunks = splitSpeechChunks(cleanForSpeech(text), 1200);
     let remaining = chunks.length;
     if (!remaining) { setSpeechState('idle'); return; }
+    // FIX5-CHAT-VOICE: Chrome pauses long utterances (~15 s) unless
+    // resumed; and one chunk erroring can strand the queued rest
+    // with no end/error ever firing — state stuck 'speaking',
+    // Interrupt and the barge mic on forever. Watchdog resumes;
+    // a real error cancels the rest and settles plainly.
+    const watchdog = setInterval(() => {
+      if (token !== speechToken) { clearInterval(watchdog); return; }
+      if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+    }, 5000);
+    let settled = false;
+    const settle = (failed) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(watchdog);
+      if (token !== speechToken) return;
+      if (failed) {
+        window.speechSynthesis.cancel();
+        showToast({ type: 'error', title: 'Reading aloud stopped',
+          message: 'The browser speech engine failed partway through.' });
+      }
+      setSpeechState('idle');
+    };
     for (const chunk of chunks) {
       const utter = new SpeechSynthesisUtterance(chunk);
       utter.rate = rate;
-      const done = () => {
+      utter.onend = () => {
         remaining -= 1;
-        if (remaining <= 0 && token === speechToken) setSpeechState('idle');
+        if (remaining <= 0) settle(false);
       };
-      utter.onend = done;
-      utter.onerror = done;
+      utter.onerror = (e) => {
+        if (e.error === 'interrupted' || e.error === 'canceled') {
+          remaining -= 1;
+          if (remaining <= 0) settle(false);
+        } else settle(true);
+      };
       window.speechSynthesis.speak(utter);
     }
   } catch {
@@ -223,13 +277,19 @@ let dictCancelled = false; // Escape during transcription: insert nothing, send 
 let dictStarting = false; // FIX2-CHAT: getUserMedia in flight (state still idle)
 let dictStartToken = 0;
 let dictToken = 0; // FIX3-CHAT: transcription generation
+const MAX_RECORD_SECONDS = 300; // FIX5-CHAT-VOICE
+let transcribingPlaceholder = '';
 
 export function getDictState() { return dictState; }
 
 /** P47-VOICE: dictate one utterance to a callback instead of a
  * field (voice approval yes/no). Same mic/STT path as dictation. */
 export function dictateOnce(callback) {
-  if (dictState === 'recording') { stopRecording(false); return; }
+  // FIX5-CHAT-VOICE: tapped while dictating into the composer, the
+  // old code stopped THAT recording and delivered it there — the
+  // callback (approval yes/no) never heard anything. Discard the
+  // current take and listen fresh for the callback.
+  if (dictState === 'recording') stopRecording(true);
   if (dictState !== 'idle') return;
   lastBlob = null; // fresh listen intent, not a retry
   dictCallback = callback;
@@ -300,13 +360,16 @@ function deliverTranscript(text) {
     return;
   }
   const input = document.getElementById('messageInput');
+  // FIX5-CHAT-VOICE: a target field that vanished mid-dictation
+  // keeps the words in the composer but never auto-sends them.
+  const targetWasConnected = !dictTarget || dictTarget.isConnected;
   const target = (dictTarget && dictTarget.isConnected) ? dictTarget : input;
   dictTarget = null;
   if (target && clean && insertDictated(target, clean)) {
     // FIX2-CHAT: auto-send only for the composer itself — dictating
     // into another field must not fire the chat Send button and
     // send whatever draft happened to be sitting there.
-    if (target === input
+    if (target === input && targetWasConnected
         && (getSetting('voiceAutoSend') === true || window.__sangamVoiceSession)) {
       document.querySelector('[data-chat-field="sendBtn"], #sendBtn')?.click();
     }
@@ -433,16 +496,46 @@ export async function toggleRecording() {
       clearInterval(recordTimer);
       sendForTranscription();
     };
+    // FIX5-CHAT-VOICE: a recorder/track failure settles the state
+    // plainly instead of leaving 'recording' (and the mic) stuck.
+    recorder.onerror = () => {
+      clearInterval(recordTimer);
+      stream.getTracks().forEach((t) => t.stop());
+      if (recordStream === stream) recordStream = null;
+      recorder = null;
+      recordChunks = [];
+      dictCallback = null;
+      setDictState('idle');
+      showToast({ type: 'error', title: 'Recording stopped',
+        message: 'The microphone stopped working. Nothing was sent — tap the microphone to try again.' });
+    };
     recorder.start();
     recordStart = Date.now();
     setDictState('recording');
     recordTimer = setInterval(() => {
+      const secs = Math.floor((Date.now() - recordStart) / 1000);
       const el = document.getElementById('dictTimer');
-      if (el) el.textContent = `${Math.floor((Date.now() - recordStart) / 1000)}s`;
+      if (el) el.textContent = `${secs}s`;
+      // FIX5: cap one dictation at 5 minutes — beyond that the
+      // upload cap rejects it and every word is lost at once.
+      if (secs >= MAX_RECORD_SECONDS) {
+        showToast({ type: 'info', title: 'Recording limit reached',
+          message: 'Five minutes is the longest dictation — transcribing what you said.' });
+        stopRecording(false);
+      }
     }, 500);
   } catch (err) {
     if (startToken === dictStartToken) {
-      showToast({ type: 'error', title: 'Microphone unavailable', message: err?.message || String(err) });
+      // FIX5-CHAT-VOICE: plain words, not the browser's raw
+      // DOMException text.
+      const message = err?.name === 'NotAllowedError'
+        ? 'Microphone permission was refused. Allow the microphone in your browser, then tap again.'
+        : err?.name === 'NotFoundError'
+          ? 'No microphone was found on this device.'
+          : err?.name === 'NotReadableError'
+            ? 'The microphone is busy in another app. Close it there, then tap again.'
+            : 'The microphone could not start. Check it is connected, then tap again.';
+      showToast({ type: 'error', title: 'Microphone unavailable', message });
     }
   } finally {
     if (startToken === dictStartToken) dictStarting = false;
@@ -487,6 +580,7 @@ async function sendForTranscription(retryBlob = null) {
   setDictState('transcribing');
   const input = document.getElementById('messageInput');
   const prevPlaceholder = input ? input.placeholder : '';
+  transcribingPlaceholder = prevPlaceholder;
   if (input) input.placeholder = 'Transcribing…';
   try {
     const form = new FormData();
@@ -542,9 +636,21 @@ export function stopAllVoice() {
   stopSpeaking();
   lastBlob = null; // a discarded recording is not retried later
   dictCallback = null; // a cancelled utterance decides nothing
+  dictTarget = null;
   dictCancelled = true;
   dictToken++; // invalidate any in-flight transcription
   if (dictState === 'recording' || dictStarting) stopRecording(true);
+  // FIX5-CHAT-VOICE: stopping during transcription must free the
+  // mic at once — the state stayed 'transcribing' until the STT
+  // request returned, so the next tap did nothing and a restarted
+  // voice session captioned 'Listening…' while deaf.
+  if (dictState === 'transcribing') {
+    const input = document.getElementById('messageInput');
+    if (input && input.placeholder === 'Transcribing…') {
+      input.placeholder = transcribingPlaceholder;
+    }
+    setDictState('idle');
+  }
 }
 
 
