@@ -465,13 +465,6 @@ if (location.protocol === 'file:') {
           <button type="button" class="icon-btn" id="sourcesBtn" aria-controls="notebookSourcePicker" title="Knowledge sources — choose which notebook and watched-folder sources this question may use" aria-label="Knowledge sources" data-i18n-aria="knowledge_sources" aria-expanded="false">
             <i class="fa-solid fa-book-open" aria-hidden="true"></i>
           </button>
-          <button type="button" class="icon-btn hidden" id="micBtn" title="Dictate (speech to text)" aria-label="Dictate message" data-i18n-aria="dictate">
-            <i class="fa-solid fa-microphone" aria-hidden="true"></i>
-          </button>
-          <span class="dict-timer hidden" id="dictTimer" role="timer" aria-label="Recording time">0s</span>
-          <button type="button" class="icon-btn hidden dict-cancel" id="dictCancelBtn" title="Cancel dictation (discard)" aria-label="Cancel dictation">
-            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-          </button>
           <button type="button" class="icon-btn hidden" id="imageBtn" title="Generate image" aria-label="Generate image" data-i18n-aria="generate_image" data-i18n-title="generate_image">
             <i class="fa-solid fa-image" aria-hidden="true"></i>
           </button>
@@ -486,6 +479,13 @@ if (location.protocol === 'file:') {
             <span class="composer-usage" title="Requests counted by Sangam in the last hour, against each provider's hourly cap"><span class="approval-strip-pill" data-plan-pill hidden></span></span>
             <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog" hidden>~0 tokens</button>
           </div>
+          <button type="button" class="icon-btn hidden" id="micBtn" title="Dictate (speech to text)" aria-label="Dictate message" data-i18n-aria="dictate">
+            <i class="fa-solid fa-microphone" aria-hidden="true"></i>
+          </button>
+          <span class="dict-timer hidden" id="dictTimer" role="timer" aria-label="Recording time">0s</span>
+          <button type="button" class="icon-btn hidden dict-cancel" id="dictCancelBtn" title="Cancel dictation (discard)" aria-label="Cancel dictation">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
           <button type="button" class="send-btn" id="sendBtn" title="Send message" aria-label="Send message" data-i18n-aria="send" data-i18n-title="send">
             <i class="fa-solid fa-arrow-up" id="sendBtnIcon" aria-hidden="true"></i>
           </button>

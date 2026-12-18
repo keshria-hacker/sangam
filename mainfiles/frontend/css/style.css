@@ -7048,3 +7048,91 @@ input[type="range"]{accent-color:var(--accent);}
 /* Settings sub-navigation chips kept 36px on coarse pointers
    beside 44px categories. One touch floor. */
 @media (pointer:coarse){.sp-subnav-chip{min-height:44px;}}
+
+/* FIX15-CHATBOX: premium reference perfection, round 15
+   (docs/planning/fix15/FIX15-CHATBOX.md). Reference pattern
+   (Claude/ChatGPT/Muse, measured ranges in the doc): two-row box,
+   ~20px radius, 12-16px inner insets, 16px-class input text,
+   32-36px controls on one height, mic beside Send in the corner,
+   one left text axis for everything inside the box, quiet focus.
+   Desktop/tablet (>=641px) unless noted; the phone layout the
+   owner called okay is protected (mic DOM move below restores
+   its exact phone order). Speed untouched: CSS only. */
+
+/* 1. Breathing room + one axis. Measured before (1280x900):
+   composer padding 8px, control/send/bottom insets 9px against a
+   13px top text inset — cramped and asymmetric next to the
+   reference 12-16px. 12px sides / 10px bottom puts controls and
+   Send on a 13px inset, text and the model label on one 21px
+   axis. Composer-density choices keep their own padding. */
+@media (min-width:641px){
+  body:not([data-pref-composer-density="compact"]):not([data-pref-composer-density="roomy"]) .composer{
+    padding:var(--space-5) var(--space-6) var(--space-5);}
+  /* Typed words were 14px (default font scale) under 16px replies;
+     the input is the primary text on screen, never below 15px. */
+  .composer-textarea{font-size:max(15px,calc(var(--text-base) * var(--font-scale)));
+    line-height:1.5;min-height:36px;padding:var(--space-3) var(--space-4) var(--space-2);}
+  .composer-controls{gap:var(--space-3);padding-top:var(--space-3);}
+  /* Everything inside the box shares the 21px text axis: banner
+     and follow-up text, attachment-chip and Format-bar edges sat
+     at 21/9/15px before (three axes). */
+  .chat-temporary-banner,.chat-queue,.chat-background-bar,
+  .chat-followups,.composer-offline-line{
+    padding-inline:var(--space-4);}
+  .file-chips{padding-inline:var(--space-4);}
+  .format-bar{padding-inline:var(--space-4);}
+  /* Token estimate was a 24px pill floating 6px off the 36px
+     control row, 4px from Send. Same height, deliberate gap. */
+  .composer-meta{margin-right:var(--space-2);}
+  .composer-meta .token-counter{min-height:36px;
+    padding-inline:var(--space-4);font-size:var(--text-meta);}
+}
+/* Attachment chips were the composer ground on the composer
+   ground (same colour, softest border) — nearly invisible.
+   A named raised surface with the organising hairline. */
+.file-chip{background:var(--bg-surface);border-color:var(--border);}
+
+/* 2. One icon scale in the row. Measured before: model chevron
+   9px, More/Format glyphs 11px, attach/sources/Send 13px — three
+   sizes in one row reads as random. Leading glyphs 13px,
+   chevrons 10px, Send/Stop arrow 15px in its 36px circle
+   (reference send glyph is the largest mark in the row). */
+@media (min-width:641px){
+  .composer-controls>.pill-control>i:first-child{font-size:var(--text-sm);}
+  .composer-controls .model-selector-btn .fa-chevron-down,
+  .composer-controls>.pill-control>.fa-chevron-down{font-size:10px;}
+  .composer-controls .send-btn i,
+  .composer-controls :is(#stopBtn,.chat-stop-btn) i{font-size:15px;}
+  /* Focus was a full-accent border plus a 3px ring plus shadow —
+     a heavy brown frame. The AA resting boundary stays, the soft
+     ring alone names focus (still clearly visible, forced-colors
+     outline from FIX11 unchanged). */
+  .composer:focus-within{border-color:var(--border-control,var(--border-strong));}
+}
+
+/* 3. Mic beside Send. Dictation sat left of More (random middle);
+   every reference puts mic in the right cluster with Send. The
+   buttons moved in the DOM (tab order = visual order); on phones
+   the old visual order is restored exactly. */
+@media (max-width:640px){
+  #micBtn,#dictTimer,#dictCancelBtn{order:0;}
+  .composer-controls .composer-more-btn{order:1;}
+}
+
+/* 4. Split/workspace composer joins the same standard: its
+   attach/Send sat in the text row at 40/34px and its control row
+   mixed a secondary button, a labelled select and pills at
+   unmatched heights. One 36px height, 13px type, Send circle. */
+@media (min-width:641px){
+  .chat-workspace .composer-row .composer-attach,
+  .chat-workspace .composer-row .send-btn,
+  .chat-workspace .composer-row .chat-stop-btn{
+    width:36px;height:36px;flex:0 0 auto;align-self:flex-end;}
+  .chat-workspace .composer-controls .btn-secondary,
+  .chat-workspace .composer-controls select{
+    min-height:36px;font-size:var(--text-sm);
+    border-radius:var(--radius-pill);}
+  .chat-workspace .composer-controls label.settings-hint{
+    display:inline-flex;align-items:center;gap:var(--space-3);
+    font-size:var(--text-sm);margin:0;}
+}
