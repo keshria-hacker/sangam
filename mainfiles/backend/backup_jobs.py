@@ -27,7 +27,7 @@ import shutil
 import sqlite3
 import tempfile
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -229,13 +229,50 @@ def verify_backup_folder(folder: Path) -> tuple[bool, str]:  # noqa: PLR0912 —
                   f"counts match, {files} file hashes match.")
 
 
+# FIX6-REL: a backup is built in a ``.partial`` folder and renamed
+# to its final name only once the manifest is complete, so a crash
+# mid-backup never leaves a folder that looks finished. A partial
+# older than this is a crash leftover (a live backup refreshes its
+# folder mtime as files land); younger partials may belong to a
+# backup running right now in another process and are left alone.
+PARTIAL_SUFFIX = ".partial"
+_STALE_PARTIAL_SECONDS = 24 * 3600
+
+
 def _prune_retention(destination: Path, retention: int, keep: Path) -> int:
     """Delete oldest Sangam backup folders beyond retention. Only
     folders matching the naming pattern AND carrying a marked manifest
-    are ever removed; anything else in the destination is untouched."""
+    are ever removed; anything else in the destination is untouched.
+    Stale ``.partial`` crash leftovers (FIX6-REL) are removed too —
+    before, a half-written folder had no manifest, so pruning
+    ignored it forever and the disk grew. One un-deletable folder
+    (locked file, vanished mid-scan) no longer sinks the prune or
+    the successful backup that triggered it."""
+    import time as _time
+
     candidates = []
-    for child in destination.iterdir():
-        if not child.is_dir() or not child.name.startswith(BACKUP_PREFIX):
+    pruned = 0
+    try:
+        children = list(destination.iterdir())
+    except OSError:
+        return 0
+    for child in children:
+        try:
+            if not child.is_dir() or not child.name.startswith(BACKUP_PREFIX):
+                continue
+        except OSError:
+            continue
+        if child.name.endswith(PARTIAL_SUFFIX):
+            try:
+                age = _time.time() - child.stat().st_mtime
+            except OSError:
+                continue
+            if age > _STALE_PARTIAL_SECONDS:
+                try:
+                    shutil.rmtree(child)
+                    pruned += 1
+                except OSError:
+                    pass  # next prune retries; never sink this backup
             continue
         manifest = child / "manifest.json"
         try:
@@ -249,12 +286,21 @@ def _prune_retention(destination: Path, retention: int, keep: Path) -> int:
             marked = False
         if marked:
             candidates.append(child)
-    candidates.sort(key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
-    pruned = 0
+
+    def _mtime(path: Path) -> tuple[int, str]:
+        try:
+            return path.stat().st_mtime_ns, path.name
+        except OSError:
+            return 0, path.name
+
+    candidates.sort(key=_mtime, reverse=True)
     for stale in candidates[retention:]:
-        if stale.resolve() == keep.resolve():
-            continue
-        shutil.rmtree(stale)
+        try:
+            if stale.resolve() == keep.resolve():
+                continue
+            shutil.rmtree(stale)
+        except OSError:
+            continue  # locked/vanished: next prune retries
         pruned += 1
     return pruned
 
@@ -283,18 +329,24 @@ def create_backup(*, destination: Path, retention: int = DEFAULT_RETENTION,
     destination.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     folder = destination / f"{BACKUP_PREFIX}{stamp}-{uuid.uuid4().hex[:8]}"
-    folder.mkdir(parents=True)
+    # FIX6-REL: build under a .partial name and rename to the final
+    # name only when complete (manifest included). A crash anywhere
+    # before the rename leaves an obviously-unfinished partial that
+    # retention pruning reclaims once stale, never a folder that
+    # looks like a backup but is not.
+    work = folder.with_name(folder.name + PARTIAL_SUFFIX)
+    work.mkdir(parents=True)
     try:
-        snapshot = folder / "sangam.db"
+        snapshot = work / "sangam.db"
         _snapshot_db(source_db, snapshot)
         chroma_present = source_chroma.is_dir()
         if chroma_present:
-            shutil.copytree(source_chroma, folder / "chromadb")
+            shutil.copytree(source_chroma, work / "chromadb")
         files = []
         size = 0
-        for path in sorted(folder.rglob("*")):
+        for path in sorted(work.rglob("*")):
             if path.is_file():
-                files.append({"path": str(path.relative_to(folder)),
+                files.append({"path": str(path.relative_to(work)),
                               "sha256": _sha256(path), "size": path.stat().st_size})
                 size += path.stat().st_size
         manifest = {
@@ -304,13 +356,18 @@ def create_backup(*, destination: Path, retention: int = DEFAULT_RETENTION,
             "chromadb_present": chroma_present,
             "files": files,
         }
-        (folder / "manifest.json").write_text(
+        # Atomic manifest: write beside, then replace, so a crash
+        # cannot leave a torn manifest in a finished-looking folder.
+        manifest_tmp = work / "manifest.json.tmp"
+        manifest_tmp.write_text(
             json.dumps(manifest, indent=2), encoding="utf-8")
-        size += (folder / "manifest.json").stat().st_size
+        os.replace(manifest_tmp, work / "manifest.json")
+        size += (work / "manifest.json").stat().st_size
+        os.rename(work, folder)
     except Exception:
         # A half-written folder must not look like a backup: remove the
         # folder we just created (never any source data).
-        shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
         raise
     verified, detail = (False, "Verification disabled in backup config.")
     if verify:
@@ -357,6 +414,56 @@ async def run_backup(db: Any, *, user_id: str, automation_id: str | None = None,
     row.finished_at = datetime.now(UTC)
     await db.commit()
     return {**result, "id": row.id, "status": row.status}
+
+
+# FIX6-REL: a backup still ``running`` after this long belongs to a
+# process that died (or a disk so slow the run is indistinguishable
+# from dead); the row must stop lying. Generous on purpose — a
+# large library on a weak disk legitimately takes a while, and a
+# second Sangam process starting up must not falsely fail the
+# first process's live backup.
+_STALE_BACKUP_RUN_HOURS = 6
+
+
+async def reconcile_stale_backup_runs(db: Any) -> int:
+    """Mark crash-orphaned ``running`` backup rows failed (FIX6-REL).
+
+    Workflow/agent/crew runs already reconcile on startup; backup
+    runs did not, so a crash mid-backup left a ``running`` row
+    forever. Only rows older than the stale window are touched,
+    each by a conditional update (a run that finished meanwhile
+    wins), with plain words. Commits; returns the count."""
+    from sqlalchemy import update
+
+    cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(
+        hours=_STALE_BACKUP_RUN_HOURS)
+    rows = list((await db.execute(
+        select(BackupRun).where(BackupRun.status == "running")
+    )).scalars().all())
+    reconciled = 0
+    for row in rows:
+        created = row.created_at
+        if created is None:
+            continue
+        if created.tzinfo is not None:
+            created = created.astimezone(UTC).replace(tzinfo=None)
+        if created > cutoff:
+            continue
+        result = await db.execute(
+            update(BackupRun)
+            .where(BackupRun.id == row.id,
+                   BackupRun.status == "running")
+            .values(
+                status="failed",
+                error=("Backup was interrupted (Sangam stopped while "
+                       "it was running), so it did not finish. Run "
+                       "the backup again."),
+                finished_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False))
+        reconciled += 1 if result.rowcount == 1 else 0
+    if reconciled:
+        await db.commit()
+    return reconciled
 
 
 async def list_backups(db: Any, user_id: str, limit: int = 50) -> list[BackupRun]:
