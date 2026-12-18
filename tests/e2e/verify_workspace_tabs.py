@@ -2651,11 +2651,11 @@ def verify_ref9_empty_states(page, url):
     page.evaluate("tabs.openToolTab('work.workflows')")
     expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
     page.wait_for_timeout(600)
-    assert 'No workflows yet. Start from a ready-made template below, or create one from JSON.' in body.inner_text()
+    assert 'No workflows yet. Start from a ready-made template below, or describe one above and let Sangam draft it.' in body.inner_text()
     page.evaluate("tabs.openToolTab('work.agents')")
     expect(body.get_by_text('My agents')).to_be_visible(timeout=10000)
     page.wait_for_timeout(600)
-    assert 'No custom agents yet' in body.inner_text()
+    assert 'No agents of your own yet' in body.inner_text()
     body.get_by_role('button', name='Create an agent').click()
     expect(body.locator('#hubForm')).to_be_visible()
     expect(body.get_by_role('textbox', name='Name', exact=True)).to_be_visible()
@@ -2919,7 +2919,7 @@ def verify_project_deletion_review(page, url):
             await renderProjectsWorkspace(document.querySelector('#projectsTest'));
         }''')
         root = page.locator('#projectsTest')
-        picker = root.get_by_role('combobox', name='Project', exact=True)
+        picker = root.get_by_role('combobox', name='Open a project', exact=True)
         picker.select_option('one')
         name = root.get_by_role('textbox', name='Name', exact=True)
         expect(name).to_have_value('Review target')
@@ -3008,7 +3008,7 @@ def verify_project_member_drafts(page, url):
       tabs.openToolTab('knowledge');
     }''')
     root = page.locator('#tabbody-tool-knowledge')
-    picker = root.get_by_role('combobox', name='Project', exact=True)
+    picker = root.get_by_role('combobox', name='Open a project', exact=True)
     picker.select_option('first')
     title = root.get_by_role('textbox', name='Conversation title')
     file = root.get_by_label('Upload a file to this project')
@@ -3064,8 +3064,8 @@ def verify_project_member_drafts(page, url):
     expect(title).to_have_value('Second title draft')
     expect(title).to_be_focused()
     title.fill('')
-    root.get_by_text('Import project snapshot', exact=True).click()
-    snapshot = root.get_by_label('Project snapshot')
+    root.get_by_text('Import a saved project copy', exact=True).click()
+    snapshot = root.get_by_label('Saved project copy')
     snapshot.set_input_files({'name':'snapshot.json', 'mimeType':'application/json', 'buffer':b'{}'})
     page.locator('.tab-active .tab-close').click()
     cancel('Discard unsaved workspace changes')
@@ -3125,7 +3125,7 @@ def verify_project_source_option_preserved(page, url):
       tabs.openToolTab('knowledge');
     }''')
     root = page.locator('#tabbody-tool-knowledge')
-    picker = root.get_by_role('combobox', name='Project', exact=True)
+    picker = root.get_by_role('combobox', name='Open a project', exact=True)
     picker.select_option('one')
     page.wait_for_function('webpageLoads.length === 1')
     page.evaluate('''webpageLoads[0](Response.json({webpages: [
@@ -3222,9 +3222,10 @@ def verify_projects_recovery(page, url):
             await renderProjectsWorkspace(document.querySelector('#projectsTest'));
         }''')
         root = page.locator('#projectsTest')
-        picker = root.get_by_role('combobox', name='Project', exact=True)
-        retry = root.get_by_role('button', name='Retry loading Projects')
+        picker = root.get_by_role('combobox', name='Open a project', exact=True)
+        retry = root.get_by_role('button', name='Try loading projects again')
         expect(root.get_by_text('Could not load projects just now. Your saved projects are safe — try again.', exact=True)).to_be_visible()
+        retry.focus()
         retry.press('Enter')
         expect(picker.get_by_role('option', name='Planning fixture')).to_have_count(1)
         expect(picker).to_be_focused()
@@ -3680,12 +3681,12 @@ def verify_workflow_drafts(page, url):
         first_row = page.get_by_role('group', name='First workflow')
         second_row = page.get_by_role('group', name='Second workflow')
         run_btn = first_row.get_by_role('button', name='Run First workflow', exact=True)  # FIX13 named row controls
-        run_input = first_row.get_by_role('textbox', name='Run input JSON')
+        run_input = first_row.get_by_role('textbox', name='Input for running First workflow')
         row_status = first_row.get_by_role('status')
         list_root = page.locator('#wfList')
         run_input.fill('[]')
         run_btn.click()
-        expect(row_status).to_have_text('Use a JSON object for workflow input.')
+        expect(row_status).to_have_text('Type the input like {"name": "Ada"} — or leave it empty.')
         expect(run_input).to_have_attribute('aria-invalid', 'true')
         assert not pending_runs
         run_input.fill('{"name":"First input"}')
@@ -3892,7 +3893,7 @@ def verify_design_draft_ownership(page, url):
         # REF-9 (D-REF-20): the design-discard confirm is the styled
         # overlay now — Cancel keeps the draft.
         overlay = page.locator('[data-test-id="confirm-overlay"]')
-        design.get_by_role('button', name='New', exact=True).click()
+        design.get_by_role('button', name='New design', exact=True).click()
         expect(overlay).to_be_visible()
         overlay.get_by_role('button', name='Cancel').click()
         expect(brief).to_have_value('Make a small geometric prototype')
@@ -4123,7 +4124,7 @@ def verify_voice_draft_and_capture_cleanup(page, url):
         text.fill('A fixture voice script')
         expect(text).to_have_attribute('data-workspace-draft', 'true')
         with page.expect_request('**/api/voice/tts'):
-            voice.get_by_role('button', name='Speak').click()
+            voice.get_by_role('button', name='Read this text aloud').click()
         expect(voice).to_have_attribute('data-workspace-pending-action', '')
         text.fill('Keep my newer script')
         synthesis[0].fulfill(content_type='audio/wav', body='fixture')
@@ -4238,12 +4239,12 @@ def verify_skill_discovery_section(page, url):
         body = page.locator('#skillsTest')
         expect(body.get_by_text('Discovered in this repository', exact=True)).to_be_visible(timeout=15000)
         expect(body.get_by_text('Fixture Loaded', exact=True)).to_be_visible()
-        expect(body.get_by_text('Available in pack fixture-pack — enable to load', exact=True)).to_be_visible()
-        expect(body.get_by_text('License: MIT (Sangam project LICENSE)', exact=True).first).to_be_visible()
+        expect(body.get_by_text('In the fixture-pack pack — enable the pack to use it', exact=True)).to_be_visible()
+        expect(body.get_by_text('License: MIT (Sangam project LICENSE)', exact=True)).to_have_count(0)  # bundled license omitted on cards
         expect(body.locator('#libDiscovery')).to_contain_text('not present in this checkout — 0 skills scanned.')
         with page.expect_request('**/api/skills/packs/fixture-pack/enable'):
-            body.get_by_role('button', name='Enable pack fixture-pack').click()
-        expect(body.get_by_text('Available in pack fixture-pack — enable to load', exact=True)).to_be_hidden(timeout=15000)
+            body.get_by_role('button', name='Enable the fixture-pack skill pack').click()
+        expect(body.get_by_text('In the fixture-pack pack — enable the pack to use it', exact=True)).to_be_hidden(timeout=15000)
         expect(body.locator('[data-discovered-skill="fixture-pack-skill"]')).to_contain_text('Loaded')
         print('PASS: Skills tab shows discovered repository skills with status, license, pack enable, and the cooking-workspace record')
     finally:
@@ -5974,7 +5975,7 @@ def verify_destructive_confirmations_sn(page, url):
             await renderProviderKeysSection(document.getElementById('sn-keys'));
         }''')
         keys = page.locator('#sn-keys')
-        remove_key = keys.get_by_role('button', name='Remove key')
+        remove_key = keys.get_by_role('button', name='Remove the OpenAI key')
         expect(remove_key).to_be_visible()
         overlay = page.locator('[data-test-id="confirm-overlay"]')
 
@@ -9301,7 +9302,7 @@ def verify_workflow_run_close(page, url):
         body = page.locator('#tabbody-tool-work')
         first_row = body.get_by_role('group', name='First workflow')
         run_btn = first_row.get_by_role('button', name='Run First workflow', exact=True)  # FIX13 named row controls
-        run_input = first_row.get_by_role('textbox', name='Run input JSON')
+        run_input = first_row.get_by_role('textbox', name='Input for running First workflow')
         list_root = body.locator('#wfList')
         run_input.fill('{"name":"First input"}')
         run_btn.click()
@@ -10735,7 +10736,7 @@ def verify_library_version_edits(page, url):
     # REF-7: the retired "Individual skills" section is one card in the
     # unified list now — same card, same detail area, new selectors.
     individual = library.locator('[data-skill="individual"]')
-    expect(individual.locator('[data-lock-status]')).to_have_text('Loading lock status…')
+    expect(individual.locator('[data-lock-status]')).to_have_text('Checking which skills are locked…')
     individual.get_by_role('button', name='Skill details').click()
     individual.get_by_role('button', name='Run checks').click()
     page.evaluate("finishLibraryRead('/checks', {passed:1, failed:0, skipped:0, checks:[]})")
@@ -11383,9 +11384,9 @@ def verify_settings_portability(page, url):
         renderSettingsPage(document.getElementById('settings-test'));
     }''')
     fixture = page.locator('#settings-test')
-    trigger = fixture.get_by_role('button', name='Import', exact=True)
+    trigger = fixture.get_by_role('button', name='Import settings', exact=True)
     with page.expect_download() as exported:
-        fixture.get_by_role('button', name='Export', exact=True).press('Enter')
+        fixture.get_by_role('button', name='Export settings', exact=True).press('Enter')
     assert exported.value.suggested_filename == 'sangam-settings.json'
     original = exported.value.path().read_bytes()
     exported_settings = __import__('json').loads(original)
@@ -11528,10 +11529,10 @@ def verify_export_download_surfaces(page, url):
             await renderProjectsWorkspace(host);
         }""")
         root = page.locator('#projectsHost')
-        picker = root.get_by_role('combobox', name='Project', exact=True)
+        picker = root.get_by_role('combobox', name='Open a project', exact=True)
         expect(picker.get_by_role('option', name='Exportable')).to_have_count(1)
         picker.select_option('one')
-        export_btn = root.get_by_role('button', name='Export project snapshot')
+        export_btn = root.get_by_role('button', name='Download a copy of this project')
         expect(export_btn).to_be_visible()
         # REF-9 (D-REF-20): the export confirm is the styled overlay
         # now — confirming starts the download.
@@ -14901,7 +14902,7 @@ def verify_project_members(page, url):
             await renderProjectsWorkspace(document.querySelector('#projectsTest'));
         }''')
         root = page.locator('#projectsTest')
-        picker = root.get_by_role('combobox', name='Project', exact=True)
+        picker = root.get_by_role('combobox', name='Open a project', exact=True)
         picker.select_option('proj-1')
         expect(root.get_by_role('heading', name='Sharing')).to_be_visible()
         expect(root.locator('[data-sharing-status]')).to_contain_text('Not shared with anyone yet.')

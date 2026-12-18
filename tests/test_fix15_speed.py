@@ -365,6 +365,6 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    # No frontend files touched this round.
-    assert source_gz == 450_246, source_gz
+    # Seam: chatbox+UI CSS growth this round, measured merged.
+    assert source_gz == 452_471, source_gz
     assert source_gz <= 455_000
