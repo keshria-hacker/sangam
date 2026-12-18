@@ -579,6 +579,17 @@ def normalize_error(  # noqa: PLR0912
         msg = "The provider is limiting requests."
         if retry_after:
             msg += f" Wait at least {retry_after} seconds before retrying."
+    elif "not downloaded in ollama yet" in lower:
+        # FIX4 seam: Sangam's own plain local-model words (P38) name
+        # the exact next step (ollama pull); the generic provider
+        # wording below erased it. Keep the message, fix category.
+        category = Errteamstegory.MODEL_NOT_FOUND
+    elif "could not connect to ollama" in lower:
+        category = Errteamstegory.NETWORK_ERROR
+        retryable = True
+    elif "ollama on this computer took too long" in lower:
+        category = Errteamstegory.TIMEOUT
+        retryable = True
     elif status == 404 or "model not found" in lower or "does not exist" in lower or "not available" in lower:
         category = Errteamstegory.MODEL_NOT_FOUND
         # FIX4-REL: plain recovery wording for every category below;

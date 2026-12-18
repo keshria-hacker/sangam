@@ -62,7 +62,7 @@ def test_first_load_shrank_and_packs_are_lazy():
     # Base 454,510 B gz (490 B headroom); budget 455,000 unchanged.
     assert total_gz < 455_000, total_gz
     # Tripwire locks the rescue: measured 424,878 at this batch.
-    assert total_gz <= 436_000, total_gz  # FIX3 seam re-base: measured 432,762; budget 455,000
+    assert total_gz <= 437_000, total_gz  # FIX4 seam re-base: merged measured 436,313 source gz (fix4 eager chat/screens code; served wire 324,215 after JS/HTML comment-strip, -20%); budget 455,000 unchanged
     packs = sorted((_FRONTEND / "js/shared/i18n_packs").glob("*.js"))
     assert len(packs) == 24
     # Each lazy pack is small enough for a phone on LAN.

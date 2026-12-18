@@ -316,3 +316,28 @@ def test_provider_errors_plain_recovery_messages():
         assert needle in err.message, (exc, err.message)
         assert "hunter2" not in err.message
         assert "Name or service" not in err.message
+
+
+def test_local_model_plain_words_survive_normalize():
+    """FIX4 seam: P38 Ollama next-step words keep message + category."""
+    from backend.response_events import normalize_error
+
+    err = normalize_error(RuntimeError(
+        "The local model 'smollm2:360m' is not downloaded in Ollama "
+        "yet (model not found). Download it in Settings, or run "
+        "`ollama pull smollm2:360m` in a terminal."))
+    assert err.category.value == "model_not_found"
+    assert "ollama pull smollm2:360m" in err.message
+
+    err = normalize_error(RuntimeError(
+        "Sangam could not connect to Ollama on this computer — the "
+        "connection was refused. Start the Ollama app (or run "
+        "`ollama serve` in a terminal)."))
+    assert err.category.value == "network_error"
+    assert err.retryable is True
+    assert "ollama serve" in err.message
+
+    err = normalize_error(RuntimeError(
+        "Ollama on this computer took too long to answer."))
+    assert err.category.value == "timeout"
+    assert err.retryable is True

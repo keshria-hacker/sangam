@@ -157,7 +157,8 @@ class HealthCheckTests(unittest.TestCase):
                 response = client.get("/health")
                 self.assertEqual(response.status_code, 503)
                 body = response.json()
-                self.assertIn("error:", body.get("database"))
+                self.assertEqual(body.get("database"), "error")  # FIX4 seam: plain, raw DB text never leaks
+                self.assertNotIn("DB connection failed", str(body))
 
     @patch("backend.database.engine")
     def test_health_check_ollama_connected(self, mock_engine):
@@ -775,7 +776,8 @@ class HealthCheckTestsNew(unittest.TestCase):
             response = client.get("/health")
             self.assertEqual(response.status_code, 503)
             body = response.json()
-            self.assertIn("error: DB error", body["database"])
+            self.assertEqual(body["database"], "error")  # FIX4 seam: plain, raw DB text never leaks
+            self.assertNotIn("DB error", str(body))
             self.assertEqual(body["status"], "degraded")
 
     @patch("backend.database.engine")

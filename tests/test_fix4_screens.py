@@ -2,9 +2,9 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text()
-KN = (ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js").read_text()
-HOME = (ROOT / "mainfiles/frontend/js/features/home/home.js").read_text()
+CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+KN = (ROOT / "mainfiles/frontend/js/features/knowledge/knowledge.js").read_text(encoding="utf-8")
+HOME = (ROOT / "mainfiles/frontend/js/features/home/home.js").read_text(encoding="utf-8")
 
 
 def test_mobile_composer_controls_reserve():

@@ -271,7 +271,9 @@ def test_concurrent_digest_and_ack_stress(tmp_path, monkeypatch):
                     db, user_id=uid, source="job", importance="info",
                     title=f"Done {i}", dedupe_key=f"p48s:{i}", now=now)
                 ids.append(event.id)
-            # Boundary rows: deliverable exactly now, held 1 s later.
+            # Boundary rows: deliverable exactly now; the future
+            # deliver_after row is a stale quiet stamp — FIX4-JARVIS
+            # holds by current quiet prefs (none here), so it shows.
             db.add(TellingEvent(
                 id="p48edge0000001", user_id=uid, source="job",
                 importance="info", title="Edge now",
@@ -299,7 +301,8 @@ def test_concurrent_digest_and_ack_stress(tmp_path, monkeypatch):
                 return row is not None
 
         # Desktop + phone polling while acks land: no lock errors,
-        # no lost acks, boundary row deliverable, held row held.
+        # no lost acks, both boundary rows deliverable (no quiet
+        # hours in force; held semantics pinned in test_fix4_jarvis).
         results = await asyncio.gather(
             *[poll() for _ in range(12)],
             *[ack(event_id) for event_id in ids[:8]])
@@ -308,10 +311,10 @@ def test_concurrent_digest_and_ack_stress(tmp_path, monkeypatch):
         for payload in polls:
             titles = {e["title"] for e in payload["info"]}
             assert "Edge now" in titles
-            assert "Edge held" not in titles
-            assert payload["held_count"] >= 1
+            assert "Edge held" in titles
+            assert payload["held_count"] == 0
         final = await poll()
-        assert final["counts"]["info"] == 40 - 8 + 1
+        assert final["counts"]["info"] == 40 - 8 + 2
         assert final["fresh_count"] == 0
 
     _run(scenario())

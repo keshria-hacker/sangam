@@ -292,7 +292,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # instant-command schemas); paths 2,374 / tables 188
     # unchanged, structural diff vs Phase 50-close spec shows
     # only those fields (+1,271 B served).
-    # FIX3 seam re-base: GET /chats gained the honoured `limit`
+    # FIX4 seam re-base: merged measured 436,313 source gz (fix4 eager chat/screens code; served wire 324,215 after JS/HTML comment-strip, -20%); budget 455,000 unchanged
     # query param (FIX3-PERF); paths/tables unchanged.
     assert hashlib.sha256(blob).hexdigest() == (
         "59283cad9ae9f28a149180cb07e4fb0c5fcd2d68588f51a274fc1e0f00ef820d")
@@ -359,7 +359,7 @@ def test_first_load_budget_and_chart_lazy():
     # still 2,636 B under the budget. Budget is 455,000 and is NOT
     # raised; the sub-pin trips ~2 KB before it.
     assert total_gz < 455_000, total_gz
-    assert total_gz <= 436_000  # FIX3 seam: merged measured 432,762 (fix rounds 1-3 eager CSS/JS; served wire 406,568 after CSS comment-strip); budget 455,000 unchanged, total_gz
+    assert total_gz <= 437_000  # FIX4 seam re-base: merged measured 436,313 source gz (fix4 eager chat/screens code; served wire 324,215 after JS/HTML comment-strip, -20%); budget 455,000 unchanged
     message_view = (FRONTEND / "js/features/chat/message_view.js") \
         .read_text(encoding="utf-8")
     assert "import('./data_chart.js')" in message_view

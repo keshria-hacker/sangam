@@ -416,32 +416,71 @@ INIT = (
 
 
 def run(furl, burl):
-    api(burl, "/api/auth/register", {"username": "fix4probe", "password": "Probe-Test-Password-123"})
-    worst = ["home","work.security","work.email","work.night","work.workflows",
-             "work.activity","knowledge","knowledge.files","create.image",
-             "settings","work.automations","library.templates","create.diagrams"]
+    api(
+        burl, "/api/auth/register", {"username": "fix4probe", "password": "Probe-Test-Password-123"}
+    )
+    worst = [
+        "home",
+        "work.security",
+        "work.email",
+        "work.night",
+        "work.workflows",
+        "work.activity",
+        "knowledge",
+        "knowledge.files",
+        "create.image",
+        "settings",
+        "work.automations",
+        "library.templates",
+        "create.diagrams",
+    ]
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=["--no-sandbox"])
+
         def ctx_new(vp, mobile=False, route=None):
-            ctx = browser.new_context(viewport=vp, has_touch=mobile, is_mobile=mobile, service_workers="block")
-            page = ctx.new_page(); errs = []
+            ctx = browser.new_context(
+                viewport=vp, has_touch=mobile, is_mobile=mobile, service_workers="block"
+            )
+            page = ctx.new_page()
+            errs = []
             page.on("pageerror", lambda e: errs.append(str(e)[:160]))
-            page.route("**/*", route or (lambda route: route.continue_()
-                if route.request.url.startswith((furl + "/", burl + "/")) else route.abort()))
-            ctx.add_init_script(f"localStorage.setItem('sangam-api-base',{json.dumps(burl + '/api')});" + INIT)
+            page.route(
+                "**/*",
+                route
+                or (
+                    lambda route: (
+                        route.continue_()
+                        if route.request.url.startswith((furl + "/", burl + "/"))
+                        else route.abort()
+                    )
+                ),
+            )
+            ctx.add_init_script(
+                f"localStorage.setItem('sangam-api-base',{json.dumps(burl + '/api')});" + INIT
+            )
             return ctx, page, errs
-        for vpname, vp, mobile in [("desktop", {"width": 1280, "height": 900}, False),
-                                   ("mobile", {"width": 390, "height": 844}, True)]:
-            ctx, page, errs = ctx_new(vp, mobile); _login(page, furl)
+
+        for vpname, vp, mobile in [
+            ("desktop", {"width": 1280, "height": 900}, False),
+            ("mobile", {"width": 390, "height": 844}, True),
+        ]:
+            ctx, page, errs = ctx_new(vp, mobile)
+            _login(page, furl)
             if mobile:
-                page.reload(wait_until="domcontentloaded"); page.wait_for_timeout(300)
-                h1 = page.evaluate("Math.round(document.querySelector('#composer').getBoundingClientRect().height)")
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_timeout(300)
+                h1 = page.evaluate(
+                    "Math.round(document.querySelector('#composer').getBoundingClientRect().height)"
+                )
                 page.wait_for_timeout(2200)
-                h2 = page.evaluate("Math.round(document.querySelector('#composer').getBoundingClientRect().height)")
+                h2 = page.evaluate(
+                    "Math.round(document.querySelector('#composer').getBoundingClientRect().height)"
+                )
                 print(f"  mobile composer height {h1} -> {h2}")
                 check("mobile composer height stable on open", abs(h2 - h1) <= 2, f"{h1}->{h2}")
             for feat in worst:
-                page.reload(wait_until="domcontentloaded"); page.wait_for_timeout(1200)
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_timeout(1200)
                 page.evaluate("window.__cls=0;window.__shifts=[]")
                 _show(page, feat, 2600)
                 cls = page.evaluate("Math.round(window.__cls*1000)/1000")
@@ -455,15 +494,21 @@ def run(furl, burl):
                     bad.append((feat, m["overflow"], m["len"]))
                 if mobile and m["smallAllCount"]:
                     bad.append((feat, "small", m["smallAll"][:3]))
-            check(f"{vpname}: all {len(SCREENS)} screens open, no overflow"
-                  + (", 44px targets" if mobile else ""), not bad, json.dumps(bad)[:300])
+            check(
+                f"{vpname}: all {len(SCREENS)} screens open, no overflow"
+                + (", 44px targets" if mobile else ""),
+                not bad,
+                json.dumps(bad)[:300],
+            )
             real = [e for e in errs if "sandboxed" not in e]
             check(f"{vpname}: no page errors", not real, "; ".join(real[:3]))
             if not mobile:
                 _show(page, "home", 2000)
                 txt = page.evaluate("() => document.body.innerText")
-                check("home Needs attention plain empty state stays",
-                      "Nothing needs your attention right now." in txt)
+                check(
+                    "home Needs attention plain empty state stays",
+                    "Nothing needs your attention right now." in txt,
+                )
             ctx.close()
         browser.close()
     failed = [c for c in CHECKS if not c[1]]

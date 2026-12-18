@@ -13567,7 +13567,7 @@ def verify_code_agent_phase_line(page, url):
     expect(page.get_by_role('button', name='Run agent')).to_be_visible()
     expect(phase).to_have_text('Done')
     expect(page.locator('#caLog')).to_contain_text('All green.')
-    page.evaluate('() => window.codeStream.close()')
+    page.evaluate('() => { try { window.codeStream.close(); } catch { /* FIX4: parseSSE cancels on end */ } }')
     print('PASS: Code Agent shows a concise phase line per step and Done on completion')
 
 
@@ -13616,7 +13616,7 @@ def verify_code_terminal_viewer(page, url):
     page.locator('.term-copy').click()
     expect(page.locator('#toastContainer')).to_contain_text('Terminal output copied')
     assert 'PASS test_one' in page.evaluate('navigator.clipboard.readText()')
-    page.evaluate('() => window.codeStream.close()')
+    page.evaluate('() => { try { window.codeStream.close(); } catch { /* FIX4: parseSSE cancels on end */ } }')
     print('PASS: terminal viewer shows real execution output stripped, error-highlighted, wrapped, searchable and copyable')
 
 
@@ -15108,7 +15108,7 @@ def verify_code_edit_diff(page, url):
     expect(diffs.first.locator('pre')).to_contain_text('-beta')
     expect(diffs.first.locator('pre')).to_contain_text('+BETA')
     print('PASS: an agent file edit renders its unified diff in the Code Agent log')
-    page.evaluate('() => window.codeStream.close()')
+    page.evaluate('() => { try { window.codeStream.close(); } catch { /* FIX4: parseSSE cancels on end */ } }')
 
 
 def verify_runs_history_kind_filter(page, url):

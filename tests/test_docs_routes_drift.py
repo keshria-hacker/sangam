@@ -707,7 +707,7 @@ def test_current_shape_pointers_match_measured_tree():
     resume = _doc("docs/planning/RESUME.md")
     # P37-CREATIVE-EVERYDAY: Phase 36 close moved the RESUME
     # pointer; the pin follows the measured current section.
-    assert "Fix-and-perfect round 3 COMPLETE section at the end" in resume  # FIX3 seam
+    assert "Fix-and-perfect round 4 COMPLETE section at the end" in resume  # FIX4 seam
     assert "~10,000 lines" in _doc("AGENTS.md")
     # P36-DOCS: Phase 35-close sweep — DESIGN round ranges must
     # include UI28, ARCH §15 heading/TOC must name Phase 35 (not
@@ -793,7 +793,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "Phase 41 P41-DOCS" in docs_design
     codex = _doc("docs/planning/CODEX_PROGRESS.md")
     assert codex.splitlines()[2].startswith("Updated 2026-12-18")  # FIX3 seam
-    assert "Fix-and-perfect round 3 COMPLETE" in codex.splitlines()[2]  # FIX3 seam
+    assert "Fix-and-perfect round 4 COMPLETE" in codex.splitlines()[2]  # FIX4 seam
     assert "Phase 45–51 local only" in readme
     assert "Phase 45–51 local only" in coverage
     assert "style.css:5392" in docs_design
@@ -920,7 +920,7 @@ def test_current_shape_pointers_match_measured_tree():
     assert "push till Phase 44 instructed" not in resume.splitlines()[2]
     assert "push till Phase 44 instructed" not in codex.splitlines()[2]
     assert "448,426 B" in readme and "448,426 B" in arch
-    assert "Fix-and-perfect round 3 COMPLETE section at the end" in resume  # FIX3 seam
+    assert "Fix-and-perfect round 4 COMPLETE section at the end" in resume  # FIX4 seam
     assert "## Phase 47 COMPLETE (2026-12-17)" in codex
     assert "Phase 47 COMPLETE (2026-12-17)" in changelog
     # P47-REQ-L: given-links inventory 114 -> 116 (Open Ultron
@@ -1073,7 +1073,7 @@ def test_current_shape_pointers_match_measured_tree():
         docs_design.index("Phase 51 close")
     assert "Recent Additions (Phase 51 to Phase 6 onwards" in arch
     assert "See RESUME Phase 51" in arch
-    assert "Fix-and-perfect round 3 COMPLETE section at the end (shape 1,352" in resume  # FIX3 seam
+    assert "Fix-and-perfect round 4 COMPLETE section at the end (shape 1,352" in resume  # FIX4 seam
     assert "Phase 51 Jarvis automation/extensions tools" in coverage
     assert "(Phase 51: 94 tools / 1,352 routes" in req
     assert "LANDED IN CODE Phase 51 (owner retest pending)" in req

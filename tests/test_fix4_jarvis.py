@@ -356,9 +356,9 @@ def test_undo_file_restore_refuses_secret_and_symlink(tmp_path, monkeypatch):
     root = tmp_path / "ws"
     root.mkdir()
     secret = root / ".env"
-    secret.write_text("NEW=1\n")
+    secret.write_text("NEW=1\n", encoding="utf-8")
     real = root / "real.txt"
-    real.write_text("after")
+    real.write_text("after", encoding="utf-8")
     link = root / "link.txt"
     link.symlink_to(real)
 
@@ -375,8 +375,8 @@ def test_undo_file_restore_refuses_secret_and_symlink(tmp_path, monkeypatch):
                 await db.commit()
                 with pytest.raises(UndoError):
                     await undo_entry(db, owner, entry.id)
-            assert secret.read_text() == "NEW=1\n"
-            assert real.read_text() == "after"
+            assert secret.read_text(encoding="utf-8") == "NEW=1\n"
+            assert real.read_text(encoding="utf-8") == "after"
 
     _run(_go())
 
