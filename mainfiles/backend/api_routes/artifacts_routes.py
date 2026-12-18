@@ -441,21 +441,47 @@ async def import_external_artifact(payload: ImportExternalIn,
     shown_once: dict = {}
 
     async def _produce():
+        # FIX7-REL: atomic write + uncommitted cleanup, the upload
+        # path's precedent. A plain write_bytes could tear on
+        # disk-full, and a failure after the write (extract, index,
+        # commit) orphaned the stored file and any indexed chunks
+        # with no row pointing at them — disk grew and search could
+        # surface a file that does not exist.
+        from ..json_store import atomic_write_bytes
+        from ..rag import delete_document_chunks
+
         settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         file_id = uuid.uuid4().hex[:12]
         stored_path = settings.UPLOAD_DIR / f"{file_id}_{filename}"
-        await run_in_threadpool(stored_path.write_bytes, body)
-        extracted = await run_in_threadpool(
-            extract_text, stored_path, extension)
-        if extracted:
-            await run_in_threadpool(
-                index_document, file_id, extracted, filename)
-        record = UploadedFile(
-            id=file_id, owner_id=user.id, filename=filename,
-            stored_path=str(stored_path), extension=extension,
-            size_bytes=len(body), extracted_text=extracted)
-        db.add(record)
-        await db.commit()
+        committed = False
+        extracted = None
+        try:
+            await run_in_threadpool(atomic_write_bytes, stored_path, body)
+            extracted = await run_in_threadpool(
+                extract_text, stored_path, extension)
+            if extracted:
+                await run_in_threadpool(
+                    index_document, file_id, extracted, filename)
+            record = UploadedFile(
+                id=file_id, owner_id=user.id, filename=filename,
+                stored_path=str(stored_path), extension=extension,
+                size_bytes=len(body), extracted_text=extracted)
+            db.add(record)
+            await db.commit()
+            committed = True
+        finally:
+            if not committed:
+                try:
+                    await run_in_threadpool(
+                        stored_path.unlink, missing_ok=True)
+                except OSError:
+                    pass
+                if extracted:
+                    try:
+                        await run_in_threadpool(
+                            delete_document_chunks, file_id)
+                    except Exception:  # noqa: BLE001 — cleanup is best-effort
+                        pass
         out = {"file_id": file_id, "filename": filename,
                "extension": extension, "size_bytes": len(body),
                "preview": truncate_preview(extracted)
