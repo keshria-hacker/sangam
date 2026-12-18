@@ -1,5 +1,23 @@
 # Sangam changelog
 
+## Fix-and-perfect round 5 — FIX5-BB white/black box (2026-12-18)
+- White box: unauthenticated sweep of all 2,716 API ops 0 5xx;
+  authenticated GET 1,016 ops only the deliberate Ollama-unreachable
+  503; malformed fuzz 5,742 requests over 1,566 mutating ops found
+  1 defect; sentinel password/provider key absent from all
+  responses and 111,259 log lines (stored key masked only). Black
+  box fresh/filled x desktop/mobile, 216 destination opens:
+  0 flagged (page errors/overflow/raw text/5xx); journeys 9/9
+  (chat mock, documents, sheet starter, automations, settings,
+  artifacts panel beside chat, settings-models, artifacts mobile);
+  pairing no-secret/bad-secret/bad-code/LAN-off states plain.
+  Defect BB5-1 fixed: devqa free-form endpoints 500'd on
+  wrong-typed fields (mvp-order items as string + family) — type
+  guards raise ValueError, routes return plain 422, valid payloads
+  unchanged. Tests: test_fix5_blackbox 3 passed, neighbours 37
+  passed. Counts 729/4/0, phases stopped, no new features, owner
+  retest pending, no push. Record: `docs/planning/fix5/BLACKBOX.md`.
+
 ## Fix-and-perfect round 4 COMPLETE — seam + milestone (2026-12-18)
 - Seven hunts merged (chat/voice, Jarvis, screens CLS, speed, reliability, security, blackbox), 92 numbered defects/fix groups merged (chat/voice 28, Jarvis 37, screens 7 CLS groups, speed 3, reliability 4 groups, security 12, blackbox 1), phases stopped, no new features, counts 729/4/0, local only, no push. Seam: local-model plain next-step words survive provider-error normalisation (+1 regression test), health plain-error pins, telling boundary re-base, duplication audit Alembic 72, first-load pins re-based to merged measured truth, encoding/ruff probe cleanup, tabs fixture parseSSE-cancel tolerance. Milestone 9,443 passed-equivalent / 0 genuine / 112 skipped of 9,580 collected (24 round-robin sections over 703 top-level files + integration 42/42 reconciled: raw 9,397 passed / 39 failed / 31 errors / 112 skipped of 9,579 — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 14 seam/shape failures fixed and delta-verified, 31 disk-full split-run errors in section 7 proven green standalone in the delta set, +1 seam regression test after the raw run; no single green full run claimed); tabs 406 PASS, smoke 155 PASS, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 72 (head `f3undo1a2b3`) / 186 JS / 709 test files (703 top-level) / 30 tabs / 94 tools / 46 step types / 181 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 436,313 B gz source (325,270 B served wire after JS/HTML/CSS comment-strip, -20% vs round 3 wire 406,568; budget 455,000, 18,687 B headroom). Records `docs/planning/fix4/*.md`. Owner retest pending; no zero-defect claim.
 
