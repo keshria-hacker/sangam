@@ -337,20 +337,37 @@ def _context_pct(tokens: int | None, context_window: int | None) -> float | None
     return round(min(100.0, 100.0 * max(0, int(tokens)) / context_window), 1)
 
 
+async def _model_context_windows(
+        db: Any, model_ids: Any, user_id: str) -> dict[str, int]:
+    """Context windows for many model ids from ONE catalogue build.
+
+    FIX11-PERF: the monitor polls called ``list_models`` once per
+    agent row (20 workers = 20 catalogue rebuilds every poll).
+    First truthy window per id wins, exactly as the per-row scan
+    behaved; catalogue failure means unknown, never a guess."""
+    wanted = {m for m in model_ids if m}
+    if not wanted:
+        return {}
+    windows: dict[str, int] = {}
+    try:
+        from .llm import list_models
+
+        for info in await list_models(db, user_id=user_id):
+            if info.id in wanted and info.context_window \
+                    and info.id not in windows:
+                windows[info.id] = int(info.context_window)
+    except Exception:  # noqa: BLE001 — catalog failure means unknown
+        return {}
+    return windows
+
+
 async def _model_context_window(db: Any, model_id: str | None,
                                 user_id: str) -> int | None:
     """The catalog's context window for a model id, or None when unknown."""
     if not model_id:
         return None
-    try:
-        from .llm import list_models
-
-        for info in await list_models(db, user_id=user_id):
-            if info.id == model_id and info.context_window:
-                return int(info.context_window)
-    except Exception:  # noqa: BLE001 — catalog failure means unknown, never a guess
-        return None
-    return None
+    windows = await _model_context_windows(db, (model_id,), user_id)
+    return windows.get(model_id)
 
 
 async def _model_known(db: Any, model_id: str, user_id: str) -> bool:
@@ -397,25 +414,6 @@ async def set_agent_model(db: Any, *, user_id: str, team_id: str,
     return {"team_id": team_id, "agent_id": agent_id, "model": model}
 
 
-async def _latest_team_agent_run(db: Any, *, user_id: str, team_id: str,
-                                 agent_id: str) -> AgentRun | None:
-    """The latest run a monitor restart recorded for one specialist.
-
-    Restart titles are written as ``Team {team} — {agent}: {task}``,
-    so the latest row with that prefix is this agent's last restart.
-    """
-    prefix = f"Team {team_id} — {agent_id}:"
-    rows = (await db.execute(
-        select(AgentRun).where(
-            AgentRun.user_id == user_id, AgentRun.kind == "team")
-        .order_by(desc(AgentRun.created_at)).limit(50)
-    )).scalars().all()
-    for row in rows:
-        if (row.title or "").startswith(prefix):
-            return row
-    return None
-
-
 async def monitor_rows_for_team(db: Any, *, user_id: str, team_id: str,
                                 run_id: str | None = None) -> dict[str, Any]:
     """One monitor row per agent in a built-in team.
@@ -437,17 +435,48 @@ async def monitor_rows_for_team(db: Any, *, user_id: str, team_id: str,
         default_model = await default_model_id(db, user_id=user_id)
     except Exception:  # noqa: BLE001 — default model is best-effort
         default_model = None
-    rows: list[dict[str, Any]] = []
+    # FIX11-PERF: one 50-run scan (light columns — steps_json stays
+    # in the DB), one override read and one catalogue build for the
+    # whole poll. Before, each specialist re-ran all three and the
+    # coordinator added two more, every 5 s.
+    recent = (await db.execute(
+        select(AgentRun.id, AgentRun.title, AgentRun.model,
+               AgentRun.status, AgentRun.tokens)
+        .where(AgentRun.user_id == user_id, AgentRun.kind == "team")
+        .order_by(desc(AgentRun.created_at)).limit(50)
+    )).all()
+    overrides = {
+        row.agent_id: row.model
+        for row in (await db.execute(
+            select(TeamAgentModel.agent_id, TeamAgentModel.model)
+            .where(TeamAgentModel.user_id == user_id,
+                   TeamAgentModel.team_id == team_id))).all()
+    }
+    last_by_agent: dict[str, Any] = {}
     for spec in team.specialists:
+        prefix = f"Team {team_id} — {spec.id}:"
+        last_by_agent[spec.id] = next(
+            (r for r in recent if (r.title or "").startswith(prefix)),
+            None)
+    latest_team = recent[0] if recent else None
+    coord_model = (overrides.get("coordinator")
+                   or (latest_team.model if latest_team is not None
+                       else None)
+                   or default_model)
+    models = []
+    for spec in team.specialists:
+        last = last_by_agent[spec.id]
+        models.append(overrides.get(spec.id)
+                      or (last.model if last is not None else None)
+                      or default_model)
+    windows = await _model_context_windows(
+        db, [*models, coord_model], user_id)
+    rows: list[dict[str, Any]] = []
+    for spec, model in zip(team.specialists, models, strict=True):
         live = bool(run_id) and (user_id, run_id, spec.id) in _LIVE_TASKS
-        last = await _latest_team_agent_run(
-            db, user_id=user_id, team_id=team_id, agent_id=spec.id)
-        override = await _agent_model_override(
-            db, user_id=user_id, team_id=team_id, agent_id=spec.id)
-        model = override or (last.model if last is not None else None) \
-            or default_model
+        last = last_by_agent[spec.id]
         tokens = last.tokens if last is not None else None
-        window = await _model_context_window(db, model, user_id)
+        window = windows.get(model) if model else None
         rows.append({
             "agent_id": spec.id, "role": spec.role,
             "state": "running" if live else (
@@ -459,17 +488,8 @@ async def monitor_rows_for_team(db: Any, *, user_id: str, team_id: str,
         })
     # The coordinator synthesizes; it has no standalone run row, so its
     # row reports the team's latest recorded run as the team total.
-    latest_team = (await db.execute(
-        select(AgentRun).where(
-            AgentRun.user_id == user_id, AgentRun.kind == "team")
-        .order_by(desc(AgentRun.created_at)).limit(1)
-    )).scalars().first()
     coord_tokens = latest_team.tokens if latest_team is not None else None
-    coord_model = (await _agent_model_override(
-        db, user_id=user_id, team_id=team_id, agent_id="coordinator")
-        or (latest_team.model if latest_team is not None else None)
-        or default_model)
-    coord_window = await _model_context_window(db, coord_model, user_id)
+    coord_window = windows.get(coord_model) if coord_model else None
     rows.append({
         "agent_id": "coordinator", "role": "Coordinator",
         "state": (latest_team.status if latest_team is not None else "idle"),
@@ -495,19 +515,31 @@ async def monitor_rows_for_crew(db: Any, *, user_id: str,
     crew = await db.get(CrewRun, crew_id)
     if crew is None or crew.user_id != user_id:
         raise TeamMailboxError(f"Crew not found: {crew_id}", status=404)
+    # FIX11-PERF: one run-row read + one catalogue build for all
+    # workers (was a db.get and a catalogue rebuild per worker).
+    workers = crew.workers()
+    run_ids = [w["run_id"] for w in workers if w.get("run_id")]
+    if crew.coordinator_run_id:
+        run_ids.append(crew.coordinator_run_id)
+    run_rows: dict[str, Any] = {}
+    if run_ids:
+        for row in (await db.execute(
+                select(AgentRun.id, AgentRun.user_id, AgentRun.model,
+                       AgentRun.status, AgentRun.tokens)
+                .where(AgentRun.id.in_(run_ids)))).all():
+            if row.user_id == user_id:
+                run_rows[row.id] = row
+    windows = await _model_context_windows(
+        db, [r.model for r in run_rows.values()], user_id)
     rows: list[dict[str, Any]] = []
-    for worker in crew.workers():
-        run_row = None
-        if worker.get("run_id"):
-            run_row = await db.get(AgentRun, worker["run_id"])
-            if run_row is not None and run_row.user_id != user_id:
-                run_row = None
+    for worker in workers:
+        run_row = run_rows.get(worker.get("run_id") or "")
         tokens = run_row.tokens if run_row is not None \
             else int(worker.get("tokens") or 0)
         model = run_row.model if run_row is not None else None
         state = run_row.status if run_row is not None \
             else str(worker.get("status") or "pending")
-        window = await _model_context_window(db, model, user_id)
+        window = windows.get(model) if model else None
         rows.append({
             "agent_id": worker.get("id"), "role": worker.get("subtask", ""),
             "state": state,
@@ -517,12 +549,9 @@ async def monitor_rows_for_crew(db: Any, *, user_id: str,
             "context_window": window,
             "reruns": int(worker.get("reruns") or 0),
         })
-    coord = await db.get(AgentRun, crew.coordinator_run_id) \
-        if crew.coordinator_run_id else None
-    if coord is not None and coord.user_id != user_id:
-        coord = None
+    coord = run_rows.get(crew.coordinator_run_id or "")
     coord_model = coord.model if coord is not None else None
-    coord_window = await _model_context_window(db, coord_model, user_id)
+    coord_window = windows.get(coord_model) if coord_model else None
     rows.append({
         "agent_id": "coordinator", "role": "Coordinator",
         "state": coord.status if coord is not None else crew.status,

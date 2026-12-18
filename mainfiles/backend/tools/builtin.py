@@ -204,8 +204,8 @@ read_file_tool = ToolDefinition(
 )
 
 
-async def list_files_handler(path: str = ".", pattern: str = "*") -> dict[str, Any]:
-    """List files in a directory."""
+def _list_files_sync(path: str = ".", pattern: str = "*") -> dict[str, Any]:
+    """List files in a directory (sync body; FIX11-PERF)."""
     workspace_root = _get_workspace_root()
 
     # Resolve path relative to workspace root if not absolute
@@ -246,6 +246,15 @@ async def list_files_handler(path: str = ".", pattern: str = "*") -> dict[str, A
 
     return {"files": files, "path": str(target),
             "truncated": truncated}
+
+
+async def list_files_handler(path: str = ".", pattern: str = "*") -> dict[str, Any]:
+    """List files in a directory.
+
+    FIX11-PERF: glob + per-entry stat ran on the event loop; a
+    ``**/*`` pattern over a big workspace froze chat for the walk.
+    """
+    return await asyncio.to_thread(_list_files_sync, path, pattern)
 
 
 list_files_tool = ToolDefinition(

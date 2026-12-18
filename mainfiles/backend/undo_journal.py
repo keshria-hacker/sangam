@@ -36,6 +36,7 @@ Rules that never bend:
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -1315,8 +1316,17 @@ def file_snapshot_payload(target: Path, root: Path, *,
     }
 
 
-async def _restore_file(db: AsyncSession, user_id: str,
-                        payload: dict[str, Any]) -> str:
+def _restore_file_sync(payload: dict[str, Any]) -> str:
+    """Sync body of _restore_file (FIX11-PERF: runs in a thread).
+
+    The conflict guard hashes the current file by streaming it in
+    chunks — before, the whole file was read into memory on the
+    event loop however large it had grown since the journaled
+    write, then re-encoded to hash. A non-UTF-8 current file still
+    refuses exactly as before (the decode is validated while
+    streaming, the text itself is never kept)."""
+    import codecs
+
     target = Path(str(payload.get("path") or ""))
     root = Path(str(payload.get("root") or ""))
     # FIX4-JARVIS: the snapshot-time secret exclusion is re-checked
@@ -1341,14 +1351,36 @@ async def _restore_file(db: AsyncSession, user_id: str,
     # write, restoring would silently destroy newer work.
     after_sha = str(payload.get("after_sha256") or "")
     if target.is_file():
+        digest = hashlib.sha256()
+        decoder = codecs.getincrementaldecoder("utf-8")()
+        # Hash the newline-normalised text, exactly what the old
+        # read_text + encode hashed (a CRLF-converted file still
+        # matches its journaled write), without keeping the text.
+        pending_cr = False
+
+        def _feed(text: str) -> None:
+            nonlocal pending_cr
+            if pending_cr:
+                text = "\r" + text
+                pending_cr = False
+            if text.endswith("\r"):
+                pending_cr = True
+                text = text[:-1]
+            digest.update(text.replace("\r\n", "\n")
+                          .replace("\r", "\n").encode("utf-8"))
+
         try:
-            current = target.read_text(encoding="utf-8")
+            with target.open("rb") as fh:
+                while chunk := fh.read(1024 * 1024):
+                    _feed(decoder.decode(chunk))
+            _feed(decoder.decode(b"", final=True))
+            if pending_cr:
+                digest.update(b"\n")
         except (OSError, UnicodeDecodeError) as exc:
             raise UndoError(
                 f"I could not read {target.name} to undo safely: "
                 f"{exc}") from exc
-        if after_sha and hashlib.sha256(
-                current.encode("utf-8")).hexdigest() != after_sha:
+        if after_sha and digest.hexdigest() != after_sha:
             raise UndoError(
                 f"{target.name} has changed since that write, so "
                 "undo would overwrite newer work. Nothing was "
@@ -1375,6 +1407,10 @@ async def _restore_file(db: AsyncSession, user_id: str,
                         f"{exc}") from exc
     return f"{target.name} is back to its previous text."
 
+
+async def _restore_file(db: AsyncSession, user_id: str,
+                        payload: dict[str, Any]) -> str:
+    return await asyncio.to_thread(_restore_file_sync, payload)
 
 
 async def _restore_telling(db: AsyncSession, user_id: str,

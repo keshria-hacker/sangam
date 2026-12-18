@@ -111,7 +111,8 @@ async def create_dataset(payload: DatasetIn, db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """Create a dataset from pasted CSV and return its preview (SG-0706)."""
     try:
-        dataset = parse_csv(payload.csv_text)
+        # FIX11-PERF: parsing up to 1 MB of CSV is CPU work.
+        dataset = await asyncio.to_thread(parse_csv, payload.csv_text)
     except DataAnalysisError as exc:
         raise HTTPException(status_code=422, detail=redact_error_message(str(exc))) from exc
     row = DataAnalysisDataset(
@@ -128,9 +129,14 @@ async def create_dataset(payload: DatasetIn, db: AsyncSession = Depends(get_db),
 @router.get("/data-analysis/datasets")
 async def list_datasets(db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
-    rows = (await db.execute(select(DataAnalysisDataset)
-                             .where(DataAnalysisDataset.user_id == user.id)
-                             .order_by(desc(DataAnalysisDataset.created_at)))).scalars().all()
+    # FIX11-PERF: list only the shown columns — csv_text is up to
+    # 1 MB per dataset and was loaded whole just to list names.
+    rows = (await db.execute(
+        select(DataAnalysisDataset.id, DataAnalysisDataset.name,
+               DataAnalysisDataset.row_count,
+               DataAnalysisDataset.created_at)
+        .where(DataAnalysisDataset.user_id == user.id)
+        .order_by(desc(DataAnalysisDataset.created_at)))).all()
     return {"datasets": [{"id": row.id, "name": row.name, "row_count": row.row_count,
                           "created_at": row.created_at.isoformat() if row.created_at else None}
                          for row in rows]}
@@ -140,7 +146,8 @@ async def list_datasets(db: AsyncSession = Depends(get_db),
 async def get_dataset(dataset_id: str, db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
     row = await _get_owned_dataset(db, dataset_id, user.id)
-    return _dataset_out(row, preview(parse_csv(row.csv_text)))
+    dataset = await asyncio.to_thread(parse_csv, row.csv_text)
+    return _dataset_out(row, preview(dataset))
 
 
 async def _execute_run(run_id: str) -> None:
@@ -175,9 +182,18 @@ async def _execute_run(run_id: str) -> None:
             return
         steps: dict[str, dict] = {name: {"status": "pending"} for name in STEP_NAMES}
         try:
-            dataset = parse_csv(dataset_row.csv_text)
-            for event in run_steps(dataset, spec, dataset_row.name,
-                                   dataset_row.source_sha256):
+            # FIX11-PERF: parse + each compute step run in a worker
+            # thread (the generator is advanced one event at a time
+            # so stepwise persistence/polling is unchanged); the
+            # event loop stays free for polls and chat.
+            dataset = await asyncio.to_thread(
+                parse_csv, dataset_row.csv_text)
+            _events = run_steps(dataset, spec, dataset_row.name,
+                                dataset_row.source_sha256)
+            while True:
+                event = await asyncio.to_thread(next, _events, None)
+                if event is None:
+                    break
                 if event["status"] == "running":
                     steps[event["step"]] = {"status": "running"}
                 else:
@@ -224,7 +240,7 @@ async def create_run(payload: RunIn, background_tasks: BackgroundTasks,
     spec = {"ops": [op.model_dump(exclude_none=True) for op in payload.ops],
             "claim": payload.claim.model_dump() if payload.claim else None}
     try:
-        dataset = parse_csv(dataset_row.csv_text)
+        dataset = await asyncio.to_thread(parse_csv, dataset_row.csv_text)
         # Eager structural validation so a bad op/expression is a 422
         # now, not a failed run later. This simulates only column
         # *kinds* through the ops (a normalize may make a text column
@@ -281,9 +297,16 @@ async def create_run(payload: RunIn, background_tasks: BackgroundTasks,
 @router.get("/data-analysis/runs")
 async def list_runs(db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
-    rows = (await db.execute(select(DataAnalysisRun)
-                             .where(DataAnalysisRun.user_id == user.id)
-                             .order_by(desc(DataAnalysisRun.created_at)))).scalars().all()
+    # FIX11-PERF: spec_json is not shown in the list; don't load it
+    # for every run ever made.
+    rows = (await db.execute(
+        select(DataAnalysisRun.id, DataAnalysisRun.dataset_id,
+               DataAnalysisRun.status, DataAnalysisRun.steps_json,
+               DataAnalysisRun.method_json, DataAnalysisRun.result_json,
+               DataAnalysisRun.result_sha256, DataAnalysisRun.error,
+               DataAnalysisRun.created_at)
+        .where(DataAnalysisRun.user_id == user.id)
+        .order_by(desc(DataAnalysisRun.created_at)))).all()
     return {"runs": [_run_out(row) for row in rows]}
 
 

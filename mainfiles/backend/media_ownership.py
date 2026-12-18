@@ -65,6 +65,7 @@ import json
 import logging
 import os
 import re
+import threading
 import uuid
 from pathlib import Path
 from typing import Any
@@ -88,16 +89,46 @@ _MAX_SIDECAR_BYTES = 1024 * 1024
 # the whole critical section (the annotate-race precedent,
 # CrossLoopLock included). Locks are only created for sidecars
 # that exist, so the registry cannot grow on junk ids.
-_claim_locks: dict[str, Any] = {}
+# FIX11-PERF: refcounted and forgotten when idle — the registry
+# otherwise kept one lock per media id ever claimed, forever, in
+# a long-lived desktop process. The refcount (guarded by a plain
+# threading lock, claims may run on different loops) is taken
+# before waiting and dropped after release, so a lock is only
+# removed when no holder or waiter can still reference it.
+_claim_locks: dict[str, list] = {}
+_claim_locks_guard = threading.Lock()
+
+
+class _ClaimLock:
+    def __init__(self, media_id: str):
+        self._media_id = media_id
+        self._lock = None
+
+    async def __aenter__(self):
+        from .single_call_once import CrossLoopLock
+
+        with _claim_locks_guard:
+            entry = _claim_locks.get(self._media_id)
+            if entry is None:
+                entry = _claim_locks[self._media_id] = [CrossLoopLock(), 0]
+            entry[1] += 1
+            self._lock = entry[0]
+        await self._lock.__aenter__()
+        return self
+
+    async def __aexit__(self, *exc):
+        await self._lock.__aexit__(*exc)
+        with _claim_locks_guard:
+            entry = _claim_locks.get(self._media_id)
+            if entry is not None and entry[0] is self._lock:
+                entry[1] -= 1
+                if entry[1] <= 0:
+                    del _claim_locks[self._media_id]
+        return False
 
 
 def _claim_lock(media_id: str):
-    from .single_call_once import CrossLoopLock
-
-    lock = _claim_locks.get(media_id)
-    if lock is None:
-        lock = _claim_locks[media_id] = CrossLoopLock()
-    return lock
+    return _ClaimLock(media_id)
 
 
 def _sidecar_path(media_id: str) -> Path:
