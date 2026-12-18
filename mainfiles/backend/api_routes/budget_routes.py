@@ -33,6 +33,18 @@ from ..database import get_db
 from .common import router
 
 
+def _csv_cell(value):
+    # FIX4-SEC: formula injection — provider/model/error text is
+    # partly caller/provider-controlled; a cell starting with
+    # = + - @ (or tab/CR then one) executes as a formula when
+    # the export is opened in a spreadsheet. Prefix with '
+    # (the document_export._num precedent).
+    if isinstance(value, str) and value.lstrip(" \t\r\n")[:1] in (
+            "=", "+", "-", "@"):
+        return "'" + value
+    return value
+
+
 class ScopedCapIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     daily_hard_usd: float | None = Field(default=None, ge=0)
@@ -150,7 +162,8 @@ async def budget_usage_csv(
     for row in rows:
         writer.writerow([
             row.created_at.isoformat() if row.created_at else "",
-            row.modality, row.provider or "", row.model or "", row.status,
+            _csv_cell(row.modality), _csv_cell(row.provider or ""),
+            _csv_cell(row.model or ""), _csv_cell(row.status),
             row.input_tokens if row.input_tokens is not None else "",
             row.output_tokens if row.output_tokens is not None else "",
             row.cached_input_tokens
@@ -160,7 +173,7 @@ async def budget_usage_csv(
             row.worst_case_cost_usd
             if row.worst_case_cost_usd is not None else "",
             row.latency_ms if row.latency_ms is not None else "",
-            row.error_category or "",
+            _csv_cell(row.error_category or ""),
         ])
     return PlainTextResponse(
         buffer.getvalue(), media_type="text/csv",

@@ -12,10 +12,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Float, Integer, String, Text
+from .tolerant_types import TolerantString as String  # FIX4-REL
+from .tolerant_types import TolerantText as Text  # FIX4-REL
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .tolerant_types import TolerantDateTime as DateTime  # FIX3-REL
+from .tolerant_types import TolerantInteger as Integer  # FIX3-REL
+from .tolerant_types import TolerantFloat as Float  # FIX3-REL
 
 
 class ModelBenchmark(Base):
@@ -24,6 +28,12 @@ class ModelBenchmark(Base):
     __tablename__ = "model_benchmarks"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    # FIX7-SEC: owner of the run. The stored prompt is the user's
+    # words, so list/aggregate reads are owner-scoped; legacy rows
+    # (NULL, pre-fix) are hidden rather than shown to everyone —
+    # a benchmark is re-runnable, a leaked prompt is not.
+    user_id: Mapped[str | None] = mapped_column(
+        String(64), index=True, default=None)
     model_id: Mapped[str] = mapped_column(String(256), index=True)
     prompt: Mapped[str] = mapped_column(Text, default="")
     ttft_s: Mapped[float | None] = mapped_column(Float, default=None)

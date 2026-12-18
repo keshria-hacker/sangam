@@ -107,7 +107,7 @@ async function renderCodeAgentView(bodyEl) {
             <input type="text" id="caScope" class="provider-key-input" placeholder="Whole workspace" aria-label="Monorepo folder scope" list="caScopeList">
             <datalist id="caScopeList"></datalist>
           </label>
-          <label class="ca-lifecycle"><input type="checkbox" id="caIsolate"> Isolate in a worktree <span class="settings-hint">own branch, kept for review</span></label>
+          <label class="ca-lifecycle"><input type="checkbox" id="caIsolate"> Work in a separate copy <span class="settings-hint">its own branch, kept for review</span></label>
           <label class="ca-lifecycle"><input type="checkbox" id="caLifecycle"> Guided run lifecycle <span class="settings-hint">clarify → design → plan → build → test → review → finish</span></label>
           <fieldset class="ca-gates hidden" id="caGates">
             <legend>Pause for approval before…</legend>
@@ -1067,7 +1067,8 @@ async function renderCodeAgentView(bodyEl) {
   });
 
   wireCodeLookup(bodyEl.querySelector('.ca-explore'));
-  setTimeout(() => taskEl.focus(), 0);
+  // FIX2-SCREENS: fine pointer only (phone keyboard would cover the tab).
+  setTimeout(() => { if (matchMedia('(pointer:fine)').matches) taskEl.focus(); }, 0);
 }
 
 // SG-0088 (D-WS2-3): render a file-edit tool result's unified diff

@@ -111,7 +111,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     )
 
     ensure_all()
-    assert len(router.routes) == 1283  # +2 P29 design-guide routes  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # +2 P29 design-guide routes  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
@@ -122,7 +122,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 1227  # P36-PERF +14 shared  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30 (791+64)
+    assert sum(len(v) for v in by_module.values()) == 1226  # FIX5 seam: shared-agent card to public_router  # P36-PERF +14 shared  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P30 (791+64)
     # 405 eager routes at import (P30-PERF), one of them a
     # websocket route without methods, hence 404 here.
     assert len(eager) == 55  # P36-PERF  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF
@@ -247,7 +247,7 @@ from backend import api
 from backend.api import router
 from backend.database import Base
 assert len(Base.metadata.tables) == 188  # P32: +run_idempotency_claims
-assert len(router.routes) == 1283, len(router.routes)
+assert len(router.routes) == 1282  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
 assert "create_automation" in vars(api)
 assert "security_create_run" in vars(api)
 print("eager-ok")

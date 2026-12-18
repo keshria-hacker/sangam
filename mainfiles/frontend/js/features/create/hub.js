@@ -995,7 +995,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         table{border-collapse:collapse;width:100%} th,td{border:1px solid #CBBFA5;padding:6px 9px;text-align:left}
         th{background:#F3EDE0} @page{size:${size};margin:${margin}}
         @media print{body{margin:0;max-width:none}}
-        </style></head><body>${preview?.innerHTML || ''}<script>window.onload=()=>window.print()<\/script></body></html>`);
+        </style></head><body>${preview?.innerHTML || ''}</body></html>`);
+      // FIX6-SEC: no inline script in the print document (it
+      // inherits this page's CSP); the opener arms print itself.
+      win.onload = () => win.print();
       win.document.close();
     });
 
@@ -1065,13 +1068,21 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       saveBtn.disabled = true;
       const undoRestore = wrap.querySelector('#ceUndoRestore');
       if (undoRestore) undoRestore.disabled = true;
+      // P51-AUTO-AGENT: one intent per save; kept on the
+      // artifact while the outcome is unknown so a retry after
+      // a lost response replays instead of appending a version.
+      a.saveIntentKey = a.saveIntentKey
+        || globalThis.crypto?.randomUUID?.()
+        || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const pending = apiPut(`/artifacts/${a.id}`, {
         title: a.title, content: a.content, expected_version: a.version,
+        idempotency_key: a.saveIntentKey,
         ...(a.type === 'code' ? { language: a.language } : {}),
       }).then((response) => response.json());
       pendingSaves.set(a.id, pending);
       try {
         const res = await pending;
+        a.saveIntentKey = null;
         pendingSaves.delete(a.id);
         if (editing !== a || !root.isConnected) return;
         a.version = res.version;
@@ -1667,25 +1678,43 @@ export async function renderCreateHub(bodyEl) {
   // to Media jobs — 'media-track' opens the media sub-view and then
   // selects its Track tab (the media panel mounts async, so poll for
   // the tab button the same way tabs.js polls for a section).
+  // FIX3 seam: section intent is last-one-wins. Frame-fast section
+  // polling (FIX3-SCREENS-SMOOTH) let a stale studio poll click
+  // Pipeline mode after the person had already re-opened Media,
+  // hiding the Create job form; and re-opening Media itself must
+  // land on the single-job form, not whatever mode was last used.
+  let sectionIntent = 0;
   registerSectionActivator('create', bodyEl, (section) => {
+    const intent = ++sectionIntent;
+    const pollMode = (mode) => {
+      let attempts = 0;
+      const tryMode = () => {
+        if (intent !== sectionIntent) return;
+        const button = sections.get('media')
+          ?.querySelector(`[data-media-mode="${mode}"]`);
+        if (button) { button.click(); return; }
+        if (++attempts <= 25) setTimeout(tryMode, 120);
+      };
+      tryMode();
+    };
     // P7-UI-2: Pipeline merged into Media — old deep links (palette
     // create.studio, 'studio', 'pipeline') land on the Media lane in
     // Pipeline mode instead of a separate sub-tab.
     if (section === 'studio' || section === 'pipeline') {
       show('media');
-      let attempts = 0;
-      const tryMode = () => {
-        const button = sections.get('media')?.querySelector('[data-media-mode="pipeline"]');
-        if (button) { button.click(); return; }
-        if (++attempts <= 25) setTimeout(tryMode, 120);
-      };
-      tryMode();
+      pollMode('pipeline');
+      return;
+    }
+    if (section === 'media') {
+      show('media');
+      pollMode('single');
       return;
     }
     if (section === 'media-track') {
       show('media');
       let attempts = 0;
       const tryTrack = () => {
+        if (intent !== sectionIntent) return;
         const panel = sections.get('media');
         const gallery = panel?.querySelector('[data-mj-gallery]');
         if (gallery) { gallery.scrollIntoView({ block: 'start' }); return; }

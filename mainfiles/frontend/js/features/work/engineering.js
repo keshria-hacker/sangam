@@ -810,7 +810,10 @@ export async function renderEngineeringPage(bodyEl) {
     const release = guardSubmit(ev);
     if (!release) return;
     try {
-      const state = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/grill`, { topic })).json();
+      const scope = `grill-start:${projectId}:${topic}`;
+      const state = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/grill`,
+        { topic, idempotency_key: intentKey(scope) })).json();
+      settleIntent(scope);
       grillBox.hidden = false;
       renderGrill(state);
       bodyEl.querySelector('#grillAnswerInput').focus();
@@ -838,7 +841,12 @@ export async function renderEngineeringPage(bodyEl) {
           terms: parseTermLines(bodyEl.querySelector('#grillTermsInput').value),
           decision: bodyEl.querySelector('#grillDecisionInput').value.trim() || null,
           follow_up: bodyEl.querySelector('#grillFollowUp').checked,
+          expected_rounds: grillSession.rounds_used,
+          idempotency_key: intentKey(
+            `grill-answer:${grillSession.id}:${grillSession.rounds_used}:${answer}`),
         })).json();
+      settleIntent(
+        `grill-answer:${grillSession.id}:${grillSession.rounds_used}:${answer}`);
       renderGrill(state);
       ev.target.reset();
     } catch (err) {
@@ -900,7 +908,10 @@ export async function renderEngineeringPage(bodyEl) {
     const release = guardSubmit(ev);
     if (!release) return;
     try {
-      const state = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/diagnose`, { bug })).json();
+      const scope = `diagnose-start:${projectId}:${bug}`;
+      const state = await (await apiPost(`/projects/${encodeURIComponent(projectId)}/diagnose`,
+        { bug, idempotency_key: intentKey(scope) })).json();
+      settleIntent(scope);
       diagnoseBox.hidden = false;
       renderDiagnose(state);
     } catch (err) {
@@ -927,7 +938,12 @@ export async function renderEngineeringPage(bodyEl) {
     try {
       const state = await (await apiPost(
         `/projects/${encodeURIComponent(projectId)}/diagnose/${encodeURIComponent(diagnoseSession.id)}/advance`,
-        { phase, evidence })).json();
+        { phase, evidence, expected_phase: phase,
+          idempotency_key: intentKey(
+            `diagnose-advance:${diagnoseSession.id}:${phase}:${text}`),
+        })).json();
+      settleIntent(
+        `diagnose-advance:${diagnoseSession.id}:${phase}:${text}`);
       renderDiagnose(state);
       ev.target.reset();
       bodyEl.querySelector('#diagnosePassedInput').checked = true;

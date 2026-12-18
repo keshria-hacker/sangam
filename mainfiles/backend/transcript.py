@@ -14,6 +14,7 @@ round-trips exactly as before.
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
 from .media_store import read_media_items
 
@@ -44,6 +45,15 @@ def serialise_transcript_message(row) -> dict:
     transcript export is provenance metadata, not a media restore).
     """
     created_at = _field(row, "created_at")
+    # FIX2-REL: exports now cast created_at to text so a legacy/
+    # corrupt stamp cannot 500 the stream; parse what is parseable,
+    # anything else is honestly null (never a crash mid-export).
+    if isinstance(created_at, str):
+        try:
+            created_at = datetime.fromisoformat(
+                created_at.replace("Z", "+00:00"))
+        except ValueError:
+            created_at = None
     return {
         "id": _field(row, "id"),
         "role": _field(row, "role"),

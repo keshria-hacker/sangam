@@ -202,10 +202,13 @@ def test_agent_diary_and_share_rotate_exactly_once(tmp_path, monkeypatch):
                          headers=h)
     assert replay.json()["deduplicated"] is True
     assert not replay.json().get("share_path")
-    # The shown link is still the live one.
+    # FIX5-SEC: token hashed at rest, so the link cannot be
+    # re-shown; the shown link is still the live one.
     again = client.post(f"/api/agents/{aid}/share", headers=h,
                         json={"visibility": "link", "rotate": False})
-    assert again.json()["share_path"] == shown_path
+    assert again.json()["share_path"] is None
+    card = client.get(shown_path)
+    assert card.status_code == 200, card.text
 
 
 def test_knowledge_attach_and_agent_version_races(tmp_path, monkeypatch):

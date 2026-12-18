@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,6 +46,16 @@ class NoteIn(BaseModel):
     title: str = ""
     body: str = ""
     pinned: bool = False
+    # FIX7-CUSTOMER: callers (and the create_note tool) naturally say
+    # "content"; silently dropping it saved an EMPTY note. Accept it
+    # as an alias for body instead of losing the customer's text.
+    content: str = ""
+
+    @model_validator(mode="after")
+    def _content_alias(self):
+        if self.content and not self.body:
+            self.body = self.content
+        return self
 
 
 class NotePatch(BaseModel):
@@ -197,13 +207,15 @@ async def create_note(payload: NoteIn, db: AsyncSession = Depends(get_db),
     db.add(note)
     await db.flush()
     # P48-UNDO: the user's own actions journal too (actor=user).
-    from ..undo_journal import journal_add
+    from ..undo_journal import journal_add, note_snapshot, state_fingerprint
 
     entry = await journal_add(
         db, user.id, action="create_note",
         surface="create.documents",
         label=f"Created note '{title or 'Untitled'}'",
-        inverse_kind="note_delete", payload={"note_id": note.id},
+        inverse_kind="note_delete",
+        payload={"note_id": note.id,
+                 "after_fingerprint": state_fingerprint(note_snapshot(note))},
         actor="user")
     await db.commit()
     out = note_out(note)
@@ -227,13 +239,16 @@ async def patch_note(note_id: str, payload: NotePatch,
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if payload.pinned is not None:
         note.pinned = payload.pinned
-    from ..undo_journal import journal_add
+    from ..undo_journal import journal_add, note_snapshot, state_fingerprint
 
     entry = await journal_add(
         db, user.id, action="update_note",
         surface="create.documents",
         label=f"Edited note '{note.title or 'Untitled'}'",
-        inverse_kind="note_restore", payload={"note": previous},
+        inverse_kind="note_restore",
+        payload={"mode": "update", "note": previous,
+                 "after_fingerprint": state_fingerprint(
+                     note_snapshot(note))},
         actor="user")
     await db.commit()
     out = note_out(note)
@@ -254,7 +269,8 @@ async def delete_note(note_id: str, db: AsyncSession = Depends(get_db),
         surface="create.documents",
         label=f"Deleted note '{note.title or 'Untitled'}'",
         inverse_kind="note_restore",
-        payload={"note": {"id": note.id, "title": note.title,
+        payload={"mode": "recreate",
+                 "note": {"id": note.id, "title": note.title,
                           "body": note.body,
                           "pinned": bool(note.pinned)}},
         actor="user")
@@ -296,9 +312,18 @@ async def revoke_share(note_id: str, db: AsyncSession = Depends(get_db),
 @public_router.get("/notes/shared/{token}", response_class=HTMLResponse)
 async def shared_note_page(token: str, db: AsyncSession = Depends(get_db)):
     note = await note_for_share_token(db, token)
+    # FIX5-SEC: private/no-store/no-referrer/noindex headers,
+    # like the shared-chat and published-page siblings — this
+    # page's URL carries a live bearer token, so it must not be
+    # cached, indexed, or leaked as a Referer.
+    headers = {
+        "Cache-Control": "private, no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Robots-Tag": "noindex, nofollow, noarchive",
+    }
     if note is None:
         return HTMLResponse("<h1>Link expired or revoked</h1>",
-                            status_code=404)
+                            status_code=404, headers=headers)
     title = html_lib.escape(note.title)
     body = html_lib.escape(note.body).replace("\n", "<br>")
     return HTMLResponse(
@@ -307,7 +332,7 @@ async def shared_note_page(token: str, db: AsyncSession = Depends(get_db)):
         "max-width:42rem;margin:2rem auto;padding:0 1rem;line-height:1.6'>"
         f"<h1>{title}</h1><p>{body}</p>"
         "<p style='color:#666'>Shared from Sangam. Read-only.</p>"
-        "</body></html>")
+        "</body></html>", headers=headers)
 
 
 @router.get("/activity")

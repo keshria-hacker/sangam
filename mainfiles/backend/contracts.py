@@ -86,11 +86,64 @@ _SECRET_PATTERNS = [
     re.compile(r"xox[baprs]-[A-Za-z0-9\-]{10,}"),
     re.compile(r"hf_[A-Za-z0-9]{20,}"),
     re.compile(r"glpat-[A-Za-z0-9\-_]{20,}"),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-    re.compile(r"(?i)(secret|password|passwd|token|client_secret|api[_-]?key|access[_-]?key|secret[_-]?access[_-]?key|pass[_-]?code|passphrase|private[_-]?key|(?:verification|recovery|backup|security|pairing|access|mfa|two[_-]?factor)[_-]?code|(?:recovery|backup)[_-]?phrase|credential)\s*[:=]\s*['\"]?[^\s,'\";]{8,}['\"]?"),
+    # FIX2-REL: whole PEM block, not only the header line — the
+    # base64 body is the secret.
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----", re.DOTALL),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:\s*[A-Za-z0-9+/=]{8,})+"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"),
+    # FIX2-REL: Authorization Basic + session/CSRF cookies + URL
+    # userinfo password rode through verbatim into logs/errors.
+    re.compile(r"(?i)(basic\s+)[A-Za-z0-9+/=]{8,}"),
+    re.compile(r"(?i)((?:sangam_session|sangam_csrf|session_id|sessionid|connect\.sid)\s*=)[^\s;,]+"),
+    re.compile(r"(://[^/\s:@]+:)[^/\s@]+(@)"),
+    re.compile(r"(://:)[^/\s@]+(@)"),  # FIX4-SEC: empty-user DSN (redis://:pass@host)
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth|(?:verification|recovery|backup|security|pairing|access|mfa|two[_\-]?factor)[_\-]?code|(?:recovery|backup)[_\-]?phrase)\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}(['\"]?)"),
+    # FIX3-REL: shapes the memory-defense list already knew but the
+    # canonical scrub missed, plus quoted-JSON assignments (provider
+    # error bodies are JSON: {"password": "..."} rode through whole),
+    # short labelled values, generic Cookie/Authorization-Token
+    # headers, signed-URL params, DSN userinfo, truncated PEM body.
+    re.compile(r"[sr]k_(?:live|test)_[A-Za-z0-9]{16,}"),
+    re.compile(r"whsec_[A-Za-z0-9]{16,}"),
+    re.compile(r"SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"ya29\.[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"GOCSPX-[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"npm_[A-Za-z0-9]{20,}"),
+    re.compile(r"pypi-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"dckr_pat_[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"shpat_[A-Fa-f0-9]{16,}"),
+    re.compile(r"ASIA[0-9A-Z]{16}"),
+    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_\-]{30,}"),
+    re.compile(r"hooks\.slack\.com/services/[A-Za-z0-9/\-]{10,}"),
+    re.compile(r"discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_\-]{10,}"),
+    re.compile(r"(?i)((?:set-)?cookie\s*:\s*)[^\r\n]+"),
+    re.compile(r"(?i)(authorization\s*:\s*(?:token|apikey|api-key)\s+)[^\s]+"),
+    re.compile(r"(://)[A-Za-z0-9_\-]{20,}(@)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])(((?:seed|recovery|backup)[_\- ]?phrase|mnemonic)\s*[:=]\s*)[a-z]+(?: [a-z]+){2,23}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z]{1,24}[_\-])?(?:api[_\-]?key|secret[_\-]?access[_\-]?key|secret[_\-]?key|master[_\-]?key|encryption[_\-]?key|signing[_\-]?key|private[_\-]?key|access[_\-]?key|accountkey|sharedaccesskey|sharedaccesssignature|secret|password|passwd|pwd|passphrase|pass[_\-]?code|token|credential|otp|totp|pin|cookie|dsn|signature|sig|auth)[\"']?\s*[:=]\s*[\"'])[^\"']+([\"'])"),
     re.compile(r"eyJ[a-zA-Z0-9\-_]{10,}\.eyJ[a-zA-Z0-9\-_]{10,}\.[a-zA-Z0-9\-_]{10,}"),
     # P14-STRESS: share-link tokens in URL paths (see response_events).
     re.compile(r"(/shared/)[A-Za-z0-9_\-]{16,}"),
+    # FIX4-SEC: Sangam's own bearer shapes rode through bare (only
+    # Bearer/labelled forms were caught) — a PAT/page/embed key in a
+    # log line, error body or export stayed live. Same for three
+    # vendor prefixes the catalogue missed.
+    re.compile(r"sg_(?:pat|page|embed)_[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"r8_[A-Za-z0-9]{20,}"),
+    re.compile(r"xai-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"pplx-[A-Za-z0-9_\-]{20,}"),
+    # FIX5-SEC: shapes the FIX4 sweep recorded as remaining —
+    # CLI password flags (sshpass -p / mysql -p<pass> attached /
+    # --password <value> space form), a long ?key= query value
+    # (short values like key=theme survive), a bare Fernet key
+    # (43 urlsafe chars + =; git SHAs/content hashes have no =),
+    # and age secret keys.
+    re.compile(r"(?i)(sshpass\s+-p\s*)[^\s]+"),
+    re.compile(r"(?i)(\b(?:mysql|mariadb|mysqldump|mariadb-dump)\b[^\r\n]*?\s-p)[^\s]+"),
+    re.compile(r"(?i)(--(?:password|passwd|passphrase|token|api[-_]?key|secret)(?:=|\s+))[^\s]{4,}"),
+    re.compile(r"([?&]key=)[A-Za-z0-9_\-]{16,}"),
+    re.compile(r"(?<![A-Za-z0-9_\-])[A-Za-z0-9_\-]{43}=(?![A-Za-z0-9_\-=])"),
+    re.compile(r"AGE-SECRET-KEY-1[A-Z0-9]{20,}"),
 ]
 
 
@@ -98,7 +151,10 @@ def redact_error_message(message: str) -> str:
     """Strip secret-looking material from an error message."""
     text = message or ""
     for pattern in _SECRET_PATTERNS:
-        text = pattern.sub(lambda m: (m.group(1) if m.lastindex else "") + "[REDACTED]", text)
+        text = pattern.sub(
+            lambda m: (m.group(1) if m.lastindex else "") + "[REDACTED]"
+            + (m.group(2) if (m.lastindex or 0) >= 2 and m.group(2) else ""),
+            text)
     return text
 
 
@@ -149,12 +205,24 @@ _HTTP_ERROR_CODES: dict[int, str] = {
     500: "internal_error",
     502: "bad_gateway",
     503: "service_unavailable",
+    507: "insufficient_storage",  # FIX4-REL disk-full plain recovery
 }
 
 
 def http_error_code(status_code: int) -> str:
     """Machine-readable error code for an HTTP status."""
     return _HTTP_ERROR_CODES.get(status_code, "http_error")
+
+
+def _redact_detail(value: Any) -> Any:
+    """Recursively secret-scrub strings in a structured detail."""
+    if isinstance(value, str):
+        return redact_error_message(value)
+    if isinstance(value, dict):
+        return {k: _redact_detail(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact_detail(v) for v in value]
+    return value
 
 
 def http_error_body(status_code: int, detail: Any,
@@ -182,8 +250,18 @@ def http_error_body(status_code: int, detail: Any,
     keeps the status-mapped code and ``str(detail)`` as the message.
     An explicit ``details`` argument (the validation handler's
     ``{"errors": [...]}``) overrides the dict-derived details.
+
+    FIX5-SEC: ``detail`` is redacted with the same secret scrub
+    as the envelope message. It used to ride verbatim while only
+    ``error.message`` was scrubbed, so any handler whose detail
+    carried a credential (a provider error echoing a key, a
+    labelled token) leaked it in the legacy field the frontend
+    actually reads — the scrub was decorative. Dict details are
+    redacted recursively (keys and non-string values untouched,
+    so ``detail.code`` / ``detail.unvalidated`` keep working).
     """
     if isinstance(detail, dict):
+        detail = _redact_detail(detail)
         message = detail.get("message") or detail.get("error") or str(detail)
         if not isinstance(message, str):
             message = str(message)
@@ -192,13 +270,16 @@ def http_error_body(status_code: int, detail: Any,
         derived_details: dict[str, Any] = detail
     else:
         message, code = ("" if detail is None else str(detail)), http_error_code(status_code)
+        detail = redact_error_message(message) if detail is not None else detail
+        message = detail or ""
         derived_details = {}
     return {
         "detail": detail,
         "request_id": correlation_id,
         **error_envelope(code, message,
                          correlation_id=correlation_id,
-                         details=details if details is not None else derived_details),
+                         details=(_redact_detail(details) if details is not None
+                                  else derived_details)),
     }
 
 
@@ -215,8 +296,23 @@ class PaginationParams(BaseModel):
     def _clamp_limit(cls, value: Any) -> int:
         try:
             return max(1, min(int(value), 200))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 50
+
+    @field_validator("offset", mode="before")
+    @classmethod
+    def _clamp_offset(cls, value: Any) -> int:
+        # FIX2-REL: offset clamps like limit (never 422/500). Routes
+        # construct PaginationParams inside the handler from raw query
+        # ints, so a negative offset raised an uncaught pydantic
+        # ValidationError -> 500 (GET /api/artifacts?offset=-99,
+        # GET /api/runs?offset=-1, found in the fix2 sweep).
+        try:
+            # FIX3-REL: clamp above too — offset=10**23 overflowed
+            # SQLite INTEGER in LIMIT/OFFSET and 500'd the list.
+            return max(0, min(int(value), 100_000_000))
+        except (TypeError, ValueError, OverflowError):
+            return 0
 
 
 def paginate(items: list[Any], total: int, params: PaginationParams) -> dict[str, Any]:

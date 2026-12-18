@@ -30,9 +30,10 @@ import {
 import {
   discardWorkspaceDocumentDrafts, hasWorkspaceDocumentDrafts,
 } from '../create/document_drafts.js';
-import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } from './features.js';
+import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS, prefetchFeature } from './features.js';
 import { observeSurface } from '../../shared/surface.js';
 import { t as tr } from '../../shared/i18n.js';
+import { escapeHtml } from '../../shared/utils.js';
 
 /**
  * Destination pages (rail navigation + whole-page tabs). Chat is the pinned
@@ -74,11 +75,20 @@ function whenSectionReady(tabId, select) {
   const tab = openTabs.find((item) => item.id === tabId);
   if (!tab) return;
   clearTimeout(tab.sectionTimer);
+  cancelAnimationFrame(tab.sectionTimer);
   let attempts = 0;
   const attempt = () => {
     const mount = document.getElementById(`tabbody-${tabId}`);
     if (!mount || activeTabId !== tabId || !openTabs.includes(tab)) return;
-    if (!select(mount) && ++attempts <= 25) tab.sectionTimer = setTimeout(attempt, 120);
+    if (select(mount)) return;
+    // FIX3-SCREENS-SMOOTH: poll per frame first. The old 120ms
+    // timer let the destination paint its default section (Graph)
+    // for several frames before the requested section (Files)
+    // activated — a visible wrong-screen flash and CLS 0.30 on
+    // phones. Frame polling activates before the next paint in
+    // the common case; the timer remains for slow async renders.
+    if (++attempts <= 60) tab.sectionTimer = requestAnimationFrame(attempt);
+    else if (attempts <= 85) tab.sectionTimer = setTimeout(attempt, 120);
   };
   attempt();
 }
@@ -546,6 +556,14 @@ function openTabPicker(fromEnd = false) {
       moveMenuFocus(event, visibleButtons(), closeTabPicker);
     }
   });
+  // FIX7-SPEED: hover/focus dwell warms the feature module so the
+  // click does not pay fetch + parse (see prefetchFeature).
+  const warmFromEvent = (event) => {
+    const btn = event.target.closest?.('[data-tab-tool], [data-picker-start]');
+    if (btn) prefetchFeature(btn.dataset.tabTool || btn.dataset.pickerStart);
+  };
+  picker.addEventListener('pointerover', warmFromEvent);
+  picker.addEventListener('focusin', warmFromEvent);
   const choose = (event, open) => {
     closeTabPicker();
     const id = open();
@@ -625,13 +643,15 @@ function openTabActions(tab, anchor, x, y) {
   menu.className = 'tool-picker-menu tab-context-menu';
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', `${tab.title} tab actions`);
+  anchor.setAttribute('aria-haspopup', 'menu');
   anchor.setAttribute('aria-expanded', 'true');
   const lifetime = new AbortController();
   const close = (focus = false) => {
     lifetime.abort();
     menu.remove();
     closeTabActions = null;
-    anchor.setAttribute('aria-expanded', 'false');
+    anchor.removeAttribute('aria-haspopup');
+    anchor.removeAttribute('aria-expanded');
     if (focus) anchor.focus();
   };
   closeTabActions = close;
@@ -750,13 +770,17 @@ function renderTabStrip() {
       ? ' Right-click for tab actions, including "Show beside current tab" to split the view.'
       : ' Right-click for tab actions.';
     el.title = `Drag to move or use Ctrl+Shift+Arrow.${splitHint}`;
-    el.setAttribute('aria-haspopup', 'menu');
-    el.setAttribute('aria-expanded', 'false');
+    // FIX7-SCREENS: no aria-haspopup/aria-expanded on the tab itself —
+    // aria-expanded is not a tab state, and with aria-controls naming
+    // the visible panel a screen reader announced the selected tab as
+    // "collapsed". openTabActions adds both only while its menu is open.
     updateTabLabel(t, el);
     el.draggable = true;
-    el.innerHTML = `<i class="fa-solid ${t.icon}" aria-hidden="true"></i><span>${t.title}</span>
+    // FIX7-SEC: titles/icons can be restored from stored workspace
+    // state; escape before innerHTML like every other label.
+    el.innerHTML = `<i class="fa-solid ${escapeHtml(t.icon)}" aria-hidden="true"></i><span>${escapeHtml(t.title)}</span>
       ${t.pinned ? '<i class="fa-solid fa-thumbtack" aria-hidden="true"></i>'
-        : `<button type="button" class="tab-close" aria-label="Close ${t.title} tab" tabindex="-1" title="Close ${t.title} tab — closes this view; reopen it from the + menu or press Ctrl+P"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
+        : `<button type="button" class="tab-close" aria-label="Close ${escapeHtml(t.title)} tab" tabindex="-1" title="Close ${escapeHtml(t.title)} tab — closes this view; reopen it from the + menu or press Ctrl+P"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>`}`;
     el.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       openTabActions(t, el, event.clientX, event.clientY);
@@ -1072,11 +1096,23 @@ export function openToolTab(tool) {
     const section = feat.id.slice(feat.dest.length + 1);
     const destTab = openTabs.find((t) => t.tool === feat.dest);
     if (destTab) {
+      // FIX5-SCREENS: per-section scroll is saved/restored by
+      // wireSectionTabs select() (first visit top, return restores
+      // your place). Resetting the scroller here first would make
+      // select() save 0 as the outgoing section's place.
+      destTab.section = section;
+      destTab.sectionTitle = feat.title;
       switchTab(destTab.id);
       activateSection(destTab.id, feat.dest, section);
       return destTab.id;
     }
     const tabId = openToolTab(feat.dest);
+    const created = openTabs.find((t) => t.id === tabId);
+    if (created) {
+      created.section = section;
+      created.sectionTitle = feat.title;
+      if (activeTabId === tabId) document.title = `${feat.title} — Sangam`;
+    }
     if (tabId) activateSection(tabId, feat.dest, section);
     return tabId;
   }
@@ -1097,6 +1133,27 @@ export function openToolTab(tool) {
 
 /** Sidebar, palette and legacy deep links share the same tab ownership. */
 export function showTool(requested) {
+  // FIX3-SCREENS-SMOOTH: never steal focus from words being typed.
+  // The assistant opening a surface (or a background job finishing)
+  // while the person is mid-sentence in the composer moved focus to
+  // the tool title; the draft survived but their place did not.
+  // Navigation the person chose still lands on the title: buttons,
+  // links, the tab strip and the command palette are not editable
+  // text fields outside a dialog.
+  const active = document.activeElement;
+  const typing = active && (active.isContentEditable
+    || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName))
+    && !active.closest('[role="dialog"]');
+  if (typing) {
+    // The chat view hides, so focus cannot stay in the composer;
+    // remember the exact caret and hand it back on return to Chat
+    // (switchTab), instead of dropping focus to <body>.
+    savedTypingFocus = {
+      el: active,
+      start: active.selectionStart ?? null,
+      end: active.selectionEnd ?? null,
+    };
+  }
   const tabId = openToolTab(requested);
   if (!tabId) return;
   const titleEl = $('#toolViewTitle');
@@ -1423,11 +1480,44 @@ function closeSplit() {
   if (restoreFocus) document.getElementById(activeTabId === 'main' ? 'mainTab' : `tab-${activeTabId}`)?.focus();
 }
 
+let savedChatTitle = null;
+let savedTypingFocus = null;
+// FIX5-SCREENS: caret place per tab, not only the composer. Typing
+// in a tool search field, switching tabs and returning dropped
+// focus to <body> and lost the caret (the words survived).
+const savedFocusByTab = new Map();
 export function switchTab(tabId) {
   if (tabId !== 'main' && !openTabs.some((t) => t.id === tabId)) return;
-  if (activeTabId !== tabId) {
+  const changed = activeTabId !== tabId;
+  if (changed) {
+    const active = document.activeElement;
+    const editable = active && (active.isContentEditable
+      || ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName))
+      && !active.closest('[role="dialog"]');
+    const outgoingView = activeTabId === 'main'
+      ? document.getElementById('chatView')
+      : document.getElementById(`tabbody-${activeTabId}`);
+    if (editable && outgoingView?.contains(active)) {
+      savedFocusByTab.set(activeTabId, {
+        el: active,
+        start: active.selectionStart ?? null,
+        end: active.selectionEnd ?? null,
+      });
+    } else {
+      // Left from a button/title: no caret place to hand back.
+      savedFocusByTab.delete(activeTabId);
+    }
     clearTimeout(openTabs.find((tab) => tab.id === activeTabId)?.sectionTimer);
+    cancelAnimationFrame(openTabs.find((tab) => tab.id === activeTabId)?.sectionTimer);
     besideTabId = tabId === besideTabId ? activeTabId : null;
+    // FIX3-SCREENS-SMOOTH: every tool tab shares one scroller, so
+    // scroll position leaked between tabs (deep in Extensions,
+    // switch away and back, land wherever the shorter page clamped
+    // it). Save the outgoing tab's place; restore the incoming one.
+    const body = $('#toolViewBody');
+    const outgoing = openTabs.find((tab) => tab.id === activeTabId);
+    if (body && outgoing && !besideTabId) outgoing.scrollTop = body.scrollTop;
+    if (activeTabId === 'main') savedChatTitle = document.title;
   }
   activeTabId = tabId;
   if (restoring) return;
@@ -1445,6 +1535,37 @@ export function switchTab(tabId) {
   }
   renderToolPanes();
   renderTabStrip();
+  // FIX5-SCREENS: re-opening the active tab (section switch inside
+  // it) must not reset the scroller to the tab's saved place before
+  // wireSectionTabs saves the outgoing section's place.
+  if (changed && !besideTabId) {
+    const body = $('#toolViewBody');
+    const incoming = openTabs.find((tab) => tab.id === tabId);
+    if (body && incoming) body.scrollTop = incoming.scrollTop || 0;
+  }
+  // FIX3-SCREENS-SMOOTH: the browser tab title named the chat (or
+  // nothing) while a tool tab was open — a stale label in the tab
+  // strip, history and task switcher. Tool tabs name themselves;
+  // returning to Chat restores the chat's own title.
+  if (isMain && savedChatTitle) document.title = savedChatTitle;
+  if (!isMain) {
+    const tab = openTabs.find((t) => t.id === tabId);
+    // FIX5-SCREENS: name the open section (Files), not only its
+    // destination (Knowledge), in the browser tab / task switcher.
+    if (tab) document.title = `${tab.sectionTitle || tab.title} — Sangam`;
+  }
+  const savedFocus = changed
+    ? (savedFocusByTab.get(tabId) || (isMain ? savedTypingFocus : null))
+    : null;
+  if (savedFocus?.el?.isConnected) {
+    savedFocusByTab.delete(tabId);
+    if (isMain) savedTypingFocus = null;
+    const { el, start, end } = savedFocus;
+    el.focus({ preventScroll: true });
+    if (start != null && el.setSelectionRange) {
+      try { el.setSelectionRange(start, end); } catch { /* input type has no caret */ }
+    }
+  }
   document.dispatchEvent(new CustomEvent('sangam:tab-changed', {
     detail: { tabId, destination: getActiveViewTool() || 'chat' },
   }));
@@ -1527,6 +1648,18 @@ export function initTabs() {
   initPanelDivider();
   document.addEventListener('sangam:settings-changed', (event) => {
     if (['panelSide', 'panelWidth', '*'].includes(event.detail?.key)) renderToolPanes();
+  });
+  // FIX5-SCREENS: an in-page section click names the screen too.
+  // Only the active tab's own strip counts; a hidden tab rendering
+  // its default section must not rename the visible screen.
+  document.addEventListener('sangam:section-selected', (event) => {
+    const panel = event.target.closest?.('.tool-tab-body');
+    if (!panel || panel.id !== `tabbody-${activeTabId}`) return;
+    const tab = openTabs.find((t) => t.id === activeTabId);
+    if (!tab || !event.detail?.label) return;
+    tab.section = event.detail.id;
+    tab.sectionTitle = event.detail.label;
+    document.title = `${tab.sectionTitle} — Sangam`;
   });
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || !besideTabId || document.querySelector('dialog[open]')) return;

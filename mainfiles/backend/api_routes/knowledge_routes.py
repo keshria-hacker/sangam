@@ -920,11 +920,20 @@ async def list_watched_folders(
         select(WatchedFolder).where(WatchedFolder.user_id == user.id)
         .order_by(WatchedFolder.created_at, WatchedFolder.id)
     )).scalars().all()
-    out = []
-    for source in sources:
-        out.append(watched_folder_out(
-            source, await _watched_files_count(db, source.id)))
-    return {"sources": out}
+    # FIX7-SPEED: one GROUP BY count for every source instead of a
+    # COUNT query per folder (20 folders measured 22 SQL statements
+    # for this list; now 2 + auth). Counts/order/fields identical;
+    # a folder with no mirrored files counts 0, as before.
+    counts: dict[str, int] = {}
+    if sources:
+        counts = dict((await db.execute(
+            select(WatchedFile.source_id, func.count())
+            .where(WatchedFile.source_id.in_([s.id for s in sources]))
+            .group_by(WatchedFile.source_id)
+        )).all())
+    return {"sources": [
+        watched_folder_out(source, int(counts.get(source.id, 0)))
+        for source in sources]}
 
 
 @router.get("/knowledge/watched-folders/{source_id}")
@@ -1527,15 +1536,20 @@ async def search_knowledge(
             (_ltitle.like(f"{_esc_c}%", escape="\\"), 2),
             (_ltitle.like(f"%{_esc_c}%", escape="\\"), 1),
             else_=0)
-        chats = list(await db.scalars(
-            select(Chat).where(visible_chat_scope(user.id), chat_text_matches(q))
+        # FIX2-PERF: id+title only (the P15-PERF document-lane
+        # narrowing, applied to chats): the full Chat row dragged
+        # summary/key_topics/instructions for up to 500 rows just to
+        # read id+title. Results are byte-identical.
+        chats = list((await db.execute(
+            select(Chat.id, Chat.title).where(
+                visible_chat_scope(user.id), chat_text_matches(q))
             .order_by(_chat_score.desc(), Chat.updated_at.desc(), Chat.id)
             .limit(500 if linked_to or not q.isascii() else limit)
-        ))
+        )).all())
         if fuzzy and len(chats) < limit:
-            pool = list(await db.scalars(
-                select(Chat).where(visible_chat_scope(user.id))
-                .order_by(Chat.updated_at.desc(), Chat.id).limit(500)))
+            pool = list((await db.execute(
+                select(Chat.id, Chat.title).where(visible_chat_scope(user.id))
+                .order_by(Chat.updated_at.desc(), Chat.id).limit(500))).all())
             seen_chat_ids = {c.id for c in chats}
             chats += [c for c in pool
                       if c.id not in seen_chat_ids
@@ -1543,37 +1557,13 @@ async def search_knowledge(
         conversations = [{"type": "chat", "id": chat.id, "label": chat.title,
                           "score": score(chat.title or "")} for chat in chats]
     if "note" in selected:
-        from ..memory.markdown_notes import list_memory_notes, read_memory_note
-        for note in list_memory_notes():
-            fields = {"type": note.get("type", ""), "title": note.get("title", ""),
-                      "created": note.get("created", ""),
-                      "source": note.get("source", "")}
-            full = read_memory_note(note["filename"]) or {}
-            parsed, _b = parse_frontmatter(
-                "---\n" + "\n".join(
-                    f"{k}: {v}" for k, v in fields.items() if v) + "\n---\n")
-            fields = {**parsed, **{k: v for k, v in fields.items() if v}}
-            # Tags live only in the file frontmatter; re-read raw.
-            from ..memory.markdown_notes import notes_dir as _notes_dir
-            try:
-                raw = (_notes_dir() / note["filename"]).read_text(
-                    encoding="utf-8", errors="replace")
-                raw_fields, _rb = parse_frontmatter(raw)
-                fields.update(raw_fields)
-            except OSError:
-                pass
-            if not frontmatter_matches(fields, note_type=note_type, tag=tag):
-                continue
-            haystack = f"{note.get('title', '')} {full.get('content', '')}"
-            if q.lower() in haystack.lower() or (
-                    fuzzy and fuzzy_matches(note.get("title", ""), q)):
-                notes.append({
-                    "type": "note", "id": note["filename"],
-                    "label": note.get("title") or note["filename"],
-                    "score": score(note.get("title") or ""),
-                    "frontmatter": fields})
-            if len(notes) >= limit:
-                break
+        # FIX7-SPEED: one read per note, off the event loop (the old
+        # lane read each note three times synchronously here).
+        from ..memory.markdown_notes import search_memory_notes
+
+        notes = await asyncio.to_thread(
+            search_memory_notes, q, limit, fuzzy=fuzzy,
+            note_type=note_type, tag=tag, score=score)
     # FIN-5 ranking preserved: stable sort by score over round-robin.
     results = [item for group in zip_longest(
         memories, documents, conversations, notes) for item in group if item]

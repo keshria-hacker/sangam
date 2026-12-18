@@ -74,6 +74,7 @@ from ..providers.ollama import (
     ollama_accepts_chat_images,
     ollama_chat_capabilities,
     read_ollama_chat_details,
+    tiny_local_plain_chat,
 )
 from ..providers.model_discovery import OPENROUTER_CHAT_IMAGE_BYTES, OPENROUTER_CHAT_IMAGE_MIMES
 from ..providers.anthropic import (
@@ -135,12 +136,101 @@ from ..project_access import project_context_revision, read_project_excerpt, rea
 # long-lived streaming connections during slow model generations.
 SSE_HEARTBEAT_INTERVAL = 15
 
+# FIX5-REL: route-level idle cap. Heartbeat + Stop existed, but a
+# provider that hung silently (dead socket, wedged local model,
+# fallback chain that never answers) streamed heartbeats forever —
+# the generation slot, the connection and the user's wait were all
+# unbounded. No provider event for this long ends the stream with
+# plain words; partial text already received is kept. The cap sits
+# above every legitimate silence: provider per-read timeouts
+# (60–120 s), the default approval wait (120 s), tool execution
+# between events, and a cold local-model load. FIX5 seam: the
+# executor honours declared tool bounds up to 330 s (wait_timer
+# 300 s, run_bash timeout 300 s, +15 s grace), so a 300 s cap cut
+# a legitimate max-length tool call at the finish line and closed
+# the provider under it; 360 s sits above that bound.
+PROVIDER_IDLE_TIMEOUT_SECONDS = 360
+
+# Sentinel item yielded by _with_idle_heartbeat when the idle cap
+# fires, so the route can keep partial text instead of failing the
+# whole turn.
+_IDLE_TIMEOUT = object()
+
 # P46-CHAT: tokens must reach the browser as they are generated —
 # no proxy/browser buffering of the event stream.
 SSE_HEADERS = {
     "Cache-Control": "no-cache, no-transform",
     "X-Accel-Buffering": "no",
 }
+
+
+async def _with_idle_heartbeat(source, interval=SSE_HEARTBEAT_INTERVAL,
+                               idle_timeout=None):
+    """Yield ``(is_heartbeat, item)`` from an async-iterator source.
+
+    FIX4-CHAT-VOICE: the heartbeat used to ride provider events, so a
+    provider that hung mid-stream (or a local model still loading)
+    produced no bytes at all — proxies timed the connection out and
+    the browser waited with no sign of life. The wait for the next
+    provider item now runs as a task raced against the heartbeat
+    interval; the pending task is kept across heartbeats (cancelling
+    ``__anext__`` would close the provider generator). Closing this
+    wrapper (Stop, disconnect, chat switch) cancels the pending wait
+    and closes the provider, so it never keeps generating unseen.
+
+    FIX5-REL: with ``idle_timeout`` set, silence longer than the cap
+    yields ``(False, _IDLE_TIMEOUT)`` once and ends — the provider
+    is closed by the finally below, never left generating unseen.
+    The clock resets on every real item, so a slow-but-alive stream
+    is never cut.
+    """
+    iterator = source.__aiter__()
+    pending = None
+    last_item_at = time.monotonic()
+    try:
+        while True:
+            if pending is None:
+                pending = asyncio.ensure_future(iterator.__anext__())
+            wait_for = interval
+            if idle_timeout is not None:
+                remaining = idle_timeout - (time.monotonic() - last_item_at)
+                if remaining <= 0:
+                    yield False, _IDLE_TIMEOUT
+                    return
+                wait_for = min(interval, remaining)
+            done, _ = await asyncio.wait({pending}, timeout=wait_for)
+            if not done:
+                if idle_timeout is not None and (
+                        time.monotonic() - last_item_at >= idle_timeout):
+                    yield False, _IDLE_TIMEOUT
+                    return
+                yield True, None
+                continue
+            task, pending = pending, None
+            try:
+                item = task.result()
+            except StopAsyncIteration:
+                return
+            last_item_at = time.monotonic()
+            yield False, item
+    finally:
+        if pending is not None:
+            pending.cancel()
+            # FIX7-CHAT: wait for the cancelled wait to settle
+            # before closing the provider — aclose() racing a
+            # running generator raised 'already running' (swallowed)
+            # and could leave it generating unseen.
+            try:
+                await pending
+            except BaseException:  # noqa: BLE001 — cleanup never masks
+                pass
+        aclose = getattr(source, "aclose", None)
+        if aclose is not None:
+            with CancelScope(shield=True):
+                try:
+                    await aclose()
+                except Exception:  # noqa: BLE001 — cleanup never masks the stream
+                    pass
 
 # --- Wave-2 message-evidence persistence ---------------------------------
 # The stream loop below collects tool calls / citations / artifacts from
@@ -634,12 +724,32 @@ async def chat_stream(  # noqa: PLR0912
     needs_image_capability = bool(payload.media_ids or payload.require_image_input or (chat and historical_ids))
     ollama_details = None
     local_capabilities = None
+    # P51-FIX: tiny local model + plain short chat answers directly
+    # (no tool loop = no second model call before the first token).
+    # Tool-intent words keep the full loop. FIX5-SPEED: decide that
+    # before the /api/show details fetch — when plain chat will
+    # disable tools anyway and neither reasoning nor images need
+    # the capabilities, the fetch (uncached on the first message
+    # after boot, exactly the cold path) was serial dead time
+    # before the first token.
+    _tiny_plain = (
+        model_info.provider_id == "ollama" and allow_tools
+        and tool_names is None and not reasoning_effort
+        and not needs_image_capability
+        and tiny_local_plain_chat(payload.model, tool_prompt))
+    if _tiny_plain:
+        allow_tools = False
     if model_info.provider_id == "ollama" and (allow_tools or reasoning_effort or needs_image_capability):
         ollama_details = await read_ollama_chat_details(payload.model)
         local_capabilities = ollama_chat_capabilities(ollama_details)
         allow_tools = allow_tools and local_capabilities.tools
         if reasoning_effort not in local_capabilities.reasoning_efforts:
             reasoning_effort = None
+        # Reasoning/image turns still fetched details above; the
+        # plain-chat tool skip itself is unchanged for them.
+        if allow_tools and tool_names is None and tiny_local_plain_chat(
+                payload.model, tool_prompt):
+            allow_tools = False
     if claude_efforts:
         chart_name = requested_chart_tool(tool_prompt)
         allow_tools = allow_tools and not (
@@ -1749,6 +1859,7 @@ async def chat_stream(  # noqa: PLR0912
             # fallback note arrives on the answering attempt's
             # message_start metadata.
             fallback_info: dict | None = None
+            cache_hit = False  # FIX3-CHAT: cached reply honesty
             # P3-34: the routing rule that decided this turn's model
             # (read off the answering attempt's message_start
             # metadata, like the fallback note above).
@@ -1762,7 +1873,6 @@ async def chat_stream(  # noqa: PLR0912
             user_message_id = None if payload.regenerate else uuid.uuid4().hex[:12]
             # Use request ID from middleware for correlation (Phase 2)
             request_id = getattr(request.state, "request_id", uuid.uuid4().hex[:12])
-            last_heartbeat = time.monotonic()
             stream_started_at = request_started_at
             first_text_ms = None
             # SG-0560 (D-PERF-10): tool wall time observed in the stream
@@ -1871,7 +1981,8 @@ async def chat_stream(  # noqa: PLR0912
                             answered_model_id, (input_price, output_price))
                         input_price, output_price = answered_prices
                     if (
-                        not payload.reply_media and input_price is not None and output_price is not None
+                        not cache_hit
+                        and not payload.reply_media and input_price is not None and output_price is not None
                         and {"input_tokens", "output_tokens"} <= usage_totals.keys()
                     ):
                         cost = usage_totals["input_tokens"] * input_price + usage_totals["output_tokens"] * output_price
@@ -1882,6 +1993,11 @@ async def chat_stream(  # noqa: PLR0912
                 # ledger, so the Usage view can count it.
                 if fallback_info:
                     details["fallback"] = fallback_info
+                if cache_hit:
+                    # FIX3-CHAT: a replayed cached reply is recorded as
+                    # such — never presented (or costed) as a fresh
+                    # provider answer.
+                    details["cache_hit"] = True
                 # P3-34: the routing rule that decided this turn's
                 # model, when one matched — stored with the turn so
                 # the reply carries its "why this model" note.
@@ -2008,6 +2124,7 @@ async def chat_stream(  # noqa: PLR0912
                         ],
                     }]
                 provider_completed = False
+                idle_timed_out = False
                 # SG-0502 (D-CB-7): the stream's finish reason and
                 # whether any reasoning arrived decide the refusal
                 # matrix after the stream (a content-filter or
@@ -2023,7 +2140,8 @@ async def chat_stream(  # noqa: PLR0912
                     "stage": "asking",
                     "message": f"Asking {model_info.name or payload.model}…",
                 }), event="status")
-                async for event in llm.stream_response_events(
+                async for _is_heartbeat, event in _with_idle_heartbeat(
+                        llm.stream_response_events(
                     model_id=payload.model,
                     messages=provider_messages,
                     db=stream_db,
@@ -2046,7 +2164,25 @@ async def chat_stream(  # noqa: PLR0912
                        if virtual_decision is not None else {}),
                     **({"routing_mode": payload.routing_mode}
                        if payload.routing_mode else {}),
-                ):
+                        ), idle_timeout=PROVIDER_IDLE_TIMEOUT_SECONDS):
+                    if _is_heartbeat:
+                        yield f": heartbeat {int(time.monotonic())}\n\n"
+                        continue
+                    if event is _IDLE_TIMEOUT:
+                        # FIX5-REL: the provider stopped sending.
+                        # Break to the truncated-reply persistence
+                        # below — partial text is kept with plain
+                        # words; nothing at all becomes a plain
+                        # failed turn. Never heartbeat forever.
+                        idle_timed_out = True
+                        yield sse_event(json.dumps({
+                            "stage": "idle_timeout",
+                            "message": (
+                                "The model stopped sending, so Sangam "
+                                "ended this reply. Anything already "
+                                "written is kept below."),
+                        }), event="status")
+                        break
                     # P3-26: the answering attempt announces itself on
                     # every event (provider/model of the builder that
                     # produced it). The fallback note arrives on the
@@ -2064,6 +2200,13 @@ async def chat_stream(  # noqa: PLR0912
                         fallback_info = event.metadata["fallback"]
                         yield sse_event(
                             json.dumps(fallback_info), event="provider_fallback")
+                    if (event.type == ResponseEventType.MESSAGE_START
+                            and isinstance(event.metadata, dict)
+                            and event.metadata.get("cache_hit")):
+                        cache_hit = True
+                        yield sse_event(
+                            json.dumps({"cache_hit": True}),
+                            event="provider_cache")
                     # P3-34: the routing note arrives on the same
                     # message_start metadata; re-emitted as a
                     # route-level event (the provider_fallback
@@ -2234,14 +2377,6 @@ async def chat_stream(  # noqa: PLR0912
                             prefix = prior if event.type == ResponseEventType.ARTIFACT_DELTA and isinstance(prior, str) else ""
                             art["content"] = prefix + event.content
 
-                    now = time.monotonic()
-                    if now - last_heartbeat >= SSE_HEARTBEAT_INTERVAL:
-                        yield f": heartbeat {int(now)}\n\n"
-                        last_heartbeat = now
-
-
-                if time.monotonic() - last_heartbeat >= SSE_HEARTBEAT_INTERVAL:
-                    yield f": heartbeat {int(time.monotonic())}\n\n"
 
                 duration_ms = round((time.monotonic() - stream_started_at) * 1000)
 
@@ -2306,6 +2441,40 @@ async def chat_stream(  # noqa: PLR0912
                         )
                         if _notice:
                             collected = _notice
+                # FIX3-REL: a stream that ends WITHOUT a message-end
+                # event and without an error (provider connection
+                # dropped silently, empty 200 completion) used to
+                # persist a blank assistant message as if it were a
+                # finished reply — no error, no retry hint. Nothing
+                # visible at all is a failed turn (draft/failed-turn
+                # design, plain words); partial text is kept (never
+                # lose what arrived) but marked truncated in the
+                # saved text so history does not present it as whole.
+                if not provider_completed:
+                    if (not collected.strip() and not stream_tool_calls
+                            and not stream_artifacts
+                            and not (saved_media or media.observed)):
+                        # FIX5-REL: idle-cap wording names what
+                        # actually happened (it stopped sending),
+                        # not a connection drop that may not have.
+                        raise ValueError(
+                            "The model stopped sending and did not "
+                            "answer. Your message is kept — send it "
+                            "again, or pick another model."
+                            if idle_timed_out else
+                            "The provider connection ended before any "
+                            "reply arrived. Your message is kept — "
+                            "send it again.")
+                    if collected.strip():
+                        refusal_kind = "stream_truncated"
+                        collected = (
+                            collected.rstrip()
+                            + ("\n\n[The model stopped sending before "
+                               "this reply finished. What arrived is "
+                               "kept above — send again to continue.]"
+                               if idle_timed_out else
+                               "\n\n[The provider connection ended "
+                               "before this reply finished.]"))
                 if payload.replace_response_id and payload.reply_media and not any(
                     attachment["kind"] == payload.reply_media for attachment in saved_media
                 ):
@@ -2881,18 +3050,47 @@ async def temporary_chat_stream(
     async def event_generator():
         try:
             yield sse_event(json.dumps({"temporary": True}), event="temporary")
-            async for chunk in llm.stream_completion(
-                payload.model, wire, db,
-                temperature=payload.temperature if payload.temperature is not None else 0.7,
-                max_tokens=payload.max_tokens,
-                user_id=current_user.id,
-            ):
+            async for _is_heartbeat, chunk in _with_idle_heartbeat(
+                    llm.stream_completion(
+                        payload.model, wire, db,
+                        temperature=payload.temperature if payload.temperature is not None else 0.7,
+                        max_tokens=payload.max_tokens,
+                        user_id=current_user.id,
+                    ), idle_timeout=PROVIDER_IDLE_TIMEOUT_SECONDS):
+                if _is_heartbeat:
+                    yield f": heartbeat {int(time.monotonic())}\n\n"
+                    continue
+                if chunk is _IDLE_TIMEOUT:
+                    # FIX5-REL: same idle cap; text already sent
+                    # stays on screen, the error is plain.
+                    yield sse_event(
+                        "The model stopped sending, so Sangam ended "
+                        "this reply. Anything already written is "
+                        "kept above — send again to continue.",
+                        event="error")
+                    return
                 text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
                 if text:
                     yield sse_event(json.dumps({"text": text}), event="token")
             yield sse_event(json.dumps({"temporary": True}), event="done")
         except Exception as exc:  # noqa: BLE001 — stream the honest error
-            yield sse_event(llm.sanitize_error(str(exc))[:500], event="error")
+            # FIX5-CHAT-VOICE: plain words like the main stream, not
+            # raw provider/OS text in a toast.
+            raw = llm.sanitize_error(str(exc))[:500]
+            low = raw.lower()
+            if "connect" in low or "refused" in low:
+                plain = ("Sangam could not reach the model. Check your "
+                         "connection, or pick a model on this computer — "
+                         "it needs no connection.")
+            elif "timed out" in low or "timeout" in low:
+                plain = "The model took too long to respond. Try again, or pick a smaller model."
+            elif "not found" in low or "does not exist" in low:
+                plain = "That model is not available. Pick another model and send again."
+            elif "rate limit" in low or "429" in low:
+                plain = "The model provider is limiting requests. Wait a moment and send again."
+            else:
+                plain = raw
+            yield sse_event(plain, event="error")
         finally:
             concurrency.release(generation_slot)
 

@@ -48,6 +48,29 @@ _DEDUPE_CREATE_TOOLS = frozenset({
     "delegate_to_agent",  # P48: identical delegation = duplicate spend
     "calendar_create_event", "email_create_draft", "memory_save",
     "add_life_entry",
+    # FIX5-JARVIS: identical spend/publish/queue/run calls in one
+    # batch were not deduped — two images, two public links, two
+    # night tasks, two automation runs from one repeated call.
+    # undo_action with no id is the sharpest: the second identical
+    # call undid the NEXT action, not the same one.
+    "generate_image", "render_motion_scene", "speak_text",
+    "edit_photo", "publish_artifact", "queue_for_night",
+    "run_automation_now", "test_workflow_node", "undo_action",
+    # FIX6-JARVIS: identical diary entry / git commit in one batch
+    # is the same repeat (duplicate diary row; second commit of
+    # the same message after the first landed).
+    "diary_write", "git_commit",
+    # FIX7-JARVIS: identical idempotent mutations in one batch
+    # were not deduped — a second delete errored confusingly, a
+    # second set_setting journaled a duplicate undo, a second
+    # cancel reported "already cancelled" as if it had failed.
+    "set_setting", "switch_model", "set_workflow_enabled",
+    "set_automation_enabled", "cancel_delegation",
+    "cancel_night_item", "delete_note", "delete_artifact",
+    "delete_workflow", "delete_automation", "delete_life_entry",
+    "calendar_delete_event", "calendar_update_event",
+    "update_note", "update_artifact", "update_task_status",
+    "set_telling_preferences",
 })
 
 
@@ -75,6 +98,14 @@ class ToolValidationError(ToolExecutionError):
 # failed write may have partially applied, and a retry could apply it
 # twice — the read_only gate in _execute_with_retries enforces that.
 RETRYABLE_EXCEPTIONS = (TimeoutError, ConnectionError, OSError)
+
+
+class _EffectiveTimeout(TimeoutError):
+    """Timeout carrying the bound that actually applied."""
+
+    def __init__(self, seconds: float):
+        super().__init__(f"timed out after {seconds}s")
+        self.seconds = seconds
 
 
 class _SyncHandlerTimeout(TimeoutError):
@@ -142,7 +173,7 @@ class ToolExecutor:
         self.max_retries = max_retries
         self.retry_backoff_base = retry_backoff_base
 
-    def _mutation_lock(self, tool_name: str, arguments: dict) -> asyncio.Lock | None:
+    def _mutation_lock(self, tool_name: str, arguments: dict) -> tuple[str, asyncio.Lock] | None:
         if tool_name not in _MUTATING_FILE_TOOLS:
             return None
         path = arguments.get("path")
@@ -171,7 +202,15 @@ class ToolExecutor:
         if lock is None:
             lock = asyncio.Lock()
             self._mutation_locks[key] = lock
-        return lock
+        return key, lock
+
+    def _release_mutation_lock(self, key: str, lock) -> None:
+        """Forget an idle mutation lock (FIX5-REL): the dict
+        otherwise grew one entry per file path ever mutated,
+        forever, in a long-lived desktop process."""
+        if (not lock.locked() and not getattr(lock, "_waiters", None)
+                and self._mutation_locks.get(key) is lock):
+            self._mutation_locks.pop(key, None)
 
     async def execute(self, tool_call: ToolCall) -> ToolResult:
         """Execute one call: before-hooks, then the handler, then after-hooks.
@@ -395,7 +434,15 @@ class ToolExecutor:
                 if repair_notes:
                     result = {**result,
                               "repaired_arguments": repair_notes}
-            content = str(result)
+            if is_handler_error:
+                # FIX7-JARVIS: handler errors reached the model as
+                # a Python dict repr ({'ok': False, 'error': …}),
+                # not plain words it can relay.
+                error_text = str(result.get("error") or "").strip() \
+                    or "the tool reported failure without a reason"
+                content = f"Error: {error_text}"
+            else:
+                content = str(result)
             if repair_notes and not is_handler_error:
                 content += ("\n[Arguments repaired: "
                             + "; ".join(repair_notes) + "]")
@@ -418,13 +465,14 @@ class ToolExecutor:
                 if is_handler_error else None,
             )
 
-        except TimeoutError:
+        except TimeoutError as exc:
             duration = time.time() - start_time
             logger.warning(f"Tool '{tool_call.name}' timed out after {duration:.2f}s")
+            bound = getattr(exc, "seconds", self.default_timeout)
             return ToolResult(
                 tool_call_id=tool_call.id,
                 name=tool_call.name,
-                content=f"Error: Tool execution timed out after {self.default_timeout}s",
+                content=f"Error: Tool execution timed out after {bound:g}s",
                 error="timeout",
                 is_error=True,
             )
@@ -470,11 +518,15 @@ class ToolExecutor:
         while True:
             attempts += 1
             try:
-                lock = self._mutation_lock(tool_call.name, tool_call.arguments)
-                if lock is not None:
-                    async with lock:
-                        return await self._execute_with_timeout(
-                            tool_def.handler, tool_call.arguments)
+                found = self._mutation_lock(tool_call.name, tool_call.arguments)
+                if found is not None:
+                    lock_key, lock = found
+                    try:
+                        async with lock:
+                            return await self._execute_with_timeout(
+                                tool_def.handler, tool_call.arguments)
+                    finally:
+                        self._release_mutation_lock(lock_key, lock)
                 return await self._execute_with_timeout(
                     tool_def.handler, tool_call.arguments)
             except RETRYABLE_EXCEPTIONS as exc:
@@ -736,6 +788,14 @@ class ToolExecutor:
                         else prior.data)
                 if isinstance(data, dict):
                     data["deduplicated"] = True
+                    # FIX7-JARVIS: the copied result carried the
+                    # original's Undo (journal id included); this
+                    # call changed nothing, so its Undo must not
+                    # act on the original.
+                    data["undo"] = {
+                        "kind": "none",
+                        "reason": "That already existed, so this "
+                                  "call changed nothing to undo."}
                 by_index[i] = ToolResult(
                     tool_call_id=tc.id, name=tc.name,
                     content=prior.content + (
@@ -789,7 +849,10 @@ class ToolExecutor:
                     error="cancelled",
                     is_error=True,
                 ))
-            elif isinstance(result, Exception):
+            elif isinstance(result, BaseException):
+                # FIX5-JARVIS: a BaseException (SystemExit etc.) fell
+                # through and was appended AS the result object,
+                # crashing the provider loop reading .content.
                 tc = tool_calls[i]
                 final_results.append(ToolResult(
                     tool_call_id=tc.id,
@@ -808,10 +871,32 @@ class ToolExecutor:
         return validate_tool_arguments(tool_def, arguments)
 
     async def _execute_with_timeout(self, handler, arguments, timeout=None):
-        timeout = timeout or self.default_timeout
+        if timeout is None:
+            timeout = self.default_timeout
+            # FIX5-JARVIS: tools whose own bounded wait exceeds the
+            # 30 s executor default (delegate/get_delegation wait
+            # up to 120 s, wait_timer 300 s, run_bash/execute_code
+            # timeout args) were killed mid-wait and reported as
+            # timeouts — a delegate retry could then spend twice.
+            # Honour the call's declared bound, capped.
+            for key in ("wait_seconds", "timeout", "seconds"):
+                value = arguments.get(key) if isinstance(
+                    arguments, dict) else None
+                if isinstance(value, (int, float)) \
+                        and not isinstance(value, bool) \
+                        and value == value and value not in (
+                            float("inf"), float("-inf")):
+                    timeout = max(timeout, min(float(value) + 15.0, 330.0))
+                    break
 
         if asyncio.iscoroutinefunction(handler):
-            return await asyncio.wait_for(handler(**arguments), timeout=timeout)
+            try:
+                return await asyncio.wait_for(
+                    handler(**arguments), timeout=timeout)
+            except TimeoutError:
+                # FIX7-JARVIS: name the bound that applied (a
+                # declared wait extends it past the default).
+                raise _EffectiveTimeout(timeout) from None
         loop = asyncio.get_event_loop()
         future = loop.run_in_executor(None, lambda: handler(**arguments))
         try:
@@ -819,14 +904,14 @@ class ToolExecutor:
                 asyncio.shield(future), timeout=timeout)
         except TimeoutError:
             if not future.done():
-                # P22-AUTO-AGENT: the thread is still running and
-                # cannot be cancelled — mark it so the retry loop
-                # never starts a concurrent duplicate. A handler
-                # that itself raised TimeoutError is done here and
-                # keeps the ordinary retryable shape.
-                raise _SyncHandlerTimeout(
-                    f"sync handler still running after {timeout}s"
-                ) from None
+                # FIX7-JARVIS: keep the effective bound on the
+                # sync-timeout shape too.
+                exc = _SyncHandlerTimeout(
+                    f"sync handler still running after {timeout}s")
+                exc.seconds = timeout  # type: ignore[attr-defined]
+                raise exc from None
+            # A handler that itself raised TimeoutError is done
+            # here and keeps the ordinary retryable shape.
             raise
 
     def cancel_all(self):

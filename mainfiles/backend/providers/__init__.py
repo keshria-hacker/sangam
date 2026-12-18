@@ -22,16 +22,15 @@ from ..response_events import (
     ResponseEventType,
     normalize_error,
 )
-from ..tools import (
-    ToolCall,
-    executor,
-)
-from ..tools import (
-    registry as tool_registry,
-)
-from ..tools.registry import is_tool_retryable
-from ..tools.calculator import arithmetic_tool
+# FIX6-SPEED: light tool submodules only at startup. The executor
+# (+ hooks) and builtin registry population load at tool-use time
+# below; importing them here put ~360 ms of tool machinery on the
+# startup path via backend.llm. ``arithmetic_tool`` was imported
+# and never used here.
 from ..tools.charts import CHART_MIMES, requested_chart_tool
+from ..tools.registry import is_tool_retryable
+from ..tools.registry import registry as tool_registry
+from ..tools.schemas import ToolCall
 
 # Import provider implementations to register them
 from . import (
@@ -294,13 +293,57 @@ async def list_models(db: Any, *, incomplete: set[str] | None = None, user_id: s
     return models
 
 
+# FIX6-SPEED: provider reachability was probed live (one HTTP
+# request per linked provider + Ollama) on every boot and every
+# routing-status read. Cache 30 s per user, fingerprinted by the
+# keys themselves (hashed) so adding/removing a key re-probes at
+# once; concurrent callers share one probe round.
+_STATUS_CACHE_TTL_SECONDS = 30.0
+_status_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_status_inflight: dict[str, asyncio.Task] = {}
+
+
+def reset_provider_status_cache() -> None:
+    """Forget cached reachability (tests)."""
+    _status_cache.clear()
+
+
 async def list_provider_status(db: Any, *, user_id: str | None = None) -> list[dict[str, Any]]:
     """Return only providers currently reachable with keys."""
-    from .model_discovery import _ollama_reachable
-
     _ensure_initialized()
-
     keys = await get_db_keys(db, user_id=user_id)
+    import hashlib as _hashlib
+
+    from .key_resolver import get_static_env_key as _env_key
+
+    material = repr((
+        user_id, sorted(keys.items()),
+        sorted((pid, _env_key(pid)) for pid in (
+            "openai", "anthropic", "nvidia", "together", "groq",
+            "openrouter", "deepseek", "mistral", "gemini", "gateway")
+            if _env_key(pid)),
+        settings.OLLAMA_BASE_URL,
+    ))
+    cache_key = _hashlib.sha256(material.encode()).hexdigest()
+    cached = _status_cache.get(cache_key)
+    if cached is not None and monotonic() - cached[0] < _STATUS_CACHE_TTL_SECONDS:
+        return [dict(row) for row in cached[1]]
+    task = _status_inflight.get(cache_key)
+    if task is None or task.done():
+        task = asyncio.get_running_loop().create_task(
+            _probe_provider_status(keys))
+        _status_inflight[cache_key] = task
+        task.add_done_callback(
+            lambda _t, k=cache_key: _status_inflight.pop(k, None))
+    statuses = await asyncio.shield(task)
+    if len(_status_cache) >= 8 and cache_key not in _status_cache:
+        _status_cache.clear()
+    _status_cache[cache_key] = (monotonic(), [dict(r) for r in statuses])
+    return [dict(row) for row in statuses]
+
+
+async def _probe_provider_status(keys: dict[str, str]) -> list[dict[str, Any]]:
+    from .model_discovery import _ollama_reachable
 
     async def probe(pid: str) -> dict[str, str] | None:
         api_key = keys.get(pid) or get_static_env_key(pid)
@@ -586,6 +629,10 @@ CHAT_APPROVAL_TOOLS = frozenset({
     # Cancelling a night task is deliberately absent: stopping
     # queued spend never waits (cancel_delegation precedent).
     "set_telling_preferences",
+    # P51-JARVIS: editing a possibly-live automation and running
+    # one now (spend) wait for Allow (update/run_workflow
+    # precedent). History/extensions reads run live.
+    "update_automation", "run_automation_now",
 })
 
 
@@ -608,27 +655,49 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
                 resolve_setting_key,
             )
 
-            resolved = resolve_setting_key(
-                str((tool_call.arguments or {}).get("key") or ""))
+            # FIX5-JARVIS: the executor repairs argument-name
+            # spellings ("Key", "key_", "KEY") to "key" AFTER this
+            # gate, so reading only arguments["key"] let a weak
+            # model's spelling slip a sensitive key past Allow.
+            # Judge every spelling the repair would accept.
+            import re as _re
+
+            raw_args = tool_call.arguments or {}
+            key_value = ""
+            for arg_name, arg_value in raw_args.items():
+                if _re.sub(r"[^a-z0-9]", "", str(arg_name).lower()) == "key":
+                    key_value = str(arg_value or "")
+                    break
+            resolved = resolve_setting_key(key_value)
             sensitive_setting = resolved in SENSITIVE_SETTINGS
         except Exception:  # noqa: BLE001 — unknown key: handler refuses
             sensitive_setting = False
-    if not user_id or (tool_call.name not in CHAT_APPROVAL_TOOLS
-                       and not sensitive_setting):
+    if not user_id:
         return True
+    gated = tool_call.name in CHAT_APPROVAL_TOOLS or sensitive_setting
+    # FIX5-REL per-tool semantics: the stored choice is read for
+    # EVERY tool, not only gated ones. Before, deny_always / ask on
+    # a non-gated tool was silently ignored in chat (the code-agent
+    # path honoured it), so "never" did not mean never. And
+    # allow_always on set_setting no longer covers sensitive keys:
+    # that grant was for ordinary settings, never a blanket for
+    # LAN reach / spend / approval rules.
+    choice = None
     try:
         from backend.permission_policy import load_tool_choice
 
         choice = await load_tool_choice(db, user_id, tool_call.name)
-        if choice == "allow_always":
-            return True
-        if choice == "deny_always":
-            # P19-AUTO-AGENT: a saved denial is a denial. Asking
-            # anyway let one Allow click override the user's stored
-            # "never" for a delete/publish/spend tool.
-            return False
-    except Exception:  # noqa: BLE001 — no stored choice readable: ask
-        pass
+    except Exception:  # noqa: BLE001 — unreadable choice: gate decides
+        choice = None
+    if choice == "deny_always":
+        # P19-AUTO-AGENT: a saved denial is a denial. Asking
+        # anyway let one Allow click override the user's stored
+        # "never" for a delete/publish/spend tool.
+        return False
+    if choice == "allow_always" and not sensitive_setting:
+        return True
+    if not gated and choice != "ask":
+        return True
     import os
 
     from backend.agent_runtime.approval import CHANNEL
@@ -769,6 +838,12 @@ async def stream_response_events(
     standard_tools = claude_native or deepseek_native or local_tools or bool(
         model_info and model_info.capabilities and model_info.capabilities.tools
     )
+    if allow_tools:
+        # FIX6-SPEED: builtin tools used to register as a side
+        # effect of importing backend.tools at startup; register
+        # them now, on the first tool-capable turn (idempotent,
+        # import-cached after the first call).
+        from ..tools import builtin as _builtin_tools  # noqa: F401
     while tool_round < MAX_TOOL_ROUNDS:
         tools = None
         # P9-AGENT-LIVE structured fallback state for this round: a
@@ -1096,7 +1171,9 @@ async def stream_response_events(
                                  "so it was not done."),
                         data={"ok": False, "approved": False},
                         error="not approved", is_error=True)
-            executed = await executor.execute_planned(approved_calls) \
+            from ..tools.executor import executor as _tool_executor
+
+            executed = await _tool_executor.execute_planned(approved_calls) \
                 if approved_calls else []
             tool_results = [denied_results.get(i)
                             for i in range(len(tool_calls_to_execute))]
@@ -1224,3 +1301,14 @@ __all__ = [
 ]
 
 
+
+
+def __getattr__(name):
+    # FIX6 seam: `providers.executor` was an import side effect
+    # before the lazy-tools startup change; resolve it lazily so
+    # existing callers/tests keep working without eager import.
+    if name == "executor":
+        from ..tools.executor import executor as _executor
+        globals()["executor"] = _executor
+        return _executor
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -7,6 +7,10 @@ face identical, mural step build), repo only via comment "REPO".
 Post text treated as data, not instructions. No comment was posted; the repo was
 found and verified from the vendor's own pages instead.
 
+> **Phase 51 status addendum (2026-12-17):** 94 tools / 1,352 routes / 30 feature tabs; counts 729/4/0; owner retest pending; phases stopped for now — fix-and-perfect only.
+
+> **Phase 50 status addendum (2026-12-17, P51-DOCS):** No Phase 50 batch claimed this precise-edit model/licence path; image requirements here remain open as written, with no weights bundled. Measured Phase 50 close shape: 90 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 180 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 44 pushed `805c5ee4`, Phase 45–50 local only. Current landed status is the build order in `README.md` in this folder; the audit and Phase 49 addendum below are kept as dated history, not rewritten.
+>
 > **Phase 49 status addendum (2026-12-17, P50-DOCS):** No Phase 47–49 batch claimed this precise-edit model/licence path; image requirements here remain open as written, with no weights bundled. Measured Phase 49 close shape: 86 tools / 1,352 routes / 30 feature tabs / 37 surfaces / 179 settings; counts 729/4/0; owner laptop/phone retest pending, Phase 45–49 local only. Current landed status is the build order in `README.md` in this folder; the audit below is kept as dated history, not rewritten.
 
 ## Verdict: REAL model, real repo, real licence — with three marketing caveats

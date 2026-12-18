@@ -10,6 +10,7 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
+import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
@@ -30,6 +31,19 @@ function markInvalid(field) {
 // hand retry after a lost response replays instead of duplicating
 // the agent or minting a second share link. Rotated after any
 // definitive answer.
+// FIX7-SCREENS: My agents and the delegate picker both load the
+// agent list when Work opens — share one in-flight answer instead
+// of two identical requests. Only the in-flight window is shared,
+// so a create/edit reload always reads fresh.
+let agentsInFlight = null;
+function fetchAgents() {
+  if (!agentsInFlight) {
+    agentsInFlight = apiFetch('/agents').then((r) => r.json())
+      .finally(() => { agentsInFlight = null; });
+  }
+  return agentsInFlight;
+}
+
 const agentIntents = new Map();
 function agentIntentKey(scope) {
   if (!agentIntents.has(scope)) {
@@ -99,9 +113,30 @@ async function wireDelegatePanel(bodyEl) {
   const status = panel.querySelector('[data-delegate-status]');
   const runsEl = panel.querySelector('[data-delegate-runs]');
 
+  let runsEtag = null;
+  let runsInFlight = false;
   async function refreshRuns() {
+    // P51-PERF-MOBILE: single-flight, hidden-aware, conditional —
+    // a locked phone no longer re-downloads the same run rows.
+    if (runsInFlight) return;
+    if (document.hidden && runsEtag) {
+      setTimeout(() => { if (panel.isConnected) refreshRuns(); }, 5000);
+      return;
+    }
+    runsInFlight = true;
     try {
-      const res = await apiFetch('/delegated-runs');
+      const res = await apiFetch('/delegated-runs', {
+        headers: runsEtag ? { 'X-Sangam-If-None-Match': runsEtag } : {},
+      });
+      if (res.status === 304) {
+        // Unchanged and something was running last we saw: keep the
+        // 5 s cadence until a changed answer says otherwise.
+        if (panel.isConnected) {
+          setTimeout(() => { if (panel.isConnected) refreshRuns(); }, 5000);
+        }
+        return;
+      }
+      runsEtag = res.headers.get('etag') || runsEtag;
       const data = await res.json();
       const runs = data.runs || [];
       runsEl.innerHTML = runs.length ? `<div class="lib-list">${runs.map((r) => `
@@ -117,13 +152,15 @@ async function wireDelegatePanel(bodyEl) {
         setTimeout(() => { if (panel.isConnected) refreshRuns(); }, 5000);
       }
     } catch {
+      runsEtag = null; // error render replaces the list; refetch full
       runsEl.innerHTML = '<p class="settings-hint">Could not load delegated tasks.</p>';
+    } finally {
+      runsInFlight = false;
     }
   }
 
   try {
-    const res = await apiFetch('/agents');
-    const data = await res.json();
+    const data = await fetchAgents();
     const agents = Array.isArray(data) ? data : (data.agents || []);
     select.innerHTML = agents.length
       ? agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')
@@ -476,8 +513,8 @@ export async function renderAgentHub(bodyEl) {
           <select id="hubRunMode" class="provider-key-input">
             <option value="single">Single agent</option>
             <option value="subagent-per-task">One helper per task (fresh context per task, review per task)</option>
-            <option value="hive">Team inbox (drain inbox first, escalate only critical items)</option>
-            <option value="flow">Step-by-step (blocking edges, ready-frontier order)</option>
+            <option value="hive">Team inbox (shared inbox first, urgent items raised)</option>
+            <option value="flow">Step by step (each task waits for the ones before it)</option>
           </select>
         </label>
         <label class="settings-hint">Tasks (one per line, use "A &gt; B" to mean B waits for A)
@@ -492,7 +529,7 @@ export async function renderAgentHub(bodyEl) {
       <!-- P4-A4 (F-P2-25): your agents first, the catalogue second. -->
       <div class="sg-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title">My agents</h3></div>
-        <div class="hub-grid" id="hubMine"><p class="settings-hint" role="status">Loading agents…</p></div>
+        <div class="hub-grid" id="hubMine">${skeletonCards(rememberedCount('my-agents', 0), 'Loading agents…')}</div>
         <details><summary>Which agent fits a task? · Import an agent</summary>
           <form class="lib-form" data-route-form>
             <label>Task <input type="text" name="route_task" maxlength="2000"
@@ -534,7 +571,7 @@ export async function renderAgentHub(bodyEl) {
       </div>
       <div class="sg-panel" id="hubDepth">
         <div class="sg-panel-head"><h3 class="sg-panel-title">Skills &amp; routing</h3></div>
-        <details><summary>Skill graph, freshness, model skills, dry-route, two-axis review</summary>
+        <details><summary>Skill map, freshness, model skills, routing preview, two-sided review</summary>
         <p class="settings-hint">See how skills, packs, agents and models connect;
         check the local skill registry is fresh; bind skills to a model;
         preview who would run a task; or review a change on two axes
@@ -550,13 +587,13 @@ export async function renderAgentHub(bodyEl) {
           <label>Skills for this model (comma separated)
             <input type="text" name="skill_names" maxlength="500"
               placeholder="debugging, api-design"></label>
-          <button class="btn-secondary btn-sm" type="submit">Bind skills to model</button>
+          <button class="btn-secondary btn-sm" type="submit">Attach skills to model</button>
         </form>
         <form class="lib-form" data-dry-route-form>
           <label>Preview a task (runs nothing)
             <input type="text" name="task" required maxlength="2000"
               placeholder="e.g. review my API design"></label>
-          <button class="btn-secondary btn-sm" type="submit">Dry-route preview</button>
+          <button class="btn-secondary btn-sm" type="submit">Preview which agent would run it</button>
         </form>
         <form class="lib-form" data-two-axis-form>
           <label>Change to review (diff or code)
@@ -700,7 +737,7 @@ export async function renderAgentHub(bodyEl) {
       });
       result.innerHTML = `<p class="settings-hint">Mode: <strong>${escapeHtml({ single: 'Single agent', 'subagent-per-task': 'One helper per task', hive: 'Team inbox', flow: 'Step-by-step' }[mode] || mode)}</strong> — run order:</p>
         <ol>${order.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ol>
-        <p class="settings-hint">Ready first: ${(data.frontier || []).map((id) => {
+        <p class="settings-hint">Can start now: ${(data.frontier || []).map((id) => {
           const t = tasks.find((x) => x.id === id);
           return escapeHtml(t ? t.title : id);
         }).join(', ') || 'none'}</p>`;
@@ -927,7 +964,8 @@ function openBuilder4(bodyEl) {
 async function loadMine(bodyEl) {
   const wrap = bodyEl.querySelector('#hubMine');
   try {
-    const agents = await (await apiFetch('/agents')).json();
+    const agents = await fetchAgents();
+    rememberCount('my-agents', Array.isArray(agents) ? agents.length : 0);
     if (!agents.length) {
       // REF-9 (M-P29, principle 4): the empty state names the job and
       // carries the one action that fills it, in the empty state itself.
@@ -954,7 +992,7 @@ async function loadMine(bodyEl) {
           <button class="btn-secondary btn-sm" data-act="history" data-agent-action aria-label="History ${escapeHtml(a.name)}">History</button>
           <button class="btn-secondary btn-sm" data-act="diary" data-agent-action aria-label="Diary ${escapeHtml(a.name)}">Diary</button>
           <button class="btn-secondary btn-sm" data-act="share" data-agent-action aria-label="Share ${escapeHtml(a.name)}">${a.share_visibility === 'link' ? 'Sharing on' : 'Share'}</button>
-          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-agent-action aria-label="Delete ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+          <button class="btn-secondary btn-sm hub-danger" data-act="del" data-agent-action title="Delete agent" aria-label="Delete ${escapeHtml(a.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
       </div>`).join('');
     syncRovingTabStops(wrap, '[data-agent-action]');
@@ -1082,6 +1120,13 @@ async function loadMine(bodyEl) {
           } else if (turningOn && data.deduplicated) {
             showToast({ type: 'success',
               title: 'Already shared — the first link still works' });
+          } else if (turningOn) {
+            // FIX5-SEC: the link is shown once (only its hash is
+            // stored), so an already-shared agent cannot re-show
+            // it. Sharing is on and the first link still works.
+            showToast({ type: 'success',
+              title: 'Sharing is on — the first link still works',
+              message: 'Links are shown once. Turn sharing off and on again for a new link.' });
           } else {
             showToast({ type: 'success', title: 'Sharing off — link revoked' });
           }

@@ -14,6 +14,8 @@ import { showToast } from '../../shared/toast.js';
 
 let wired = false;
 let loadSeq = 0;
+let undoLoadSeq = 0; // FIX2-CHAT: sequence undo loads like notifications
+let notificationsEtag = null; // FIX2-PERF: bell reopen revalidates
 
 // P48-UI41: a malformed row (null, id-less, a non-list payload)
 // crashed renderList and read as a load failure, hiding the good
@@ -99,8 +101,12 @@ async function loadUndoList(panel) {
   const list = panel.querySelector('[data-undo-list]');
   const status = panel.querySelector('[data-undo-status]');
   if (!section || !list || !status) return;
+  const seq = ++undoLoadSeq;
   try {
     const data = await (await apiFetch('/undo?limit=10')).json();
+    // FIX2-CHAT: a slow earlier load must not overwrite the list
+    // after an undo (the undone entry reappeared, clickable).
+    if (seq !== undoLoadSeq || !panel.isConnected) return;
     const entries = Array.isArray(data?.entries)
       ? data.entries.filter((e) => e && e.id && e.label) : [];
     section.hidden = false;
@@ -124,6 +130,7 @@ async function loadUndoList(panel) {
       undo.addEventListener('click', async () => {
         if (undo.disabled) return;
         undo.disabled = true;
+        const hadFocus = document.activeElement === undo;
         try {
           const response = await apiPost(
             `/undo/${encodeURIComponent(entry.id)}`, {});
@@ -131,6 +138,12 @@ async function loadUndoList(panel) {
           showToast({ type: 'success', title: 'Undone',
             message: result?.message || entry.label });
           await loadUndoList(panel);
+          // FIX2-CHAT: the clicked button is gone after reload —
+          // keep keyboard focus in the panel, not on <body>.
+          if (hadFocus && !panel.hidden && document.activeElement === document.body) {
+            (panel.querySelector('[data-undo-list] button')
+              || panel.querySelector('[data-notifications-close]'))?.focus();
+          }
         } catch (error) {
           status.textContent = error.message;
           undo.disabled = false;
@@ -140,6 +153,7 @@ async function loadUndoList(panel) {
       return item;
     }));
   } catch {
+    if (seq !== undoLoadSeq) return;
     // The bell still works without the undo list; hide the
     // section rather than showing a stale or broken one.
     section.hidden = true;
@@ -151,16 +165,28 @@ async function loadNotifications(panel) {
   const status = panel.querySelector('[data-notifications-status]');
   const list = panel.querySelector('[data-notifications-list]');
   const seq = ++loadSeq;
+  const prevStatus = status?.textContent || '';
   // P31-UI24: reopening showed the previous list as if current while
   // the reload ran, and a slow earlier load could overwrite a newer
   // one. Say it is loading, mark the list busy, sequence the loads.
   if (status) status.textContent = 'Loading notifications…';
   list?.setAttribute('aria-busy', 'true');
   try {
-    const data = await (await apiFetch('/notifications')).json();
+    const res = await apiFetch('/notifications', {
+      headers: notificationsEtag ? { 'X-Sangam-If-None-Match': notificationsEtag } : {},
+    });
+    if (!panel.isConnected || seq !== loadSeq) return;
+    if (res.status === 304) {
+      // Unchanged: rendered list is still exact.
+      if (status) status.textContent = prevStatus;
+      return;
+    }
+    notificationsEtag = res.headers.get('etag') || notificationsEtag;
+    const data = await res.json();
     if (!panel.isConnected || seq !== loadSeq) return;
     renderList(panel, normalizeNotes(data?.notifications));
   } catch (error) {
+    notificationsEtag = null; // retry must fetch in full, not revalidate
     if (!panel.isConnected || seq !== loadSeq || !status) return;
     // A failed load must not leave the stale list looking current,
     // and must offer the retry in place. P41-UI34: shown notes stay,

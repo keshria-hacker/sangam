@@ -202,11 +202,11 @@ def test_mutation_lock_is_per_resolved_file(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
     executor = ToolExecutor.__new__(ToolExecutor)
     executor._mutation_locks = {}
-    locks = [executor._mutation_lock("write_file", {"path": spelling})
+    locks = [executor._mutation_lock("write_file", {"path": spelling})[1]
              for spelling in ("a.txt", "./a.txt", "sub/../a.txt",
                               str(tmp_path / "a.txt"))]
     assert len({id(lock) for lock in locks}) == 1
-    other = executor._mutation_lock("write_file", {"path": "b.txt"})
+    other = executor._mutation_lock("write_file", {"path": "b.txt"})[1]
     assert other is not locks[0]
     assert executor._mutation_lock("read_file", {"path": "a.txt"}) is None
 
