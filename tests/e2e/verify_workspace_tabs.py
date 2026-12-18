@@ -11546,6 +11546,12 @@ def verify_export_download_surfaces(page, url):
 def verify_http_auth_response_scope(page, url):
     page.goto(url)
     result = page.evaluate('''async () => {
+        // FIX9-SEC seam: same-origin installs are cookie-only (no
+        // bearer token read from localStorage), so the 401 token-scope
+        // semantics live on the cross-origin layout; force it via
+        // the API-base override before http.js caches its base.
+        const previousBase = localStorage.getItem('sangam-api-base');
+        localStorage.setItem('sangam-api-base', 'http://127.0.0.1:9/api');
         const {apiFetch} = await import('/js/shared/http.js');
         const {STORAGE_KEYS} = await import('/js/shared/constants.js');
         const key = STORAGE_KEYS.ACCESS_TOKEN;
@@ -11586,6 +11592,8 @@ def verify_http_auth_response_scope(page, url):
         } finally {
             if (previous === null) localStorage.removeItem(key);
             else localStorage.setItem(key, previous);
+            if (previousBase === null) localStorage.removeItem('sangam-api-base');
+            else localStorage.setItem('sangam-api-base', previousBase);
         }
     }''')
     assert result == {

@@ -17,7 +17,10 @@ if str(_ROOT / "mainfiles") not in sys.path:
 def _db(tmp_path, monkeypatch, name="fix9.db"):
     from backend.config import settings
     from backend.database import (
-        Base, _register_models, get_engine, reset_engine_for_testing,
+        Base,
+        _register_models,
+        get_engine,
+        reset_engine_for_testing,
     )
     monkeypatch.setattr(settings, "DATABASE_URL",
                         f"sqlite+aiosqlite:///{tmp_path}/{name}")

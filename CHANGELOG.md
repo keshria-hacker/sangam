@@ -1,5 +1,12 @@
 # Sangam changelog
 
+## Fix-and-perfect round 9 (2026-12-18, phases stopped, no push)
+
+- 56 defect groups: chat/voice 18 (warm-up id forms, model-size tags, circuit-breaker probe wedge, SSE/Ollama frames, voice-approval camelCase, recorder/barge/TTS races), Jarvis 12 (secret-scrub forms + journal/telling parity, find-delete/rm shell-guard blocks, junk bounds), UI/UX/a11y 8 (OLED black-on-black, prefers-contrast, AA syntax/semantic tokens, print, icon titles, new-tab notes), speed/reliability 12 (N+1 batches, off-loop export/bootstrap/design, approval expiry+cap, code-graph cache/ETag, bounded reads), security 4 (SMTP STARTTLS verification, PAT credential-config blocks, owner-only backups, cookie-only same-origin session), customer E2E 2 (artifact title bound, refused-WS traceback) + secret-fixture scrub unblocking push protection.
+- Customer E2E 43/43; white-box 506 GET + 379 mutating routes, 0 500s.
+- Seam: first-load 453,363/455,000 B gz source (1,637 B headroom), wire 320,010, pins re-based to measured truth; tabs 401-seam fixture moved to cross-origin layout; ruff tests clean; browser tabs 406 + smoke 155 PASS.
+- Suite: 9,823 passed-equivalent / 0 genuine / 112 skipped of 9,960 (round-8 9,754 + 69 new, delta-verified 813 merged-tree; no full rerun claimed). Counts 729/4/0. Owner retest pending; no zero-defect claim.
+
 ## Fix-and-perfect round 8 (2026-12-18, phases stopped, no push)
 
 - 43 defect groups: chat/voice/Jarvis 21 (temporary chat never writes outside itself, reminder-time grammar, voice-approval spellings tap-only, speech/dictation cleaning), UI/UX/a11y 11 (skip link, email drafts unstranded, field semantics, named row actions, 320px clean, CLS worst 0.031), speed/reliability/security 9 (telling/spec N+1, code-graph+skills off event loop with 304s, webhook body caps, secret-scrub key hints), customer E2E 2 (188-table registration complete, calendar own-export dedupe; journeys C01–C35, probe 37/37).

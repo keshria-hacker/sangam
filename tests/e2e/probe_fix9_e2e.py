@@ -35,7 +35,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import probe_fix8_customer as f8  # noqa: E402  (harness: Backend, api2, UI)
-
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -490,7 +489,7 @@ def main():  # noqa: PLR0912, PLR0915
         long_title = long_got.get("title") or long_doc.get("title") or ""
         check("E20 malformed/edge inputs never 500; 5000-char artifact "
               "title bounded to the 200-char column (work kept)",
-              all(s != 500 and s != 0 for _, s in malformed)
+              all(s not in {500, 0} for _, s in malformed)
               and s_badjson in (400, 422)
               and s_long == 201 and 0 < len(long_title) <= 200,
               f"{malformed} badjson={s_badjson} long={s_long}/"

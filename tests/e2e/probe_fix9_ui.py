@@ -209,7 +209,7 @@ def run(furl, burl):  # noqa: PLR0912, PLR0915
                 ctx = new_ctx(w, h, touch=True)
                 page = ctx.new_page()
                 errs = []
-                page.on("pageerror", lambda e: errs.append(str(e)[:140]))
+                page.on("pageerror", lambda e, errs=errs: errs.append(str(e)[:140]))
                 base.login_ui(page, furl, "fix9ui")
                 tot_small = tot_over = 0
                 for feat in feats:

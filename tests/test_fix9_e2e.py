@@ -153,7 +153,7 @@ def test_refused_ws_close_on_dead_socket_never_raises():
     from backend.api_routes.runs_routes import _ws_close_quietly
 
     class DeadSocket:
-        async def close(self, code=None):
+        async def close(self, _code=None):
             raise AttributeError(
                 "'WebSocketProtocol' object has no attribute "
                 "'transfer_data_task'")

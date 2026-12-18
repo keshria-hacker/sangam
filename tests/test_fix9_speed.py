@@ -743,4 +743,7 @@ def test_first_load_excludes_analytics_metrics():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
     # Budget 455,000 unchanged; headroom was ~118 B before.
-    assert source_gz <= 452_500, source_gz
+    # FIX9 seam re-base: measured 453,363 merged (chat/sec/ui JS
+    # landed after the speed branch's 452,214; still 1,637 B under
+    # the 455,000 budget, wire 320,010).
+    assert source_gz <= 453_500, source_gz
