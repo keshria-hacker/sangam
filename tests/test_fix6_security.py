@@ -239,3 +239,55 @@ def test_frontend_inline_handler_and_print_script_removed():
             encoding="utf-8")
         assert "<script>window.onload" not in text, rel
         assert "win.onload = () => win.print()" in text, rel
+
+
+# ----------------------------------------------------------------- cookies
+
+def test_session_cookie_strict_and_logout_deletion(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    creds = {"username": "fix6_user", "password": "StrongPass123!"}
+    r = client.post("/api/auth/register", json=creds)
+    assert r.status_code in (200, 201), r.text
+    set_cookies = r.headers.get_list("set-cookie")
+    auth_cookie = next(c for c in set_cookies
+                       if c.startswith("sangam_session="))
+    assert "HttpOnly" in auth_cookie
+    assert "SameSite=strict" in auth_cookie
+    # Plain http (LAN shape): no Secure — the browser would drop
+    # it and the phone could never stay signed in.
+    assert "Secure" not in auth_cookie
+
+    headers = {"Authorization": f"Bearer {r.json()['access_token']}",
+               "X-CSRF-Token": r.json()["csrf_token"]}
+    out = client.post("/api/auth/logout", headers=headers)
+    assert out.status_code == 204, out.text
+    deletions = out.headers.get_list("set-cookie")
+    auth_del = next(c for c in deletions
+                    if c.startswith("sangam_session="))
+    assert "SameSite=strict" in auth_del and "HttpOnly" in auth_del
+    assert "Max-Age=0" in auth_del or "expires=" in auth_del.lower()
+
+
+def test_session_cookie_secure_over_https(tmp_path, monkeypatch):
+    from backend.config import settings
+    from backend.database import Base, get_engine, reset_engine_for_testing
+    from backend.main import create_app
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(settings, "DATABASE_URL",
+                        f"sqlite+aiosqlite:///{tmp_path}/a.db")
+    reset_engine_for_testing()
+
+    async def _create():
+        async with get_engine().begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+    asyncio.run(_create())
+    client = TestClient(create_app(), base_url="https://127.0.0.1:8001")
+    r = client.post("/api/auth/register",
+                    json={"username": "fix6_tls",
+                          "password": "StrongPass123!"})
+    assert r.status_code in (200, 201), r.text
+    auth_cookie = next(c for c in r.headers.get_list("set-cookie")
+                       if c.startswith("sangam_session="))
+    assert "Secure" in auth_cookie and "SameSite=strict" in auth_cookie
