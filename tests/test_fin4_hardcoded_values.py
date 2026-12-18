@@ -262,8 +262,8 @@ WAIVED_HEX = [  # FIX7 seam re-base: same 11 literals, FIX7 CSS +2 lines. P49 mi
     (1893, "#556781"),  # D-FIN-4-1 diagram strokes
     (1894, "#556781"),  # D-FIN-4-1 diagram edge strokes
     (1895, "#556781"),  # D-FIN-4-1 diagram marker fill
-    (7365, "#fff"),   # D-FIN-4-2 HTML preview frame (surfaces.css)
-    (7366, "#fff"),   # D-FIN-4-2 React preview frame (surfaces.css)
+    (7434, "#fff"),   # D-FIN-4-2 HTML preview frame (surfaces.css) — FIX14 re-base: seam drift + FIX14 style.css block shifted the concatenated sheet; same literal
+    (7435, "#fff"),   # D-FIN-4-2 React preview frame (surfaces.css)
     (4462, "#fff"),   # D-FIN-4-3 QR quiet zone
 ]
 
@@ -332,7 +332,7 @@ WAIVED_SCRIMS = [  # FIX7 seam re-base: same 9 scrims, +2 lines. P49 milestone r
     (3133, "rgba(10,10,12,.6)"),  # modal overlay
     (3278, "rgba(10,10,12,.6)"),  # confirm overlay
     (3288, "rgba(10,10,12,.6)"),  # devices-confirm dialog backdrop
-    (7356, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES, surfaces.css)
+    (7425, "rgba(0,0,0,.94)"),  # slide-present backdrop (P10-SLIDES, surfaces.css) — FIX14 re-base, same scrim
 ]
 
 
@@ -411,4 +411,4 @@ def test_card_radius_split_distribution_is_pinned():
     # sidebar-minimal round.)
     text = CSS.read_text(encoding="utf-8")
     assert text.count("var(--radius-10)") == 42  # FIX13 UI surfaces tokenised radii (was 28)  # P7-19: +4; P8: +1; P10: +3; P11: +2; P12: +1; P15: +1 review card; P17: +1 plan review card; P38 milestone: +1 composer square radius tokenised
-    assert text.count("var(--radius-12)") == 35  # FIX13 UI surfaces tokenised radii (was 14)  # P7-19: +3 tokenised P7 surfaces; FIX3 seam re-base: +1 tokenised site in fix rounds, verified by scan
+    assert text.count("var(--radius-12)") == 37  # FIX14: +2 tokenised sites (attachment chip, toast)  # FIX13 UI surfaces tokenised radii (was 14)  # P7-19: +3 tokenised P7 surfaces; FIX3 seam re-base: +1 tokenised site in fix rounds, verified by scan

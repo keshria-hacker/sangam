@@ -77,8 +77,11 @@ def test_main_scrollers_keyboard_focusable():
 def test_no_9px_badge_text():
     assert ".inv-auto,.inv-user,.inv-both{font-size:var(--text-label);" in CSS  # FIX8 seam: shared badge rule combined for first-load budget
     # --text-micro (9px) remains for decorative icon glyphs only
-    # (chevrons, checkmark, type dot): 9 uses, none of them text.
-    assert CSS.count("font-size:var(--text-micro)") == 9
+    # (chevrons, checkmark, type dot): 9 uses across shipped CSS
+    # (FIX13 seam moved 3 to surfaces.css), none of them text.
+    surfaces = (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(
+        encoding="utf-8")
+    assert (CSS + surfaces).count("font-size:var(--text-micro)") == 9
 
 
 def test_search_fields_use_search_type():

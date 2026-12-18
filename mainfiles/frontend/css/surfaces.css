@@ -904,6 +904,7 @@
 @media (max-width:640px){
   .wf-canvas-editor .kn-mem-controls label{flex:1 1 100%;}
   .wf-canvas-editor .kn-mem-controls select{width:100%;}
+}
 /* ---------- FIX13-UIMEDIA: media/design placement + premium rhythm ----------
    Measured standard (docs/planning/fix13/FIX13-UIMEDIA.md): one left edge
    for sibling Create surfaces, panel radius --panel-radius (14px) with
@@ -1002,4 +1003,21 @@
 @media (max-width:680px){
   .sg-prompt-row .btn-primary{flex:1 1 100%;}
   .vs-controls :is(.btn-secondary,.btn-primary){flex:1 1 8rem;}
+}
+
+/* FIX14-UI: settings type rhythm (docs/planning/fix14/). Measured
+   before: every settings select/input rendered at 12px (no chosen
+   size on the base control rule) under 14px labels and 13px
+   descriptions, and the FIX13-UIMEDIA block above sat inside an
+   unclosed @media(max-width:640px) from the seam, so media/design
+   placement only applied on phones. Brace closed above; controls
+   take the 13px control size shared with categories/buttons.
+   Coarse pointers keep the 16px no-zoom input size (style.css). */
+.sp-setting-right select,.sp-setting-right input[type="text"],
+.sp-setting-right input[type="number"],.sp-search input,
+.sp-multiselect select,.sp-reset-btn{font-size:var(--text-sm);}
+@media (pointer:coarse){
+  .sp-setting-right select,.sp-setting-right input[type="text"],
+  .sp-setting-right input[type="number"],.sp-search input,
+  .sp-multiselect select{font-size:var(--text-input-mobile);}
 }

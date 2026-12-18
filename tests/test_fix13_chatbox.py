@@ -78,7 +78,7 @@ def test_more_menu_not_clipped_by_composer_wrap():
     # opening above the composer (Tune unreachable, ref4). The gutter
     # is a padding reserve now; no overflow on the wrap.
     assert ".composer-wrap{padding-inline:var(--space-8) " \
-        "calc(var(--space-8) + 8px);}" in SECTION
+        "calc(var(--space-8) + var(--space-4));}" in SECTION  # FIX14: 8px tokenised, same value
     assert ".composer-wrap{padding-inline:var(--space-8);" \
         "overflow-y:scroll" not in SECTION
 

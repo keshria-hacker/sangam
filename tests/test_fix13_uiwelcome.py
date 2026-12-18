@@ -49,7 +49,10 @@ def test_field_groups_and_type_hierarchy():
 def test_token_row_and_account_rows():
     assert ".auth-token-actions .auth-submit{margin-top:0;flex:1 1 auto" in BLOCK
     assert ".auth-copy-btn{min-height:48px" in BLOCK
-    assert ".profile-popup-item{min-height:40px" in BLOCK
+    # FIX14 reconciled the UITABS/UIWELCOME conflict (260px column
+    # width, 36px menu rows; the seam brace accident had silently
+    # picked UITABS on desktop and UIWELCOME on phones).
+    assert ".profile-popup-item{min-height:36px;}" in BLOCK
     assert "@media (pointer:coarse){.profile-popup-item{min-height:44px;}}" in BLOCK
     # Popup shares the profile row's start edge, clamped both sides.
     # Merged truth (FIX13-UITABS clamp formula won the seam).
