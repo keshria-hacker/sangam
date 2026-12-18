@@ -6653,12 +6653,11 @@ input[type="range"]{accent-color:var(--accent);}
    message content edge (column max minus its inline padding) and
    the compare bar joins the same edge with full-size buttons. */
 @media (min-width:641px){
-  /* The scroll area loses its scrollbar width; reserve the same
-     gutter beside the composer so both centre on one axis. */
-  .composer-wrap{padding-inline:var(--space-8);overflow-y:scroll;
-    scrollbar-gutter:stable;scrollbar-color:transparent transparent;}
-  .composer-wrap::-webkit-scrollbar{width:10px;}
-  .composer-wrap::-webkit-scrollbar-thumb{background:transparent;}
+  /* The scroll area loses its 8px scrollbar width; reserve the same
+     gutter beside the composer so both centre on one axis. Padding,
+     not overflow-y:scroll — overflow clipped the More menu that
+     opens above the composer (FIX13 seam, ref4 Tune unreachable). */
+  .composer-wrap{padding-inline:var(--space-8) calc(var(--space-8) + 8px);}
   .composer{max-width:calc(var(--chat-max-w) - var(--space-8) * 2);
     padding:var(--space-4);}
   .composer-textarea{padding:var(--space-2) var(--space-4);}

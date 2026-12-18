@@ -61,7 +61,7 @@ def test_one_message_reading_size_and_document_headings():
             in SECTION)
     assert "max-width:min(75%,40rem);" in SECTION
     # h2 measured 32px over a 16px body.
-    assert ".assistant-response h2{font-size:1.375rem;}" in SECTION
+    assert ".assistant-response h2{font-size:var(--text-chat-h2);}" in SECTION  # tokenised FIX13 seam, same 1.375rem
     assert ".assistant-response h1{font-size:var(--text-chat-h1);}" in SECTION  # tokenised FIX13 seam, same 1.625rem
 
 

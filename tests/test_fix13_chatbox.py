@@ -73,6 +73,16 @@ def test_reference_sizes_for_small_chrome():
         in SECTION
 
 
+def test_more_menu_not_clipped_by_composer_wrap():
+    # Seam: overflow-y:scroll gutter trick clipped the More menu
+    # opening above the composer (Tune unreachable, ref4). The gutter
+    # is a padding reserve now; no overflow on the wrap.
+    assert ".composer-wrap{padding-inline:var(--space-8) " \
+        "calc(var(--space-8) + 8px);}" in SECTION
+    assert ".composer-wrap{padding-inline:var(--space-8);" \
+        "overflow-y:scroll" not in SECTION
+
+
 def test_first_load_budget():
     import_re = re.compile(
         r"(?:^|\n)\s*import\s+(?:[^'\"]*?\sfrom\s*)?['\"](\.[^'\"]+)['\"]"
