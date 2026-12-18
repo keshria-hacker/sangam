@@ -44,13 +44,14 @@ from backend.failure_modes import (
 from backend.models import AgentRun, Project
 from backend.project_access import lock_owned_project
 from backend.single_call_once import (
+    CrossLoopLock,
     KeyedIn,
     PreEffectRefusal,
     rollback_on_error,
     run_create_once,
 )
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -59,6 +60,9 @@ from .common import router
 _GRILL_SESSIONS: dict[str, dict] = {}
 _DIAGNOSE_SESSIONS: dict[str, dict] = {}
 _MAX_SESSIONS = 512
+# P51-AUTO-AGENT: serialises session check+mutate across loops
+# (threaded clients); sessions are in-process by design.
+_SESSION_LOCK = CrossLoopLock()
 
 
 def _remember_session(store: dict, session_id: str, entry: dict) -> None:
@@ -88,12 +92,13 @@ def _get_session(store: dict, session_id: str, user_id: str, project_id: str):
 # Grill
 # ---------------------------------------------------------------------------
 
-class GrillStartIn(BaseModel):
+class GrillStartIn(KeyedIn):
     topic: str = Field(min_length=1, max_length=500)
 
 
-class GrillAnswerIn(BaseModel):
+class GrillAnswerIn(KeyedIn):
     answer: str = Field(min_length=1, max_length=5000)
+    expected_rounds: int | None = Field(default=None, ge=0)
     terms: list[dict] = Field(default_factory=list)
     decision: str | None = None
     alternatives: list[str] = Field(default_factory=list)
@@ -109,10 +114,26 @@ async def start_grill(project_id: str, payload: GrillStartIn,
     """Start a grill interview on a topic. Returns the first question
     and the hard round cap (10, D-P54-1)."""
     await _owned_project(db, user.id, project_id)
-    session = GrillSession(topic=payload.topic.strip())
-    _remember_session(_GRILL_SESSIONS, session.id, {
-        "user_id": user.id, "project_id": project_id, "session": session})
-    return session.to_dict()
+    shown_once: dict = {}
+
+    async def _produce():
+        session = GrillSession(topic=payload.topic.strip())
+        _remember_session(_GRILL_SESSIONS, session.id, {
+            "user_id": user.id, "project_id": project_id,
+            "session": session})
+        out = session.to_dict()
+        shown_once.update(out)
+        return out
+
+    # P51-AUTO-AGENT: one intent per start — a retry used to
+    # mint a second orphan session. Topic rides shown_once;
+    # the stored replay is secret-scrubbed.
+    return await run_create_once(
+        user.id, scope=f"project-grill-start:{project_id}",
+        label="grill start", kind="project",
+        key=payload.idempotency_key,
+        produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
 
 
 @router.get("/projects/{project_id}/grill/{session_id}")
@@ -130,16 +151,45 @@ async def answer_grill(project_id: str, session_id: str, payload: GrillAnswerIn,
     """Answer the current grill question; returns the next question
     (null when the interview is complete or capped)."""
     await _owned_project(db, user.id, project_id)
-    session = _get_session(_GRILL_SESSIONS, session_id, user.id, project_id)
-    try:
-        terms = [t for t in payload.terms if isinstance(t, dict)]
-        session.answer(payload.answer, terms=terms,
-                       decision=payload.decision,
-                       alternatives=payload.alternatives,
-                       follow_up=payload.follow_up)
-    except FailureModeError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return session.to_dict()
+    shown_once: dict = {}
+
+    async def _produce():
+        # P51-AUTO-AGENT: round CAS under the session lock —
+        # concurrent different-intent answers to the same round
+        # land exactly one; a same-intent retry replays instead
+        # of answering the next question with the old answer.
+        async with _SESSION_LOCK:
+            try:
+                session = _get_session(
+                    _GRILL_SESSIONS, session_id, user.id, project_id)
+            except HTTPException as exc:
+                raise PreEffectRefusal(
+                    exc.status_code, exc.detail) from exc
+            if payload.expected_rounds is not None \
+                    and payload.expected_rounds != session.rounds_used:
+                raise PreEffectRefusal(
+                    409, "This grill has moved on — reload it "
+                         "before answering.")
+            try:
+                terms = [t for t in payload.terms
+                         if isinstance(t, dict)]
+                session.answer(payload.answer, terms=terms,
+                               decision=payload.decision,
+                               alternatives=payload.alternatives,
+                               follow_up=payload.follow_up)
+            except FailureModeError as exc:
+                raise PreEffectRefusal(409, str(exc)) from exc
+            out = session.to_dict()
+            shown_once.update(out)
+            return out
+
+    return await run_create_once(
+        user.id,
+        scope=f"project-grill-answer:{project_id}:{session_id}",
+        label="grill answer", kind="project",
+        key=payload.idempotency_key,
+        produce=rollback_on_error(db, _produce),
+        shown_once=shown_once, status_code=200)
 
 
 @router.post("/projects/{project_id}/grill/{session_id}/finish")
@@ -200,6 +250,7 @@ async def finish_grill(project_id: str, session_id: str,
 class GlossaryPutIn(KeyedIn):
     terms: list[dict] | None = None
     markdown: str | None = None
+    expected_version: int | None = Field(default=None, ge=0)
 
 
 @router.get("/projects/{project_id}/glossary")
@@ -251,6 +302,17 @@ async def put_glossary(project_id: str, payload: GlossaryPutIn,
             await lock_owned_project(db, project_id, user.id)
         except HTTPException as exc:
             raise PreEffectRefusal(exc.status_code, exc.detail) from exc
+        # P51-AUTO-AGENT: expected-version CAS inside produce
+        # under the project lock — a stale editor refuses plainly
+        # (intent released) instead of silently overwriting the
+        # newer glossary; the winning intent replays stored.
+        if payload.expected_version is not None:
+            _, current, _ = await load_project_artifact_text(
+                db, user.id, project_id, "GLOSSARY.md")
+            if payload.expected_version != current:
+                raise PreEffectRefusal(
+                    409, "The glossary has changed since you "
+                         "loaded it — reload before saving.")
         art, version = await save_project_glossary(
             db, user.id, project_id, glossary)
         await db.commit()
@@ -271,13 +333,14 @@ async def put_glossary(project_id: str, payload: GlossaryPutIn,
 # Diagnosing bugs
 # ---------------------------------------------------------------------------
 
-class DiagnoseStartIn(BaseModel):
+class DiagnoseStartIn(KeyedIn):
     bug: str = Field(min_length=1, max_length=2000)
 
 
-class DiagnoseAdvanceIn(BaseModel):
+class DiagnoseAdvanceIn(KeyedIn):
     phase: str = Field(min_length=1, max_length=32)
     evidence: dict = Field(default_factory=dict)
+    expected_phase: str | None = Field(default=None, max_length=32)
 
 
 @router.post("/projects/{project_id}/diagnose", status_code=201)
@@ -288,10 +351,24 @@ async def start_diagnose(project_id: str, payload: DiagnoseStartIn,
     reproduce → minimise → hypothesise → instrument → fix →
     regression-test (D-P54-3)."""
     await _owned_project(db, user.id, project_id)
-    session = DiagnosingBugsSession(bug=payload.bug.strip())
-    _remember_session(_DIAGNOSE_SESSIONS, session.id, {
-        "user_id": user.id, "project_id": project_id, "session": session})
-    return session.to_dict()
+    shown_once: dict = {}
+
+    async def _produce():
+        session = DiagnosingBugsSession(bug=payload.bug.strip())
+        _remember_session(_DIAGNOSE_SESSIONS, session.id, {
+            "user_id": user.id, "project_id": project_id,
+            "session": session})
+        out = session.to_dict()
+        shown_once.update(out)
+        return out
+
+    # P51-AUTO-AGENT: one intent per start (grill sibling).
+    return await run_create_once(
+        user.id, scope=f"project-diagnose-start:{project_id}",
+        label="diagnose start", kind="project",
+        key=payload.idempotency_key,
+        produce=rollback_on_error(db, _produce),
+        shown_once=shown_once)
 
 
 @router.get("/projects/{project_id}/diagnose/{session_id}")
@@ -310,14 +387,43 @@ async def advance_diagnose(project_id: str, session_id: str, payload: DiagnoseAd
     step that never went red, a fix before a red reproduction, and a
     regression step that did not pass are all rejected (409)."""
     await _owned_project(db, user.id, project_id)
-    session = _get_session(_DIAGNOSE_SESSIONS, session_id, user.id, project_id)
     if payload.phase not in DIAGNOSE_PHASES:
         raise HTTPException(status_code=422,
                             detail=f"Unknown diagnose phase {payload.phase!r}.")
-    try:
-        return session.advance(payload.phase, evidence=payload.evidence)
-    except FailureModeError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    shown_once: dict = {}
+
+    async def _produce():
+        # P51-AUTO-AGENT: phase CAS under the session lock; a
+        # same-intent retry replays the recorded phase instead
+        # of 409-ing as out-of-order, and evidence rides
+        # shown_once so the stored replay is secret-scrubbed.
+        async with _SESSION_LOCK:
+            try:
+                session = _get_session(
+                    _DIAGNOSE_SESSIONS, session_id, user.id, project_id)
+            except HTTPException as exc:
+                raise PreEffectRefusal(
+                    exc.status_code, exc.detail) from exc
+            if payload.expected_phase is not None \
+                    and payload.expected_phase != session.current_phase:
+                raise PreEffectRefusal(
+                    409, "This diagnosis has moved on — reload "
+                         "it before advancing.")
+            try:
+                out = session.advance(
+                    payload.phase, evidence=payload.evidence)
+            except FailureModeError as exc:
+                raise PreEffectRefusal(409, str(exc)) from exc
+            shown_once.update(out)
+            return out
+
+    return await run_create_once(
+        user.id,
+        scope=f"project-diagnose-advance:{project_id}:{session_id}",
+        label="diagnose advance", kind="project",
+        key=payload.idempotency_key,
+        produce=rollback_on_error(db, _produce),
+        shown_once=shown_once, status_code=200)
 
 
 # ---------------------------------------------------------------------------

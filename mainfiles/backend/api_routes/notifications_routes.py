@@ -38,8 +38,14 @@ def _note_out(note: Notification) -> dict:
 @router.get("/notifications")
 async def list_notifications(unread_only: bool = False, limit: int = 50,
                              db: AsyncSession = Depends(get_db),
-                             user=Depends(get_current_user)):
-    """List the caller's scheduled-task notifications, newest first."""
+                             user=Depends(get_current_user),
+                             request: Request = None):
+    """List the caller's scheduled-task notifications, newest first.
+
+    FIX2-PERF: reopening the bell re-downloaded the whole inbox
+    (50 rows) even when nothing changed; the answer now revalidates
+    by ETag (304/0 B unchanged, full body in the same response when
+    anything changed — freshness unchanged, P40 pattern)."""
     limit = max(1, min(int(limit or 50), 200))
     query = select(Notification).where(Notification.user_id == user.id)
     if unread_only:
@@ -47,7 +53,8 @@ async def list_notifications(unread_only: bool = False, limit: int = 50,
     rows = (await db.execute(
         query.order_by(desc(Notification.created_at)).limit(limit)
     )).scalars().all()
-    return {"notifications": [_note_out(r) for r in rows]}
+    return conditional_json(
+        request, {"notifications": [_note_out(r) for r in rows]})
 
 
 @router.post("/notifications/{note_id}/read")
@@ -368,8 +375,11 @@ async def night_report(night_date: str = "",
     (default the most recent night with tasks)."""
     from ..night import morning_report
 
-    payload = await morning_report(db, user_id=user.id,
-                                   night_date=night_date)
+    try:
+        payload = await morning_report(db, user_id=user.id,
+                                       night_date=night_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     await db.commit()
     return {"ok": True, "report": payload}
 

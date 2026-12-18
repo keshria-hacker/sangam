@@ -4,6 +4,7 @@ Ollama provider - local models with native streaming.
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -38,16 +39,227 @@ _ollama_last_start_attempt = 0.0
 _OLLAMA_START_RETRY_SECONDS = 60.0
 OLLAMA_SAMPLING_PARAMETERS = ("top_p", "top_k", "repeat_penalty", "seed")  # P8-MISC-1 deterministic seed
 
+# P51-FIX (owner laptop 2026-12-17): a tiny local model took 47 s to
+# answer "hi" — cold load + prompt evaluation on a weak laptop, then
+# Ollama unloaded it after its 5-minute default so the next message
+# paid the cold load again. Fixes, all measured with qwen2.5:0.5b:
+# keep the model resident 30 min, preload it when selected (empty
+# request, single-flight), and use a small stable context for tiny
+# models (a changing num_ctx forces a reload, so tiers only grow).
+OLLAMA_KEEP_ALIVE = "30m"
+_preload_tasks: dict[str, asyncio.Task] = {}
+_preload_last: dict[str, float] = {}
+_ctx_tier_by_model: dict[str, int] = {}
+_SIZE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*([bm])\b", re.IGNORECASE)
+
+
+def ollama_model_size_b(model_name: str) -> float | None:
+    """Parameter size in billions from a name like smollm2:360m."""
+    match = None
+    for match in _SIZE_RE.finditer(model_name or ""):
+        pass
+    if match is None:
+        return None
+    value = float(match.group(1))
+    return value / 1000.0 if match.group(2).lower() == "m" else value
+
+
+def ollama_num_ctx(model_name: str, messages: list[dict],
+                   max_tokens: int | None = None) -> int:
+    """Stable context tier: enough for the prompt, small for tiny
+    models, and never shrinking within a process (Ollama reloads the
+    model when num_ctx changes, so shrinking would re-pay cold load).
+    """
+    chars = sum(len(str(m.get("content") or "")) for m in messages or [])
+    needed = chars // 3 + 256 + (max_tokens or 512)
+    size = ollama_model_size_b(model_name)
+    cap = 8192 if size is not None and size <= 2.0 else 32768
+    # Floor 4096 = Ollama's own default and the preload tier, so
+    # the first real message never reloads for a context change.
+    tier = 4096
+    while tier < min(cap, needed) and tier < cap:
+        tier *= 2
+    tier = min(tier, cap)
+    previous = _ctx_tier_by_model.get(model_name, 0)
+    tier = max(tier, previous)
+    _ctx_tier_by_model[model_name] = tier
+    return tier
+
+
+_TOOL_INTENT_WORDS = frozenset({
+    "create", "make", "open", "search", "find", "list", "show", "run",
+    "delete", "remove", "edit", "write", "read", "send", "book",
+    "schedule", "remind", "note", "task", "calendar", "email",
+    "file", "image", "draw", "generate", "download", "upload",
+    "check", "save", "add", "update", "cancel", "play", "convert",
+    # FIX7-BB (live mini-model test): "Use the calculator tool to
+    # compute 17*24" matched no intent word, so tools were stripped
+    # from an explicit tool request and the model answered from
+    # memory. Calculation/tool/automation words keep the loop.
+    "calculate", "calculator", "compute", "multiply", "divide",
+    "subtract", "tool", "tools", "undo", "automation", "workflow",
+})
+
+
+def tiny_local_plain_chat(model_name: str, prompt: str) -> bool:
+    """True when a tiny local model should answer directly, without
+    the agent/tool loop. Measured: the tool loop adds a second
+    model call (~230 prompt tokens of tool schemas) before the
+    answer, doubling first-token time for a plain "hi" on a weak
+    laptop. Short prompts with any tool-intent word keep tools."""
+    size = ollama_model_size_b(model_name)
+    if size is None or size > 2.0:
+        return False
+    text = (prompt or "").strip()
+    if len(text) > 80:
+        return False
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    return not (words & _TOOL_INTENT_WORDS)
+
+
+async def preload_ollama_model(model_name: str) -> bool:
+    """Load a local model into memory now (empty request), so the
+    first real message does not pay the cold load. Best-effort."""
+    name = (model_name or "").removeprefix("ollama::").removeprefix("ollama/")
+    if not name:
+        return False
+    await _try_start_ollama()
+    try:
+        async with async_client(timeout=httpx.Timeout(120.0, connect=5.0)) as client:
+            response = await client.post(
+                f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat",
+                json={"model": name, "messages": [], "stream": False,
+                      "keep_alive": OLLAMA_KEEP_ALIVE,
+                      "options": {"num_ctx": ollama_num_ctx(name, [])}},
+            )
+            response.raise_for_status()
+        return True
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
+def schedule_ollama_preload(model_name: str) -> bool:
+    """Fire-and-forget preload, single-flight with a 60 s cooldown
+    per model so model-picker browsing cannot thrash the laptop.
+
+    FIX6-SPEED: a *failed* preload (Ollama not up yet at app open)
+    clears its cooldown, so the next trigger — picker open, model
+    select, first message path — retries at once instead of being
+    blocked for the full 60 s by a failure that may already have
+    healed. A successful preload keeps the cooldown."""
+    name = (model_name or "").removeprefix("ollama::").removeprefix("ollama/")
+    if not name:
+        return False
+    now = time.monotonic()
+    task = _preload_tasks.get(name)
+    if task is not None and not task.done():
+        return False
+    if now - _preload_last.get(name, 0.0) < 60.0:
+        return False
+    _preload_last[name] = now
+    try:
+        task = asyncio.get_running_loop().create_task(
+            preload_ollama_model(name))
+    except RuntimeError:
+        return False
+    _preload_tasks[name] = task
+
+    def _clear_cooldown_on_failure(done: asyncio.Task, _name: str = name) -> None:
+        if done.cancelled() or done.exception() is not None or not done.result():
+            _preload_last.pop(_name, None)
+
+    task.add_done_callback(_clear_cooldown_on_failure)
+    return True
+
+
+def saved_default_ollama_model(settings_json: object) -> str | None:
+    """The installed-model name from a saved ``defaultModel``
+    setting, or None for cloud/empty/malformed defaults."""
+    if not isinstance(settings_json, str) or not settings_json:
+        return None
+    try:
+        blob = json.loads(settings_json)
+    except (ValueError, RecursionError):
+        return None
+    saved = str(blob.get("defaultModel") or "") if isinstance(blob, dict) else ""
+    for prefix in ("ollama::ollama/", "ollama/"):
+        if saved.startswith(prefix) and saved[len(prefix):]:
+            return saved[len(prefix):]
+    return None
+
+
+async def warm_saved_default_local_model() -> bool:
+    """FIX6-SPEED: preload the saved default local model at backend
+    startup — before the browser opens, let alone sign-in and the
+    catalogue probe. The frontend already warms on app open
+    (FIX5-SPEED), but that is a full page load later than the
+    launcher starting this backend, and cold load is seconds on a
+    weak laptop. Only the model the user actually saved as default
+    is warmed (never a guess), only when Ollama lists it installed,
+    single-flight via schedule_ollama_preload. Best-effort."""
+    try:
+        from sqlalchemy import select
+
+        from ..database import AsyncSessionLocal
+        from ..models import UserPreference
+        from .model_discovery import fetch_ollama_models
+
+        async with AsyncSessionLocal() as session:
+            rows = (await session.execute(
+                select(UserPreference.settings_json))).scalars().all()
+        names = {name for row in rows
+                 if (name := saved_default_ollama_model(row))}
+        if not names:
+            return False
+        installed = {
+            m.litellm_id.removeprefix("ollama/")
+            for m in await fetch_ollama_models()
+        }
+        warmed = False
+        for name in sorted(names & installed):
+            warmed = schedule_ollama_preload(name) or warmed
+        return warmed
+    except Exception:  # noqa: BLE001 — warm-up never breaks startup
+        return False
+
+
+# FIX3-PERF: /api/show metadata (capabilities/thinking options) is
+# static for an installed model, yet every GET /models (boot + each
+# picker open) re-POSTed it once per installed model, and the chat
+# reasoning path re-POSTed it per message. Successful non-empty
+# documents are cached 120 s per (base_url, model); failures are
+# never cached, so a model pulled or Ollama restarted mid-session is
+# picked up on the next call after at most the TTL. Bounded: the
+# cache clears rather than growing past 64 models.
+_DETAILS_CACHE_TTL_SECONDS = 120.0
+_DETAILS_CACHE_MAX = 64
+_details_cache: dict[tuple[str, str], tuple[float, dict]] = {}
+
+
+def reset_model_details_cache() -> None:
+    """Forget cached /api/show documents (tests; model swaps)."""
+    _details_cache.clear()
+
 
 async def read_model_details(client: httpx.AsyncClient, base_url: str, model: str) -> dict:
     """Read capability metadata for one installed model."""
+    key = (base_url, model)
+    cached = _details_cache.get(key)
+    if cached is not None and time.monotonic() - cached[0] < _DETAILS_CACHE_TTL_SECONDS:
+        return dict(cached[1])
     try:
         response = await client.post(f"{base_url}/api/show", json={"model": model})
         response.raise_for_status()
         document = response.json()
     except (httpx.HTTPError, ValueError):
         return {}
-    return document if isinstance(document, dict) else {}
+    if not isinstance(document, dict):
+        return {}
+    if document:
+        if len(_details_cache) >= _DETAILS_CACHE_MAX:
+            _details_cache.clear()
+        _details_cache[key] = (time.monotonic(), document)
+    return dict(document)
 
 
 def thinking_options(document: dict) -> dict[str, str | bool]:
@@ -307,12 +519,21 @@ class OllamaProvider(BaseProvider):
             "model": model_name,
             "messages": _native_messages(messages),
             "stream": True,
+            "keep_alive": OLLAMA_KEEP_ALIVE,
         }
-        options = {}
+        tool_chars = len(json.dumps(kwargs.get("tools") or []))
+        options = {"num_ctx": ollama_num_ctx(
+            model_name,
+            [*messages, {"content": "x" * tool_chars}], max_tokens)}
         if temperature is not None:
             options["temperature"] = temperature
         if max_tokens is not None:
             options["num_predict"] = max_tokens
+        elif (ollama_model_size_b(model_name) or 99) <= 2.0:
+            # Tiny models ramble: an uncapped reply at ~15 tok/s on a
+            # weak laptop runs for a minute. 512 tokens is plenty for
+            # a chat reply; an explicit Tune limit still wins above.
+            options["num_predict"] = 512
         sampling = kwargs.get("sampling") or {}
         options.update({field: sampling[field] for field in OLLAMA_SAMPLING_PARAMETERS if field in sampling})
         if options:

@@ -100,5 +100,5 @@ def test_attachment_remove_named_and_load_errors_offer_retry():
     assert "data-draft-retry" in email
     # Loading lines in these lists announce themselves.
     assert 'role="status">Loading notebooks' in nb
-    assert 'role="status">Loading notes' in notes
+    assert "'Loading notes…'" in notes  # skeleton label -> sr-only role=status
     assert 'role="status">Loading drafts' in email

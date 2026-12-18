@@ -1,6 +1,6 @@
 # Operator runbook — running Sangam
 
-**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-17 (Phase 49 complete: 30 feature tabs, 1,352 `/api` routes, 111 route modules, 71 Alembic revisions, 188 tables, 686 test files (680 top-level), 179 settings, first-load 452,642 B gz; Phase 44 pushed 2026-12-17 remote `805c5ee4`, pulled and retested on the owner's laptop; Phase 45–49 local only; QR pairing works on a real phone, mobile-quality + laptop chat retests pending; §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS); §10 GitHub snapshot-push/approval-card explanation added 2026-12-16 (Phase 34 P34-DOCS). Every command below
+**Written:** 2026-12-07 (stabilisation batch 13, D-STAB13-11). **Updated:** 2026-12-08 (Phase 2D batch FIN-9, final pass — §0 stable-version row, §8 theme troubleshooting); counts refreshed 2026-12-17 (Phase 51 complete: 30 feature tabs, 1,352 `/api` routes, 111 route modules, 75 Alembic revisions, 188 tables, 693 test files (687 top-level), 181 settings, 94 tools, first-load 426,415 B gz; Phase 44 pushed 2026-12-17 remote `805c5ee4`, pulled and retested on the owner's laptop; Phase 45–51 local only; phases stopped for now by owner order — fix-and-perfect only; QR pairing works on a real phone, mobile-quality + laptop chat retests pending; §9 Windows laptop guidance added 2026-12-15 (Phase 24 P24-DOCS), cold-open/QR-state steps refreshed 2026-12-16 (Phase 31 P31-DOCS); §10 GitHub snapshot-push/approval-card explanation added 2026-12-16 (Phase 34 P34-DOCS). Every command below
 was verified against the code this session (`--help` output, module docstrings,
 and the route/handler code cited). This is the single "operating Sangam" doc:
 backup/restore, quarantine, adoption, retention clocks, the orphan-chunk sweep,
@@ -157,8 +157,8 @@ reverse SQL, preconditions) is `docs/planning/ROLLBACK_PLAN.md` §1.1.
 - The live schema path is startup migration: `init_db` runs
   `Base.metadata.create_all`, then `_add_missing_columns` (ALTERs) and
   `_rebuild_provider_keys_pk`. Startup never runs Alembic.
-- The Alembic chain (`mainfiles/backend/migrations/versions/`, 71 revisions,
-  single head `p48night1a2b3`) is a verified mirror of the same schema (188 tables).
+- The Alembic chain (`mainfiles/backend/migrations/versions/`, 75 revisions,
+  single head `f7sec1a2b3c4`) is a verified mirror of the same schema (188 tables).
   `alembic upgrade head` on an empty database must produce exactly the
   `create_all` schema; `alembic stamp head` is the documented way to adopt
   Alembic tracking for a database built by `create_all`.

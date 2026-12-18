@@ -36,7 +36,12 @@ def test_switch_checkboxes_have_accessible_names():
 
 
 def test_mobile_tab_close_hit_area_does_not_inflate_tab():
-    assert ".tab .tab-close{min-width:44px; min-height:44px;}" not in CSS
+    # FIX3-SCREENS-SMOOTH supersedes the halo-only approach: the
+    # ::after hit area was clipped by the strip's overflow, leaving
+    # a measured 40px tall target on phones. The tab itself already
+    # carries a 44px coarse floor, so a real 44px close fits inside
+    # it (probe_fix3_screens measures tab + strip heights).
+    assert ".tab .tab-close{width:44px;height:44px;min-width:44px;min-height:44px;}" in CSS
     assert ".tab .tab-close::after{content:\"\"; position:absolute; inset:-12px;}" in CSS
 
 

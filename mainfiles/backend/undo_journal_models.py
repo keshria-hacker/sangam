@@ -15,10 +15,13 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Index, String, Text
+from sqlalchemy import Index
+from .tolerant_types import TolerantString as String  # FIX4-REL
+from .tolerant_types import TolerantText as Text  # FIX4-REL
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .tolerant_types import TolerantDateTime as DateTime  # FIX3-REL
 
 
 def _new_id() -> str:
@@ -66,5 +69,9 @@ class UndoJournalEntry(Base):
     undone_via: Mapped[str] = mapped_column(String(16), default="")
     error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    # FIX3-CHAT: claim/transition time, so an undo orphaned by a dead
+    # process (stuck "undoing") can be recovered instead of lost.
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime,
+                                                       nullable=True)
     undone_at: Mapped[datetime | None] = mapped_column(DateTime,
                                                        nullable=True)

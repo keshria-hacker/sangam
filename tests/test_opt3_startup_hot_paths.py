@@ -51,7 +51,7 @@ async def client(tmp_path):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     app = create_app()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+    async with AsyncClient(transport=ASGITransport(app=app, client=("127.0.0.1", 50000)), base_url="http://127.0.0.1") as ac:
         yield ac
     await engine.dispose()
 
@@ -200,8 +200,8 @@ async def test_startup_serves_health_within_budget(tmp_path):
     started = time.perf_counter()
     async with app.router.lifespan_context(app):
         lifespan_ms = (time.perf_counter() - started) * 1000
-        transport = ASGITransport(app=app)
-        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        transport = ASGITransport(app=app, client=("127.0.0.1", 50000))
+        async with AsyncClient(transport=transport, base_url="http://127.0.0.1") as ac:  # FIX5-SEC detailed health loopback-only
             t0 = time.perf_counter()
             first = await ac.get("/health")
             first_ms = (time.perf_counter() - t0) * 1000

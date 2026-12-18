@@ -188,6 +188,14 @@ def import_mermaid(content: str) -> dict:
 def import_drawio(content: str) -> dict:
     """Parse .drawio XML (stdlib xml) -> flowchart. Best-effort."""
     warnings = ["Draw.io import is best-effort: only basic shapes and connectors are converted."]
+    # FIX4-SEC: ENTITY refusal parity with diagram_import — a real
+    # draw.io file never needs entity declarations, and refusing
+    # them removes the expansion surface instead of relying only
+    # on expat's amplification limit.
+    if "<!ENTITY" in (content or ""):
+        return {"mermaid": "flowchart TD\n", "warnings": warnings + [
+            "Draw.io XML with <!ENTITY declarations is refused "
+            "(entity expansion)."]}
     try:
         root = ET.fromstring(content)
     except ET.ParseError as exc:

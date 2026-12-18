@@ -238,7 +238,8 @@ async def export_diagram_svg_endpoint(payload: DiagramExportIrIn, user=Depends(g
     return Response(
         content=svg,
         media_type="image/svg+xml",
-        headers={"Content-Disposition": 'attachment; filename="diagram.svg"'},
+        headers={"Content-Disposition": 'attachment; filename="diagram.svg"',
+                 "Cache-Control": "private, no-store"},
     )
 
 
@@ -256,7 +257,8 @@ async def export_diagram_png_endpoint(payload: DiagramExportIrIn, user=Depends(g
     return Response(
         content=png,
         media_type="image/png",
-        headers={"Content-Disposition": 'attachment; filename="diagram.png"'},
+        headers={"Content-Disposition": 'attachment; filename="diagram.png"',
+                 "Cache-Control": "private, no-store"},
     )
 
 

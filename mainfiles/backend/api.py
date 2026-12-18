@@ -117,6 +117,7 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     gotify_models,  # P40-PERF: tables (was via gotify)
     habit_models,  # P37-PERF: habits tables (was via everyday, 348 KB)
     hook_models,  # P40-PERF: tables (was via hook_monitor)
+    hooks,  # FIX6: agent_approvals table (was via tools executor)
     hunt_models,  # P38-PERF: hunt tables (was via hunt_campaign)
     kb_sync_models,  # P41-PERF: tables (was via kb_sync)
     lan_pairing,
@@ -133,6 +134,7 @@ from . import (  # noqa: F401, I001 — registration order is load-bearing
     run_snapshot_models,  # P40-PERF: tables (was via run_file_snapshots)
     run_guardrail_models,  # P38-PERF: guardrail tables (was transitive via team_pipeline)
     run_memory_models,  # P39-PERF: run-memory tables (was via run_memory)
+    security_guardrails,  # FIX6: security_* tables (was via notifications)
     spec_chain_models,  # P39-PERF: spec-chain tables (was via spec_chain)
     team_mailbox_models,  # P39-PERF: mailbox tables (was via team_mailbox)
     team_pipeline_models,  # P38-PERF: team tables (was via team_pipeline)
@@ -821,7 +823,11 @@ if not _lazy_routes_enabled():
 # shared router so it is served (and authenticated) like /system/*.
 from .doctor import router as _doctor_router
 
-router.include_router(_doctor_router)
+# FIX7 seam: idempotent — a reload of this module (tests do) must
+# not include the doctor router on the shared router twice.
+if not getattr(router, "_doctor_included", False):
+    router.include_router(_doctor_router)
+    router._doctor_included = True  # type: ignore[attr-defined]
 # P29-PERF lazy route module (see lazy_routes.py); eager if
 # SANGAM_LAZY_ROUTES=0. Re-exported names resolve through
 # __getattr__ below, loading the module on first access.

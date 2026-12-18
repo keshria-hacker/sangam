@@ -129,6 +129,7 @@ export async function renderKnowledgeTab(bodyEl) {
         </label>
       </div>
       <p class="settings-hint kn-mcp-link" id="knMcp"></p>
+      <div class="kn-tabs-reserve" aria-hidden="true"></div>
       <div class="kn-graph-row">
         <div class="kn-graph-wrap">
           <div class="kn-graph-controls">
@@ -333,6 +334,7 @@ export async function renderKnowledgeTab(bodyEl) {
         ${ordered.filter((s) => s.group === 'more').map(tabBtn).join('')}
       </div>
       <div id="knSubBody"></div>`;
+  bodyEl.querySelector('.kn-tabs-reserve')?.remove();
   bodyEl.querySelector('#knMcp').insertAdjacentHTML('afterend', tabListHTML);
   const subBody = bodyEl.querySelector('#knSubBody');
   const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'knsection', show);
@@ -463,22 +465,22 @@ export async function renderKnowledgeTab(bodyEl) {
   panel('crawl').append(crawlSection);
   const filesPanel = panel('files');
   const filesMount = document.createElement('div');
-  filesMount.setAttribute('data-kn-mount', '');
+  filesMount.setAttribute('data-kn-mount', 'files');
   filesPanel.append(filesMount, retrieveSection, ingestSection);
   const researchMount = document.createElement('div');
-  researchMount.setAttribute('data-kn-mount', '');
+  researchMount.setAttribute('data-kn-mount', 'research');
   // D-POL-3 (R-04): one research form — renderResearchWorkspace mounts
   // into researchMount below; the old inline "Start a research report"
   // form that used to sit above it is deleted.
   panel('research').append(researchMount);
   const projectsMount = document.createElement('div');
-  projectsMount.setAttribute('data-kn-mount', '');
+  projectsMount.setAttribute('data-kn-mount', 'projects');
   panel('projects').append(projectsMount);
   const learningsMount = document.createElement('div');
-  learningsMount.setAttribute('data-kn-mount', '');
+  learningsMount.setAttribute('data-kn-mount', 'learnings');
   panel('learnings').append(learningsMount);
   const syncMount = document.createElement('div');
-  syncMount.setAttribute('data-kn-mount', '');
+  syncMount.setAttribute('data-kn-mount', 'sync');
   panel('sync').append(syncMount);
 
   // REF-6: section activator for palette/aliases/deep links. 'study' is
@@ -611,6 +613,11 @@ export async function renderKnowledgeTab(bodyEl) {
     const status = bodyEl.querySelector('#knPinStatus');
     const text = input.value.trim();
     if (!text) { status.textContent = 'Enter a fact to pin.'; input.focus(); return; }
+    // FIX7-SCREENS: one pin in flight — a double Enter/tap created
+    // the same pinned fact twice.
+    const pinBtn = event.target.querySelector('[type="submit"]');
+    if (pinBtn?.disabled) return;
+    if (pinBtn) pinBtn.disabled = true;
     status.textContent = 'Pinning fact…';
     try {
       const res = await apiFetch('/memory', {
@@ -626,6 +633,8 @@ export async function renderKnowledgeTab(bodyEl) {
       loadMemories(bodyEl);
     } catch (err) {
       status.textContent = `Could not pin fact: ${err.message}`;
+    } finally {
+      if (pinBtn) pinBtn.disabled = false;
     }
   });
   // R-18: the export description lives on the Export button it describes.

@@ -362,7 +362,7 @@ class AuthUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(auth_cookie_call.kwargs["key"], "sangam_session")
         self.assertEqual(auth_cookie_call.kwargs["value"], token_out.access_token)
         self.assertTrue(auth_cookie_call.kwargs["httponly"])
-        self.assertEqual(auth_cookie_call.kwargs["samesite"], "lax")
+        self.assertEqual(auth_cookie_call.kwargs["samesite"], "strict")  # FIX6-SEC
 
         csrf_cookie_call = mock_response.set_cookie.call_args_list[1]
         self.assertEqual(csrf_cookie_call.kwargs["key"], "sangam_csrf")
@@ -1817,6 +1817,11 @@ class LogoutTests(unittest.TestCase):
         asyncio.run(test())
 
 
+class _FakeRequest:
+    headers = {}
+    cookies = {}
+
+
 class AuthStatusTestsCoverage(unittest.TestCase):
     """Tests for auth_status endpoint (line 182)."""
 
@@ -1830,7 +1835,7 @@ class AuthStatusTestsCoverage(unittest.TestCase):
         mock_db.scalar = AsyncMock(return_value=0)
 
         async def test():
-            result = await auth_status(mock_db)
+            result = await auth_status(_FakeRequest(), mock_db)  # FIX7-SUBMIT signature
             self.assertTrue(result.registration_open)
 
         asyncio.run(test())
@@ -1845,7 +1850,7 @@ class AuthStatusTestsCoverage(unittest.TestCase):
         mock_db.scalar = AsyncMock(return_value=1)
 
         async def test():
-            result = await auth_status(mock_db)
+            result = await auth_status(_FakeRequest(), mock_db)  # FIX7-SUBMIT signature
             self.assertFalse(result.registration_open)
 
         asyncio.run(test())

@@ -42,6 +42,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import secrets
 import socket
 import threading
@@ -49,12 +50,14 @@ import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import DateTime, Integer, String
+from .tolerant_types import TolerantString as String  # FIX4-REL
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .config import BASE_DIR
 from .database import Base
 from .token_hash import hash_token
+from .tolerant_types import TolerantDateTime as DateTime  # FIX3-REL
+from .tolerant_types import TolerantInteger as Integer  # FIX3-REL
 
 PAIRING_CODE_TTL = timedelta(minutes=5)
 DEVICE_TOKEN_TTL = timedelta(days=90)
@@ -680,6 +683,236 @@ def is_loopback_host(host: str | None) -> bool:
     return host in ("localhost", "::1", "testclient") or host.startswith("127.")
 
 
+def _host_header_name(host_header: str | None) -> str:
+    """Hostname part of a Host header (port/brackets stripped)."""
+    host = (host_header or "").strip().lower()
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+    return host.split(":", 1)[0].strip("[]")
+
+
+def is_trusted_loopback(client_host: str | None,
+                        host_header: str | None) -> bool:
+    """True only for a loopback peer naming a loopback host.
+
+    FIX5-SEC: client IP alone is not enough for the developer /
+    recovery surfaces (docs, detailed health, dev reset token).
+    A DNS-rebinding site resolves to 127.0.0.1, so its requests
+    arrive from a loopback peer — but the Host header still names
+    the attacker's domain. Requiring both closes that read path
+    while the owner on the laptop (127.0.0.1 / localhost) is
+    unaffected. A missing Host header is not trusted.
+    "testserver" is TestClient's synthetic Host and is trusted
+    only with its synthetic "testclient" peer.
+    """
+    if not is_loopback_host(client_host):
+        return False
+    name = _host_header_name(host_header)
+    if not name:
+        return False
+    if name == "testserver":
+        return (client_host or "").strip().lower() == "testclient"
+    if name == "localhost":
+        return True
+    # Parse, never prefix-match: "127.0.0.1.evil.example" starts
+    # with 127. but is an attacker domain, not a loopback address.
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# FIX6-SEC: whole-app Host validation (DNS-rebinding defence)
+# ---------------------------------------------------------------------------
+# FIX5 closed the developer/recovery surfaces to a rebinding site, but
+# the rest of the app still answered any Host: a public web page whose
+# DNS rebinds to 127.0.0.1 (or the laptop's LAN address) could drive
+# the owner's browser at login, pairing-request and public-share
+# surfaces same-origin from the attacker's name. The allowlist below
+# is deliberately shape-based so the real ways Sangam is reached keep
+# working with no configuration:
+#
+# - loopback names (localhost, *.localhost) and any IP literal
+#   (loopback, LAN/private, link-local, CGNAT/Tailscale 100.64/10,
+#   IPv6 ULA/link-local, or a public IP the owner navigated to
+#   directly — rebinding needs a *name*, an IP Host cannot be one);
+# - single-label names (the laptop's own hostname, e.g. ``my-pc`` —
+#   no public DNS name is single-label, so it cannot rebind);
+# - local-only suffixes: .local (mDNS), .lan / .home / .home.arpa /
+#   .localdomain / .internal (router/home naming), .ts.net
+#   (Tailscale MagicDNS), .test (RFC 2606 reserved for local
+#   development naming — never resolves in public DNS; .example /
+#   .invalid are deliberately NOT allowed, they are documentation
+#   names, not addresses anyone serves Sangam on);
+# - anything the operator named: SANGAM_ALLOWED_HOSTS (comma list of
+#   hostnames, ``*.suffix`` wildcards, or pasted URLs; a bare ``*``
+#   is dropped, never a wildcard — SG-0152 precedent), plus the hosts
+#   already named in SANGAM_EXTRA_ORIGINS / ALLOWED_ORIGINS.
+#
+# A public hostname (custom domain, DDNS, reverse proxy) is therefore
+# refused until the operator allowlists it; the 400 body says exactly
+# that, in plain words. A missing Host is allowed: browsers always
+# send one (so it is not a rebinding vector), while HTTP/1.0 tools
+# and health probes may not — the loopback-only surfaces still
+# require a loopback Host via is_trusted_loopback above. Duplicate
+# Host headers are refused (ambiguous authority).
+
+_LOCAL_HOST_SUFFIXES = (
+    ".localhost", ".local", ".lan", ".home", ".home.arpa",
+    ".localdomain", ".internal", ".ts.net", ".test",
+)
+_SINGLE_LABEL = re.compile(
+    r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\Z")
+
+
+def _parse_host_header(host_header: str) -> tuple[str, bool] | None:
+    """(hostname, was_bracketed) for a well-formed Host, else None.
+
+    Strict on shape: no whitespace, userinfo, path, percent-escapes
+    or underscores in dotted names; a port, when present, is digits
+    in range. Bracketed form must be an IP literal.
+    """
+    host = host_header.strip().lower()
+    if not host or any(c in host for c in " \t\r\n/@\\#?%"):
+        return None
+    if host.startswith("["):
+        name, sep, rest = host[1:].partition("]")
+        if not sep:
+            return None
+        if rest:
+            if not rest.startswith(":") or not _valid_port(rest[1:]):
+                return None
+        try:
+            ipaddress.ip_address(name)
+        except ValueError:
+            return None
+        return name, True
+    if "[" in host or "]" in host:
+        return None
+    name, colon, port = host.partition(":")
+    if colon and not _valid_port(port):
+        return None
+    if name.endswith("."):
+        name = name[:-1]  # FQDN root dot: localhost. == localhost
+    if not name or len(name) > 253 or ".." in name:
+        return None
+    return name, False
+
+
+def _valid_port(port: str) -> bool:
+    return port.isdigit() and 1 <= int(port) <= 65535
+
+
+def _normalise_allowed_entry(entry: str) -> str | None:
+    """One SANGAM_ALLOWED_HOSTS / origin entry -> matchable name.
+
+    Accepts a bare hostname, ``*.suffix``, or a pasted URL/origin.
+    A bare ``*`` (or anything malformed) is dropped, never widened.
+    """
+    value = entry.strip().lower()
+    if not value or value == "*":
+        return None
+    if "://" in value:
+        value = value.split("://", 1)[1].split("/", 1)[0]
+    wildcard = value.startswith("*.")
+    if wildcard:
+        value = value[2:]
+    parsed = _parse_host_header(value)
+    if parsed is None:
+        return None
+    name = parsed[0]
+    return f"*.{name}" if wildcard else name
+
+
+def allowed_hosts_from_env(extra_origins=(), config_origins=()) -> frozenset:
+    """Operator-named hosts: SANGAM_ALLOWED_HOSTS + origin hosts."""
+    entries = list(os.environ.get("SANGAM_ALLOWED_HOSTS", "").split(","))
+    entries += list(extra_origins) + list(config_origins)
+    bound = bound_host()
+    if bound and bound not in ("0.0.0.0", "::"):
+        entries.append(bound)
+    return frozenset(
+        name for name in (_normalise_allowed_entry(e) for e in entries
+                          if isinstance(e, str))
+        if name)
+
+
+def is_allowed_host(host_header: str | None,
+                    allowed: frozenset = frozenset()) -> bool:
+    """True when this Host may reach Sangam at all (see block above)."""
+    if host_header is None or not host_header.strip():
+        return True  # missing Host: not a browser, not rebinding
+    parsed = _parse_host_header(host_header)
+    if parsed is None:
+        return False
+    name, bracketed = parsed
+    if bracketed:
+        return True  # IP literal (validated in _parse_host_header)
+    try:
+        ipaddress.ip_address(name)
+        return True  # any IP literal: rebinding needs a name
+    except ValueError:
+        pass
+    if name == "localhost" or name.endswith(_LOCAL_HOST_SUFFIXES):
+        # Local naming (mDNS/router) tolerates underscores; a public
+        # name cannot end in these suffixes, so that is safe here.
+        labels = name.split(".")
+        return all(_SINGLE_LABEL.match(label) for label in labels)
+    if "." not in name:
+        return bool(_SINGLE_LABEL.match(name))
+    if name in allowed:
+        return True
+    return any(
+        entry.startswith("*.") and name.endswith(entry[1:])
+        and name != entry[2:]
+        for entry in allowed)
+
+
+class HostValidationMiddleware:
+    """Pure-ASGI outermost gate: refuse a disallowed Host with a
+    plain 400 before CSRF, the LAN gate, static serving or routing
+    see the request (websocket handshakes close 4400)."""
+
+    _BODY = json.dumps({
+        "detail": (
+            "Invalid host. Sangam only answers its own addresses "
+            "(this computer, your home network, or Tailscale). If "
+            "this is your own custom address, add its hostname to "
+            "SANGAM_ALLOWED_HOSTS and restart Sangam."),
+        "error": {"code": "invalid_host",
+                  "message": "Invalid host."},
+    }).encode()
+
+    def __init__(self, app, allowed: frozenset = frozenset()):
+        self.app = app
+        self.allowed = allowed
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        hosts = [v.decode("latin-1", "ignore")
+                 for k, v in scope.get("headers") or []
+                 if k.lower() == b"host"]
+        if len(hosts) > 1 or (
+                hosts and not is_allowed_host(hosts[0], self.allowed)):
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 4400})
+                return
+            await send({"type": "http.response.start", "status": 400,
+                        "headers": [
+                            [b"content-type", b"application/json"],
+                            [b"content-length",
+                             str(len(self._BODY)).encode()],
+                            [b"cache-control", b"no-store"],
+                            [b"x-content-type-options", b"nosniff"],
+                        ]})
+            await send({"type": "http.response.body", "body": self._BODY})
+            return
+        await self.app(scope, receive, send)
+
+
 def lan_flags_from_blob(settings_json: str | None) -> tuple[bool, bool]:
     """(LAN_ENABLED, LAN_REQUIRE_TLS) from a settings blob; corrupt or
     wrong-type blobs read as off (fail-closed, P6-C precedent)."""
@@ -736,6 +969,17 @@ async def _lan_gate_flags(port: int | None = None) -> tuple[bool, bool]:
     return lan_on, require_tls
 
 
+_DOCS_PATHS = frozenset({
+    "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
+
+
+def _is_docs_path(path: str) -> bool:
+    # Trailing-slash spellings redirect to the canonical docs
+    # paths in FastAPI, so they are gated too.
+    return path in _DOCS_PATHS or path.rstrip("/") in (
+        "/docs", "/redoc")
+
+
 class LanGateMiddleware:
     """Pure-ASGI gate: any non-loopback request is rejected 403 unless
     the single user's LAN_ENABLED is on — toggling LAN off darkens the
@@ -758,6 +1002,20 @@ class LanGateMiddleware:
             scheme = scope.get("scheme", "http")
             if not (lan_on and not (require_tls and scheme in ("http", "ws"))):
                 await self._reject(scope, send, lan_on and require_tls)
+                return
+        # FIX5-SEC: the API schema / interactive docs are a
+        # developer surface. With LAN on, any LAN device (and a
+        # DNS-rebinding site via loopback) could read the full
+        # route/schema inventory unauthenticated. Loopback-only
+        # (peer + Host) is the safe default; pairing and the
+        # phone UI never use these paths, and the owner on the
+        # laptop keeps /docs. Uniform 404, no existence hint.
+        if scope["type"] == "http" and _is_docs_path(scope.get("path", "")):
+            headers = dict(scope.get("headers") or [])
+            host_header = headers.get(b"host", b"").decode(
+                "latin-1", "ignore")
+            if not is_trusted_loopback(client[0], host_header):
+                await self._reject_docs(scope, send)
                 return
         if scope["type"] == "http" and scope.get("method") in ("GET", "HEAD"):
             path = scope.get("path", "/")
@@ -783,6 +1041,16 @@ class LanGateMiddleware:
                         return
         await self.app(scope, receive, send)
         return
+
+    async def _reject_docs(self, scope, send):
+        body = json.dumps({"detail": "Not found"}).encode()
+        await send({"type": "http.response.start", "status": 404,
+                    "headers": [
+                        [b"content-type", b"application/json"],
+                        [b"content-length", str(len(body)).encode()],
+                        [b"cache-control", b"no-store"],
+                    ]})
+        await send({"type": "http.response.body", "body": body})
 
     async def _reject(self, scope, send, tls_block):
         if scope["type"] == "websocket":
@@ -818,12 +1086,84 @@ class LanGateMiddleware:
 _FRONTEND_DIR = BASE_DIR / "frontend"
 _STATIC_PASSTHROUGH = ("/api", "/v1", "/docs", "/redoc", "/openapi.json", "/health", "/mcp")
 
-_INDEX_CSP = (
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; "
-    "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-    "font-src 'self' data:; connect-src 'self' ws: wss:; "
+def extra_origins_from_env() -> list:
+    """SANGAM_EXTRA_ORIGINS entries (wildcard entries dropped)."""
+    return [
+        origin.strip()
+        for origin in os.environ.get("SANGAM_EXTRA_ORIGINS", "").split(",")
+        if origin.strip() and "*" not in origin
+    ]
+
+
+def app_content_security_policy(extra_origins=()) -> str:
+    """The one CSP for the app document and API responses.
+
+    FIX6-SEC audit (see docs/planning/fix6/FIX6-SEC.md): every
+    library is vendored (stabilisation batch 8), so the cdnjs
+    allowance is gone; no app or vendored code calls eval /
+    new Function (grep-verified, regression-tested), so
+    'unsafe-eval' is gone; connect-src no longer allows any ws:
+    host — same-origin sockets ride 'self', the split-origin dev
+    layout gets its two loopback ws origins, and each operator
+    extra origin gets its ws/wss twin.
+
+    'unsafe-inline' stays, proven load-bearing: sandboxed srcdoc
+    previews (HTML/React/design artifacts) inherit this policy,
+    and their inline scripts/styles/handlers are the feature;
+    index.html also carries two inline boot scripts and the UI
+    emits inline style attributes throughout. Removing it needs
+    artifact previews served from a dedicated endpoint with its
+    own policy — recorded as the honest remainder, not faked.
+    """
+    connect = ["'self'", "http://127.0.0.1:8001", "http://localhost:8001",
+               "ws://127.0.0.1:8001", "ws://localhost:8001"]
+    for origin in extra_origins:
+        connect.append(origin)
+        if origin.startswith("http://"):
+            connect.append("ws://" + origin[len("http://"):])
+        elif origin.startswith("https://"):
+            connect.append("wss://" + origin[len("https://"):])
+    return (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; "
+        "font-src 'self' data:; "
+        "connect-src " + " ".join(dict.fromkeys(connect)) + "; "
+        "media-src 'self' data: blob:; "
+        "worker-src 'self' blob:; "
+        "manifest-src 'self'; "
+        "frame-src 'self' blob: data:; "
+        "object-src 'none'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'")
+
+
+# Loopback-only developer docs (FIX5): FastAPI's Swagger/ReDoc pages
+# load their UI from jsdelivr with an inline boot script, which the
+# app CSP rightly blocks — /docs rendered blank. This wider policy
+# applies ONLY to those paths, which only a trusted-loopback caller
+# can reach at all (LanGate docs gate).
+DOCS_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net "
+    "https://fonts.googleapis.com; "
+    "font-src 'self' data: https://fonts.gstatic.com; "
+    "img-src 'self' data: https://fastapi.tiangolo.com; "
+    "connect-src 'self'; "
     "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; "
     "form-action 'self'")
+
+# One Permissions-Policy for document + API. microphone=(self):
+# voice input is a Sangam feature; the old microphone=() on API
+# responses never governed the document (the static fast path set
+# no policy at all), so the document now carries the real one.
+PERMISSIONS_POLICY = (
+    "accelerometer=(), camera=(), geolocation=(self), "
+    "gyroscope=(), magnetometer=(), microphone=(self), "
+    "payment=(), usb=()")
 
 
 def _static_response(rel_path: str, *, accept_encoding: str | None = None,
@@ -847,7 +1187,12 @@ def _static_response(rel_path: str, *, accept_encoding: str | None = None,
     if response is not None and (
             rel_path in ("index.html", "") or "." not in rel_path.rsplit("/", 1)[-1]):
         # SPA document: the CSP/frame headers the bypassed
-        # SecurityHeadersMiddleware would have set.
-        response.headers.setdefault("Content-Security-Policy", _INDEX_CSP)
+        # SecurityHeadersMiddleware would have set (same builder,
+        # so the fast path and the middleware cannot drift).
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            app_content_security_policy(extra_origins_from_env()))
         response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault(
+            "Permissions-Policy", PERMISSIONS_POLICY)
     return response

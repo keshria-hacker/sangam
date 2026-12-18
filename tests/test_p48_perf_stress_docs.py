@@ -271,7 +271,9 @@ def test_concurrent_digest_and_ack_stress(tmp_path, monkeypatch):
                     db, user_id=uid, source="job", importance="info",
                     title=f"Done {i}", dedupe_key=f"p48s:{i}", now=now)
                 ids.append(event.id)
-            # Boundary rows: deliverable exactly now, held 1 s later.
+            # Boundary rows: deliverable exactly now; the future
+            # deliver_after row is a stale quiet stamp — FIX4-JARVIS
+            # holds by current quiet prefs (none here), so it shows.
             db.add(TellingEvent(
                 id="p48edge0000001", user_id=uid, source="job",
                 importance="info", title="Edge now",
@@ -299,7 +301,8 @@ def test_concurrent_digest_and_ack_stress(tmp_path, monkeypatch):
                 return row is not None
 
         # Desktop + phone polling while acks land: no lock errors,
-        # no lost acks, boundary row deliverable, held row held.
+        # no lost acks, both boundary rows deliverable (no quiet
+        # hours in force; held semantics pinned in test_fix4_jarvis).
         results = await asyncio.gather(
             *[poll() for _ in range(12)],
             *[ack(event_id) for event_id in ids[:8]])
@@ -308,10 +311,10 @@ def test_concurrent_digest_and_ack_stress(tmp_path, monkeypatch):
         for payload in polls:
             titles = {e["title"] for e in payload["info"]}
             assert "Edge now" in titles
-            assert "Edge held" not in titles
-            assert payload["held_count"] >= 1
+            assert "Edge held" in titles
+            assert payload["held_count"] == 0
         final = await poll()
-        assert final["counts"]["info"] == 40 - 8 + 1
+        assert final["counts"]["info"] == 40 - 8 + 2
         assert final["fresh_count"] == 0
 
     _run(scenario())
@@ -329,10 +332,9 @@ def test_strip_poll_is_conditional_and_resets_on_ack():
 
 
 def test_runbook_pointer_matches_phase49_shape():
-    # P49 seam: the pin sat at Phase 47 through Phase 48 (noted by
-    # P49-PERF); it now follows the measured Phase 49 shape.
+    # P51 seam: follows the measured Phase 51 shape.
     runbook = (_ROOT / "docs/OPERATOR_RUNBOOK.md").read_text(
         encoding="utf-8")
-    assert "Phase 49 complete: 30 feature tabs" in runbook
-    assert "Phase 45–49 local only" in runbook
+    assert "Phase 51 complete: 30 feature tabs" in runbook
+    assert "Phase 45–51 local only" in runbook
     assert "Phase 47 complete:" not in runbook

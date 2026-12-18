@@ -1,5 +1,691 @@
 # Sangam changelog
 
+## Fix-and-perfect round 7 FINAL (2026-12-18)
+- Fix-and-perfect round 7 FINAL (2026-12-18; phases stopped, no push, no new features): 102 numbered defect/fix groups total (83 milestone + UIUX 10 + submission 7 + customer 2, records docs/planning/fix7/FIX7-UIUX.md, FIX7-SUBMIT.md, FIX7-CUSTOMER.md); UIUX measured WCAG AA on all 36 screens light+dark (worst text leaf 4.65:1 light / 5.02:1 dark; placeholder + field-boundary contrast, 44px first-screen/composer targets, skip link, named landmarks, label-in-name, theme-color, plain voice words; probe 9/9); submission first-open/demo/startup stabilized (clean console, calm banner+logs, Python detection, honest README quick-start + demo script; probe 30/30); customer journeys end-to-end 48/48 (exact-name tool never narrowed away, quick-note content alias); final seam fixes (README stale push state corrected — Phase 50 pushed bf07a074 and retested, post-Phase-50 local only; ruff 21 errors in the new probes/test fixed, tests clean; tabs heap check symmetric two-batch min-of-samples, standalone 0.5MB; /auth/status definite HTTP error now reaches the saved-session retry dialog after 3 quick attempts instead of 90s still-starting, smoke fixture moved /auth/me -> /auth/status); delta verification 191 passed (test_fix7_uiux/submit/customer + auth/startup/tool-selection/deferred/screens/design-tokens/docs-drift/jarvis neighbours, isolated --cached-embeddings /dev/shm/f7d); browser tabs 406 + smoke 155 PASS (561) rerun on the merged frontend; gates green (slop 0 FAIL/1 WARN, icons clean, skills 46, reference 95, ruff tests clean, frontend 186 modules parse + link, duplication route duplicates=0); shape 1,352 endpoint rows / 111 route modules / 1,282 protected + 18 public router routes / 2,374 OpenAPI paths / 188 tables / Alembic 75 (head f7sec1a2b3c4) / 186 JS / 733 test files (727 top-level) / 30 tabs / 94 tools / 181 settings / first-load 453,064 B gz source (budget 455,000, 1,936 B headroom) / 2,024 commits incl. final commit; suite 9,752 passed-equivalent / 0 genuine / 112 skipped of 9,889 = milestone 9,731/0/112 of 9,868 + 21 new tests delta-verified on top (no full rerun claimed, no single green full run claimed); counts 729/4/0; honest remaining: owner laptop/phone/Windows retest pending after a push he instructs (nothing post-Phase-50 on his laptop, no push made), 4 Partials stay Partial (SG-0095, SG-0184, SG-0189, SG-0676), wake word not shipped, cold local-model first reply seconds-scale, QR lifecycle not exercisable in this VM, desktop-density/semantic-colour/code-palette notes in FIX7-UIUX.md; no zero-defect claim.
+
+## Fix-and-perfect round 7 COMPLETE (2026-12-18)
+- Fix-and-perfect round 7 COMPLETE (2026-12-18; phases stopped, 83 numbered defects/fix groups merged (chat/voice 33, Jarvis 19, screens 7, speed 5, reliability 4, security 12, blackbox 3) + seam fixes (advisor providers user_id NameError, undo workflow-definition RecursionError guard, doctor router include idempotent under module reload, parseSSE final-frame acceptance opt-in for chat only so agent/team truncation detection stays strict, pasted-file upload keeps placeholder name, shape/first-load/OpenAPI pins re-based to measured truth), milestone 9,731 passed-equivalent / 0 genuine / 112 skipped of 9,868 collected (24 round-robin sections over 726 top-level files + integration reconciled: raw 9,701 passed / 55 failed / 112 skipped — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 30 seam/shape failures fixed and delta-verified; no single green full run claimed), browser tabs 406 + smoke 155 PASS (561), gates green (slop 0 FAIL/1 WARN, icons, skills 46, reference 95, ruff tests clean, frontend 186 modules parse + link, duplication route duplicates=0), shape 1,352 endpoint rows / 111 route modules / 1,282 protected + 18 public router routes / 2,374 OpenAPI paths / 188 tables / Alembic 75 (head `f7sec1a2b3c4`) / 186 JS / 730 test files (726 top-level) / 30 tabs / 94 tools / 181 settings / first-load 452,280 B gz source (319,548 B served wire; budget 455,000), counts 729/4/0, local only, no push, owner retest pending; UIUX + submission + customer-requirements batches pending merge by coordinator, who will amend final numbers).
+- Seam fixes: advisor providers endpoint no longer 500s
+  (benchmark owner scope), undo of a workflow definition with a
+  deeply nested stored blob refuses plainly instead of crashing,
+  doctor routes register once even under module reload, SSE
+  final-frame acceptance is chat-only (agent/team truncated
+  streams still fail honestly), pasted files upload under their
+  placeholder name with extension.
+- Honest remaining: owner retest pending, no push; UIUX /
+  submission / customer batches pending coordinator merge;
+  cold local-model first reply seconds-scale; wake word not
+  shipped (SG-0676 Partial). No zero-defect claim.
+
+## Fix-and-perfect round 7 — FIX7-JARVIS (2026-12-18)
+- Jarvis/agent-harness hunt, phases stopped, no new
+  features/tools/settings (94 tools), counts 729/4/0, local only,
+  no push. 19 numbered defects: longest-alias open intents
+  ("video and audio" pure, "start page" resolves; backend +
+  frontend mirror); instant reminders with unsupported stated
+  times fall through instead of saving no-time; destructive-bash
+  dot/home/system-target, flag-order, git -C/force-after-branch/
+  +refs-heads and device-writer bypasses (scoped paths stay
+  allowed); approval reasons scrubbed; identical idempotent
+  mutations batch-deduped and duplicate Undo no longer acts on
+  the original; handler errors plain words; timeout messages
+  name the effective bound; secret scrub code/link/signed-url/
+  financial siblings in preview + journal; workflow/automation
+  undo refills scrubbed secrets or refuses plainly, redacted
+  placeholders refused on workflow save; workflow idempotency
+  scopes bind the payload; delegation/workflow waits use
+  deadlines; telling prefs salvage per-field; morning-report
+  signature over title/detail and told-count honesty; local
+  models never billable by case/catalog price and negative
+  estimates cannot slip under a hard cap. Record
+  `docs/planning/fix7/FIX7-JARVIS.md`.
+
+## Fix-and-perfect round 6 — FIX6-CHAT (2026-12-18)
+- Chat/voice/composer hunt, no new features, counts 729/4/0, 27
+  numbered defects: multi-tab draft merge (baseline + versions +
+  tombstones — stale tabs no longer erase/revert/resurrect other
+  tabs' drafts, same-chat conflicts keep both tabs' words,
+  workspace drafts keyed by workspace+chat, pending prompts kept
+  per tab, storage-event live refresh); streaming channels flush
+  in arrival order, pre-start provider errors surface, non-string
+  deltas dropped, flush finalizes honestly; IME guards (composer
+  Escape, slash/trigger 229, format toolbar, voice Escape/dialog/
+  edit, hotkey repeat); queued upload-send cancellable; /spec and
+  pure-open queue behind streaming and never strand attachments;
+  parallel attachment uploads + duplicate skip; paste threshold
+  clamped; regenerate validates before removing the reply; edit
+  preserves exact text; currency is not maths, tilde fences are
+  code, stream paint preserves table/code scroll; speech cleaning
+  omits unclosed fences/HTML/markers; voice approval second tap
+  finishes, dictate-once transcribing says so, hotkey no longer
+  retargets, barge grace restarts each reply; local-model plain
+  error instructions survive guidance; mobile keyboard resizes
+  layout; warm-on-select latch expires. Record
+  `docs/planning/fix6/FIX6-CHAT.md`. Local only, no push.
+## Fix-and-perfect round 6 — FIX6-JARVIS (2026-12-18)
+- Jarvis/agent-harness hunt, phases stopped, no new
+  features/tools/settings (94 tools), counts 729/4/0, local only,
+  no push. 18 numbered defects: pending needs-you/urgent telling
+  retention bounded safely (365-day both-stamps + 5,000 cap,
+  live sources re-create on collect) and deleted-notification
+  tellings resolve; night long-dedupe-key requeue, overlong
+  title/task/model refused not truncated, morning-report
+  signature over items not counts, negative stored cap no longer
+  widens the night budget, junk limits; secret scrub key siblings
+  (cvv/jwt/salt/passphrase/pin/card_number/connection_string/
+  short auth) + JSON Authorization-Token + journal labels;
+  undo descriptor deduped/test-node honesty; destructive-bash
+  variants (/home, ${HOME}, cwd itself, system roots, push -f/
+  +refspec, chmod/chown roots, quoted dd, tee device); approval
+  tray lock; diary/git-commit batch dedupe; instant reminder
+  leading/invalid times and note-about filler; ai_assist edit
+  oversize refusal; delegation wait junk + exact agent lookup
+  beyond newest 200. Record `docs/planning/fix6/FIX6-JARVIS.md`;
+  tests `tests/test_fix6_jarvis.py` (17 reproduced failing on
+  base first).
+## Fix-and-perfect round 6 — FIX6-SCREENS (2026-12-18)
+- Filled-account CLS hunt, phases stopped, no new
+  features/tools/settings, counts 729/4/0, local only, no push.
+  Record `docs/planning/fix6/FIX6-SCREENS.md`.
+- Baseline filled slow-API: Home 0.333 desktop / 0.123 mobile,
+  Workflows mobile 0.307, Automations desktop 0.163; filled
+  warm all-36 also exposed Files 0.166 and Projects
+  0.105/0.263. Root cause: reserves shaped for the empty
+  account.
+- Remembered settled-shape skeletons (Home, My prompts,
+  automations, workflows, agents, projects), Home first page
+  capped (5 notes / 6 activity / 5 needs), project list capped
+  at 6, fixed project-select widths, My-prompts heading kept,
+  icon box + font preload + tab-weight, Knowledge Export
+  pinned, welcome/telling/composer/activity/image/security/
+  skills reserves, 44px touch rows, 16px touch fields, plain
+  words.
+- After: filled slow warm 31/31 PASS, worst 0.017 (Automations
+  desktop), Home 0.002/0.012, Workflows mobile 0.002, Files
+  0.015/0.003, Projects 0.012/0.003; fresh all-36 worst 0.024
+  desktop / 0.015 mobile before the last reserves. Static pins
+  + neighbours 55 passed, slop 0 FAIL/1 WARN, icons clean.
+- Honest remaining: first-ever filled open still shifts
+  (nothing remembered yet), tab strip shifts ~12-14px on
+  programmatic open, CLS reduced not zero, owner retest
+  pending. No zero-defect claim.
+## Fix-and-perfect round 6 — FIX6-SPEED (2026-12-18)
+- Startup import CPU −0.28 s interleaved A/B (2.735 s vs 3.011 s
+  median): tool machinery, skills registry/router and
+  security_guardrails defer out of `import backend.main`
+  (938 vs 972 modules), warmed in background / loaded at use.
+- `GET /models` cached per user (hashed-key fingerprint, 30 s
+  fresh, 120 s labelled stale-while-revalidate, single-flight);
+  `GET /providers` reachability cached 30 s the same way. A key
+  change re-probes live at once.
+- Local model warms earlier: backend startup preloads the saved
+  default local model, picker-open re-warms, 10-minute idle
+  re-warm, failed preload retries without the 60 s block.
+  qwen2.5:0.5b here (contended): cold TTFT 14.51 s, warm
+  0.22–1.00 s; preload moves the cold load off the first message.
+- Telling strip no longer polls in a hidden tab. Phases stopped,
+  no new features/tools/settings, counts 729/4/0, local only.
+  Record `docs/planning/fix6/FIX6-SPEED.md`.
+## Fix-and-perfect round 6 — FIX6-REL reliability (2026-12-18)
+- Phases stopped, no new features/tools/settings, counts 729/4/0,
+  local only, no push. Record `docs/planning/fix6/FIX6-REL.md`.
+- ToolPermission gains a DB unique index on (user, tool) with
+  safest-first dedupe on both upgrade paths (startup
+  `_dedupe_tool_permissions` before `create_all`; Alembic
+  `f6rel1a2b3c4`, 74 revisions single head) — an old database
+  with duplicates upgrades keeping deny over allow, never dying
+  on the new index.
+- Very large foreign chat import commits per conversation instead
+  of holding one write transaction for the whole file; a storage
+  failure answers plain saved-progress and releases the
+  idempotency intent so importing the same file again resumes
+  (fingerprint dedupe, never duplicates). Single-transcript and
+  project-snapshot imports get the same plain nothing-saved retry.
+- Backups build in a `.partial` folder with an atomic manifest,
+  renamed only when complete; stale partials are pruned, one
+  un-deletable folder no longer sinks a verified backup, and
+  crash-orphaned `running` backup rows reconcile on startup.
+- Automation lease with an implausibly future heartbeat is
+  claimable instead of refusing every run forever.
+- Tests: `tests/test_fix6_reliability.py` 8 new (all failing
+  before); neighbours green (Alembic chain, FIX5 reliability,
+  backup ops, foreign import, permission matrix, export/import).
+  Honest remaining in the record; owner retest pending, no
+  zero-defect claim.
+## Fix-and-perfect round 6 — FIX6-SEC (2026-12-18)
+- Phases stopped, no new features/tools/settings, counts
+  729/4/0, local only, no push. Record
+  `docs/planning/fix6/FIX6-SEC.md`. Closes the three FIX5
+  security remainders as far as the real app allows.
+- Whole-app Host validation: DNS-rebinding names refused plain
+  400 (websocket 4400) before CSRF/LAN gate/static/routing;
+  loopback, LAN/private/Tailscale IP, single-label hostname,
+  `.local`/`.lan`/`.home`/`.ts.net` shapes pass with no
+  configuration (QR pairing untouched); custom public hostnames
+  via `SANGAM_ALLOWED_HOSTS` / extra origins, bare `*` dropped.
+- CSP tightened from one shared builder: cdnjs and
+  `unsafe-eval` removed (libraries vendored; no eval/new
+  Function anywhere, regression-pinned), bare `ws:` replaced
+  with loopback + operator-origin ws twins, media/worker/
+  manifest/frame pinned. `unsafe-inline` stays proven
+  load-bearing for sandboxed srcdoc artifact previews.
+  Loopback-only /docs+/redoc get a docs-only CSP (blank before);
+  Permissions-Policy now on the document with
+  `microphone=(self)`; X-XSS-Protection `1; mode=block` → `0`;
+  wildcard ALLOWED_ORIGINS dropped.
+- Session cookie SameSite Lax → Strict (login + pairing claim),
+  logout deletion matches set attributes, not-encrypted banner
+  loopback shapes completed; plain-http LAN cookie honestly
+  remains clear-text (Secure requires TLS; banner + LAN TLS are
+  the answer). First-account registration race closed.
+- Tests: new `test_fix6_security.py` 12 passed; affected
+  subsets 7 + 56 + 99 + 48 + 28 passed (isolated
+  `/dev/shm/f6sec`); no full-suite claim.
+## Fix-and-perfect round 6 — FIX6-BB white/black-box sweep (2026-12-18)
+- Phases stopped, no new features/tools/settings, counts 729/4/0,
+  local only, no push. Record `docs/planning/fix6/FIX6-BB.md`.
+- White box: unauthenticated 2,716 ops 0 5xx; authenticated GET
+  982 (only deliberate Ollama-unreachable 503); query fuzz 1,638;
+  path fuzz 1,212; schema-mutation fuzz 13,422 over all mutating
+  ops 0 5xx; sentinel password/key never leaked (masked read-back
+  only); owner scoping clean across chats/notebooks/artifacts/
+  automations/workflows/projects (cross-user 404, no list leaks).
+- Black box: 216 opens (fresh+filled, desktop 1280, mobile
+  360/390/430, all 36 destinations) 0 flagged, journeys 9/9.
+  QR pairing lifecycle PASS end-to-end with simulated LAN
+  (honest virtual-adapter 409 verified first; claim exactly once,
+  revoke → 401). Real mini local model (`qwen2.5:0.5b`) chat
+  A-to-Z PASS incl. persistence, early-close health, plain
+  bad-model error; timings load-polluted, no speed claim.
+- Defects fixed (3): worktree-list non-repo 500 → plain 422
+  (BB6-1); hive inbox/outbox 500 on over-long/traversal agent id
+  → plain-name guard, 404/422 (BB6-2); SPA fallback bare 500 on
+  over-long path → index/404 (BB6-3). Regression
+  `tests/test_fix6_blackbox.py` 5 passed, neighbours 34 passed
+  isolated. No zero-defect claim; owner retest pending.
+
+## Fix-and-perfect round 5 COMPLETE — seam + milestone (2026-12-18)
+- Seven hunts merged (chat/voice 45, Jarvis 36, screens 11 groups,
+  speed 5, reliability 6, security 10, blackbox 1 = 114 numbered
+  defects/fix groups), phases stopped, no new features/tools/
+  settings, counts 729/4/0, local only, no push. Records
+  `docs/planning/fix5/*.md`.
+- Seam fixes (4 genuine): stream idle cap 300s sat below the
+  declared 330s tool bound, now 360s (supersedes the reliability
+  section's 300s figure below); dropped-event sequence advance
+  poisoned by foreign far-ahead events, now contiguous-only;
+  citation update reverted in the final reply, now replaces the
+  saved copy; role=status lines without id/data-* were
+  skeletonised and lost their live region, now any
+  status/aria-live line keeps plain words.
+- Milestone 9,554 passed-equivalent / 0 genuine / 112 skipped of
+  9,691 collected (24 round-robin sections over 710 top-level
+  files + integration 42/42 reconciled: raw 9,487 passed / 83
+  failed / 9 errors / 112 skipped — 25 known virtual-adapter LAN
+  failures, 58 seam/shape failures fixed and delta-verified, 9
+  disk-full split-run errors proven green standalone; no single
+  green full run claimed). Tabs 406 PASS, smoke 155 PASS. Gates
+  green (slop 0 FAIL/1 deliberate WARN, duplication 0, 186/186
+  modules parse+link, icons, skills 46+index, reference 95,
+  ruff tests).
+- Shape 1,352 endpoint rows / 111 route modules / 1,282 protected
+  + 18 public router routes / 2,374 OpenAPI paths / 188 tables /
+  Alembic 73 (head `f5sec1a2b3c4`) / 186 JS / 716 test files
+  (710 top-level) / 30 tabs / 94 tools / 181 settings / 178
+  icons / 46 skills / first-load 441,750 B gz source (314,746 B
+  served wire; budget 455,000).
+- Honest remaining: owner retest pending, cold local-model first
+  reply still seconds-scale, CLS reduced not zero, wake word not
+  shipped (SG-0676 Partial; SG-0095/SG-0184/SG-0189 stay
+  Partial), live legs unexercised, no whole-app Host validation,
+  plain-http LAN cookie in clear, CSP still allows
+  unsafe-inline/unsafe-eval + cdnjs. No zero-defect claim.
+
+## Fix-and-perfect round 5 — FIX5-CHAT-VOICE (2026-12-18)
+- Chat/voice hunt, no new features, counts 729/4/0, 45 numbered
+  defects: first token paints immediately (no double-rAF TTFT),
+  terminal stream event is final, dropped events advance sequence,
+  temporary chat paints in place with a Thinking chip and never
+  feeds its own error text back to the model, no 600 ms settle,
+  Stop never stamps the previous reply, exact Continue join,
+  clarification spent by newer turns, draft-safe instant/surface/
+  spec, Retry keeps its error, precise error guidance, queue
+  labels ellipsised, More closes on composer tap and repositions
+  on resize, budget resend latest-turn only, artifact paints
+  coalesce, citations dedupe, agent/council replies spoken;
+  Speak reads markdown (code omitted), Save reusable, version
+  pager keeps code actions, grapheme avatar initials, edit hint;
+  voice: TTS speed reaches the server engine, chunk prefetch,
+  browser TTS settles + resume watchdog, barge-in covers TTS
+  fetching, approvals never talk over reply/recording, stop
+  un-sticks transcribing, dictate-once listens fresh, vanished
+  dictation target never auto-sends, plain clean-for-speech,
+  5-minute recording cap + recorder-error settle, plain mic
+  errors, word-boundary captions, auto-speak never over dictation;
+  mobile composer 150→134px probe-measured.
+  Tests: test_fix5_chat_voice 44 (all failed on baseline).
+  Record: `docs/planning/fix5/CHAT-VOICE.md`. Owner retest
+  pending, no push.
+
+## Fix-and-perfect round 5 — FIX5-JARVIS (2026-12-18)
+- Jarvis hunt, no new features/tools/settings (94 tools), counts
+  729/4/0, phases stopped, no push: sensitive-setting Allow-gate
+  repaired-arg bypass, destructive-bash variants/false positives,
+  unknown dynamic tools ask, batch dedupe for spend/publish/queue/
+  run/undo, executor timeout honours declared waits, subprocess
+  kill on cancel, publish never-expires and speak truncation
+  refused, workflow ai_assist secret scrub + secret-edit refusal,
+  test-step write honesty, target-bound workflow idempotency;
+  edit_file empty old_text, read_file secret/cap, list_files
+  containment, generate_image off event loop, schema
+  additionalProperties/enum, literal LIKE search, list_agents
+  query-before-limit, no-op mutations stop journaling/resetting
+  schedules, delete undo honesty, night queue/report honesty;
+  surface/setting spellings + frontend mirror, show-me/open-up
+  grammar, instant reminder roll-forward; telling
+  recurring occurrences, exact-due reminder re-tell, corrupt-prefs
+  off-switch salvage; night past/far start bounds, dedupe
+  model/start mismatch, report junk cap, snapshot retention.
+  36 numbered defects. Tests: test_fix5_jarvis 20 new. Record:
+  `docs/planning/fix5/JARVIS.md`. Owner retest pending.
+
+## Fix-and-perfect round 5 — FIX5-SCREENS CLS + place-keeping (2026-12-18)
+- Screens hunt, phases stopped, no new features, counts 729/4/0:
+  root cause of most remaining CLS was the surface enhancer running
+  60 ms after each render, after paint (duplicate title visible,
+  prose uncollapsed, one-line Loading, then restructure: Email
+  0.068, Night 0.057 from that one pass) — it now enhances in the
+  MutationObserver microtask before paint. Inline skeleton 3→2
+  lines; dedicated aria-live status lines keep plain words; Files
+  mount reserves settled height instead of 110dvh; Knowledge
+  mobile stats row, Image availability row, Diagrams picker/
+  fixed-height preview/Tweaks, and auth slow-start card reserves.
+  Worst-screen CLS now <0.05 both viewports normal (worst Files
+  desktop 0.023, Activity mobile 0.020; Files 0.023/0.003,
+  Workflows 0/0.002, Activity 0.012/0.020, Night 0/0.002,
+  Security 0.005/0.006) and slow-API 700 ms (worst 0.018).
+  Per-section scroll save/restore, document title names the
+  section, caret place per tab (tool fields + composer), Security
+  error no longer leaks raw server detail. Probe
+  `tests/e2e/probe_fix5_screens.py` 70/70 PASS (32/32 slow-API
+  CLS-only); static pins + neighbours 71 passed; slop gate
+  0 FAIL/1 WARN; modules 186/186. Record
+  `docs/planning/fix5/SCREENS.md`. Owner retest pending, no push.
+
+## Fix-and-perfect round 5 — FIX5-SPEED (2026-12-18)
+- Speed hunt, no new features, counts 729/4/0: served JS/CSS are
+  now whitespace-compacted by the same lexers that strip comments
+  (line numbers, ASI, template/string/regex content and CSS
+  descendant selectors preserved; twins byte-identical), first-load
+  served wire 325,270 -> 313,229 B gz (-3.7%, raw -95,038 B),
+  all-JS served 2,169,804 -> 2,125,162 B gz, source-graph 436,626 B
+  gz (budget 455,000 unchanged). Local-model warm-up starts in
+  parallel with the catalogue probe (saved default model) instead
+  of after it, `GET /models/ollama` answers from Ollama alone
+  instead of probing every linked provider before scheduling the
+  preload, and a tiny plain chat no longer pays an uncached
+  /api/show fetch before its first token. Tiny-context shrink
+  measured (warm TTFT ctx2048 1.18 s vs ctx4096 1.09 s contended)
+  and not taken. Tests: test_fix5_speed 7 new; fix5+fix4+fix3 15
+  passed, p51+p9+p11+opt8 41 passed (isolated). Record:
+  `docs/planning/fix5/SPEED.md`. Owner retest pending, no push.
+
+## Fix-and-perfect round 5 — FIX5-REL reliability (2026-12-18)
+- Reliability hunt on branch `fix5-rel`, phases stopped, no new
+  features, counts 729/4/0, local only, no push: provider hang now
+  ends at a 300 s route-level idle cap on both chat streams (plain
+  stopped-sending words, partial text kept, provider closed);
+  night item/budget caps are atomic across sessions/processes
+  (DB reserve before queue count and run claim, caps re-read
+  fresh); telling retention bounded (acknowledged 90 days /
+  5,000 per user, stale pending info 90 days, pending
+  needs-you/urgent never pruned unseen); locked write fails at an
+  8 s busy timeout (was 30 s) with plain 503 + Retry-After,
+  nothing half-saved; allow_always semantics fixed (chat honours
+  stored deny/ask for every tool, sensitive settings still ask
+  under a set_setting grant, duplicate permission rows resolve
+  safest-first and heal on write); unbounded lock dicts (night
+  cap, artifact KV, executor mutation) drain on release. Tests:
+  test_fix5_reliability 14 new failing-first; neighbours green
+  (62 + 31 + 30 across chat/voice, telling, night, permissions,
+  fix4 reliability/jarvis, executor, artifact KV). Record:
+  `docs/planning/fix5/RELIABILITY.md`. Owner retest pending, no
+  zero-defect claim.
+
+## Fix-and-perfect round 5 — FIX5-SEC security hunt (2026-12-18)
+- Security hunt, no new features/tools/functions/settings, counts
+  729/4/0, phases stopped, no push: workflow `webhook_secret`
+  Fernet-encrypted at rest (`enc:v1:`, String(255)) and agent
+  `share_token` SHA-256 hashed (`sha256:`, String(80)) — schema
+  decision recorded (keep column names, widen, prefix; Alembic
+  `f5sec1a2b3c4`, 73 revisions; startup sweep + first-use
+  upgrade keep legacy signed webhooks/share links working;
+  create fails closed without MASTER_KEY, unshown mints store
+  none; share link shown once); shared-agent card moved to the
+  public router (it required sign-in, so recipients could not
+  open it) with private headers; `/docs`+`/redoc`+`/openapi.json`
+  and detailed `/health` loopback-only (peer + Host, so LAN and
+  DNS-rebinding callers get 404 / plain liveness; pairing and
+  phone health probes unaffected); forgot-password reset token
+  shown only to a trusted-loopback caller in development (any
+  LAN/rebinding caller could mint one and take the account in
+  the default development install), vague uniform answer +
+  timing burn otherwise, new token invalidates earlier ones;
+  error-body `detail` secret-scrubbed like the envelope (it rode
+  verbatim); scrub catches sshpass/mysql CLI passwords,
+  `--password <value>`, long `?key=`, bare Fernet keys, age
+  secret keys; shared-note page private/no-store/no-referrer
+  headers; session/CSRF cookies `Secure` on LAN TLS/https, not
+  only production; CSRF entry-point list covers `/api/v1` auth
+  spellings. Tests: test_fix5_security 11 new; affected subsets
+  75 + 123 + 4 + 13 + 84 passed (isolated `/dev/shm/f5sec`).
+  Record: `docs/planning/fix5/SECURITY.md`. Owner retest
+  pending, no push.
+
+## Fix-and-perfect round 5 — FIX5-BB white/black box (2026-12-18)
+- White box: unauthenticated sweep of all 2,716 API ops 0 5xx;
+  authenticated GET 1,016 ops only the deliberate Ollama-unreachable
+  503; malformed fuzz 5,742 requests over 1,566 mutating ops found
+  1 defect; sentinel password/provider key absent from all
+  responses and 111,259 log lines (stored key masked only). Black
+  box fresh/filled x desktop/mobile, 216 destination opens:
+  0 flagged (page errors/overflow/raw text/5xx); journeys 9/9
+  (chat mock, documents, sheet starter, automations, settings,
+  artifacts panel beside chat, settings-models, artifacts mobile);
+  pairing no-secret/bad-secret/bad-code/LAN-off states plain.
+  Defect BB5-1 fixed: devqa free-form endpoints 500'd on
+  wrong-typed fields (mvp-order items as string + family) — type
+  guards raise ValueError, routes return plain 422, valid payloads
+  unchanged. Tests: test_fix5_blackbox 3 passed, neighbours 37
+  passed. Counts 729/4/0, phases stopped, no new features, owner
+  retest pending, no push. Record: `docs/planning/fix5/BLACKBOX.md`.
+
+## Fix-and-perfect round 4 COMPLETE — seam + milestone (2026-12-18)
+- Seven hunts merged (chat/voice, Jarvis, screens CLS, speed, reliability, security, blackbox), 92 numbered defects/fix groups merged (chat/voice 28, Jarvis 37, screens 7 CLS groups, speed 3, reliability 4 groups, security 12, blackbox 1), phases stopped, no new features, counts 729/4/0, local only, no push. Seam: local-model plain next-step words survive provider-error normalisation (+1 regression test), health plain-error pins, telling boundary re-base, duplication audit Alembic 72, first-load pins re-based to merged measured truth, encoding/ruff probe cleanup, tabs fixture parseSSE-cancel tolerance. Milestone 9,443 passed-equivalent / 0 genuine / 112 skipped of 9,580 collected (24 round-robin sections over 703 top-level files + integration 42/42 reconciled: raw 9,397 passed / 39 failed / 31 errors / 112 skipped of 9,579 — 25 known virtual-adapter LAN environment failures (batch6 17 + p7-qr 6 + p23-link 2), 14 seam/shape failures fixed and delta-verified, 31 disk-full split-run errors in section 7 proven green standalone in the delta set, +1 seam regression test after the raw run; no single green full run claimed); tabs 406 PASS, smoke 155 PASS, gates green. Shape 1,352 routes / 111 modules / 188 tables / Alembic 72 (head `f3undo1a2b3`) / 186 JS / 709 test files (703 top-level) / 30 tabs / 94 tools / 46 step types / 181 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 436,313 B gz source (325,270 B served wire after JS/HTML/CSS comment-strip, -20% vs round 3 wire 406,568; budget 455,000, 18,687 B headroom). Records `docs/planning/fix4/*.md`. Owner retest pending; no zero-defect claim.
+
+## Fix-and-perfect round 4 — FIX4-RELIABILITY (2026-12-18)
+- Reliability hunt, no new features, counts 729/4/0: blob bytes in
+  TEXT/VARCHAR no longer 500 list/detail/export (769 String + 468
+  Text tolerant, zero raw, tolerant text_factory for CAST reads);
+  corrupt account-budget caps / unknown-price / unreadable ledger
+  spend fail closed for paid calls (valid caps keep enforcing,
+  local-free still works, re-save heals); disk-full 507, read-only/
+  locked/damaged DB 503, unique-write race 409 — all plain recovery
+  wording saying whether it saved; startup plain named storage
+  errors; /health stops leaking the raw DB exception; provider
+  timeout/network/model-not-found/unavailable/context/content/
+  stream/invalid errors plain recovery instead of raw OS/provider
+  text. Exactly-once agent replay, old-DB upgrade (dropped
+  columns/tables, pre-pool provider_keys), corrupt settings types
+  and concurrent note writes verified already correct. Tests:
+  test_fix4_reliability 16 passed; affected subsets green after two
+  message-narrowing seam fixes. Record:
+  `docs/planning/fix4/RELIABILITY.md`. Owner retest pending, no push.
+## Fix-and-perfect round 4 — FIX4-SEC security white-box (2026-12-18)
+- White-box sweep (unauth surface, malformed fuzz, owner scoping,
+  CSRF, SSRF variants, secret scrub, traversal, upload caps, rate
+  limits), no new features, counts 729/4/0: session-cookie CSRF
+  fails closed without the CSRF cookie and a fake `x-api-key`
+  PAT header no longer skips CSRF beside a session cookie; login
+  unknown-user timing burn; `/api/v1` alias shares strict rate
+  tiers + buckets, global per-IP API ceiling, bounded limiter
+  store (lockout counters never evicted), Redis refused hits no
+  longer extend lockouts; scrub catches bare `sg_pat/page/embed`,
+  AWS secret access key, SharedAccessKey, Pwd, empty-user DSN,
+  PGP block, r8/xai/pplx; workflow webhook token hashed at rest
+  (legacy rows upgrade on first use); notebook note owner check;
+  budget CSV formula neutralise; drawio ENTITY refusal; media
+  proxy port/userinfo validation. Tests: test_fix4_security 24
+  new; auth 88, redaction/ratelimit, workflows, budgets/diagrams,
+  media/notebook subsets green (LAN pairing files fail only on
+  the known virtual-adapter VM check). Record:
+  `docs/planning/fix4/SECURITY.md`. Owner retest pending, no push.
+
+## Fix-and-perfect round 3 COMPLETE — seam + milestone (2026-12-18)
+- Five hunts merged (chat/perf/white-black-box/reliability/screens-smooth), 41 numbered defects, phases stopped, no new features, counts 729/4/0, local only, no push. Seam: secret scrub keeps JSON structure (quote + escape backslash), corrupt caps fail closed as marked zero and heal, undo updated_at Alembic `f3undo1a2b3` (72), MASTER_KEY wording, Create section intent last-one-wins, 5xx-plain harness expectations, shape pins re-based to measured truth. Milestone 9,346 passed-equivalent / 0 genuine / 112 skipped of 9,483 collected (24 round-robin sections over 696 top-level files + integration 42/42 reconciled: raw 9,290 passed / 79 failed / 112 skipped of 9,481 — 25 known virtual-adapter LAN environment failures, 54 seam/shape failures fixed and delta-verified, 1 route-shadow split-run artifact proven standalone-green, +2 seam regression tests after the raw run; no single green full run claimed); tabs 406 PASS, smoke 155 PASS, probe 42/42, composer 88px desktop / 150px mobile with 44px floors. Shape 1,352 routes / 111 modules / 188 tables / Alembic 72 (head `f3undo1a2b3`) / 186 JS / 702 test files (696 top-level) / 30 tabs / 94 tools / 46 step types / 181 settings / 49 tokens / 20 artwork / 68 variants / 178 icons / 46 skills / lazy 102/1,303 / first-load 432,762 B gz source (406,568 B served wire after CSS comment-strip; budget 455,000, 22,238 B headroom). Owner retest pending; no zero-defect claim.
+
+## Fix-and-perfect round 3 — FIX3-CHAT (2026-12-18)
+- Chat/Jarvis defect hunt, no new features, counts 729/4/0:
+  telling off silences queued tellings, stale reminder/calendar/
+  notification tellings resolve, fresh calendar titles, budget
+  single-row upgrade, backfill newest-first; night cancel CAS,
+  held items no longer starve run-due, stale recovery spares
+  active runs, cap lock, honest told counting; undo scrub
+  key/auth, stuck-undoing recovery, note/artifact/workflow +
+  setting conflict guards, night requeue caps; cache-hit
+  honesty; voice transcription-token/discard-mic/speak-supersede/
+  PTT/barge races, truncated-stream flush, draft account reset,
+  Thinking toggle race. Tests: test_fix3_chat 16 failing-first,
+  neighbours 103 passed. Record: `docs/planning/phase51/FIX3-CHAT.md`.
+  Owner retest pending, no push.
+
+## Fix-and-perfect round 3 — FIX3-WB white/black box (2026-12-18)
+- Unauthenticated sweep of all 2,701 API ops: 0 5xx; authenticated
+  GET 1,019 ops: only the deliberate Ollama-unreachable 503×2;
+  malformed fuzz 260 ops × 5 payloads: 0 5xx; sentinel key/password
+  absent from responses and logs. Black box fresh/filled ×
+  desktop/mobile, 120 feature opens: 0 page errors/overflow/empty/
+  5xx. One defect fixed (chat/ui area): composer controls wrapped
+  to three rows (152px desktop, 222px mobile, empty 14px Format
+  pill) — meta line now shares its row with Format, mobile model
+  shrinks, Format keeps its label: 88px / 146px measured. Counts
+  729/4/0, owner retest pending, no push. Record:
+  `docs/planning/phase51/FIX3-WB.md`.
+
+## Fix-and-perfect round 3 — FIX3-RELIABILITY (2026-12-18)
+- Reliability hunt, no new features, counts 729/4/0: one corrupt
+  row no longer 500s its surface (112→0 list endpoints; tolerant
+  timestamp/numeric/boolean column reads, wrong-shape JSON
+  guards), secret scrub closed quoted-JSON/short-value/vendor/
+  signed-URL/cookie/PEM/seed-phrase gaps, lone-surrogate and
+  huge-number inputs are plain 422, empty provider stream is a
+  plain failed turn not a blank reply, run-events WebSocket
+  checks Origin, garbage DB file fails with a plain named error.
+  41 new tests. Owner retest pending, no push. Record:
+  `docs/planning/phase51/FIX3-RELIABILITY.md`.
+## Fix-and-perfect round 3 — FIX3-SCREENS-SMOOTH (2026-12-18)
+- Screen smoothness hunt (fresh/filled/500/slow, desktop +
+  mobile Chromium), no new features, counts 729/4/0: first-open
+  CLS Library 0.53->0.004 desktop / 0.011 mobile, Tool servers
+  0.65->0.007 mobile (loading-only reserves, scrollbar gutter,
+  constant 44px coarse tab strip, Home setup banner from cached
+  state); card walls content-visibility (Skills switch
+  499->13ms); per-tab scroll restore + section-change top;
+  document title names the open tab; composer caret restored
+  after a surface opens; Settings re-open keeps typed search;
+  5xx detail never reaches the screen; phone chrome 44px
+  (Format pill was 14px wide); newest-message-only fadeUp.
+  Probe 42/42, 12 new pins, UI suites 367 passed. Owner retest
+  pending, no push. Record:
+  `docs/planning/phase51/FIX3-SCREENS-SMOOTH.md`.
+
+## Fix-and-perfect round 2 (2026-12-18)
+- Chat/screens/perf/reliability defect hunts merged, no new
+  features, counts 729/4/0: 15 chat defects, whole-app 44px
+  floor + sliver fields + CLS reserves, notifications/models
+  304 revalidation, negative-offset 500 class + secret-scrub
+  gaps + corrupt chat timestamps fixed. Tabs 406 PASS, smoke
+  exit 0, 46 new tests. Owner retest pending, no push.
+  Records: `docs/planning/phase51/FIX2-*.md`.
+
+## Fix-and-perfect round 2 — FIX2-CHAT (2026-12-18)
+- Chat defect hunt (audit + desktop/mobile Chromium probes with
+  real qwen2.5:0.5b), no new features, counts 729/4/0: More-menu
+  Escape works with focus inside; send closes only its own
+  workspace's More; waiting notes survive interval throttling;
+  Auto/fallback Thinking steps use plain model names; workspace
+  picker warms local models; expanded Thinking reasoning paints
+  once per frame; ghost completion IME/caret/Escape guards;
+  $/# trigger caches expire and never cache failure; unsaved
+  message edits preserved; voice session stop ends listening,
+  mic-start race closed, dictation auto-send only from the
+  composer; telling strip re-enable/ack-queue/speak-once/
+  visibility refresh; undo list sequenced with focus kept.
+  Tests: test_fix2_chat 14 failing-first, neighbours 92 passed.
+  Owner retest pending, no push. Record:
+  `docs/planning/phase51/FIX2-CHAT.md`.
+
+## Phase 51 COMPLETE (2026-12-17)
+- Seven batches merged (Jarvis tools 90→94, UI44 + quoteStyle 181 settings, office 502 functions + 8 everyday tools, extract/RAG, auto-agent, perf/mobile first-load 426,415 B gz with JS 162→186, docs), then owner stop-phases order (2026-12-17 23:24 IST): fix-and-perfect only, no new features/count growth, no next phase dispatched. Photo defects fixed: local-model warm on select + keep-alive + tiny context + plain-chat tool-loop skip + embedding cache + trivial-turn extraction skip (Sangam warm "hi" TTFT 0.11–0.48 s measured here; owner retest pending), compact grouped composer More menu (counters out), stale failure link hidden during live reply, plain elapsed progress. Milestone 9,219 passed-equivalent / 0 genuine / 112 skipped of 9,356 (raw 9,202/38/112; 25 LAN + 2 vision disk-full environment, 11 seam fixed and delta-verified; no single green full run claimed); tabs 406 PASS + smoke 155 PASS. Shape 1,352 routes / 111 modules / 188 tables / Alembic 71 / 186 JS / 693 test files (687 top-level) / 30 tabs / 94 tools / 181 settings / 502 functions. Counts 729/4/0 (SG-0095, SG-0184, SG-0189, SG-0676). Phase 44 pushed `805c5ee4`; Phase 45–51 local only, push offer pending. No push/packaging/flagged/language/keys.
+
+## Phase 51 (2026-12-17) — P51-JARVIS
+- Automation depth + extensions status by prompt (90 → 94
+  tools, no new routes/tables): `update_automation` (partial
+  edit, never flips on/off, CAS-guarded, journaled undo that
+  refuses over a newer edit, no undo copy when config holds a
+  secret), `run_automation_now` (run once without activating,
+  exactly-once idempotency claim, honest no-undo),
+  `list_automation_runs` (secret-scrubbed history), and
+  `list_extensions` (read-only status; toggling stays a Library
+  tap). Edit/run are ask-tier + chat-gated + voice tap-only.
+  Work · Automations Partial → Have, Library · Extensions
+  Missing → Partial (10/14/5 of 29 sections). Visible activity
+  with zero eager JS growth: generic plain-words activity label
+  + summary result-card fallback; first-load 454,475 B gz
+  (−35 B, budget 455,000 unchanged). Tests: test_p51_jarvis 4
+  passed, neighbours 149, fixed pins + routing 21 with cached
+  embeddings. Counts 729/4/0; owner retest pending, no push.
+  Record: `docs/planning/phase51/P51-JARVIS.md`.
+
+## Phase 51 (2026-12-17) — P51-UI44-CHAT
+- UI round 44 chat parity: Thinking Hide never paints
+  reasoning and Expand never auto-collapses at done;
+  version-pager actions use the version on screen
+  (server actions say use-this-version first);
+  Workflow/Ask-other-models use this reply's prompt,
+  not the latest; follow-up chips load after each
+  reply (once per reply, malformed dropped, no stale
+  or double-send); quality check/rewrite never race
+  or fake-copy; empty quote/download/link and dead
+  branch/regenerate/continue clicks say why;
+  save-as-prompt fires once. New `quoteStyle` setting
+  (181; quote marks default, plain words); mobile 44px
+  floors for chips/branch rows/file-chip/floating
+  actions. First-load 454,287 B gz (713 B headroom);
+  counts 729/4/0; owner retest pending, no push,
+  packaging gate stands.
+  Record: `docs/planning/phase51/P51-UI44.md`.
+
+
+## Phase 51 (2026-12-17) — P51-OFFICE-EVERYDAY
+- Spreadsheet: the recorded pure-local tail closes —
+  CONCATENATE (legacy scalar join), PEARSON, GAUSS,
+  PHI, EUROCONVERT (21 fixed euro rates, rounding
+  and triangulation verified), NUMBERSTRING (Chinese
+  ordinary/formal/digit-by-digit forms) and the
+  FORECAST.ETS family (AAA exponential smoothing
+  fitted to the entered series, auto seasonality,
+  duplicate aggregation, missing-point completion,
+  monthly step, CONFINT/SEASONALITY/STAT). Spellings
+  verified against LibreOffice 24.2.7.2: the ETS
+  four ride `_xlfn.` in XLSX and `COM.MICROSOFT.` in
+  ODS and calculate in both, GAUSS/PHI `_xlfn.`/bare,
+  the legacy three bare, NUMBERSTRING `_xlfn.`
+  preserved and read #NAME? there (ODS note names
+  it); Sangam-exported files opened by LibreOffice
+  matched. 10 functions, KNOWN_FUNCTIONS 492→502,
+  both engines, 200-formula parity max relative
+  difference 6.6e-9 (the ETS fit); CELL/INFO stay
+  #NAME? (no faked platform identity) and the
+  service-/pivot-bound names remain.
+- Eight no-AI everyday tools on existing surfaces:
+  clove a tree, cocoa pods to dry beans, mahua
+  flowers, duck eggs, spirulina tanks, moringa
+  powder, chironji kernels, camel milk — exact
+  Decimal/paise, plain refusals, a missing price
+  never fakes a margin, no live rate claimed.
+  Record: `docs/planning/phase51/P51-OFFICE.md`.
+
+## Phase 51 (2026-12-17) — P51-EXTRACT-RAG
+- Search folding continued: 116 renamed-place pairs, 62
+  food/ingredient transliterations, 51 Indian acronyms plus
+  6 dropped-PSU-"Limited" edits (NPCIL/KRCL/MOIL/NALCO/
+  NSDL/CDSL), 124 joined/spaced compounds; rival readings
+  (Indur/Nizamabad, beer, sail/bel/gail/cwc/dst) and synonyms
+  stay out, pinned. Single-term prefilter parity held;
+  real-Chroma probe 80/80.
+- Extraction honesty: metadata icon/apple-touch-icon/
+  pingback/webmention/me/privacy/terms destinations stated,
+  never fetched (stylesheet/preload/preconnect stay out);
+  srcset variants with descriptor and media/type/sizes
+  condition stated beside the chosen image (P50 leftover),
+  image dimensions in markdown; Legislation known kind and
+  AnatomicalStructure/SpecialAnnouncement facts, plus a
+  structured extra-facts sweep (course/business/media/
+  service/medical/game/vehicle fields, track ISRC, episode
+  number/date) with private/name-only/breadcrumb shells
+  still refused; string-amenity letter bug and petsAllowed
+  yes/no fixed; audio transcript track, form progress/meter,
+  object params and iframe sandbox/allow/loading stated
+  labelled, never loaded; template stays out whole (P20
+  ghost pin re-checked). No JS rendering faked.
+- RAG: 91 labelled-entry labels, roman/letter labelled
+  numbers, letter/roman/bracketed/number-colon-dash/
+  abbreviated/time-range entry shapes; citation folding for
+  the new families, normalized never exact.
+- Tests: failing-first 12 failed / 2 passed, new
+  `test_p51_extract` 14 passed, neighbours 710 passed,
+  Ruff same 25 pre-existing findings as base, none added,
+  count check exit 0 (687 test files). Counts 729/4/0;
+  language held, flagged untouched, owner retest pending,
+  no push, packaging gate stands, Phase 51 not claimed
+  complete. Record:
+  `docs/planning/phase51/P51-EXTRACT-RAG.md`.
+
+## Phase 51 (2026-12-17) — P51-AUTO-AGENT
+- Next unprotected family from the P50 record: artifact PUT
+  save exactly-once + conditional expected-version CAS
+  (concurrent same-expected saves land one version), glossary
+  expected-version CAS, project membership `expected_include`
+  and source-settings expected-value CAS, grill/diagnose
+  start/answer/advance intent keys + round/phase CAS, and
+  voice instant-command note/reminder/timer exactly-once
+  (audit find). Stored replays secret-scrubbed; refusals burn
+  no intent; legacy unguarded saves unchanged. No model spend
+  in this family, so no budget reservation; email still has
+  no agent send tool and AI drafts never auto-activate
+  (pinned). 7 new tests + 128 neighbours passed. Counts
+  729/4/0; no push/packaging. Record:
+  `docs/planning/phase51/P51-AUTO-AGENT.md`.
+
+
+## Phase 51 (2026-12-17) — P51-PERF-MOBILE
+- First-load rescue: language packs load on demand. English
+  stays eager; the other 24 packs are lazy per chosen language
+  (single-flight, stale arrivals never repaint, boot waits a
+  bounded 1.5 s so labels do not flash English). First-load
+  454,510 → 424,878 B gz (−29,632 B, same 52 files, headroom
+  490 → 30,122 B under the unchanged 455,000 budget); every
+  string byte-identical, no new language work.
+- Last unconditional polls revalidate: approvals inbox and
+  delegated runs answer 304/0 B when unchanged (seeded inbox
+  13,135 B → 0), their clients single-flight (decide refresh
+  replays exactly once; locked phone stops polling), and the
+  media job watcher sends the ETag its backend already offered.
+  Record: `docs/planning/phase51/P51-PERF-MOBILE.md`.
+
+## Phase 51 (2026-12-17) — P51-DOCS
+- Docs accuracy vs the measured Phase 50 tree (1,352 routes /
+  111 modules / 188 tables / Alembic 71 / 162 JS / 686 test files
+  (680 top-level) / 30 tabs / 90 tools / 46 step types / 180
+  settings / 49 tokens / 68 artwork variants / 178 icons /
+  46 skills / 37 surfaces; first-load 454,510 B gz carried from
+  Phase 50 close, not re-measured): TEST_EVIDENCE/UI_SIMPLIFICATION
+  Phase 50 headlines no longer carry Phase 49 collected/raw/
+  first-load/test-file numbers (9,150 of 9,287, raw 9,135/40/112),
+  README/runbook/repo-coverage push ranges rolled to Phase 45–50
+  local only (Phase 44 pushed `805c5ee4`), ARCHITECTURE §15
+  heading/close chain rolled to Phase 50, docs/DESIGN Phase 50
+  Updated line added (UI43, 180 settings, OLED `style.css:5392`),
+  desktop-app/RESUME-pointer/coverage secondary pointers rolled,
+  requirements index + build order rolled to Phase 50 and a
+  Phase 50 status addendum added above the Phase 49 addendum in
+  every REQ-A…REQ-L audit (dated bodies kept; landed-in-code vs
+  gated/open stated per doc, wake word honestly not shipped).
+  Drift pin extended; counts 729/4/0; owner retest pending, no
+  push, packaging gate stands.
+  Record: `docs/planning/phase51/P51-DOCS.md`.
+
 ## Phase 50 (2026-12-17) — P50-DOCS
 - Docs accuracy vs the measured Phase 49 tree (1,352 routes /
   111 modules / 188 tables / Alembic 71 / 162 JS / 679 test files

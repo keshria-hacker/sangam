@@ -312,14 +312,25 @@ function fixLoading(root) {
     if (!LOADING_RE.test(text) || text.length > 60) continue;
     if (el.querySelector('button, a, input')) continue;
     if (el.getAttribute('role') === 'alert') continue;
-    const dedicated = el.role === 'status' && (el.id
-      || [...el.attributes].some((a) => a.name.startsWith('data-')));
-    el.dataset.sgLoading = dedicated ? 'dedicated' : '1';
+    // FIX5-SCREENS: a dedicated status line (role=status or
+    // aria-live, e.g. Files "Loading projects…") keeps its plain
+    // words. Skeletonising it grew the line 19px -> 62px, then it
+    // settled empty and collapsed, bouncing everything below twice.
+    // FIX5 seam: any role=status/aria-live line is dedicated —
+    // requiring an id/data-* attribute skeletonised the revision
+    // diff status (role removed, never restored), so its plain
+    // error words lost their live region entirely.
+    const dedicated = el.role === 'status' || el.hasAttribute('aria-live');
+    if (dedicated) continue;
+    el.dataset.sgLoading = '1';
     el.classList.add('sg-loading');
-    if (!dedicated) el.removeAttribute('role');
+    el.removeAttribute('role');
+    // Two lines, not three: the common settle is a one-line empty
+    // state, and a 62px skeleton collapsing to 19px was a repeated
+    // CLS source (Home notes, Activity ops strip, Templates).
     el.innerHTML = '<span class="sr-only"></span>'
       + '<span class="sg-skeleton sg-skeleton-inline" aria-hidden="true">'
-      + '<span class="sg-skeleton-line"></span>'.repeat(3) + '</span>';
+      + '<span class="sg-skeleton-line"></span>'.repeat(2) + '</span>';
     el.querySelector('.sr-only').textContent = text;
     const region = el.closest(PANEL_SELECTOR) || el.closest('[role="region"]')
       || el.parentElement;
@@ -359,22 +370,57 @@ export function enhanceSurface(root) {
 
 const observed = new WeakSet();
 
-/** Observe a tool container and keep its surface composed as it renders. */
+/** Observe a tool container and keep its surface composed as it renders.
+ * FIX5-SCREENS: enhance in the MutationObserver microtask, before the
+ * browser paints the mutation. The old 60 ms debounce painted the raw
+ * render first — duplicate title visible, long prose uncollapsed,
+ * "Loading…" as one text line — then restructured it under the reader
+ * (measured CLS Email 0.068, Night 0.057, Workflows 0.034 from that
+ * one delayed pass). Composition is part of rendering, not a later
+ * fix-up. takeRecords() drains the mutations the pass itself made so
+ * it does not re-trigger itself. */
 export function observeSurface(container) {
   if (!container || observed.has(container)) return;
   observed.add(container);
-  let timer = 0;
   let enhancing = false;
   const run = () => {
     if (enhancing) return;
     enhancing = true;
-    try { enhanceSurface(container); } finally { enhancing = false; }
+    try { enhanceSurface(container); } finally {
+      enhancing = false;
+      observer.takeRecords();
+    }
   };
-  const observer = new MutationObserver(() => {
-    if (enhancing) return;
-    clearTimeout(timer);
-    timer = setTimeout(run, 60);
-  });
+  const observer = new MutationObserver(run);
   observer.observe(container, { childList: true, subtree: true });
   run();
+}
+
+/** FIX6-SCREENS: remembered settled shape. A filled account's
+ * lists settle far taller than the empty-state reserves, so the
+ * first paint bounced everything below (Home notes CLS 0.333).
+ * Loaders remember how many rows settled last time and render
+ * that many skeleton rows/cards on the next open; a first-ever
+ * visit falls back to a small shaped skeleton, never one line. */
+export function rememberedCount(key, fallback) {
+  try {
+    const n = Number(localStorage.getItem(`sg-shape-${key}`));
+    return Number.isInteger(n) && n >= 0 && n <= 60 ? n : fallback;
+  } catch { return fallback; }
+}
+export function rememberCount(key, n) {
+  try { localStorage.setItem(`sg-shape-${key}`, String(Math.max(0, Math.min(60, n | 0)))); }
+  catch { /* private mode: shape lasts for this view only */ }
+}
+export function skeletonRows(n, cls = 'sg-skel-row', label = 'Loading…') {
+  if (!n) return `<p class="settings-hint" role="status">${label}</p>`;
+  return `<span class="sr-only" role="status">${label}</span>`
+    + `<div class="sg-skel-rows" aria-hidden="true">${`<div class="${cls}"></div>`.repeat(n)}</div>`;
+}
+export function skeletonCards(n, label = 'Loading…') {
+  if (!n) return `<p class="settings-hint" role="status">${label}</p>`;
+  // Cards only: the caller's grid container shapes them like the
+  // settled cards (a nested grid would sit in one cell).
+  return `<span class="sr-only" role="status">${label}</span>`
+    + '<div class="sg-skel-card" aria-hidden="true"></div>'.repeat(n);
 }

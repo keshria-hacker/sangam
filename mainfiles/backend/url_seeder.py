@@ -27,6 +27,11 @@ class SeederError(ValueError):
 
 def parse_sitemap(xml_bytes: bytes) -> tuple[list[str], list[str]]:
     """Return (page urls, child sitemap urls) from sitemap XML."""
+    # FIX7-SEC: sitemaps never need ENTITY declarations.
+    if b"<!ENTITY" in xml_bytes.upper():
+        raise SeederError(
+            "That sitemap declares XML entities, which Sangam "
+            "will not expand")
     try:
         root = ElementTree.fromstring(xml_bytes)
     except ElementTree.ParseError as exc:

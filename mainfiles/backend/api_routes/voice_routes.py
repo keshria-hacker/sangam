@@ -233,8 +233,13 @@ async def text_to_speech(
         async with _local_engine_scope(request, db):
             speed_applied = bool(payload.speed and payload.speed != 1.0
                                  and tts_speed_supported())
-            audio, mime = synthesize(payload.text, payload.voice,
-                                     speed=payload.speed)
+            # FIX4-CHAT-VOICE: synthesize is synchronous engine work;
+            # inline it stalled the event loop (every chat stream and
+            # heartbeat) for the whole synthesis. STT already runs in
+            # the threadpool; TTS now matches.
+            audio, mime = await run_in_threadpool(
+                lambda: synthesize(payload.text, payload.voice,
+                                   speed=payload.speed))
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     from ..analytics import events as _ae, optional_user_id, record_event as _record
@@ -294,6 +299,16 @@ async def speech_to_text(
     elif not (2 <= len(hint) <= 5 and hint.replace("-", "").isalpha()):
         raise HTTPException(status_code=422,
                             detail="language must be an ISO code like 'en' or 'auto'")
+    # FIX7-CHAT: validate your-words BEFORE transcribing — parsing
+    # after threw the finished transcript away with a 422.
+    words = {}
+    if cleanup or custom_words:
+        from ..voice.dictation_cleanup import parse_custom_words
+
+        try:
+            words = parse_custom_words(custom_words)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         async with _local_engine_scope(request, db):
             text = await run_in_threadpool(
@@ -311,12 +326,8 @@ async def speech_to_text(
         estimated_cost_usd=None)
     out = {"text": text, **({"language_hint": hint} if hint else {})}
     if cleanup or custom_words:
-        from ..voice.dictation_cleanup import clean_dictation, parse_custom_words
+        from ..voice.dictation_cleanup import clean_dictation
 
-        try:
-            words = parse_custom_words(custom_words)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
         cleaned = clean_dictation(text, custom_words=words)
         out["text"] = cleaned["text"]
         if cleaned["changed"]:
@@ -471,6 +482,7 @@ async def detect_recording_language(
 
 class InstantCommandIn(BaseModel):
     text: str = Field(min_length=1, max_length=500)
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
 
 @router.post("/voice/instant-command")
@@ -486,8 +498,41 @@ async def instant_command(
     pipeline. No model is called either way; note/reminder
     writes are owner-scoped and committed here.
     """
-    from ..instant_commands import run_instant_command
+    from backend.instant_commands import (  # noqa: PLC0415 — deferred, house shape
+        parse_instant_command,
+        run_instant_command,
+    )
 
+    # P51-AUTO-AGENT: note/reminder/timer are creates — one
+    # intent per command, so a lost response or double-send
+    # cannot duplicate the row. Declined and non-write commands
+    # keep the legacy shape and burn no intent; the parse is
+    # pure and pre-claim. Exact title/message ride shown_once;
+    # the stored replay is secret-scrubbed. No model is called,
+    # so no budget reservation applies.
+    plan = parse_instant_command(payload.text)
+    if payload.idempotency_key and plan \
+            and plan["command"] in ("note", "reminder"):
+        from backend.single_call_once import (  # noqa: PLC0415
+            rollback_on_error,
+            run_create_once,
+        )
+
+        shown_once: dict = {}
+
+        async def _produce():
+            result = await run_instant_command(
+                db, user_id=user.id, text=payload.text)
+            await db.commit()
+            shown_once.update(result)
+            return result
+
+        return await run_create_once(
+            user.id, scope=f"instant-{plan['command']}",
+            label=f"instant {plan['command']}", kind="voice",
+            key=payload.idempotency_key,
+            produce=rollback_on_error(db, _produce),
+            shown_once=shown_once, status_code=200)
     result = await run_instant_command(
         db, user_id=user.id, text=payload.text)
     if result.get("handled"):

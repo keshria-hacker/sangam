@@ -117,6 +117,28 @@ class ProjectUpdateIn(ProjectIn):
 
 class ProjectMembershipIn(BaseModel):
     include: bool
+    # P51-AUTO-AGENT: optional CAS — the membership state the
+    # caller read; a stale toggle refuses instead of silently
+    # reversing someone else's change. Legacy callers omit it.
+    expected_include: bool | None = None
+
+
+class ProjectSourceSettingsPutIn(ProjectSourceSettingsIn):
+    # P51-AUTO-AGENT: expected-value CAS for source settings
+    # (kept off ProjectSourceSettingsIn so snapshot portables
+    # keep their exact shape).
+    expected_source_priority: str | None = None
+    expected_source_trusted: bool | None = None
+
+
+def _check_expected_include(current: bool,
+                            payload: ProjectMembershipIn) -> None:
+    if payload.expected_include is not None \
+            and payload.expected_include != current:
+        raise HTTPException(
+            status_code=409,
+            detail="This source's project membership has "
+                   "changed — reload before toggling it.")
 
 
 class ProjectMemberIn(KeyedIn):
@@ -592,8 +614,26 @@ async def import_project(request: Request, db: AsyncSession = Depends(get_db), u
     shown_once: dict = {}
 
     async def _produce():
-        return await _import_project_once(
-            db, user, snapshot, message_count, shown_once)
+        try:
+            return await _import_project_once(
+                db, user, snapshot, message_count, shown_once)
+        except Exception as exc:
+            # FIX6-REL: the snapshot import is one atomic
+            # transaction; a storage failure (locked past the 8 s
+            # busy wait, disk full, read-only) saved nothing.
+            # Answer plainly and release the idempotency intent so
+            # importing the same file again can succeed instead of
+            # replaying the recorded failure forever.
+            from ..database import plain_db_error
+
+            plain = plain_db_error(exc)
+            if plain is None or isinstance(exc, PreEffectRefusal):
+                raise
+            raise PreEffectRefusal(plain[0], (
+                "Sangam could not finish this import because its "
+                "database could not save just now. Nothing from "
+                "this project snapshot was saved. Wait a few "
+                "seconds, then import the same file again.")) from exc
 
     return await run_create_once(
         user.id, scope="project-import", label="project import",
@@ -649,16 +689,23 @@ async def _import_project_once(db, user, snapshot, message_count, shown_once):
         prepared.append((chat, conversation, updated))
     db.add_all(chat for chat, _, _ in prepared)
     await db.flush()
-    message_rows = [
-        {
-            "chat_id": chat.id,
-            "role": message.role,
-            "content": message.content,
-            "created_at": updated - timedelta(microseconds=len(conversation.messages) - position),
-        }
-        for chat, conversation, updated in prepared
-        for position, message in enumerate(conversation.messages, start=1)
-    ]
+    # FIX6-REL: insert in 500-row chunks (chat-import precedent)
+    # instead of one executemany carrying the whole snapshot; the
+    # import stays one atomic transaction, but no single statement
+    # or in-memory row list grows with the file.
+    message_rows: list[dict] = []
+    for chat, conversation, updated in prepared:
+        for position, message in enumerate(conversation.messages, start=1):
+            message_rows.append({
+                "chat_id": chat.id,
+                "role": message.role,
+                "content": message.content,
+                "created_at": updated - timedelta(
+                    microseconds=len(conversation.messages) - position),
+            })
+            if len(message_rows) >= 500:
+                await db.execute(Message.__table__.insert(), message_rows)
+                message_rows = []
     if message_rows:
         await db.execute(Message.__table__.insert(), message_rows)
     result = {"project": _project_settings(project), "conversations": len(snapshot.conversations),
@@ -1412,16 +1459,34 @@ async def update_source_settings(
     project_id: ProjectPlanId,
     kind: ProjectSourceKind,
     source_id: Annotated[str, Path(min_length=1, max_length=32)],
-    payload: ProjectSourceSettingsIn,
+    payload: ProjectSourceSettingsPutIn,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
     await lock_owned_project(db, project_id, user.id)
     link, identifier = _SOURCE_LINKS[kind]
-    values = payload.model_dump()
-    updated = await db.execute(update(link).where(link.project_id == project_id, identifier == source_id).values(**values))
+    values = {"source_priority": payload.source_priority,
+              "source_trusted": payload.source_trusted}
+    stmt = update(link).where(
+        link.project_id == project_id, identifier == source_id)
+    # P51-AUTO-AGENT: conditional UPDATE on the exact values
+    # read — concurrent same-expected saves land exactly one.
+    if payload.expected_source_priority is not None:
+        stmt = stmt.where(
+            link.source_priority == payload.expected_source_priority)
+    if payload.expected_source_trusted is not None:
+        stmt = stmt.where(
+            link.source_trusted == payload.expected_source_trusted)
+    updated = await db.execute(stmt.values(**values))
     if updated.rowcount != 1:
-        raise HTTPException(status_code=404, detail="This source is no longer linked to the project.")
+        exists = await db.scalar(select(identifier).where(
+            link.project_id == project_id, identifier == source_id))
+        if exists is None:
+            raise HTTPException(status_code=404, detail="This source is no longer linked to the project.")
+        raise HTTPException(
+            status_code=409,
+            detail="These source settings have changed — "
+                   "reload before saving.")
     await db.commit()
     return values
 
@@ -1430,6 +1495,12 @@ async def update_source_settings(
 async def set_project_chat(project_id: str, chat_id: str, payload: ProjectMembershipIn,
                            db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     await lock_owned_project(db, project_id, user.id)
+    if payload.expected_include is not None:
+        row = (await db.execute(select(Chat.project_id).where(
+            Chat.id == chat_id,
+            visible_chat_scope(user.id)))).first()
+        if row is not None:
+            _check_expected_include(row[0] == project_id, payload)
     scope = (Chat.id == chat_id, visible_chat_scope(user.id))
     statement = update(Chat).where(*scope)
     if not payload.include:
@@ -1502,6 +1573,12 @@ async def set_project_webpage(
     source = await db.scalar(_owned_webpages(user.id).where(NotebookSource.id == source_id))
     if not source:
         raise HTTPException(status_code=404, detail="Saved webpage not found")
+    if payload.expected_include is not None:
+        _check_expected_include(await db.scalar(select(
+            ProjectWebpage.source_id).where(
+            ProjectWebpage.project_id == project_id,
+            ProjectWebpage.source_id == source_id)) is not None,
+            payload)
     if payload.include:
         await db.execute(insert(ProjectWebpage).values(
             project_id=project_id, source_id=source_id,
@@ -1545,6 +1622,11 @@ async def set_project_note(
     note = await db.scalar(_owned_note_summaries(user.id).where(NotebookNote.id == note_id))
     if not note:
         raise HTTPException(status_code=404, detail="Notebook note not found")
+    if payload.expected_include is not None:
+        _check_expected_include(await db.scalar(select(
+            ProjectNote.note_id).where(
+            ProjectNote.project_id == project_id,
+            ProjectNote.note_id == note_id)) is not None, payload)
     if payload.include:
         await db.execute(insert(ProjectNote).values(
             project_id=project_id, note_id=note_id,
@@ -1571,6 +1653,12 @@ async def set_project_document(
     ))
     if not artifact:
         raise HTTPException(status_code=404, detail="Saved document not found")
+    if payload.expected_include is not None:
+        _check_expected_include(await db.scalar(select(
+            ProjectDocument.artifact_id).where(
+            ProjectDocument.project_id == project_id,
+            ProjectDocument.artifact_id == artifact_id))
+            is not None, payload)
     if payload.include:
         await db.execute(insert(ProjectDocument).values(
             project_id=project_id, artifact_id=artifact_id,
@@ -1591,6 +1679,11 @@ async def set_project_file(project_id: str, file_id: str, payload: ProjectMember
         UploadedFile.id == file_id, UploadedFile.visible_to(user.id),
     )) is None:
         raise HTTPException(status_code=404, detail="Uploaded file not found")
+    if payload.expected_include is not None:
+        _check_expected_include(await db.scalar(select(
+            ProjectFile.file_id).where(
+            ProjectFile.project_id == project_id,
+            ProjectFile.file_id == file_id)) is not None, payload)
     if payload.include:
         await db.execute(insert(ProjectFile).values(project_id=project_id, file_id=file_id).on_conflict_do_nothing())
     else:

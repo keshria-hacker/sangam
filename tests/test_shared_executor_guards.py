@@ -16,7 +16,9 @@ called.
 import asyncio
 
 import pytest
-from backend.tools import executor as shared_executor
+from backend.tools.executor import (
+    executor as shared_executor,  # FIX7 seam: canonical instance import; `from backend.tools import executor` binds the submodule once it is loaded
+)
 from backend.tools.registry import ToolRegistry
 from backend.tools.schemas import ToolCall, ToolDefinition
 
