@@ -233,8 +233,13 @@ async def text_to_speech(
         async with _local_engine_scope(request, db):
             speed_applied = bool(payload.speed and payload.speed != 1.0
                                  and tts_speed_supported())
-            audio, mime = synthesize(payload.text, payload.voice,
-                                     speed=payload.speed)
+            # FIX4-CHAT-VOICE: synthesize is synchronous engine work;
+            # inline it stalled the event loop (every chat stream and
+            # heartbeat) for the whole synthesis. STT already runs in
+            # the threadpool; TTS now matches.
+            audio, mime = await run_in_threadpool(
+                lambda: synthesize(payload.text, payload.voice,
+                                   speed=payload.speed))
     except VoiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     from ..analytics import events as _ae, optional_user_id, record_event as _record

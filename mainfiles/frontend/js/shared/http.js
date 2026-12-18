@@ -279,9 +279,11 @@ export async function* parseSSE(stream) {
     return { event: eventType, data };
   }
 
+  let finished = false;
   try {
     while (true) {
       const { value, done } = await reader.read();
+      if (done) finished = true;
       buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
       // A CR at the end of a chunk may be the first half of CRLF.
       const trailingCR = !done && buffer.endsWith('\r');
@@ -303,6 +305,10 @@ export async function* parseSSE(stream) {
       yield { event: 'error', data: 'The response stream ended unexpectedly.' };
     }
   } finally {
+    // FIX4-CHAT-VOICE: an early break (chat switch, superseded
+    // generation) must cancel the underlying stream — releasing the
+    // lock alone left the server generating (and spending) unseen.
+    if (!finished) { try { await reader.cancel(); } catch { /* already closed */ } }
     reader.releaseLock();
   }
 }

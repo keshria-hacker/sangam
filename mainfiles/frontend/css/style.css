@@ -6101,7 +6101,10 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 .composer-more .composer-popover{position:static;grid-column:1/-1;
   min-width:0;max-width:none;box-shadow:none;margin-top:var(--space-2)}
 .composer-more .composer-popover-wrap{display:contents}
-@media (max-width:640px){.composer-more{grid-template-columns:1fr;width:min(320px,92vw)}}
+/* FIX4-CHAT-VOICE: keep two columns on phones — one column made
+   More 360px tall (43% of a phone screen, the owner's complaint);
+   two columns halve it and every label still fits. */
+@media (max-width:640px){.composer-more{grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:min(360px,94vw)}}
 .composer-more-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:0 0 auto}
 .composer-more-dot[hidden]{display:none}
 .model-option-check{color:var(--accent);margin-left:auto;flex:0 0 auto}

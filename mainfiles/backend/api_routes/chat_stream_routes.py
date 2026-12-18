@@ -143,6 +143,47 @@ SSE_HEADERS = {
     "X-Accel-Buffering": "no",
 }
 
+
+async def _with_idle_heartbeat(source, interval=SSE_HEARTBEAT_INTERVAL):
+    """Yield ``(is_heartbeat, item)`` from an async-iterator source.
+
+    FIX4-CHAT-VOICE: the heartbeat used to ride provider events, so a
+    provider that hung mid-stream (or a local model still loading)
+    produced no bytes at all — proxies timed the connection out and
+    the browser waited with no sign of life. The wait for the next
+    provider item now runs as a task raced against the heartbeat
+    interval; the pending task is kept across heartbeats (cancelling
+    ``__anext__`` would close the provider generator). Closing this
+    wrapper (Stop, disconnect, chat switch) cancels the pending wait
+    and closes the provider, so it never keeps generating unseen.
+    """
+    iterator = source.__aiter__()
+    pending = None
+    try:
+        while True:
+            if pending is None:
+                pending = asyncio.ensure_future(iterator.__anext__())
+            done, _ = await asyncio.wait({pending}, timeout=interval)
+            if not done:
+                yield True, None
+                continue
+            task, pending = pending, None
+            try:
+                item = task.result()
+            except StopAsyncIteration:
+                return
+            yield False, item
+    finally:
+        if pending is not None:
+            pending.cancel()
+        aclose = getattr(source, "aclose", None)
+        if aclose is not None:
+            with CancelScope(shield=True):
+                try:
+                    await aclose()
+                except Exception:  # noqa: BLE001 — cleanup never masks the stream
+                    pass
+
 # --- Wave-2 message-evidence persistence ---------------------------------
 # The stream loop below collects tool calls / citations / artifacts from
 # the canonical response events and stores them on the assistant Message
@@ -1770,7 +1811,6 @@ async def chat_stream(  # noqa: PLR0912
             user_message_id = None if payload.regenerate else uuid.uuid4().hex[:12]
             # Use request ID from middleware for correlation (Phase 2)
             request_id = getattr(request.state, "request_id", uuid.uuid4().hex[:12])
-            last_heartbeat = time.monotonic()
             stream_started_at = request_started_at
             first_text_ms = None
             # SG-0560 (D-PERF-10): tool wall time observed in the stream
@@ -2037,7 +2077,8 @@ async def chat_stream(  # noqa: PLR0912
                     "stage": "asking",
                     "message": f"Asking {model_info.name or payload.model}…",
                 }), event="status")
-                async for event in llm.stream_response_events(
+                async for _is_heartbeat, event in _with_idle_heartbeat(
+                        llm.stream_response_events(
                     model_id=payload.model,
                     messages=provider_messages,
                     db=stream_db,
@@ -2060,7 +2101,10 @@ async def chat_stream(  # noqa: PLR0912
                        if virtual_decision is not None else {}),
                     **({"routing_mode": payload.routing_mode}
                        if payload.routing_mode else {}),
-                ):
+                        )):
+                    if _is_heartbeat:
+                        yield f": heartbeat {int(time.monotonic())}\n\n"
+                        continue
                     # P3-26: the answering attempt announces itself on
                     # every event (provider/model of the builder that
                     # produced it). The fallback note arrives on the
@@ -2255,14 +2299,6 @@ async def chat_stream(  # noqa: PLR0912
                             prefix = prior if event.type == ResponseEventType.ARTIFACT_DELTA and isinstance(prior, str) else ""
                             art["content"] = prefix + event.content
 
-                    now = time.monotonic()
-                    if now - last_heartbeat >= SSE_HEARTBEAT_INTERVAL:
-                        yield f": heartbeat {int(now)}\n\n"
-                        last_heartbeat = now
-
-
-                if time.monotonic() - last_heartbeat >= SSE_HEARTBEAT_INTERVAL:
-                    yield f": heartbeat {int(time.monotonic())}\n\n"
 
                 duration_ms = round((time.monotonic() - stream_started_at) * 1000)
 
@@ -2925,12 +2961,16 @@ async def temporary_chat_stream(
     async def event_generator():
         try:
             yield sse_event(json.dumps({"temporary": True}), event="temporary")
-            async for chunk in llm.stream_completion(
-                payload.model, wire, db,
-                temperature=payload.temperature if payload.temperature is not None else 0.7,
-                max_tokens=payload.max_tokens,
-                user_id=current_user.id,
-            ):
+            async for _is_heartbeat, chunk in _with_idle_heartbeat(
+                    llm.stream_completion(
+                        payload.model, wire, db,
+                        temperature=payload.temperature if payload.temperature is not None else 0.7,
+                        max_tokens=payload.max_tokens,
+                        user_id=current_user.id,
+                    )):
+                if _is_heartbeat:
+                    yield f": heartbeat {int(time.monotonic())}\n\n"
+                    continue
                 text = chunk if isinstance(chunk, str) else getattr(chunk, "text", None)
                 if text:
                     yield sse_event(json.dumps({"text": text}), event="token")

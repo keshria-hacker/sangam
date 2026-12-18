@@ -381,7 +381,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     chatUsesSavedMemory = true;
     replyMediaChoice = undefined;
     temporaryMode = false; // P7-1: opening a saved chat leaves temporary mode
-    clearQueue();
+    // FIX4-CHAT-VOICE: queued follow-ups are typed words — switching
+    // chats returns them to the composer (remembered as this chat's
+    // draft by switchComposerDraft below), never discards them.
+    clearQueue({ restore: true });
     syncTemporaryUi();
     updateProjectSourceButton();
     const { welcomeScreen, messages, errorState, skeletonWrap } = elements;
@@ -1862,7 +1865,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (temporaryMode) return true; // P7-1: never persist temporary text
     if ((!isPinned && !canRecover()) || !getDraftRecoveryPreference().enabled) return false;
     const drafts = new Map(composerDrafts);
-    drafts.set(getActiveChatId(), { text: elements.messageInput?.value || '', ...draftReplyOptions() });
+    // FIX4-CHAT-VOICE: queued follow-ups live only in memory; fold
+    // them into this chat's saved draft so a reload mid-generation
+    // returns the words instead of losing them.
+    const currentText = [elements.messageInput?.value || '', ...queuedMessages]
+      .filter((part) => part.trim()).join('\n\n');
+    drafts.set(getActiveChatId(), { text: currentText, ...draftReplyOptions() });
     const entries = [...drafts].map(([id, { text, skipModelTools, toolNames, webSearch }]) => [
       id, text, { skipModelTools, toolNames, webSearch },
     ]);
@@ -1966,7 +1974,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   function warnUnsavedComposer(event) {
     const saved = snapshotComposerDrafts();
     const hasFiles = getAttachedFiles().length || [...composerDrafts.values()].some(({ files }) => files.length);
-    const hasText = elements.messageInput?.value.trim() || [...composerDrafts.values()].some(({ text }) => text.trim());
+    const hasText = elements.messageInput?.value.trim() || queuedMessages.length || [...composerDrafts.values()].some(({ text }) => text.trim());
     const pendingSaved = !pendingSubmittedDraft
       || Boolean(readPendingSubmittedDraft(pendingSubmittedDraft.chatId, pendingSubmittedDraft.id));
     if (!hasFiles && pendingSaved && (saved || !hasText)) return;
@@ -2237,6 +2245,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         const [text] = queuedMessages.splice(index, 1);
         renderQueue();
         restoreQueuedText([text]);
+        scheduleDraftSnapshot();
       });
       row.append(label, cancel);
       return row;
@@ -2277,20 +2286,27 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (elements.messageInput?.value.trim()) return; // never clobber a new draft
       const next = queuedMessages.shift();
       renderQueue();
+      scheduleDraftSnapshot();
       elements.messageInput.value = next;
       autoResizeTextarea();
       void handleSend();
     }, 300);
   }
 
-  function queueFollowUp(text) {
+  function queueFollowUp(text, { clearComposer = true } = {}) {
     if (queuedMessages.length >= 10) {
       showToast({ type: 'info', title: 'Queue is full', message: 'At most 10 follow-ups can wait.' });
       return;
     }
     queuedMessages.push(text);
-    elements.messageInput.value = '';
-    autoResizeTextarea();
+    // FIX4-CHAT-VOICE: only the send path clears the composer (the
+    // queued words came from it). A follow-up chip queues its own
+    // text and must not erase a draft the user is still typing.
+    if (clearComposer) {
+      elements.messageInput.value = '';
+      autoResizeTextarea();
+    }
+    scheduleDraftSnapshot();
     renderQueue();
     armQueueDrain();
   }
@@ -2357,17 +2373,31 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.detail || `Temporary chat failed (${response.status})`);
       }
-      for await (const { event, data } of parseSSE(response.body)) {
-        if (controller.signal.aborted || getChatHistoryLoad() !== history) break;
-        if (event === 'token') {
-          try { reply.content += JSON.parse(data).text || ''; } catch { /* keep streaming */ }
-          const fresh = buildMessageNode(reply);
-          node.replaceWith(fresh);
-          node = fresh;
-          scrollToBottom();
-        } else if (event === 'error') {
-          throw new Error(data || 'The model could not reply.');
+      // FIX4-CHAT-VOICE: paint at most once per frame — rebuilding
+      // the whole message node (full markdown) per token was O(n^2)
+      // jank and killed text selection / open details each token.
+      let paintFrame = null;
+      const paintTemporary = () => {
+        paintFrame = null;
+        const fresh = buildMessageNode(reply);
+        node.replaceWith(fresh);
+        node = fresh;
+        scrollToBottom();
+      };
+      try {
+        for await (const { event, data } of parseSSE(response.body)) {
+          if (controller.signal.aborted || getChatHistoryLoad() !== history) break;
+          if (event === 'token') {
+            try { reply.content += JSON.parse(data).text || ''; } catch { /* keep streaming */ }
+            if (paintFrame === null) paintFrame = requestAnimationFrame(paintTemporary);
+          } else if (event === 'error') {
+            let message = data || 'The model could not reply.';
+            try { const parsed = JSON.parse(data); message = parsed.detail || parsed.message || message; } catch { /* plain text */ }
+            throw new Error(message);
+          }
         }
+      } finally {
+        if (paintFrame !== null) { cancelAnimationFrame(paintFrame); paintTemporary(); }
       }
       if (!reply.content.trim() && !controller.signal.aborted) {
         reply.content = '(No reply received.)';
@@ -2503,7 +2533,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
   async function sendBackgroundTurn() {
     const chatId = getActiveChatId();
-    const text = elements.messageInput?.value.trim() || '';
+    const draft = elements.messageInput?.value || '';
+    const text = draft.trim();
     if (temporaryMode) {
       showToast({ type: 'info', title: 'Temporary chat is not saved', message: 'Background replies need a saved conversation.' });
       return;
@@ -2527,8 +2558,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         content: text, model: model.id, use_tools: getAgentModeEnabled(),
       });
       const turn = await res.json();
-      elements.messageInput.value = '';
-      autoResizeTextarea();
+      // FIX4-CHAT-VOICE: words typed while the request was in
+      // flight are a new draft, not part of this send.
+      if (elements.messageInput.value === draft) {
+        elements.messageInput.value = '';
+        autoResizeTextarea();
+      }
       showToast({ type: 'success',
         title: turn.queued_position > 0 ? 'Queued as a follow-up' : 'Running in the background',
         message: 'You can close this tab — you will be notified when the reply lands.' });
@@ -2553,6 +2588,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     dialog.addEventListener('close', () => dialog.remove(), { once: true });
     dialog.querySelector('form').addEventListener('submit', async (event) => {
       event.preventDefault();
+      const submitBtn = dialog.querySelector('[type="submit"]');
+      if (submitBtn.disabled) return;
+      submitBtn.disabled = true;
       try {
         await apiPost(`/background-turns/${encodeURIComponent(turn.id)}/steer`,
           { message: input.value.trim() });
@@ -2561,6 +2599,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         void pollBackgroundTurns(getActiveChatId());
       } catch (error) {
         status.textContent = error.message;
+        submitBtn.disabled = false;
       }
     });
     document.body.append(dialog);
@@ -2736,7 +2775,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             elements.messageInput.focus();
             return;
           }
-          if (getIsGenerating()) { queueFollowUp(text); return; }
+          if (getIsGenerating()) { queueFollowUp(text, { clearComposer: false }); return; }
           elements.messageInput.value = text;
           autoResizeTextarea();
           void handleSend();
@@ -2844,7 +2883,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // shown in the transcript (local only, not saved to chat
     // history; a saved note/reminder itself persists) and spoken
     // when a voice session or spoken-by-default is on.
-    if (text && files.length === 0 && !source
+    // FIX4-CHAT-VOICE: while a reply is streaming, an instant
+    // command queues like any follow-up — running it now appended
+    // its exchange after the streaming node, out of order, and its
+    // spoken reply talked over the stream.
+    if (text && files.length === 0 && !source && !getIsGenerating()
         && elements.messageInput?.value === draft) {
       try {
         const instant = await import('./instant_commands.js');
@@ -3690,7 +3733,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const latest = getMessages().at(-1);
       if (!isStale() && latest?.role === 'user') {
         interruptedReplies.set(latest, recoveryOptions);
-        snapshotInterruptedState();
+        if (snapshotInterruptedState()) clearPendingDraft(pendingDraftId);
       }
       if (getAbortController() === controller) {
         setIsGenerating(false);
@@ -4072,7 +4115,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         },
         messageEnd: () => {
           if (isStale()) return;
-          if (elements.stopBtn) elements.stopBtn.disabled = true;
+          // FIX4-CHAT-VOICE: Stop stays live until generation truly
+          // ends — if the stream hangs after message_end (saving,
+          // provider death), a disabled Stop left no way out.
           if (!typingNode.parentElement) messagesEl?.appendChild(typingNode);
           const responseEl = typingNode.querySelector('.assistant-response');
           if (responseEl && collected) updateStreamMarkdown(responseEl, collected);
@@ -4119,9 +4164,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           continue;
         }
         if (event === 'chat_history_revision') {
-          const revision = JSON.parse(data);
-          knownHistoryRevision = { chatId: newChatId || genChatId, revision };
-          if (typeof revision === 'string' && revision) replySaved = true;
+          try {
+            const revision = JSON.parse(data);
+            knownHistoryRevision = { chatId: newChatId || genChatId, revision };
+            if (typeof revision === 'string' && revision) replySaved = true;
+          } catch { /* malformed optional evidence must not kill the reply */ }
           continue;
         }
         if (event === 'suggestion') {
@@ -4200,10 +4247,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           continue;
         }
         if (event === 'context_budget') {
+          try {
           const { removed_messages, estimated_input_tokens, input_budget } = JSON.parse(data);
           const omitted = removed_messages > 0 ? `${removed_messages} conversation ${removed_messages === 1 ? 'message was' : 'messages were'} omitted. ` : '';
           showToast({ type: 'info', title: 'Model context limit',
             message: `${omitted}Estimated input ${estimated_input_tokens.toLocaleString()} of ${input_budget.toLocaleString()} tokens.` });
+          } catch { /* malformed optional notice must not kill the reply */ }
           continue;
         }
         // P4-B2 (P2-11, D-P4-B2-4): the server's per-turn degradation
@@ -4304,7 +4353,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (!isStale() && replySaved && !streamError) showFailedTurn(null);
       const streamInterrupted = ['missing_response_event', 'incomplete_response'].includes(streamError?.code);
       if (replyMedia && aborted && !replySaved) collected = '';
-      const canRecoverPrefix = !replyMedia && streamInterrupted && !replySaved && !replaceResponse && Boolean(collected.trim());
+      const canRecoverPrefix = !replyMedia && !replySaved && !replaceResponse && Boolean(collected.trim())
+        && (streamInterrupted || (streamError && !historyConflict));
       const interrupted = aborted || canRecoverPrefix;
       const canLoadSaved = streamInterrupted && replySaved && (newChatId || genChatId);
       // Superseded (newer generation started) or chat switched mid-stream:
@@ -4388,7 +4438,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           guidance = `${providerLabel} reached a usage or billing limit. Check your API account limits and balance.`;
         } else if (category === 'model_not_found' || errLow.includes('not available') || errLow.includes('model not found') || errLow.includes('does not exist') || errLow.includes('subscription')) {
           guidance = `The model "${modelName}" is not available on ${providerLabel}. It may require a different subscription or have been deprecated. Try selecting a different model.`;
-        } else if (category === 'authentication_error' || errLow.includes('invalid') || errLow.includes('expired') || errLow.includes('authentication') || errLow.includes('unauthorized') || errLow.includes('401') || errLow.includes('no api key')) {
+        } else if (category === 'authentication_error' || errLow.includes('invalid api key') || errLow.includes('incorrect api key') || errLow.includes('api key expired') || errLow.includes('authentication') || errLow.includes('unauthorized') || /\b401\b/.test(errLow) || errLow.includes('no api key')) {
           guidance = `Your API key for ${providerLabel} appears to be invalid or missing. Open Settings → add or update your ${providerLabel} key.`;
         } else if (errLow.includes('rate limit') || errLow.includes('429') || errLow.includes('quota')) {
           guidance = `${providerLabel} rate limit or quota exceeded. Wait a moment and retry, or check your ${providerLabel} plan for usage limits.`;
@@ -4398,7 +4448,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             : `Sangam could not reach ${providerLabel}. Check your internet connection, or pick a model on this computer in the model box — it needs no connection. Your message is kept below.`;
         } else if (category === 'timeout' || errLow.includes('timeout') || errLow.includes('timed out')) {
           guidance = `${providerLabel} took too long to respond. Try a smaller model or reduce the max tokens setting.`;
-        } else if (streamError.status !== 422 && (category === 'context_length' || errLow.includes('context') || errLow.includes('length') || errLow.includes('token'))) {
+        } else if (streamError.status !== 422 && (category === 'context_length' || errLow.includes('context length') || errLow.includes('context window') || errLow.includes('maximum context') || errLow.includes('too many tokens') || errLow.includes('prompt is too long'))) {
           guidance = `The conversation is too long for ${modelName}. Start a new chat or reduce the message history.`;
         }
         elements.errorState.querySelector('p').textContent = guidance;
@@ -4464,7 +4514,18 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         // reads the interrupted reply back from the message list, so
         // snapshotting before this line found only the user message
         // (never registered) and silently saved nothing.
-        if (interrupted) snapshotInterruptedState();
+        // FIX4-CHAT-VOICE: the interrupted snapshot now holds the
+        // prompt — clear the pending submitted draft, or a reload
+        // restored the same prompt in the transcript AND composer.
+        if (interrupted && snapshotInterruptedState()) {
+          clearPendingDraft(pendingDraftId);
+        }
+        if (interrupted) {
+          // FIX4-CHAT-VOICE: settle the Thinking label — the final
+          // node used to keep "Stopping…" (and its live counter)
+          // forever after Stop.
+          setThinkingPhase(typingNode, 'stopped', elapsedSec);
+        }
         if (!interrupted) {
           // P47-UI40: the chip counts thinking, not writing —
           // "Thought for Xs" is time to the first visible token;
@@ -4475,7 +4536,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             ? (thinkSeconds >= 10 ? String(Math.round(thinkSeconds)) : thinkSeconds.toFixed(1))
             : elapsedSec;
           setThinkingPhase(typingNode, 'done', chipSeconds);
-          await new Promise((r) => setTimeout(r, 600));
+          if (!queuedMessages.length) await new Promise((r) => setTimeout(r, 600));
         }
         if (getChatHistoryLoad() === history && getMessages().at(-1) === finalMsg) {
           const finalNode = buildMessageNode(finalMsg);
@@ -4509,16 +4570,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           }
         } else typingNode.remove();
         if (aborted) showToast({ type: 'info', title: 'Generation stopped. Partial reply is available in this session.' });
-        else if (canRecoverPrefix) showToast({ type: 'info', title: 'Reply interrupted. Partial text is available in this tab.' });
+        else if (canRecoverPrefix) showToast({ type: 'info', title: 'Reply interrupted — the partial reply is kept above. Continue reply carries on from it.',
+          message: streamError?.message && !streamInterrupted ? String(streamError.message) : '' });
         else if (!savedMedia.some(({ kind }) => kind === 'audio')) import('../voice/voice.js').then((m) => {
           if (getChatHistoryLoad() === history && getActiveTabId() === tabId) m.maybeAutoSpeak(collected);
         }).catch(() => {});
-      } else if (aborted || !sawFirstToken) {
-        // Aborted before any token
+      } else if (aborted || !collected.trim()) {
+        // Aborted before any token, or a whitespace-only "reply"
+        // (FIX4-CHAT-VOICE: that used to leave the typing node on
+        // screen forever with no final message and no draft back).
         const latest = getMessages().at(-1);
         if (aborted && latest?.role === 'user') {
           interruptedReplies.set(latest, recoveryOptions);
-          snapshotInterruptedState();
+          if (snapshotInterruptedState()) clearPendingDraft(pendingDraftId);
         }
         if (!aborted && restorePendingSubmittedDraft(genChatId, pendingDraftId)) {
           clearInterruptedReply(genChatId, tabId);
@@ -5573,6 +5637,11 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     budgetDialog?.close();
     attachmentPreviewDialog?.close();
     chatListeners?.abort();
+    // FIX4-CHAT-VOICE: a disposed workspace must not keep polling
+    // (queue drain could send from a dead view; background poll
+    // kept hitting the server for a closed tab).
+    clearQueue();
+    stopBackgroundPoll();
     autoscroll?.dispose();
     composerDrafts.clear();
     conversationScrollPositions.clear();

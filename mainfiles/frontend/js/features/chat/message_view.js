@@ -393,8 +393,12 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
     thinking: 'Thinking…',
     writing: 'Writing…',
     done: 'Done',
+    stopped: 'Stopped',
   };
   let text = labels[phase] || labels.connecting;
+  if (phase === 'stopped' && elapsedSec !== null) {
+    text = `Stopped — ${elapsedSec}s`;
+  }
   if (phase === 'done' && elapsedSec !== null) {
     text = section.dataset.thinkingDisplay !== 'hide' && (section.pendingReasoning
       || section.querySelector('.msg-reasoning-content:not([hidden])'))
@@ -403,7 +407,11 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
   if (label) label.textContent = text;
   if (summary) summary.className = `msg-phase-status ${phase}`;
   section.dataset.phase = phase;
-  if (phase === 'done') {
+  if (phase === 'done' || phase === 'stopped') {
+    // FIX4-CHAT-VOICE: the live elapsed counter must not sit next
+    // to the final label ("Stopped — 79.9s · 79s").
+    const elapsedEl = section.querySelector('.think-elapsed');
+    if (elapsedEl) elapsedEl.textContent = '';
     // Claude-style: settle into a quiet "Thought for Xs" line the
     // user can reopen — unless they opened it themselves or chose
     // to keep Thinking expanded.
@@ -1700,7 +1708,12 @@ function wireCustomActions(node, msg) {
       btn.dataset.testId = 'custom-action-btn';
       btn.textContent = String(action.label).slice(0, 40);
       btn.addEventListener('click', () => {
-        const input = document.getElementById('messageInput');
+        // FIX4-CHAT-VOICE: the composer of THIS message's chat view
+        // (a workspace tab has its own), not whichever #messageInput
+        // happens to be first in the document.
+        const view = node.closest('.chat-view');
+        const input = view?.querySelector('[data-chat-field="messageInput"], #messageInput')
+          || document.getElementById('messageInput');
         if (!input) return;
         // P49-UI42: never silently replace a typed draft.
         const next = String(action.prompt).replaceAll('{{CONTENT}}', node._viewedText ?? msg.content);
@@ -1713,7 +1726,10 @@ function wireCustomActions(node, msg) {
         input.value = next;
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.focus();
-        if (action.send) document.getElementById('sendBtn')?.click();
+        if (action.send) {
+          (view?.querySelector('[data-chat-field="sendBtn"], #sendBtn')
+            || document.getElementById('sendBtn'))?.click();
+        }
       });
       menu.appendChild(btn);
     }
@@ -2347,9 +2363,13 @@ function buildMessageNode(msg, {
           message: 'Voice could not load. Try again in a moment.' });
       }
     });
-    // Reflect controller state on this button
+    // Reflect controller state on this button. FIX4-CHAT-VOICE:
+    // unsubscribe once this node leaves the document — every
+    // rendered reply used to leave a live listener (and its whole
+    // node) behind for the rest of the session.
     import('../voice/voice.js').then((m) => {
-      m.onVoiceState((state) => {
+      const off = m.onVoiceState((state) => {
+        if (!node.isConnected) { off(); return; }
         const active = (state === 'speaking' || state === 'fetching') && m.getSpeakingNode() === node;
         speakBtn.classList.toggle('speaking', active);
         speakBtn.innerHTML = active

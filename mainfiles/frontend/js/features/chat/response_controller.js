@@ -307,9 +307,12 @@ export function createResponseController(handlers = {}, options = {}) {
     try {
       event = typeof rawData === "string" ? JSON.parse(rawData) : rawData;
     } catch (err) {
+      // FIX4-CHAT-VOICE: render what already arrived before the
+      // error (same rule as the truncated message_end path).
+      flush();
       emit("error", {
         category: "stream_error",
-        message: `Malformed response event: ${err.message}`,
+        message: "Part of the streamed reply could not be read.",
         retryable: false,
       });
       terminal = true;
@@ -557,6 +560,9 @@ export function createResponseController(handlers = {}, options = {}) {
     // When canonical events are present, legacy token frames are compatibility
     // duplicates emitted for older clients; ignore them in the new response path.
     if (sawCanonical && (event === "message" || data === "[DONE]")) return;
+    // FIX4-CHAT-VOICE: terminal legacy frames fire once — an error
+    // followed by [DONE] (or a duplicate) must not finalize twice.
+    if (terminal) return;
     if (event === "error") {
       terminal = true;
       flush();

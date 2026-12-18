@@ -127,6 +127,10 @@ async function startBargeMonitor() {
   finally { bargeStarting = false; }
   if (!active || !isSpeaking()) { stopBargeMonitor(); return; }
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  // FIX4-CHAT-VOICE: a context created outside a user gesture can
+  // start suspended — the analyser then reads silence forever and
+  // speak-to-interrupt silently never fires.
+  void ctx.resume?.().catch(() => {});
   const source = ctx.createMediaStreamSource(bargeStream);
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 512;
