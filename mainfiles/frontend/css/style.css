@@ -3619,7 +3619,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .badge.inv-both{background:var(--warning-soft); color:var(--warning);}
 .badge.src{background:var(--bg-elevated-2); color:var(--text-secondary);}
 
-.skills-detail p{margin-bottom:var(--space-7); color:var(--text-secondary); font-size:var(--text-body);}
+.skills-detail p{margin-bottom:var(--space-7); color:var(--text-secondary); font-size:var(--text-input-mobile);}
 .skills-detail h4{font-size:var(--text-meta); margin:var(--space-8) 0 var(--space-3); color:var(--text-tertiary); text-transform:uppercase; letter-spacing:.04em;}
 .skills-detail .pi{display:flex; flex-direction:column; gap:var(--space-2); margin-bottom:var(--space-5);}
 .skills-detail .pi label{display:flex; flex-direction:column; gap:var(--space-2); font-size:var(--text-meta);}
@@ -4085,7 +4085,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .inspector-panel.hidden{display:none;}
 .inspector-header{display:flex; align-items:center; justify-content:space-between;
   padding:var(--space-6) var(--space-7); border-bottom:1px solid var(--border-soft);}
-.inspector-header h3{margin:0; font-size:var(--text-body);}
+.inspector-header h3{margin:0; font-size:var(--text-input-mobile);}
 .inspector-body{flex:1; overflow-y:auto; padding:var(--space-6) var(--space-7);}
 .insp-section{margin-bottom:var(--space-9);}
 .insp-section h4{margin:0 0 var(--space-4); font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary);}
@@ -4159,7 +4159,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .kn-node{stroke:var(--surface-raised); stroke-width:2;} .kn-node-hit{fill:transparent; cursor:pointer;} .kn-node:focus-visible{stroke:var(--accent); stroke-width:3; outline:none;}
 .kn-node.selected{stroke:var(--text-primary); stroke-width:3;}
 .kn-label{fill:var(--text-secondary); font-size:var(--text-xs); pointer-events:none;}
-.kn-loading{fill:var(--text-tertiary); font-size:var(--text-body);}
+.kn-loading{fill:var(--text-tertiary); font-size:var(--text-input-mobile);}
 .kn-tooltip{position:absolute; background:var(--bg-elevated); border:1px solid var(--border);
   border-radius:var(--radius-sm); padding:var(--space-3) var(--space-5); font-size:var(--text-meta); color:var(--text-primary); z-index:var(--z-tooltip); pointer-events:none;}
 .kn-detail{width:300px; min-width:300px; background:var(--surface-raised); border:1px solid var(--border-soft);
@@ -4307,7 +4307,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 #studioDiagram, #studioDub{min-height:88px;}
 .hub-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:var(--space-6);}
 .hub-card{background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-12); padding:var(--space-7); display:flex; flex-direction:column; gap:var(--space-4);}
-.hub-card-head{display:flex; align-items:flex-start; gap:var(--space-4); font-size:var(--text-body);}
+.hub-card-head{display:flex; align-items:flex-start; gap:var(--space-4); font-size:var(--text-input-mobile);}
 .hub-card-head strong{min-width:0; overflow-wrap:anywhere;}
 .hub-card-head i{color:var(--accent);}
 /* P8-AGENT-2 workspace-agent avatar: initials disc, preset colours. */
@@ -5312,7 +5312,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 .sg-prompt-box{width:100%; box-sizing:border-box; resize:vertical;
   background:var(--surface-sunken); color:var(--text-primary);
   border:1px solid var(--border-soft); border-radius:var(--radius-md);
-  padding:var(--space-6); font:inherit; font-size:var(--text-body);}
+  padding:var(--space-6); font:inherit; font-size:var(--text-input-mobile);}
 .sg-prompt-box:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px;}
 .sg-prompt-row{display:flex; gap:var(--space-5); align-items:center; flex-wrap:wrap;}
 .sg-prompt-row .btn-primary{margin-left:auto;}
@@ -6696,3 +6696,120 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 .diag-stage .diagrams-preview{height:18rem;}
 .diag-stage [data-diag-tweaks]{min-height:3.9rem;}
 [data-diag-saved-status]{min-height:1.2em;}
+
+/* FIX6-SCREENS (fix-and-perfect round 6): filled-account CLS.
+   Measured filled+slow: Home 0.333 (12 note cards grew the notes
+   list 19px -> 411px and pushed everything below off screen).
+   Reserves below match the settled layout; skeleton cards/rows
+   are shaped like the content they stand in for, and loaders
+   remember how many rows settled last time so a returning
+   account reserves its own shape, not the empty state's. */
+/* Icon font swap: a glyph's fallback width differs from the real
+   glyph, so tab labels and buttons shifted ~14px when the subset
+   font landed. One fixed icon box everywhere keeps rows still. */
+i.fa-solid,i.fa-regular,i.fa-brands{width:1.25em;text-align:center;}
+/* Knowledge header: stats chips arriving pushed Export 312px
+   right. Stats take the free space; Export stays pinned. */
+.kn-stats{flex:1 1 auto;min-width:0;}
+/* Welcome: caption + shloka are filled by JS after first paint
+   and pushed Begin down. Reserve their settled lines. */
+.auth-welcome-figure figcaption{min-height:1.2em;}
+.auth-welcome-shloka{min-height:7.5rem;}
+.auth-card--returning .auth-welcome-shloka,.auth-card--plain .auth-welcome-shloka{min-height:0;}
+/* Skeleton shapes matching settled cards/rows. */
+.sg-skel-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(16rem,100%),1fr));gap:var(--space-6);}
+.sg-skel-card{height:10rem;border:1px solid var(--border-soft);border-radius:var(--radius-md);
+  background:var(--surface-sunken);opacity:.55;animation:sg-skeleton-pulse 2.2s var(--ease) infinite alternate;}
+.sg-skel-rows{display:flex;flex-direction:column;gap:var(--space-4);}
+.sg-skel-row{height:2.75rem;border-radius:var(--radius-sm);
+  background:var(--surface-sunken);opacity:.55;animation:sg-skeleton-pulse 2.2s var(--ease) infinite alternate;}
+.sg-skel-note{height:5.1rem;border:1px solid var(--border-soft);border-radius:var(--radius-md);
+  background:var(--surface-sunken);opacity:.55;animation:sg-skeleton-pulse 2.2s var(--ease) infinite alternate;}
+@media (prefers-reduced-motion:reduce){
+  .sg-skel-card,.sg-skel-row,.sg-skel-note,.sg-skeleton-line{animation:none;}
+}
+/* Home notes/activity: capped first page (5 notes, 6 activity
+   lines) with skeleton notes shaped like settled cards. */
+[data-qn-list] .sg-skel-rows{margin-top:var(--space-4);}
+[data-activity] .sg-skel-row{height:1.15rem;}
+[data-activity] .sg-skel-rows{gap:var(--space-2);}
+@media (max-width:760px){.sg-skel-note{height:6.2rem;}}
+/* Composer: the model name arriving grew the selector 26px and
+   pushed attach/mic/More/send sideways. Reserve its width. */
+@media (min-width:641px){
+  .composer-controls .model-selector-btn{min-width:9.5rem;justify-content:flex-start;}
+}
+/* Telling strip: a remembered strip reserves its height from
+   first paint until the collect settles, instead of inserting
+   above the conversation and pushing it down. */
+.telling-strip.sg-reserve{min-height:var(--sg-telling-h,3.5rem);}
+/* Activity: crew list starts as an empty div, then the empty
+   state lands 66px tall and pushes Start-a-team down in 6px
+   steps with the ops strip skeleton. Reserve settled heights. */
+[data-crew-list]{min-height:3.2rem;}
+#opsStrip{min-height:2.4rem;}
+@media (max-width:760px){
+  [data-crew-list]{min-height:4.2rem;}
+  #opsStrip{min-height:2.6rem;}
+  #needsYou:has(>p:only-child){min-height:3.6rem;}
+}
+/* Agents: My-agents loading line -> empty state grew the panel
+   76px and pushed Delegate down. Reserve the empty height;
+   filled accounts get remembered skeleton cards instead. */
+#hubMine:has(>.settings-hint:only-child){min-height:5.5rem;}
+/* Security: allowlist reserve overshot the one-line empty state
+   on desktop (56px reserved, 19px settled) and bounced Scope
+   check up; scope output reserves its one plain line. */
+@media (min-width:761px){
+  #secAllowList:has(>p:only-child),#secRuns:has(>p:only-child){min-height:1.4rem;}
+}
+#secScopeOut{min-height:1.6rem;}
+/* Image availability: settled words wrap to four lines on a
+   phone (74px) from the one-line checking note; reserve them. */
+.image-avail-row{min-height:2.4rem;align-items:flex-start;}
+@media (max-width:760px){
+  .image-studio-form .image-avail-row{min-height:4.8rem;}
+}
+/* Home setup banner: known-no-model banner paints first, then
+   the providers check re-renders it 17px shorter and shifts
+   everything below. Reserve the settled banner height. */
+#homeSetup[data-setup-known="none"]{min-height:8.5rem;}
+@media (max-width:760px){#homeSetup[data-setup-known="none"]{min-height:16.5rem;}}
+/* Auth loading dots grew the centred line each step and shifted
+   the words sideways; reserve the dots' width. */
+.auth-loading-text::after{display:inline-block;width:1.1em;text-align:left;}
+/* Active tab bolding grew the tab 14px and shifted its label and
+   the + button; background, border and accent icon already mark
+   the active tab without a width change. */
+.tab-active{font-weight:500;}
+/* Projects: project select widened when options landed and the
+   list line inserted above the form (fresh CLS 0.024). Reserve
+   the select width and the list line. */
+[data-project-list]{min-height:1.7rem;}
+.library>label>select.provider-key-input{min-width:14rem;}
+/* Skills: search status arriving shrank the toolbar and pulled
+   the card grid up 62px (fresh CLS 0.024). Reserve its height. */
+.lib-toolbar{min-height:2.8rem;align-items:center;}
+[data-search-status]{min-height:1.2em;}
+/* Touch screens: 12px field text is hard to read and makes
+   phones zoom on focus. Fields use 16px on coarse pointers;
+   44px target heights already reserve the taller line. */
+@media (pointer:coarse){
+  input,select,textarea{font-size:var(--text-input-mobile);}
+}
+/* Files/Projects: project selects widened to the longest project
+   name when options landed, wrapping the toolbar and pushing
+   sections down (filled Files CLS 0.166, Projects 0.105). */
+[data-file-scope],[data-upload-project]{width:14rem;max-width:100%;}
+.library>label>select.provider-key-input{width:16rem;max-width:100%;}
+[data-project-list] .sg-skel-row{list-style:none;margin-bottom:var(--space-3);}
+/* Sidebar chat rows were 37px tall on phones with a filled
+   history; touch rows are 44px. */
+@media (pointer:coarse){
+  .chat-item{min-height:44px;}
+}
+/* Knowledge graph/memory rows: filled chat rows were 18px tall
+   on phones. Touch rows are 44px. */
+@media (pointer:coarse){
+  .kn-graph-text button,.kn-mem-list button,.kn-mem-list a{min-height:44px;}
+}

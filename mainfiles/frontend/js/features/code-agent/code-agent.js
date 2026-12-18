@@ -107,7 +107,7 @@ async function renderCodeAgentView(bodyEl) {
             <input type="text" id="caScope" class="provider-key-input" placeholder="Whole workspace" aria-label="Monorepo folder scope" list="caScopeList">
             <datalist id="caScopeList"></datalist>
           </label>
-          <label class="ca-lifecycle"><input type="checkbox" id="caIsolate"> Isolate in a worktree <span class="settings-hint">own branch, kept for review</span></label>
+          <label class="ca-lifecycle"><input type="checkbox" id="caIsolate"> Work in a separate copy <span class="settings-hint">its own branch, kept for review</span></label>
           <label class="ca-lifecycle"><input type="checkbox" id="caLifecycle"> Guided run lifecycle <span class="settings-hint">clarify → design → plan → build → test → review → finish</span></label>
           <fieldset class="ca-gates hidden" id="caGates">
             <legend>Pause for approval before…</legend>

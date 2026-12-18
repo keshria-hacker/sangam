@@ -177,7 +177,7 @@ export function renderRunsTab(bodyEl) {
           </div>
         </div>
         <div id="liveRuns" role="region" aria-labelledby="liveRunsTitle"><p class="settings-hint">Loading…</p></div>
-        <div id="opsStrip" role="region" aria-label="Computer resources"><p class="settings-hint">Loading computer resources…</p></div>
+        <div id="opsStrip" role="region" aria-label="Computer resources"><p class="settings-hint" role="status">Loading computer resources…</p></div>
       </div>
       <div class="sg-panel">
         <div class="sg-panel-head"><h3 class="sg-panel-title" id="needsYouTitle">Needs you</h3></div>
@@ -195,13 +195,13 @@ export function renderRunsTab(bodyEl) {
               <label>Task
                 <input type="text" name="task" id="crewTask" class="provider-key-input" maxlength="4000" required placeholder="e.g. Add a farewell helper">
               </label>
-              <label>Repo in workspace
+              <label>Code folder in your workspace
                 <input type="text" name="repo" id="crewRepo" class="provider-key-input" maxlength="500" required placeholder="demo-repo">
               </label>
               <label>Sub-tasks, one per line
                 <textarea name="subtasks" id="crewSubtasks" class="provider-key-input" rows="3" placeholder="Write the farewell helper&#10;Add a test for it"></textarea>
               </label>
-              <label><input type="checkbox" name="keep"> Keep worktrees after the merge</label>
+              <label><input type="checkbox" name="keep"> Keep the helpers’ separate copies after merging</label>
               <button type="button" class="btn-secondary" id="crewSplit">Split with AI</button>
               <button type="submit" class="btn-primary" id="crewStart">Start crew run</button>
             </form>
@@ -222,7 +222,7 @@ export function renderRunsTab(bodyEl) {
                 <option value="code">Code</option>
               </select>
             </label>
-            <label>Fix loop bound
+            <label>Most fix rounds
               <input type="number" name="fix_bound" id="teamFixBound" class="provider-key-input" min="1" max="10" value="3">
             </label>
             <label><input type="checkbox" name="persistent"> Persistent mode (keep going until the goal is met or you stop it)</label>
@@ -934,7 +934,7 @@ function crewWorkerHtml(crew, worker) {
   return `<li data-crew-worker="${escapeHtml(worker.id)}">
     <strong>Worker ${worker.index + 1} — ${escapeHtml(worker.subtask || '')}</strong>
     ${stateBadge(worker.status)}<br>
-    <span class="settings-hint">Worktree: ${worktreeLine}</span><br>
+    <span class="settings-hint">Separate copy: ${worktreeLine}</span><br>
     <span class="settings-hint">Changed: ${files.length ? files.map((f) => escapeHtml(f)).join(', ') : 'no file changes'}</span>
     ${worker.result ? `<p>${escapeHtml(worker.result)}</p>` : ''}
     ${worker.error ? `<p class="settings-hint">Error: ${escapeHtml(worker.error)}</p>` : ''}
@@ -950,7 +950,7 @@ function crewWorkerHtml(crew, worker) {
       <label>Note
         <input type="text" name="comment" class="provider-key-input" maxlength="2000" required placeholder="What should change on this line?">
       </label>
-      <label><input type="checkbox" name="rerun"> Re-run this worker in its worktree with the note</label>
+      <label><input type="checkbox" name="rerun"> Re-run this worker in its separate copy with the note</label>
       <button type="button" class="btn-secondary btn-sm" data-crew-review="${escapeHtml(crew.id)}" data-crew-worker="${escapeHtml(worker.id)}">Send review note</button>
     </form>` : ''}
   </li>`;

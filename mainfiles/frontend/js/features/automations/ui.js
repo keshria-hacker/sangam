@@ -13,6 +13,7 @@ import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -177,21 +178,21 @@ export async function renderAutomations(bodyEl) {
         <button class="btn-primary btn-sm" id="autoNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New automation</button>
       </div>
       <div id="autoFormWrap"></div>
-      <div class="hub-grid" id="autoList"><p class="settings-hint" role="status">Loading automations…</p></div>
+      <div class="hub-grid" id="autoList">${skeletonCards(rememberedCount('automations', 3), 'Loading automations…')}</div>
       <div id="autoDeliveries"></div>
       <div class="lib-section" id="triggerSection">
         <h4>Scheduled triggers</h4>
         <p class="settings-hint">Triggers are off by default and only run when enabled here — nothing fires silently. The background scheduler itself is off unless SANGAM_RUN_TRIGGERS=1. A trigger fires an automation or an inline agent task on a cron schedule, a webhook call, or an API call.</p>
         <button class="btn-secondary btn-sm" id="trgNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New trigger</button>
         <div id="trgFormWrap"></div>
-        <div class="hub-grid" id="trgList"><p class="settings-hint" role="status">Loading triggers…</p></div>
+        <div class="hub-grid" id="trgList">${skeletonCards(rememberedCount('triggers', 0), 'Loading triggers…')}</div>
       </div>
       <div class="lib-section" id="intgSection">
         <h4>Result integrations</h4>
         <p class="settings-hint">When a triggered run finishes, its result (run id, status, tokens, cost — never message text) is posted back to the integrations below. Slack posts to an incoming-webhook URL, GitHub opens one issue per finished run, and a webhook posts JSON with an optional HMAC signature. A failed post never fails the run; it is recorded here instead.</p>
         <button class="btn-secondary btn-sm" id="intgNew"><i class="fa-solid fa-plus" aria-hidden="true"></i> New integration</button>
         <div id="intgFormWrap"></div>
-        <div class="hub-grid" id="intgList"><p class="settings-hint" role="status">Loading integrations…</p></div>
+        <div class="hub-grid" id="intgList">${skeletonCards(rememberedCount('integrations', 0), 'Loading integrations…')}</div>
       </div>
     </div>`;
 
@@ -217,6 +218,7 @@ async function loadTriggers(bodyEl) {
     const allTriggers = Array.isArray(data.triggers) ? data.triggers : [];
     wrap.dataset.loaded = '1';
     const triggers = allTriggers.slice(0, 50);
+    rememberCount('triggers', triggers.length);
     if (!triggers.length) {
       wrap.innerHTML = '<p class="settings-hint">No triggers yet. Create one to fire an automation or an agent task on a schedule.</p>';
       return;
@@ -481,6 +483,7 @@ async function loadAutomations(bodyEl) {
     const allAutos = Array.isArray(data.automations) ? data.automations : [];
     wrap.dataset.loaded = '1';
     const autos = allAutos.slice(0, 50);
+    rememberCount('automations', autos.length);
     if (!autos.length) {
       wrap.innerHTML = '<p class="settings-hint">No automations yet. Create one to run tasks on a schedule.</p>';
       return;
@@ -1114,6 +1117,7 @@ async function loadIntegrations(bodyEl) {
     const allIntegrations = Array.isArray(data.integrations) ? data.integrations : [];
     wrap.dataset.loaded = '1';
     const integrations = allIntegrations.slice(0, 50);
+    rememberCount('integrations', integrations.length);
     if (!integrations.length) {
       wrap.innerHTML = '<p class="settings-hint">No integrations yet. Add one to post triggered-run results back to Slack, GitHub, or a webhook.</p>';
       return;

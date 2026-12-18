@@ -64,6 +64,17 @@ export function initTellingStrip() {
   if (!strip) return;
   wired = true;
   const listEl = strip.querySelector('[data-telling-strip-list]');
+  // FIX6: if a telling strip was showing last time, reserve its
+  // height from first paint until the collect settles; inserting
+  // it above the conversation pushed everything down (CLS).
+  try {
+    const remembered = Number(localStorage.getItem('sg-telling-h'));
+    if (remembered > 0) {
+      strip.style.setProperty('--sg-telling-h', `${Math.min(remembered, 320)}px`);
+      strip.classList.add('sg-reserve');
+      strip.hidden = false;
+    }
+  } catch { /* private mode */ }
 
   function render(data) {
     const needs = (data.needs_you || []).filter((e) => e.source !== 'approval');
@@ -75,9 +86,11 @@ export function initTellingStrip() {
     ].join('|');
     if (signature === lastSignature) return;
     lastSignature = signature;
+    strip.classList.remove('sg-reserve');
     if (!needs.length && !info.length) {
       strip.hidden = true;
       listEl.innerHTML = '';
+      try { localStorage.removeItem('sg-telling-h'); } catch { /* private mode */ }
       return;
     }
     strip.hidden = false;
@@ -104,6 +117,8 @@ export function initTellingStrip() {
         <span class="settings-hint">${data.held_count} more held until quiet hours end.</span></div></div>`;
     }
     listEl.innerHTML = html;
+    try { localStorage.setItem('sg-telling-h', String(Math.round(strip.getBoundingClientRect().height))); }
+    catch { /* private mode */ }
     listEl.querySelectorAll('[data-telling-ack]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         if (btn.disabled) return;
@@ -163,6 +178,7 @@ export function initTellingStrip() {
         data = await res.json();
       }
       if (!data || data.enabled === false) {
+        strip.classList.remove('sg-reserve');
         strip.hidden = true;
         // FIX2-CHAT: forget the signature too — re-enabling with
         // the same digest must show the strip again, not stay

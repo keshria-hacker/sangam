@@ -21,6 +21,7 @@ import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTa
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { fillPromptVariables, renderPromptVariables } from '../../shared/prompt_variables.js';
+import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -1610,7 +1611,10 @@ async function loadMyPrompts(container) {
   const state = { q: '', category: '', editing: null };
   const knownCategories = new Set();
   let promptsSeq = 0;
+  // FIX6: keep the "My prompts" heading (the loader used to
+  // replace it, so the section lost its name and shrank 29px).
   container.innerHTML = `
+    <h3>My prompts</h3>
     <div class="lib-prompt-controls">
       <input type="search" class="provider-key-input" data-prompt-search placeholder="Search my prompts…" aria-label="Search my prompts">
       <select class="provider-key-input" data-prompt-category aria-label="Filter by category">
@@ -1629,7 +1633,7 @@ async function loadMyPrompts(container) {
         <button type="button" class="btn-secondary btn-sm" data-prompt-cancel>Cancel</button>
       </div>
     </form>
-    <div class="lib-grid" data-prompt-list><p class="settings-hint">Loading…</p></div>`;
+    <div class="lib-grid" data-prompt-list>${skeletonCards(rememberedCount('my-prompts', 0), 'Loading your prompts…')}</div>`;
 
   const search = container.querySelector('[data-prompt-search]');
   const categorySel = container.querySelector('[data-prompt-category]');
@@ -1678,6 +1682,7 @@ async function loadMyPrompts(container) {
         ...categories.map((c) => new Option(c, c)),
       );
       categorySel.value = current;
+      if (!state.q && !state.category) rememberCount('my-prompts', Math.min(prompts.length, 9));
       if (!prompts.length) {
         list.innerHTML = (state.q || state.category)
           ? '<p class="settings-hint">No prompts match that search or category. Clear them to see all your prompts.</p>'
@@ -1696,7 +1701,7 @@ async function loadMyPrompts(container) {
             <button class="btn-secondary btn-sm" data-prompt-use data-prompt-action aria-label="Use prompt ${escapeHtml(p.title)} in chat">Use in chat</button>
             <button class="btn-secondary btn-sm" data-prompt-copy data-prompt-action aria-label="Copy prompt ${escapeHtml(p.title)}">Copy</button>
             <button class="btn-secondary btn-sm" data-prompt-edit data-prompt-action aria-label="Edit prompt ${escapeHtml(p.title)}">Edit</button>
-            <button class="btn-secondary btn-sm hub-danger" data-prompt-del data-prompt-action aria-label="Delete prompt ${escapeHtml(p.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+            <button class="btn-secondary btn-sm hub-danger" data-prompt-del data-prompt-action title="Delete prompt" aria-label="Delete prompt ${escapeHtml(p.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
           </div>
         </div>`).join('');
       syncRovingTabStops(list, '[data-prompt-action]');
