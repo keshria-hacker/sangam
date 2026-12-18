@@ -175,7 +175,7 @@ def test_instant_and_surface_keep_draft_until_success():
     transcript."""
     src = _read(CHAT)
     spec = src[src.index("if (/^\\/spec"):]
-    spec = spec[:spec.index("const files = getAttachedFiles()")]
+    spec = spec[:spec.index("if (!text && files.length")]  # FIX6: files read before /spec guard
     assert spec.index("openSpecWorkflow") < spec.index("messageInput.value = ''")
     assert "executeVisibleAction" in src
     surface = src[src.index("intent?.pure"):]
@@ -390,7 +390,7 @@ def test_dictate_once_while_recording_starts_fresh():
     callback never heard anything."""
     src = _read(VOICE)
     once = src[src.index("export function dictateOnce"):]
-    once = once[:700]
+    once = once[:1600]  # FIX6: finish-tap branch precedes fresh-listen
     assert "stopRecording(true)" in once
 
 

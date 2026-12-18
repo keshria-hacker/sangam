@@ -172,7 +172,7 @@ def test_parse_sse_cancels_reader_on_early_exit():
 def test_response_controller_flushes_before_malformed_error():
     src = _read("features/chat/response_controller.js")
     block = src.split("could not be read", 1)[0][-400:]
-    assert "flush()" in block
+    assert "flushBuffers()" in block  # FIX6: internal flush, not finalize
     # Legacy duplicate terminal frames emit once.
     legacy = src.split("function handleLegacy", 1)[1][:700]
     assert "terminal" in legacy.split("emit(\"error\"")[0]
@@ -234,7 +234,7 @@ def test_barge_monitor_resumes_audio_context():
 
 def test_one_huge_draft_does_not_kill_all_draft_recovery():
     src = _read("features/chat/draft_recovery.js")
-    block = src.split("export function saveRecoverableDrafts", 1)[1][:1600]
+    block = src.split("export function saveRecoverableDrafts", 1)[1].split("export function readWorkspaceDrafts", 1)[0]  # FIX6: merge precedes trim
     assert "entries.length > 1" in block or "while" in block
 
 

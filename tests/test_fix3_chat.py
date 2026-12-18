@@ -340,7 +340,7 @@ def test_voice_ptt_release_during_prompt_and_barge_single_start():
 def test_response_controller_flushes_on_incomplete_end():
     rc = _read("features/chat/response_controller.js")
     body = rc.split("case RESPONSE_EVENT_TYPES.MESSAGE_END:")[1][:500]
-    assert "flush()" in body.split("emit(\"error\"")[0]
+    assert "flushBuffers()" in body.split("emit(\"error\"")[0]  # FIX6: internal flush
 
 
 def test_draft_recovery_logout_resets_account():
