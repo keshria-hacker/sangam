@@ -32,9 +32,13 @@ export function initGhostCompletion(textarea, signal, { getModel } = {}) {
     overlay.style.left = `${textarea.offsetLeft}px`;
     overlay.style.top = `${textarea.offsetTop}px`;
     overlay.style.width = `${textarea.offsetWidth}px`;
+    overlay.style.height = `${textarea.offsetHeight}px`;
     overlay.style.font = style.font;
     overlay.style.padding = style.padding;
     overlay.style.lineHeight = style.lineHeight;
+    // FIX7-CHAT: mirror the textarea scroll, or a long draft shows
+    // the ghost lines away from the caret.
+    overlay.scrollTop = textarea.scrollTop;
     overlay.hidden = false;
     overlay.textContent = '';
     const typed = document.createElement('span');
@@ -49,6 +53,7 @@ export function initGhostCompletion(textarea, signal, { getModel } = {}) {
   textarea.addEventListener('input', () => {
     clear();
     clearTimeout(timer);
+    seq += 1; // FIX7-CHAT: any edit stales an in-flight request
     if (getSetting('promptAutocomplete') !== true) return;
     const draft = textarea.value;
     if (draft.trim().length < 4) return;
@@ -58,7 +63,10 @@ export function initGhostCompletion(textarea, signal, { getModel } = {}) {
         const res = await apiPost('/composer/complete',
           { draft, model: getModel?.() || null });
         const data = await res.json();
-        if (mine !== seq || textarea.value !== draft) return; // stale
+        // FIX7-CHAT: turning autocomplete off mid-request must not
+        // still show the ghost.
+        if (mine !== seq || textarea.value !== draft
+            || getSetting('promptAutocomplete') !== true) return; // stale
         ghost = String(data.completion || '');
         show();
       } catch { /* no ghost is fine */ }

@@ -265,18 +265,20 @@ export async function* parseSSE(stream) {
 
   function parseFrame(frame) {
     let eventType = 'message';
-    let data = '';
+    const dataLines = [];
 
     frame.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').forEach((line) => {
       if (!line || line.startsWith(':')) return;
       if (line.startsWith('event:')) {
         eventType = line.slice(6).trim();
       } else if (line.startsWith('data:')) {
-        data += (data ? '\n' : '') + line.slice(5).replace(/^ /, '');
+        // FIX7-CHAT: keep empty data lines — joining with a
+        // conditional newline dropped a leading empty line.
+        dataLines.push(line.slice(5).replace(/^ /, ''));
       }
     });
 
-    return { event: eventType, data };
+    return { event: eventType, data: dataLines.join('\n') };
   }
 
   let finished = false;
@@ -285,6 +287,10 @@ export async function* parseSSE(stream) {
       const { value, done } = await reader.read();
       if (done) finished = true;
       buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      // FIX7-CHAT: a BOM before the first frame made its event line
+      // unrecognisable, so the frame fell through as a legacy
+      // message and raw JSON landed in the reply.
+      if (buffer.charCodeAt(0) === 0xFEFF) buffer = buffer.slice(1);
       // A CR at the end of a chunk may be the first half of CRLF.
       const trailingCR = !done && buffer.endsWith('\r');
       const complete = trailingCR ? buffer.slice(0, -1) : buffer;
@@ -301,8 +307,18 @@ export async function* parseSSE(stream) {
     }
 
     if (buffer.trim()) {
-      // Surface an interrupted final frame as a normalized stream error.
-      yield { event: 'error', data: 'The response stream ended unexpectedly.' };
+      // FIX7-CHAT: a final frame missing only its blank line is a
+      // complete frame, not an interruption; a cut-off heartbeat
+      // comment is nothing at all. Only real garbage is an error.
+      const lines = buffer.split('\n').filter((line) => line.trim());
+      const wellFormed = lines.every((line) => line.startsWith(':')
+        || /^(event|data|id|retry):/.test(line));
+      if (wellFormed) {
+        const parsed = parseFrame(buffer);
+        if (parsed.data || parsed.event !== 'message') yield parsed;
+      } else {
+        yield { event: 'error', data: 'The response stream ended unexpectedly.' };
+      }
     }
   } finally {
     // FIX4-CHAT-VOICE: an early break (chat switch, superseded

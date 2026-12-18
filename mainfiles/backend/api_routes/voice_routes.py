@@ -299,6 +299,16 @@ async def speech_to_text(
     elif not (2 <= len(hint) <= 5 and hint.replace("-", "").isalpha()):
         raise HTTPException(status_code=422,
                             detail="language must be an ISO code like 'en' or 'auto'")
+    # FIX7-CHAT: validate your-words BEFORE transcribing — parsing
+    # after threw the finished transcript away with a 422.
+    words = {}
+    if cleanup or custom_words:
+        from ..voice.dictation_cleanup import parse_custom_words
+
+        try:
+            words = parse_custom_words(custom_words)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         async with _local_engine_scope(request, db):
             text = await run_in_threadpool(
@@ -316,12 +326,8 @@ async def speech_to_text(
         estimated_cost_usd=None)
     out = {"text": text, **({"language_hint": hint} if hint else {})}
     if cleanup or custom_words:
-        from ..voice.dictation_cleanup import clean_dictation, parse_custom_words
+        from ..voice.dictation_cleanup import clean_dictation
 
-        try:
-            words = parse_custom_words(custom_words)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
         cleaned = clean_dictation(text, custom_words=words)
         out["text"] = cleaned["text"]
         if cleaned["changed"]:

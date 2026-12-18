@@ -139,7 +139,16 @@ async function startBargeMonitor() {
   } catch { return; } // tap interrupt still works
   finally { bargeStarting = false; }
   if (!active || !isSpeaking()) { stopBargeMonitor(); return; }
-  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  let ctx;
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+  } catch {
+    // FIX7-CHAT: no AudioContext left the barge mic stream open
+    // with no monitor and no retry — release it; tap Interrupt
+    // still works.
+    stopBargeMonitor();
+    return;
+  }
   // FIX4-CHAT-VOICE: a context created outside a user gesture can
   // start suspended — the analyser then reads silence forever and
   // speak-to-interrupt silently never fires.

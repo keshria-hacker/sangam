@@ -75,8 +75,16 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
         cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)
     # Your words win over everything, longest heard form first.
     for heard in sorted(custom_words or {}, key=len, reverse=True):
-        cleaned = re.sub(rf"\b{re.escape(heard)}\b",
-                         (custom_words or {})[heard], cleaned,
+        written = (custom_words or {})[heard]
+        # FIX7-CHAT: the written form is literal text, not a regex
+        # replacement template — a backslash (C:\\1\\docs) crashed
+        # re.sub and lost the transcript. Boundaries only where the
+        # heard form starts/ends with a word character, so 'C++'
+        # can match at all.
+        left = r"\b" if heard[:1].isalnum() or heard[:1] == "_" else ""
+        right = r"\b" if heard[-1:].isalnum() or heard[-1:] == "_" else ""
+        cleaned = re.sub(rf"{left}{re.escape(heard)}{right}",
+                         lambda _m, w=written: w, cleaned,
                          flags=re.IGNORECASE)
     # Tidy spacing the substitutions left behind.
     cleaned = re.sub(r"[ \t]+([.,!?:;])", r"\1", cleaned)

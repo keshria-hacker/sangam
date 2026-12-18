@@ -216,6 +216,14 @@ async def _with_idle_heartbeat(source, interval=SSE_HEARTBEAT_INTERVAL,
     finally:
         if pending is not None:
             pending.cancel()
+            # FIX7-CHAT: wait for the cancelled wait to settle
+            # before closing the provider — aclose() racing a
+            # running generator raised 'already running' (swallowed)
+            # and could leave it generating unseen.
+            try:
+                await pending
+            except BaseException:  # noqa: BLE001 — cleanup never masks
+                pass
         aclose = getattr(source, "aclose", None)
         if aclose is not None:
             with CancelScope(shield=True):

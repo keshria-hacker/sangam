@@ -33,6 +33,7 @@ raise ``ValueError``; the route handlers translate those to 422.
 """
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 from typing import Any
 
@@ -116,9 +117,14 @@ def _prices(candidate: dict[str, Any]) -> tuple[float | None, float | None]:
     out_price = _candidate_field(candidate, "output_price_per_token_usd")
     if in_price is not None and out_price is not None:
         try:
-            return float(in_price), float(out_price)
+            prices = float(in_price), float(out_price)
         except (TypeError, ValueError):
             return None, None
+        # FIX7-CHAT: NaN/inf/negative prices are unknown, not free —
+        # NaN slipped past the cost cap and the sort.
+        if not all(math.isfinite(p) and p >= 0 for p in prices):
+            return None, None
+        return prices
     litellm_id = (
         _candidate_field(candidate, "litellm_id")
         or _candidate_field(candidate, "id")
@@ -142,7 +148,8 @@ def estimate_run_cost_usd(
     in_price, out_price = _prices(candidate)
     if in_price is None or out_price is None:
         return None
-    if in_price < 0 or out_price < 0:
+    if not (math.isfinite(in_price) and math.isfinite(out_price)) \
+            or in_price < 0 or out_price < 0:
         return None
     return round(in_price * input_tokens + out_price * output_tokens, 10)
 
@@ -218,10 +225,22 @@ def select_model(
             continue
         stat = stats.get(model_id) or {}
         latency = stat.get("avg_duration_ms")
-        latency = float(latency) if isinstance(latency, (int, float)) else None
+        # FIX7-CHAT: impossible latency (NaN/inf/negative/bool) is
+        # unknown — NaN sorted as the fastest model alive.
+        latency = float(latency) if isinstance(latency, (int, float)) \
+            and not isinstance(latency, bool) \
+            and math.isfinite(latency) and latency >= 0 else None
         blind = (blind_preferences or {}).get(model_id) or {}
-        bw = float(blind.get("weighted_wins") or 0)
-        bl = float(blind.get("weighted_losses") or 0)
+
+        def _weight(value):
+            try:
+                number = float(value or 0)
+            except (TypeError, ValueError):
+                return 0.0
+            return number if math.isfinite(number) and number > 0 else 0.0
+
+        bw = _weight(blind.get("weighted_wins"))
+        bl = _weight(blind.get("weighted_losses"))
         adjustment = blind_adjustment(bw, bl)
         scored.append({
             "model": model_id,
@@ -229,12 +248,14 @@ def select_model(
             "avg_duration_ms": latency,
             "runs": stat.get("runs", 0) if isinstance(stat.get("runs"), int) else 0,
             "capability_matches": _capability_matches(candidate, required),
-            "context_window": _candidate_field(candidate, "context_window"),
+            "context_window": (
+                ctx if isinstance(ctx := _candidate_field(candidate, "context_window"), int)
+                and not isinstance(ctx, bool) and ctx > 0 else None),
             # P3-76: auditable blind signal actually used in ranking.
             "blind_win_rate": (
                 round((bw + BLIND_PRIOR_VOTES * 0.5) / (bw + bl + BLIND_PRIOR_VOTES), 4)
                 if bw + bl > 0 else None),
-            "blind_votes": int(blind.get("votes") or 0),
+            "blind_votes": int(_weight(blind.get("votes"))),
             "blind_adjustment": adjustment,
         })
 
@@ -280,7 +301,8 @@ def select_model(
             cost = row["estimated_cost_usd"]
             return (cost is None, cost * (1 - adj) if cost is not None else 0)
         context = row["context_window"]
-        context = context if isinstance(context, int) else 0
+        context = context if isinstance(context, int) \
+            and not isinstance(context, bool) and context > 0 else 0
         return (-(context * (1 + adj)),)
 
     scored.sort(key=lambda row: (-row["capability_matches"], prefer_key(row), row["model"]))
