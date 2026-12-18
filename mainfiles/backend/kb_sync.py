@@ -962,6 +962,12 @@ def parse_feed_entries(body: bytes) -> list[RemoteEntry]:
     WatchedFolderError on unparseable input (caller keeps old mirror)."""
     import xml.etree.ElementTree as ET  # noqa: PLC0415 — lazy, feed sync only
 
+    # FIX7-SEC: refuse ENTITY declarations like the web_extract
+    # feed parser — a remote feed never needs entity expansion.
+    if b"<!ENTITY" in body.upper():
+        raise WatchedFolderError(
+            "That feed declares XML entities, which Sangam will "
+            "not expand; previous mirror kept")
     try:
         root = ET.fromstring(body)
     except ET.ParseError:

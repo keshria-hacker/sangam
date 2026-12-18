@@ -168,7 +168,9 @@ export async function renderProfileSection(container, preserved = null) {
       container.querySelector('[data-pw-current]').value = '';
       container.querySelector('[data-pw-new]').value = '';
       showToast({ type: 'success', title: 'Password changed',
-        message: `${data.other_sessions_revoked || 0} other session(s) signed out.` });
+        message: `${data.other_sessions_revoked || 0} other session(s) signed out; `
+          + 'paired devices and API tokens were revoked — re-pair your phone '
+          + 'and re-create tokens you still need.' });
     } catch (err) { showToast({ type: 'error', title: 'Password not changed', message: err.message }); }
     finally { ev.currentTarget.disabled = false; }
   });

@@ -118,6 +118,11 @@ def parse_report(xml_text: str, base_url: str) -> list[dict]:
     if len(xml_text.encode("utf-8", "ignore")) > MAX_REPORT_BYTES:
         raise CalDavError("CalDAV server returned an oversized reply "
                           "(5 MB limit); nothing was synced.")
+    # FIX7-SEC: a CalDAV reply never needs ENTITY declarations.
+    if "<!ENTITY" in xml_text.upper():
+        raise CalDavError(
+            "CalDAV server returned XML with entity declarations; "
+            "nothing was synced.")
     try:
         root = ET.fromstring(xml_text)
     except ET.ParseError as exc:

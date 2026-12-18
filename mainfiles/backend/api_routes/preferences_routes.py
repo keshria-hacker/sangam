@@ -439,8 +439,11 @@ async def export_my_data(db: AsyncSession = Depends(get_db),
         chunk.extend(b"}")
         yield bytes(chunk)
 
+    # FIX7-SEC: the owner's whole data export — private, no-store.
     return StreamingResponse(body(), media_type="application/json", headers={
-        "Content-Disposition": 'attachment; filename="sangam-my-data.json"'})
+        "Content-Disposition": 'attachment; filename="sangam-my-data.json"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff"})
 
 
 class DataImportIn(BaseModel):

@@ -11390,6 +11390,32 @@ function cfvoValue(bound, numbers, rule, ev, sheetIdx = 0) {
   }
 }
 
+// FIX7-SEC: rule colours come from workbook JSON (model-made or
+// imported artifacts) and land inside style="..." attributes in the
+// grid and print views. Only a plain colour token may pass — a
+// value carrying a quote could break out of the attribute and
+// inject an event handler. Anything else is dropped, never escaped
+// into a half-valid style.
+export function safeColour(value) {
+  if (typeof value !== 'string') return null;
+  const colour = value.trim();
+  if (/^#[0-9a-fA-F]{3,8}$/.test(colour)) return colour;
+  if (/^[a-zA-Z]{1,30}$/.test(colour)) return colour; // named colour
+  if (/^(?:rgb|rgba|hsl|hsla)\([0-9.,%\s/]+\)$/.test(colour)) return colour;
+  return null;
+}
+
+function plainRuleStyle(rule) {
+  const style = {};
+  const fill = safeColour(rule.fill);
+  const font = safeColour(rule.font);
+  if (fill) style.fill = fill;
+  if (font) style.font = font;
+  if (rule.bold) style.bold = true;
+  if (rule.italic) style.italic = true;
+  return style;
+}
+
 function blend(a, b, fraction) {
   const f = Math.max(0, Math.min(1, fraction));
   let out = '#';
@@ -11419,14 +11445,11 @@ function gradedStyles(rule, values, ev, sheetIdx = 0) {
   if (!pairs.length) return {};
   const numbers = pairs.map(([, n]) => n);
   const out = {};
-  const plain = () => Object.fromEntries(
-    ['fill', 'font', 'bold', 'italic']
-      .filter((k) => rule[k] !== undefined)
-      .map((k) => [k, rule[k]]));
+  const plain = () => plainRuleStyle(rule);
   if (rule.kind === 'colour_scale') {
     const stops = rule.stops.map((stop) => [
-      cfvoValue(stop, numbers, rule, ev, sheetIdx), stop.colour]);
-    if (stops.some(([at]) => at === null)) return {};
+      cfvoValue(stop, numbers, rule, ev, sheetIdx), safeColour(stop.colour)]);
+    if (stops.some(([at, colour]) => at === null || !colour)) return {};
     for (const [ref, number] of pairs) {
       let colour = stops[stops.length - 1][1];
       if (number <= stops[0][0]) colour = stops[0][1];
@@ -11465,12 +11488,12 @@ function gradedStyles(rule, values, ev, sheetIdx = 0) {
       }
       const bar = {
         fraction,
-        colour: number < 0 && rule.negative_colour
-          ? rule.negative_colour : rule.colour,
+        colour: safeColour(number < 0 && rule.negative_colour
+          ? rule.negative_colour : rule.colour) || '#638EC6',
       };
       if (middle) {
         bar.axis = 'middle';
-        if (rule.axis_colour) bar.axis_colour = rule.axis_colour;
+        if (safeColour(rule.axis_colour)) bar.axis_colour = safeColour(rule.axis_colour);
       }
       if (rule.gradient) bar.gradient = true;
       for (const key of ['min_length', 'max_length']) {
@@ -11567,10 +11590,7 @@ export function conditionalStyles(sheet, values, workbook = null) {
             continue;
           }
           matched.push(ref);
-          merge(ref, Object.fromEntries(
-            ['fill', 'font', 'bold', 'italic']
-              .filter((k) => rule[k] !== undefined)
-              .map((k) => [k, rule[k]])));
+          merge(ref, plainRuleStyle(rule));
         }
       }
     }
