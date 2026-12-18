@@ -107,3 +107,92 @@ def test_ics_cr_injection_and_corrupt_tzid():
     assert len(events) == 1
     assert events[0]["title"] == "Real\nSUMMARY:Fake"
     assert events[0]["location"] == "L"
+
+
+# ------------------------------------------- 3+4. YAML / corrupt files
+def test_yaml_alias_bomb_refused_legit_anchor_ok():
+    from backend.openapi_tools import OpenAPIError, parse_spec_text
+    from backend.yaml_safety import YamlSafetyError, safe_load_bounded
+
+    bomb = ("a: &a [" + ",".join(["x" * 100] * 100) + "]\n"
+            "b: &b [" + ",".join(["*a"] * 100) + "]\n"
+            "c: [" + ",".join(["*b"] * 100) + "]\n")
+    for loader in (safe_load_bounded, parse_spec_text):
+        try:
+            loader(bomb)
+        except (YamlSafetyError, OpenAPIError):
+            pass
+        else:  # pragma: no cover
+            raise AssertionError("alias bomb was accepted")
+    assert safe_load_bounded("a: &a [1, 2]\nb: *a\n") == {
+        "a": [1, 2], "b": [1, 2]}
+    # Self-referential anchor counts until the budget refuses it.
+    try:
+        safe_load_bounded("c: &c {x: *c}\n")
+    except YamlSafetyError:
+        pass
+    else:  # pragma: no cover
+        raise AssertionError("recursive anchor was accepted")
+
+
+def test_openapi_malformed_shapes_plain():
+    import copy
+
+    from backend.openapi_tools import OpenAPIError, parse_spec, parse_spec_text
+
+    base = {"openapi": "3.0.0", "info": {"title": "t", "version": "1"},
+            "servers": [{"url": "https://example.com"}],
+            "paths": {"/x": {"get": {"operationId": "x"}}}}
+    spec = copy.deepcopy(base)
+    spec["paths"]["/x"]["parameters"] = 42
+    assert parse_spec(spec)["operations"][0]["operation_id"] == "x"
+    spec = copy.deepcopy(base)
+    spec["paths"]["/x"]["get"]["parameters"] = 42
+    assert parse_spec(spec)["operations"][0]["operation_id"] == "x"
+    assert parse_spec(
+        {"swagger": "2.0", "host": "example.com", "schemes": 42,
+         "paths": {"/x": {"get": {}}}})["base_url"] == "https://example.com"
+    try:
+        parse_spec_text("[" * 10000 + "]" * 10000)
+    except OpenAPIError:
+        pass
+    else:  # pragma: no cover
+        raise AssertionError("deep JSON was accepted")
+
+
+def test_corrupt_skill_pack_persona_files_do_not_crash(tmp_path):
+    from backend.persona_registry import _parse_persona
+    from backend.skills.conformance import _parse_conformance_frontmatter
+    from backend.skills.package import _read_manifest
+    from backend.skills.packs import _load_manifest
+    from backend.skills.provenance import _pack_source
+    from backend.skills.registry import _parse_skill_file
+    from backend.skills.verify import _frontmatter_id_name, _parse_frontmatter
+
+    (tmp_path / "pack.yaml").write_text("- just\n- a\n- list\n")
+    assert _load_manifest(tmp_path) is None
+    assert _pack_source(tmp_path) == ""
+    (tmp_path / "pack.yaml").write_bytes(b"\xff\xfe bad")
+    assert _load_manifest(tmp_path) is None
+    try:
+        _read_manifest(tmp_path)
+    except ValueError:
+        pass
+    else:  # pragma: no cover
+        raise AssertionError("non-UTF-8 manifest was accepted")
+
+    skill = tmp_path / "skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("---\n- list\n---\nbody")
+    assert _parse_skill_file(skill / "SKILL.md") is None
+    assert _frontmatter_id_name(skill / "SKILL.md") == (None, None)
+    (skill / "SKILL.md").write_text("---\nname: x\nno closing")
+    parsed, err = _parse_frontmatter(skill)
+    assert parsed is None and err
+    assert _parse_conformance_frontmatter("---\nname: x")[0] is None
+
+    persona = tmp_path / "p.md"
+    persona.write_text("---\nname: x\nno closing")
+    assert _parse_persona(persona) is None
+    persona.write_bytes(b"---\n\xff\xfe\n---\nbody")
+    assert _parse_persona(persona) is None

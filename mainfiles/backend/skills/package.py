@@ -115,8 +115,14 @@ def _read_manifest(pack_dir: Path) -> tuple[dict, Path | None]:
         manifest = pack_dir / name
         if manifest.exists():
             try:
-                data = yaml.safe_load(manifest.read_text(encoding="utf-8")) or {}
-            except yaml.YAMLError as exc:
+                from backend.yaml_safety import (
+                    read_text_capped, safe_load_bounded)
+
+                data = safe_load_bounded(read_text_capped(manifest)) or {}
+            except (yaml.YAMLError, ValueError) as exc:
+                # FIX14-BACKEND: non-UTF-8 / oversized / alias-bomb
+                # manifests are a plain bad-manifest refusal, not a
+                # UnicodeDecodeError crash.
                 raise ValueError(f"bad {name}: {exc}") from exc
             if not isinstance(data, dict):
                 raise ValueError(f"{name} must be a YAML mapping")

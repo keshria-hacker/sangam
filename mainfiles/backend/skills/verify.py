@@ -98,8 +98,12 @@ def _frontmatter_id_name(skill_md: Path) -> tuple[str | None, str | None]:
         return None, None
     try:
         _, fm, _ = text.split("---", 2)
-        data = yaml.safe_load(fm) or {}
-    except yaml.YAMLError:
+        from ..yaml_safety import safe_load_bounded
+
+        data = safe_load_bounded(fm) or {}
+    except (ValueError, yaml.YAMLError):
+        return None, None
+    if not isinstance(data, dict):
         return None, None
     return data.get("id"), data.get("name")
 
@@ -436,14 +440,21 @@ def _parse_frontmatter(skill_dir: Path) -> tuple[dict | None, str | None]:
     md = skill_dir / "SKILL.md"
     if not md.exists():
         return None, "SKILL.md missing"
-    text = md.read_text(encoding="utf-8")
+    try:
+        text = md.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, f"SKILL.md is unreadable: {exc}"
     if not text.startswith("---"):
         return None, "SKILL.md has no YAML frontmatter"
     try:
         _, fm, body = text.split("---", 2)
-        data = yaml.safe_load(fm) or {}
-    except yaml.YAMLError as exc:
+        from ..yaml_safety import safe_load_bounded
+
+        data = safe_load_bounded(fm) or {}
+    except (ValueError, yaml.YAMLError) as exc:
         return None, f"Frontmatter YAML error: {exc}"
+    if not isinstance(data, dict):
+        return None, "frontmatter is not a mapping"
     return {"data": data, "body": body, "text": text}, None
 
 
