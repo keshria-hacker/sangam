@@ -153,6 +153,69 @@ def read_memory_note(filename: str) -> dict | None:
             "content": body.strip()}
 
 
+def search_memory_notes(query: str, limit: int, *, fuzzy: bool = False,
+                        note_type: str = "", tag: str = "",
+                        score=None) -> list[dict]:
+    """Knowledge-search note lane: one read per note (FIX7-SPEED).
+
+    The route used to read every note three times per search
+    (``list_memory_notes`` bounded head, ``read_memory_note`` full,
+    then a raw re-read for tags) synchronously on the event loop —
+    200 seeded notes measured ~103 ms median for a miss, blocking
+    every other request (phone polls included) for the duration.
+    This reads each file once, checks the match before parsing
+    frontmatter for the filter/result, and is called through a
+    threadpool by the route. Order (newest filename first), title
+    fallback, field merging, filter and limit semantics are the
+    route's previous ones; an undecodable note now degrades to
+    replacement characters (the listing's rule) instead of raising
+    from the strict full read.
+    """
+    from ..search_depth import (frontmatter_matches, fuzzy_matches,
+                                parse_frontmatter)
+
+    directory = notes_dir()
+    if not directory.exists():
+        return []
+    q_lower = query.lower()
+    notes: list[dict] = []
+    for path in sorted(directory.glob("*.md"), reverse=True):
+        try:
+            raw = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        # Title/type/created/source come from the bounded head, as
+        # list_memory_notes read them; content is the full body.
+        head_fields, _ = _frontmatter(raw[:262_144])
+        title = head_fields.get("title", path.stem)
+        _fields, body = _frontmatter(raw)
+        haystack = f"{title} {body.strip()}"
+        if q_lower not in haystack.lower() and not (
+                fuzzy and fuzzy_matches(title, query)):
+            continue
+        fields = {"type": head_fields.get("type", "note"),
+                  "title": title,
+                  "created": head_fields.get("created", ""),
+                  "source": head_fields.get("source", "")}
+        parsed, _b = parse_frontmatter(
+            "---\n" + "\n".join(
+                f"{k}: {v}" for k, v in fields.items() if v) + "\n---\n")
+        fields = {**parsed, **{k: v for k, v in fields.items() if v}}
+        # Tags live only in the file frontmatter.
+        raw_fields, _rb = parse_frontmatter(raw)
+        fields.update(raw_fields)
+        if not frontmatter_matches(fields, note_type=note_type, tag=tag):
+            continue
+        notes.append({
+            "type": "note", "id": path.name,
+            "label": title or path.name,
+            "score": score(title or "") if score else 0,
+            "frontmatter": fields})
+        if len(notes) >= limit:
+            break
+    return notes
+
+
 def normalize_memory_notes() -> dict:
     """Merge duplicates (same type + normalized title). The earliest
     file keeps the merged body; later duplicates are deleted. Returns

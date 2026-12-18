@@ -293,12 +293,21 @@ async def notify_due_reminders(db: AsyncSession = Depends(get_db),
         LifeEntry.user_id == user.id, LifeEntry.kind == "reminder",
         LifeEntry.done.is_(False), LifeEntry.due_at.is_not(None),
         LifeEntry.due_at <= now).limit(100))).scalars().all()
+    # FIX7-SPEED: one IN query for every dedup key instead of a
+    # SELECT per due reminder (100 due measured 102 SQL statements
+    # on the repeat call the calendar tab makes; now 2 + auth).
+    # The dedup scope is unchanged (global dedup_key, as before).
+    dedup_by_id = {
+        entry.id: f"life-reminder:{entry.id}:{entry.due_at.date().isoformat()}"
+        for entry in rows}
+    existing: set[str] = set()
+    if dedup_by_id:
+        existing = set((await db.scalars(select(Notification.dedup_key).where(
+            Notification.dedup_key.in_(dedup_by_id.values())))).all())
     created = 0
     for entry in rows:
-        dedup = f"life-reminder:{entry.id}:{entry.due_at.date().isoformat()}"
-        exists = await db.scalar(select(Notification.id).where(
-            Notification.dedup_key == dedup))
-        if exists:
+        dedup = dedup_by_id[entry.id]
+        if dedup in existing:
             continue
         db.add(Notification(
             user_id=user.id, dedup_key=dedup, kind="life_reminder",

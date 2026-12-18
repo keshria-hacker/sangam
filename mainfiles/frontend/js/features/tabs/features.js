@@ -124,6 +124,22 @@ export async function getFeatureRenderer(featureId) {
   }
 }
 
+/**
+ * FIX7-SPEED: warm a feature module before the click lands.
+ * Hover/focus dwell in the tab picker is dead time the module
+ * fetch + parse (workflows/agents hubs are ~120 KB raw each) used
+ * to spend after the click on a weak laptop. Prefetch only starts
+ * the same load getFeatureRenderer would run on open — the
+ * renderer is not called, nothing renders early, and a failed
+ * prefetch leaves the cache clean so the click retries honestly.
+ * Data-saver connections skip it (phone data is not free).
+ */
+export function prefetchFeature(featureId) {
+  if (!BY_ID.has(featureId) || rendererCache.has(featureId)) return;
+  if (typeof navigator !== 'undefined' && navigator.connection?.saveData) return;
+  void getFeatureRenderer(featureId).catch(() => {});
+}
+
 /** Group features by destination, keeping registry order. Returns [{ dest, feats }]
  *  in the order destinations are encountered, plus 'other' tail for strays. */
 export function featuresByGroup() {

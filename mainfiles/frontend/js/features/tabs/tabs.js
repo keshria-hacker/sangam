@@ -30,7 +30,7 @@ import {
 import {
   discardWorkspaceDocumentDrafts, hasWorkspaceDocumentDrafts,
 } from '../create/document_drafts.js';
-import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS } from './features.js';
+import { resolveFeature, getFeatureRenderer, featuresByGroup, GROUP_LABELS, prefetchFeature } from './features.js';
 import { observeSurface } from '../../shared/surface.js';
 import { t as tr } from '../../shared/i18n.js';
 
@@ -555,6 +555,14 @@ function openTabPicker(fromEnd = false) {
       moveMenuFocus(event, visibleButtons(), closeTabPicker);
     }
   });
+  // FIX7-SPEED: hover/focus dwell warms the feature module so the
+  // click does not pay fetch + parse (see prefetchFeature).
+  const warmFromEvent = (event) => {
+    const btn = event.target.closest?.('[data-tab-tool], [data-picker-start]');
+    if (btn) prefetchFeature(btn.dataset.tabTool || btn.dataset.pickerStart);
+  };
+  picker.addEventListener('pointerover', warmFromEvent);
+  picker.addEventListener('focusin', warmFromEvent);
   const choose = (event, open) => {
     closeTabPicker();
     const id = open();

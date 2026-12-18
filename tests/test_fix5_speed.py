@@ -204,7 +204,9 @@ def test_ollama_models_answer_without_probing_every_provider(monkeypatch):
 def test_boot_warms_saved_default_before_catalogue_probe():
     models_js = (_FRONTEND / "js/features/models/models.js").read_text(
         encoding="utf-8")
-    load = models_js.index("export async function loadProvidersAndModels()")
+    # FIX7-SPEED: pin follows the force parameter added after FIX5.
+    load = models_js.index(
+        "export async function loadProvidersAndModels(force = false)")
     warm = models_js.index("getSetting('defaultModel')", load)
     probe = models_js.index("readModelCatalog(getModels()", load)
     assert warm < probe
