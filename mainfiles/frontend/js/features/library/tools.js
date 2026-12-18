@@ -324,7 +324,7 @@ function wire(host, body) {
       } catch (err) {
         cb.checked = !cb.checked;
         cb.disabled = false;
-        showToast({ type: 'error', title: 'Toggle failed', message: err?.message || String(err) });
+        showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message || String(err) });
       }
     });
     row.querySelectorAll('[data-op-enabled]').forEach((cb) => {
@@ -337,7 +337,7 @@ function wire(host, body) {
         } catch (err) {
           cb.checked = !cb.checked;
           cb.disabled = false;
-          showToast({ type: 'error', title: 'Toggle failed', message: err?.message || String(err) });
+          showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message || String(err) });
         }
       });
     });

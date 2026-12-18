@@ -1061,7 +1061,7 @@ def verify_openrouter_image_studio(app_page):
         engine.select_option('openrouter')
         key = page.get_by_label('OpenRouter API key for this tab')
         model = page.get_by_label('OpenRouter image model')
-        generate = page.get_by_role('button', name='Generate this image')
+        generate = page.get_by_role('button', name='Generate image')
         load = page.get_by_role('button', name='Load models')
         expect(key).to_have_attribute('type', 'password')
         expect(load).to_be_disabled()
@@ -1740,7 +1740,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             pending_uploads = []
             page.route(file_route, _route_collector(pending_uploads))
             with page.expect_request(lambda request: request.url.endswith('/api/files') and request.method == 'POST'):
-                files_panel.get_by_role('button', name='Upload', exact=True).click()
+                files_panel.get_by_role('button', name='Upload the chosen files', exact=True).click()
             close_prompts = []
             # REF-9 (D-REF-20): workspace closes confirm through the
             # styled overlay, not a native dialog.
@@ -3517,7 +3517,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#modePopover [data-mode="image"]').press('Enter')
             image_studio = page.locator('.image-studio')
             expect(image_studio.get_by_role('status')).to_contain_text('Image generation is disabled')
-            generate_image = image_studio.get_by_role('button', name='Generate this image', exact=True)
+            generate_image = image_studio.get_by_role('button', name='Generate image', exact=True)
             expect(generate_image).to_be_disabled()
             page.unroute(image_status_route)
             page.route(image_status_route, lambda route: route.fulfill(json={'enabled': True, 'engine': 'fixture', 'styles': []}))

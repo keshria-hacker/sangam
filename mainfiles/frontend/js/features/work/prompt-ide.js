@@ -36,7 +36,7 @@ export async function renderPromptIdeTab(bodyEl) {
         <label class="settings-hint" for="piPromptSelect">Saved prompt</label>
         <div class="cmp-model-row">
           <select id="piPromptSelect" aria-label="Saved prompt"><option value="">— New prompt —</option></select>
-          <button class="btn-secondary btn-sm" id="piLoadPrompt" type="button">Load</button>
+          <button class="btn-secondary btn-sm" id="piLoadPrompt" type="button" aria-label="Load the saved prompt">Load</button>
         </div>
         <label class="settings-hint" for="piTitle">Title</label>
         <input id="piTitle" type="text" maxlength="200" placeholder="Prompt title" aria-label="Prompt title">

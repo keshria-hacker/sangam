@@ -117,7 +117,7 @@ async function changeExtension(host, name, enabled) {
     });
     showToast({ type: 'success', title: `${name} ${enabled ? 'enabled' : 'disabled'}` });
   } catch (err) {
-    showToast({ type: 'error', title: 'Toggle failed', message: err?.message || String(err) });
+    showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message || String(err) });
   } finally {
     pendingChanges.delete(name);
     syncExtensionControls();
@@ -1026,7 +1026,7 @@ function renderDiscoverySummary(discEl, { skills, packs, discovery, discoveryFai
           <p class="settings-hint">${escapeHtml(statusLabel(s))}</p>
           <p class="settings-hint">Licence: ${escapeHtml(s.license || 'not stated')}</p>
           <div class="lib-card-foot">
-            ${s.status === 'discovered' && s.pack ? `<button class="btn-secondary btn-sm" type="button" data-discover-enable="${escapeHtml(s.pack)}" aria-label="Enable the ${escapeHtml(s.pack)} skill pack">Enable pack ${escapeHtml(s.pack)}</button>` : ''}
+            ${s.status === 'discovered' && s.pack ? `<button class="btn-secondary btn-sm" type="button" data-discover-enable="${escapeHtml(s.pack)}" aria-label="Enable pack ${escapeHtml(s.pack)}">Enable pack ${escapeHtml(s.pack)}</button>` : ''}
           </div>
         </div>`).join('')}
     </div>` : ''}
@@ -1200,7 +1200,7 @@ function renderMcp(wrap, state) {
           <span class="lib-status ${srv.connected ? 'on' : 'off'}">${srv.connected ? `Connected · ${srv.tool_count} tools` : srv.enabled ? 'On, not connected' : 'Off'}</span>
           ${srv.enabled
             ? `<button class="btn-secondary btn-sm" data-mcp-action data-mcp-disable="${escapeHtml(srv.id)}" aria-label="Turn off tool server ${escapeHtml(srv.name)}">Turn off</button>`
-            : `<button class="btn-secondary btn-sm" data-mcp-action data-mcp-enable="${escapeHtml(srv.id)}" aria-label="Approve and connect tool server ${escapeHtml(srv.name)}">Approve &amp; connect</button>`}
+            : `<button class="btn-secondary btn-sm" data-mcp-action data-mcp-enable="${escapeHtml(srv.id)}" aria-label="Approve &amp; connect: tool server ${escapeHtml(srv.name)}">Approve &amp; connect</button>`}
           <button class="btn-secondary btn-sm" data-mcp-action data-mcp-delete="${escapeHtml(srv.id)}" aria-label="Remove tool server ${escapeHtml(srv.name)}">Remove</button>
         </div>`).join('')}</div>`
         : '<p class="settings-hint">No tool servers added yet.</p>';
@@ -1403,7 +1403,7 @@ function capabilityControl(ext, state) {
   if (FEATURE_MANAGED_CAPABILITIES.has(flag)) {
     const on = Boolean(state.features?.[flag]);
     return `<span class="lib-status ${on ? 'on' : 'off'}" data-capability-flag="${escapeHtml(flag)}">${on ? 'On' : 'Off'}</span>
-      <button type="button" class="btn-secondary btn-sm" data-lib-features-link data-card-link aria-label="Manage ${escapeHtml(plainExtensionName(ext.name))} in Settings, Features">Settings → Features</button>`;
+      <button type="button" class="btn-secondary btn-sm" data-lib-features-link data-card-link aria-label="Settings → Features: manage ${escapeHtml(plainExtensionName(ext.name))}">Settings → Features</button>`;
   }
   return `<span class="lib-status on">Always on</span>
     <span class="settings-hint">Always available</span>`;
@@ -1426,7 +1426,7 @@ function refreshCapabilityStatuses(wrap, state) {
 /** REF-7: a skill row in Extensions is a link to its one home (Skills),
  * never a second toggle. */
 function skillListLink(ext) {
-  return `<button type="button" class="btn-secondary btn-sm" data-lib-skills-link data-card-link aria-label="View ${escapeHtml(plainExtensionName(ext.name))} in Skills">View in Skills</button>`;
+  return `<button type="button" class="btn-secondary btn-sm" data-lib-skills-link data-card-link aria-label="View in Skills: ${escapeHtml(plainExtensionName(ext.name))}">View in Skills</button>`;
 }
 
 // P14-UI7: repeated card links (View in Skills x12, Settings ->
@@ -1704,7 +1704,7 @@ async function loadMyPrompts(container) {
           <pre class="lib-template-body">${escapeHtml(p.body.slice(0, 160))}${p.body.length > 160 ? '…' : ''}</pre>
           <div class="lib-card-meta settings-hint">Used ${Number(p.use_count || 0)}×${(p.tags || []).length ? ` · ${escapeHtml(p.tags.join(', '))}` : ''}${(p.variables || []).length ? ` · variables: ${escapeHtml(p.variables.map((v) => v.name).join(', '))}` : ''}</div>
           <div class="lib-card-foot">
-            <button class="btn-secondary btn-sm" data-prompt-use data-prompt-action aria-label="Use prompt ${escapeHtml(p.title)} in chat">Use in chat</button>
+            <button class="btn-secondary btn-sm" data-prompt-use data-prompt-action aria-label="Use in chat: prompt ${escapeHtml(p.title)}">Use in chat</button>
             <button class="btn-secondary btn-sm" data-prompt-copy data-prompt-action aria-label="Copy prompt ${escapeHtml(p.title)}">Copy</button>
             <button class="btn-secondary btn-sm" data-prompt-edit data-prompt-action aria-label="Edit prompt ${escapeHtml(p.title)}">Edit</button>
             <button class="btn-secondary btn-sm hub-danger" data-prompt-del data-prompt-action title="Delete prompt" aria-label="Delete prompt ${escapeHtml(p.title)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
@@ -2027,7 +2027,7 @@ function renderTemplates(wrap) {
         <button class="btn-secondary btn-sm" data-copy-tpl="${escapeHtml(t.name)}" data-tpl-action aria-label="Copy template ${escapeHtml(t.name)}">
           <i class="fa-regular fa-copy" aria-hidden="true"></i> Copy
         </button>
-        <button class="btn-secondary btn-sm" data-use-tpl="${escapeHtml(t.name)}" data-tpl-action aria-label="Use template ${escapeHtml(t.name)} in chat">
+        <button class="btn-secondary btn-sm" data-use-tpl="${escapeHtml(t.name)}" data-tpl-action aria-label="Use in chat: template ${escapeHtml(t.name)}">
           <i class="fa-regular fa-comment" aria-hidden="true"></i> Use in chat
         </button>
       </div>

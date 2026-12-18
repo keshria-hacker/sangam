@@ -214,7 +214,7 @@ export async function renderCalendarPage(bodyEl) {
         ${dayEvents.slice(0, state.view === 'month' ? 3 : 8).map(eventChip).join('')}
         ${dayEvents.length > (state.view === 'month' ? 3 : 8)
           ? `<button type="button" class="calendar-more" data-cal-more="${day.toISOString()}"
-              aria-label="Show all ${dayEvents.length} events on ${escapeHtml(fmtDay(day))}">+${dayEvents.length - (state.view === 'month' ? 3 : 8)} more</button>` : ''}
+              aria-label="+${dayEvents.length - (state.view === 'month' ? 3 : 8)} more: show all ${dayEvents.length} events on ${escapeHtml(fmtDay(day))}">+${dayEvents.length - (state.view === 'month' ? 3 : 8)} more</button>` : ''}
       </div>`);
     }
     body.innerHTML = `
@@ -568,7 +568,7 @@ export async function renderCalendarPage(bodyEl) {
             ${s.last_synced_at ? `· synced ${escapeHtml(new Date(s.last_synced_at).toLocaleString())}` : '· not synced yet'}
             ${s.last_error ? `· error: ${escapeHtml(s.last_error)}` : ''}</span></span>
           <span>
-            <button type="button" class="btn-secondary btn-sm" data-cal-sub-action data-cal-sync="${escapeHtml(s.id)}" aria-label="Sync ${escapeHtml(s.name)} now">Sync now</button>
+            <button type="button" class="btn-secondary btn-sm" data-cal-sub-action data-cal-sync="${escapeHtml(s.id)}" aria-label="Sync now: ${escapeHtml(s.name)}">Sync now</button>
             <button type="button" class="btn-secondary btn-sm" data-cal-sub-action data-cal-unsub="${escapeHtml(s.id)}" aria-label="Remove subscription ${escapeHtml(s.name)}">Remove</button>
           </span>
         </div>`).join('')

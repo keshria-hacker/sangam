@@ -578,7 +578,7 @@ export function openBackgroundCommand({ chatId, modelId, onDone }) {
     <p role="status" data-cmd-status></p>
     <div class="chat-panel-actions">
       <button type="button" class="btn-secondary" data-cmd-close>Close</button>
-      <button type="button" class="btn-primary" data-cmd-run>Run</button>
+      <button type="button" class="btn-primary" data-cmd-run aria-label="Run this command in the background">Run</button>
     </div>`);
   const status = dialog.querySelector('[data-cmd-status]');
   const input = dialog.querySelector('[data-cmd-text]');

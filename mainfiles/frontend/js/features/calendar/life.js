@@ -87,7 +87,7 @@ export async function renderLifeSection(container) {
       <input type="text" name="category" placeholder="Category (optional)" aria-label="Category" maxlength="60">
       <input type="text" name="note" placeholder="Note (optional)" aria-label="Note (optional)" maxlength="2000">
       <input type="datetime-local" name="due_at" aria-label="Due (reminders)">
-      <button type="submit" class="btn-primary btn-sm" aria-label="Add this to your lists">Add to list</button>
+      <button type="submit" class="btn-primary btn-sm" >Add to list</button>
     </form>
     <div class="sg-prompt-row">
       <input type="search" data-life-search class="provider-key-input"
@@ -404,7 +404,7 @@ export function renderEverydaySection(container) {
         <option value="90">90°</option><option value="180">180°</option>
         <option value="270">270°</option>
       </select>
-      <button type="submit" class="btn-primary btn-sm" aria-label="Do this PDF job and download the result">Do it &amp; download</button>
+      <button type="submit" class="btn-primary btn-sm" aria-label="Do it &amp; download: do this PDF job and download the result">Do it &amp; download</button>
       <span data-ev-pdf-out role="status"></span>
     </form>
 
@@ -441,7 +441,7 @@ export function renderEverydaySection(container) {
       <button type="submit" class="btn-secondary btn-sm">Make a password</button>
       <input type="text" data-ev-password-out readonly autocomplete="off" spellcheck="false" aria-label="New password"
         placeholder="New password appears here">
-      <button type="button" class="btn-secondary btn-sm" data-ev-password-copy aria-label="Copy the new password">Copy password</button>
+      <button type="button" class="btn-secondary btn-sm" data-ev-password-copy >Copy password</button>
       <span data-ev-password-note role="status"></span>
     </form>
     <p class="settings-hint">Made on this device, never stored or sent anywhere.
@@ -501,7 +501,7 @@ export function renderEverydaySection(container) {
       <input type="number" name="rate_percent" placeholder="Rate % a year" aria-label="Rate percent" step="any">
       <input type="number" name="months" placeholder="Months (loan)" aria-label="Months" step="1">
       <input type="number" name="rate" placeholder="Exchange rate (currency)" aria-label="Exchange rate" step="any">
-      <button type="submit" class="btn-secondary btn-sm" aria-label="Work out the money answer">Work it out</button>
+      <button type="submit" class="btn-secondary btn-sm" aria-label="Work it out: the money answer">Work it out</button>
       <span data-ev-money-out role="status"></span>
     </form>
     <p class="settings-hint">Currency uses only the rate you enter — Sangam
@@ -517,7 +517,7 @@ export function renderEverydaySection(container) {
       <input type="date" name="start" aria-label="Start date" required>
       <input type="date" name="end" aria-label="End date">
       <input type="number" name="days" placeholder="Days to add" aria-label="Days to add" step="1">
-      <button type="submit" class="btn-secondary btn-sm" aria-label="Work out the date answer">Work it out</button>
+      <button type="submit" class="btn-secondary btn-sm" aria-label="Work it out: the date answer">Work it out</button>
       <span data-ev-dates-out role="status"></span>
     </form>
 
@@ -808,7 +808,7 @@ export function renderEverydaySection(container) {
       <!-- P18-UI11: no aria-live here — it announced every second. -->
       <strong data-ev-focus-clock role="timer" aria-label="Time left">25:00</strong>
       <button type="button" class="btn-primary btn-sm" data-ev-focus-start>Start</button>
-      <button type="button" class="btn-secondary btn-sm" data-ev-focus-reset aria-label="Reset the focus timer">Reset timer</button>
+      <button type="button" class="btn-secondary btn-sm" data-ev-focus-reset aria-label="Reset timer: the focus timer">Reset timer</button>
       <span data-ev-focus-out role="status"></span>
     </div>
     <p class="settings-hint">A calm timer for one thing at a time. It beeps

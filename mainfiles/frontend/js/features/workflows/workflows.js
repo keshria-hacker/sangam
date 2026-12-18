@@ -650,7 +650,7 @@ async function loadWorkflows(bodyEl) {
         <div class="wf-row-run">
           <input type="text" class="provider-key-input wf-run-input flex-1" placeholder='Input for this run, e.g. {"name": "Ada"}' aria-label="Input for running ${escapeHtml(w.name)}">
           <button class="btn-secondary wf-run-btn" type="button" aria-label="Run ${escapeHtml(w.name)}">Run</button>
-          <button class="btn-secondary wf-bulk-btn" type="button" aria-label="Run ${escapeHtml(w.name)} many times" title="Run once for each item in a list in the input box (max 20)">Run many</button>
+          <button class="btn-secondary wf-bulk-btn" type="button" aria-label="Run many: ${escapeHtml(w.name)}" title="Run once for each item in a list in the input box (max 20)">Run many</button>
         </div>
         <div class="wf-row-actions">
           <button class="btn-secondary wf-canvas-btn" type="button" aria-label="Open canvas for ${escapeHtml(w.name)}">Open canvas</button>
@@ -1009,35 +1009,36 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
       // failed and interrupted runs resume from their checkpoint;
       // awaiting-input runs resume with the value the node asked for;
       // paused / awaiting-input runs redirect with a new input patch.
-      let controls = `<button class="btn-secondary wf-replay-btn" data-run="${escapeHtml(r.id)}">Replay</button>`
-        + ` <button class="btn-secondary wf-rerun-changed-btn" data-run="${escapeHtml(r.id)}" title="Re-run only steps whose definition changed since this run">Re-run changed</button>`
-        + ` <button class="btn-secondary wf-export-btn" data-run="${escapeHtml(r.id)}">Export</button>`;
+      const runName = `${name} run (${r.status})`;
+      let controls = `<button class="btn-secondary wf-replay-btn" data-run="${escapeHtml(r.id)}" aria-label="Replay ${escapeHtml(runName)}">Replay</button>`
+        + ` <button class="btn-secondary wf-rerun-changed-btn" data-run="${escapeHtml(r.id)}" aria-label="Re-run changed steps of ${escapeHtml(runName)}" title="Re-run only steps whose definition changed since this run">Re-run changed</button>`
+        + ` <button class="btn-secondary wf-export-btn" data-run="${escapeHtml(r.id)}" aria-label="Export ${escapeHtml(runName)}">Export</button>`;
       if (r.status === 'running') {
-        controls += ` <button class="btn-secondary wf-pause-btn" data-run="${escapeHtml(r.id)}">Pause</button>`
-          + ` <button class="btn-secondary wf-cancel-btn" data-run="${escapeHtml(r.id)}">Cancel</button>`;
+        controls += ` <button class="btn-secondary wf-pause-btn" data-run="${escapeHtml(r.id)}" aria-label="Pause ${escapeHtml(runName)}">Pause</button>`
+          + ` <button class="btn-secondary wf-cancel-btn" data-run="${escapeHtml(r.id)}" aria-label="Cancel ${escapeHtml(runName)}">Cancel</button>`;
       }
       if (['paused', 'failed', 'interrupted'].includes(r.status)) {
-        controls += ` <button class="btn-secondary wf-resume-btn" data-run="${escapeHtml(r.id)}">Resume</button>`;
+        controls += ` <button class="btn-secondary wf-resume-btn" data-run="${escapeHtml(r.id)}" aria-label="Resume ${escapeHtml(runName)}">Resume</button>`;
       }
       // P12-AUTO-AGENT: a paused or waiting-for-you run can be
       // cancelled too (it ends now; finished steps are kept).
       if (['paused', 'awaiting_input'].includes(r.status)) {
-        controls += ` <button class="btn-secondary wf-cancel-btn" data-run="${escapeHtml(r.id)}">Cancel</button>`;
+        controls += ` <button class="btn-secondary wf-cancel-btn" data-run="${escapeHtml(r.id)}" aria-label="Cancel ${escapeHtml(runName)}">Cancel</button>`;
       }
       if (r.status === 'awaiting_input') {
-        controls += ` <input type="text" class="provider-key-input wf-human-input flex-1" data-run="${escapeHtml(r.id)}" placeholder="Answer for ${escapeHtml(r.blocked?.node_id || 'blocked node')}" aria-label="Human input for blocked node">`
-          + ` <button class="btn-secondary wf-resume-btn" data-run="${escapeHtml(r.id)}">Resume</button>`;
+        controls += ` <input type="text" class="provider-key-input wf-human-input flex-1" data-run="${escapeHtml(r.id)}" placeholder="Answer for ${escapeHtml(r.blocked?.node_id || 'blocked node')}" aria-label="Your answer for this waiting run">`
+          + ` <button class="btn-secondary wf-resume-btn" data-run="${escapeHtml(r.id)}" aria-label="Resume ${escapeHtml(runName)} with your answer">Resume</button>`;
       }
       if (['paused', 'awaiting_input'].includes(r.status)) {
-        controls += ` <input type="text" class="provider-key-input wf-redirect-input flex-1" data-run="${escapeHtml(r.id)}" placeholder='Redirect input JSON, e.g. {"name": "Bo"}' aria-label="Redirect input JSON">`
-          + ` <button class="btn-secondary wf-redirect-btn" data-run="${escapeHtml(r.id)}">Redirect</button>`;
+        controls += ` <input type="text" class="provider-key-input wf-redirect-input flex-1" data-run="${escapeHtml(r.id)}" placeholder='New input as JSON, e.g. {"name": "Bo"}' aria-label="New input for this run, as JSON">`
+          + ` <button class="btn-secondary wf-redirect-btn" data-run="${escapeHtml(r.id)}" aria-label="Redirect ${escapeHtml(runName)} with the new input">Redirect</button>`;
       }
       return `<div class="kn-mem" style="flex-wrap:wrap">
         <span class="kn-mem-content" style="overflow-wrap:anywhere;flex:1 1 12rem;min-width:0"><strong>${escapeHtml(r.status)}</strong>${r.error ? ` — ${escapeHtml(cut(r.error, 120))}` : ''}${summary ? `<br>${escapeHtml(summary)}` : ''}${blocked}<br>${nodes}</span>
         ${controls}
       </div>`;
     }).join('');
-    box.innerHTML = `<p class="settings-hint wf-history-status" data-wf-history-status></p>
+    box.innerHTML = `<p class="settings-hint wf-history-status" data-wf-history-status role="status"></p>
       ${runs.length > shownRuns.length ? `<p class="settings-hint">Showing the first ${shownRuns.length} of ${runs.length} runs.</p>` : ''}
       ${markup || '<p class="settings-hint">No runs yet — run this workflow to see them here.</p>'}`;
     for (const field of box.querySelectorAll('.wf-human-input, .wf-redirect-input')) {

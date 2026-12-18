@@ -2008,7 +2008,7 @@ function buildMessageNode(msg, {
 
         var adiv = document.createElement("div");
         adiv.className = "msg-edit-actions";
-        adiv.innerHTML = '<button class="msg-edit-save">Save</button><button class="msg-edit-cancel">Cancel</button>'
+        adiv.innerHTML = '<button class="msg-edit-save" aria-label="Save message changes">Save</button><button class="msg-edit-cancel" aria-label="Cancel message editing">Cancel</button>'
           + '<span class="settings-hint">Enter saves · Shift+Enter new line · Esc cancels</span>';
         ta.after(adiv);
         ta.focus();
@@ -2183,9 +2183,9 @@ function buildMessageNode(msg, {
         ${exportMessage ? '<button type="button" class="msg-action-btn export-msg-btn">Download Markdown</button>' : ''}
         <button class="msg-action-btn workflow-msg-btn" aria-label="Turn this chat into a workflow"><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Workflow</button>
         <button type="button" class="msg-action-btn inspect-msg-btn" aria-label="Inspect this message's evidence" aria-controls="inspectorPanel"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Inspect</button>
-        <button class="msg-action-btn quality-msg-btn" aria-label="Check this message's writing quality"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Check writing</button>
-        <button class="msg-action-btn humanize-msg-btn" aria-label="Rewrite this message in plainer, more natural phrasing"><i class="fa-solid fa-pen" aria-hidden="true"></i> Natural rewrite</button>
-        ${window.__sangamVoice ? '<button class="msg-action-btn speak-msg-btn" aria-label="Read aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Speak</button>' : ''}
+        <button class="msg-action-btn quality-msg-btn" aria-label="Check writing: this message's writing quality"><i class="fa-solid fa-spell-check" aria-hidden="true"></i> Check writing</button>
+        <button class="msg-action-btn humanize-msg-btn" aria-label="Natural rewrite: rewrite this message in plainer, more natural phrasing"><i class="fa-solid fa-pen" aria-hidden="true"></i> Natural rewrite</button>
+        ${window.__sangamVoice ? '<button class="msg-action-btn speak-msg-btn" aria-label="Speak: read this message aloud"><i class="fa-solid fa-volume-high" aria-hidden="true"></i> Speak</button>' : ''}
         ${msg.id ? `<button class="msg-action-btn feedback-btn${msg.feedback === 'up' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs up" data-value="up" aria-pressed="${msg.feedback === 'up'}"><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i></button>
         <button class="msg-action-btn feedback-btn${msg.feedback === 'down' ? ' feedback-active' : ''}" data-test-id="feedback-btn" aria-label="Thumbs down" data-value="down" aria-pressed="${msg.feedback === 'down'}"><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i></button>` : ''}
         </div>

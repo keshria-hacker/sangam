@@ -362,7 +362,7 @@ export async function renderImageTab(bodyEl) {
             <option value="1792x1024">Wide 1792×1024</option>
             <option value="1024x1792">Tall 1024×1792</option>
           </select>
-          <button class="btn-primary" id="studioGenerate" type="button" disabled aria-describedby="studioAvailability" aria-label="Generate this image">Generate image</button>
+          <button class="btn-primary" id="studioGenerate" type="button" disabled aria-describedby="studioAvailability" >Generate image</button>
         </div>
         <div id="studioHosted" hidden>
           <div class="image-gen-row">

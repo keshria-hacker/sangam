@@ -61,7 +61,7 @@ export async function renderTeamsTab(bodyEl) {
           <label class="settings-hint">Agent
             <select id="tmAgent" class="provider-key-input" aria-label="Mailbox agent"></select>
           </label>
-          <button class="btn-secondary btn-sm" id="tmRefresh" type="button">Refresh</button>
+          <button class="btn-secondary btn-sm" id="tmRefresh" type="button" aria-label="Refresh teams">Refresh</button>
         </div>
         <div class="tm-mailbox">
           <h4>Mailbox</h4>
@@ -520,7 +520,7 @@ async function wireTeamRosters(bodyEl) {
         <p>${escapeHtml(t.description || '')}</p>
         <div class="settings-hint">${(t.members || []).map((m) => escapeHtml(m.name)).join(', ')}</div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-team-template-instantiate><i class="fa-solid fa-plus" aria-hidden="true"></i> Instantiate team</button>
+          <button class="btn-secondary btn-sm" data-team-template-instantiate><i class="fa-solid fa-plus" aria-hidden="true"></i> Create this team</button>
         </div>
       </div>`).join('') : '<p class="settings-hint">No team templates available.</p>';
     list.querySelectorAll('[data-team-template-instantiate]').forEach((btn) => {
@@ -532,7 +532,7 @@ async function wireTeamRosters(bodyEl) {
           const data = await (await apiFetch(`/team-templates/${encodeURIComponent(slug)}/instantiate`, { method: 'POST' })).json();
           showToast({ type: 'success', title: `Team "${slug}" ready`, message: `${data.created.length} agent(s) created, ${data.already_existed.length} already existed.` });
         } catch (err) {
-          showToast({ type: 'error', title: 'Could not instantiate team', message: err?.message });
+          showToast({ type: 'error', title: 'Could not create this team', message: err?.message });
         } finally {
           btn.disabled = false;
         }
@@ -698,7 +698,7 @@ async function wireDebate(bodyEl) {
             showToast({ type: 'success', title: 'Debate finished' });
             finish('done');
           } else if (job.status === 'failed') {
-            status.textContent = `Debate failed: ${job.error || 'unknown error'}`;
+            status.textContent = `Debate failed: ${job.error || 'Sangam did not say why. Try again.'}`;
             showToast({ type: 'error', title: 'Debate failed', message: job.error || '' });
             finish('failed', job.error || 'Debate failed');
           } else {
@@ -731,8 +731,8 @@ function cardFor(container, agentId, role) {
       <strong>${escapeHtml(role || agentId)}</strong>
       <span class="team-card-status" data-status role="status">working…</span>
       <span class="team-card-actions">
-        <button class="btn-secondary btn-sm" data-stop type="button">Stop</button>
-        <button class="btn-secondary btn-sm hidden" data-retry type="button">Retry</button>
+        <button class="btn-secondary btn-sm" data-stop type="button" aria-label="Stop ${escapeHtml(role || agentId)}">Stop</button>
+        <button class="btn-secondary btn-sm hidden" data-retry type="button" aria-label="Retry ${escapeHtml(role || agentId)}">Retry</button>
       </span>
     </div>
     <div class="team-card-body" data-body role="region" aria-label="${escapeHtml(role || agentId)} response" tabindex="0"></div>`;
@@ -934,7 +934,7 @@ async function runTeam(bodyEl, teamId, task, runBtn, stopAllBtn, setAbort) {
             const output = card.querySelector('[data-body]');
             const partial = outputs.get(ev.agent_id);
             if (partial) renderRichMarkdown(output, partial);
-            showSpecialistError(output, ev.error || 'Unknown error');
+            showSpecialistError(output, ev.error || 'Sangam did not say why. Try again.');
             card.querySelector('[data-stop]').classList.add('hidden');
             card.querySelector('[data-retry]').classList.remove('hidden');
           }

@@ -265,7 +265,7 @@ async function loadTriggers(bodyEl) {
           <span title="Next fire"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(humanizeNext(t.next_fire_at, t.enabled))}</span>
         </div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="fire" data-auto-action aria-label="Run trigger ${escapeHtml(t.name)} now"><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
+          <button class="btn-secondary btn-sm" data-act="fire" data-auto-action aria-label="Run now: trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
           <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
           <button class="btn-secondary btn-sm hub-danger" data-act="del" data-auto-action title="Delete trigger" aria-label="Delete trigger ${escapeHtml(t.name)}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
         </div>
@@ -292,7 +292,7 @@ async function loadTriggers(bodyEl) {
           // stay stale until the tab is re-rendered.
           await loadIntegrations(bodyEl);
         } catch (err) {
-          showToast({ type: 'error', title: 'Fire failed', message: err?.message });
+          showToast({ type: 'error', title: 'Could not run it now', message: err?.message });
           if (card.isConnected) cardBusy(card, false);
         }
       });
@@ -309,7 +309,7 @@ async function loadTriggers(bodyEl) {
           showToast({ type: 'success', title: enabled ? 'Trigger enabled' : 'Trigger paused' });
           await loadTriggers(bodyEl);
         } catch (err) {
-          showToast({ type: 'error', title: 'Toggle failed', message: err?.message });
+          showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message });
           toggle.checked = !enabled;
           if (card.isConnected) cardBusy(card, false);
         }
@@ -548,7 +548,7 @@ async function loadAutomations(bodyEl) {
           <span title="Next run"><i class="fa-solid fa-clock" aria-hidden="true"></i> ${escapeHtml(humanizeNext(a.next_run, a.enabled))}</span>
         </div>
         <div class="hub-actions">
-          <button class="btn-secondary btn-sm" data-act="run" data-auto-action aria-label="Run automation ${escapeHtml(a.name)} now"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
+          <button class="btn-secondary btn-sm" data-act="run" data-auto-action aria-label="Run now: automation ${escapeHtml(a.name)}"${mount.running.has(a.id) ? ' disabled' : ''}><i class="fa-solid fa-play" aria-hidden="true"></i> Run now</button>
           ${a.action === 'briefing' ? `<button class="btn-secondary btn-sm" data-act="briefings" data-auto-action aria-label="Deliveries for ${escapeHtml(a.name)}"><i class="fa-solid fa-newspaper" aria-hidden="true"></i> Deliveries</button>` : ''}
           <button class="btn-secondary btn-sm" data-act="history" data-auto-action aria-label="History for ${escapeHtml(a.name)}"><i class="fa-solid fa-list" aria-hidden="true"></i> History</button>
           <button class="btn-secondary btn-sm" data-act="edit" data-auto-action aria-label="Edit automation ${escapeHtml(a.name)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Edit</button>
@@ -615,7 +615,7 @@ async function loadAutomations(bodyEl) {
           showToast({ type: 'success', title: enabled ? 'Automation enabled' : 'Automation paused' });
           await loadAutomations(bodyEl);
         } catch (err) {
-          showToast({ type: 'error', title: 'Toggle failed', message: err?.message });
+          showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message });
           toggle.checked = !enabled;
           if (card.isConnected) cardBusy(card, false);
         }
@@ -1209,7 +1209,7 @@ async function loadIntegrations(bodyEl) {
           showToast({ type: 'success', title: enabled ? 'Integration enabled' : 'Integration paused' });
           await loadIntegrations(bodyEl);
         } catch (err) {
-          showToast({ type: 'error', title: 'Toggle failed', message: err?.message });
+          showToast({ type: 'error', title: 'Could not turn it on or off', message: err?.message });
           toggle.checked = !enabled;
           if (card.isConnected) cardBusy(card, false);
         }

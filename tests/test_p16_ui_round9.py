@@ -23,9 +23,9 @@ def _read(rel):
 
 def test_automation_cards_named_per_item_and_no_primary_wall():
     ui = _read("js/features/automations/ui.js")
-    for label in ("Run trigger ${escapeHtml(t.name)} now",
+    for label in ("Run now: trigger ${escapeHtml(t.name)}",
                   "Edit trigger ${escapeHtml(t.name)}",
-                  "Run automation ${escapeHtml(a.name)} now",
+                  "Run now: automation ${escapeHtml(a.name)}",
                   "Edit automation ${escapeHtml(a.name)}",
                   "History for ${escapeHtml(a.name)}",
                   "Test integration ${escapeHtml(it.name)}",
@@ -60,12 +60,12 @@ def test_notebook_watched_folder_calendar_actions_named():
     assert 'aria-label="View note ${escapeHtml(n.title)}"' in nb
     assert 'aria-label="Run transform ${escapeHtml(t.name)}"' in nb
     wf = _read("js/features/knowledge/watched_folders.js")
-    assert "aria-label=\"${source.stale ? 'Re-sync' : 'Sync'} ${escapeHtml(source.name || source.path)}\"" in wf
+    assert "aria-label=\"${source.stale ? 'Re-sync' : 'Sync now'}: ${escapeHtml(source.name || source.path)}\"" in wf
     assert 'aria-label="Delete watched folder ${escapeHtml(source.name || source.path)}"' in wf
     life = _read("js/features/calendar/life.js")
     assert 'aria-label="Delete ${escapeHtml(entry.title)}"' in life
     cal = _read("js/features/calendar/calendar.js")
-    assert 'aria-label="Sync ${escapeHtml(s.name)} now"' in cal
+    assert 'aria-label="Sync now: ${escapeHtml(s.name)}"' in cal
     assert 'aria-label="Remove subscription ${escapeHtml(s.name)}"' in cal
 
 

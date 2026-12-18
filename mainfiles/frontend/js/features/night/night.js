@@ -396,7 +396,7 @@ export async function renderNightWork(bodyEl) {
     const wrap = el('div');
     wrap.append(el('h4', '', titleText));
     if (!rows.length) {
-      wrap.append(el('p', 'settings-hint', 'Nothing here.'));
+      wrap.append(el('p', 'settings-hint', `Nothing ${titleText.toLowerCase()} from last night.`));
       return wrap;
     }
     const list = el('ul');

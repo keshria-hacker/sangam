@@ -403,17 +403,20 @@ function showContextMenu(chatId, x, y, trigger) {
     _contextMenuEl.setAttribute('aria-label', 'Conversation actions');
     document.body.appendChild(_contextMenuEl);
   }
+  const chatTitle = [...historySearch.chats, ...getChats()]
+    .find((entry) => entry.id === chatId)?.title || 'this chat';
+  _contextMenuEl.setAttribute('aria-label', `Actions for chat: ${chatTitle}`);
   const isPinned = getPinnedIds().includes(chatId);
   const archive = !archivedView;
   _contextMenuEl.innerHTML = [
     '<button data-action="open-tab"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i> Open in new Chat tab</button>',
-    '<button data-action="rename"><i class="fa-solid fa-pen" aria-hidden="true"></i> Rename</button>',
+    `<button data-action="rename" aria-label="Rename chat: ${escapeHtml(chatTitle)}"><i class="fa-solid fa-pen" aria-hidden="true"></i> Rename</button>`,
     '<button data-action="group"><i class="fa-solid fa-folder" aria-hidden="true"></i> Move to group</button>',
     '<button data-action="share"><i class="fa-solid fa-share-from-square" aria-hidden="true"></i> Share or export</button>',
     `<button data-action="archive"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> ${archive ? 'Archive' : 'Restore from archive'}</button>`,
     '<button data-action="pin"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i> ' + (isPinned ? 'Unpin' : 'Pin') + '</button>',
     '<div class="ctx-menu-divider"></div>',
-    '<button data-action="delete" class="ctx-menu-danger"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>'
+    `<button data-action="delete" class="ctx-menu-danger" aria-label="Delete chat: ${escapeHtml(chatTitle)}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>`
   ].join('');
   _contextMenuEl.classList.add('show');
   // FIX13-UITABS: x is the trigger's right edge; align the menu's

@@ -56,7 +56,7 @@ export async function renderEngineeringPage(bodyEl) {
         <form id="engCreateForm" class="field-stack">
           <label>Title <input type="text" id="engTitleInput" placeholder="Feature name" aria-label="Pipeline title" required></label>
           <label>Goal <input type="text" id="engGoalInput" placeholder="What are we building?" aria-label="Pipeline goal"></label>
-          <button type="submit" class="btn-primary" aria-label="Create engineering pipeline">Create pipeline</button>
+          <button type="submit" class="btn-primary" aria-label="Create pipeline: create an engineering pipeline">Create pipeline</button>
         </form>
       </details>
     </section>
@@ -178,7 +178,7 @@ export async function renderEngineeringPage(bodyEl) {
           <label>Define a term (one per line: Term — definition) <textarea id="grillTermsInput" aria-label="Grill terms"></textarea></label>
           <label>Decision (optional) <input type="text" id="grillDecisionInput" aria-label="Grill decision"></label>
           <button type="submit" class="btn-secondary btn-sm" aria-label="Answer grill question">Answer</button>
-          <button type="button" class="btn-secondary btn-sm" id="grillFinishButton" aria-label="Finish grill">Finish grill — write glossary + ADR notes</button>
+          <button type="button" class="btn-secondary btn-sm" id="grillFinishButton" aria-label="Finish grill — write glossary + ADR notes">Finish grill — write glossary + ADR notes</button>
         </form>
         <p id="grillStatus" class="settings-hint" role="status"></p>
       </div>
@@ -192,7 +192,7 @@ export async function renderEngineeringPage(bodyEl) {
         <form id="diagnoseAdvanceForm" class="field-stack">
           <label>Evidence <textarea id="diagnoseEvidenceInput" placeholder="Failing output for reproduce; observation for instrument; test result for regression" aria-label="Diagnose evidence" required></textarea></label>
           <label><input type="checkbox" id="diagnosePassedInput" checked> <span id="diagnosePassedLabel">This step went red (the failing output above proves it)</span></label>
-          <button type="submit" class="btn-secondary btn-sm" aria-label="Advance diagnose phase">Advance phase</button>
+          <button type="submit" class="btn-secondary btn-sm" aria-label="Advance phase: advance the diagnose phase">Advance phase</button>
         </form>
         <p id="diagnoseDetail" class="settings-hint" role="status"></p>
       </div>

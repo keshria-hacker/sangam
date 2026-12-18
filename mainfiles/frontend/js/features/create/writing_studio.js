@@ -300,7 +300,7 @@ export async function renderWritingStudio(bodyEl) {
       out.innerHTML = `
         <pre class="writing-output">${escapeHtml(data.rewritten_text)}</pre>
         <div class="writing-actions">
-          <button class="btn-secondary btn-sm" type="button" data-ws-rewrite-copy>Copy</button>
+          <button class="btn-secondary btn-sm" type="button" data-ws-rewrite-copy aria-label="Copy the rewrite">Copy</button>
         </div>`;
       if ($('[data-ws-rewrite-input]').value !== input
         || $('[data-ws-rewrite-tone]').value !== tone) out.insertAdjacentHTML('beforeend', STALE_NOTE);
@@ -380,7 +380,7 @@ export async function renderWritingStudio(bodyEl) {
         <p class="settings-hint">Code outside the comments verified unchanged.</p>
         <pre class="writing-output writing-code">${escapeHtml(data.code)}</pre>
         <div class="writing-actions">
-          <button class="btn-secondary btn-sm" type="button" data-ws-comments-copy>Copy</button>
+          <button class="btn-secondary btn-sm" type="button" data-ws-comments-copy aria-label="Copy the comments">Copy</button>
         </div>`;
       if ($('[data-ws-comments-input]').value !== code
         || $('[data-ws-comments-language]').value !== language

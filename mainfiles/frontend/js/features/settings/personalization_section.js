@@ -212,9 +212,9 @@ export async function renderPersonalizationSection(container) {
             ? ' <span class="settings-note">(hidden below, so not shown)</span>' : ''}</span>
           <span>
             <button type="button" class="btn-secondary btn-sm" data-p-picker-up="${id}"
-              ${i === 0 ? 'disabled' : ''} aria-label="Move ${escapeHtml(featureTitle(id))} up">Move up</button>
+              ${i === 0 ? 'disabled' : ''} aria-label="Move up: ${escapeHtml(featureTitle(id))}">Move up</button>
             <button type="button" class="btn-secondary btn-sm" data-p-picker-down="${id}"
-              ${i === start.length - 1 ? 'disabled' : ''} aria-label="Move ${escapeHtml(featureTitle(id))} down">Move down</button>
+              ${i === start.length - 1 ? 'disabled' : ''} aria-label="Move down: ${escapeHtml(featureTitle(id))}">Move down</button>
             <button type="button" class="btn-secondary btn-sm" data-p-picker-remove="${id}"
               aria-label="Remove ${escapeHtml(featureTitle(id))} from Start here">Remove</button>
           </span>

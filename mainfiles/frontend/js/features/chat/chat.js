@@ -1145,7 +1145,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         // P7-11b: chat title in tab (setting-gated).
         const chat = getChats?.().find((c) => c.id === getActiveChatId());
         document.title = getSetting('displayChatTitleInTab') !== false && chat?.title
-          ? `${chat.title} — Sangam` : 'Sangam — Universal AI Chat Platform';
+          ? `${chat.title} — Sangam` : 'Sangam — your all-in-one AI workspace';
         onReplyFinished();
       }
     }

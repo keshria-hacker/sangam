@@ -61,7 +61,7 @@ export async function renderFilesWorkspace(body) {
               <option value="">No project</option>
             </select>
           </label>
-          <button class="btn-secondary" type="submit" disabled>Upload</button>
+          <button class="btn-secondary" type="submit" disabled aria-label="Upload the chosen files">Upload</button>
         </form>
         <p id="${destinationHintId}" class="settings-hint" data-upload-destination aria-live="polite"></p>
         <p aria-live="polite" data-upload-status></p>
@@ -73,7 +73,7 @@ export async function renderFilesWorkspace(body) {
         <div class="artifact-pages">
           <button class="btn-secondary" type="button" data-index-refresh-needed disabled>Refresh files that need it</button>
           <button class="btn-secondary" type="button" data-index-refresh-all disabled>Refresh all files</button>
-          <button class="btn-secondary" type="button" data-index-stop hidden>Stop</button>
+          <button class="btn-secondary" type="button" data-index-stop hidden aria-label="Stop adding files to search">Stop</button>
           <button class="btn-secondary" type="button" data-index-resume hidden>Resume refreshing</button>
           <button class="btn-secondary" type="button" data-index-retry-failed hidden>Retry failed files</button>
         </div>

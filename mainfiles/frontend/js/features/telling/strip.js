@@ -108,7 +108,7 @@ export function initTellingStrip() {
       html += `<div class="approval-strip-item"><div class="approval-strip-main">
         <span class="settings-hint">${info.length} update${info.length === 1 ? '' : 's'} finished while you were away.</span></div>
         <div class="approval-strip-actions">
-          <button class="btn-secondary btn-sm" data-telling-view>View</button>
+          <button class="btn-secondary btn-sm" data-telling-view aria-label="View this update">View</button>
           <button class="btn-secondary btn-sm" data-telling-dismiss-info>Dismiss</button>
         </div></div>`;
     }

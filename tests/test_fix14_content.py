@@ -67,8 +67,8 @@ def test_content_text_at_least_12px():
 
 def test_vague_buttons_named_for_their_job():
     diagrams = read("js/features/create/diagrams.js")
-    assert 'aria-label="Open the saved diagram you picked">Open diagram<' in diagrams
-    assert 'aria-label="Copy the saved diagram you picked">Copy diagram<' in diagrams
+    assert 'aria-label="Open diagram: the saved diagram you picked">Open diagram<' in diagrams
+    assert 'aria-label="Copy diagram: the saved diagram you picked">Copy diagram<' in diagrams
     design = read("js/features/design/design-studio.js")
     assert "> New design</button>" in design
     assert 'aria-label="Generate this design"' in design
@@ -76,7 +76,7 @@ def test_vague_buttons_named_for_their_job():
     assert "> New poster</button>" in poster
     assert ">Open poster</button>" in poster
     media = read("js/features/media/media.js")
-    assert 'aria-label="Refresh the gallery">Refresh gallery<' in media
+    assert '>Refresh gallery</button>' in media
     email = read("js/features/email/email.js")
     assert ">Get new mail</button>" in email
     assert ">Sort inbox</button>" in email
@@ -88,8 +88,8 @@ def test_vague_buttons_named_for_their_job():
     assert 'aria-label="Reading voice"' in voice
     assert ">Read aloud</button>" in voice
     life = read("js/features/calendar/life.js")
-    assert 'aria-label="Work out the money answer"' in life
-    assert 'aria-label="Work out the date answer"' in life
+    assert 'aria-label="Work it out: the money answer"' in life
+    assert 'aria-label="Work it out: the date answer"' in life
     assert ">Copy password</button>" in life
 
 
