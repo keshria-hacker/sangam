@@ -88,8 +88,24 @@ def _strip_links(text: str) -> str:
                 if close + 1 < n and text[close + 1] == "(":
                     pi = bisect.bisect_right(parens, close + 1)
                     if pi < len(parens):
+                        end = parens[pi]
+                        # FIX23-BACKEND: URLs with parentheses
+                        # (Wikipedia-style .../a_(b)) ended at the
+                        # first ")", leaking a stray ")" into the
+                        # exported text. Balance parens, capped so
+                        # bracket-heavy text stays near-linear.
+                        depth, scan = 1, close + 2
+                        limit = min(n, close + 2 + 2048)
+                        while scan < limit and depth:
+                            if text[scan] == "(":
+                                depth += 1
+                            elif text[scan] == ")":
+                                depth -= 1
+                                if not depth:
+                                    end = scan
+                            scan += 1
                         out.append(text[start + 1:close])
-                        i = parens[pi] + 1
+                        i = end + 1
                         continue
         out.append(text[i])
         i += 1
@@ -860,18 +876,33 @@ def _num(value: str):
     # A text cell that looks like a formula must stay text in Excel
     # (formula injection — P11-STRESS), and non-finite numbers are
     # not valid cell values.
+    # FIX23-BACKEND: the formula guard ran before the number check,
+    # so every negative amount ("-500") exported as the text
+    # "'-500" and Excel sums silently skipped it. A plain number
+    # (sign included) is a number; only non-numeric formula shapes
+    # ("-2+2", "=SUM(..)", "@SUM(..)") stay guarded text. Leading
+    # zeros ("007", a PIN/ID) and integers past Excel's exact
+    # 15-digit precision also stay text instead of losing digits.
+    stripped = value.strip()
+    digits = stripped.lstrip("+-")
+    if digits.isdigit():
+        if (len(digits) > 1 and digits.startswith("0")) \
+                or len(digits) > 15:
+            return value
+        return int(stripped)
+    try:
+        number = float(stripped)
+    except ValueError:
+        number = None
+    if number is not None:
+        import math  # noqa: PLC0415 — export-local
+        if math.isfinite(number) and not re.fullmatch(
+                r"[+-]?0\d+(\.\d+)?", stripped):
+            return number
+        return value
     if value.lstrip(" \t\r\n")[:1] in ("=", "+", "-", "@"):
         return "'" + value
-    try:
-        return int(value)
-    except ValueError:
-        pass
-    try:
-        number = float(value)
-    except ValueError:
-        return value
-    import math  # noqa: PLC0415 — export-local
-    return number if math.isfinite(number) else value
+    return value
 
 
 def _to_pptx(title: str, content: str, artifact_type: str,

@@ -262,7 +262,14 @@ def _eval_node(node: ast.AST, env: dict[str, float]) -> float:
     if isinstance(node, ast.Expression):
         return _eval_node(node.body, env)
     if isinstance(node, ast.Constant):
-        return float(node.value)
+        # FIX23-BACKEND: a bare 1e999 literal evaluated to inf and
+        # was stored as a derived value (only BinOp results were
+        # finite-checked).
+        value = float(node.value)
+        if not math.isfinite(value):
+            raise DataAnalysisError(
+                "Expression result is not a finite number in range.")
+        return value
     if isinstance(node, ast.Name):
         value = env.get(node.id)
         if value is None:
@@ -292,7 +299,18 @@ def _eval_node(node: ast.AST, env: dict[str, float]) -> float:
         elif isinstance(node.op, ast.Pow):
             if abs(right) > 10:
                 raise DataAnalysisError("Exponent magnitude above 10 is not allowed.")
-            result = left ** right
+            try:
+                result = left ** right
+            except (OverflowError, ZeroDivisionError) as exc:
+                # FIX23-BACKEND: 1e308 ** 10 OverflowError and
+                # 0 ** -1 ZeroDivisionError escaped as 500s.
+                raise DataAnalysisError(
+                    "Expression result is not a finite number "
+                    "in range.") from exc
+            if isinstance(result, complex):
+                # (-1) ** 0.5 — no real answer, plain refusal.
+                raise DataAnalysisError(
+                    "That power has no real-number answer.")
         else:  # pragma: no cover — node types are allowlisted above
             raise DataAnalysisError("Unsupported operator in expression.")
         if not math.isfinite(result) or abs(result) > MAX_CHART_VALUE:
@@ -602,15 +620,29 @@ def compute_stats(dataset: Dataset) -> dict:
             columns[column.name] = {"count": 0, "mean": None, "median": None,
                                     "stdev": None, "min": None, "max": None, "sum": None}
             continue
-        columns[column.name] = {
-            "count": len(values),
-            "mean": statistics.mean(values),
-            "median": statistics.median(values),
-            "stdev": statistics.stdev(values) if len(values) >= 2 else 0.0,
-            "min": min(values),
-            "max": max(values),
-            "sum": sum(values),
-        }
+        try:
+            stats = {
+                "count": len(values),
+                "mean": statistics.mean(values),
+                "median": statistics.median(values),
+                "stdev": statistics.stdev(values)
+                if len(values) >= 2 else 0.0,
+                "min": min(values),
+                "max": max(values),
+                "sum": sum(values),
+            }
+        except (OverflowError, statistics.StatisticsError) as exc:
+            # FIX23-BACKEND: 1e308-scale values overflowed stdev
+            # (OverflowError) out of the plain-error contract.
+            raise DataAnalysisError(
+                f"Column {column.name!r} holds numbers too large "
+                "to summarise — check the values.") from exc
+        if not all(math.isfinite(v) for v in stats.values()
+                   if isinstance(v, float)):
+            raise DataAnalysisError(
+                f"Column {column.name!r} holds numbers too large "
+                "to summarise — check the values.")
+        columns[column.name] = stats
     numeric_names = [name for name, stats in columns.items() if stats["count"] >= 2]
     correlations: list[dict] = []
     for i, first in enumerate(numeric_names):
@@ -624,11 +656,20 @@ def compute_stats(dataset: Dataset) -> dict:
             ys = [pair[1] for pair in pairs]
             mean_x = statistics.mean(xs)
             mean_y = statistics.mean(ys)
-            denom = math.sqrt(sum((x - mean_x) ** 2 for x in xs)
-                              * sum((y - mean_y) ** 2 for y in ys))
-            value = None
-            if denom:
-                value = sum((x - mean_x) * (y - mean_y) for x, y in pairs) / denom
+            try:
+                denom = math.sqrt(sum((x - mean_x) ** 2 for x in xs)
+                                  * sum((y - mean_y) ** 2 for y in ys))
+                value = None
+                if denom and math.isfinite(denom):
+                    value = sum((x - mean_x) * (y - mean_y)
+                                for x, y in pairs) / denom
+                    if not math.isfinite(value):
+                        value = None
+            except OverflowError:
+                # FIX23-BACKEND: squared 1e308-scale deviations
+                # overflow; correlation is honestly unknown (None,
+                # the existing no-correlation shape), not a 500/NaN.
+                value = None
             correlations.append({"x": first, "y": second, "value": value})
             if len(correlations) >= 5:
                 break
@@ -647,9 +688,14 @@ def verify_claim(dataset: Dataset, claim: dict) -> dict:
         raise DataAnalysisError(f"verify_claim needs a known column, got {column!r}.")
     if operation not in STAT_OPS:
         raise DataAnalysisError(f"verify_claim needs a known operation, got {operation!r}.")
-    if not isinstance(claimed, (int, float)) or isinstance(claimed, bool):
+    if not isinstance(claimed, (int, float)) or isinstance(claimed, bool) \
+            or not math.isfinite(claimed):
         raise DataAnalysisError("verify_claim needs a numeric claimed value.")
-    if not isinstance(tolerance, (int, float)) or tolerance < 0:
+    # FIX23-BACKEND: tolerance=inf made every claim "match", and
+    # NaN claimed/tolerance echoed non-JSON values in the answer.
+    if not isinstance(tolerance, (int, float)) \
+            or isinstance(tolerance, bool) \
+            or not math.isfinite(tolerance) or tolerance < 0:
         raise DataAnalysisError("verify_claim tolerance must be a non-negative number.")
     values = dataset.numeric_values(column)
     if operation == "count":
@@ -668,6 +714,10 @@ def verify_claim(dataset: Dataset, claim: dict) -> dict:
         recomputed = max(values)
     else:
         recomputed = sum(values)
+    if not math.isfinite(recomputed):
+        raise DataAnalysisError(
+            f"Column {column!r} holds numbers too large to verify "
+            "— check the values.")
     return {"column": column, "operation": operation, "claimed": claimed,
             "recomputed": recomputed, "tolerance": tolerance,
             "match": abs(recomputed - claimed) <= tolerance}

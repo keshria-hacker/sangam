@@ -60,9 +60,20 @@ def parse_pages(spec: str, total: int) -> list[int]:
                 lo, hi = int(lo_s), int(hi_s)
                 if lo > hi:
                     raise ValueError
+                # FIX23-BACKEND: bounds-check BEFORE building the
+                # list — "1-20000000" on a 5-page PDF allocated
+                # 20M ints (4.3 s measured) before the range check
+                # below ever ran; a bigger range would hang/OOM.
+                if lo < 1 or hi > total:
+                    bad = lo if lo < 1 else max(lo, total + 1)
+                    raise EverydayError(
+                        f"This PDF has {total} page(s); page {bad} "
+                        "is not in it.")
                 picked.extend(range(lo, hi + 1))
             else:
                 picked.append(int(part))
+        except EverydayError:
+            raise
         except ValueError as exc:
             raise EverydayError(
                 f"Pages must look like 1, 3-5 or 1,4 — “{part}” does not."
@@ -261,8 +272,12 @@ def _format_json(action: str, text: str) -> dict:
         writer.writerow({k: csv_safe_cell(k) for k in fields})
         for row in value:
             writer.writerow({
-                k: csv_safe_cell(json.dumps(v, ensure_ascii=False)
-                    if isinstance(v, (dict, list)) else v)
+                # FIX23-BACKEND: True/False leaked Python spelling
+                # into the CSV; JSON values keep JSON spelling.
+                k: csv_safe_cell(
+                    json.dumps(v, ensure_ascii=False)
+                    if isinstance(v, (dict, list, bool)) or v is None
+                    else v)
                 for k, v in row.items()})
         return {"ok": True, "output": buf.getvalue().rstrip("\r\n")}
     raise EverydayError("For JSON choose tidy, minify, check or make CSV.")
@@ -291,6 +306,16 @@ def _format_csv(action: str, text: str) -> dict:
                 "note": f"Valid CSV: {len(rows)} row(s), "
                         f"{len(header)} column(s)."}
     if action == "to_json":
+        # FIX23-BACKEND: duplicate or blank headings collapsed in
+        # the record dict — "a,a / 1,2" became [{"a": "2"}] and
+        # the first column vanished while the answer said ok.
+        # (data_analysis.parse_csv already refuses these.)
+        if any(not name.strip() for name in header) or \
+                len(set(header)) != len(header):
+            raise EverydayError(
+                "To make JSON, every column needs its own heading "
+                "name — a repeated or blank heading would lose a "
+                "column. Rename the headings and try again.")
         records = [dict(zip(header, row, strict=True)) for row in rows]
         return {"ok": True,
                 "output": json.dumps(records, indent=2, ensure_ascii=False)}
@@ -313,7 +338,11 @@ def _format_xml(action: str, text: str) -> dict:
                          "it can hide unsafe expansions. Remove that part "
                          "and try again."}
     try:
-        root = ET.fromstring(text)
+        # FIX23-BACKEND: keep comments — the default parser drops
+        # them, so tidy/minify silently deleted <!-- notes -->.
+        parser = ET.XMLParser(
+            target=ET.TreeBuilder(insert_comments=True))
+        root = ET.fromstring(text, parser=parser)
     except ET.ParseError as exc:
         line, col = getattr(exc, "position", (0, 0))
         return {"ok": False,
@@ -327,6 +356,18 @@ def _format_xml(action: str, text: str) -> dict:
     if action in ("pretty", "minify"):
         if action == "pretty":
             ET.indent(root, space="  ")
+        else:
+            # FIX23-BACKEND: minify only re-serialised, keeping
+            # every newline/indent between elements — the output
+            # was no smaller. Drop whitespace-only text/tails
+            # (real text content is untouched).
+            for element in root.iter():
+                if element.text is not None \
+                        and not element.text.strip():
+                    element.text = None
+                if element.tail is not None \
+                        and not element.tail.strip():
+                    element.tail = None
         return {"ok": True,
                 "output": ET.tostring(root, encoding="unicode")}
     raise EverydayError("For XML choose tidy, minify or check.")
@@ -383,10 +424,21 @@ def split_expenses(people: list, expenses: list,
                    currency: str = "INR") -> dict:
     """Who owes whom, in exact minor units (paise/cents)."""
     names: list[str] = []
+    full_names: list[str] = []
     for person in people or []:
-        name = " ".join(str(person or "").split())[:60]
+        full = " ".join(str(person or "").split())
+        name = full[:60]
+        # FIX23-BACKEND: two different long names sharing their
+        # first 60 characters silently merged into one person,
+        # so balances/transfers were for the wrong people.
+        if name and name in names and full not in full_names:
+            raise EverydayError(
+                "Two names in the people list look the same once "
+                "shortened — use shorter, distinct names so each "
+                "person stays separate.")
         if name and name not in names:
             names.append(name)
+            full_names.append(full)
     if len(names) < 2:
         raise EverydayError("Add at least two people to split between.")
     if len(names) > 50:
@@ -404,7 +456,13 @@ def split_expenses(people: list, expenses: list,
         # FIX21-BACKEND: names are truncated to 60 above; the payer
         # was not, so a long-named payer was told they are "not in
         # the people list" when they plainly were.
-        payer = " ".join(str(expense.get("payer") or "").split())[:60]
+        payer_full = " ".join(str(expense.get("payer") or "").split())
+        payer = payer_full[:60]
+        if payer in balance and payer_full not in full_names \
+                and len(payer_full) > 60:
+            raise EverydayError(
+                f"Expense {i}: the payer name only matches a person "
+                "after shortening — use that person's exact name.")
         if payer not in balance:
             raise EverydayError(
                 f"Expense {i}: “{payer or '(nobody)'}” is not in the "
@@ -433,7 +491,13 @@ def split_expenses(people: list, expenses: list,
                 f"Expense {i}: who shares it must be a list of names.")
         among: list[str] = []
         for person in among_raw:
-            name = " ".join(str(person or "").split())[:60]
+            full = " ".join(str(person or "").split())
+            name = full[:60]
+            if name in balance and full not in full_names \
+                    and len(full) > 60:
+                raise EverydayError(
+                    f"Expense {i}: a name only matches a person "
+                    "after shortening — use that person's exact name.")
             if name not in balance:
                 raise EverydayError(
                     f"Expense {i}: “{name}” is not in the people list.")
@@ -722,8 +786,15 @@ def date_tool(  # noqa: PLR0912 — action table
                                   (years, "years", 200)):
             if abs(int(value)) > cap:
                 raise EverydayError(f"Too many {label} at once.")
-        result = _add_months(first, int(months) + 12 * int(years)) \
-            + timedelta(days=int(days) + 7 * int(weeks))
+        try:
+            result = _add_months(first, int(months) + 12 * int(years)) \
+                + timedelta(days=int(days) + 7 * int(weeks))
+        except OverflowError as exc:
+            # FIX23-BACKEND: 9999-12-31 + 1 day (or 0001-01-01 - 1)
+            # raised OverflowError out of the plain-error contract.
+            raise EverydayError(
+                "That date is out of range — dates here run from "
+                "year 1 to 9999.") from exc
         return {"ok": True, "action": action, "start": first.isoformat(),
                 "result": result.isoformat(),
                 "weekday": result.strftime("%A")}
@@ -768,10 +839,15 @@ def date_tool(  # noqa: PLR0912 — action table
             raise EverydayError("Too many working days at once.")
         step = 1 if count > 0 else -1
         result, remaining = first, abs(count)
-        while remaining:
-            result += timedelta(days=step)
-            if result.weekday() < 5:
-                remaining -= 1
+        try:
+            while remaining:
+                result += timedelta(days=step)
+                if result.weekday() < 5:
+                    remaining -= 1
+        except OverflowError as exc:
+            raise EverydayError(
+                "That date is out of range — dates here run from "
+                "year 1 to 9999.") from exc
         return {"ok": True, "action": action,
                 "start": first.isoformat(),
                 "result": result.isoformat(),
