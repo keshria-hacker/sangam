@@ -594,7 +594,23 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "addfingerprint", "enrollfingerprint",
             "callnumber", "downloadattachment",
             "openattachment", "stopcar", "openwindow",
-            "copyfile", "allownotifications")):
+            "copyfile", "allownotifications",
+            # FIX50-B: dm/ping/nudge/text/whatsapp/telegram
+            # a user (message twins), repost (post twin),
+            # invest_stock (invest-money twin), return_item
+            # (refund twin), port_number, backup_phone
+            # (backup-device twin), set/change_status
+            # (update_status twin), edit_profile /
+            # change/set_avatar (update-profile twins),
+            # print_file (print-document twin) and
+            # report_card_lost tokenised to no sensitive
+            # token. Follow/mute/pin/timers stay approvable.
+            "dmuser", "pinguser", "nudgeuser", "textuser",
+            "whatsappuser", "telegramuser", "imessageuser",
+            "repost", "investstock", "returnitem",
+            "portnumber", "backupphone", "setstatus",
+            "changestatus", "editprofile", "changeavatar",
+            "setavatar", "printfile", "reportcardlost")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",

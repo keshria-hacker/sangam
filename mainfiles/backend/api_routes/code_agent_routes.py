@@ -89,7 +89,7 @@ class CodeAgentIn(BaseModel):
     task: str = Field(min_length=1, max_length=20000)
     model: str | None = None
     max_iterations: int = 12
-    tdd_mode: bool = False
+    tdd_mode: StrictBool = False  # FIX50-B
     require_approval: list[str] | None = Field(default=None, max_length=32)
     # Phase 3 P3-4: run modes + the opt-in run lifecycle.
     # mode: 'build' (default) | 'review' | 'audit'. lifecycle runs the
@@ -97,7 +97,7 @@ class CodeAgentIn(BaseModel):
     # plan → build → test → review → finish); stages are skippable per
     # run via skip_stages (validated stage ids, unknown → 422).
     mode: str = "build"
-    lifecycle: bool = False
+    lifecycle: StrictBool = False  # FIX50-B
     skip_stages: list[str] | None = Field(default=None, max_length=7)
     # P3-11: approval gates — lifecycle stages to pause BEFORE for a
     # human decision (stage-gate approvals in the P3-3 inbox; the run
@@ -124,13 +124,13 @@ class CodeAgentIn(BaseModel):
     # writes before the run executes; fresh_review runs a
     # fresh-context reviewer after the build stage (lifecycle only);
     # remember stores quote-backed lessons from the finished run.
-    preflight: bool = False
+    preflight: StrictBool = False  # FIX50-B
     # P8-CODE-1: Ask/Plan/Bypass per run, monorepo scope, worktree isolation.
     permission_mode: str = "ask"
     scope: str = ""
     isolate: StrictBool = False  # FIX49-B
     planned_writes: list[str] | None = Field(default=None, max_length=64)
-    fresh_review: bool = False
+    fresh_review: StrictBool = False  # FIX50-B
     remember: StrictBool = False  # FIX49-B
     # P33-AUTO-AGENT: one key per user intent; a replay re-streams
     # the original run instead of running (and spending) again.
@@ -650,7 +650,7 @@ class ChatAgentIn(BaseModel):
     # steps with no tools offered, the user reviews them in chat
     # (edit / note / skip / reject / approve via /agent/plan/decide),
     # and only then does the tool loop start. Off by default.
-    plan_first: bool = False
+    plan_first: StrictBool = False  # FIX50-B
 
 
 async def _resolve_agent_model(model_id, db, user_id=None):

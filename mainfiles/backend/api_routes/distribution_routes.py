@@ -923,7 +923,7 @@ class PackageExportIn(BaseModel):
     # (single-person shape: a shareable file, not accounts/groups).
     notebook_ids: list[str] = Field(default_factory=list, max_length=100)
     note_ids: list[str] = Field(default_factory=list, max_length=100)
-    all: bool = False
+    all: StrictBool = False  # FIX50-B
 
 
 class PackageImportIn(KeyedIn):

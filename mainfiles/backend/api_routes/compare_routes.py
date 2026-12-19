@@ -29,6 +29,7 @@ from fastapi.responses import JSONResponse
 from pydantic import (
     BaseModel,
     Field,
+    StrictBool,
     StringConstraints,
     field_validator,
     model_validator,
@@ -306,7 +307,7 @@ class CompareIn(BaseModel):
     # P3-35 (blind compare, D-P335-9): blind runs use exactly two
     # models and return letter-labelled outputs with NO model or
     # provider identity anywhere in the response.
-    blind: bool = False
+    blind: StrictBool = False  # FIX50-B
     # P35: one key per user intent; a replay returns the original
     # comparison instead of spending every leg again.
     idempotency_key: str | None = Field(default=None, max_length=128)

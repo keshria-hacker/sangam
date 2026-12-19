@@ -11,7 +11,7 @@ import asyncio
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import Depends, File, Form, HTTPException, Response, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -80,11 +80,11 @@ async def everyday_format(payload: FormatIn,
 
 class PasswordIn(BaseModel):
     length: int = Field(default=16, ge=1, le=512)
-    lower: bool = True
-    upper: bool = True
-    digits: bool = True
-    symbols: bool = True
-    avoid_ambiguous: bool = False
+    lower: StrictBool = True  # FIX50-B
+    upper: StrictBool = True  # FIX50-B
+    digits: StrictBool = True  # FIX50-B
+    symbols: StrictBool = True  # FIX50-B
+    avoid_ambiguous: StrictBool = False  # FIX50-B
 
 
 @router.post("/everyday/password")

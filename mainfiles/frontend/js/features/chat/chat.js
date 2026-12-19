@@ -219,6 +219,19 @@ export function joinContinuation(prefix, continuation) {
     if (digit && new RegExp(`^${digit[1]}\\s`).test(text)) {
       return ` ${text.slice(2)}`;
     }
+    // FIX50-B mirror: sequence restart ("10 20 30" +
+    // "30 40", "1, 2, 3" + "3, 4", "A B C" + "C, D")
+    // and a repeated "..." after a trailing space —
+    // display must equal saved; a bare shared number/word
+    // is still never eaten.
+    const seq = /(?:^|[\s,])(\d{1,9}|[A-Za-z])\s*(?:,\s*|\s+)(\d{1,9}|[A-Za-z])$/.exec(prefix);
+    if (seq && new RegExp(`^${seq[2]}(?:\\s|,)`).test(text)) {
+      return text.slice(seq[2].length);
+    }
+    if (prefix.trimEnd().endsWith('...')
+        && text.startsWith('...')) {
+      return text.slice(3);
+    }
     if (prefix.endsWith('..') && !prefix.endsWith('...')
         && text.startsWith('..') && !text.startsWith('...')) {
       return text.slice(2);

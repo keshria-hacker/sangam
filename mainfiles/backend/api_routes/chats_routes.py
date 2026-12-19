@@ -1669,7 +1669,7 @@ class ChatRenameIn(BaseModel):
 
 
 class ChatArchiveIn(BaseModel):
-    archived: bool
+    archived: StrictBool  # FIX50-B
 
 
 @router.put("/chats/{chat_id}/archive")
@@ -1923,8 +1923,8 @@ async def get_chat_summary(chat_id: str, db: AsyncSession = Depends(get_db), cur
 
 
 class MessageLabelsIn(BaseModel):
-    pinned: bool = False
-    favorite: bool = False
+    pinned: StrictBool = False  # FIX50-B
+    favorite: StrictBool = False  # FIX50-B
     tags: list[str] = Field(default_factory=list, max_length=12)
 
 

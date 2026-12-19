@@ -112,7 +112,7 @@ class PipelineRunIn(BaseModel):
     briefing: str = Field(min_length=1, max_length=8000)
     team_id: str = Field(default="code", min_length=1, max_length=64)
     fix_bound: int = Field(default=3, ge=1, le=10)
-    persistent: bool = False
+    persistent: StrictBool = False  # FIX50-B
     criteria: list[CriterionIn] | None = None
     lookout_confirmed: StrictBool = False
     model: str | None = None

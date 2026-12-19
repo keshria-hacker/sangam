@@ -497,7 +497,7 @@ async def compact_chat(chat_id: str, payload: CompactIn,
 # ------------------------------------------------------- follow-up chips
 class FollowUpsIn(BaseModel):
     model: str | None = Field(default=None, max_length=200)
-    refresh: bool = False
+    refresh: StrictBool = False  # FIX50-B
 
 
 @router.post("/chats/{chat_id}/follow-up-suggestions")

@@ -173,7 +173,7 @@ class ChatStreamRequest(BaseModel):
             raise ValueError(str(exc)) from exc
     reasoning_effort: str | None = Field(default=None, description="Reasoning effort: low, medium, high, etc.")
     media_ids: list[str] = Field(default_factory=list, max_length=10, description="Media attachment IDs (image/audio)")
-    require_image_input: bool = False
+    require_image_input: StrictBool = False  # FIX50-B
     # P7-3: the user confirmed sending past a budget hard cap whose
     # policy is "ask" (confirmation_required refusal). Ignored when
     # the policy is "refuse" — a hard refusal cannot be overridden.
@@ -352,9 +352,9 @@ class ProviderKeyPatchIn(BaseModel):
 
     label: str | None = Field(default=None, max_length=80)
     priority: int | None = Field(default=None, ge=-100, le=100)
-    enabled: bool | None = None
+    enabled: StrictBool | None = None  # FIX50-B
     api_key: str | None = Field(default=None, min_length=1, max_length=500)
-    reset_health: bool = False
+    reset_health: StrictBool = False  # FIX50-B
 
 
 class ProviderModelLockoutOut(BaseModel):

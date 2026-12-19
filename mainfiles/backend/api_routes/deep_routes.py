@@ -49,7 +49,7 @@ from backend.hive import BREAKER_LEVELS, Breaker
 from backend.json_store import atomic_update
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, StringConstraints, field_validator
+from pydantic import BaseModel, Field, StrictBool, StringConstraints, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from ..auth import get_current_user
@@ -860,8 +860,8 @@ class HiveMessageIn(BaseModel):
     recipient: str
     subject: str
     body: str
-    reply_expected: bool = False
-    broadcast: bool = False
+    reply_expected: StrictBool = False  # FIX50-B
+    broadcast: StrictBool = False  # FIX50-B
 
 
 def _hive_visible_agent(hive: Any, agent_id: str, user: Any) -> Any:
@@ -1127,7 +1127,7 @@ class CreatorDraftIn(BaseModel):
     program: str = ""
     category: str = "misc"
     invocation: str = "both"
-    model_invocation: bool = True
+    model_invocation: StrictBool = True  # FIX50-B
     tags: list[str] = Field(default_factory=list)
     triggers: list[str] = Field(default_factory=list)
 

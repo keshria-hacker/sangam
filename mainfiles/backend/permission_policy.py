@@ -693,7 +693,50 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"|\b(?:grep|egrep|rg)\b[^;&|]*\s['\"]?"
             r"(?:\S*/)?(?:credentials(?:\.json)?|key\.pem|"
             r"private[-\w]*\.(?:pem|key)|[-\w]+\.key)"
-            r"(?:\s|;|$|'|\")"),
+            r"(?:\s|;|$|'|\")"
+            # FIX50-B: fetching a credential through its own
+            # CLI (aws configure get / sts session token,
+            # gcloud application-default token, gh auth
+            # status --show-token, git credential fill,
+            # kubectl secret jsonpath), reading
+            # .git-credentials / the Azure MSAL token cache,
+            # curl -T uploading a credential file (the
+            # --upload-file twin), tar-ing one up, and an
+            # inline interpreter opening one were allow-tier
+            # (the gh-auth-token / cat-credentials twins).
+            # Ordinary aws s3 ls / gh auth status / kubectl
+            # get pods / tar README stay allowed.
+            r"|\baws\s+configure\s+get\b[^;&|]*"
+            r"(?i:secret|access_key|session_token)"
+            r"|\baws\s+sts\s+get-session-token\b"
+            r"|\bgcloud\s+auth\s+application-default\s+"
+            r"print-access-token\b"
+            r"|\bgh\s+auth\s+status\b[^;&|]*--show-token\b"
+            r"|\bgit\s+credential\s+(?:fill|approve)\b"
+            r"|\b(?:cat|head|tail|less|more|base64|xxd|od|"
+            r"strings)\b[^;&|]*\s['\"]?"
+            r"(?:~[A-Za-z0-9_-]*|\$\{?HOME\}?|"
+            r"/home/[^/\s'\"]+)/"
+            r"(?:\.git-credentials|"
+            r"\.azure/msal_token_cache\.json)\b"
+            r"|\bkubectl\s+get\s+secrets?\b[^;&|]*"
+            r"(?:-o|--output)[=\s]+jsonpath\b"
+            r"|\bcurl\b[^;&|]*\s-T\s*['\"]?"
+            r"(?:\S*/)?(?:credentials(?:\.json)?|key\.pem|"
+            r"private[-\w]*\.(?:pem|key)|[-\w]+\.key|"
+            r"id_(?:rsa|ed25519|ecdsa|dsa)(?!\.pub\b))"
+            r"(?:\s|;|$|'|\")"
+            r"|\btar\b[^;&|]*\s['\"]?(?:\S*/)?"
+            r"(?:credentials(?:\.json)?|key\.pem|"
+            r"private[-\w]*\.(?:pem|key)|[-\w]+\.key)"
+            r"(?:\s|;|$|'|\")"
+            r"|\b(?:python3?|node|ruby|perl|php)\b[^|]*"
+            r"\s-(?:c|e|r)\b.*(?:open\s*\(\s*['\"]"
+            r"(?:\S*/)?(?:credentials(?:\.json)?|key\.pem|"
+            r"private[-\w]*\.(?:pem|key)|[-\w]+\.key)"
+            r"|readFileSync\s*\(\s*['\"]"
+            r"(?:\S*/)?(?:credentials(?:\.json)?|key\.pem|"
+            r"private[-\w]*\.(?:pem|key)|[-\w]+\.key))"),
         "Fetching or uploading a secret would hand it to the "
         "model, the transcript or a remote host. It is never "
         "an agent action.",

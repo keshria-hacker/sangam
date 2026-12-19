@@ -220,7 +220,7 @@ class PreflightIn(BaseModel):
     model: str = ""
     prompt_chars: int = 0
     history_messages: int = 0
-    include_memory: bool = False
+    include_memory: StrictBool = False  # FIX50-B
     memory_count: int = 0
     document_count: int = 0
     document_bytes: int = 0

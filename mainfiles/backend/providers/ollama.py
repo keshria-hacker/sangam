@@ -268,7 +268,9 @@ _CODE_ASK_RE = re.compile(
     r"|\b(?:snake|tetris|pong)\s+game\b"
     r"|\b(?:game|app|website|webpage|calculator|todo\s+app|"
     r"login\s+page|landing\s+page|portfolio|api|component|"
-    r"stopwatch|quiz|timer|clock|chatbot)\s+"
+    # FIX50-B: dashboard/form were verb-first only, so
+    # "dashboard banao" / "form banao" kept the 512 cap.
+    r"stopwatch|quiz|timer|clock|chatbot|dashboard|form)\s+"
     r"(?:please|banao|bana\s+do|likho|chahiye|do|de)\b"
     r"|\b(?:game|app|website|code|program)\s+kaise\s+"
     r"(?:banaye|banayein|banau|banta)\b"
@@ -380,7 +382,29 @@ _LONG_FORM_RE = re.compile(
     r"|\b(?:story|kahani|test|quiz)\s+(?:batao|banao|sunao|likho)\b"
     r"|\belaborate\b"
     r"|\b(?:sikhao|padhao)\b"
-    r"|\b\w+\s+(?:sikhao|padhao)\b",
+    r"|\b\w+\s+(?:sikhao|padhao)\b"
+    # FIX50-B: nibandh/patra/timetable/chart/flowchart/
+    # mind-map/saransh/vistar-se/paribhasha/udaharan/
+    # important-topics/question-paper/solution/hal/
+    # derivation/proof/formula/project-file/practical-file/
+    # experiment died at 512 while essay/letter/notes twins
+    # got room — same long reply, other words.
+    r"|\b(?:nibandh|patra|saransh)\s+"
+    r"(?:batao|likho|likh\s+do|banao|bana\s+do)\b"
+    r"|\b(?:timetable|time\s+table|chart|flowchart|"
+    r"mind\s+map|diet\s+chart|workout\s+chart)\s+"
+    r"(?:banao|bana\s+do|likho)\b"
+    r"|\bvistar\s+(?:se|me(?:in)?)\s+"
+    r"(?:batao|samjhao|likho)\b"
+    r"|\b(?:paribhasha|derivation|proof|formula)\s+batao\b"
+    r"|\b(?:udaharan|examples?)\s+(?:do|batao)\b"
+    r"|\bimportant\s+topics\b"
+    r"|\bquestion\s+paper\s+(?:banao|bana\s+do)\b"
+    r"|\b(?:solution|hal)\s+batao\b"
+    r"|\bsolve\s+karo\b[^.?!]{0,30}\bquestion\b"
+    r"|\b(?:project|practical)\s+file\s+"
+    r"(?:banao|bana\s+do|likho|likh\s+do)\b"
+    r"|\bexperiment\s+(?:likho|batao)\b",
     re.IGNORECASE)
 # FIX47-B: an explicit short-form ask ("short me samjhao",
 # "ek line me batao", "brief me batao", "chhota jawab do")
@@ -398,7 +422,15 @@ _SHORT_FORM_RE = re.compile(
     r"|\b\d+\s*-\s*\d+\s+line\b"
     r"|\b(?:sirf\s+)?(?:\d+|ek|do|teen|char|paanch)\s+line\s+me(?:in)?\b"
     r"|\b(?:chhota|chhoti|small|short)\s+(?:sa\s+|si\s+)?"
-    r"(?:paragraph|essay|jawab|answer|note|summary)\b",
+    r"(?:paragraph|essay|jawab|answer|note|summary)\b"
+    # FIX50-B: lines-plural, one/ek paragraph, a word-count
+    # cap and chhoti-si-kahani are explicit short asks too.
+    r"|\b\d+\s*-\s*\d+\s+lines\b"
+    r"|\b(?:\d+|ek|do|teen)\s+lines\s+me(?:in)?\b"
+    r"|\b(?:ek|one|1)\s+paragraph\b"
+    r"|\b\d+\s+(?:words|shabdon|shabd)\s+me(?:in)?\b"
+    r"|\b(?:chhota|chhoti)\s+(?:sa\s+|si\s+)?"
+    r"(?:kahani|story)\b",
     re.IGNORECASE)
 
 

@@ -69,7 +69,7 @@ def _system_model(blob: dict, fallback: str | None) -> str:
 # ---------------------------------------------------------- title + tags
 class AutoTitleTagsIn(BaseModel):
     model: str | None = Field(default=None, max_length=200)
-    force: bool = False  # regenerate even if a custom title exists
+    force: StrictBool = False  # FIX50-B regenerate even if a custom title exists
 
 
 @router.post("/chats/{chat_id}/auto-title-tags")
