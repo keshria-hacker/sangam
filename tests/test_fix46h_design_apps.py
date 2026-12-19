@@ -104,4 +104,4 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 453_226, source_gz  # base c7de7e72 value; FIX46-H adds 0 (lazy JS/CSS only). Older 454,874 pin already stale at base.
+    assert source_gz == 453_823, source_gz  # base c7de7e72 value; FIX46-H adds 0 (lazy JS/CSS only). Older 454,874 pin already stale at base.

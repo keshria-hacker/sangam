@@ -1,0 +1,40 @@
+# Phase 51+ plan (owner sequence 2026-12-19 23:26-23:31 IST)
+
+## Sequence — do not reorder
+1. **Fix rounds 46-50 first**: deep testing/fixing only, phases stopped,
+   no new features, no push/ZIP without owner word.
+2. **After round 50**: update the phase programme from where phases
+   stopped (Phase 50) with new requirements, then implement Phase 51+.
+3. **Engineer decision (recorded 23:31 IST)**: Phase 51+ order is
+   **features-working-perfect FIRST, then full customization.**
+   Rationale: customization over broken features is paint over defects;
+   owner round-40 test showed analyze/code/length/features failing while
+   chat+research worked — trust comes from everything working, then the
+   user designs their interface on a solid base.
+
+## Phase 51+ programme (to detail after round 50)
+- **51: Features working perfect** — every feature/mode end-to-end with
+  small local model + no model + live providers when keys exist:
+  analyze, code (complete, runnable), length-limit continuation,
+  suggestions relevant, research, documents/office, automation,
+  image/audio/video/design, voice/telling/undo/night, mobile QR.
+  Customer journeys per feature, honest Partial closure attempts
+  (SG-0184/SG-0189 live runs, SG-0676 voice engine, SG-0095 re-decision).
+- **52: Full customization** — user designs their interface themselves
+  within Sangam identity. **NO REDESIGN AGAIN**: paper+chalk soul,
+  transparent output, composer geometry stay; refine/customize within.
+  Clean, minimalism, perfect, user friendly, premium 101%, no AI slop,
+  must not look AI-generated. Build on FIX46-L (Design your Sangam,
+  calm presets, saved-theme look, true reset).
+- **Reference toolkit** (same priority, verified in fix46 F-K, credit
+  A131-A136): Design Skills 08/07 kits+MCPs, 11 UI libraries, design
+  apps, Craftwork Part 2, agentic dev tools. Mechanism/design only,
+  paid = study only, copyleft = mechanism only, no branding, Python/JS
+  stay, animated backgrounds/glow rejected (calm law).
+- Later phases: Jarvis two-way depth, desktop app packaging only when
+  owner says perfect, language expansion only when reopened.
+
+## Gates that stand
+Push/ZIP only on fresh owner word; flagged decisions his (voice cloning,
+FaceSwap, own-app analytics, OS tweaking); no API keys in chat;
+owner laptop/phone retest is the real proof; no zero-defect claim.

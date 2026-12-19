@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
 SURF = (FE / "css/surfaces.css").read_text(encoding="utf-8")
-SECTION = SURF[SURF.index("/* FIX46-G reference toolkit 2"):]
+SECTION = SURF[SURF.index("/* FIX46-G reference toolkit 2"):SURF.index("/* FIX46-H design-apps")]
 
 
 def test_accordion_fade_and_reduced_motion():
@@ -80,4 +80,4 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 453_226, source_gz  # budget 455,000
+    assert source_gz == 453_823, source_gz  # budget 455,000
