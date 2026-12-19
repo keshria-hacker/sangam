@@ -1134,6 +1134,38 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # "set a timer for five minutes" fell through to the model
     # (same class as FIX13 spoken sums) — a no-model user got no
     # timer. Word numbers use the strict _word_number grammar.
+    # FIX36-BACKEND: a compound/abbreviated timer ("1 hour 30
+    # minutes", "2 minutes 30 seconds", "5m", "1h") fell through
+    # to the model while the reminder compound span worked.
+    match = re.fullmatch(
+        r"(?:set (?:a )?timer|timer)(?: for)? (\d+)\s*"
+        r"(hours?|hrs?|h|minutes?|mins?|m)\s+(?:and\s+)?(\d+)\s*"
+        r"(minutes?|mins?|m|seconds?|secs?|s)", low)
+    if match:
+        def _unit_seconds(unit: str) -> int:
+            return (3600 if unit.startswith(("hour", "hr", "h"))
+                    else 60 if unit.startswith(("min", "m")) else 1)
+        seconds = (int(match.group(1))
+                   * _unit_seconds(match.group(2))
+                   + int(match.group(3))
+                   * _unit_seconds(match.group(4)))
+        if _unit_seconds(match.group(2)) \
+                <= _unit_seconds(match.group(4)) \
+                or not 1 <= seconds <= 60 * 60 * 24:
+            return None
+        return {"command": "reminder", "title": "Timer",
+                "due": {"kind": "in_seconds", "seconds": seconds},
+                "timer_seconds": seconds}
+    match = re.fullmatch(
+        r"(?:set (?:a )?timer|timer)(?: for)? (\d+)\s*(h|m|s)", low)
+    if match:
+        seconds = int(match.group(1)) * {
+            "h": 3600, "m": 60, "s": 1}[match.group(2)]
+        if not 1 <= seconds <= 60 * 60 * 24:
+            return None
+        return {"command": "reminder", "title": "Timer",
+                "due": {"kind": "in_seconds", "seconds": seconds},
+                "timer_seconds": seconds}
     match = re.fullmatch(
         r"(?:set (?:a )?timer|timer)(?: for)? (.+?)\s*"
         r"(seconds?|secs?|minutes?|mins?|hours?|hrs?)", low)
@@ -2059,6 +2091,19 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
         hour = _hour24(hour, nxt.group(4))
         if hour is None or minute >= 60 or not rest_title:
             return None
+        # FIX36-BACKEND: "call at 5 pm next monday" — the clock
+        # before the weekday is the stated time, not a second
+        # time to refuse whole.
+        if trail and not nxt.group(2):
+            clock = re.search(
+                r"\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$",
+                rest_title, flags=re.IGNORECASE)
+            if clock:
+                hour = _hour24(int(clock.group(1)), clock.group(3))
+                minute = int(clock.group(2) or 0)
+                rest_title = rest_title[:clock.start()].strip()
+                if hour is None or minute >= 60 or not rest_title:
+                    return None
         if _SECOND_TIME_RE.search(rest_title):
             return None
         if nxt.group(1).lower() == "week":
@@ -2096,6 +2141,17 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
         hour = _hour24(hour, on_day.group(4))
         if hour is None or minute >= 60 or not rest_title:
             return None
+        # FIX36-BACKEND: "call at 5 pm on monday" twin above.
+        if trail_on and not on_day.group(2):
+            clock = re.search(
+                r"\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$",
+                rest_title, flags=re.IGNORECASE)
+            if clock:
+                hour = _hour24(int(clock.group(1)), clock.group(3))
+                minute = int(clock.group(2) or 0)
+                rest_title = rest_title[:clock.start()].strip()
+                if hour is None or minute >= 60 or not rest_title:
+                    return None
         if _SECOND_TIME_RE.search(rest_title):
             return None
         return {"command": "reminder", "title": rest_title[:200],
@@ -2243,6 +2299,95 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
                         "hour": int(lead.group(1)),
                         "minute": int(lead.group(2))}}
 
+    # FIX36-BACKEND: clock-before-day leading forms ("at 5 pm
+    # tomorrow to call", "at 5 pm on monday to call", "tomorrow
+    # 5 pm to call") fell through while day-before-clock worked;
+    # compound minute/second, day/hour and week/day spans and
+    # abbreviated spans ("in 90m", "in 1h 30m") fell through or
+    # worse saved a due-less reminder titled with the span.
+    lead = re.match(
+        r"at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+"
+        r"(?:(tomorrow|today)|on\s+(monday|tuesday|wednesday|"
+        r"thursday|friday|saturday|sunday)|next\s+(monday|"
+        r"tuesday|wednesday|thursday|friday|saturday|sunday))"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE) or re.match(
+        r"(tomorrow|today)\s+(\d{1,2})(?::(\d{2}))\s*(am|pm)?"
+        r"\s+to\s+(.+)$", title, flags=re.IGNORECASE) or re.match(
+        r"(tomorrow|today)\s+(\d{1,2})\s*(am|pm)\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        groups = lead.groups()
+        if len(groups) == 7:  # at <clock> <day> to <task>
+            hour = _hour24(int(groups[0]), groups[2])
+            minute = int(groups[1] or 0)
+            task = groups[6].strip()
+            if hour is None or minute >= 60 or not task \
+                    or _SECOND_TIME_RE.search(task):
+                return None
+            if groups[3]:
+                due_lead36: dict[str, Any] = {
+                    "kind": "day_at", "day": groups[3].lower(),
+                    "hour": hour, "minute": minute}
+            elif groups[4]:
+                due_lead36 = {
+                    "kind": "weekday_at",
+                    "weekday": _WEEKDAY[groups[4].lower()],
+                    "hour": hour, "minute": minute,
+                    "allow_today": True}
+            else:
+                due_lead36 = {
+                    "kind": "weekday_at",
+                    "weekday": _WEEKDAY[groups[5].lower()],
+                    "hour": hour, "minute": minute}
+        else:  # <day> <clock> to <task>
+            hour = _hour24(int(groups[1]),
+                           groups[3] if len(groups) == 5 else groups[2])
+            minute = int(groups[2] or 0) if len(groups) == 5 else 0
+            task = groups[-1].strip()
+            if hour is None or minute >= 60 or not task \
+                    or _SECOND_TIME_RE.search(task):
+                return None
+            due_lead36 = {"kind": "day_at",
+                          "day": groups[0].lower(),
+                          "hour": hour, "minute": minute}
+        return {"command": "reminder", "title": task[:200],
+                "due": due_lead36}
+    lead = re.match(
+        r"in\s+(?:(\d+)\s*(?:minutes?|mins?)\s+(?:and\s+)?"
+        r"(\d+)\s*(?:seconds?|secs?)"
+        r"|(\d+)\s*days?\s+(?:and\s+)?(\d+)\s*(?:hours?|hrs?)"
+        r"|(\d+)\s*weeks?\s+(?:and\s+)?(\d+)\s*days?"
+        r"|(\d+)h(?:\s*(\d+)m)?|(\d+)(m|d|w))\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    if lead:
+        g = lead.groups()
+        task = g[-1].strip()
+        if g[0] is not None:
+            seconds = int(g[0]) * 60 + int(g[1])
+            due_lead36 = {"kind": "in_seconds", "seconds": seconds}
+            valid = 1 <= seconds <= 60 * 60 * 24
+        elif g[2] is not None:
+            minutes = int(g[2]) * 60 * 24 + int(g[3]) * 60
+            due_lead36 = {"kind": "in_minutes", "minutes": minutes}
+            valid = 1 <= minutes <= 60 * 24 * 366
+        elif g[4] is not None:
+            minutes = (int(g[4]) * 7 + int(g[5])) * 60 * 24
+            due_lead36 = {"kind": "in_minutes", "minutes": minutes}
+            valid = 1 <= minutes <= 60 * 24 * 366
+        elif g[6] is not None:
+            minutes = int(g[6]) * 60 + int(g[7] or 0)
+            due_lead36 = {"kind": "in_minutes", "minutes": minutes}
+            valid = 1 <= minutes <= 60 * 24 * 366
+        else:
+            minutes = int(g[8]) * {"m": 1, "d": 60 * 24,
+                                    "w": 7 * 60 * 24}[g[9].lower()]
+            due_lead36 = {"kind": "in_minutes", "minutes": minutes}
+            valid = 1 <= minutes <= 60 * 24 * 366
+        if not valid or not task or _SECOND_TIME_RE.search(task):
+            return None
+        return {"command": "reminder", "title": task[:200],
+                "due": due_lead36}
+
     # FIX6-JARVIS: leading time phrases ("remind me in 2 hours to
     # call", "remind me tomorrow to call") saved a no-time
     # reminder titled with the whole phrase. Same grammar, front.
@@ -2341,6 +2486,89 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
             due = ({"kind": "day_at", "day": day.lower(),
                     "hour": hour, "minute": 0} if day else
                    {"kind": "next_at", "hour": hour, "minute": 0})
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        # FIX36-BACKEND: trailing clock-before-day ("call at
+        # 17:30 tomorrow" saved tomorrow 09:00 titled "call at
+        # 17:30"; "call at 5 pm on monday" / "call tomorrow
+        # 17:30" fell through / saved due-less). Same grammar
+        # as the leading forms above.
+        match = re.search(
+            r"\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s+"
+            r"(?:(tomorrow|today)|on\s+(monday|tuesday|wednesday|"
+            r"thursday|friday|saturday|sunday)|next\s+(monday|"
+            r"tuesday|wednesday|thursday|friday|saturday|sunday))$",
+            title, flags=re.IGNORECASE) or re.search(
+            r"\s+(tomorrow|today)\s+(\d{1,2})(?::(\d{2}))"
+            r"\s*(am|pm)?$", title, flags=re.IGNORECASE) or re.search(
+            r"\s+(tomorrow|today)\s+(\d{1,2})\s*(am|pm)$",
+            title, flags=re.IGNORECASE)
+        if match:
+            groups = match.groups()
+            if len(groups) == 6:
+                hour = _hour24(int(groups[0]), groups[2])
+                minute = int(groups[1] or 0)
+                if hour is None or minute >= 60:
+                    return None
+                if groups[3]:
+                    due = {"kind": "day_at",
+                           "day": groups[3].lower(),
+                           "hour": hour, "minute": minute}
+                elif groups[4]:
+                    due = {"kind": "weekday_at",
+                           "weekday": _WEEKDAY[groups[4].lower()],
+                           "hour": hour, "minute": minute,
+                           "allow_today": True}
+                else:
+                    due = {"kind": "weekday_at",
+                           "weekday": _WEEKDAY[groups[5].lower()],
+                           "hour": hour, "minute": minute}
+            else:
+                hour = _hour24(
+                    int(groups[1]),
+                    groups[3] if len(groups) == 4 else groups[2])
+                minute = (int(groups[2] or 0)
+                          if len(groups) == 4 else 0)
+                if hour is None or minute >= 60:
+                    return None
+                due = {"kind": "day_at", "day": groups[0].lower(),
+                       "hour": hour, "minute": minute}
+            title = title[:match.start()].strip()
+    if due["kind"] == "none":
+        # FIX36-BACKEND trailing twins of the compound/
+        # abbreviated leading spans above.
+        match = re.search(
+            r"\s+in\s+(?:(\d+)\s*(?:minutes?|mins?)\s+"
+            r"(?:and\s+)?(\d+)\s*(?:seconds?|secs?)"
+            r"|(\d+)\s*days?\s+(?:and\s+)?(\d+)\s*(?:hours?|hrs?)"
+            r"|(\d+)\s*weeks?\s+(?:and\s+)?(\d+)\s*days?"
+            r"|(\d+)h(?:\s*(\d+)m)?|(\d+)(m|d|w))$",
+            title, flags=re.IGNORECASE)
+        if match:
+            g = match.groups()
+            if g[0] is not None:
+                seconds = int(g[0]) * 60 + int(g[1])
+                due = {"kind": "in_seconds", "seconds": seconds}
+                valid = 1 <= seconds <= 60 * 60 * 24
+            elif g[2] is not None:
+                minutes = int(g[2]) * 60 * 24 + int(g[3]) * 60
+                due = {"kind": "in_minutes", "minutes": minutes}
+                valid = 1 <= minutes <= 60 * 24 * 366
+            elif g[4] is not None:
+                minutes = (int(g[4]) * 7 + int(g[5])) * 60 * 24
+                due = {"kind": "in_minutes", "minutes": minutes}
+                valid = 1 <= minutes <= 60 * 24 * 366
+            elif g[6] is not None:
+                minutes = int(g[6]) * 60 + int(g[7] or 0)
+                due = {"kind": "in_minutes", "minutes": minutes}
+                valid = 1 <= minutes <= 60 * 24 * 366
+            else:
+                minutes = int(g[8]) * {"m": 1, "d": 60 * 24,
+                                        "w": 7 * 60 * 24}[g[9].lower()]
+                due = {"kind": "in_minutes", "minutes": minutes}
+                valid = 1 <= minutes <= 60 * 24 * 366
+            if not valid:
+                return None
             title = title[:match.start()].strip()
     if due["kind"] == "none":
         match = re.search(
@@ -2641,7 +2869,18 @@ _UNSUPPORTED_TIME_RE = re.compile(
     # no am/pm, so ambiguous like bare "at 5": refuse whole.
     r"|\b(?:at\s+)?(?:\d{1,2}|one|two|three|four|five|six|"
     r"seven|eight|nine|ten|eleven|twelve)\s+o'clock\b"
-    r"(?!\s*(?:am|pm)\b))",
+    r"(?!\s*(?:am|pm)\b)"
+    # FIX36-BACKEND: a unit-less span ("in 5 to call"), a vague
+    # stated time ("later/soon to call", "call later", "in a
+    # bit/while"), "before dinner" (after-dinner twin) and a
+    # bare dot clock ("at 5.30", no am/pm) saved due-less
+    # reminders titled with the stated time.
+    r"|\bin\s+\d+\s+to\b"
+    r"|^(?:later|soon)\s+to\b|\b(?:later|soon)\s*$"
+    r"|\blater\s+(?:today|tonight)\b"
+    r"|\bin\s+a\s+(?:bit|while)\b"
+    r"|\bbefore\s+(?:lunch|dinner|breakfast)\b"
+    r"|\bat\s+\d{1,2}\.\d{2}\b(?!\s*(?:am|pm)\b))",
     re.IGNORECASE)
 
 

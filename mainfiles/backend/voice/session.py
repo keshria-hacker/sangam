@@ -206,6 +206,9 @@ _SENSITIVE_TOKENS = frozenset({
     # creates/reads, lights/timers/music and follow/mute stay
     # voice-approvable.
     "screenshot", "webcam", "microphone", "photocopy",
+    # FIX36-BACKEND: sudo/chmod/chown (shell/permission twins)
+    # and deny (reject/accept twin) were voice-approvable.
+    "sudo", "chmod", "chown", "deny",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -367,7 +370,36 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "voicecall", "dialnumber", "freezecard",
             "unblockcard", "increaselimit", "updatedns",
             "adddnsrecord", "deletednsrecord", "createbucket",
-            "makebucketpublic", "setbucketpolicy")):
+            "makebucketpublic", "setbucketpolicy",
+            # FIX36-BACKEND: physical/security/money/surveillance
+            # compounds tokenising to no sensitive token — arm an
+            # alarm (disarm twin), stop an engine, firewall/port/
+            # expose, download/import a file (export twin), deny a
+            # request, create an invoice, convert money, open a
+            # position / set leverage, update bank details, change
+            # phone, confirm identity, scan an ID, capture funds,
+            # hire/fire a person, record/transcribe/listen to a
+            # call, monitor/track/locate a user, find/ring a
+            # phone, backup/sync a device, start/stop a camera,
+            # capture a photo, record/cast a screen, stream video,
+            # go public, set/change visibility, add a
+            # collaborator. Lights/timers/music/open-note and
+            # schedule/join a meeting stay voice-approvable.
+            "armalarm", "stopengine", "turnofffirewall",
+            "disablefirewall", "openport", "exposeservice",
+            "downloadfile", "importfile", "denyrequest",
+            "createinvoice", "convertmoney", "openposition",
+            "setleverage", "updatebankdetails", "changephone",
+            "confirmidentity", "scanid", "capturefunds",
+            "hireperson", "fireperson", "recordcall",
+            "transcribecall", "listencall", "monitoruser",
+            "trackuser", "locateuser", "findphone", "ringphone",
+            "backupdevice", "syncdevice", "startcamera",
+            "stopcamera", "capturephoto", "recordscreen",
+            "castscreen", "streamvideo", "gopublic",
+            "setvisibility", "changevisibility",
+            "addcollaborator", "spyon", "presentscreen",
+            "makeprivate")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",
@@ -450,6 +482,20 @@ _APPROVE = frozenset({
     "confirm please", "please confirm", "haan kar do",
     "theek hai kar do", "kar dijiye", "ji haan",
     "sure do it", "ok allow", "okay allow it",
+    # FIX36-BACKEND: equally clear forms decided nothing.
+    # Hedged forms ("maybe yes", "yes but wait", "fine",
+    # "alright") still decide nothing.
+    "please proceed", "proceed please", "yes proceed",
+    "okay proceed", "ok proceed", "approve please thanks",
+    "allow please thanks", "yes approved", "i approve",
+    "permit it", "yes permit", "confirm that",
+    "yes confirmed", "sure thing", "of course", "yep do it",
+    "yeah do it", "ok do that", "okay do that", "do that",
+    "yes do that", "please do that", "haan ji kar do",
+    "theek hai please", "bilkul kar do", "zaroor kar do",
+    "okay sure do it", "absolutely yes", "definitely",
+    "definitely yes", "certainly", "yes certainly",
+    "go ahead and do it",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -472,6 +518,16 @@ _DENY = frozenset({
     # FIX35-BACKEND: equally clear forms decided nothing.
     "nahi karna", "mat karo please", "band karo",
     "ruk jao", "bilkul nahi", "nahi karna hai",
+    # FIX36-BACKEND: equally clear forms decided nothing.
+    "absolutely not", "definitely not", "no do not",
+    "please do not", "do not do that", "don't do that",
+    "cancel please thanks", "no cancel it", "stop doing it",
+    "reject please thanks", "deny please thanks",
+    "not allowed", "no not allowed", "never do it",
+    "mat karna", "nahi mat karo", "ruk jao please",
+    "band kar do", "nahi band karo", "no stop it",
+    "please stop", "halt", "abort", "abort it",
+    "cancel everything", "please do not do that",
 })
 
 
@@ -482,12 +538,18 @@ def parse_spoken_decision(transcript: str | None) -> bool | None:
     text = re.sub(r"[^a-z' ]+", " ",
                   (transcript or "").lower().replace("’", "'"))
     text = re.sub(r"\s+", " ", text).strip()
-    if not text or len(text.split()) > 4:
+    if not text:
         return None
+    # FIX36-BACKEND: an exact clear phrase ("go ahead and do
+    # it", five words) decided nothing under the word cap; the
+    # cap only guards unknown long utterances, exact forms in
+    # the sets are already vetted whole.
     if text in _APPROVE:
         return True
     if text in _DENY:
         return False
+    if len(text.split()) > 4:
+        return None
     return None
 
 

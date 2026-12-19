@@ -117,7 +117,11 @@ DEFAULT_PREFS: dict[str, Any] = {
     "sources": {source: True for source in SOURCES},
 }
 
-_TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+# FIX36-BACKEND: a single-digit hour ("7:00", what a time field
+# or a hand-edited blob holds) was refused/corrupt while
+# "07:00" worked; both are the same quiet time, stored
+# zero-padded by validate_prefs.
+_TIME_RE = re.compile(r"^([0-9]|[01]\d|2[0-3]):([0-5]\d)$")
 
 
 def _naive_utc(now: datetime | None) -> datetime:
@@ -161,9 +165,13 @@ def validate_prefs(payload: Any) -> dict[str, Any]:
     for key in ("quiet_start", "quiet_end"):
         if key in payload:
             value = payload[key]
-            if value is not None and not (isinstance(value, str) and _TIME_RE.match(value)):
+            if value is not None and not (isinstance(value, str) and _TIME_RE.match(value.strip())):
                 raise ValueError(f"{key} must be a time like 22:00, or null for no quiet hours.")
-            prefs[key] = value
+            # FIX36-BACKEND: normalise " 7:00 " to "07:00" so
+            # equality/storage never depend on spelling.
+            prefs[key] = (None if value is None else
+                          f"{int(value.strip().split(':')[0]):02d}:"
+                          f"{value.strip().split(':')[1]}")
     if (prefs["quiet_start"] is None) != (prefs["quiet_end"] is None):
         raise ValueError("Set both quiet-hours times, or neither.")
     if prefs["quiet_start"] is not None \
@@ -312,9 +320,14 @@ def quiet_window(prefs: dict, now: datetime | None = None) -> tuple[bool, dateti
     start, end = prefs.get("quiet_start"), prefs.get("quiet_end")
     if not (isinstance(start, str) and isinstance(end, str)
             and _TIME_RE.match(start.strip())
-            and _TIME_RE.match(end.strip())) or start == end:
+            and _TIME_RE.match(end.strip())):
         return False, None
     start, end = start.strip(), end.strip()
+    # FIX36-BACKEND: equal times spelled with padding spaces
+    # ("22:00 " vs "22:00") skipped the equal-times rule and
+    # read as quiet hours all day, holding tellings.
+    if _parse_hhmm(start) == _parse_hhmm(end):
+        return False, None
     zone = _zone(prefs.get("timezone"))
     local = _naive_utc(now).replace(tzinfo=UTC).astimezone(zone)
     start_t, end_t = _parse_hhmm(start), _parse_hhmm(end)

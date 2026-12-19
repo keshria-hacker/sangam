@@ -220,7 +220,24 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "rationcard", "taxid", "pancard",
                       "aadhaarnumber", "aadharnumber",
                       "uidnumber", "licensenumber",
-                      "licencenumber", "gcpserviceaccount")
+                      "licencenumber", "gcpserviceaccount",
+                      # FIX36-BACKEND: pass_code/signin/puk codes,
+                      # mongo/ldap URLs, mnemonic phrase, identity
+                      # labels and vendor *_key compounds whose
+                      # text forms FIX36 scrubs — the tray key
+                      # list (and undo journal sharing it) had not
+                      # learned them.
+                      "passcode", "signincode", "pukcode",
+                      "mongouri", "mongourl", "ldapurl", "ldapuri",
+                      "mnemonicphrase", "ssnnumber",
+                      "aadhaarcard", "aadharcard", "ibannumber",
+                      "cardcvv", "backupcodes", "recoverycodes",
+                      "credentialfile", "credentialsfile",
+                      "awscredentials", "giftcard", "bankifsc",
+                      "gstnumber", "nationalid", "paypalkey",
+                      "mailchimpkey", "geminikey", "grokkey",
+                      "deepseekkey", "provisioningkey",
+                      "enrollmentkey", "certificatekey", "keyfile")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -343,7 +360,20 @@ def _scrub_preview_text(text: str) -> str:
     return text
 
 
-def _redact_preview(value, key: str = "", depth: int = 0):  # noqa: PLR0911 - one return per value shape
+def _redact_preview(value, key: str = "", depth: int = 0,
+                    _budget: list[int] | None = None):  # noqa: PLR0911 - one return per value shape
+    # FIX36-BACKEND: depth/width caps alone still traversed a
+    # branching payload exponentially (50-wide to depth 6; a
+    # shared sub-list referenced 50x per level hung defer for
+    # 30s+) for a preview that is capped at 500 chars. One
+    # shared node budget bounds the whole walk; past it the
+    # preview says "[...]" like the depth cap does. Ordinary
+    # tool args are far under the budget and unchanged.
+    if _budget is None:
+        _budget = [1000]
+    _budget[0] -= 1
+    if _budget[0] < 0:
+        return "[...]"
     if key and _is_secret_key(key):
         return "[redacted]"
     if depth > 6:
@@ -352,12 +382,12 @@ def _redact_preview(value, key: str = "", depth: int = 0):  # noqa: PLR0911 - on
         # P23-AUTO-AGENT: dict keys are preview text too — a secret
         # used as a key leaked verbatim.
         return {_scrub_preview_text(str(k))[:200]:
-                _redact_preview(v, str(k), depth + 1)
+                _redact_preview(v, str(k), depth + 1, _budget)
                 for k, v in list(value.items())[:50]}
     if isinstance(value, (list, tuple, set, frozenset)):
         # P23-AUTO-AGENT: a set fell through to str() at preview
         # time, unscrubbed.
-        return [_redact_preview(v, "", depth + 1)
+        return [_redact_preview(v, "", depth + 1, _budget)
                 for v in list(value)[:50]]
     if isinstance(value, (bytes, bytearray)):
         # Raw bytes in a preview are never readable judgement
