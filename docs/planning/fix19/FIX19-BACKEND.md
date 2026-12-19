@@ -46,7 +46,7 @@ fixed:
    frontmatter fields (forged owner) — title/source are now
    single-line.
 
-Tests: `tests/test_fix19_backend.py` (7) + fix18 backend +
+Tests: `tests/test_fix19_backend.py` (6) + fix18 backend +
 security redaction (28 passed); deep-teams, batch9 memory-
 research, fix17/fix15 backend, fix13-sec (76 passed). All via
 `run_isolated_tests.py --cached-embeddings --scratch-dir
