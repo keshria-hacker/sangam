@@ -640,6 +640,19 @@ export async function tryInstantCommand(text) {
       '/voice/instant-command',
       { text: trimmed, idempotency_key: instantIntentKey(trimmed) },
       false);
+    if (res.status === 429) {
+      // FIX48-E: a rate-limited instant ask is not "no model"
+      // and must not fall through to the model send (a note/
+      // reminder could then be re-done by the model, and a
+      // no-model user was told to connect a model). Signal it
+      // distinctly so the composer can name the wait plainly
+      // and keep the draft. Idempotency key stays: the retry
+      // of the same words is the same intent.
+      const retry = Number(res.headers?.get?.('Retry-After'));
+      return { rateLimited: true,
+        retryAfterSeconds: Number.isFinite(retry) && retry > 0
+          ? Math.min(Math.ceil(retry), 120) : null };
+    }
     if (!res.ok) return null;
     result = await res.json();
     instantIntentKeys.delete(trimmed);
