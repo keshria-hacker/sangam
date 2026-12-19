@@ -8,6 +8,7 @@ connected accounts, no live feeds, no purchases.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -189,9 +190,29 @@ async def life_summary(db: AsyncSession = Depends(get_db),
     # month's money must stay exact however long the lists get
     # (single-person rows are small; the shown lists stay capped
     # inside summarise, with exact totals beside them).
-    rows = (await db.execute(select(LifeEntry).where(
-        LifeEntry.user_id == user.id))).scalars().all()
-    return summarise(list(rows))
+    # FIX20-SPEED: light columns — summarise reads every field
+    # except note, and notes (up to 2,000 chars each) are only
+    # shown for the capped lists; fetch those notes in one IN
+    # query after summarising (5,000 seeded: ~1.1 s median here).
+    rows = (await db.execute(select(
+        LifeEntry.id, LifeEntry.kind, LifeEntry.title,
+        LifeEntry.category, LifeEntry.amount, LifeEntry.currency,
+        LifeEntry.due_at, LifeEntry.done, LifeEntry.created_at,
+        LifeEntry.updated_at).where(
+        LifeEntry.user_id == user.id))).all()
+    entries = [SimpleNamespace(note="", **row._mapping) for row in rows]
+    summary = summarise(entries)
+    shown = [item for key in ("overdue_reminders",
+                              "due_soon_reminders", "open_shopping")
+             for item in summary[key]]
+    if shown:
+        notes = dict((await db.execute(select(
+            LifeEntry.id, LifeEntry.note).where(
+            LifeEntry.user_id == user.id,
+            LifeEntry.id.in_([item["id"] for item in shown])))).all())
+        for item in shown:
+            item["note"] = notes.get(item["id"], "")
+    return summary
 
 
 @router.get("/life/export")

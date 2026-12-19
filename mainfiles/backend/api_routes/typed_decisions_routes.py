@@ -44,7 +44,7 @@ from backend.typed_decisions import (
 )
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .common import router
@@ -344,7 +344,22 @@ async def get_calibration(db: AsyncSession = Depends(get_db),
     Accuracy appears only over user-confirmed outcomes; with none
     known the report says so and claims no accuracy.
     """
-    rows = (await db.execute(
-        select(DecisionRecord).where(DecisionRecord.user_id == user.id)
-    )).scalars().all()
-    return calibration_summary(list(rows))
+    # FIX20-SPEED: grouped counts in SQL — the summary reads only
+    # engine/outcome/abstained/user_verdict, but the old shape
+    # loaded every record whole (question + three JSON blobs) and
+    # parsed all of it (5,000 seeded: ~1.3 s median here). The
+    # grouped rows carry _count weights into the same summary.
+    grouped = (await db.execute(
+        select(DecisionRecord.engine, DecisionRecord.outcome,
+               DecisionRecord.abstained, DecisionRecord.user_verdict,
+               func.count())
+        .where(DecisionRecord.user_id == user.id)
+        .group_by(DecisionRecord.engine, DecisionRecord.outcome,
+                  DecisionRecord.abstained,
+                  DecisionRecord.user_verdict))).all()
+    records = [
+        {"engine": engine, "outcome": outcome,
+         "abstained": bool(abstained), "user_verdict": verdict,
+         "_count": count}
+        for engine, outcome, abstained, verdict, count in grouped]
+    return calibration_summary(records)
