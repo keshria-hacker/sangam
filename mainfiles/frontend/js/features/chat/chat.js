@@ -1137,7 +1137,15 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // P47-UI40: append-path sends never re-render the list, so keep
     // the quiet-actions mode synced here too.
     if (elements.messages) syncMessageActionPrefs(elements.messages);
-    if (elements.retryBtn) elements.retryBtn.disabled = generating;
+    if (elements.retryBtn) {
+      // FIX35-A: disabling the focused Retry dropped focus to
+      // <body> for the whole reply; hand it to the box first.
+      if (generating && document.activeElement === elements.retryBtn
+          && window.matchMedia('(pointer: fine)').matches) {
+        elements.messageInput?.focus({ preventScroll: true });
+      }
+      elements.retryBtn.disabled = generating;
+    }
     syncReplyMediaControl(getWorkspaceModel());
     updateSendAvailability();
     if (!sendBtn || !stopBtn) return;
@@ -1209,6 +1217,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // control moves and the composer height is unchanged.
     const generating = getIsGenerating();
     const queueing = generating && hasText;
+    // FIX35-A: with a chip/source attached, Enter/click cannot queue
+    // (attachments belong to the next turn) — the button used to
+    // promise "Queue message" and then refuse. Name the truth.
+    const attachmentsWait = queueing
+      && (getAttachedFiles().length > 0 || Boolean(projectSource));
+    // FIX35-A: send-start (lazy chunks, routing, upload wait) can
+    // take seconds on a cold laptop; the button looked idle, so a
+    // second Enter/typing merged into the sent words. Say Sending.
+    const sending = sendStarting && !generating;
+    btn.dataset.sending = String(sending);
     btn.classList.toggle('hidden', generating && !hasText);
     if (btn.classList.contains('hidden') && document.activeElement === btn) {
       elements.messageInput?.focus({ preventScroll: true });
@@ -1216,7 +1234,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // Not aria-disabled: that reads as unclickable to automation and
     // some assistive tech, but the quiet button must stay clickable
     // to move focus into the box. The name says the truth instead.
-    const label = queueing ? 'Queue message — sends after this reply'
+    const label = sending ? 'Sending…'
+      : attachmentsWait ? 'Wait for this reply to send attachments'
+      : queueing ? 'Queue message — sends after this reply'
       : empty ? 'Send message — type something first' : t('send');
     btn.setAttribute('aria-label', label);
     btn.title = label;
@@ -3157,10 +3177,13 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   async function handleSend() {
     if (sendStarting) return;
     sendStarting = true;
+    elements.composer?.setAttribute('aria-busy', 'true');
+    syncComposerSendState();
     try {
       await handleSendInner();
     } finally {
       sendStarting = false;
+      elements.composer?.removeAttribute('aria-busy');
       syncComposerSendState();
     }
   }
@@ -3181,6 +3204,24 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const text = draft.trim();
     const files = getAttachedFiles();
     const source = projectSource;
+    // FIX35-A: words typed while this send is starting (lazy
+    // chunks/routing/upload wait) are the NEXT draft, not part of
+    // this prompt. They used to glue onto the sent words — or the
+    // send silently cancelled when the box no longer matched.
+    // Appended words survive as the new draft; editing the sent
+    // words themselves still cancels plainly via the checks below.
+    const draftSuffix = () => {
+      const value = elements.messageInput?.value || '';
+      return value.startsWith(draft) ? value.slice(draft.length) : null;
+    };
+    const clearSentDraft = () => {
+      const suffix = draftSuffix();
+      if (suffix === null || !elements.messageInput) return false;
+      elements.messageInput.value = suffix.replace(/^[ \t]+/, '');
+      elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+      autoResizeTextarea();
+      return true;
+    };
     // FIX8-CHAT: temporary chat never writes/reads outside itself;
     // refuse plainly, keep the draft (read-only commands still work).
     if (temporaryMode && text && !files.length && !source) {
@@ -3207,7 +3248,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // streaming reply instead of running over it, and never
       // clears text while attachments stay behind.
       if (getIsGenerating() && files.length === 0 && !source) {
-        queueFollowUp(text);
+        queueFollowUp(text, { clearComposer: false });
+        clearSentDraft();
         return;
       }
       if (files.length || source) {
@@ -3218,11 +3260,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // FIX5-CHAT-VOICE: clear only after it opened, and only the
       // words that were sent — a failure kept the draft.
       await openSpecWorkflow(title);
-      if (elements.messageInput?.value === draft) {
-        elements.messageInput.value = '';
-        elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
-        autoResizeTextarea();
-      }
+      clearSentDraft();
       return;
     }
 
@@ -3264,12 +3302,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
             // on a model send (they stayed above the messages).
             elements.welcomeScreen?.classList.add('hidden');
             elements.errorState?.classList.add('hidden');
-            if (elements.messageInput?.value === draft) {
-              elements.messageInput.value = '';
-              elements.messageInput.dispatchEvent(
-                new Event('input', { bubbles: true }));
-              autoResizeTextarea();
-            }
+            clearSentDraft();
             const userMsg = { role: 'user', content: text,
               created_at: new Date().toISOString() };
             const replyMsg = { role: 'assistant',
@@ -3299,12 +3332,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               title: surfaceActions.SURFACE_TITLES[intent.surfaceId],
             });
             // FIX5: words clear only once the surface really opened.
-            if (opened && elements.messageInput?.value === draft) {
-              elements.messageInput.value = '';
-              elements.messageInput.dispatchEvent(
-                new Event('input', { bubbles: true }));
-              autoResizeTextarea();
-            }
+            if (opened) clearSentDraft();
             if (opened) return;
           }
           if (intent && !getIsGenerating()) {
@@ -3312,7 +3340,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
               kind: 'open_surface', surface_id: intent.surfaceId,
               title: surfaceActions.SURFACE_TITLES[intent.surfaceId],
             });
-            if (elements.messageInput?.value !== draft) return;
+            if (draftSuffix() === null) return;
           }
         }
       } catch { /* pre-routing must never block sending */ }
@@ -3321,7 +3349,10 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       // P7-1: queue the follow-up; it sends in order when the reply
       // finishes. Attachments cannot queue (their uploads belong to
       // the current turn), so say so instead of dropping them.
-      if (text && files.length === 0 && !source) queueFollowUp(text);
+      if (text && files.length === 0 && !source) {
+        queueFollowUp(text, { clearComposer: false });
+        clearSentDraft();
+      }
       else showToast({ type: 'info', title: 'Wait for this reply to finish to send attachments' });
       return;
     }
@@ -3353,7 +3384,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       while (files.some((f) => f.uploading) && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 250));
         if (uploadAttempt !== sendAttempt
-            || elements.messageInput?.value !== draft
+            || draftSuffix() === null
             || getAttachedFiles() !== files || getIsGenerating()) {
           showToast({ type: 'info',
             message: 'Queued send cancelled — the draft changed.' });
@@ -3407,7 +3438,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const isCurrentSend = () => {
       const model = getWorkspaceModel();
       return attempt === sendAttempt && getChatHistoryLoad() === history && !getIsGenerating()
-        && elements.messageInput?.value === draft && getAttachedFiles() === files && projectSource === source
+        && draftSuffix() !== null && getAttachedFiles() === files && projectSource === source
         && getAgentModeEnabled() === agentMode && (isPinned ? getMode() : effectiveTaskMode) === initialMode
         && model?.id === expectedModel.id && model?.provider === expectedModel.provider
         && readWebSearch() === webSearch && skipModelToolsForDraft() === skipTools && toolNamesForDraft() === toolNames
@@ -3511,7 +3542,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     const pendingDraft = temporaryMode ? null : rememberPendingSubmittedDraft(originChatId, draft,
       { skipModelTools: skipTools, toolNames, webSearch });
 
-    elements.messageInput.value = '';
+    if (!clearSentDraft()) elements.messageInput.value = '';
     projectSource = undefined;
     replyMediaChoice = undefined;
     if (isPinned) resetMessageTools();
@@ -6027,14 +6058,24 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     elements.stopBtn?.addEventListener('click', stopGeneration, { signal });
     elements.retryBtn?.addEventListener('click', async () => {
       if (getIsGenerating()) return;
+      // FIX35-A: starting the reply hides/disables Retry, which
+      // dropped keyboard focus to <body>; land in the box instead
+      // (fine pointer only — no keyboard summon on phones).
+      const handFocusToComposer = () => {
+        if (window.matchMedia('(pointer: fine)').matches) {
+          elements.messageInput?.focus({ preventScroll: true });
+        }
+      };
       const history = getChatHistoryLoad();
       if (history.status === 'failed' || needsLatestHistory()) {
+        handFocusToComposer();
         await openConversation(getActiveChatId(), undefined, { preserveModel: !isPinned });
         return;
       }
       if (history.status === 'loading') return;
       const latest = getMessages().at(-1);
       if (latest?.interrupted) {
+        handFocusToComposer();
         await continueResponse(latest);
         return;
       }
@@ -6045,16 +6086,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         return;
       }
       if (latest?.role === 'assistant' && latest.id) {
+        handFocusToComposer();
         regenerate(latest);
         return;
       }
       const interrupted = interruptedReplies.get(latest);
       if (interrupted) {
+        handFocusToComposer();
         if (interrupted.audioDraft !== undefined) restoreAudioDraft(latest, interrupted);
         else runGeneration(interrupted);
         return;
       }
       if (getLastUserText()) {
+        handFocusToComposer();
         const prompt = getMessages().findLast((message) => message.role === 'user');
         runGeneration({ content: getLastUserText(), ...promptOptions(prompt), regenerate: true });
       }
