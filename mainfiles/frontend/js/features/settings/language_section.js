@@ -1,13 +1,14 @@
 /**
  * P9-I18N Language section — the picker for all 22 scheduled
  * languages, in Settings › General › Personalization. The picker
- * itself (shared/i18n.js renderLanguagePicker) is reusable: the
+ * itself (shared/i18n_picker.js renderLanguagePicker) is reusable: the
  * welcome screen can embed it before sign-in, where onPick only
  * calls setLang() (persisted on the device); here it also writes the
  * per-account `language` setting so the choice follows the account.
  */
 import { getSetting, setSetting } from '../../shared/settings_store.js';
-import { getLang, renderLanguagePicker, setLang, t } from '../../shared/i18n.js';
+import { getLang, setLang, t } from '../../shared/i18n.js';
+import { renderLanguagePicker } from '../../shared/i18n_picker.js';
 import { showToast } from '../../shared/toast.js';
 import { SETTINGS_SCHEMA } from '../../shared/settings_schema.js';
 

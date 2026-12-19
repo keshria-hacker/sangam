@@ -89,6 +89,7 @@ def test_i18n_lazy_runtime_races_in_node(tmp_path):
         pytest.skip("node not available")
     script = tmp_path / "check.mjs"
     i18n_path = (_FRONTEND / "js/shared/i18n.js").as_posix()
+    picker_path = (_FRONTEND / "js/shared/i18n_picker.js").as_posix()
     script.write_text(f"""
 const store = new Map();
 globalThis.localStorage = {{
@@ -108,7 +109,8 @@ const assert = (cond, msg) => {{ if (!cond) throw new Error(msg); }};
 // Only English is loaded before any choice; coverage/greetings are
 // still honest for every pack (PACK_META, no pack fetch needed).
 assert(Object.keys(m.STRINGS).join() === 'en', 'only en eager');
-const cov = m.packCoverage();
+const picker = await import('file://{picker_path}');
+const cov = picker.packCoverage();
 assert(cov.hi.percent === 100 && cov.sat.percent < 50, 'coverage without packs');
 // Single-flight: concurrent loads of one pack share one promise.
 const a = m.ensureLang('bn'); const b = m.ensureLang('bn');

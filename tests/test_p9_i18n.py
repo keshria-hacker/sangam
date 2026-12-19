@@ -111,7 +111,10 @@ def test_settings_options_and_backend_table_cover_all_languages():
 
 def test_picker_and_surfaces_are_wired():
     i18n = (_ROOT / "mainfiles/frontend/js/shared/i18n.js").read_text(encoding="utf-8")
-    for needle in ("renderLanguagePicker", "packCoverage", "resolveInitialLang",
+    picker = (_ROOT / "mainfiles/frontend/js/shared/i18n_picker.js").read_text(encoding="utf-8")
+    for needle in ("renderLanguagePicker", "packCoverage"):
+        assert needle in picker, needle
+    for needle in ("resolveInitialLang",
                    "sangam:language", "Intl.PluralRules", "Intl.NumberFormat",
                    "Intl.DateTimeFormat", "data-script", "effectiveReplyLanguage"):
         assert needle in i18n, needle
@@ -144,6 +147,7 @@ def test_i18n_runtime_behaviour_in_node(tmp_path):
         pytest.skip("node not available")
     script = tmp_path / "check.mjs"
     i18n_path = (_ROOT / "mainfiles/frontend/js/shared/i18n.js").as_posix()
+    picker_path = (_ROOT / "mainfiles/frontend/js/shared/i18n_picker.js").as_posix()
     script.write_text(f"""
 const store = new Map();
 globalThis.localStorage = {{
@@ -178,7 +182,8 @@ assert(attrs.dir === 'rtl', 'kashmiri rtl');
 m.setLang('ta'); await m.ensureLang('ta');
 assert(attrs.dir === 'ltr' && attrs.lang === 'ta-IN', 'tamil ltr');
 // Coverage honesty.
-const cov = m.packCoverage();
+const picker = await import('file://{picker_path}');
+const cov = picker.packCoverage();
 assert(cov.hi.percent === 100 && cov.ta.percent === 100 && cov.ur.percent === 100, 'full coverage');
 assert(cov.sat.percent < 50 && cov.mni.percent < 50, 'core coverage honest');
 // Initial-language precedence: account > device > browser.

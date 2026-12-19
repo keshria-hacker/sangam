@@ -17,8 +17,11 @@ import { escapeHtml } from '../../shared/utils.js';
 import { getActiveChatId } from '../../core/state.js';
 import { toggleTheme } from '../settings/appearance.js';
 import {
-  SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, dedupeContentSearchActions, rankContentSearchActions, searchNoResults,
+  SEARCH_MIN_LENGTH, SEARCH_MIN_LENGTH_PROMPT, searchNoResults,
 } from '../../shared/search.js';
+import {
+  dedupeContentSearchActions, rankContentSearchActions,
+} from '../../shared/search_rank.js';
 
 let flags = {};
 let paletteEl = null;

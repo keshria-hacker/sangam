@@ -6,10 +6,11 @@
  * sat/ks/mni/brx core; ar/es legacy core) lives in
  * ./i18n_packs/<code>.js and loads on demand when that language is
  * chosen — first load no longer ships 24 packs nobody picked.
- * PACK_META carries each pack's translated-key count and greeting
- * so coverage and the language picker stay honest without loading
- * every pack; regenerate with scripts/generate_i18n_meta.mjs after
- * editing any pack (its --check pins this file to the packs).
+ * PACK_META (translated-key count + greeting per pack) lives in
+ * ./i18n_pack_meta.js since FIX28-E — only the Settings language
+ * picker reads it, so it stays out of first load. Regenerate with
+ * scripts/generate_i18n_meta.mjs after editing any pack (its
+ * --check pins both files to the packs).
  */
 export const EN = {
   "new_chat": "New chat",
@@ -166,106 +167,3 @@ export const EN = {
 };
 
 export const CATALOGUE_KEYS = Object.keys(EN);
-
-export const PACK_META = {
-  "en": {
-    "translated": 151,
-    "greeting": "Hello"
-  },
-  "hi": {
-    "translated": 151,
-    "greeting": "नमस्ते"
-  },
-  "bn": {
-    "translated": 151,
-    "greeting": "নমস্কার"
-  },
-  "ta": {
-    "translated": 151,
-    "greeting": "வணக்கம்"
-  },
-  "te": {
-    "translated": 151,
-    "greeting": "నమస్కారం"
-  },
-  "mr": {
-    "translated": 151,
-    "greeting": "नमस्कार"
-  },
-  "gu": {
-    "translated": 151,
-    "greeting": "નમસ્તે"
-  },
-  "kn": {
-    "translated": 151,
-    "greeting": "ನಮಸ್ಕಾರ"
-  },
-  "ml": {
-    "translated": 151,
-    "greeting": "നമസ്കാരം"
-  },
-  "pa": {
-    "translated": 151,
-    "greeting": "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ"
-  },
-  "or": {
-    "translated": 151,
-    "greeting": "ନମସ୍କାର"
-  },
-  "as": {
-    "translated": 151,
-    "greeting": "নমস্কাৰ"
-  },
-  "ur": {
-    "translated": 151,
-    "greeting": "آداب"
-  },
-  "sa": {
-    "translated": 38,
-    "greeting": "नमस्ते"
-  },
-  "ne": {
-    "translated": 38,
-    "greeting": "नमस्ते"
-  },
-  "sd": {
-    "translated": 38,
-    "greeting": "سلام"
-  },
-  "kok": {
-    "translated": 38,
-    "greeting": "नमस्कार"
-  },
-  "mai": {
-    "translated": 38,
-    "greeting": "प्रणाम"
-  },
-  "doi": {
-    "translated": 38,
-    "greeting": "नमस्ते"
-  },
-  "sat": {
-    "translated": 38,
-    "greeting": "ᱡᱚᱦᱟᱨ"
-  },
-  "ks": {
-    "translated": 38,
-    "greeting": "آداب"
-  },
-  "mni": {
-    "translated": 38,
-    "greeting": "খুরুমজরি"
-  },
-  "brx": {
-    "translated": 38,
-    "greeting": "खुलुमबाय"
-  },
-  "ar": {
-    "translated": 54,
-    "greeting": "مرحباً"
-  },
-  "es": {
-    "translated": 54,
-    "greeting": "Hola"
-  }
-};

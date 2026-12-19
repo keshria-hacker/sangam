@@ -130,6 +130,20 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:how many )?days between [0-9-]+ and [0-9-]+'
   + '|flip a coin|toss a coin|coin flip|heads or tails'
   + '|roll a dice|roll a die|roll dice|throw a dice'
+  // FIX28-E: verb-first percent change/discount/tip, factorial,
+  // gcd/lcm/prime, leap-year, days-until, roman/binary were never
+  // sent by the candidate check.
+  + '|(?:increase|decrease|raise|lower|reduce) .+ by .+\\s*(?:%|percent)'
+  + '|(?:discount|tip) .+\\s*(?:%|percent) on .+'
+  + '|.+\\s*(?:%|percent)\\s+(?:more|less) than .+'
+  + '|factorial of .+|.+ factorial'
+  + '|(?:the )?(?:gcd|hcf|lcm) of .+ and .+'
+  + '|(?:is )?.+ (?:a )?prime(?: number)?'
+  + '|(?:is )?[0-9]{4} (?:a )?leap year'
+  + '|(?:how many )?days (?:until|till|to) [0-9-]+'
+  + '|.+ in roman(?: numerals?)?|roman(?: numerals?)? (?:of )?.+'
+  + '|.+ in (?:binary|hex(?:adecimal)?)'
+  + '|(?:binary|hex(?:adecimal)?) (?:of )?.+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface

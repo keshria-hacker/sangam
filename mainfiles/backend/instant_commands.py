@@ -280,7 +280,7 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
     change = re.fullmatch(
         r"(?:(?:calculate|compute|what is|what's)\s+)?(.+?)\s*"
         r"(?:%|percent)\s+(increase|decrease|more|less)\s+"
-        r"(?:on|of)\s+(.+)", low)
+        r"(?:on|of|than)\s+(.+)", low)
     if change:
         a = _number_value(change.group(1))
         b = _number_value(change.group(3))
@@ -435,6 +435,105 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
                 "text": f"{how_many.group(2).replace(',', '')} "
                         f"{how_many.group(3).strip()} to "
                         f"{how_many.group(1).strip()}"}
+    # FIX28-E: verb-first everyday sums fell through to the model —
+    # "increase 200 by 10 percent" / "decrease 200 by 10 percent"
+    # (only "10 percent increase on 200" worked), "discount 20
+    # percent on 500" / "tip 10 percent on 800" (only the
+    # percent-first forms worked), "factorial of 5" / "5 factorial",
+    # "gcd of 12 and 18" / "lcm of 4 and 6", "is 17 prime",
+    # "is 2028 a leap year", "days until 2027-01-01", "42 in roman
+    # numerals", "10 in binary" / "255 in hex". Strict whole-message,
+    # numbers only; look-alikes fall through.
+    verb_change = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(increase|decrease|raise|lower|reduce)\s+(.+?)\s+by\s+(.+?)"
+        r"\s*(?:%|percent)", low)
+    if verb_change:
+        base = _number_value(verb_change.group(2))
+        rate = _number_value(verb_change.group(3))
+        if base is not None and rate is not None:
+            sign = "+" if verb_change.group(1) in (
+                "increase", "raise") else "-"
+            return {"command": "calculate",
+                    "expression": f"({base}){sign}(({rate}/100)*({base}))"}
+        return None
+    verb_money = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(discount|tip)\s+(.+?)\s*(?:%|percent)\s+on\s+(.+)", low)
+    if verb_money:
+        rate = _number_value(verb_money.group(2))
+        amount = _number_value(verb_money.group(3))
+        if rate is not None and amount is not None:
+            expr = (f"({rate}/100)*({amount})"
+                    if verb_money.group(1) == "tip"
+                    else f"({amount})-(({rate}/100)*({amount}))")
+            return {"command": "calculate", "expression": expr}
+        return None
+    factorial = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:factorial\s+of\s+(.+)|(.+?)\s+factorial)", low)
+    if factorial:
+        value = _number_value(factorial.group(1) or factorial.group(2))
+        if value is not None and float(value).is_integer() \
+                and 0 <= int(float(value)) <= 20:
+            n = int(float(value))
+            expr = "*".join(f"({i})" for i in range(1, n + 1)) or "(1)"
+            return {"command": "calculate", "expression": expr}
+        return None
+    gcd_lcm = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?(?:the\s+)?"
+        r"(gcd|hcf|lcm)\s+of\s+(.+?)\s+and\s+(.+)", low)
+    if gcd_lcm:
+        a = _number_value(gcd_lcm.group(2))
+        b = _number_value(gcd_lcm.group(3))
+        if a is not None and b is not None \
+                and float(a).is_integer() and float(b).is_integer() \
+                and int(float(a)) > 0 and int(float(b)) > 0:
+            return {"command": "gcd_lcm",
+                    "kind": "lcm" if gcd_lcm.group(1) == "lcm" else "gcd",
+                    "a": int(float(a)), "b": int(float(b))}
+        return None
+    prime = re.fullmatch(
+        r"(?:is\s+)?(.+?)\s+(?:a\s+)?prime(?:\s+number)?", low)
+    if prime:
+        value = _number_value(prime.group(1))
+        if value is not None and float(value).is_integer() \
+                and 0 <= int(float(value)) <= 10_000_000:
+            return {"command": "prime_check",
+                    "value": int(float(value))}
+        return None
+    leap = re.fullmatch(
+        r"(?:is\s+)?([0-9]{4})\s+(?:a\s+)?leap\s+year", low)
+    if leap:
+        return {"command": "leap_year", "year": int(leap.group(1))}
+    days_until = re.fullmatch(
+        r"(?:how\s+many\s+)?days\s+(?:until|till|to)\s+"
+        r"([0-9]{4}-[0-9]{2}-[0-9]{2})", low)
+    if days_until:
+        return {"command": "days_until", "end": days_until.group(1)}
+    roman = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:(.+?)\s+in\s+roman(?:\s+numerals?)?"
+        r"|roman(?:\s+numerals?)?\s+(?:of\s+)?(.+))", low)
+    if roman:
+        value = _number_value(roman.group(1) or roman.group(2))
+        if value is not None and float(value).is_integer() \
+                and 1 <= int(float(value)) <= 3999:
+            return {"command": "roman", "value": int(float(value))}
+        return None
+    base_conv = re.fullmatch(
+        r"(?:(?:calculate|compute|what is|what's)\s+)?"
+        r"(?:(.+?)\s+in\s+(binary|hex(?:adecimal)?)"
+        r"|(binary|hex(?:adecimal)?)\s+(?:of\s+)?(.+))", low)
+    if base_conv:
+        value = _number_value(base_conv.group(1) or base_conv.group(4))
+        kind = base_conv.group(2) or base_conv.group(3)
+        if value is not None and float(value).is_integer() \
+                and 0 <= int(float(value)) <= 10_000_000:
+            return {"command": "base_convert",
+                    "kind": "hex" if kind.startswith("hex") else "binary",
+                    "value": int(float(value))}
+        return None
     bare = re.fullmatch(
         r"(.+?)\s+(divided by|multiplied by|times|plus|minus)\s+(.+)",
         low)
@@ -1918,6 +2017,64 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             command,
             f"There are {span} {noun} between "
             f"{first:%d %B %Y} and {last:%d %B %Y}.")
+    if command == "gcd_lcm":
+        import math  # noqa: PLC0415 — lazy: rare path
+
+        a, b = int(plan["a"]), int(plan["b"])
+        if plan["kind"] == "lcm":
+            return _result(command,
+                           f"The LCM of {a} and {b} is {math.lcm(a, b)}.")
+        return _result(command,
+                       f"The GCD of {a} and {b} is {math.gcd(a, b)}.")
+    if command == "prime_check":
+        n = int(plan["value"])
+        is_prime = n >= 2 and all(
+            n % d for d in range(2, int(n ** 0.5) + 1))
+        return _result(command, f"Yes, {n} is a prime number."
+                       if is_prime else f"No, {n} is not a prime number.")
+    if command == "leap_year":
+        import calendar  # noqa: PLC0415 — lazy: rare path
+
+        year = int(plan["year"])
+        return _result(command, f"Yes, {year} is a leap year."
+                       if calendar.isleap(year)
+                       else f"No, {year} is not a leap year.")
+    if command == "days_until":
+        from datetime import date as _date  # noqa: PLC0415 — lazy
+
+        try:
+            end = _date.fromisoformat(plan["end"])
+        except ValueError:
+            return _result(
+                command,
+                "That date does not exist — please check the "
+                "day and month and ask again.")
+        span = (end - moment.date()).days
+        if span > 0:
+            noun = "day" if span == 1 else "days"
+            return _result(command, f"There are {span} {noun} until "
+                                    f"{end:%d %B %Y}.")
+        if span == 0:
+            return _result(command, f"{end:%d %B %Y} is today.")
+        noun = "day" if span == -1 else "days"
+        return _result(command, f"{end:%d %B %Y} was {-span} {noun} ago.")
+    if command == "roman":
+        n = int(plan["value"])
+        table = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"),
+                 (100, "C"), (90, "XC"), (50, "L"), (40, "XL"),
+                 (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
+        out, rest = "", n
+        for value, glyph in table:
+            while rest >= value:
+                out += glyph
+                rest -= value
+        return _result(command, f"{n} in Roman numerals is {out}.")
+    if command == "base_convert":
+        n = int(plan["value"])
+        if plan["kind"] == "hex":
+            return _result(command,
+                           f"{n} in hexadecimal is {n:X}.")
+        return _result(command, f"{n} in binary is {n:b}.")
     if command in ("coin_flip", "dice_roll"):
         import secrets  # noqa: PLC0415 — OS random, never stored
 
