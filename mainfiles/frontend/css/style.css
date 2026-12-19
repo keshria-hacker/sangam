@@ -1063,7 +1063,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
 .chat-item.active i.chat-icon{color:var(--text-primary);}
 .no-results{padding:var(--space-10) var(--space-5); text-align:center; color:var(--text-tertiary); font-size:var(--text-sm);}
 /* D-POL-19 (R-57): the fresh-account sidebar hint — small, quiet, one link. */
-.sidebar-empty-hint{padding:0 var(--space-5); text-align:left; color:var(--text-tertiary); font-size:var(--text-meta);}
+.sidebar-empty-hint{padding:0 var(--space-5); text-align:start; color:var(--text-tertiary); font-size:var(--text-meta);}
 .sidebar-empty-hint-link{background:none; border:none; padding:var(--space-3); margin:calc(var(--space-3) * -1); color:var(--accent); font-size:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:2px;}
 /* D-SB-16: the empty history state is plain text now — the inline
    "Start a new chat" button is gone (it duplicated New chat). */
@@ -3689,6 +3689,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   [aria-selected="true"],[aria-checked="true"],[aria-pressed="true"],[aria-invalid="true"],
   .tab.active,.sp-cat.active,.chat-item.active{outline:2px solid Highlight; outline-offset:-2px;}
   button:disabled,input:disabled,select:disabled,textarea:disabled{color:GrayText;}
+  /* FIX47-C: primary/danger are borderless fills; forced colours
+     strip the fill, leaving white text-area with no boundary
+     (measured bg rgb(255,255,255) on Canvas in every tool).
+     A ButtonText border restores the button edge. */
+  .btn-primary,.btn-danger{border:1px solid ButtonText;}
   .switch-track,.toast-bar,.sp-changed-dot{forced-color-adjust:none;}
 }
 
