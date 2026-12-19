@@ -126,13 +126,22 @@ const safeNum = (value, fallback) => {
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
 };
+// FIX22-SEC: escapeHtml does not stop CSS injection — a fill/color
+// of "red;position:fixed;inset:0;background:url(https://…)" broke
+// out of its one declaration into a full-screen overlay plus a
+// tracker fetch, against this editor's "nothing is fetched"
+// promise. Only plain hex colours (what the colour input and the
+// layouts produce) may pass; anything else falls back to theme.
+const safeColour = (value, fallback) => (
+  typeof value === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(value.trim())
+    ? value.trim() : fallback);
 
 function blockHtml(block, theme) {
   const style = `left:${safeNum(block.x, 0)}%;top:${safeNum(block.y, 0)}%;`
     + `width:${safeNum(block.w, 10)}%;height:${safeNum(block.h, 10)}%`;
   if (block.kind === 'shape') {
     const radius = block.shape === 'ellipse' ? '50%' : '2px';
-    return `<div class="slide-block slide-shape" data-block="${escapeHtml(block.id)}" style="${style};background:${escapeHtml(block.fill || theme.accent)};border-radius:${radius}" aria-label="Shape"></div>`;
+    return `<div class="slide-block slide-shape" data-block="${escapeHtml(block.id)}" style="${style};background:${safeColour(block.fill, theme.accent)};border-radius:${radius}" aria-label="Shape"></div>`;
   }
   if (block.kind === 'image') {
     const crop = block.crop || {};
@@ -163,7 +172,7 @@ function blockHtml(block, theme) {
     return `<div class="slide-block" data-block="${escapeHtml(block.id)}" style="${style}"><table class="slide-table" style="font-size:${size};color:${theme.ink}">${body}</table></div>`;
   }
   const size = `${safeNum(block.size, 20) / 12.8}cqw`;
-  return `<div class="slide-block slide-text" data-block="${escapeHtml(block.id)}" style="${style};font-size:${size};font-weight:${block.bold ? '700' : '400'};text-align:${['left', 'center', 'right'].includes(block.align) ? block.align : 'left'};color:${escapeHtml(block.color || theme.ink)}">${escapeHtml(block.text || '')}</div>`;
+  return `<div class="slide-block slide-text" data-block="${escapeHtml(block.id)}" style="${style};font-size:${size};font-weight:${block.bold ? '700' : '400'};text-align:${['left', 'center', 'right'].includes(block.align) ? block.align : 'left'};color:${safeColour(block.color, theme.ink)}">${escapeHtml(block.text || '')}</div>`;
 }
 
 function slideHtml(slide, theme) {

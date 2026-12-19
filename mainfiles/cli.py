@@ -119,26 +119,119 @@ def backup_zip(db_path: Path, uploads_dir: Path, output: Path) -> Path:
     return output
 
 
+# FIX22-SEC: a backup zip is a file someone may hand you, not
+# trusted input. extractall wrote EVERY member into the data
+# directory (a crafted zip could drop config/keys beside the
+# database, where only sangam.db/uploads had .bak copies) with no
+# member or size bound (zip bomb fills the disk). Restore now
+# accepts only what backup_zip writes — sangam.db plus uploads/**
+# — refuses absolute/parent/backslash/symlink members, streams
+# with an actual-byte cap into a staging dir, and only then swaps
+# the database + uploads into place, so a bad zip changes nothing.
+_RESTORE_MAX_MEMBERS = 100_000
+_RESTORE_MAX_BYTES = 16 * 1024 * 1024 * 1024
+
+
+def _restore_member_ok(name: str) -> bool:
+    if not name or "\\" in name or name.startswith("/"):
+        return False
+    parts = name.split("/")
+    if any(part in ("", ".", "..") for part in parts[:-1]):
+        return False
+    if name == "sangam.db":
+        return True
+    if name.endswith("/"):  # directory entry inside uploads/
+        parts = parts[:-1]
+        return (len(parts) >= 1 and parts[0] == "uploads"
+                and all(p not in ("", ".", "..") for p in parts))
+    return (len(parts) >= 2 and parts[0] == "uploads"
+            and parts[-1] not in ("", ".", ".."))
+
+
 def restore_zip(backup: Path, data_dir: Path) -> None:
     """Replace a data directory's database + uploads from a backup zip.
 
-    The zip must contain sangam.db. Existing files are moved aside
-    to *.bak before replacement, so a failed restore is recoverable.
+    The zip must contain sangam.db and only sangam.db + uploads/**
+    members (exactly what backup_zip writes). Existing files are
+    moved aside to *.bak before replacement, so a failed restore
+    is recoverable; a refused/corrupt zip changes nothing.
     """
     if not backup.exists():
         raise SystemExit(f"Backup not found: {backup}")
+    import stat as _stat
+    import tempfile
+
     with zipfile.ZipFile(backup) as zf:
-        names = zf.namelist()
+        members = zf.infolist()
+        names = [m.filename for m in members]
         if "sangam.db" not in names:
             raise SystemExit("Backup is invalid: no sangam.db inside")
+        if len(members) > _RESTORE_MAX_MEMBERS:
+            raise SystemExit(
+                f"Backup is invalid: too many files "
+                f"({len(members)}; at most {_RESTORE_MAX_MEMBERS})")
+        if len(set(names)) != len(names):
+            raise SystemExit("Backup is invalid: duplicate file names")
+        for member in members:
+            if not _restore_member_ok(member.filename):
+                raise SystemExit(
+                    "Backup is invalid: unexpected file "
+                    f"{member.filename!r} (only sangam.db and "
+                    "uploads/ belong in a Sangam backup)")
+            mode = member.external_attr >> 16
+            if mode and _stat.S_ISLNK(mode):
+                raise SystemExit(
+                    "Backup is invalid: link member "
+                    f"{member.filename!r} is refused")
+        declared = sum(m.file_size for m in members)
+        if declared > _RESTORE_MAX_BYTES:
+            raise SystemExit(
+                "Backup is invalid: expands to more than "
+                f"{_RESTORE_MAX_BYTES // (1024 ** 3)} GB; "
+                "refusing to extract it")
         data_dir.mkdir(parents=True, exist_ok=True)
-        db_target = data_dir / "sangam.db"
-        if db_target.exists():
-            shutil.move(str(db_target), str(db_target) + ".bak")
-        uploads_target = data_dir / "uploads"
-        if uploads_target.exists():
-            shutil.move(str(uploads_target), str(uploads_target) + ".bak")
-        zf.extractall(data_dir)
+        staging = Path(tempfile.mkdtemp(
+            prefix=".restore-staging-", dir=data_dir))
+        try:
+            extracted = 0
+            for member in members:
+                if member.is_dir():
+                    continue
+                target = staging / member.filename
+                target.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    with zf.open(member) as source, \
+                            target.open("wb") as sink:
+                        while True:
+                            chunk = source.read(256 * 1024)
+                            if not chunk:
+                                break
+                            extracted += len(chunk)
+                            if extracted > _RESTORE_MAX_BYTES:
+                                raise SystemExit(
+                                    "Backup is invalid: expands to "
+                                    "more than "
+                                    f"{_RESTORE_MAX_BYTES // (1024 ** 3)}"
+                                    " GB; refusing to extract it")
+                            sink.write(chunk)
+                except (zipfile.BadZipFile, RuntimeError) as exc:
+                    raise SystemExit(
+                        "Backup is invalid: "
+                        f"{member.filename!r} is unreadable: {exc}"
+                    ) from exc
+            db_target = data_dir / "sangam.db"
+            if db_target.exists():
+                shutil.move(str(db_target), str(db_target) + ".bak")
+            uploads_target = data_dir / "uploads"
+            if uploads_target.exists():
+                shutil.move(str(uploads_target),
+                            str(uploads_target) + ".bak")
+            shutil.move(str(staging / "sangam.db"), str(db_target))
+            staged_uploads = staging / "uploads"
+            if staged_uploads.exists():
+                shutil.move(str(staged_uploads), str(uploads_target))
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
 
 
 def cmd_backup(args) -> int:
