@@ -14556,8 +14556,8 @@ def verify_theme_tokens(page, url):
             'Studio still shows raw CSS variable names as labels'
         preview = root.locator('[data-studio-preview]')
         expect(preview.locator('.btn-primary')).to_have_count(1)
-        expect(preview.locator('.studio-preview-card')).to_have_count(1)
-        expect(preview.locator('.studio-preview-bubble')).to_have_count(1)
+        expect(preview.locator('.studio-preview-user')).to_have_count(1)
+        expect(preview.locator('.studio-preview-reply')).to_have_count(1)
         expect(preview.locator('.studio-preview-code')).to_have_count(1)
         expect(preview.locator('.studio-preview-badge')).to_have_count(1)
         print('PASS: Studio has 31 colour pickers, 9 radius sliders, plain-language labels and a 5-part preview strip')
@@ -15151,7 +15151,7 @@ def verify_code_edit_diff(page, url):
     log = page.locator('#caLog')
     diffs = log.locator('.ca-diff')
     expect(diffs).to_have_count(1)
-    expect(diffs.first.locator('summary')).to_have_text('Diff: notes.txt')
+    expect(diffs.first.locator('summary')).to_contain_text('notes.txt')  # plain Changed-file wording
     expect(diffs.first.locator('pre')).to_contain_text('-beta')
     expect(diffs.first.locator('pre')).to_contain_text('+BETA')
     print('PASS: an agent file edit renders its unified diff in the Code Agent log')
