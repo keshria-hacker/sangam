@@ -272,9 +272,9 @@ def test_first_load_budget_and_banner_lazy():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    # 454,054 before; merged FIX26 measured 453,623 (A/C UI growth
-    # offset part of B trim); budget 455,000 unchanged.
-    assert source_gz <= 453_700, source_gz
+    # 453,623 merged FIX26; merged FIX27 measured 454,505 (A/C UI
+    # growth); budget 455,000 unchanged.
+    assert source_gz <= 454_600, source_gz
     app = (FE / "js/app.js").read_text(encoding="utf-8")
     assert "import('./features/settings/http-banner.js')" in app
     assert "window.location.protocol === 'http:'" in app

@@ -1507,7 +1507,7 @@ def verify_chat_attachment_drop(page, url):
         const event = (type) => new DragEvent(type, {dataTransfer: transfer, cancelable: true, bubbles: true});
         root.dispatchEvent(event('dragenter'));
         textarea.dispatchEvent(event('dragenter'));
-        textarea.dispatchEvent(event('dragleave'));
+        textarea.dispatchEvent(new DragEvent('dragleave', {dataTransfer: transfer, cancelable: true, bubbles: true, relatedTarget: root}));
         const highlighted = root.hasAttribute('data-file-drag');
         const accepted = !textarea.dispatchEvent(event('drop'));
         return highlighted && accepted && !root.hasAttribute('data-file-drag');
@@ -5020,7 +5020,7 @@ def verify_diagnostics_preview(page, url):
         expect(dialog.get_by_role('status')).to_have_text('Diagnostics copied.')
         assert page.evaluate('copiedDiagnostic') == preview
         with page.expect_download() as event:
-            dialog.get_by_role('button', name='Download JSON').press('Enter')
+            dialog.get_by_role('button', name='Download report').press('Enter')
         assert event.value.suggested_filename == 'sangam-diagnostics.json'
         assert event.value.path().read_text(encoding='utf-8') == preview
         doctor_requests = page.evaluate('doctorRequests')
@@ -16428,7 +16428,7 @@ def main():
             # sections switch inside the single Library tab, never five tabs.
             for section, text in [('templates', 'Prompt templates'), ('mcp', 'No tool servers added yet.'),
                                   ('extensions', 'No extensions match.'), ('skills', 'No skills registered.'),
-                                  ('reference', 'MCP servers and AI patterns')]:
+                                  ('reference', 'Reference catalogue')]:
                 page.evaluate('(section) => tabs.openToolTab(`library.${section}`)', section)
                 expect(page.locator('#tabbody-tool-library')).to_contain_text(text)
                 expect(page.locator(f'[data-libtab="{section}"]')).to_have_attribute('aria-selected', 'true')
