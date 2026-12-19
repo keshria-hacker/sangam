@@ -5614,6 +5614,18 @@ _SECRET_KEY_RE = re.compile(
     r"conn[_-]?string|db[_-]?(?:url|uri)|"
     r"(?:wrapping|emergency|registration|cloudflare|heroku|"
     r"render)[_-]?key|key[_-]?material|paper[_-]?key|"
+    # FIX38-BACKEND: passphrase_hint, drivers-licence/dl/vat/
+    # ein/tax-id numbers, cvv_number/mpin, biometric/
+    # fingerprint/face templates, voice_print, retina_scan and
+    # kerberos_keytab rode through the bundle/history key check
+    # (passport_no/card_cvv were known). sort_key/status_code
+    # stay readable.
+    r"passphrase[_-]?hint|drivers?[_-]?licen[cs]e|"
+    r"dl[_-]?number|vat[_-]?number|ein[_-]?number|"
+    r"tax[_-]?id[_-]?number|cvv[_-]?number|mpin|"
+    r"(?:biometric|fingerprint|face)[_-]?template|"
+    r"voice[_-]?print|retina[_-]?scan|kerberos[_-]?keytab|"
+    r"private[_-]?value|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a
@@ -5690,6 +5702,12 @@ _TEMPLATE_REF_RE = re.compile(r"\{\{[^}]*\}\}")
 
 
 def _scrub_secret_text(text: str) -> tuple[str, bool]:
+    # FIX38-BACKEND: plain key names in a many-key payload paid
+    # the full scrub each (approval-preview twin).
+    from .response_events import _plain_ident_needs_no_scrub
+
+    if _plain_ident_needs_no_scrub(text):
+        return text, False
     scrubbed_any = False
     # Protect template references first: they are not secrets, and the
     # canonical redactor would otherwise eat {{input.key}} as a value.

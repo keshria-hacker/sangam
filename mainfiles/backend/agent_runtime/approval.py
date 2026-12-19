@@ -107,6 +107,12 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # FIX35-BACKEND: bare csrf/xsrf values are tokens (only the
     # csrf_token compound matched, via "token").
     "csrf", "xsrf",
+    # FIX38-BACKEND: kerberos/keytab segments carried
+    # credential material under no recognised secret segment
+    # (passport/aadhaar were known). Bare biometric/
+    # fingerprint stay readable: after_fingerprint is undo
+    # bookkeeping, and redacting it broke undo conflict checks.
+    "kerberos", "keytab",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -255,7 +261,21 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "emergencykey", "registrationkey",
                       "cloudflarekey", "herokukey", "renderkey",
                       "keymaterial", "paperkey", "2facode",
-                      "twofactorcode")
+                      "twofactorcode",
+                      # FIX38-BACKEND: drivers-licence/dl/vat/
+                      # ein/tax-id numbers, passphrase hint,
+                      # cvv-number, face template, voice print
+                      # and retina scan compounds whose text
+                      # forms FIX38 scrubs — the tray key list
+                      # (and undo journal sharing it) had not
+                      # learned them.
+                      "driverslicense", "driverlicense",
+                      "driverslicence", "driverlicence",
+                      "dlnumber", "vatnumber", "einnumber",
+                      "taxidnumber", "passphrasehint",
+                      "cvvnumber", "facetemplate",
+                      "biometrictemplate", "fingerprinttemplate",
+                      "voiceprint", "retinascan")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -305,6 +325,10 @@ _SECRET_IN_TEXT_RES = (
 _URL_USERINFO_RE = re.compile(r"(://[^\s/:@]+:)([^\s/@]+)(@)")
 
 
+_SECRET_KEY_JOINED_RE = re.compile(
+    "|".join(re.escape(part) for part in _SECRET_KEY_JOINED))
+
+
 def _is_secret_key(key: str) -> bool:
     segments = [s for s in re.split(
         r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])", key) if s]
@@ -316,7 +340,10 @@ def _is_secret_key(key: str) -> bool:
     if any(segment in _SECRET_KEY_SEGMENTS for segment in lowered):
         return True
     joined = "".join(lowered)
-    return any(part in joined for part in _SECRET_KEY_JOINED)
+    # FIX38-BACKEND: the joined-compound scan was a Python loop
+    # over ~250 substrings per key (50k keys = seconds in undo
+    # journaling); one compiled alternation is the same test.
+    return bool(_SECRET_KEY_JOINED_RE.search(joined))
 
 
 _CARD_RE = re.compile(r"(?<!\d)(?:\d[ -]?){14,15}\d(?!\d)")
@@ -345,8 +372,18 @@ def _scrub_preview_text(text: str) -> str:
     # P23-AUTO-AGENT: a bare provider-shaped key in a plain string
     # ("deploy sk-…") matched no labelled pattern and rode into the
     # tray; the canonical redactor set knows those shapes.
-    from ..response_events import redact_secrets  # noqa: PLC0415, TID252
+    from ..response_events import (  # noqa: PLC0415, TID252
+        _plain_ident_needs_no_scrub,
+        _plain_text_needs_no_scrub,
+        redact_secrets,
+    )
 
+    # FIX38-BACKEND: plain key names in a many-key payload and
+    # plain prose in a huge string paid the full scrub each
+    # (see response_events helpers).
+    if _plain_ident_needs_no_scrub(text) \
+            or _plain_text_needs_no_scrub(text):
+        return text
     text = redact_secrets(text)
     text = _scrub_card_numbers(text)
     text = _URL_USERINFO_RE.sub(r"\1[redacted]\3", text)

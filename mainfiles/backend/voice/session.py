@@ -214,6 +214,9 @@ _SENSITIVE_TOKENS = frozenset({
     # voice-approvable. Ordinary creates/reads, lights/timers/
     # music and follow/mute stay voice-approvable.
     "debit", "reserve", "unblock", "reject", "jailbreak",
+    # FIX38-BACKEND: expel (kick/ban twin) and encrypt
+    # (decrypt twin) were voice-approvable.
+    "expel", "encrypt",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -428,7 +431,15 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "callperson", "answercall", "hangup", "divertcalls",
             "changeaddress", "updateaddress", "changename",
             "updateprofile", "verifyage", "confirmage",
-            "scanpassport", "shortstock")):
+            "scanpassport", "shortstock",
+            # FIX38-BACKEND: bill/invoice a customer (charge
+            # twin), rent a car (book twin), accept an offer
+            # (accept-terms twin), file a claim (file-taxes
+            # twin) and report spam (report-user twin)
+            # tokenised to no sensitive token.
+            "billcustomer", "invoiceclient", "rentcar",
+            "rentvehicle", "acceptoffer", "fileclaim",
+            "reportspam")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",
@@ -536,6 +547,16 @@ _APPROVE = frozenset({
     "i confirm", "i agree", "agree please", "yes i agree",
     "accept it", "yes accept", "permit please",
     "authorize it", "i authorize", "yes authorized",
+    # FIX38-BACKEND: equally clear forms decided nothing.
+    # Hedged forms ("maybe yes", "yes but wait", "sounds
+    # good", "fine") still decide nothing.
+    "yes go for it", "yes sure", "yes absolutely",
+    "of course yes", "yes of course", "sounds good do it",
+    "go ahead please thanks", "yes please proceed thanks",
+    "haan bilkul kar do", "thik hai karo", "karo please",
+    "yes karo", "ok karo", "proceed please thanks",
+    "yes allow it", "grant permission", "permission granted",
+    "approved go ahead", "yes approved proceed",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -576,6 +597,11 @@ _DENY = frozenset({
     "stop please now", "halt please", "abort please",
     "cancel now", "no never", "kabhi nahi",
     "nahi bilkul nahi",
+    # FIX38-BACKEND: equally clear forms decided nothing.
+    "no stop please", "please stop it", "stop it please",
+    "band karo please", "please cancel it", "please reject",
+    "please deny", "do not proceed", "dont proceed",
+    "never proceed", "of course not", "nahi chahiye please",
 })
 
 

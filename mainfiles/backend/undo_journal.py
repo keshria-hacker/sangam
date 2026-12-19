@@ -138,6 +138,16 @@ _SECRET_KEY_RE = re.compile(
     r"signal[_-]?code|conn[_-]?string|db[_-]?(?:url|uri)|"
     r"(?:wrapping|emergency|registration|cloudflare|heroku|"
     r"render)[_-]?key|key[_-]?material|paper[_-]?key|"
+    # FIX38-BACKEND: passphrase_hint, drivers-licence/dl/vat/
+    # ein/tax-id numbers, cvv_number/mpin, biometric/
+    # fingerprint/face templates, voice_print, retina_scan and
+    # kerberos_keytab rode through journaling (the tray list
+    # learned them too; named here so the journal stands alone).
+    r"passphrase[_-]?hint|drivers?[_-]?licen[cs]e|"
+    r"dl[_-]?number|vat[_-]?number|ein[_-]?number|"
+    r"tax[_-]?id[_-]?number|cvv[_-]?number|mpin|"
+    r"(?:biometric|fingerprint|face)[_-]?template|"
+    r"voice[_-]?print|retina[_-]?scan|kerberos[_-]?keytab|"
     r"social[_-]?security[_-]?number)", re.IGNORECASE)
 # FIX3-CHAT: a bare "key"/"auth" field is secret only when its value
 # is credential-shaped — setting_restore payloads legitimately carry

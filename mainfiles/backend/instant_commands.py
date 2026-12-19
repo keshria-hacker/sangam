@@ -1198,6 +1198,18 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
             seconds = unit_seconds
         elif amount_text in ("half a", "half an", "half"):
             seconds = unit_seconds // 2
+        elif amount_text in ("quarter a", "quarter an",
+                             "quarter", "a quarter",
+                             "quarter of an", "quarter of a"):
+            # FIX38-BACKEND: "timer for quarter hour" / "a
+            # quarter hour" fell through while "half hour"
+            # worked (the reminder twin below saved due-less).
+            seconds = unit_seconds // 4
+        elif re.fullmatch(r"\d+\.\d+", amount_text):
+            # FIX38-BACKEND: "timer for 1.5 hours" fell through
+            # while "remind me in 1.5 hours" worked.
+            value = float(amount_text) * unit_seconds
+            seconds = int(value) if value == int(value) else -1
         else:
             if amount_text.isdigit():
                 amount = int(amount_text)
@@ -2251,6 +2263,37 @@ def _normalise_reminder_word_numbers(rest: str) -> str:
     lowered = [t.lower().strip(".,!?") for t in tokens]
     out, i = [], 0
     while i < len(tokens):
+        # FIX38-BACKEND: "at five thirty pm" saved due-less
+        # titled "at five 30 pm" (only the minute word, before
+        # am/pm, was normalised) while "at five pm" and "at
+        # half past five pm" worked. A word hour + word minute
+        # before am/pm is the same stated clock; without am/pm
+        # after "at" it is the same ambiguous clock as "at
+        # 5:30" and refuses whole downstream. "call five
+        # thirty friends" (no at/am-pm) stays a title.
+        if lowered[i] in _ONES and 1 <= _ONES[lowered[i]] <= 12:
+            minute = None
+            end = i + 1
+            if end + 1 < len(tokens) and lowered[end] in (
+                    "oh", "zero") and lowered[end + 1] in _ONES \
+                    and _ONES[lowered[end + 1]] <= 9:
+                minute, end = _ONES[lowered[end + 1]], end + 2
+            elif end < len(tokens) and (
+                    lowered[end] in _TENS
+                    or lowered[end] in _ONES
+                    and 10 <= _ONES[lowered[end]] <= 19):
+                parsed_min = _word_number(lowered, end)
+                if parsed_min and 10 <= parsed_min[0] <= 59:
+                    minute, end = parsed_min
+            if minute is not None and (
+                    end < len(tokens)
+                    and lowered[end] in ("am", "pm")
+                    or i > 0 and lowered[i - 1] == "at"
+                    and (end == len(tokens)
+                         or lowered[end] == "to")):
+                out.append(f"{_ONES[lowered[i]]}:{minute:02d}")
+                i = end
+                continue
         if lowered[i] in _ONES or lowered[i] in _TENS:
             parsed = _word_number(lowered, i)
             if parsed and parsed[1] < len(tokens) \
@@ -2507,13 +2550,19 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
         return {"command": "reminder", "title": rest_title[:200],
                 "due": due_wd}
     lead = re.match(
-        r"in\s+(half\s+an|half|an|a)\s+(hour|minute|day)\s+to\s+(.+)$",
+        r"in\s+(half\s+an|half|quarter\s+of\s+an|quarter|"
+        r"a\s+quarter|an?\s+half|an|a)\s+(hour|minute|day)"
+        r"\s+to\s+(.+)$",
         title, flags=re.IGNORECASE)
     if lead:
         unit_minutes = {"hour": 60, "minute": 1, "day": 60 * 24}[
             lead.group(2).lower()]
-        minutes = unit_minutes // 2 if lead.group(1).lower() \
-            .startswith("half") else unit_minutes
+        # FIX38-BACKEND: "in quarter hour to call" saved
+        # due-less titled with the span ("in half hour" worked).
+        span = lead.group(1).lower()
+        minutes = (unit_minutes // 4 if "quarter" in span
+                   else unit_minutes // 2 if "half" in span
+                   else unit_minutes)
         if _SECOND_TIME_RE.search(lead.group(3)):
             return None
         return {"command": "reminder",
@@ -2985,13 +3034,17 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     if due["kind"] == "none":
         # FIX23-E2E trailing twins of the leading forms above.
         match = re.search(
-            r"\s+in\s+(half\s+an|half|an|a)\s+(hour|minute|day)$",
+            r"\s+in\s+(half\s+an|half|quarter\s+of\s+an|"
+            r"quarter|a\s+quarter|an?\s+half|an|a)\s+"
+            r"(hour|minute|day)$",
             title, flags=re.IGNORECASE)
         if match:
             unit_minutes = {"hour": 60, "minute": 1,
                             "day": 60 * 24}[match.group(2).lower()]
-            minutes = unit_minutes // 2 if match.group(1).lower() \
-                .startswith("half") else unit_minutes
+            span = match.group(1).lower()
+            minutes = (unit_minutes // 4 if "quarter" in span
+                       else unit_minutes // 2 if "half" in span
+                       else unit_minutes)
             due = {"kind": "in_minutes", "minutes": minutes}
             title = title[:match.start()].strip()
     if due["kind"] == "none":

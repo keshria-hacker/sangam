@@ -264,7 +264,10 @@ def night_date_for(moment_utc: datetime, zone: ZoneInfo) -> str:
 def default_run_after(telling_prefs: dict, now: datetime) -> datetime:
     """Tonight's quiet-hours start (naive UTC); now if already in
     quiet hours; 23:00 local when quiet hours are switched off."""
-    from .telling import in_quiet_hours  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+    from .telling import (  # noqa: PLC0415 — lazy: avoids import cycle / startup cost
+        in_quiet_hours,
+        parse_quiet_time,
+    )
 
     if in_quiet_hours(telling_prefs, now):
         return now
@@ -274,14 +277,11 @@ def default_run_after(telling_prefs: dict, now: datetime) -> datetime:
     # vs "22:00", "7:00" vs "07:00") skipped the legacy
     # equal-times rule (telling.quiet_window twin).
     def _hhmm(value: object) -> tuple[int, int] | None:
-        if isinstance(value, str):
-            # FIX37-BACKEND: single-digit minute twin (telling).
-            match = re.fullmatch(
-                r"([0-9]|[01]\d|2[0-3]):([0-5]\d|[0-9])",
-                value.strip())
-            if match:
-                return int(match.group(1)), int(match.group(2))
-        return None
+        # FIX37-BACKEND: single-digit minute twin (telling).
+        # FIX38-BACKEND: one parser — "10pm"/"22.00"/"22"/
+        # "2200" spellings read the same here as in telling.
+        parsed = parse_quiet_time(value)
+        return (parsed.hour, parsed.minute) if parsed else None
 
     if _hhmm(telling_prefs.get("quiet_start")) is not None \
             and _hhmm(telling_prefs.get("quiet_start")) \
@@ -292,8 +292,7 @@ def default_run_after(telling_prefs: dict, now: datetime) -> datetime:
     # fall back to the 23:00 default like quiet-off.
     if _hhmm(start_raw) is None:
         start_raw = "23:00"
-    start_raw = start_raw.strip()
-    hour, minute = (int(part) for part in start_raw.split(":"))
+    hour, minute = _hhmm(start_raw) or (23, 0)
     local = now.replace(tzinfo=UTC).astimezone(zone)
     start_local = local.replace(hour=hour, minute=minute, second=0,
                                 microsecond=0)
