@@ -1399,12 +1399,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         ? '<img class="file-chip-thumb" alt="">'
         : f.imageUrl
         ? `<img class="file-chip-thumb" src="${escapeHtml(f.imageUrl)}" alt="">`
-        : `<span class="file-chip-icon" style="background:${info.color}">${f.uploading ? '<span class="sg-inline-loader" aria-hidden="true"></span>' : `<i class="fa-solid ${info.icon}" aria-hidden="true"></i>`}</span>`;
+        : `<span class="file-chip-icon" style="background:${info.color}">${f.uploading && f.queued ? '<i class="fa-solid fa-clock" aria-hidden="true"></i>' : f.uploading ? '<span class="sg-inline-loader" aria-hidden="true"></span>' : `<i class="fa-solid ${info.icon}" aria-hidden="true"></i>`}</span>`;
       chip.innerHTML = `
         ${thumb}
         <span class="file-chip-info">
           <span class="file-chip-name">${escapeHtml(f.name)}</span>
-          <span class="file-chip-size">${f.uploading ? (f.isAudio ? 'Transcribing…' : 'Uploading…') : formatBytes(f.size)}</span>
+          <span class="file-chip-size">${f.uploading ? (f.isAudio ? 'Transcribing…' : f.queued ? 'Waiting to upload…' : 'Uploading…') : formatBytes(f.size)}</span>
         </span>
         <button type="button" class="file-chip-remove" aria-label="Remove ${escapeHtml(f.name)}" title="Remove ${escapeHtml(f.name)}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       `;
@@ -2050,6 +2050,22 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     event.returnValue = '';
   }
 
+  // FIX24-UI: the server allows 2 concurrent uploads per user, but
+  // attaching 3+ files fired them all at once and the extras failed
+  // with a technical toast, losing the files. Uploads queue behind
+  // two slots instead; queued chips say "Waiting to upload…" and a
+  // chip removed while queued never uploads.
+  let uploadSlots = 2;
+  const uploadWaiters = [];
+  function acquireUploadSlot() {
+    if (uploadSlots > 0) { uploadSlots -= 1; return Promise.resolve(); }
+    return new Promise((resolve) => uploadWaiters.push(resolve));
+  }
+  function releaseUploadSlot() {
+    const next = uploadWaiters.shift();
+    if (next) next(); else uploadSlots += 1;
+  }
+
   /**
    * Handle file selection and upload.
    */
@@ -2110,7 +2126,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     if (!accepted.length) return 0;
     const pending = accepted.map(({ file, name, ext, isImage, isAudio }) => {
       const localId = `local_${Math.random().toString(36).slice(2, 9)}`;
-      const placeholder = { localId, id: null, name, size: file.size, ext, isImage, isAudio, uploading: true, lastModified: file.lastModified || '' };
+      const placeholder = { localId, id: null, name, size: file.size, ext, isImage, isAudio, uploading: true, queued: !isAudio, lastModified: file.lastModified || '' };
       if (isAudio) {
         placeholder.audioFile = file;
         placeholder.uploading = false;
@@ -2126,11 +2142,17 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
     // FIX6-CHAT: uploads run in parallel — ten attachments used to
     // pay ten serial round-trips before Send could proceed.
+    // FIX24-UI: parallel, but capped at the server's 2 concurrent
+    // uploads per user; the rest queue (see acquireUploadSlot).
     void Promise.all(pending.map(async ({ file, placeholder }) => {
       if (placeholder.isAudio) return;
       const retained = () => getAttachedFiles().includes(placeholder)
         || [...composerDrafts.values()].some((draft) => draft.files.includes(placeholder));
       if (!retained()) return;
+      await acquireUploadSlot();
+      placeholder.queued = false;
+      if (!retained()) { releaseUploadSlot(); return; }
+      if (getAttachedFiles().includes(placeholder)) renderFileChips();
       try {
         // P7-11b: optional client-side image compression on attach.
         let uploadFile = file;
@@ -2194,6 +2216,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           draft.files = draft.files.filter((f) => f !== placeholder);
         }
         showToast({ type: 'error', title: `Upload failed: ${placeholder.name}`, message: err.message });
+      } finally {
+        releaseUploadSlot();
       }
     }));
     // FIX7-CHAT: callers (large paste) need the accepted count
@@ -5163,11 +5187,16 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       body.textContent = 'Loading breakdown…';
       const compactBtn = document.createElement('button');
       compactBtn.type = 'button';
-      compactBtn.className = 'btn-secondary';
+      compactBtn.className = 'btn-secondary chat-budget-compact';
       compactBtn.textContent = 'Compact conversation';
       compactBtn.title = 'Summarise older messages; future replies send the summary plus recent history instead of the full transcript. Nothing is deleted.';
-      section.append(heading, body, compactBtn);
-      dialog.querySelector('form').before(section);
+      section.append(heading, body);
+      // FIX24-UI: Compact shares the footer row with Close (left /
+      // right on one baseline) instead of floating on its own row
+      // above it. type=button, so the dialog form never submits.
+      const footer = dialog.querySelector('form');
+      footer.before(section);
+      footer.prepend(compactBtn);
       const renderBreakdown = (data) => {
         const c = data.categories || {};
         const rows = [

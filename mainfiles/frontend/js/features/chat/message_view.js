@@ -2021,8 +2021,11 @@ function buildMessageNode(msg, {
 
         var adiv = document.createElement("div");
         adiv.className = "msg-edit-actions";
-        adiv.innerHTML = '<button class="msg-edit-save" aria-label="Save message changes">Save</button><button class="msg-edit-cancel" aria-label="Cancel message editing">Cancel</button>'
-          + '<span class="settings-hint">Enter saves · Shift+Enter new line · Esc cancels</span>';
+        // FIX24-UI: hint quiet left, Cancel then Save in the corner
+        // (the dialog order everywhere else in Sangam).
+        adiv.innerHTML = '<span class="settings-hint">Enter saves · Shift+Enter new line · Esc cancels</span>'
+          + '<button class="msg-edit-cancel" aria-label="Cancel message editing">Cancel</button>'
+          + '<button class="msg-edit-save" aria-label="Save message changes">Save</button>';
         ta.after(adiv);
         ta.focus();
         ta.setSelectionRange(ta.value.length, ta.value.length);
