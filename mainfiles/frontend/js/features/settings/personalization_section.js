@@ -369,7 +369,7 @@ export async function renderPersonalizationSection(container) {
     });
     if (badVarLines.length || seenVars.size > 32) {
       showToast({ type: 'error', title: 'Not saved', message: badVarLines.length
-        ? `Variable line(s) ${badVarLines.join(', ')} could not be read — use one name = value per line, each name once.`
+        ? `${badVarLines.length === 1 ? 'Variable line' : 'Variable lines'} ${badVarLines.join(', ')} could not be read — use one name = value per line, each name once.`
         : 'At most 32 variables can be saved. Remove some lines first.' });
       markInvalid(q('[data-p-vars]'));
       return;
@@ -384,7 +384,7 @@ export async function renderPersonalizationSection(container) {
     });
     if (badFolderLines.length || seenFolders.size > 32) {
       showToast({ type: 'error', title: 'Not saved', message: badFolderLines.length
-        ? `Folder line(s) ${badFolderLines.join(', ')} could not be read — use Folder | model | instructions, each folder once.`
+        ? `${badFolderLines.length === 1 ? 'Folder line' : 'Folder lines'} ${badFolderLines.join(', ')} could not be read — use Folder | model | instructions, each folder once.`
         : 'At most 32 folders can be saved. Remove some lines first.' });
       markInvalid(q('[data-p-folders]'));
       return;

@@ -324,7 +324,7 @@ export async function renderNightWork(bodyEl) {
           const ran = Array.isArray(result.ran) ? result.ran.length : 0;
           showToast({ type: 'info', title: 'Night queue checked',
             message: ran
-              ? `${ran} due task(s) ran, inside your caps.`
+              ? `${ran} due task${ran === 1 ? '' : 's'} ran, inside your caps.`
               : 'No due tasks to run right now.' });
           await Promise.all([loadQueue(), loadReport()]);
         } catch (error) {

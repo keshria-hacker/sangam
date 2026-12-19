@@ -13,7 +13,7 @@
  */
 import { apiFetch } from '../../shared/http.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showToast } from '../../shared/toast.js';
 import { rememberedCount, rememberCount, skeletonCards, skeletonRows } from '../../shared/surface.js';
 
@@ -780,8 +780,8 @@ async function loadWorkflows(bodyEl) {
           // the queued ones.
           if (!data.refused) clearIntentKey(scope);
           setRunStatus(state, id, data.refused
-            ? `Queued ${data.count} run(s); ${data.refused} not started — ${data.refused_reason || 'daily cap reached'}. See Activity.`
-            : `Queued ${data.count} run(s). See Activity.`);
+            ? `Queued ${plural(data.count, 'run')}; ${data.refused} not started — ${data.refused_reason || 'daily cap reached'}. See Activity.`
+            : `Queued ${plural(data.count, 'run')}. See Activity.`);
         } catch (err) { setRunStatus(state, id, `Bulk run failed: ${err?.message || err}`); }
         finally { release(); }
       });

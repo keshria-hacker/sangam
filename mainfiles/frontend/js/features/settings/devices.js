@@ -24,7 +24,7 @@
  */
 import { apiDelete, apiGet, apiPost } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml, setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { escapeHtml, setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 
 
@@ -601,7 +601,7 @@ export async function renderDevicesSection(container, options = {}) {
           const data = await resp.json();
           if (!resp.ok) throw new Error(data.detail || `Revoke all failed (${resp.status})`);
           if (!wrap.isConnected) return;
-          showToast({ type: 'success', message: `Revoked ${data.revoked || 0} device(s).` });
+          showToast({ type: 'success', message: `Revoked ${plural(data.revoked, 'device')}.` });
           const r = await fetchJson('/devices');
           if (r.ok && wrap.isConnected) renderPaired(r.data?.devices || []);
         } catch (e) {

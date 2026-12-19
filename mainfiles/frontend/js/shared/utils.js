@@ -29,7 +29,7 @@ export const $ = (selector) => document.querySelector(selector);
 /** "1 file" / "3 files" — never the lazy "file(s)" in user copy. */
 export function plural(count, one, many = `${one}s`) {
   const n = Number(count) || 0;
-  return `${n} ${n === 1 ? one : many}`;
+  return `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 }
 
 export function escapeHtml(str) {

@@ -5,7 +5,7 @@
  */
 import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { finishJob, startJob, stopJob } from '../../core/jobs.js';
 // P27-UI20: mark + focus the blamed field (toast/status words stay);
 // typing or picking clears it. Copied per lazy module, as rounds 17-19.
@@ -430,7 +430,7 @@ export function renderVoiceStudio(bodyEl) {
         return;
       }
       output.value = data.output;
-      recStatus.textContent = `Transcript tidied: ${data.fillers_removed} filler sound(s) and ${data.repeats_removed} repeat(s) removed. Check names and numbers.`;
+      recStatus.textContent = `Transcript tidied: ${plural(data.fillers_removed, 'filler sound')} and ${plural(data.repeats_removed, 'repeat')} removed. Check names and numbers.`;
     } catch (err) {
       recStatus.textContent = `Could not tidy the transcript. ${err.message}`;
     } finally {
@@ -494,7 +494,7 @@ export function renderVoiceStudio(bodyEl) {
       const stats = await res.json();
       if (!disposed && el) {
         el.textContent = stats.sessions
-          ? `${stats.words} words dictated in ${stats.sessions} session(s) · ${stats.words_per_minute} words/min · ${stats.streak_days}-day streak. Counted on this device; never sent anywhere.`
+          ? `${stats.words} words dictated in ${plural(stats.sessions, 'session')} · ${stats.words_per_minute} words/min · ${stats.streak_days}-day streak. Counted on this device; never sent anywhere.`
           : 'No dictation yet. Hold the mic button in the composer to talk, release to transcribe.';
       }
     } catch {

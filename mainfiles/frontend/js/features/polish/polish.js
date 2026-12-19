@@ -9,7 +9,7 @@
  *   script, honest TTS lane status, per-line + whole-episode render.
  */
 import { apiFetch, apiGet, apiPatch, apiPost } from '../../shared/http.js';
-import { escapeHtml, webLink } from '../../shared/utils.js';
+import { escapeHtml, webLink, plural } from '../../shared/utils.js';
 import { trapFocus } from '../../shared/focus_trap.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
@@ -149,7 +149,7 @@ async function openSearchOverlay(query, focus) {
       const data = await (await apiGet(
         `/search?q=${encodeURIComponent(q)}&focus=${currentFocus}`)).json();
       if (!overlay.isConnected || seq !== runSeq) return;
-      status.textContent = `${data.results.length} web result(s) · focus ${data.focus_label}`
+      status.textContent = `${plural(data.results.length, 'web result')} · focus ${data.focus_label}`
         + (data.effective_query !== data.query ? ` · searched: ${data.effective_query}` : '')
         + ` · provider ${data.provider}`;
       mediaBox.replaceChildren();
@@ -306,7 +306,7 @@ export async function renderGroupChatSection(container) {
         if (msg.versions?.length) {
           const note = document.createElement('span');
           note.className = 'settings-hint';
-          note.textContent = ` (${msg.versions.length} earlier version(s) kept)`;
+          note.textContent = ` (${plural(msg.versions.length, 'earlier version')} kept)`;
           row.appendChild(note);
         }
       }
@@ -478,7 +478,7 @@ export async function renderPodcastSection(container) {
     scriptBox.value = (ep.script || []).map((l) => `${l.speaker}: ${l.text}`).join('\n');
     savedScript = scriptBox.value;
     status.textContent = ep.script?.length
-      ? `Script: ${ep.script.length} line(s), source ${ep.script_source || 'manual'}, status ${ep.status}.`
+      ? `Script: ${plural(ep.script.length, 'line')}, source ${ep.script_source || 'manual'}, status ${ep.status}.`
       : 'No script yet — generate one or write lines above and save.';
   }
   async function loadEpisode(id) {

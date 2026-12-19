@@ -6,7 +6,7 @@
 import { apiDelete, apiFetch, apiPost, apiPostForm } from '../../shared/http.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plural } from '../../shared/utils.js';
 import { getModels } from '../../core/state.js';
 import { getApiBaseUrl } from '../../shared/http.js';
 
@@ -193,7 +193,7 @@ export async function renderProfileSection(container, preserved = null) {
       const confirmEl = container.querySelector('[data-pw-confirm]');
       if (confirmEl) confirmEl.value = '';
       showToast({ type: 'success', title: 'Password changed',
-        message: `${data.other_sessions_revoked || 0} other session(s) signed out; `
+        message: `${plural(data.other_sessions_revoked, 'other session')} signed out; `
           + 'paired devices and API tokens were revoked — re-pair your phone '
           + 'and re-create tokens you still need.' });
     } catch (err) { showToast({ type: 'error', title: 'Password not changed', message: err.message }); }

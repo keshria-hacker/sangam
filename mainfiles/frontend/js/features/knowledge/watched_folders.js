@@ -9,7 +9,7 @@
 // sources are refused by the backend honestly (no live bucket source
 // configured). Folders must live inside the workspace root.
 import { apiDelete, apiGet, apiPatch, apiPost } from '../../shared/http.js';
-import { escapeHtml, syncRovingTabStops } from '../../shared/utils.js';
+import { escapeHtml, syncRovingTabStops, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 
 // P30-UI23: validation marks and focuses the blamed field.
@@ -47,7 +47,7 @@ function sourceCard(source) {
     <p class="settings-hint">${escapeHtml(source.path)}</p>
     <p class="settings-hint" data-wf-card-status>${escapeHtml(statusLine(source))}</p>
     <p class="settings-hint">${source.files_count ?? 0} files copied in · ${source.enabled ? 'On' : 'Off'} · ${escapeHtml(source.kind || 'folder')}${source.source_ref ? ` · ${escapeHtml(source.source_ref)}` : ''}${source.remote_path ? ` · folder: ${escapeHtml(source.remote_path)}` : ''}${source.has_token ? ' · access key saved' : ''} · checks for changes: ${source.poll_interval_minutes ? `every ${source.poll_interval_minutes} minutes` : 'only when you ask'}</p>
-    ${source.stale ? `<p class="settings-hint" data-wf-stale role="status">Out of date: ${source.stale_count} file(s) were added, changed or removed since the last copy. Re-sync to update Knowledge.</p>` : ''}
+    ${source.stale ? `<p class="settings-hint" data-wf-stale role="status">Out of date: ${plural(source.stale_count, 'file')} ${source.stale_count === 1 ? 'was' : 'were'} added, changed or removed since the last copy. Re-sync to update Knowledge.</p>` : ''}
     <button type="button" class="btn-secondary btn-sm" data-wf-sync="${escapeHtml(source.id)}" data-wf-action aria-label="${source.stale ? 'Re-sync' : 'Sync now'}: ${escapeHtml(source.name || source.path)}" ${source.enabled ? '' : 'disabled'}>${source.stale ? 'Re-sync' : 'Sync now'}</button>
     <button type="button" class="btn-secondary btn-sm" data-wf-check="${escapeHtml(source.id)}" data-wf-action aria-label="Check for changes: ${escapeHtml(source.name || source.path)}">Check for changes</button>
     <button type="button" class="btn-secondary btn-sm" data-wf-toggle="${escapeHtml(source.id)}" data-wf-enabled="${source.enabled ? '1' : '0'}" data-wf-action aria-label="${source.enabled ? 'Disable' : 'Enable'} watched folder ${escapeHtml(source.name || source.path)}">${source.enabled ? 'Disable' : 'Enable'}</button>
@@ -222,7 +222,7 @@ export async function renderWatchedFoldersWorkspace(body) {
       statusEl.textContent = 'Deleting watched folder…';
       try {
         const { files_removed } = await asJson(await apiDelete(`/knowledge/watched-folders/${id}`));
-        statusEl.textContent = `Watched folder deleted; ${files_removed} mirrored file(s) removed from Knowledge.`;
+        statusEl.textContent = `Watched folder deleted; ${plural(files_removed, 'mirrored file')} removed from Knowledge.`;
       } catch (err) {
         statusEl.textContent = `Could not delete watched folder: ${err?.message || String(err)}`;
       }

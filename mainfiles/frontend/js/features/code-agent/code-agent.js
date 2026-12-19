@@ -6,7 +6,7 @@ import { apiFetch, apiPost, parseSSE } from '../../shared/http.js';
 import * as jobsMod from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
 import { wireSectionTabs } from '../../shared/section_tabs.js';
-import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 import { createTerminalViewer } from '../../shared/terminal.js';
@@ -781,7 +781,7 @@ async function renderCodeAgentView(bodyEl) {
       const items = data.items.filter((item) => item && typeof item === 'object');
       debtList.replaceChildren();
       debtStatus.textContent = items.length
-        ? `${Number(data.count) || items.length} shortcut(s), ${Number(data.rot_count) || 0} with no upgrade trigger.`
+        ? `${plural(Number(data.count) || items.length, 'shortcut')}, ${Number(data.rot_count) || 0} with no upgrade trigger.`
         : 'No shortcut: comments found in the workspace.';
       for (const item of items) {
         const row = document.createElement('div');
@@ -948,7 +948,7 @@ async function renderCodeAgentView(bodyEl) {
       const rows = (Array.isArray(data.definitions) ? data.definitions
         : Array.isArray(data.references) ? data.references : [])
         .filter((r) => r && r.range && r.range.start);
-      lspStatus.textContent = data.note || `${rows.length} result(s).`;
+      lspStatus.textContent = data.note || `${plural(rows.length, 'result')}.`;
       showLsp(rows.length ? rows.map((r) => (
         `${r.path}:${(r.range.start.line + 1)} ${r.signature || r.preview || ''}`)).join('\n')
         : 'Nothing found in this workspace.');
@@ -1031,10 +1031,10 @@ async function renderCodeAgentView(bodyEl) {
       const commitBtn = document.createElement('button');
       commitBtn.type = 'button';
       commitBtn.className = 'btn-secondary btn-sm';
-      commitBtn.textContent = `Commit these ${draft.files.length} file(s)`;
+      commitBtn.textContent = `Commit ${plural(draft.files.length, 'file')}`;
       commitBtn.addEventListener('click', async () => {
         if (commitBtn.disabled) return;
-        if (!await showConfirmDialog({ title: 'Commit files?', message: `Commit exactly these ${draft.files.length} file(s) on ${draft.branch}? Nothing else is staged.`, confirmLabel: 'Commit', danger: false })) return;
+        if (!await showConfirmDialog({ title: 'Commit files?', message: `Commit exactly ${plural(draft.files.length, 'file')} on ${draft.branch}? Nothing else is staged.`, confirmLabel: 'Commit', danger: false })) return;
         commitBtn.disabled = true;
         try {
           const done = await wsJson('/code-agent/git/commit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: draft.message, paths: draft.files, confirm: true }) });
