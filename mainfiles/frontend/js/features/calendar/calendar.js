@@ -100,7 +100,7 @@ export async function renderCalendarPage(bodyEl) {
           <button type="button" class="btn-primary btn-sm" data-cal="new">New event</button>
         </div>
       </div>
-      <p class="settings-hint">Times shown in ${escapeHtml(TZ)}. Reminders notify in-app
+      <p class="settings-hint">Times are in your local time (${escapeHtml(TZ)}). Reminders notify in-app
         (and by push when switched on in Settings).</p>
       <form class="calendar-io" data-cal-search-form>
         <input type="search" data-cal-search placeholder="Search events… (title, place or notes)"
@@ -171,6 +171,7 @@ export async function renderCalendarPage(bodyEl) {
     const color = /^#[0-9a-f]{6}$/i.test(ev.color || '') ? ev.color : '';
     const label = ev.all_day ? ev.title : `${fmtTime(ev.occurrence_start)} ${ev.title}`;
     return `<button type="button" class="calendar-chip" data-cal-event="${escapeHtml(ev.event_id)}"
+      title="${escapeHtml(label)}"
       data-cal-occurrence="${escapeHtml(ev.occurrence_start)}"
       ${color ? `style="border-left-color:${color}"` : ''}>${escapeHtml(label)}</button>`;
   }

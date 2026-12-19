@@ -1859,7 +1859,8 @@ async function loadMyPrompts(container) {
 // Entries are reference only — they never install themselves.
 function renderReference(wrap, state) {
   wrap.innerHTML = `
-    <p class="settings-hint">MCP servers and AI patterns, with risk notes. Reference only — nothing installs.</p>
+    <h3>Reference catalogue</h3>
+    <p class="settings-hint">Extra tool servers and AI patterns other people use, with risk notes and what Sangam already does instead. Reference only — nothing installs.</p>
     <div class="sg-toolbar">
       <input type="search" class="provider-key-input flex-1" data-ref-q
         placeholder="Search the catalogue…" aria-label="Catalogue search">
@@ -1885,7 +1886,7 @@ function renderReference(wrap, state) {
     list.innerHTML = shown.map((e) => `
       <article class="sg-card">
         <div class="sg-card-head"><strong>${escapeHtml(e.name)}</strong>
-          <span class="kn-chip">${escapeHtml(e.kind)}</span></div>
+          <span class="kn-chip">${escapeHtml({ mcp_server: 'Tool server', llm_pattern: 'AI pattern', reference_note: 'Note' }[e.kind] || e.kind)}</span></div>
         <p class="sg-card-text" title="${escapeHtml(e.description)}">${escapeHtml(e.description)}</p>
         <dl class="sg-card-meta">
           <dt>Risk</dt><dd>${escapeHtml(e.risk)}</dd>

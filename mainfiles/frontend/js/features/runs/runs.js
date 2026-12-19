@@ -75,11 +75,15 @@ export async function renderArtifactsTab(bodyEl) {
         <button type="button" class="btn-secondary" data-refresh>Refresh list</button>
       </form>
       <div data-artifact-panel role="region" aria-label="Saved outputs"></div>
-      <div>
-        <label for="pruneDays">Delete saved outputs not updated in</label>
-        <input id="pruneDays" type="number" min="1" value="90" required aria-label="Days before old saved outputs are deleted" class="runs-prune-days">
-        <span>days</span>
-        <button type="button" class="btn" id="pruneArtifacts" >Delete old saved outputs</button>
+      <div class="runs-prune">
+        <h4>Tidy up old saved outputs</h4>
+        <p class="settings-hint">Deleting is permanent and asks first. Only outputs not updated for longer than this are removed.</p>
+        <div class="runs-prune-row">
+          <label for="pruneDays">Delete saved outputs not updated in</label>
+          <input id="pruneDays" type="number" min="1" value="90" required aria-label="Days before old saved outputs are deleted" class="runs-prune-days">
+          <span>days</span>
+          <button type="button" class="btn-danger" id="pruneArtifacts">Delete old saved outputs</button>
+        </div>
       </div>
     </section>`;
   const form = bodyEl.querySelector('.artifact-filters');

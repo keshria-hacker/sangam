@@ -92,10 +92,11 @@ function statsTable(stats) {
 export async function renderDataSection(container) {
   container.innerHTML = `
     <section class="data-analysis" aria-label="Data analysis workspace">
+      <h3 class="sr-only">Explore data</h3>
       <header class="create-ed-bar">
         <span class="settings-hint">Safe by design: only the steps you pick run — no code you paste is executed.</span>
       </header>
-      <p class="settings-hint">Paste CSV data, preview it, pick cleaning and transform steps, then run the
+      <p class="settings-hint">Paste CSV data (rows of text from a spreadsheet), preview it, pick cleaning steps, then run the
         analysis. Large datasets ask for confirmation before an expensive run starts.</p>
       <div class="data-form">
         <label>Dataset name <input id="daName" type="text" class="provider-key-input" value="Untitled dataset" maxlength="120"></label>

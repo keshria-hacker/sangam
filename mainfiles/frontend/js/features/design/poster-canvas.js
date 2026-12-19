@@ -663,7 +663,7 @@ export async function renderPosterSection(bodyEl) {
   function swatchRow(current, attr) {
     return palette().map(([label, hex]) => `
       <button type="button" class="poster-swatch${hex === current ? ' is-current' : ''}"
-              ${attr}="${hex}" title="${label} ${hex}" aria-label="${label} colour ${hex}"
+              ${attr}="${hex}" aria-pressed="${hex === current}" title="${label} ${hex}" aria-label="${label} colour ${hex}"
               style="background:${hex}"></button>`).join('');
   }
 
@@ -851,6 +851,10 @@ export async function renderPosterSection(bodyEl) {
     box.querySelectorAll('[data-prop-colour]').forEach((btn) => {
       btn.addEventListener('click', () => update(colourField, btn.dataset.propColour));
     });
+    // FIX27-C: word/fill swatches join the page-colour row as one
+    // roving Tab stop; the current colour is aria-pressed, not
+    // only a ring sighted users can see.
+    syncRovingTabStops(box, '[data-prop-colour]');
     box.querySelector('[data-prop-colour-custom]')?.addEventListener('change', (e) => {
       update(colourField, e.target.value.toUpperCase());
     });

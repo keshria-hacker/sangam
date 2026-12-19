@@ -459,7 +459,7 @@ export async function renderDoctor(bodyEl, { focusRecheck = false } = {}) {
         <button type="button" class="btn-secondary" data-doctor-recheck>
           <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Check again
         </button>
-        <button type="button" class="btn-secondary" id="docReviewDiag" aria-haspopup="dialog" disabled title="Available once the checks finish">
+        <button type="button" class="btn-secondary" id="docReviewDiag" aria-haspopup="dialog" aria-expanded="false" disabled title="Available once the checks finish">
           <i class="fa-solid fa-clipboard" aria-hidden="true"></i> Review diagnostics
         </button>
         </div>
@@ -600,12 +600,12 @@ function showDiagnostics(trigger, report) {
   dialog.innerHTML = `
     <h2>Diagnostics preview</h2>
     <p class="settings-hint">This report contains version numbers, check results and provider counts.</p>
-    <pre tabindex="0" aria-label="Diagnostics JSON"></pre>
+    <pre tabindex="0" aria-label="Diagnostics report text"></pre>
     <p role="status" class="settings-hint"></p>
     <div class="confirm-actions">
       <button type="button" class="btn-secondary" data-close autofocus>Close</button>
       <button type="button" class="btn-secondary" data-copy>Copy diagnostics</button>
-      <button type="button" class="btn-primary" data-download>Download JSON</button>
+      <button type="button" class="btn-primary" data-download>Download report</button>
     </div>`;
   const text = JSON.stringify(report, null, 2);
   dialog.querySelector('pre').textContent = text;
@@ -626,8 +626,10 @@ function showDiagnostics(trigger, report) {
   });
   dialog.addEventListener('close', () => {
     dialog.remove();
+    trigger.setAttribute('aria-expanded', 'false');
     if (trigger.isConnected) trigger.focus();
   }, { once: true });
   trigger.closest('.doctor-view').append(dialog);
+  trigger.setAttribute('aria-expanded', 'true');
   dialog.showModal();
 }
