@@ -1660,7 +1660,7 @@ function labelMarkup(labels) {
   if (!labels) return '';
   const list = [...(labels.pinned ? ['Pinned'] : []), ...(labels.favorite ? ['Favorite'] : []),
     ...(Array.isArray(labels.tags) ? labels.tags : [])];
-  return list.length ? `<div class="message-labels" aria-label="Message labels">${list.map((tag) =>
+  return list.length ? `<div class="message-labels" role="group" aria-label="Message labels">${list.map((tag) =>
     `<span>${escapeHtml(String(tag))}</span>`).join('')}</div>` : '';
 }
 

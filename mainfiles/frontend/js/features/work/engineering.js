@@ -206,7 +206,7 @@ export async function renderEngineeringPage(bodyEl) {
         <button type="submit" class="btn-secondary btn-sm" aria-label="Write handoff">Write handoff</button>
       </form>
       <p id="handoffStatus" class="settings-hint" role="status"></p>
-      <pre id="handoffPreview" class="lib-skill-md" aria-label="Handoff preview"></pre>
+      <pre role="region" id="handoffPreview" class="lib-skill-md" tabindex="0" aria-label="Handoff preview"></pre>
       </div>
     </section>`;
 
@@ -276,7 +276,7 @@ export async function renderEngineeringPage(bodyEl) {
                 <strong>${escapeHtml(s.stage)}</strong>
                 ${s.verdict ? `<span class="lib-kind">${escapeHtml(s.verdict)}</span>` : ''}
                 <span class="settings-hint">${escapeHtml(s.source || '')}</span>
-                <pre class="lib-skill-md">${escapeHtml((s.artifact || '').slice(0, 1000))}</pre>
+                <pre class="lib-skill-md" tabindex="0" role="region" aria-label="Stage artifact">${escapeHtml((s.artifact || '').slice(0, 1000))}</pre>
               </div>`).join('') || '<p class="settings-hint">No stages yet.</p>'}
           </div>
           ${p.next_stage ? `
@@ -545,7 +545,7 @@ export async function renderEngineeringPage(bodyEl) {
           <p class="lib-desc">${(s.artifacts || []).map((a) => escapeHtml(a.title)).join(' · ') || 'No published artifacts.'}</p>
           ${s.pipeline_id ? `
           <button type="button" class="btn-secondary btn-sm" data-converge="${escapeHtml(s.pipeline_id)}" aria-label="Run convergence check">Run convergence check</button>
-          <pre class="lib-skill-md" data-converge-report aria-label="Convergence report"></pre>` : ''}
+          <pre role="region" class="lib-skill-md" data-converge-report tabindex="0" aria-label="Convergence report"></pre>` : ''}
         </div>`;
       }).join('') || '<p class="settings-hint">No specs in this project yet.</p>';
       await loadBugs();

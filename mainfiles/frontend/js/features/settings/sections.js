@@ -1010,7 +1010,7 @@ export function renderQualityPreview(container) {
         const what = (data.what_changed || []).map((change) => `<li>${escapeHtml(change.pattern)} “${escapeHtml(change.before)}” → “${escapeHtml(change.after || '(removed)')}”</li>`).join('');
         const changed = cleaned !== text;
         out.innerHTML = changed
-          ? `<h4>Preview</h4><pre class="lib-skill-md" tabindex="0" aria-label="Preview text">${escapeHtml(cleaned)}</pre>${what ? `<h4>Suggested changes</h4><ul>${what}</ul>` : ''}`
+          ? `<h4>Preview</h4><pre role="region" class="lib-skill-md" tabindex="0" aria-label="Preview text">${escapeHtml(cleaned)}</pre>${what ? `<h4>Suggested changes</h4><ul>${what}</ul>` : ''}`
           : '';
         status.textContent = changed ? 'Preview ready.' : 'No edits suggested.';
       }

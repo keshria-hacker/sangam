@@ -299,6 +299,9 @@ export async function renderFilesWorkspace(body) {
     const viewUrl = `${getApiBaseUrl()}/files/${encodeURIComponent(file.id)}/view`;
     const preview = document.createElement('pre');
     preview.className = 'lib-skill-md';
+    preview.tabIndex = 0;
+    preview.setAttribute('role', 'region');
+    preview.setAttribute('aria-label', 'File preview text');
     preview.hidden = true;
     const viewer = document.createElement('div');
     viewer.hidden = true;

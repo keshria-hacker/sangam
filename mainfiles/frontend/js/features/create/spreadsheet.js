@@ -435,7 +435,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       <div class="sheet-scroll">
         <table class="sheet-grid" role="grid" aria-label="Spreadsheet grid"></table>
       </div>
-      <div class="sheet-charts" aria-label="Charts"></div>
+      <div class="sheet-charts" role="group" aria-label="Charts"></div>
       <div class="sheet-more" hidden>
         <button type="button" class="btn-secondary btn-sm" data-sheet-act="more-rows">Show more rows</button>
       </div>
@@ -1320,7 +1320,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
           ${styleParts.length ? `style="${styleParts.join(';')}"` : ''}
           ${cellTitle ? `title="${escapeHtml(cellTitle)}"` : ''}
           tabindex="${active ? '0' : '-1'}">
-          <span class="sheet-cell-text${numeric && !merge ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}${spilled ? ' sheet-spill' : ''}">${cond.icon ? iconSvg(cond.icon) : ''}${hideValue ? '' : escapeHtml(text)}${cell?.note ? ' <span aria-label="has a note">•</span>' : ''}</span>
+          <span class="sheet-cell-text${numeric && !merge ? ' sheet-num' : ''}${isError ? ' sheet-error' : ''}${spilled ? ' sheet-spill' : ''}">${cond.icon ? iconSvg(cond.icon) : ''}${hideValue ? '' : escapeHtml(text)}${cell?.note ? ' <span role="img" aria-label="has a note">•</span>' : ''}</span>
           ${active && !readOnly ? '<span class="sheet-fill-handle" title="Drag to fill" aria-hidden="true"></span>' : ''}
         </td>`;
       }

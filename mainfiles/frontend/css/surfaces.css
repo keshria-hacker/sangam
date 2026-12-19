@@ -587,6 +587,12 @@
    half line. */
 .lib-template-body{font-family:var(--font-mono); font-size:var(--text-xs); line-height:1.55; color:var(--text-secondary); background:var(--bg-elevated); border-radius:var(--radius-xs); padding:var(--space-4); margin:0; white-space:pre-wrap; max-height:calc(6 * 1.55em + 2 * var(--space-4)); overflow:hidden;
   mask-image:linear-gradient(180deg, black calc(100% - 24px), transparent);}
+/* FIX38-C: .lib-tools pre / .library [data-results] pre (higher
+   specificity) silently turned this faded 6-line preview into a
+   scrollable region (measured 165px of content in a 128px box at
+   390px) that keyboard users could not scroll — it has no tabindex,
+   by design it is a preview. Restore the intended hidden overflow. */
+.tool-tab-body pre.lib-template-body{overflow:hidden;}
 .lib-grid>.settings-hint{grid-column:1 / -1;}
 .lib-draft{border-style:dashed;}
 
