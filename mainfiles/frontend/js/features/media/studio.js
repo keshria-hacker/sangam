@@ -30,24 +30,24 @@ export async function renderStudioSection(container) {
   container.innerHTML = `
     <div class="studio-panel sg-lane">
       <section class="sg-panel sg-prompt-panel" aria-labelledby="studioJobsTitle">
-      <div class="sg-panel-head"><h3 class="sg-panel-title" id="studioJobsTitle">New pipeline job</h3></div>
-      <textarea id="studioText" class="sg-prompt-box" rows="4" aria-label="Pipeline script or prompt"
+      <div class="sg-panel-head"><h3 class="sg-panel-title" id="studioJobsTitle">Make voice, image or audiobook</h3></div>
+      <textarea id="studioText" class="sg-prompt-box" rows="4" aria-label="Words to turn into voice, image or audiobook"
         placeholder="Describe it — text to voice, an image prompt, or audiobook text…"></textarea>
       <div class="sg-prompt-row">
-        <select id="studioKind" class="provider-key-input" aria-label="Pipeline job kind">
+        <select id="studioKind" class="provider-key-input" aria-label="What to make">
           <option value="tts">Voice a script</option>
           <option value="image">Image</option>
           <option value="audiobook">Audiobook</option>
         </select>
         <label class="kn-toggle"><input type="checkbox" id="studioCheckpoint">
           Pause for approval between steps</label>
-        <button class="btn-primary" id="studioCreate">Create pipeline job</button>
+        <button class="btn-primary" id="studioCreate">Start creating</button>
       </div>
       <p class="settings-hint">Stages run in order. No voice cloning or face identity.</p>
       </section>
-      <section class="sg-panel" aria-label="Pipeline gallery">
+      <section class="sg-panel" aria-label="Your creations">
         <div class="sg-panel-head"><h3 class="sg-panel-title">Gallery</h3></div>
-        <div id="studioJobs" class="sg-gallery"><p class="settings-hint">Loading pipeline jobs…</p></div>
+        <div id="studioJobs" class="sg-gallery"><p class="settings-hint">Loading your creations…</p></div>
       </section>
       <details class="sg-panel sg-panel-collapse">
       <summary id="studioDiagramTitle">Diagram check</summary>
@@ -67,10 +67,11 @@ export async function renderStudioSection(container) {
           placeholder='{"segments": [{"start": 0, "end": 2.5, "text": "Hello"}], "script": "Hello"}'></textarea>
         <button class="btn-secondary btn-sm" id="studioDubBtn">Build subtitles</button>
         <div class="sg-prompt-row">
-          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="srt" disabled title="Build subtitles first">Download .srt</button>
-          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="vtt" disabled title="Build subtitles first">Download .vtt</button>
-          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="ass" disabled title="Build subtitles first">Download .ass</button>
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="srt" disabled title="Build subtitles first" aria-describedby="studioDubHint">Download .srt</button>
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="vtt" disabled title="Build subtitles first" aria-describedby="studioDubHint">Download .vtt</button>
+          <button class="btn-secondary btn-sm" type="button" data-subtitle-download="ass" disabled title="Build subtitles first" aria-describedby="studioDubHint">Download .ass</button>
         </div>
+        <p class="settings-hint" id="studioDubHint">Build subtitles first — the download buttons turn on after.</p>
         <pre id="studioDubOut" class="settings-hint" role="status"></pre>
       </div>
       </details>
@@ -86,15 +87,15 @@ export async function renderStudioSection(container) {
           <option value="video">Video</option>
           <option value="music">Music</option>
         </select>
-        <input id="genModel" class="provider-key-input" type="text" aria-label="Provider model (optional)"
+        <input id="genModel" class="provider-key-input" type="text" aria-label="Model name (optional)"
           placeholder="Model (optional)">
-        <input id="genBaseUrl" class="provider-key-input" type="url" aria-label="Provider base URL (optional)"
-          placeholder="Provider base URL (optional)">
+        <input id="genBaseUrl" class="provider-key-input" type="url" aria-label="Service address (optional)"
+          placeholder="Service address (optional)">
         <input id="genKey" class="provider-key-input" type="password" autocomplete="off"
-          aria-label="Your provider API key" placeholder="Your provider API key">
+          aria-label="Your API key" placeholder="Your API key">
         <button class="btn-primary" id="genCreate" aria-label="Generate video or music">Generate</button>
       </div>
-      <p class="settings-hint">Your key is used for this job only and is never stored — so retrying a failed job needs the key entered again. Generation happens at your provider and can take minutes; the job keeps running if you leave this tab.</p>
+      <p class="settings-hint">Your key is used for this job only and is never stored — so retrying a failed job needs the key entered again. Generation happens at the service you picked and can take minutes; the job keeps running if you leave this tab.</p>
       <div id="genResult" role="status"></div>
       </section>
     </div>`;
@@ -230,7 +231,7 @@ export async function renderStudioSection(container) {
       });
       const data = await res.json();
       if (!container.isConnected) return;
-      showToast({ type: 'success', title: `Pipeline job ${data.id} created (${data.status})` });
+      showToast({ type: 'success', title: `Creation ${data.id} started (${data.status})` });
       // SG-0010: the job keeps running after the 202 — watch it until
       // a terminal state so the tab's close warning survives submit.
       if (data.id) { watchedJobs.add(data.id); syncPendingMarker(); watchPipelineJob(data.id); }
@@ -277,6 +278,10 @@ export async function renderStudioSection(container) {
     }
     subtitles.textContent = current ? builtSubtitleOutput
       : `These subtitles are for the earlier words — build again before downloading.\n${builtSubtitleOutput}`;
+    const hint = select('#studioDubHint');
+    if (hint) hint.textContent = current
+      ? 'Subtitles are built — pick a format to download.'
+      : 'These subtitles are for the earlier words — build again to turn downloads back on.';
   });
   for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
     btn.addEventListener('click', () => {
@@ -304,6 +309,8 @@ export async function renderStudioSection(container) {
       builtSubtitleSource = source;
       builtSubtitleOutput = `SRT:\n${data.srt}\nVTT:\n${data.vtt}\nASS:\n${data.ass || ''}`;
       subtitles.textContent = builtSubtitleOutput;
+      const hint = select('#studioDubHint');
+      if (hint) hint.textContent = 'Subtitles are built — pick a format to download.';
     },
   });
 
@@ -315,7 +322,7 @@ export async function renderStudioSection(container) {
       const staged = (data.jobs || []).filter((j) => j.input && j.input.pipeline);
       jobs.dataset.hasJobs = staged.length ? '1' : '';
       if (!staged.length) {
-        jobs.innerHTML = '<p class="settings-hint">No pipeline jobs yet — create one above.</p>';
+        jobs.innerHTML = '<p class="settings-hint">No creations yet — start one above.</p>';
         return;
       }
       jobs.innerHTML = staged.map((j) => `
@@ -340,7 +347,7 @@ export async function renderStudioSection(container) {
           try {
             const data = await (await apiPost(`/media-jobs/${encodeURIComponent(id)}/retry`, {})).json();
             if (!container.isConnected) return;
-            showToast({ type: 'success', title: `Pipeline job retried — new job ${data.id}` });
+            showToast({ type: 'success', title: `Creation retried — new creation ${data.id}` });
             // SG-0010: the retried job keeps running — watch it until
             // a terminal state, as after create.
             if (data.id && !watchedJobs.has(data.id)) {
@@ -359,7 +366,7 @@ export async function renderStudioSection(container) {
           try {
             await apiPost(`/media-jobs/${encodeURIComponent(id)}/approve`, {});
             if (!container.isConnected) return;
-            showToast({ type: 'success', title: 'Approved — pipeline continues' });
+            showToast({ type: 'success', title: 'Approved — it continues' });
             // SG-0010: the approved job keeps running — watch it until
             // a terminal state, as after create.
             if (!watchedJobs.has(id)) { watchedJobs.add(id); syncPendingMarker(); watchPipelineJob(id); }
@@ -379,7 +386,7 @@ export async function renderStudioSection(container) {
       note.dataset.studioJobsNote = '';
       note.textContent = jobs.dataset.hasJobs
         ? 'Could not refresh — the jobs below may be out of date. '
-        : 'Could not load pipeline jobs. ';
+        : 'Could not load your creations. ';
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'btn-secondary btn-sm';

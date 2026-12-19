@@ -1739,3 +1739,21 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
   box-shadow:0 0 0 2px var(--bg-base),0 0 0 4px var(--accent);
   border-color:var(--accent);}
 .approval-strip-actions [data-strip-decide="deny"]{margin-inline-start:var(--space-2);}
+
+/* FIX49-C phone screens (measured 320px): calendar day buttons were
+   44px wide inside 37px cells, overlapping both neighbours so a tap
+   near an edge opened the wrong day; Connection-check fix buttons
+   ran off-screen (right edge 335/384px) because .doc-check never
+   wrapped; Design "Comfortable" segments truncated (80px box, 91px
+   text) in four rows. Day buttons take their whole cell (height
+   stays 44), check rows wrap with the fix button on its own line,
+   segments size to their word and wrap as a group. */
+@media (max-width:480px){
+  .calendar-grid,.calendar-weekdays{gap:var(--space-1);}
+  .calendar-daynum{min-width:0;width:calc(100% + 2*var(--space-1));
+    margin-inline:calc(-1*var(--space-1));}
+  .doc-check{flex-wrap:wrap;}
+  .doc-check-body{flex:1 1 10rem;min-width:0;}
+  .doc-fix{margin-inline-start:auto;}
+  .design-control .sg-segment{flex:1 1 auto;padding-inline:var(--space-3);}
+}

@@ -11751,10 +11751,10 @@ def verify_studio_pipeline_job_close(page, url):
         section = page.locator('[data-media-host="pipeline"]')
         # D-POL-5 (R-20): the pipeline form sits above the jobs list now —
         # no longer hidden in a collapsed <details>.
-        expect(body.get_by_role('button', name='Create pipeline job')).to_be_visible()
+        expect(body.get_by_role('button', name='Start creating')).to_be_visible()
         body.get_by_role('textbox', name='Pipeline script or prompt').fill('Hello pipeline')
         with page.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/media-jobs')):
-            body.get_by_role('button', name='Create pipeline job').click()
+            body.get_by_role('button', name='Start creating').click()
         expect(section).to_have_attribute('data-workspace-pending-action', '')
         # The job is still running server-side after the 202, so the
         # pending marker must survive the submit, not just the POST.
@@ -12351,8 +12351,8 @@ def verify_no_duplicate_nav_destinations(page, url):
     page.evaluate("(id) => window.tabs.openToolTab(id)", 'create.studio')
     studio_body = page.locator('#tabbody-tool-create')
     # D-POL-5 (R-20): the pipeline form is visible without opening a disclosure.
-    expect(studio_body.get_by_role('button', name='Create pipeline job')).to_be_visible()
-    assert studio_body.get_by_role('button', name='Create pipeline job').count() == 1
+    expect(studio_body.get_by_role('button', name='Start creating')).to_be_visible()
+    assert studio_body.get_by_role('button', name='Start creating').count() == 1
     # P7-UI-2: diagram/subtitle tools sit in collapsed <details>, so
     # role queries (accessibility tree) exclude them; count by id.
     assert studio_body.locator('#studioValidate').count() == 1
@@ -16815,7 +16815,7 @@ def main():
                 subtitles = studio.get_by_role('textbox', name='Timed subtitle segments and script')
                 subtitles.fill('Unfinished subtitle source')
                 with page.expect_request(lambda request: request.method == 'POST' and request.url.endswith('/media-jobs')):
-                    studio.get_by_role('button', name='Create pipeline job').click()
+                    studio.get_by_role('button', name='Start creating').click()
                 expect(studio).to_have_attribute('data-workspace-pending-action', '')
                 payload = pipeline_requests[0].request.post_data_json
                 assert payload['pipeline']['stages'][0]['checkpoint_required'] is True
@@ -16826,7 +16826,7 @@ def main():
                 create.locator('[data-createsub="media"]').click()
                 expect(script).to_have_value('Keep a newer script')
                 expect(subtitles).to_have_value('Unfinished subtitle source')
-                expect(studio.get_by_role('button', name='Create pipeline job')).to_be_enabled()
+                expect(studio.get_by_role('button', name='Start creating')).to_be_enabled()
                 expect(create.locator('[data-workspace-draft="true"]')).to_have_count(2)
                 # REF-9 (D-REF-20): the workspace-close confirm is the
                 # styled overlay — Cancel keeps the tab, Close closes it.

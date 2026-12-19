@@ -20,8 +20,8 @@ BACKEND = (ROOT / "mainfiles/backend/schema_migration.py").read_text(encoding="u
 
 
 def test_studio_gallery_never_fake_empty_or_wiped():
-    # Loading is named, not "No pipeline jobs yet" before the answer.
-    assert "Loading pipeline jobs" in STUDIO
+    # Loading is named, not "No creations yet" before the answer.
+    assert "Loading your creations" in STUDIO
     # A failed refresh keeps shown jobs, labelled, with retry in place.
     assert "may be out of date" in STUDIO
     assert "data-studio-jobs-retry" in STUDIO

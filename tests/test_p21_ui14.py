@@ -51,7 +51,7 @@ def test_loading_only_selects_disabled_until_options_arrive():
     assert "select.disabled = !agents.length" in hub
     assert "modelSelect.disabled = !models.length" in hub
     poster = _read("js/features/design/poster-canvas.js")
-    assert 'data-poster-open-list aria-label="Saved posters" disabled aria-busy="true"' in poster
+    assert 'data-poster-open-list disabled aria-busy="true"' in poster
     assert "select.disabled = !posters.length" in poster
     image = _read("js/features/image/image.js")
     assert 'aria-label="Style" disabled aria-busy="true"' in image

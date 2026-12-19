@@ -68,7 +68,7 @@ export async function renderEmailPage(bodyEl) {
       <div class="email-toolbar">
         <h3 class="email-title">Email</h3>
         <div class="email-nav">
-          <select data-email-account aria-label="Account"></select>
+          <select data-email-account aria-label="Account: no account connected"></select>
           <button type="button" class="btn-secondary btn-sm" data-email="sync">Get new mail</button>
           <button type="button" class="btn-secondary btn-sm" data-email="triage-all" title="Sort your inbox into urgent, action needed, money, travel and more">Sort inbox</button>
           <button type="button" class="btn-primary btn-sm" data-email="compose">Compose</button>
@@ -81,7 +81,7 @@ export async function renderEmailPage(bodyEl) {
       <div class="email-layout">
         <section class="email-list-panel" aria-label="Messages">
           <div class="email-filters">
-            <select data-email-folder aria-label="Folder"></select>
+            <select data-email-folder aria-label="Folder: INBOX"></select>
             <input type="search" data-email-q placeholder="Search mail by sender, subject or words…"
               aria-label="Search mail">
             <button type="button" class="btn-secondary btn-sm" data-email="server-search"
@@ -172,6 +172,10 @@ export async function renderEmailPage(bodyEl) {
     // words ride in its title; with no account the reader must not
     // say "Select a message" when there is nothing to select.
     accountSel.title = accountSel.selectedOptions[0]?.textContent || '';
+    // FIX49-C: the name carries the visible value, so voice control
+    // ("click No account connected") and screen readers agree.
+    accountSel.setAttribute('aria-label',
+      `Account: ${accountSel.selectedOptions[0]?.textContent || 'none'}`);
     // FIX45-C: with no account this select stayed enabled showing
     // only "No account connected" — a control that opens to
     // nothing. Poster/Agent pickers already disable theirs.
@@ -209,6 +213,7 @@ export async function renderEmailPage(bodyEl) {
           ${f.folder === state.folder ? 'selected' : ''}>${
           escapeHtml(f.folder)} (${f.count}${f.unread ? `, ${f.unread} unread` : ''})</option>`).join('')
       : '<option value="INBOX">INBOX</option>';
+    $('[data-email-folder]').setAttribute('aria-label', `Folder: ${state.folder}`);
   }
 
   // P12-CAPABILITY: the list used to stop at the newest 50 with no
@@ -991,6 +996,7 @@ export async function renderEmailPage(bodyEl) {
   });
   $('[data-email-folder]').addEventListener('change', async (e) => {
     state.folder = e.target.value;
+    e.target.setAttribute('aria-label', `Folder: ${state.folder}`);
     clearReader();
     await loadMessages();
   });

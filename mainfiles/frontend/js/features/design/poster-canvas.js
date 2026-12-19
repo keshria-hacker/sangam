@@ -334,7 +334,7 @@ export async function renderPosterSection(bodyEl) {
       </div>
       <div class="poster-open-row">
         <label class="poster-field">Open a saved poster
-          <select class="provider-key-input" data-poster-open-list aria-label="Saved posters" disabled aria-busy="true" title="Loading your saved posters…">
+          <select class="provider-key-input" data-poster-open-list disabled aria-busy="true" title="Loading your saved posters…">
             <option value="">Loading…</option>
           </select>
         </label>
