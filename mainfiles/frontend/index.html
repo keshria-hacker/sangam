@@ -465,14 +465,15 @@ if (location.protocol === 'file:') {
           <input type="file" id="fileInput" multiple hidden
             accept=".pdf,.docx,.txt,.csv,.xlsx,.pptx,.odt,.ods,.odp,.json,.html,.xml,.py,.java,.js,.c,.cpp,.cs,.go,.rs,.php,.sql,.r">
 
-          <button type="button" class="pill-control composer-more-btn" id="composerMoreBtn" aria-expanded="false" aria-controls="composerMore" title="More message options — sources, background, temporary chat, activity and cost estimate">
-            <span>More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
-          </button>
+          <!-- FIX45-A: Format+More+mic+Send right cluster. -->
           <div class="composer-meta">
             <span class="composer-provider" id="chatProviderNotice" hidden></span>
             <span class="composer-usage" title="Requests counted by Sangam in the last hour, against each provider's hourly cap"><span class="approval-strip-pill" data-plan-pill hidden></span></span>
             <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog" hidden>~0 tokens</button>
           </div>
+          <button type="button" class="pill-control composer-more-btn" id="composerMoreBtn" aria-expanded="false" aria-controls="composerMore" title="More message options — sources, background, temporary chat, activity and cost estimate">
+            <span>More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+          </button>
           <button type="button" class="icon-btn hidden" id="micBtn" title="Dictate (speech to text)" aria-label="Dictate message" data-i18n-aria="dictate">
             <i class="fa-solid fa-microphone" aria-hidden="true"></i>
           </button>

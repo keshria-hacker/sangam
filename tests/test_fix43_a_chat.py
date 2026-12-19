@@ -97,9 +97,10 @@ def test_code_toolbar_quiet_and_open_in_documents_works():
 
 
 def test_table_header_names_itself():
+    # FIX45-A: the Table word-strip left; icon actions name themselves.
     assert "table-controls" in MD
-    assert "tableLabel.textContent = 'Table'" in MD
-    assert "controls.append(tableLabel);" in MD
+    assert "iconButton('Copy table', 'fa-copy'" in MD
+    assert "iconButton('Download CSV', 'fa-download'" in MD
 
 
 def test_suggestion_chips_relevant_or_none():

@@ -100,14 +100,16 @@ def test_more_menu_compact_grouped_counters_out():
     the screen. It is now a compact grouped menu floating above the
     composer; usage/token counters live in the quiet meta line."""
     html = _read("index.html")
+    # FIX45-A: meta sits before the More button (right cluster), so
+    # the panel slice ends at the workspace template, not the meta.
     more = html[html.index('id="composerMore"'):]
-    panel = more[:more.index('class="composer-meta"')]
+    panel = more[:more.index('<template id="chatWorkspaceTemplate">')]
     assert "composer-more-group" in panel
     assert "Next reply" in panel and "This chat" in panel
     assert 'id="tokenCounter"' not in panel
     assert "data-plan-pill" not in panel
     assert 'id="chatProviderNotice"' not in panel
-    assert 'id="tokenCounter"' in more  # still present, in meta line
+    assert 'id="tokenCounter"' in html  # still present, in meta line
     assert ".composer-more{position:absolute" in CSS
     assert "grid-template-columns:1fr 1fr" in CSS
     assert ".composer-meta{" in CSS
