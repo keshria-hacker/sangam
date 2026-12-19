@@ -115,6 +115,22 @@ async def true_dub(payload: DubIn, user=Depends(get_current_user)):
         raise HTTPException(status_code=422, detail=errs[0]["message"])
     segments = payload.segments
     if payload.turns:
+        # FIX42-C: wrong-shape turns crashed label_segments
+        # (str compared with float) — plain 422, like segments.
+        import math
+
+        for turn in payload.turns:
+            start = turn.get("start", 0.0)
+            end = turn.get("end", float("inf"))
+            if isinstance(start, bool) or isinstance(end, bool) \
+                    or not isinstance(start, (int, float)) \
+                    or not isinstance(end, (int, float)) \
+                    or math.isnan(start) or math.isnan(end) \
+                    or not isinstance(turn.get("speaker"), str):
+                raise HTTPException(
+                    status_code=422,
+                    detail="each turn needs numeric start/end "
+                           "and a speaker name as text")
         segments = label_segments(segments, payload.turns)
     fitted = fit_script_to_segments(segments, payload.script or "")
     return {"segments": fitted, "srt": render_srt(fitted),
@@ -159,8 +175,12 @@ async def audiobook_endpoint(payload: AudiobookIn, user=Depends(get_current_user
     _require_voice()
     if not (payload.text or "").strip() and not payload.chapters:
         raise HTTPException(status_code=422, detail="audiobook needs text or chapters")
-    return audiobook_plan(payload.text or "", seed=payload.seed,
-                          chapters=payload.chapters)
+    try:
+        return audiobook_plan(payload.text or "", seed=payload.seed,
+                              chapters=payload.chapters)
+    except ValueError as exc:
+        # FIX42-C: wrong-shape chapters are a plain 422, not 500.
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------- diagrams

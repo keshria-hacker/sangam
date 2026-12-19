@@ -475,7 +475,30 @@ def is_sensitive_tool(tool: str | None) -> bool:
             "consenttreatment", "refusetreatment",
             "livingwill", "powerofattorney",
             "mortgageproperty", "forecloseproperty",
-            "evicttenant", "recallproduct", "altertable")):
+            "evicttenant", "recallproduct", "altertable",
+            # FIX42-C: verify KYC / clone or train a voice
+            # (record_voice capture) / generate or render a
+            # video (engine spend, generate_image twin) /
+            # update a package (install twin) / fill a form /
+            # make a reservation or rent a house (book twins) /
+            # notarize or file a patent / issue an invoice
+            # (create_invoice twin) / request money / set or
+            # change a budget or limit / update or verify a
+            # phone / make a moderator / report or hide
+            # content / sync files or calendar / import a
+            # calendar tokenised to no sensitive token. Join/
+            # leave a meeting, read/write a file, open a
+            # browser, add to cart and add a calendar event
+            # stay voice-approvable.
+            "verifykyc", "submitkyc", "clonevoice",
+            "trainvoice", "recordvoice", "generatevideo",
+            "rendervideo", "updatepackage", "fillform",
+            "makereservation", "renthouse", "notarizedocument",
+            "filepatent", "issueinvoice", "requestmoney",
+            "setbudget", "changelimit", "raiselimit",
+            "lowerlimit", "updatephone", "verifyphone",
+            "makemoderator", "reportcontent", "hidecontent",
+            "syncfiles", "synccalendar", "importcalendar")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",
@@ -612,6 +635,17 @@ _APPROVE = frozenset({
     "sahi hai karo", "permission hai",
     "meri permission hai", "ijazat hai", "haan ijazat hai",
     "manzoori hai", "haan manzoor hai", "thik hai", "pakka",
+    # FIX42-C: equally clear Hinglish/paired forms decided
+    # nothing. Mixed or hedged forms ("yes no", "yes wait",
+    # "hold on yes", "haan nahi") still decide nothing.
+    "yes do that please", "okay please do it",
+    "haan theek hai", "theek hai please karo",
+    "bilkul theek hai", "yes kar do", "ok kar do",
+    "please kar do", "kar do na", "haan kar do na",
+    "yes please karo", "okay karo please", "sure karo",
+    "definitely karo", "go ahead karo", "allow karo",
+    "approve karo", "confirm karo", "haan confirm",
+    "yes confirm karo",
 })
 _DENY = frozenset({
     "no", "nope", "deny", "denied", "stop", "cancel", "do not",
@@ -670,6 +704,11 @@ _DENY = frozenset({
     "nahi manzoori", "ijazat nahi", "permission nahi hai",
     "manzoor nahi hai", "cancel kar do please",
     "reject kar do please",
+    # FIX42-C: equally clear Hinglish forms decided nothing.
+    "no mat karo", "nahi mat karo please", "cancel karo",
+    "band kar do please", "ruk jao na", "nahi chahiye na",
+    "mat karo na", "no cancel karo", "reject karo",
+    "deny karo",
 })
 
 

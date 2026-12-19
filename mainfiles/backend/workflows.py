@@ -5689,6 +5689,9 @@ _SECRET_KEY_RE = re.compile(
     r"mac[_-]?address|device[_-]?serial|"
     r"(?:vin|chassis|engine|vehicle)[_-]?number|"
     r"licen[cs]e[_-]?plate|"
+    # FIX42-C: cert_pem/private_pem rode through the bundle
+    # key check (the tray/undo pem segment knew them).
+    r"(?<![A-Za-z])pem(?![A-Za-z])|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a

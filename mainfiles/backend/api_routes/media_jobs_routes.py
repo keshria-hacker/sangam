@@ -1089,24 +1089,55 @@ def _validate_motion_payload(payload: MediaJobIn) -> None:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+def _pat_blocked_media_shape(kind: str, pipeline: object) -> str | None:
+    """FIX42-C: media-job shapes a PAT must not start (create and
+    retry share this, the fetch_url FIX33-D/FIX35-D precedent).
+
+    fetch_url runs the downloader subprocess; motion executes
+    caller scene code in a subprocess (the code-run precedent);
+    audiobook voices up to 200 chapters / 200k chars span by
+    span and a pipeline runs up to 50 engine stages (the
+    podcast-render / media-graph precedents); video/music
+    generation spends a provider and pairs a caller-chosen
+    provider_base_url with the server env key when no per-job
+    key is sent, so a leaked token could harvest that key at
+    its own server (the FIX9-SEC credential-destination
+    precedent). Single-call kinds (tts/dub/transcribe/image/
+    local_edit/storyboard) stay ordinary admin-lite."""
+    if kind == "fetch_url":
+        return ("An API token cannot save media from a "
+                "link — the owner does that in a signed-in "
+                "session.")
+    if kind == "motion":
+        return ("An API token cannot render a motion scene — "
+                "the owner does that in a signed-in session.")
+    if kind == "audiobook":
+        return ("An API token cannot render an audiobook — "
+                "the owner does that in a signed-in session.")
+    if kind in ("video", "music"):
+        return ("An API token cannot start video or music "
+                "generation — the owner does that in a "
+                "signed-in session.")
+    if pipeline:
+        return ("An API token cannot run a media pipeline — "
+                "the owner does that in a signed-in session.")
+    return None
+
+
 @router.post("/media-jobs", status_code=202)
 async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTasks,
                            request: Request,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
-    # FIX33-D: fetch_url runs the downloader subprocess against
-    # an arbitrary URL into the owner's media (the knowledge
-    # crawl precedent) — session-only for a PAT; other media
-    # kinds stay ordinary admin-lite.
-    if payload.kind == "fetch_url":
+    # FIX33-D/FIX42-C: session-only media shapes for a PAT
+    # (see _pat_blocked_media_shape); other media kinds stay
+    # ordinary admin-lite.
+    blocked = _pat_blocked_media_shape(payload.kind, payload.pipeline)
+    if blocked:
         from ..account_security import request_is_pat
 
         if request_is_pat(request):
-            raise HTTPException(
-                status_code=403,
-                detail="An API token cannot save media from a "
-                       "link — the owner does that in a signed-in "
-                       "session.")
+            raise HTTPException(status_code=403, detail=blocked)
     _validate_job_bounds(payload)
     if payload.kind not in JOB_KINDS:
         raise HTTPException(status_code=422, detail=f"Unknown media job kind: {payload.kind}")
@@ -1546,19 +1577,21 @@ async def retry_media_job(job_id: str, background_tasks: BackgroundTasks,
         raise HTTPException(status_code=404, detail="Media job not found")
     if job.status not in ("failed", "cancelled"):
         raise HTTPException(status_code=409, detail=f"Job is {job.status}, cannot retry")
-    # FIX35-D: the create guard (FIX33-D) made fetch_url
-    # session-only for a PAT, but retry re-ran the same
-    # downloader subprocess with the stored URL — the same door
-    # under another name. Other kinds stay ordinary admin-lite.
-    if job.kind == "fetch_url" and request is not None:
-        from ..account_security import request_is_pat
+    # FIX35-D/FIX42-C: the create guard made these shapes
+    # session-only for a PAT, but retry re-ran the same work
+    # from the stored input — the same door under another
+    # name. Other kinds stay ordinary admin-lite.
+    if request is not None:
+        stored = loads_or(job.input_json, {})
+        blocked = _pat_blocked_media_shape(
+            job.kind,
+            stored.get("pipeline") if isinstance(stored, dict)
+            else None)
+        if blocked:
+            from ..account_security import request_is_pat
 
-        if request_is_pat(request):
-            raise HTTPException(
-                status_code=403,
-                detail="An API token cannot save media from a "
-                       "link — the owner does that in a signed-in "
-                       "session.")
+            if request_is_pat(request):
+                raise HTTPException(status_code=403, detail=blocked)
     retry = MediaJob(
         id=f"mj-{uuid.uuid4().hex[:12]}",
         user_id=user.id,

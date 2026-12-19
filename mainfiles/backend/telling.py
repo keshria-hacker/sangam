@@ -158,6 +158,28 @@ def parse_quiet_time(value: Any) -> time | None:
     if not isinstance(value, str):
         return None
     text = value.strip()
+    # FIX42-C: "noon" / "12 noon" / "midnight" / "12 midnight"
+    # and "10 o'clock" / "10 oclock pm" (the instant-reminder
+    # spellings) were refused/corrupt while "12:00"/"00:00"/
+    # "10pm" worked, as were "22h30min", "22:00 hrs" and a
+    # trailing-dot "7am.". Normalise to those spellings;
+    # "13 o'clock" / "25 o'clock pm" stay corrupt downstream.
+    lowered = text.lower().rstrip(".")
+    if lowered in ("noon", "12 noon"):
+        return time(12, 0)
+    if lowered in ("midnight", "12 midnight"):
+        return time(0, 0)
+    oclock = re.match(r"^(\d{1,2})\s*o'?clock\s*([ap]m)?$",
+                      lowered)
+    if oclock:
+        if not 1 <= int(oclock.group(1)) <= 12:
+            return None
+        text = oclock.group(1) + (oclock.group(2) or "")
+    else:
+        text = lowered
+    text = re.sub(r"\s*hrs?$", "", text)
+    if text.endswith(".") and re.search(r"[ap]m\.$", text):
+        text = text[:-1]
     # FIX39-BACKEND: "10 p.m." / "7 a.m." (dotted meridiem),
     # "22h30" / "22h" (h clock) and "22 : 00" (spaced colon)
     # were refused by validate_prefs and read as corrupt (no
@@ -177,7 +199,7 @@ def parse_quiet_time(value: Any) -> time | None:
     # "22h30" and "22:00" worked. Normalise to those
     # spellings; "25-00" / "10-60pm" / "00:30am" stay
     # corrupt downstream.
-    text = re.sub(r"^(\d{1,2})h(\d{2})m?\s*([ap]m)?$",
+    text = re.sub(r"^(\d{1,2})h(\d{2})(?:m|min)?\s*([ap]m)?$",
                   lambda m: f"{m.group(1)}:{m.group(2)}"
                             f"{m.group(3) or ''}",
                   text, flags=re.IGNORECASE)
@@ -533,7 +555,12 @@ async def tell(  # noqa: PLR0913 — one telling's full identity
             # warning, not the hard-cap urgent that followed, and a
             # reminder acked on its due day still goes urgent when a
             # day overdue. Same-importance repeats stay acked.
-            existing.repeat_count = (existing.repeat_count or 1) + 1
+            # FIX42-C: atomic increment — two concurrent
+            # repeat scans both read repeat_count=N and both
+            # wrote N+1, losing a repeat (the escalate claim
+            # already increments in SQL).
+            existing.repeat_count = func.coalesce(
+                TellingEvent.repeat_count, 1) + 1
             existing.updated_at = moment
             # FIX3-CHAT: a repeat scan freshens the words — a calendar
             # telling created at "in 60 minutes" must not still say so
@@ -561,6 +588,10 @@ async def tell(  # noqa: PLR0913 — one telling's full identity
                 existing.deliver_after = _deliver_after(
                     prefs, importance, moment)
             await db.flush()
+            # The atomic increment leaves repeat_count expired;
+            # reload it here so callers reading it do not hit
+            # lazy IO outside the async context.
+            await db.refresh(existing, ["repeat_count"])
         return existing, False, ""
     event = TellingEvent(
         user_id=user_id, source=source, importance=importance,
