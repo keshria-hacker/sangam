@@ -638,10 +638,12 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .agent-thought i{color:var(--accent); margin-top:var(--space-1);}
 .agent-tool{color:var(--text-secondary);}
 .agent-tool code{background:var(--bg-elevated); padding:var(--space-1) var(--space-4); border-radius:var(--radius-xs); font-family:var(--font-mono); font-size:var(--text-meta);}
-.agent-result{border:1px solid var(--border-soft); border-radius:var(--radius-xs); padding:var(--space-3) var(--space-5); background:var(--surface-raised);}
+/* FIX41-D: run output sits transparent on the background (owner
+   order), a hairline separates it — no card box. */
+.agent-result{border-top:1px solid var(--border-soft); padding:var(--space-3) 0; background:transparent;}
 .agent-result summary{cursor:pointer; font-size:var(--text-meta); color:var(--text-secondary);}
 .agent-result pre{margin:var(--space-3) 0 0; font-size:var(--text-xs); white-space:pre-wrap; max-height:200px; overflow-y:auto; color:var(--text-tertiary);}
-.agent-result.agent-error{border-color:var(--danger);}
+.agent-result.agent-error{border-top-color:var(--danger);}
 .agent-error-msg{color:var(--danger); font-size:var(--text-sm);}
 .msg-stopped{color:var(--text-tertiary); font-style:italic;}
 
@@ -651,14 +653,14 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .rl-tool{color:var(--text-secondary); display:flex; gap:var(--space-4); align-items:baseline;}
 .rl-tool code{background:var(--bg-elevated); padding:var(--space-1) var(--space-4); border-radius:var(--radius-xs); font-family:var(--font-mono); font-size:var(--text-meta);}
 .rl-args{color:var(--text-tertiary); font-size:var(--text-xs); font-family:var(--font-mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-.rl-result{border:1px solid var(--border-soft); border-radius:var(--radius-xs); padding:var(--space-4) var(--space-5); background:var(--surface-raised);}
+.rl-result{border-top:1px solid var(--border-soft); padding:var(--space-4) 0; background:transparent;}
 .rl-result summary{cursor:pointer; font-size:var(--text-meta); color:var(--text-secondary);}
 .rl-result pre{margin:var(--space-4) 0 0; font-size:var(--text-xs); white-space:pre-wrap; max-height:300px; overflow-y:auto; color:var(--text-tertiary);}
 /* Q1-CALM: developer depth one click deeper — quiet summary,
    raw record inside. */
 .rl-detail summary{cursor:pointer; font-size:var(--text-meta); color:var(--text-tertiary);}
 .rl-detail pre{margin:var(--space-4) 0 0; font-size:var(--text-xs); white-space:pre-wrap; overflow-wrap:anywhere; max-height:300px; overflow-y:auto; color:var(--text-tertiary);}
-.rl-result.rl-error{border-color:var(--danger);}
+.rl-result.rl-error{border-top-color:var(--danger);}
 .rl-tool-name{font-family:var(--font-mono); color:var(--text-tertiary);}
 .rl-done{color:var(--success); font-weight:500;}
 .rl-usage{color:var(--text-secondary); font-size:var(--text-meta);}
@@ -713,10 +715,10 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .ca-thought{color:var(--text-primary); white-space:pre-wrap;}
 .ca-tool{color:var(--text-secondary);}
 .ca-tool code{background:var(--bg-elevated); padding:var(--space-1) var(--space-4); border-radius:var(--radius-xs); font-family:var(--font-mono); font-size:var(--text-meta);}
-.ca-result{border:1px solid var(--border-soft); border-radius:var(--radius-xs); padding:var(--space-4) var(--space-5); background:var(--surface-raised);}
+.ca-result{border-top:1px solid var(--border-soft); padding:var(--space-4) 0; background:transparent;}
 .ca-result summary{cursor:pointer; font-size:var(--text-meta); color:var(--text-secondary);}
 .ca-result pre{margin:var(--space-4) 0 0; font-size:var(--text-xs); white-space:pre-wrap; max-height:300px; overflow-y:auto; color:var(--text-tertiary);}
-.ca-result.ca-error{border-color:var(--danger);}
+.ca-result.ca-error{border-top-color:var(--danger);}
 .ca-tool-name{font-family:var(--font-mono); color:var(--text-tertiary);}
 .ca-done{color:var(--success); font-weight:500;}
 .ca-error-msg{color:var(--danger);}
@@ -3679,7 +3681,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .skills-detail #chBtn,.skills-detail #cpBtn,.skills-detail #copySkillBtn{background:var(--bg-elevated); border:1px solid var(--border); color:var(--text-primary);}
 .skills-detail #chBtn:hover,.skills-detail #cpBtn:hover,.skills-detail #copySkillBtn:hover{background:var(--bg-hover);}
 .skill-result{margin-top:var(--space-8);}
-.skill-result pre{white-space:pre-wrap; overflow-wrap:anywhere; background:var(--bg-elevated); border-radius:var(--radius-sm); padding:var(--space-5); font-size:var(--text-meta);}
+.skill-result pre{white-space:pre-wrap; overflow-wrap:anywhere; background:transparent; padding:0; margin:var(--space-4) 0 0; font-size:var(--text-meta); line-height:1.6;}
 .loading{display:flex; align-items:center; justify-content:center; height:200px; color:var(--text-tertiary);}
 
 /* ---------- Keyboard Shortcuts Modal ---------- */
@@ -4060,8 +4062,8 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .insp-details dd{margin:0; text-align:end;}
 .insp-job{background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5); margin-bottom:var(--space-4);}
 .insp-job-title{font-weight:600; font-size:var(--text-sm); margin-bottom:var(--space-3);}
-.insp-msg-preview{font-size:var(--text-meta); color:var(--text-secondary); background:var(--bg-elevated);
-  border-radius:var(--radius-xs); padding:var(--space-4); margin-top:var(--space-4); white-space:pre-wrap; overflow-wrap:anywhere;
+.insp-msg-preview{font-size:var(--text-meta); color:var(--text-secondary); background:transparent;
+  padding:var(--space-2) 0; margin-top:var(--space-4); white-space:pre-wrap; overflow-wrap:anywhere;
   max-height:200px; overflow-y:auto;}
 .insp-prov{display:flex; gap:var(--space-4); align-items:flex-start; padding:var(--space-3) 0; border-bottom:1px solid var(--border-soft);}
 .insp-prov:last-child{border-bottom:none;}
@@ -4580,7 +4582,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .writing-panel h4{margin:0 0 var(--space-2);}
 .writing-panel .settings-hint{margin:0 0 var(--space-4);}
 .writing-textarea{width:100%; box-sizing:border-box; font-family:var(--font-mono); font-size:var(--text-sm);}
-.writing-output{white-space:pre-wrap; word-break:break-word; padding:var(--space-4); background:var(--bg-secondary); border:1px solid var(--border-soft); border-radius:var(--radius-sm); font-family:var(--font-mono); font-size:var(--text-sm); margin:var(--space-4) 0 0;}
+/* FIX41-D: writing output was a mono box inside the panel card
+   (same fill, border in border). Output now flows transparent on
+   the panel in reading type; code/BibTeX keep mono via .writing-code. */
+.writing-output{white-space:pre-wrap; word-break:break-word; padding:0; background:transparent; border:none; font:inherit; font-size:var(--text-sm); line-height:1.65; margin:var(--space-4) 0 0;}
+.writing-output.writing-code{font-family:var(--font-mono);}
 .writing-actions{display:flex; gap:var(--space-4); flex-wrap:wrap; align-items:center; margin-top:var(--space-4);}
 .writing-form{display:flex; flex-direction:column; gap:var(--space-4);}
 

@@ -1130,11 +1130,15 @@ export async function renderPosterSection(bodyEl) {
   }
 
   const artworkBox = $('[data-poster-artwork]');
+  // FIX41-D: chalk/oil Krishna twins shared one name (two identical
+  // buttons). Name the medium, as Settings does for welcome artwork.
+  const artworkName = (a) => a.id.endsWith('-chalk') ? `${a.label} — dry chalk`
+    : a.id.endsWith('-oil') ? `${a.label} — oil` : a.label;
   artworkBox.innerHTML = ARTWORK.map((art) => `
     <button type="button" class="poster-artwork" data-poster-art="${escapeHtml(art.id)}"
-            title="${escapeHtml(art.label)}" aria-label="${escapeHtml(art.label)} — add this artwork to the poster">
-      <img src="${artworkUrl(art.id, 320)}" alt="${escapeHtml(art.label)} — hand-drawn chalk artwork" loading="lazy" decoding="async" style="object-position:${art.focal[0]}% ${art.focal[1]}%">
-      <span>${escapeHtml(art.label)}</span>
+            title="${escapeHtml(artworkName(art))}" aria-label="${escapeHtml(artworkName(art))} — add this artwork to the poster">
+      <img src="${artworkUrl(art.id, 320)}" alt="${escapeHtml(artworkName(art))} — hand-drawn chalk artwork" loading="lazy" decoding="async" style="object-position:${art.focal[0]}% ${art.focal[1]}%">
+      <span>${escapeHtml(artworkName(art))}</span>
     </button>`).join('');
   syncRovingTabStops(artworkBox, '[data-poster-art]');
   // P17-UI10: poster toolbars are one Tab stop each, arrows move within.

@@ -785,8 +785,8 @@ function renderTabStrip() {
     // tab supports it (wide screens only — the menu item is gated the
     // same way). (D-REF-16-D): the close button says what closing does.
     const splitHint = supportsSplit(t)
-      ? ' Right-click for tab actions, including "Show beside current tab" to split the view.'
-      : ' Right-click for tab actions.';
+      ? ' Right-click or Shift+F10 for tab actions, including "Show beside current tab" to split the view.'
+      : ' Right-click or Shift+F10 for tab actions.';
     el.title = `Drag to move or use Ctrl+Shift+Arrow.${splitHint}`;
     // FIX7-SCREENS: no aria-haspopup/aria-expanded on the tab itself —
     // aria-expanded is not a tab state, and with aria-controls naming
