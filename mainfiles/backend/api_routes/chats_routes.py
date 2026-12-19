@@ -1849,6 +1849,20 @@ async def delete_chat(chat_id: str, db: AsyncSession = Depends(get_db), current_
     media_ids = (await db.scalars(select(ChatMediaReference.media_id)
         .join(Message, Message.id == ChatMediaReference.message_id)
         .where(Message.chat_id == chat_id).distinct())).all()
+    # FIX23-E2E: journal the delete (chat + messages) like every
+    # other delete — before this, undo after deleting a chat
+    # found nothing (or undid an older action) and the
+    # conversation stayed gone. Over-cap chats are honestly not
+    # journaled (journal_add returns None); the confirm wording
+    # says so.
+    from ..undo_journal import chat_snapshot, journal_add
+    await journal_add(
+        db, current_user.id, action="delete_chat",
+        surface="chat", label=f"Deleted chat '{title}'",
+        inverse_kind="chat_restore",
+        payload={"mode": "recreate", "chat_id": chat.id,
+                 "chat": chat_snapshot(chat)},
+        actor="user")
     await db.delete(chat)
     await db.flush()
     # NotebookSource kind="chat" detach (SG-0094/SG-0147): a chat

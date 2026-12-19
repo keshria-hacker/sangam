@@ -1047,7 +1047,9 @@ async function callChatModule(fnName, ...args) {
 export async function deleteChat(chatId) {
   const approved = await showConfirmDialog({
     title: 'Delete chat?',
-    message: 'This conversation will be permanently removed.',
+    // FIX23-E2E: delete is journaled now — say so plainly.
+    message: 'You can undo this from the undo list, '
+      + 'unless the chat is very large.',
     confirmLabel: 'Delete',
   });
   if (!approved) return;

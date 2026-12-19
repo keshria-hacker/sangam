@@ -72,6 +72,14 @@ INVERSE_KINDS = frozenset({
     "project_delete",
     # P50-JARVIS: telling preferences + cancelled night task.
     "telling_restore", "night_requeue",
+    # FIX23-E2E: deleting a custom agent was the one delete with
+    # no journal entry — undo then undid something older instead
+    # and the agent stayed gone.
+    "agent_restore",
+    # FIX23-E2E: deleting a chat was likewise unjournaled — the
+    # conversation (the heart of Sangam) was the one thing undo
+    # could not bring back.
+    "chat_restore",
 })
 
 #: Plain-words retention, surfaced in the API/tool/UI so pruning is
@@ -326,6 +334,58 @@ def goal_snapshot(goal: Any) -> dict[str, Any]:
         "description": goal.description or "",
         "parent_id": goal.parent_id, "status": goal.status,
     }
+
+
+def agent_snapshot(agent: Any) -> dict[str, Any]:
+    """FIX23-E2E: config only. The share token is never journaled
+    (restore comes back private, old link dead) and MCP exposure
+    is not restored either — undo must not silently re-expose an
+    agent, same rule as automation restore forcing OFF."""
+    return {
+        "id": agent.id, "name": agent.name or "",
+        "description": agent.description,
+        "system_prompt": agent.system_prompt,
+        "model_id": agent.model_id,
+        "tool_names": agent.tool_names,
+        "max_steps": int(agent.max_steps or 8),
+        "approval_policy": agent.approval_policy or "default",
+        "cost_budget": float(agent.cost_budget or 0.0),
+        "skill_names": agent.skill_names, "tags": agent.tags,
+        "suggested_prompts": agent.suggested_prompts,
+        "config_version": int(agent.config_version or 1),
+        "avatar_initials": agent.avatar_initials,
+        "avatar_color": agent.avatar_color,
+        "background": agent.background,
+        "voice_id": agent.voice_id,
+    }
+
+
+def chat_snapshot(chat: Any) -> dict[str, Any]:
+    """FIX23-E2E: chat + messages, same ids on restore. Share
+    rows/tokens are not journaled (old share links stay dead);
+    generated-media blobs pruned at delete are not recreated —
+    the words come back, a pruned picture may not."""
+    fields = ("title", "model", "instructions", "use_saved_memory",
+              "archive_retention_days", "locked", "group_name",
+              "project_id", "owner_id", "import_source",
+              "import_fingerprint", "summary", "key_topics",
+              "parent_chat_id", "forked_from_message_id",
+              "compacted_through_message_id")
+    snap = {"id": chat.id,
+            "archived_at": _iso(chat.archived_at),
+            "summarized_at": _iso(chat.summarized_at),
+            "created_at": _iso(chat.created_at)}
+    for field in fields:
+        snap[field] = getattr(chat, field, None)
+    msg_fields = ("id", "role", "content", "model", "file_ids",
+                  "response_time", "feedback", "feedback_note",
+                  "media_json", "tool_calls_json", "citations_json",
+                  "artifacts_json", "generation_json", "labels_json")
+    snap["messages"] = [
+        {**{f: getattr(m, f, None) for f in msg_fields},
+         "created_at": _iso(m.created_at)}
+        for m in (chat.messages or [])]
+    return snap
 
 
 def project_fields(project: Any) -> dict[str, Any]:
@@ -1549,6 +1609,117 @@ async def _requeue_night(db: AsyncSession, user_id: str,
     return f"{item.title!r} is queued for the night again."
 
 
+async def _restore_agent(db: AsyncSession, user_id: str,
+                         payload: dict[str, Any]) -> str:
+    """FIX23-E2E: undoing an agent delete. Same id, config back,
+    private and MCP-off whatever it was before (see snapshot)."""
+    from .models import CustomAgent
+
+    snap = payload.get("agent") or {}
+    agent_id = str(snap.get("id") or "")
+    if not agent_id:
+        raise UndoError("That journal entry has no agent to restore.")
+    existing = await db.get(CustomAgent, agent_id)
+    if existing is not None:
+        raise UndoError(
+            "An agent with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    agent = CustomAgent(
+        id=agent_id, user_id=user_id,
+        name=str(snap.get("name") or "Untitled agent")[:100],
+        description=snap.get("description"),
+        system_prompt=snap.get("system_prompt"),
+        model_id=snap.get("model_id"),
+        tool_names=snap.get("tool_names"),
+        max_steps=max(1, min(25, int(snap.get("max_steps") or 8))),
+        approval_policy=str(snap.get("approval_policy")
+                            or "default")[:20],
+        cost_budget=float(snap.get("cost_budget") or 0.0),
+        mcp_enabled=False,
+        skill_names=snap.get("skill_names"),
+        tags=snap.get("tags"),
+        suggested_prompts=snap.get("suggested_prompts"),
+        config_version=int(snap.get("config_version") or 1),
+        avatar_initials=snap.get("avatar_initials"),
+        avatar_color=snap.get("avatar_color"),
+        background=snap.get("background"),
+        voice_id=snap.get("voice_id"),
+        share_visibility="private", share_token=None)
+    db.add(agent)
+    await db.flush()
+    return (f"Agent '{agent.name}' is back, private with MCP off. "
+            "Review it, then share or expose it again if wanted.")
+
+
+async def _restore_chat(db: AsyncSession, user_id: str,
+                        payload: dict[str, Any]) -> str:
+    """FIX23-E2E: undoing a chat delete (see chat_snapshot)."""
+    from .models import Chat, Message, Project
+
+    snap = payload.get("chat") or {}
+    chat_id = str(snap.get("id") or "")
+    if not chat_id:
+        raise UndoError("That journal entry has no chat to restore.")
+    if await db.get(Chat, chat_id) is not None:
+        raise UndoError(
+            "A chat with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    project_id = snap.get("project_id")
+    owner_id = snap.get("owner_id")
+    if project_id and await db.get(Project, project_id) is None:
+        # The project went away meanwhile: the chat comes back
+        # as the deleter's own, not dangling.
+        project_id, owner_id = None, owner_id or user_id
+    parent_id = snap.get("parent_chat_id")
+    if parent_id and await db.get(Chat, parent_id) is None:
+        parent_id = None
+    chat = Chat(
+        id=chat_id, title=str(snap.get("title") or "New chat")[:255],
+        model=str(snap.get("model") or "")[:64],
+        instructions=snap.get("instructions"),
+        use_saved_memory=bool(snap.get("use_saved_memory", True)),
+        archive_retention_days=snap.get("archive_retention_days"),
+        archived_at=_parse_dt(snap.get("archived_at")),
+        locked=bool(snap.get("locked")),
+        group_name=snap.get("group_name"),
+        project_id=project_id, owner_id=owner_id,
+        import_source=snap.get("import_source"),
+        import_fingerprint=snap.get("import_fingerprint"),
+        summary=snap.get("summary"),
+        key_topics=snap.get("key_topics"),
+        summarized_at=_parse_dt(snap.get("summarized_at")),
+        parent_chat_id=parent_id,
+        forked_from_message_id=snap.get("forked_from_message_id"),
+        compacted_through_message_id=snap.get(
+            "compacted_through_message_id"),
+        created_at=_parse_dt(snap.get("created_at")) or _now(),
+        updated_at=_now())
+    db.add(chat)
+    await db.flush()
+    for msg in snap.get("messages") or []:
+        if not isinstance(msg, dict) or not msg.get("id"):
+            continue
+        if await db.get(Message, str(msg["id"])) is not None:
+            continue
+        db.add(Message(
+            id=str(msg["id"]), chat_id=chat_id,
+            role=str(msg.get("role") or "user")[:16],
+            content=str(msg.get("content") or ""),
+            model=msg.get("model"), file_ids=msg.get("file_ids"),
+            response_time=msg.get("response_time"),
+            feedback=msg.get("feedback"),
+            feedback_note=msg.get("feedback_note"),
+            media_json=msg.get("media_json"),
+            tool_calls_json=msg.get("tool_calls_json"),
+            citations_json=msg.get("citations_json"),
+            artifacts_json=msg.get("artifacts_json"),
+            generation_json=msg.get("generation_json"),
+            labels_json=msg.get("labels_json"),
+            created_at=_parse_dt(msg.get("created_at")) or _now()))
+    await db.flush()
+    return f"Chat '{chat.title}' is back with its messages."
+
+
 _RESTORERS = {
     "setting_restore": _restore_setting,
     "note_delete": _delete_note,
@@ -1571,6 +1742,8 @@ _RESTORERS = {
     "project_delete": _delete_project,
     "telling_restore": _restore_telling,  # P50-JARVIS
     "night_requeue": _requeue_night,  # P50-JARVIS
+    "agent_restore": _restore_agent,  # FIX23-E2E
+    "chat_restore": _restore_chat,  # FIX23-E2E
 }
 
 
