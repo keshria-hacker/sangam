@@ -7675,3 +7675,24 @@ input[type="range"]{accent-color:var(--accent);}
    67px block; remove target and phone floor unchanged. */
 .file-chip{padding:var(--space-3) var(--space-3) var(--space-3) var(--space-5);}
 .file-chip-info{line-height:1.35;}
+
+/* FIX35-C: phone model menu targets (probe_fix35_screens.py).
+   Provider chips were 21px/11px on phones, no halo; now 32px/12px
+   at every width + coarse halo to 44px hit. Search input/clear
+   were 32px/~28x20; coarse 44px, row held. Format pill halo
+   already measures 44px hit — unchanged. */
+.model-provider-filters button{min-height:32px;
+  padding:var(--space-2) var(--space-6);font-size:var(--text-meta);}
+@media (pointer:coarse){
+  /* +2px bottom padding: the model list below covered the halo's
+     last 2px (effective hit 42px, measured). */
+  .model-provider-filters{padding-bottom:calc(var(--space-4) + 2px);}
+  .model-provider-filters button{position:relative;}
+  .model-provider-filters button::after{content:"";
+    position:absolute;inset:-6px 0;}
+  .model-dropdown-search{padding-block:var(--space-2);}
+  .model-dropdown-search input{min-height:44px;}
+  .model-dropdown-search .search-clear{min-width:44px;min-height:44px;
+    display:inline-flex;align-items:center;justify-content:center;
+    flex:0 0 auto;}
+}

@@ -109,5 +109,5 @@ def test_devqa_plain_words_and_disabled_reasons():
                    "Start a campaign first",
                    "Give the service a name and address first"):
         assert reason in DEVQA, reason
-    assert "refresh.title = 'Refreshing the catalogue…'" in CATALOG
+    assert "refresh.title = 'Refreshing models…'" in CATALOG
     assert "refresh.title = ''" in CATALOG

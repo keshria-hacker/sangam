@@ -111,7 +111,7 @@ def verify_model_picker_recovery(page, url):
         failed = failed_status = True
         page.evaluate('refreshModels()')
         expect(beta_option).to_be_focused()
-        expect(page.get_by_text('Refresh failed. Showing the last loaded catalog.')).to_be_visible()
+        expect(page.get_by_text('Refresh failed. Showing the last loaded models.')).to_be_visible()
         # P47-UI40 stale-keep: earlier providers remain, so status
         # is 'may be out of date', not 'unavailable' (none loaded).
         expect(page.locator('#connPulse')).to_have_text('Provider status may be out of date')

@@ -61,9 +61,9 @@ export async function renderModelsWorkspace(body) {
       ? `${filtered.length.toLocaleString()} available model${filtered.length === 1 ? '' : 's'}`
         + (filtered.length > limit
           ? ` Showing ${Math.min(limit, filtered.length)} of ${filtered.length.toLocaleString()}.` : '')
-      : term || select.value ? 'No matching models.' : 'No selectable models.';
+      : term || select.value ? 'No matching models.' : 'No models to choose yet.';
     status.textContent = (catalogError
-      ? successfullyLoaded ? `${catalogError} Showing the last loaded catalog. ${result}` : catalogError
+      ? successfullyLoaded ? `${catalogError} Showing the last loaded models. ${result}` : catalogError
       : partial ? `Some providers could not refresh. ${result}`
         : successfullyLoaded ? result : 'Loading models…') + filterClearedNote;
     list.replaceChildren();
@@ -102,7 +102,7 @@ export async function renderModelsWorkspace(body) {
     const revision = ++refreshRevision;
     const refreshHadFocus = document.activeElement === refresh;
     refresh.disabled = true;
-    refresh.title = 'Refreshing the catalogue…';
+    refresh.title = 'Refreshing models…';
     status.textContent = 'Loading models…';
     const providerRequest = apiFetch('/providers').then((response) => response.json()).catch(() => null);
     // P3-69: fit marks load alongside the catalog; failure is silent
