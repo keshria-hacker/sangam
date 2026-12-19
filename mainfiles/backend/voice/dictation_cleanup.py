@@ -36,10 +36,18 @@ _SPOKEN: list[tuple[str, str]] = [
 # FIX8-CHAT: 'uh-huh' / 'um-hmm' are answers, not fillers.
 # FIX9-CHAT: STT usually writes them unhyphenated ('uh huh',
 # 'mm hmm') — the first half was still eaten as a filler.
+# FIX33-BACKEND: the mm/uh/um lookbehinds protecting the hmm of
+# an answer also protected every repeated filler after the
+# first ("um um um hello" kept two). Only hmm needs the
+# lookbehind; um/uh/erm repeats are fillers again.
 _FILLERS = re.compile(
-    r"(?<![A-Za-z]-)(?<!mm )(?<!uh )(?<!um )"
-    r"\b(?:um+|uh+|erm+|hmm+)\b"
+    r"(?<![A-Za-z]-)"
+    r"\b(?:um+|uh+|erm+)\b"
     r"(?![-\s](?:huh|hmm)\b)[,\s]*", re.IGNORECASE)
+_FILLER_HMM = re.compile(
+    r"(?<![A-Za-z]-)(?<!mm )(?<!uh )(?<!um )"
+    r"\bhmm+\b"
+    r"(?![-\s]huh\b)[,\s]*", re.IGNORECASE)
 
 
 def parse_custom_words(raw: str | dict | None) -> dict[str, str]:
@@ -86,6 +94,13 @@ def clean_dictation(text: str, *, custom_words: dict | None = None) -> dict:
     if not cleaned:
         return {"text": "", "raw_text": raw, "changed": False}
     cleaned = _FILLERS.sub("", cleaned)
+    # Repeated hmm: each pass removes the first unprotected one
+    # ("hmm hmm hello"); an answer's hmm ("mm hmm") is stable.
+    while True:
+        stripped = _FILLER_HMM.sub("", cleaned)
+        if stripped == cleaned:
+            break
+        cleaned = stripped
     for pattern, replacement in _SPOKEN:
         cleaned = re.sub(pattern, replacement, cleaned, flags=re.IGNORECASE)
     # Your words win over everything, longest heard form first.

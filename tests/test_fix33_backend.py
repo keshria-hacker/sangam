@@ -241,3 +241,17 @@ def test_fix33_instant_reminder_question_about_after():
     assert parse("remind me to call home after 2 hours") == {
         "command": "reminder", "title": "call home",
         "due": {"kind": "in_minutes", "minutes": 120}}
+
+
+def test_fix33_dictation_repeated_fillers_and_tts_checkbox():
+    from backend.voice.dictation_cleanup import clean_dictation
+    from backend.voice.service import _clean_for_tts
+
+    assert clean_dictation("um um um hello")["text"] == "Hello"
+    assert clean_dictation("uh uh hello")["text"] == "Hello"
+    assert clean_dictation("hmm hmm hello")["text"] == "Hello"
+    # Answers are not fillers.
+    assert clean_dictation("uh huh yes")["text"] == "Uh huh yes"
+    assert clean_dictation("mm hmm okay")["text"] == "Mm hmm okay"
+    assert _clean_for_tts("[ ] todo\n[x] done") == "todo done"
+    assert _clean_for_tts("- [ ] todo\n- [x] done") == "todo done"
