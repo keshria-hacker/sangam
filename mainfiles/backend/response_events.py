@@ -722,6 +722,28 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?key[_-]?material[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
     re.compile(r"(?i)(\bpass[_\- ]phrase\s*(?:is\s*)?[:=]?\s*['\"]?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:conn[_-]?str|connection[_-]?string)[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
+    # FIX35-D: shapes that still rode through both lists — a
+    # 2fa_code (the digit-led label broke the code compounds),
+    # an unlock_pattern (pattern_lock was known,
+    # the unlock twin was not), vendor/host *_key prefixes the
+    # lists did not name (openai_key=/anthropic_key=/
+    # mailgun_key=/fcm_server_key=/apns_key=/vapid_key=/
+    # host_key=/node_key=/cluster_key=/instance_key=/
+    # machine_key=), a github_pat, an snmp_community, a
+    # kerberos_keytab, a discord_webhook URL (webhook_url was
+    # known; the vendor-prefixed twin was not), and value-
+    # bearing *_code labels (license_code=/activation_code=/
+    # product_code=/serial_code=/gift_card_code=/
+    # voucher_code=/coupon_code=). Ordinary bookkeeping
+    # (sort_key/cache_key/primary_key/public_key/status_code/
+    # token_count/promo_code) survives. Mirrored in the other
+    # scrub list.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:2fa|mfa|totp|otp)[_-]?code[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?unlock[_-]?pattern[\"']?\s*[:=]\s*[\"']?)(?=[^\s,'\"\\]*\d)[^\s,'\"\\]{3,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:openai|anthropic|mailgun|fcm[_-]?server|apns|vapid|host|node|cluster|instance|machine)[_-]?key[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?(?:pat|snmp[_-]?community|kerberos[_-]?keytab)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9]{0,20}[_-])?webhook[\"']?\s*[:=]\s*[\"']?)[^\s'\"]{4,}([\"']?)"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:license|licence|activation|product|serial|gift[_-]?card|voucher|coupon)[_-]?code[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
 ]
 
 

@@ -159,7 +159,11 @@ def compute_skill_hash(skill_dir: Path) -> str:
         rel = p.relative_to(skill_dir).as_posix()
         h.update(rel.encode("utf-8"))
         h.update(b"\0")
-        h.update(p.read_bytes())
+        # FIX35-D: streamed in chunks — a large bundled asset was
+        # held whole in memory to hash it. Digest identical.
+        with p.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                h.update(chunk)
         h.update(b"\0")
     return h.hexdigest()
 

@@ -423,6 +423,20 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/research/jobs/[^/]+/run$"),
     re.compile(r"^/artifacts/[^/]+/render-check$"),
     re.compile(r"^/chats/[^/]+/messages/[^/]+/tool-calls/[^/]+/retry$"),
+    # FIX35-D: still-open fetch/bulk doors of the same kinds. An
+    # admin-lite PAT could refresh provider quota with the stored
+    # provider key (the models/refresh precedent), make Sangam
+    # fetch an arbitrary sitemap/Common-Crawl seed (the
+    # ingest-url precedent), bulk-prune decayed memories with no
+    # confirm (the memory forget/ops precedent), and bulk
+    # re-chunk/re-embed every owned file, clearing stale chunks
+    # (bulk rewrite + embedding compute). Shape-guarded in its
+    # handler: retrying a fetch_url media job (the create guard
+    # did not cover the retry twin). Reads and ordinary
+    # admin-lite writes unchanged.
+    re.compile(r"^/routing/quota/refresh$"),
+    re.compile(r"^/knowledge/(seed|reindex)$"),
+    re.compile(r"^/memory/consolidate$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

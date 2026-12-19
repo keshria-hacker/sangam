@@ -20,7 +20,7 @@ from backend.run_guardrails import (
 from backend.single_call_once import KeyedIn, run_create_once
 from fastapi import Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import desc, select, update
+from sqlalchemy import case, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
@@ -186,14 +186,69 @@ async def create_automation(payload: AutomationIn, request: Request,
         produce=_produce)
 
 
+def _json_field(column, path):
+    """One JSON field, corrupt/non-object JSON degrading to None
+    (the _serialize loads_or-{} semantics, in SQL)."""
+    return case(
+        (func.json_valid(column) == 1,
+         case((func.json_type(column) == "object",
+               func.json_extract(column, path)), else_=None)),
+        else_=None)
+
+
 @router.get("/automations")
 async def list_automations(db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
-    autos = (await db.execute(
-        select(Automation).where(Automation.user_id == user.id)
+    # FIX35-D: light list — the screen shows name/trigger/action,
+    # a check-kind badge and an 80-char last-check excerpt, and
+    # edit/toggle load the chosen automation whole from the
+    # detail route; but every listed row hauled, parsed and
+    # shipped its full config + check_state (100 automations in
+    # the bench: 1.59 MB payload, task text and check headers
+    # included). Only the shown slices ride the list, extracted
+    # in SQL; detail/create/update responses are unchanged.
+    rows = (await db.execute(
+        select(Automation.id, Automation.name, Automation.trigger,
+               Automation.action, Automation.enabled,
+               Automation.last_run, Automation.next_run,
+               Automation.expires_at, Automation.total_runs,
+               Automation.model_runs,
+               _json_field(Automation.config_json,
+                           "$.check.kind").label("check_kind"),
+               case(
+                   (func.json_valid(Automation.config_json) == 1,
+                    func.json_type(Automation.config_json, "$.check")),
+                   else_=None).label("check_type"),
+               func.substr(_json_field(Automation.check_state_json,
+                                       "$.excerpt"), 1, 80)
+               .label("check_excerpt"))
+        .where(Automation.user_id == user.id)
         .order_by(desc(Automation.created_at))
-    )).scalars().all()
-    return {"automations": [_serialize(a) for a in autos]}
+    )).all()
+    out = []
+    for row in rows:
+        expires_at = row.expires_at
+        if expires_at is not None and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        config = ({"check": {"kind": row.check_kind}}
+                  if row.check_type == "object" else {})
+        excerpt = row.check_excerpt
+        check_state = ({"excerpt": excerpt}
+                       if excerpt not in (None, "") else {})
+        out.append({
+            "id": row.id, "name": row.name, "trigger": row.trigger,
+            "action": row.action, "enabled": row.enabled,
+            "config": config,
+            "last_run": row.last_run.isoformat() if row.last_run else None,
+            "next_run": row.next_run.isoformat() if row.next_run else None,
+            "expires_at": expires_at.isoformat() if expires_at else None,
+            "expired": bool(expires_at
+                            and expires_at <= datetime.now(UTC)),
+            "check_state": check_state,
+            "total_runs": row.total_runs or 0,
+            "model_runs": row.model_runs or 0,
+        })
+    return {"automations": out}
 
 
 @router.get("/automations/{automation_id}")

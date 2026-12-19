@@ -1528,6 +1528,7 @@ async def cancel_media_job(job_id: str, db: AsyncSession = Depends(get_db),
 
 @router.post("/media-jobs/{job_id}/retry", status_code=202)
 async def retry_media_job(job_id: str, background_tasks: BackgroundTasks,
+                          request: Request = None,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
     """Start a fresh attempt of a failed or cancelled media job (SG-0379, D-CR-11).
@@ -1542,6 +1543,19 @@ async def retry_media_job(job_id: str, background_tasks: BackgroundTasks,
         raise HTTPException(status_code=404, detail="Media job not found")
     if job.status not in ("failed", "cancelled"):
         raise HTTPException(status_code=409, detail=f"Job is {job.status}, cannot retry")
+    # FIX35-D: the create guard (FIX33-D) made fetch_url
+    # session-only for a PAT, but retry re-ran the same
+    # downloader subprocess with the stored URL — the same door
+    # under another name. Other kinds stay ordinary admin-lite.
+    if job.kind == "fetch_url" and request is not None:
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="An API token cannot save media from a "
+                       "link — the owner does that in a signed-in "
+                       "session.")
     retry = MediaJob(
         id=f"mj-{uuid.uuid4().hex[:12]}",
         user_id=user.id,

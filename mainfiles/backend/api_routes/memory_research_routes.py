@@ -970,7 +970,12 @@ async def create_pack(payload: PackIn, user=Depends(get_current_user)):
             status_code=403,
             detail="Pack path must stay inside the workspace root.")
     try:
-        return pack_mod.pack_directory(resolved, max_tokens=payload.max_tokens)
+        # FIX35-D: the walk + per-file defense scan is sync CPU/IO
+        # and ran on the event loop, stalling every chat stream
+        # for the whole pack (the code-map refresh precedent).
+        return await asyncio.to_thread(
+            pack_mod.pack_directory, resolved,
+            max_tokens=payload.max_tokens)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
