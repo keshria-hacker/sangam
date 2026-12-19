@@ -2724,7 +2724,7 @@ def verify_ref9_one_confirmation(page, url):
         expect(body.get_by_text('My agents')).to_be_visible(timeout=10000)
         page.wait_for_timeout(600)
         page.get_by_role('button', name='Delete REF-9 probe agent').click()
-        dismiss_overlay(['REF-9 probe agent', 'permanently removed'])
+        dismiss_overlay(['REF-9 probe agent', 'You can undo this'])  # fix23 agent delete undoable
         assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/agents/")).length') == 0
         page.evaluate("tabs.openToolTab('work.workflows')")
         expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)

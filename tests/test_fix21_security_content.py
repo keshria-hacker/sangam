@@ -204,9 +204,9 @@ def test_plain_language_leftovers():
     assert "chunk_index or element_id" not in files
 
 
-def test_readme_latest_milestone_is_round_22():
+def test_readme_latest_milestone_is_round_23():
     readme = _read("README.md")
     assert readme.splitlines()[2].startswith(
-        "Latest milestone (fix-and-perfect round 22,")
-    assert "10,355 passed-equivalent" in readme.splitlines()[2]
-    assert "449,999 B" in readme.splitlines()[2]
+        "Latest milestone (fix-and-perfect round 23,")
+    assert "10,392 passed-equivalent" in readme.splitlines()[2]
+    assert "451,573 B" in readme.splitlines()[2]
