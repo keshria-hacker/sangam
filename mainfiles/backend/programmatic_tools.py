@@ -95,6 +95,27 @@ ALLOWED_IMPORTS = frozenset({
     # hits the open audit event).
     "uuid", "queue", "io", "unicodedata", "difflib",
     "shlex", "numbers", "cmath", "secrets",
+    # FIX47-B: pure-computation stdlib a small model reaches
+    # for next — hmac/keyword/graphlib/struct/binascii and
+    # the in-memory compressors were refused, so ordinary
+    # correct code would not Run. File-opening entry points
+    # (gzip.open …) still hit the child audit hook.
+    # pickle/marshal/shelve/sqlite3 stay refused: unsafe
+    # deserialisation / a database file, plainly said below.
+    "hmac", "keyword", "graphlib", "struct", "binascii",
+    "zlib", "gzip", "bz2", "lzma", "ast",
+})
+
+# FIX47-B: a pure submodule of a system library —
+# urllib.parse only quotes/parses text, it opens nothing.
+# urllib.request (network) stays refused.
+ALLOWED_SUBMODULES = frozenset({"urllib.parse"})
+
+# Stdlib that exists but must not run here, with the plain
+# reason (not the misleading "install that library").
+_UNSAFE_IMPORTS = frozenset({
+    "pickle", "marshal", "shelve", "sqlite3",
+    "importlib", "runpy", "code", "codeop", "inspect", "dis",
 })
 
 # Libraries whose whole job needs a window, files, network or the
@@ -141,6 +162,14 @@ _ALLOWED_DUNDER_METHODS = frozenset({
     "__matmul__", "__lshift__", "__rshift__", "__and__",
     "__or__", "__xor__", "__radd__", "__rsub__", "__rmul__",
     "__iadd__", "__isub__", "__imul__",
+})
+# FIX47-B: defining __getattr__/__setattr__/__delattr__/
+# __missing__/__reversed__ is ordinary class code; *accessing*
+# them (obj.__setattr__('__class__', …)) is the escape shape,
+# so the define set is wider than the access set above.
+_ALLOWED_DUNDER_DEFS = _ALLOWED_DUNDER_METHODS | frozenset({
+    "__getattr__", "__setattr__", "__delattr__",
+    "__missing__", "__reversed__",
 })
 _ALLOWED_DECORATORS = frozenset({
     "property", "staticmethod", "classmethod", "dataclass",
@@ -214,7 +243,20 @@ def plain_code_run_problem(code: str) -> str | None:  # noqa: PLR0911 — one re
                 node, ast.Import) else [node.module or ""]
             for name in names:
                 root = name.split(".")[0]
+                # FIX47-B: urllib.parse is pure text work.
+                if name in ALLOWED_SUBMODULES:
+                    continue
                 if root and root not in ALLOWED_IMPORTS:
+                    if root in _UNSAFE_IMPORTS:
+                        return (
+                            f"This code needs the '{root}' library, "
+                            "which the safe Run sandbox in chat "
+                            "does not allow — it can load saved "
+                            "objects or reach into Python itself. "
+                            "Copy or save the code and run it on "
+                            "your own computer, or ask the model "
+                            "for a plain version that prints its "
+                            "result.")
                     if root in _SYSTEM_IMPORTS:
                         return (
                             f"This code needs the '{root}' library, "
@@ -230,9 +272,11 @@ def plain_code_run_problem(code: str) -> str | None:  # noqa: PLR0911 — one re
                         "the Sangam sandbox does not have, so it "
                         "cannot run in chat. The code itself may be "
                         "fine — copy or save it and run it on your "
-                        "own computer after installing that library, "
-                        "or ask the model for a version using only "
-                        "plain Python that prints its result.")
+                        # FIX47-B: not "after installing" — much
+                        # of this is stdlib the sandbox omits.
+                        "own computer, or ask the model for a "
+                        "version using only plain Python that "
+                        "prints its result.")
         elif isinstance(node, ast.Name) and node.id == "input":
             return (
                 "This code waits for typed input (input(...)), which "
@@ -385,7 +429,7 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
                         "model for a version without it, or run "
                         "the code on your own computer.")
             if node.name.startswith("__") \
-                    and node.name not in _ALLOWED_DUNDER_METHODS:
+                    and node.name not in _ALLOWED_DUNDER_DEFS:
                 raise ProgrammaticError(
                     f"This code defines {node.name}, which the "
                     "safe Run sandbox in chat does not allow. "
@@ -408,14 +452,18 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
                         "the code on your own computer.")
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name.split(".")[0] not in ALLOWED_IMPORTS:
+                if alias.name not in ALLOWED_SUBMODULES and \
+                        alias.name.split(".")[0] not in ALLOWED_IMPORTS:
                     raise ProgrammaticError(
                         plain_code_run_problem(
                             f"import {alias.name}") or
                         f"This code needs the {alias.name} library, "
                         "which the safe Run sandbox does not have.")
         if isinstance(node, ast.ImportFrom):
-            if node.level or (node.module or "").split(".")[0] not in ALLOWED_IMPORTS:
+            if node.level or ((node.module or "")
+                              not in ALLOWED_SUBMODULES
+                              and (node.module or "").split(".")[0]
+                              not in ALLOWED_IMPORTS):
                 raise ProgrammaticError(
                     plain_code_run_problem(
                         f"from {node.module or ''} import x") or
@@ -527,7 +575,12 @@ _ALLOWED = {"math", "json", "re", "statistics", "itertools",
             "contextlib",
             # FIX46-B: keep in step with ALLOWED_IMPORTS.
             "uuid", "queue", "io", "unicodedata", "difflib",
-            "shlex", "numbers", "cmath", "secrets"}
+            "shlex", "numbers", "cmath", "secrets",
+            # FIX47-B: keep in step with ALLOWED_IMPORTS +
+            # ALLOWED_SUBMODULES.
+            "hmac", "keyword", "graphlib", "struct",
+            "binascii", "zlib", "gzip", "bz2", "lzma", "ast",
+            "urllib.parse"}
 _modules = {}
 for _name in _ALLOWED:
     try:
@@ -587,18 +640,41 @@ class _Tools:
 
 def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
     root = name.split(".")[0]
-    if level or root not in _ALLOWED:
+    if level or (root not in _ALLOWED and name not in _ALLOWED):
         raise ImportError("import not allowed in sandbox: " + name)
-    mod = _modules[root]
-    if fromlist:
-        return mod
-    return mod
+    # FIX47-B: "from collections.abc import Iterable" validated
+    # but died at run — the root module was returned for a
+    # submodule ask. Return the actual submodule when it is
+    # loaded (or loadable under an allowed root).
+    if not fromlist and "." in name and root in _modules:
+        # "import collections.abc" binds the top package.
+        return _modules[root]
+    if name in _modules:
+        return _modules[name]
+    if name in sys.modules:
+        return sys.modules[name]
+    if "." in name:
+        try:
+            __import__(name)
+        except Exception:
+            raise ImportError(
+                "import not allowed in sandbox: " + name)
+        if name in sys.modules:
+            return sys.modules[name]
+    return _modules[root]
 
 _printed = io.StringIO()
 def _print(*args, **kwargs):
-    kwargs.pop("file", None)
+    # FIX47-B: print(..., file=StringIO()) silently printed to
+    # the capture instead, so the buffer read back empty and
+    # correct code looked broken. Honour a file object the
+    # program itself made (it has a write method).
+    target = kwargs.pop("file", None)
     text = kwargs.pop("sep", " ").join(str(a) for a in args)
     text += kwargs.pop("end", "\n")
+    if target is not None and hasattr(target, "write"):
+        target.write(text[:8000])
+        return
     if _printed.tell() < 8000:
         _printed.write(text[:8000])
 

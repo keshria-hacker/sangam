@@ -330,7 +330,9 @@ class ResumeIn(BaseModel):
     """
     actions: list[dict] = Field(default_factory=list, max_length=50)
     review_id: str | None = None
-    abandon: bool = False
+    # FIX47-B: abandoning a paused browser run (profile
+    # cleanup) must not trigger from "yes"/1.
+    abandon: StrictBool = False
 
 
 class FindingIn(BaseModel):

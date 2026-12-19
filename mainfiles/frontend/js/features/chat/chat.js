@@ -106,6 +106,19 @@ let chatAttachedNoteIds = [];
 export function joinContinuation(prefix, continuation) {
   if (!prefix) return continuation;
   if (!continuation) return prefix;
+  // FIX47-B mirror: case-different partial-word restart
+  // ("HELLO WOR" + "world again") — replace the fragment
+  // with the completed word; a whole shared word is kept.
+  const fragment = /[A-Za-z]{3,}$/.exec(prefix);
+  const firstWord = /^[A-Za-z]+/.exec(continuation);
+  if (fragment && firstWord
+      && firstWord[0].length > fragment[0].length
+      && firstWord[0].toLowerCase()
+        .startsWith(fragment[0].toLowerCase())
+      && !(fragment.index > 0
+        && /[A-Za-z0-9_]/.test(prefix[fragment.index - 1]))) {
+    return prefix.slice(0, fragment.index) + continuation;
+  }
   const fenceLine = /^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+.-]*)\s*$/;
   let openLang = null;
   let openFence = '';
@@ -151,9 +164,28 @@ export function joinContinuation(prefix, continuation) {
         return text.slice(size);
       }
     }
+    // FIX47-B mirror: repeated punctuation tail.
+    if (prefix.endsWith('...') && text.startsWith('...')) {
+      return text.slice(3);
+    }
+    if (prefix.endsWith('…') && text.startsWith('…')) {
+      return text.slice(1);
+    }
+    if (prefix.endsWith('-') && !prefix.endsWith('--')
+        && /^-[A-Za-z]/.test(text)) {
+      return text.slice(1);
+    }
+    const punct = /^\s*([,;:])(\s)/.exec(text);
+    if (punct && prefix.endsWith(punct[1])) {
+      return punct[2] + text.slice(punct[0].length);
+    }
     // FIX45-B mirror: partial-line restart overlap.
-    for (let size = Math.min(limit, 120); size > 3; size -= 1) {
+    // FIX47-B: 3-char space/apostrophe overlap too.
+    for (let size = Math.min(limit, 120); size > 1; size -= 1) {
       const overlap = text.slice(0, size);
+      if (size === 3 && !/[ ']/.test(overlap)) continue;
+      if (size === 2 && !(overlap.includes("'")
+          && /[ .,!]/.test(text[2] || ''))) continue;
       if (prefix.endsWith(overlap)
           && /[^A-Za-z0-9]/.test(overlap) && overlap.trim()) {
         return text.slice(size);

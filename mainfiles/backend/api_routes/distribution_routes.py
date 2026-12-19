@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import and_, delete as sa_delete, desc, func, literal_column, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -457,7 +457,8 @@ class EmbedUpdateIn(BaseModel):
     daily_message_limit: int | None = Field(default=None, ge=1, le=100_000)
     daily_usd_cap: float | None = Field(default=None, ge=0, le=10_000)
     max_tokens: int | None = Field(default=None, ge=16, le=8192)
-    enabled: bool | None = None
+    # FIX47-B: a public embed must not enable from "yes"/1.
+    enabled: StrictBool | None = None
 
 
 def _pat_scopes(pat: PersonalApiToken) -> list[str]:
@@ -1810,8 +1811,9 @@ async def page_diff(page_id: str, db: AsyncSession = Depends(get_db),
 
 
 class RevokeAllIn(BaseModel):
-    pages: bool = True
-    embeds: bool = True
+    # FIX47-B: revoke-all scope is a plain boolean choice.
+    pages: StrictBool = True
+    embeds: StrictBool = True
 
 
 @router.post("/distribution/revoke-all")

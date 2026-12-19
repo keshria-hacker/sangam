@@ -6,7 +6,7 @@ POST /features/{name} toggles a flag at runtime and persists it, so the user
 can enable/disable capabilities from the Settings UI without restarting.
 """
 from fastapi import HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from .. import feature_flags as ff
 from ..config import settings
@@ -14,7 +14,8 @@ from .common import router
 
 
 class FeatureToggle(BaseModel):
-    enabled: bool
+    # FIX47-B: a feature flag must not flip from "yes"/1.
+    enabled: StrictBool
 
 
 @router.get("/features")

@@ -1187,7 +1187,9 @@ class SavedTransformIn(KeyedIn):
     # text and rides into a model call on every source add when
     # apply_default is on).
     prompt: str = Field(min_length=1, max_length=100_000)
-    apply_default: bool = False
+    # FIX47-B: auto-apply on every source add is a plain
+    # boolean choice, never coerced from "yes"/1.
+    apply_default: StrictBool = False
 
 
 @router.post("/notebooks/{nb_id}/saved-transforms", status_code=201)

@@ -189,7 +189,10 @@ _CHIP_STOP = frozenset(
     "than then there here have has had not but if so".split())
 _CHIP_META_RE = re.compile(
     r"^(as an ai|i (?:suggest|recommend|can help)|here (?:are|is)|"
-    r"suggested follow|follow[- ]?up)", re.IGNORECASE)
+    # FIX47-B: "Suggestion: explain gravity more" passed as a
+    # chip the user would send verbatim.
+    r"suggested follow|follow[- ]?up|suggestions?\s*:)",
+    re.IGNORECASE)
 _CHIP_ASSISTANT_Q_RE = re.compile(
     r"^(do you want|would you like|shall i|should i|want me to|"
     r"how can i help|is there anything|let me know|feel free)",
@@ -229,10 +232,27 @@ def clean_followups(chips: list[str], last_user: str,
     below. Duplicates of the user's own ask are dropped."""
     topic = _chip_words(last_user) | _chip_words(
         re.sub(r"```.*?```", " ", last_assistant or "", flags=re.S)[:4000])
+    # FIX47-B: keys are compared after stripping "?.", so the
+    # plain set must be stored stripped too — "how do i run
+    # this code?" / "what should i do next?" never matched,
+    # and the run chip was dropped after a code reply whose
+    # ask never said the word code ("snake game banao").
     plain = {"give me a simple example", "explain this in simpler words",
-             "what should i do next?", "explain this code simply",
-             "how do i run this code?",
-             "give a small example to test it", "continue this reply"}
+             "what should i do next", "explain this code simply",
+             "how do i run this code",
+             "give a small example to test it", "continue this reply",
+             # Hinglish plain next steps, same standing.
+             "example do", "aur batao", "hindi me batao",
+             "short me batao", "detail me batao",
+             "samjhao phir se"}
+    # FIX47-B: code chips only after a code reply — a model
+    # chip "Explain this code simply" after a gravity answer
+    # passed the plain gate and confused.
+    code_plain = {"explain this code simply",
+                  "how do i run this code",
+                  "give a small example to test it"}
+    has_code = "```" in (last_assistant or "") \
+        or "code" in _chip_words(last_user)
     asked = " ".join((last_user or "").lower().split()).strip(" ?.")
     asked_words = _chip_words(last_user)
     out: list[str] = []
@@ -251,6 +271,8 @@ def clean_followups(chips: list[str], last_user: str,
         chip_verb = chip.lower().split()[0].strip("?.") if chip.split() else ""
         if (chip_words and asked_words and chip_words <= asked_words
                 and chip_verb in asked.lower().split()):
+            continue
+        if key in code_plain and not has_code:
             continue
         if key not in plain and not (_chip_words(chip) & topic):
             continue
@@ -286,13 +308,24 @@ def plain_followup_chip(chip: str) -> bool:
         return False
     if "?" in text:
         return True
+    # FIX47-B: Hinglish next steps ("Aur batao", "Example do",
+    # "Hindi me batao", "Code chalao", "Galti fix karo") were
+    # dropped while their English twins passed — the owner's
+    # own words are plain chips too. Verb-final Hinglish is
+    # recognised by its closing verb as well as its opener.
+    if words[-1].lower() in {
+            "batao", "samjhao", "karo", "chalao", "likho",
+            "banao", "do", "dikhao", "bhejo"}:
+        return True
     return words[0].lower() in {
         "give", "explain", "tell", "show", "what", "how", "why",
         "can", "compare", "summarise", "summarize", "list",
         "write", "make", "create", "help", "go", "describe",
         "suggest", "add", "turn", "convert", "check", "find",
         "plan", "draft", "improve", "continue", "expand",
-        "translate", "calculate", "open", "run", "fix"}
+        "translate", "calculate", "open", "run", "fix",
+        "aur", "example", "hindi", "short", "detail",
+        "samjhao", "code", "score", "phir", "galti"}
 
 
 def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
@@ -343,6 +376,15 @@ def heuristic_followups(last_user: str, last_assistant: str) -> list[str]:
                 chips.append(f"Tell me more about {heading}")
             if len(chips) >= 2:
                 break
+    # FIX47-B: a long explanation with no headings earned no
+    # chips at all, while a headed twin did — two plain next
+    # steps about THIS reply, only for an explain-style ask.
+    if not chips and len(reply) >= 240 and {
+            "explain", "samjhao", "what", "why", "how", "kya",
+            "kaise", "describe", "batao"} & set(
+            re.findall(r"[a-z]+", user.lower())):
+        chips = ["Give me a simple example",
+                 "Explain this in simpler words"]
     return clean_followups(chips, user, reply)
 
 def parse_followups(text: str) -> list[str]:

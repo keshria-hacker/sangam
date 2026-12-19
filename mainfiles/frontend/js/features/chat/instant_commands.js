@@ -547,6 +547,40 @@ const CANDIDATE_RE = new RegExp(
   + '|attendance (?:percentage|percent) [0-9,]+ [0-9,]+'
   + '|(?:unit conversion|convert units?)[:\\s]+.+'
   + '|(?:height )?[0-9.]+ (?:feet|ft) [0-9.]+ (?:inches|inch|in) (?:in|to) .+'
+  // FIX47-B: analysis-karo/topic-ka-analysis analyze, aaj/kal/
+  // parso date + time batao, GST jodo/lagao, discount ka/off,
+  // emi/age/bmi calculate karo, ko-miles-me convert, ka
+  // square/cube/factorial/pahada, total karo, baanto split,
+  // tip calculate, salary kitni, random to, coin/dice karo,
+  // ko reverse karo were never sent by the candidate check.
+  + '|(?:analysis|analyze|analyse|analize) karo[:\\s]+[0-9].+'
+  + '|(?:in )?(?:numbers|data|marks|sales|scores|results|expenses)(?: data)? (?:ka )?(?:analysis|analyze|analyse|analize) karo[:\\s]+[0-9].+'
+  + '|[0-9]+(?:\\.[0-9]+)?(?:,-?[0-9]+(?:\\.[0-9]+)?)+ (?:ka )?(?:analysis|analyze|analyse|analize)(?: karo)?'
+  + '|analize[:\\s]+[0-9].+'
+  + '|aaj kya date hai|aaj ka din kya hai|date batao|kal kya date hogi|parso ki date|abhi time kya hai|time batao'
+  + '|[0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) of .+ kitna(?: hota hai| hai| hoga)?'
+  + '|.+ (?:me|mein|par) .+\\s*(?:%|percent) gst (?:jodo|lagao|add karo)'
+  + '|.+ par gst lagao .+|gst ke saath .+'
+  + '|.+ ka .+\\s*(?:%|percent) discount|discount ke baad (?:price|daam) .+|.+ par .+\\s*(?:%|percent) off'
+  + '|(?:emi calculate karo|emi batao|loan ki emi) .+'
+  + '|(?:age calculate karo|meri age kitni hai|meri umar kitni hai|age batao) .+'
+  + '|(?:bmi calculate karo|bmi batao|bmi) [0-9].+'
+  + '|[0-9,]+(?:\\.[0-9]+)?\\s*[a-z]+ ko [a-z]+ (?:me|mein|main)(?: badlo| convert karo)?'
+  + '|[0-9]+(?:\\.[0-9]+)? (?:ghante|ghanta|hours?|din|days?) me(?:in)? kitne (?:minute|minutes|ghante|hours?)'
+  + '|[0-9,]+(?:\\.[0-9]+)? ka (?:square|cube|factorial)'
+  + '|square root of .+ kitna(?: hai| hota hai)?'
+  + '|[0-9,]+(?:\\.[0-9]+)? ki power -?[0-9]{1,3}'
+  + '|[0-9]{1,3} ka pahada'
+  + '|total karo[:\\s]+[0-9].+'
+  + '|.+ me(?:in)? se .+ kitne (?:percent|percentage)(?: hai)?'
+  + '|.+ ko [0-9]{1,3} (?:logo|logon|people|persons?) me(?:in)? baanto|bill baanto .+'
+  + '|tip calculate karo .+'
+  + '|salary .+ monthly yearly kitni|.+ mahina saal ka kitna|.+ monthly salary yearly kitni'
+  + '|(?:weight )?[0-9]+(?:\\.[0-9]+)?\\s*kg (?:in|to) (?:pounds?|lbs?)'
+  + '|(?:height )?[0-9.]+ (?:feet|ft) (?:in|to) .+'
+  + '|random number -?[0-9]{1,9} to -?[0-9]{1,9}'
+  + '|coin toss karo|coin uchhalo|sikka uchhalo|dice roll karo|dice ghumao|pasa phenko'
+  + '|.+ ko reverse karo'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
