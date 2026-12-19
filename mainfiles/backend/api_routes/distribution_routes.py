@@ -221,7 +221,14 @@ async def list_pages(db: AsyncSession = Depends(get_db),
     # _page_out only reads its first 20,000 chars for the text
     # direction, so substr in SQL instead of hauling every full
     # snapshot (200 pages x 50 KB seeded: ~2.8 s median here).
-    rows = (await db.execute(
+    # FIX46-D: the 20,000-char samples were still all hauled and
+    # held at once (200 x 20,000 chars, ~4.1 MB peak) while the
+    # direction count ran row after row on the event loop.
+    # Streamed in small batches instead: each sample is counted
+    # and dropped before the next batch arrives, so peak holds
+    # one batch, and the loop breathes between batches. Payload
+    # and direction answers are identical.
+    result = await db.stream(
         select(PublishedPage.id, PublishedPage.kind,
                PublishedPage.source_id, PublishedPage.title,
                PublishedPage.description, PublishedPage.content_type,
@@ -231,8 +238,15 @@ async def list_pages(db: AsyncSession = Depends(get_db),
                PublishedPage.view_count, PublishedPage.created_at,
                PublishedPage.updated_at)
         .where(PublishedPage.user_id == user.id)
-        .order_by(desc(PublishedPage.created_at)).limit(200))).all()
-    return {"pages": [_page_out(p) for p in rows]}
+        .order_by(desc(PublishedPage.created_at)).limit(200)
+        .execution_options(yield_per=20))
+    pages = []
+    try:
+        async for row in result:
+            pages.append(_page_out(row))
+    finally:
+        await result.close()
+    return {"pages": pages}
 
 
 async def _owned_page(db: AsyncSession, page_id: str, user_id: str) -> PublishedPage:

@@ -20,7 +20,8 @@ from contextlib import suppress
 import uuid
 from datetime import datetime, UTC
 
-from backend.conditional_json import conditional_json
+from backend.agent_approval_models import pending_approvals_etag
+from backend.conditional_json import conditional_json, not_modified
 from backend.plan_annotation import apply_annotations
 from backend.run_board import EDITED_PREFIX
 from backend.run_events import publish_run_event
@@ -462,6 +463,16 @@ async def list_pending_approvals(request: Request,
     restart; ownership comes from the run they belong to, so rows
     with no run link are never listed (they cannot be attributed).
     """
+    # FIX46-D: light-column fingerprint first — an unchanged
+    # inbox answers 304 without hauling every args summary or
+    # serialising/hashing the body to earn it (see
+    # pending_approvals_etag for the exactness argument).
+    etag = None
+    if request is not None:
+        etag = await pending_approvals_etag(db, user.id)
+        unchanged = not_modified(request, etag)
+        if unchanged is not None:
+            return unchanged
     # FIX18-SPEED: light columns + one JOIN — the old shape loaded
     # full AgentRun entities (steps_json/error Text) for id+title.
     # FIX32-C: args_summary capped at 301 chars in SQL — the inbox
@@ -493,7 +504,7 @@ async def list_pending_approvals(request: Request,
          "status": r.status,
          "created_at": r.created_at.isoformat() if r.created_at else None}
         for r in rows
-    ]})
+    ]}, etag=etag)
 
 
 class PlanAnnotationIn(BaseModel):

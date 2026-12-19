@@ -47,7 +47,6 @@ export const FILE_ICON_MAP = {
   r:    { icon: 'fa-file-code',    color: '#2F80ED' },
 };
 
-export const SUPPORTED_FILE_EXTENSIONS = Object.keys(FILE_ICON_MAP);
 
 // Code highlighting themes — vendored (stabilisation batch 8), same versions
 // the app used from CDN: github-dark/github at 11.11.0, atom-one-dark/nord

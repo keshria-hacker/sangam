@@ -183,6 +183,10 @@ function recipeRows(recipe) {
 // P42-UI35: vary words typed for one image are kept for that image
 // when another detail opens, instead of being silently replaced.
 const varyDrafts = new Map();
+// FIX46-D: bounded — a draft (up to 2,000 chars) per image ever
+// edited, kept for the page life. Past the cap the oldest draft
+// is dropped and that image reopens with its recipe prompt.
+const VARY_DRAFT_CAP = 64;
 let detailBusy = false;
 function setDetailBusy(detail, busy) {
   detailBusy = busy;
@@ -222,10 +226,16 @@ function openImageDetail(bodyEl, img) {
     </div>`;
   const preview = detail.querySelector('.image-detail-preview');
   if (stored) loadChatImage(preview, img.id);
-  const rememberDraft = () => varyDrafts.set(img.id, {
-    prompt: detail.querySelector('#varyPrompt').value,
-    seed: detail.querySelector('#varySeed').value,
-  });
+  const rememberDraft = () => {
+    varyDrafts.delete(img.id); // refresh recency
+    varyDrafts.set(img.id, {
+      prompt: detail.querySelector('#varyPrompt').value,
+      seed: detail.querySelector('#varySeed').value,
+    });
+    while (varyDrafts.size > VARY_DRAFT_CAP) {
+      varyDrafts.delete(varyDrafts.keys().next().value);
+    }
+  };
   detail.querySelector('#varyPrompt').addEventListener('input', rememberDraft);
   detail.querySelector('#varySeed').addEventListener('input', rememberDraft);
   detail.querySelector('[data-act="rerun"]').addEventListener('click', () => rerunDetailImage(bodyEl, img, detail));
