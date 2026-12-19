@@ -370,6 +370,10 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/approvals/questions$"),
     re.compile(r"^/calendar/reminders/run$"),
     re.compile(r"^/eval-depth/trained-models/[^/]+/activate$"),
+    # FIX28-SEC: life-reminder notify-due is the calendar
+    # reminders/run twin — firing the owner's reminder
+    # notifications is a send, not an ordinary write.
+    re.compile(r"^/life/reminders/notify-due$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

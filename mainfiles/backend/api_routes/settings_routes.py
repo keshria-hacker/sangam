@@ -183,6 +183,14 @@ _PAT_SENSITIVE_SETTINGS = frozenset({
     "userWordlist", "teaching_profile",
     "defaultModel", "systemModel", "defaultImageModel",
     "userVariables", "folderDefaults",
+    # FIX28-SEC: pixelRagEnabled turns on document-image
+    # indexing (the webSearchEnabled privacy twin), and
+    # voiceAutoSpeak/voiceAutoSend/browserVoiceOutput make
+    # Jarvis speak aloud / auto-send voice transcripts — the
+    # telling spoken-rules and send precedents. A PAT could
+    # flip all four in the blob.
+    "pixelRagEnabled", "voiceAutoSpeak", "voiceAutoSend",
+    "browserVoiceOutput",
 })
 
 

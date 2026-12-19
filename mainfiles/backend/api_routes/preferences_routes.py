@@ -320,7 +320,11 @@ async def put_personalization(payload: PersonalizationIn, request: Request,
                 # default image model is spend routing — the
                 # settings-blob guard's twin for these fields.
                 "variables", "folder_defaults",
-                "default_image_model")):
+                "default_image_model",
+                # FIX28-SEC: voice output is voiceAutoSpeak's
+                # twin (Jarvis speaks aloud); input was already
+                # session-only here, output was not.
+                "browser_voice_output")):
         raise HTTPException(
             status_code=403,
             detail="An API token cannot change custom CSS, "

@@ -150,6 +150,12 @@ _SENSITIVE_TOKENS = frozenset({
     "permissions", "role", "admin", "billing",
     "rotate", "promote", "connect", "link", "pair",
     "register", "configure", "assign", "reveal",
+    # FIX28-SEC: 2fa/totp/mfa and ssh/gpg credential nouns, and
+    # trust/enroll/owner authority verbs, were voice-approvable
+    # (disable_2fa was caught by "disable"; turn_off_2fa,
+    # add_totp, generate_ssh, trust_device, make_owner were not).
+    "2fa", "totp", "mfa", "ssh", "gpg",
+    "trust", "enroll", "enrol", "owner",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -229,7 +235,14 @@ def is_sensitive_tool(tool: str | None) -> bool:
     # FIX27-SEC: create_api_key tokenises to create/api/key —
     # no single token is sensitive, the compound is.
     if any(part in "".join(tokens) for part in (
-            "apikey", "secretkey", "privatekey", "accesskey")):
+            "apikey", "secretkey", "privatekey", "accesskey",
+            # FIX28-SEC: generate_key / recovery_key / ssh_key
+            # tokenise to a bare "key" no token rule knows.
+            "generatekey", "createkey", "makekey", "issuekey",
+            "addkey", "newkey", "backupkey", "recoverykey",
+            "securitykey", "sshkey", "gpgkey", "encryptionkey",
+            "masterkey", "signingkey", "licensekey",
+            "activationkey", "productkey", "sessionkey")):
         return True
     if joined in ("cancel_delegation", "cancel_night_item") or \
             joined.endswith(("_cancel_delegation",

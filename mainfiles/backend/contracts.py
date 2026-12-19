@@ -376,6 +376,22 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(?<![A-Za-z0-9_])((?:seed|recovery|mnemonic)[_\- ]words\s*(?:is\s+|[:=]\s*))[a-z]+(?: [a-z]+){11,23}"),
     re.compile(r"(/(?:invite|share)/)[A-Za-z0-9_\-]{16,}"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])((?:consumer|app|client|server|service|account)[_\-]?key\s*[:=]\s*['\"]?)[^\s,'\";\\]{4,}"),
+    # FIX28-SEC: shapes that still rode through both lists — an
+    # mfa/totp/authentication/sms/whatsapp/email code (the
+    # otp/authenticator-code siblings; only the colon form of
+    # totp was known), a lock code (door/gate/alarm were known),
+    # a session cookie in "is" form, recovery/security/license/
+    # activation/product/serial key labels (consumer/app key
+    # were known), and magic/reset/verify/auth link path tokens
+    # (the invite/share precedent). Numeric-code / digit-bearing
+    # values only, so "mfa code is required", "lock code is
+    # required", "session cookie is required" and "recovery key
+    # is stored safely" survive. Mirrored in the other scrub list.
+    re.compile(r"(?i)(\b(?:mfa|totp|authentication|sms|whatsapp|email) code\s*(?:is\s*)?[:=]?\s*)\d{4,8}\b"),
+    re.compile(r"(?i)(\block code\s*(?:is\s*)?[:=]?\s*)\d{3,8}\b"),
+    re.compile(r"(?i)(\bsession cookie\s+(?:is\s+)?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:recovery|security|license|licence|activation|product|serial)[_\- ]key\s*(?:is\s*)?[:=]\s*['\"]?)[^\s,'\";\\]{4,}"),
+    re.compile(r"(/(?:magic|reset|verify|auth)/)[A-Za-z0-9_\-]{16,}"),
 ]
 
 

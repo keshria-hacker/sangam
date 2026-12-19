@@ -52,21 +52,29 @@ _RM_TARGET = (
     # (extra slashes before a system root), and the dotfile
     # globs .[!.]* / .[^.]* / .??* / ..?* (every dotfile in the
     # directory) were only ask-tier too.
-    r"(?:/+(?:\.\.?/?|\*)?|~[A-Za-z0-9_-]*(?:/(?:\*|\.|\.\*)?)?"
-    r"|[^/\s'\"]+/\.\.(?:/(?:\*|\.))?"
-    r"|\$(?:HOME|\{HOME\})(?:/(?:\*|\.)?)?"
-    r"|\.\./?|\.(?:/(?:\*|\.)?)?|\.\*(?:/\*)?"
+    # FIX28-SEC: /.* , /etc/.* , ~/.* , $HOME/.* and
+    # /home/<user>/.* (every dotfile under a protected root,
+    # .ssh/.config included) and any deep path ending in /..
+    # (/home/<user>/Documents/.. is the home directory itself;
+    # only the single-segment sub/.. spelling was known) were
+    # only ask-tier.
+    r"(?:/+(?:\.\.?/?|\*|\.\*)?|~[A-Za-z0-9_-]*(?:/(?:\*|\.|\.\*)?)?"
+    r"|[^\s'\"]+/\.\.(?:/(?:\*|\.|\.\*))?"
+    r"|\$(?:HOME|\{HOME\})(?:/(?:\*|\.|\.\*)?)?"
+    r"|\.\./?|\.(?:/(?:\*|\.|\.\*)?)?|\.\*(?:/\*)?"
     r"|\.\[[!^]\.\]\*|\.\?\?\*|\.\.\?\*"
-    r"|(?:\.\./)+\.\.(?:/(?:\*|\.)?)?"
-    r"|(?:\.\./)+\*|\*"
-    r"|/+home(?:/[^/\s'\"]+)?(?:/(?:\*|\.)?)?"
-    r"|/+" + _SYSTEM_ROOTS + r"(?:/(?:\*|\.)?)?)")
+    r"|(?:\.\./)+\.\.(?:/(?:\*|\.|\.\*))?"
+    r"|(?:\.\./)+(?:\*|\.\*)|\*"
+    r"|/+home(?:/[^/\s'\"]+)?(?:/(?:\*|\.|\.\*)?)?"
+    r"|/+" + _SYSTEM_ROOTS + r"(?:/(?:\*|\.|\.\*)?)?)")
 _RM_FLAG = r"(?:-[a-zA-Z]*[rf][a-zA-Z]*\b|--recursive\b|--force\b)"
 _CHMOD_TARGET = (
-    r"(?:/+|~[A-Za-z0-9_-]*/?|\$(?:HOME|\{HOME\})/?"
+    # FIX28-SEC: /home/<user>/. and /etc/. (the dot spelling of
+    # a protected root) bypassed the bare-root list.
+    r"(?:/+(?:\.)?|~[A-Za-z0-9_-]*(?:/\.)?|\$(?:HOME|\{HOME\})(?:/\.)?"
     r"|\./?|\.\./?"
-    r"|/+home(?:/[^/\s'\"]+)?/?"
-    r"|/+" + _SYSTEM_ROOTS + r"/?)")
+    r"|/+home(?:/[^/\s'\"]+)?(?:/\.)?"
+    r"|/+" + _SYSTEM_ROOTS + r"(?:/\.)?)")
 _GIT_FORCE = (r"(?:--force(?!-with-lease)\b"
               r"|(?<![-\w])-[a-zA-Z]*f[a-zA-Z]*\b)")
 # FIX27-SEC: HEAD:refs/heads/main is the default branch spelled
@@ -91,7 +99,8 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ),
     (
         "destructive-bash/mkfs",
-        re.compile(r"\bmkfs\b"),
+        # FIX28-SEC: mke2fs/mkswap are mkfs under other names.
+        re.compile(r"\b(?:mkfs|mke2fs|mkswap)\b"),
         "Formatting a filesystem is irreversible from the agent. "
         "Run it by hand outside Sangam if you really mean it.",
     ),
@@ -118,6 +127,10 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
             r"(?!null\b|stdout\b|stderr\b|fd/)[a-z][\w-]*"
             r"['\"]?(?:;|$|&)"
             r"|\b(?:shred|wipefs|blkdiscard)\b[^;&|]*\s['\"]?/dev/"
+            r"(?!null\b|stdout\b|stderr\b|fd/)[a-z]+"
+            # FIX28-SEC: truncate -s 0 /dev/sda is the same
+            # device write with no redirect.
+            r"|\btruncate\b[^;&|]*\s['\"]?/dev/"
             r"(?!null\b|stdout\b|stderr\b|fd/)[a-z]+)"),
         "Redirecting output to a device is irreversible. Redirect to a "
         "workspace file instead.",
@@ -150,10 +163,13 @@ DESTRUCTIVE_BASH_PATTERNS: list[tuple[str, re.Pattern, str]] = [
         # FIX27-SEC: find . -delete / find .. -delete wipe the
         # current/parent directory and were only ask-tier; a
         # scoped find ./build -delete stays allowed.
+        # FIX28-SEC: find <root> -exec rm … is -delete spelled
+        # as an exec; only the -delete form was denied.
         re.compile(r"\bfind\b\s+(?:/+|~[A-Za-z0-9_-]*/?|\$\{?HOME\}?/?"
                    r"|\.\.?/?(?=\s)"
                    r"|/+(?:etc|usr|var|home|root|opt|boot)\b[^;&|]*?)"
-                   r"[^;&|]*\s-delete\b"),
+                   r"[^;&|]*(?:\s-delete\b|\s-exec(?:dir)?\s+"
+                   r"(?:sudo\s+)?rm\b)"),
         "Deleting everything under a root/home/system directory is "
         "irreversible. Scope the delete to a workspace path.",
     ),
