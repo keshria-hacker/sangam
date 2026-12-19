@@ -154,9 +154,22 @@ async def update_prompt(prompt_id: str, payload: PromptIn,
 async def delete_prompt(prompt_id: str, db: AsyncSession = Depends(get_db),
                         current_user=Depends(get_current_user)):
     prompt = await _get_owned(prompt_id, current_user.id, db)
+    # FIX24-E2E: saved-prompt delete had no undo at all.
+    from ..undo_journal import journal_add, prompt_snapshot
+    entry = await journal_add(
+        db, current_user.id, action="delete_prompt",
+        surface="work.prompts",
+        label=f"Deleted saved prompt '{prompt.title}'",
+        inverse_kind="prompt_restore",
+        payload={"mode": "recreate",
+                 "prompt": prompt_snapshot(prompt)},
+        actor="user")
     await db.delete(prompt)
     await db.commit()
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 class PromptRenderIn(BaseModel):

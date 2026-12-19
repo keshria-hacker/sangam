@@ -674,6 +674,16 @@ async def delete_notebook(
     nb_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
     row = await _get_notebook(db, user.id, nb_id)
+    # FIX24-E2E: notebook delete had no undo at all.
+    from ..undo_journal import journal_add, notebook_snapshot
+    entry = await journal_add(
+        db, user.id, action="delete_notebook",
+        surface="work.notebooks",
+        label=f"Deleted notebook '{row.name}'",
+        inverse_kind="notebook_restore",
+        payload={"mode": "recreate",
+                 "notebook": notebook_snapshot(row)},
+        actor="user")
     # FIX12-PERF: bulk deletes — the old path loaded every child
     # row whole (note/insight/transform text included) and ORM-
     # deleted one by one. Five statements now, same order.
@@ -683,7 +693,10 @@ async def delete_notebook(
             table.notebook_id == row.id))
     await db.delete(row)
     await db.commit()
-    return {"deleted": nb_id}
+    out = {"deleted": nb_id}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 # ------------------------------------------------------------------ sources

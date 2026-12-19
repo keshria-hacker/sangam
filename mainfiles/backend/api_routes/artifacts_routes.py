@@ -961,11 +961,35 @@ async def delete_artifact(artifact_id: str, db: AsyncSession = Depends(get_db),
     art = await db.get(Artifact, artifact_id)
     if not art or art.user_id != user.id:
         raise HTTPException(status_code=404, detail="Artifact not found")
+    # FIX24-E2E: the clicked delete was unjournaled (only the
+    # agent-tool delete was) — undo undid an older action and the
+    # document stayed gone. Same snapshot shape as the tool.
+    versions = (await db.execute(
+        select(ArtifactVersion)
+        .where(ArtifactVersion.artifact_id == art.id)
+        .order_by(ArtifactVersion.version))).scalars().all()
+    from ..undo_journal import journal_add
+    entry = await journal_add(
+        db, user.id, action="delete_artifact",
+        surface="work.artifacts",
+        label=f"Deleted document '{art.title}'",
+        inverse_kind="artifact_restore",
+        payload={"mode": "recreate",
+                 "artifact": {"id": art.id, "title": art.title,
+                              "type": art.type,
+                              "language": art.language},
+                 "versions": [
+                     {"id": v.id, "version": v.version,
+                      "content": v.content} for v in versions]},
+        actor="user")
     await db.delete(art)
     await db.commit()
     await run_in_threadpool(delete_manifest, artifact_id)
     await run_in_threadpool(delete_render_check, artifact_id)
-    return {"ok": True}
+    out = {"ok": True}
+    if entry is not None:
+        out["undo_journal_id"] = entry.id
+    return out
 
 
 # ------------------------------------------------- Phase 1 lifecycle

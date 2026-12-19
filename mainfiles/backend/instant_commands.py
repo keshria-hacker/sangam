@@ -300,6 +300,34 @@ def _parse_spoken_arithmetic(low: str) -> dict[str, Any] | None:
             expr = (f"({joined})/{len(values)}"
                     if listing.group(1) in ("average", "mean") else joined)
             return {"command": "calculate", "expression": expr}
+    # FIX24-E2E: verb arithmetic ("divide 100 by 4", "multiply 6
+    # by 7", "subtract 5 from 20", "add 5 and 7") and a spaced
+    # list ("average of 10 20 30") fell through to the model.
+    verb = re.fullmatch(
+        r"(?:calculate|compute|what is|what's)?\s*"
+        r"(divide|multiply|subtract|add)\s+(.+?)\s+"
+        r"(by|from|and|to)\s+(.+)", low)
+    if verb:
+        a = _number_value(verb.group(2))
+        b = _number_value(verb.group(4))
+        pairs = {("divide", "by"): f"({a})/({b})",
+                 ("multiply", "by"): f"({a})*({b})",
+                 ("subtract", "from"): f"({b})-({a})",
+                 ("add", "and"): f"({a})+({b})",
+                 ("add", "to"): f"({b})+({a})"}
+        expr = pairs.get((verb.group(1), verb.group(3)))
+        if a is not None and b is not None and expr:
+            return {"command": "calculate", "expression": expr}
+        return None
+    if listing:
+        spaced = listing.group(2).split()
+        values = [_number_value(part) for part in spaced]
+        if len(values) >= 2 and all(v is not None for v in values):
+            joined = "+".join(f"({v})" for v in values)
+            expr = (f"({joined})/{len(values)}"
+                    if listing.group(1) in ("average", "mean")
+                    else joined)
+            return {"command": "calculate", "expression": expr}
     spoken = re.fullmatch(
         r"(?:calculate|compute|what is|what's)\s+(.+)", low)
     if spoken and re.search(
@@ -834,7 +862,8 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
         return {"command": "date"}
     # FIX17-E2E: tomorrow's date/day (EN + Hindi 'kal') fell
     # through to the model; same instant floor as today.
-    if low in ("what is the date tomorrow", "what's the date tomorrow",
+    if low in ("what date is tomorrow", "what is tomorrow's date",
+               "what is the date tomorrow", "what's the date tomorrow",
                "tomorrow's date", "date tomorrow", "what day is tomorrow",
                "which day is tomorrow", "tomorrow is which day",
                "kal ki tareekh kya hai", "kal ki tarikh kya hai",
@@ -920,7 +949,7 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     match = re.match(
         # FIX23-E2E: "add a note buy milk" fell through.
         r"(note|make a note|take a note|take note|create a note|"
-        r"save a note|add a note|note that|remember that)"
+        r"save a note|save note|add a note|note that|remember that)"
         r"(?:\s+saying|\s+that)?([:\s]+)(.+)$",
         raw, flags=re.IGNORECASE)
     if match and match.group(3).strip(" ."):
@@ -955,6 +984,16 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                 "of"):
             return None
         return {"command": "note", "text": text[:2000]}
+
+    # FIX24-E2E: "add task buy milk" / "create a task to buy
+    # milk" fell through — a no-model user could note/remind but
+    # not task, though tasks are a first-class surface.
+    match = re.match(
+        r"(?:add|create|make)(?: a)? task(?: to)?[:\s]+(.+)$",
+        raw, flags=re.IGNORECASE)
+    if match and match.group(1).strip(" ."):
+        return {"command": "task",
+                "title": match.group(1).strip()[:200]}
 
     match = re.match(r"remind me (?:to\s+)?(.+)$", raw,
                      flags=re.IGNORECASE)
@@ -1036,6 +1075,48 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     # evening 6, night/tonight 8.
     _DAY_PART_HOUR = {"morning": 9, "afternoon": 15,
                       "evening": 18, "night": 20}
+    # FIX24-E2E: "remind me next monday to pay" / "next week to
+    # call" (and trailing twins) were refused whole as unsupported
+    # — ordinary spoken reminders a no-model user lost. Next
+    # <weekday> is that weekday in the coming week (never today);
+    # next week is seven days on, same time. Optional stated
+    # clock time honoured; a second time still refuses whole.
+    _WEEKDAY = {"monday": 0, "tuesday": 1, "wednesday": 2,
+                "thursday": 3, "friday": 4, "saturday": 5,
+                "sunday": 6}
+    lead = re.match(
+        r"next\s+(monday|tuesday|wednesday|thursday|friday|"
+        r"saturday|sunday|week)(?:\s+at\s+(\d{1,2})"
+        r"(?::(\d{2}))?\s*(am|pm)?)?\s+to\s+(.+)$",
+        title, flags=re.IGNORECASE)
+    trail = None
+    if not lead:
+        trail = re.search(
+            r"\s+next\s+(monday|tuesday|wednesday|thursday|"
+            r"friday|saturday|sunday|week)(?:\s+at\s+(\d{1,2})"
+            r"(?::(\d{2}))?\s*(am|pm)?)?$",
+            title, flags=re.IGNORECASE)
+    nxt = lead or trail
+    if nxt:
+        rest_title = (lead.group(5) if lead
+                      else title[:trail.start()]).strip()
+        hour = int(nxt.group(2)) if nxt.group(2) else 9
+        minute = int(nxt.group(3) or 0)
+        hour = _hour24(hour, nxt.group(4))
+        if hour is None or minute >= 60 or not rest_title:
+            return None
+        if _SECOND_TIME_RE.search(rest_title):
+            return None
+        if nxt.group(1).lower() == "week":
+            due_next: dict[str, Any] = {
+                "kind": "in_days_at", "days": 7,
+                "hour": hour, "minute": minute}
+        else:
+            due_next = {"kind": "weekday_at",
+                        "weekday": _WEEKDAY[nxt.group(1).lower()],
+                        "hour": hour, "minute": minute}
+        return {"command": "reminder", "title": rest_title[:200],
+                "due": due_next}
     lead = re.match(
         r"in\s+(half\s+an|an|a)\s+(hour|minute|day)\s+to\s+(.+)$",
         title, flags=re.IGNORECASE)
@@ -1417,6 +1498,19 @@ def _due_at(due: dict[str, Any],
             # past-due reminder that told immediately; next_at
             # already rolled forward — day_at now does too.
             local += timedelta(days=1)
+    elif kind == "weekday_at":
+        # FIX24-E2E: next <weekday> — strictly future occurrence.
+        local = now_local.replace(hour=int(due["hour"]),
+                                  minute=int(due["minute"]),
+                                  second=0, microsecond=0)
+        ahead = (int(due["weekday"]) - now_local.weekday()) % 7
+        local += timedelta(days=ahead or 7)
+        if local <= now_local:
+            local += timedelta(days=7)
+    elif kind == "in_days_at":
+        local = (now_local + timedelta(days=int(due["days"]))).replace(
+            hour=int(due["hour"]), minute=int(due["minute"]),
+            second=0, microsecond=0)
     elif kind == "next_at":
         local = now_local.replace(hour=int(due["hour"]),
                                   minute=int(due["minute"]),
@@ -1654,6 +1748,35 @@ async def run_instant_command(  # noqa: PLR0911, PLR0912, PLR0915 — one branch
             undo_action={"kind": "instant_note", "id": note.id,
                          "journal_id": entry.id if entry else None,
                          "label": clean_title})
+    if command == "task":
+        # FIX24-E2E: instant add-task (see parse). Goal-less task,
+        # journaled so "say undo" removes it (task_delete inverse).
+        from .goal_models import Task, _new_id, task_out
+
+        title = plan["title"].strip()[:200]
+        if not title:
+            return _result(command, "I could not save that task: "
+                                    "it had no title.")
+        task = Task(id=_new_id("task"), user_id=user_id, title=title)
+        db.add(task)
+        await db.flush()
+        from .undo_journal import (
+            journal_add, state_fingerprint, task_snapshot)
+        entry = await journal_add(
+            db, user_id, action="instant_task_create",
+            surface="work.tasks",
+            label=f"Created task '{title}'",
+            inverse_kind="task_delete",
+            payload={"task_id": task.id,
+                     "after_fingerprint":
+                         state_fingerprint(task_snapshot(task))},
+            actor="instant")
+        return _result(
+            command, f"Task saved: “{title}”. Say undo to remove it.",
+            task=task_out(task),
+            undo_action={"kind": "instant_task", "id": task.id,
+                         "journal_id": entry.id if entry else None,
+                         "label": title})
     if command == "reminder":
         from .life_data import LifeEntry, entry_out, validate_entry  # noqa: PLC0415 — lazy: keep instant import light
 

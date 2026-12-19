@@ -80,6 +80,11 @@ INVERSE_KINDS = frozenset({
     # conversation (the heart of Sangam) was the one thing undo
     # could not bring back.
     "chat_restore",
+    # FIX24-E2E: the REST deletes a customer clicks (document,
+    # project, workflow, notebook, saved prompt) were unjournaled
+    # even where the agent-tool delete already was — undo then
+    # undid an older action and the thing stayed gone.
+    "notebook_restore", "prompt_restore", "project_restore",
 })
 
 #: Plain-words retention, surfaced in the API/tool/UI so pruning is
@@ -392,6 +397,36 @@ def project_fields(project: Any) -> dict[str, Any]:
     return {"id": project.id, "name": project.name,
             "instructions": project.instructions or "",
             "archived": project.archived_at is not None}
+
+
+def notebook_snapshot(notebook: Any) -> dict[str, Any]:
+    """FIX24-E2E: shell only — sources/notes/insights cascade-
+    deleted with the notebook are not journaled (agent precedent)."""
+    return {"id": notebook.id, "name": notebook.name or "",
+            "description": notebook.description or ""}
+
+
+def prompt_snapshot(prompt: Any) -> dict[str, Any]:
+    return {"id": prompt.id, "title": prompt.title or "",
+            "body": prompt.body or "",
+            "category": prompt.category or "general",
+            "tags": prompt.tags,
+            "use_count": int(prompt.use_count or 0)}
+
+
+def project_snapshot(project: Any) -> dict[str, Any]:
+    """FIX24-E2E: the project row only — chats/tasks were detached
+    (kept, unscoped) at delete and stay that way on restore; file/
+    document links cascade-deleted are not recreated."""
+    return {"id": project.id, "name": project.name or "",
+            "instructions": project.instructions,
+            "archive_retention_days": project.archive_retention_days,
+            "default_model": project.default_model,
+            "allow_model_tools": bool(project.allow_model_tools),
+            "memory": project.memory,
+            "use_conversation_memory":
+                bool(project.use_conversation_memory),
+            "archived_at": _iso(project.archived_at)}
 
 
 async def journal_add(db: AsyncSession, user_id: str, *, action: str,
@@ -1720,6 +1755,80 @@ async def _restore_chat(db: AsyncSession, user_id: str,
     return f"Chat '{chat.title}' is back with its messages."
 
 
+async def _restore_notebook(db: AsyncSession, user_id: str,
+                            payload: dict[str, Any]) -> str:
+    from .models import Notebook
+
+    snap = payload.get("notebook") or {}
+    nb_id = str(snap.get("id") or "")
+    if not nb_id:
+        raise UndoError("That journal entry has no notebook to restore.")
+    if await db.get(Notebook, nb_id) is not None:
+        raise UndoError(
+            "A notebook with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    row = Notebook(id=nb_id, user_id=user_id,
+                   name=str(snap.get("name") or "Untitled notebook")[:200],
+                   description=str(snap.get("description") or ""))
+    db.add(row)
+    await db.flush()
+    return (f"Notebook '{row.name}' is back. Its sources and notes "
+            "were deleted with it and are not restored.")
+
+
+async def _restore_prompt(db: AsyncSession, user_id: str,
+                          payload: dict[str, Any]) -> str:
+    from .models import SavedPrompt
+
+    snap = payload.get("prompt") or {}
+    prompt_id = str(snap.get("id") or "")
+    if not prompt_id:
+        raise UndoError("That journal entry has no saved prompt.")
+    if await db.get(SavedPrompt, prompt_id) is not None:
+        raise UndoError(
+            "A saved prompt with that identity exists again, so "
+            "undo will not overwrite it. Nothing was changed.")
+    row = SavedPrompt(
+        id=prompt_id, user_id=user_id,
+        title=str(snap.get("title") or "Untitled prompt")[:200],
+        body=str(snap.get("body") or ""),
+        category=str(snap.get("category") or "general")[:64],
+        tags=snap.get("tags"),
+        use_count=int(snap.get("use_count") or 0))
+    db.add(row)
+    await db.flush()
+    return f"Saved prompt '{row.title}' is back."
+
+
+async def _restore_project(db: AsyncSession, user_id: str,
+                           payload: dict[str, Any]) -> str:
+    from .models import Project
+
+    snap = payload.get("project") or {}
+    project_id = str(snap.get("id") or "")
+    if not project_id:
+        raise UndoError("That journal entry has no project to restore.")
+    if await db.get(Project, project_id) is not None:
+        raise UndoError(
+            "A project with that identity exists again, so undo "
+            "will not overwrite it. Nothing was changed.")
+    row = Project(
+        id=project_id, user_id=user_id,
+        name=str(snap.get("name") or "Untitled project")[:80],
+        instructions=snap.get("instructions"),
+        archive_retention_days=snap.get("archive_retention_days"),
+        default_model=snap.get("default_model"),
+        allow_model_tools=bool(snap.get("allow_model_tools", True)),
+        memory=snap.get("memory"),
+        use_conversation_memory=bool(
+            snap.get("use_conversation_memory")),
+        archived_at=_parse_dt(snap.get("archived_at")))
+    db.add(row)
+    await db.flush()
+    return (f"Project '{row.name}' is back. Its chats and tasks "
+            "were kept unscoped at delete and are not re-linked.")
+
+
 _RESTORERS = {
     "setting_restore": _restore_setting,
     "note_delete": _delete_note,
@@ -1744,6 +1853,9 @@ _RESTORERS = {
     "night_requeue": _requeue_night,  # P50-JARVIS
     "agent_restore": _restore_agent,  # FIX23-E2E
     "chat_restore": _restore_chat,  # FIX23-E2E
+    "notebook_restore": _restore_notebook,  # FIX24-E2E
+    "prompt_restore": _restore_prompt,  # FIX24-E2E
+    "project_restore": _restore_project,  # FIX24-E2E
 }
 
 

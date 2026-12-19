@@ -97,6 +97,12 @@ const CANDIDATE_RE = new RegExp(
   + '(?:[ -][a-z]+){0,7}'
   + '|(?:half|double|triple|quarter)(?: of)? .+'
   + '|remind me .+'
+  // FIX24-E2E: verb arithmetic / spaced average / save-note /
+  // add-task / tomorrow-date were never sent by the candidate.
+  + '|(?:divide|multiply|subtract|add) .+ (?:by|from|and|to) .+'
+  + '|(?:the )?(?:average|mean|sum|total) of .+'
+  + '|save note[:\\s]+.+|(?:add|create|make)(?: a)? task(?: to)?[:\\s]+.+'
+  + '|what date is tomorrow|what is tomorrow\'?s date'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
@@ -169,6 +175,7 @@ export async function tryInstantCommand(text) {
     }
   }
   if (result.undo_action?.kind === 'instant_note'
+      || result.undo_action?.kind === 'instant_task'
       || result.undo_action?.kind === 'instant_reminder') {
     lastUndo = result.undo_action;
   }
@@ -186,7 +193,8 @@ async function runInstantUndo() {
       const res = await apiPost(
         `/undo/${encodeURIComponent(undo.journal_id)}`, {}, false);
       if (!res.ok) throw new Error('undo refused');
-      const noun = undo.kind === 'instant_note' ? 'note' : 'reminder';
+      const noun = undo.kind === 'instant_note' ? 'note'
+        : undo.kind === 'instant_task' ? 'task' : 'reminder';
       return { message: `Undone — removed the ${noun} “${undo.label}”.`,
         command: 'undo' };
     }

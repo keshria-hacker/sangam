@@ -1098,6 +1098,17 @@ async def delete_project(project_id: ProjectPlanId, payload: ProjectDeletionIn,
     # project link is context. No new stale pointer: project_id is
     # nulled, never left dangling.
     await db.execute(update(Task).where(Task.project_id == project.id).values(project_id=None))
+    # FIX24-E2E: project delete had no undo (only undo-create
+    # existed). Journal the row; chats/tasks stay detached.
+    from ..undo_journal import journal_add, project_snapshot
+    await journal_add(
+        db, user.id, action="delete_project",
+        surface="work.projects",
+        label=f"Deleted project '{project.name}'",
+        inverse_kind="project_restore",
+        payload={"mode": "recreate",
+                 "project": project_snapshot(project)},
+        actor="user")
     await db.delete(project)
     await db.commit()
 
