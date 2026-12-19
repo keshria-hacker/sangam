@@ -97,7 +97,23 @@ async def list_prompts(q: str | None = Query(default=None, max_length=200),
     ``q`` matches title, body, or tags (case-insensitive substring);
     ``category`` is an exact match.
     """
-    stmt = select(SavedPrompt).where(SavedPrompt.user_id == current_user.id)
+    # FIX42-E: light list — cards show body[:160]; Use/Copy/Edit
+    # load the chosen prompt whole from the detail route. Every
+    # row used to haul/ship its body whole (100 KB cap, unbounded
+    # count; 100 prompts in the bench: 5.52 MB) and parse its
+    # variables. body is the 161-char preview (the +1 keeps the
+    # card ellipsis exact), body_truncated says when it is not
+    # the whole prompt, variables are omitted, not emptied.
+    from sqlalchemy import func as _func
+    stmt = select(
+        SavedPrompt.id, SavedPrompt.title,
+        _func.substr(SavedPrompt.body, 1, 161).label("body"),
+        (_func.length(_func.coalesce(SavedPrompt.body, "")) > 160)
+        .label("body_truncated"),
+        SavedPrompt.category, SavedPrompt.tags,
+        SavedPrompt.use_count, SavedPrompt.created_at,
+        SavedPrompt.updated_at).where(
+        SavedPrompt.user_id == current_user.id)
     if category:
         stmt = stmt.where(SavedPrompt.category == category.strip())
     if q:
@@ -114,8 +130,15 @@ async def list_prompts(q: str | None = Query(default=None, max_length=200),
             func.lower(SavedPrompt.tags).like(needle, escape="\\"),
         ))
     rows = (await db.execute(stmt.order_by(
-        SavedPrompt.updated_at.desc(), SavedPrompt.id.desc()))).scalars().all()
-    return {"prompts": [_out(r) for r in rows]}
+        SavedPrompt.updated_at.desc(), SavedPrompt.id.desc()))).all()
+    return {"prompts": [{
+        "id": r.id, "title": r.title, "body": r.body or "",
+        "body_truncated": bool(r.body_truncated),
+        "category": r.category or "general",
+        "tags": _tags_out(r), "use_count": int(r.use_count or 0),
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+        "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+    } for r in rows]}
 
 
 @router.post("/prompts", status_code=201)

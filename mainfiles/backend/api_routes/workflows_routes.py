@@ -212,11 +212,33 @@ def _run_out(run: WorkflowRun, definition: dict | None = None,
                   if isinstance(n, dict) and n.get("id")}
     ordered = [nid for nid in node_types if nid in node_results]
     ordered += [nid for nid in node_results if nid not in node_types]
+    def _preview(value):
+        # FIX42-E: light list steps carry the 401-char JSON
+        # preview the history view slices to 400 anyway (+1
+        # keeps its ellipsis exact); input/output whole stay on
+        # the detail/run response. Serialising whole then
+        # slicing is bounded by the stored node result, which
+        # the list already parsed for summary/steps.
+        try:
+            return json.dumps(value, ensure_ascii=False,
+                              default=str)[:401]
+        except (TypeError, ValueError):
+            return str(value)[:401]
+
+    def _step_io(nid):
+        result = node_results.get(nid) or {}
+        if light:
+            return {
+                "input_preview": _preview(result.get("input")),
+                "output_preview": _preview(result.get("output")),
+            }
+        return {"input": result.get("input"),
+                "output": result.get("output")}
+
     steps = [{
         "node_id": nid, "type": node_types.get(nid),
         "status": (node_results.get(nid) or {}).get("status"),
-        "input": (node_results.get(nid) or {}).get("input"),
-        "output": (node_results.get(nid) or {}).get("output"),
+        **_step_io(nid),
         "error": (node_results.get(nid) or {}).get("error"),
         "reason": (node_results.get(nid) or {}).get("reason"),
         "attempts": (node_results.get(nid) or {}).get("attempts", 0),
@@ -234,7 +256,10 @@ def _run_out(run: WorkflowRun, definition: dict | None = None,
     # node_results — the same step inputs/outputs a second and
     # third time (100 runs in the bench: 3.07 MB). Light list rows
     # omit those three, not emptied; detail/run responses keep
-    # the whole record.
+    # the whole record. FIX42-E: steps themselves also shipped
+    # every input/output whole (100 runs x 2 steps in the bench:
+    # 4.08 MB, re-polled by the history view) for a screen
+    # slicing each to 400 chars — light steps carry previews.
     heavy = {} if light else {
         "input": loads_or(run.input_json, {}),
         "output": loads_or(run.output_json, {}),

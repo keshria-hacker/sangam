@@ -30,6 +30,7 @@ from ..email_inbox import (
     account_out,
     ai_reply_body,
     attachment_out,
+    draft_list_out,
     draft_out,
     message_out,
     normalise_account_payload,
@@ -504,7 +505,18 @@ async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
         raise HTTPException(status_code=422,
                             detail="offset must not be negative")
     offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
-    stmt = select(EmailDraft).where(EmailDraft.user_id == user.id)
+    # FIX42-E: light list — rows show subject/to/status/source;
+    # Edit loads the chosen draft whole from the detail route.
+    # Every listed row used to haul/ship body+cc+attachments
+    # whole (50 drafts in the bench: 1.02 MB). Those three are
+    # omitted, not emptied; search still matches them in SQL.
+    stmt = select(
+        EmailDraft.id, EmailDraft.account_id,
+        EmailDraft.reply_to_message_id, EmailDraft.to_json,
+        EmailDraft.subject, EmailDraft.source, EmailDraft.status,
+        EmailDraft.sent_at, EmailDraft.send_error,
+        EmailDraft.created_at, EmailDraft.updated_at).where(
+        EmailDraft.user_id == user.id)
     if needle:
         stmt = stmt.where(or_(
             EmailDraft.subject.icontains(needle, autoescape=True),
@@ -517,8 +529,9 @@ async def list_email_drafts(q: str = "", limit: int = 50, offset: int = 0,
     limit = max(1, min(limit, 100))
     rows = (await db.execute(stmt.order_by(
         EmailDraft.updated_at.desc(), EmailDraft.id.desc())
-        .limit(limit).offset(offset))).scalars().all()
-    return {"drafts": [draft_out(d) for d in rows], "total": total,
+        .limit(limit).offset(offset))).all()
+    return {"drafts": [draft_list_out(d) for d in rows],
+            "total": total,
             "has_more": offset + len(rows) < total,
             "limit": limit, "offset": offset}
 
@@ -540,6 +553,15 @@ async def create_email_draft(request: Request,
         _bad(exc)
     draft = await _make_draft(db, user, values, account_id=account_id)
     return draft_out(draft)
+
+
+@router.get("/email/drafts/{draft_id}")
+async def get_email_draft(draft_id: str,
+                          db: AsyncSession = Depends(get_db),
+                          user=Depends(get_current_user)):
+    """FIX42-E: the whole draft for Edit (the list is light).
+    Another account's draft is the same 404 as a missing one."""
+    return draft_out(await _own_draft(db, user, draft_id))
 
 
 @router.put("/email/drafts/{draft_id}")

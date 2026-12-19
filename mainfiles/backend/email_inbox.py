@@ -313,6 +313,21 @@ def attachment_out(att: EmailAttachment) -> dict:
             "stored": att.stored}
 
 
+def draft_list_out(row) -> dict:
+    """FIX42-E light list row: no body/cc/attachments (omitted,
+    not emptied); the detail route returns draft_out whole."""
+    return {
+        "id": row.id, "account_id": row.account_id,
+        "reply_to_message_id": row.reply_to_message_id,
+        "to": _safe_json_list(row.to_json),
+        "subject": row.subject, "source": row.source,
+        "status": row.status, "sent_at": _iso(row.sent_at),
+        "send_error": row.send_error,
+        "created_at": _iso(row.created_at),
+        "updated_at": _iso(row.updated_at),
+    }
+
+
 def draft_out(draft: EmailDraft) -> dict:
     atts = [a for a in _safe_json_list(draft.attachments_json)
             if isinstance(a, dict)]

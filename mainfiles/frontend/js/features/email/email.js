@@ -552,8 +552,22 @@ export async function renderEmailPage(bodyEl) {
     }
     syncRovingTabStops(wrap, '[data-draft-action]');
     wrap.querySelectorAll('[data-draft-edit]').forEach((btn) => {
-      btn.addEventListener('click', () => openEditor(
-        state.drafts.find((d) => d.id === btn.dataset.draftEdit)));
+      btn.addEventListener('click', async () => {
+        // FIX42-E: list rows are light (no body); load the
+        // whole draft before editing — opening the light row
+        // would show an empty body and saving would wipe it.
+        if (btn.disabled) return;
+        btn.disabled = true;
+        try {
+          const whole = await json(
+            `/email/drafts/${encodeURIComponent(btn.dataset.draftEdit)}`);
+          await openEditor(whole);
+        } catch (err) {
+          showToast({ type: 'error', title: 'Could not open draft', message: err?.message || String(err) });
+        } finally {
+          if (btn.isConnected) btn.disabled = false;
+        }
+      });
     });
     wrap.querySelectorAll('[data-draft-send]').forEach((btn) => {
       btn.addEventListener('click', () => sendDraft(
