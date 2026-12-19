@@ -7280,3 +7280,34 @@ input[type="range"]{accent-color:var(--accent);}
   /* Welcome group on the composer edge (was inset 10px). */
   .welcome-screen{padding-inline:0;}
 }
+
+/* FIX19-UI: premium placement (docs/planning/fix19/). Desktop only;
+   phone geometry the owner called okay is untouched. Measured
+   before at 1440px (probe_fix19_ui.py): tab picker x89 vs trigger
+   x373 (JS anchor, tabs.js); model menu search square-cornered
+   over its 14px radius with a second unexplained status dot per
+   row; slash right-labels squeezed descriptions into 64px rows
+   beside 48px rows; sources select/search/buttons at 12px with a
+   29px search beside 36px controls and Clear/Done equal weight;
+   chat-tools row floating with no header edge; tab-close glyph
+   11px; sidebar chat rows 52px for one line; follow-up chips
+   inside the composer grew it 100px to 142px. */
+@media (min-width:641px){
+  .model-dropdown{overflow:hidden;}
+  .model-dropdown-search{border-radius:var(--radius-md) var(--radius-md) 0 0;}
+  .tab-picker-search{border-radius:var(--radius-sm);}
+  .model-option .status-dot{display:none;}
+  .slash-menu .slash-item-label{display:none;}
+  .nb-source-picker select,.nb-source-picker .btn-sm,
+  .nb-source-picker [data-note-picker-search]{font-size:var(--text-sm);}
+  .nb-source-picker [data-note-picker-search]{min-height:36px;}
+  #nbPickerDone{background:var(--accent);color:var(--on-accent);
+    border-color:var(--accent);}
+  .chat-compare-bar{border-bottom:1px solid var(--border-soft);
+    padding-bottom:var(--space-2);}
+  .tab .tab-close{font-size:var(--text-meta);}
+  .chat-item{padding-block:var(--space-2);}
+  .chat-followups{position:absolute;left:var(--space-6);
+    right:var(--space-6);bottom:calc(100% + var(--space-4));
+    z-index:5;padding-top:0;}
+}

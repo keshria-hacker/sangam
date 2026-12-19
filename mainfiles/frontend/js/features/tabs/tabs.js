@@ -491,7 +491,11 @@ function openTabPicker(fromEnd = false) {
   const buttonRect = addButton.getBoundingClientRect();
   picker.style.maxHeight = `${Math.max(0, Math.min(innerHeight * 0.7, innerHeight - buttonRect.bottom - 12))}px`;
   picker.style.top = `${buttonRect.bottom + 6}px`;
-  picker.style.left = `${Math.max(8, Math.min(buttonRect.right - picker.offsetWidth, innerWidth - picker.offsetWidth - 8))}px`;
+  // FIX19-UI: anchor the picker's left edge to the "+" trigger
+  // (right-aligning put it at x89 over the sidebar at 1440px while
+  // the trigger sat at x373 — a menu detached from its button).
+  // Clamp only when the trigger is near the right edge.
+  picker.style.left = `${Math.max(8, Math.min(buttonRect.left, innerWidth - picker.offsetWidth - 8))}px`;
   addButton.setAttribute('aria-expanded', 'true');
   addButton.setAttribute('aria-controls', picker.id);
 
