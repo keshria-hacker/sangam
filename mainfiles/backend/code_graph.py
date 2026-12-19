@@ -897,15 +897,22 @@ def resolve_symbol(name: str, graph: dict) -> tuple[str | None, list[str] | None
     syms = graph["symbols"]
     if name in syms:
         return name, None
-    exact_qn = [k for k, s in syms.items() if s["qualname"] == name]
+    # FIX27-B: one pass over the symbol table (was two full scans,
+    # each re-indexing syms[k] per symbol).
+    exact_qn: list[str] = []
+    suffix: list[str] = []
+    dotted = "." + name
+    for key, symbol in syms.items():
+        qualname = symbol["qualname"]
+        if qualname == name:
+            exact_qn.append(key)
+            suffix.append(key)
+        elif qualname.endswith(dotted) or symbol["name"] == name:
+            suffix.append(key)
     if len(exact_qn) == 1:
         return exact_qn[0], None
     if len(exact_qn) > 1:
         return None, sorted(exact_qn)
-    suffix = [k for k in syms
-              if syms[k]["qualname"] == name
-              or syms[k]["qualname"].endswith("." + name)
-              or syms[k]["name"] == name]
     if len(suffix) == 1:
         return suffix[0], None
     if len(suffix) > 1:
@@ -922,10 +929,18 @@ def explain(symbol: str, graph: dict) -> dict:
     if not sid:
         return {"error": f"Symbol not found: {symbol}"}
     info = dict(graph["symbols"][sid])
-    callers = sorted({e["from"] for e in graph["edges"]
-                      if e["type"] == "calls" and e["to"] == sid})
-    callees = sorted({e["to"] for e in graph["edges"]
-                      if e["type"] == "calls" and e["from"] == sid})
+    # FIX27-B: one pass over the edge list (was two full scans).
+    caller_set: set[str] = set()
+    callee_set: set[str] = set()
+    for edge in graph["edges"]:
+        if edge["type"] != "calls":
+            continue
+        if edge["to"] == sid:
+            caller_set.add(edge["from"])
+        if edge["from"] == sid:
+            callee_set.add(edge["to"])
+    callers = sorted(caller_set)
+    callees = sorted(callee_set)
     return {"symbol": sid, **info,
             "called_by": callers[:20], "call_count": len(callers),
             "calls": callees[:20], "call_out_count": len(callees)}

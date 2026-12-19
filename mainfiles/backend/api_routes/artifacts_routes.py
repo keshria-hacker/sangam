@@ -854,22 +854,28 @@ async def compare_artifact_revisions(
     if original.version == target.version and original.id != target.id:
         source_name += f" ({original.id})"
         target_name += f" ({target.id})"
-    changes = unified_diff(old_lines, new_lines, fromfile=source_name, tofile=target_name)
-    remaining = _DIFF_OUTPUT_LIMIT
-    output = []
-    truncated = False
-    for line in changes:
-        if not line.endswith(("\n", "\r")):
-            line += "\n\\ No newline at end of file\n"
-        output.append(line[:remaining])
-        if len(line) > remaining:
-            truncated = True
-            break
-        remaining -= len(line)
+
+    def _diff() -> tuple[str, bool]:
+        # FIX27-B: diff compute off the event loop (1,500-line cap).
+        remaining = _DIFF_OUTPUT_LIMIT
+        output = []
+        truncated = False
+        for line in unified_diff(old_lines, new_lines,
+                                 fromfile=source_name, tofile=target_name):
+            if not line.endswith(("\n", "\r")):
+                line += "\n\\ No newline at end of file\n"
+            output.append(line[:remaining])
+            if len(line) > remaining:
+                truncated = True
+                break
+            remaining -= len(line)
+        return "".join(output), truncated
+
+    diff_text, truncated = await run_in_threadpool(_diff)
     return JSONResponse({
         "from_revision_id": original.id, "from_version": original.version,
         "to_revision_id": target.id, "to_version": target.version,
-        "diff": "".join(output), "truncated": truncated,
+        "diff": diff_text, "truncated": truncated,
     }, headers={"Cache-Control": "no-store"})
 
 
@@ -914,8 +920,9 @@ async def review_artifact_changes(
     original, target = await _review_pair(
         db, user, artifact_id, from_revision_id, to_revision_id)
     try:
-        result = review_changes(original.content or "",
-                                target.content or "")
+        # FIX27-B: review compute off the event loop.
+        result = await run_in_threadpool(
+            review_changes, original.content or "", target.content or "")
     except TrackChangesError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return JSONResponse({
@@ -945,8 +952,9 @@ async def apply_artifact_change_decisions(
         db, user, artifact_id, payload.from_revision_id,
         payload.to_revision_id)
     try:
-        content, kept, undone = apply_decisions(
-            original.content or "", target.content or "", payload.decisions)
+        content, kept, undone = await run_in_threadpool(
+            apply_decisions, original.content or "",
+            target.content or "", payload.decisions)
     except TrackChangesError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {

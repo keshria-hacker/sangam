@@ -1731,26 +1731,46 @@ async def _restore_chat(db: AsyncSession, user_id: str,
         updated_at=_now())
     db.add(chat)
     await db.flush()
-    for msg in snap.get("messages") or []:
-        if not isinstance(msg, dict) or not msg.get("id"):
+    # FIX27-B: a db.get per message plus a per-row ORM insert made
+    # restoring a 2,000-message chat 3,992 queries. One id-only IN
+    # lookup per 500 and a bulk insert per 500 (the chat-import
+    # precedent); existing/duplicate ids are still skipped, and a
+    # missing timestamp keeps snapshot order via a microsecond
+    # offset from one base instant.
+    messages = [msg for msg in snap.get("messages") or []
+                if isinstance(msg, dict) and msg.get("id")]
+    wanted = list(dict.fromkeys(str(msg["id"]) for msg in messages))
+    existing: set[str] = set()
+    for start in range(0, len(wanted), 500):
+        existing.update(await db.scalars(select(Message.id).where(
+            Message.id.in_(wanted[start:start + 500]))))
+    base_now = _now()
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for index, msg in enumerate(messages):
+        message_id = str(msg["id"])
+        if message_id in existing or message_id in seen:
             continue
-        if await db.get(Message, str(msg["id"])) is not None:
-            continue
-        db.add(Message(
-            id=str(msg["id"]), chat_id=chat_id,
-            role=str(msg.get("role") or "user")[:16],
-            content=str(msg.get("content") or ""),
-            model=msg.get("model"), file_ids=msg.get("file_ids"),
-            response_time=msg.get("response_time"),
-            feedback=msg.get("feedback"),
-            feedback_note=msg.get("feedback_note"),
-            media_json=msg.get("media_json"),
-            tool_calls_json=msg.get("tool_calls_json"),
-            citations_json=msg.get("citations_json"),
-            artifacts_json=msg.get("artifacts_json"),
-            generation_json=msg.get("generation_json"),
-            labels_json=msg.get("labels_json"),
-            created_at=_parse_dt(msg.get("created_at")) or _now()))
+        seen.add(message_id)
+        rows.append({
+            "id": message_id, "chat_id": chat_id,
+            "role": str(msg.get("role") or "user")[:16],
+            "content": str(msg.get("content") or ""),
+            "model": msg.get("model"), "file_ids": msg.get("file_ids"),
+            "response_time": msg.get("response_time"),
+            "feedback": msg.get("feedback"),
+            "feedback_note": msg.get("feedback_note"),
+            "media_json": msg.get("media_json"),
+            "tool_calls_json": msg.get("tool_calls_json"),
+            "citations_json": msg.get("citations_json"),
+            "artifacts_json": msg.get("artifacts_json"),
+            "generation_json": msg.get("generation_json"),
+            "labels_json": msg.get("labels_json"),
+            "created_at": _parse_dt(msg.get("created_at"))
+            or base_now + timedelta(microseconds=index)})
+    for start in range(0, len(rows), 500):
+        await db.execute(
+            Message.__table__.insert(), rows[start:start + 500])
     await db.flush()
     return f"Chat '{chat.title}' is back with its messages."
 

@@ -540,6 +540,22 @@ async def acknowledge(
     return event
 
 
+def _set_committed(event: Any, **values: Any) -> None:
+    """Sync in-memory fields after a bulk conditional update
+    WITHOUT marking the ORM object dirty (FIX27-B: plain attribute
+    assignment made the next flush re-UPDATE every row the bulk
+    statement had just written — 500 tellings cost 1,001 queries).
+    Non-ORM stand-ins (tests) take plain assignment."""
+    try:
+        from sqlalchemy.orm import attributes
+
+        for key, value in values.items():
+            attributes.set_committed_value(event, key, value)
+    except Exception:  # noqa: BLE001 — stand-in object, not ORM
+        for key, value in values.items():
+            setattr(event, key, value)
+
+
 async def acknowledge_all(
     db: Any, *, user_id: str, via: str = "digest",
     now: datetime | None = None, importance: str | None = None,
@@ -561,33 +577,41 @@ async def acknowledge_all(
     # so the timezone window is computed once, not per row (the old
     # per-event quiet_window cost ~17 us x every pending row).
     quiet = in_quiet_hours(prefs, moment)
-    count = 0
-    for event in rows:
-        if importance is not None and event.importance != importance:
-            continue
-        if not prefs["sources"].get(event.source, True):
-            continue
-        if quiet and event.importance != "urgent":
-            continue
-        # FIX26-SEC: same importance guard as acknowledge() — a
-        # row upgraded since the read is not dismissed unseen.
-        result = await db.execute(
-            update(TellingEvent)
-            .where(TellingEvent.id == event.id,
-                   TellingEvent.user_id == user_id,
-                   TellingEvent.status == "pending",
-                   TellingEvent.importance == event.importance)
-            .values(status="acknowledged", acknowledged_at=moment,
-                    ack_via=via[:32], updated_at=moment)
-            .execution_options(synchronize_session=False))
-        if result.rowcount:
-            event.status = "acknowledged"
-            event.acknowledged_at = moment
-            event.ack_via = via[:32]
-            event.updated_at = moment
-            count += 1
+    eligible = [
+        event for event in rows
+        if (importance is None or event.importance == importance)
+        and prefs["sources"].get(event.source, True)
+        and not (quiet and event.importance != "urgent")]
+    # FIX27-B: one conditional UPDATE per (importance, 200 ids)
+    # instead of one per row (plus the flush re-writing each row).
+    # FIX26-SEC guard preserved: the importance each row was read
+    # at is in the WHERE, so a row upgraded since the read is not
+    # dismissed unseen; RETURNING names the actual winners.
+    by_importance: dict[str, list] = {}
+    for event in eligible:
+        by_importance.setdefault(event.importance, []).append(event)
+    winners: set[str] = set()
+    for level, events in by_importance.items():
+        for start in range(0, len(events), 200):
+            chunk = events[start:start + 200]
+            result = await db.execute(
+                update(TellingEvent)
+                .where(TellingEvent.id.in_([e.id for e in chunk]),
+                       TellingEvent.user_id == user_id,
+                       TellingEvent.status == "pending",
+                       TellingEvent.importance == level)
+                .values(status="acknowledged", acknowledged_at=moment,
+                        ack_via=via[:32], updated_at=moment)
+                .returning(TellingEvent.id)
+                .execution_options(synchronize_session=False))
+            winners.update(result.scalars().all())
+    for event in eligible:
+        if event.id in winners:
+            _set_committed(event, status="acknowledged",
+                           acknowledged_at=moment, ack_via=via[:32],
+                           updated_at=moment)
     await db.flush()
-    return count
+    return len(winners)
 
 
 async def mark_spoken(db: Any, *, user_id: str, event_ids: list[str]) -> int:
@@ -644,25 +668,37 @@ async def escalate_due(
     # FIX26-SEC: claim each escalation conditionally — two polls
     # racing (strip + phone) both read escalated_at NULL and both
     # re-told, breaking re-told-once. Only the winner returns it.
+    # FIX27-B: the claim is one conditional UPDATE per (importance,
+    # 200 ids) with RETURNING naming winners, not one per row plus
+    # a flush re-writing each claimed row.
+    by_importance: dict[str, list] = {}
+    for row in due:
+        by_importance.setdefault(row.importance, []).append(row)
+    winner_ids: set[str] = set()
+    for level, events in by_importance.items():
+        for start in range(0, len(events), 200):
+            chunk = events[start:start + 200]
+            result = await db.execute(
+                update(TellingEvent)
+                .where(TellingEvent.id.in_([e.id for e in chunk]),
+                       TellingEvent.user_id == user_id,
+                       TellingEvent.status == "pending",
+                       TellingEvent.escalated_at.is_(None),
+                       TellingEvent.importance == level)
+                .values(escalated_at=moment,
+                        repeat_count=func.coalesce(
+                            TellingEvent.repeat_count, 1) + 1,
+                        spoken=False, updated_at=moment)
+                .returning(TellingEvent.id)
+                .execution_options(synchronize_session=False))
+            winner_ids.update(result.scalars().all())
     won = []
     for row in due:
-        result = await db.execute(
-            update(TellingEvent)
-            .where(TellingEvent.id == row.id,
-                   TellingEvent.user_id == user_id,
-                   TellingEvent.status == "pending",
-                   TellingEvent.escalated_at.is_(None),
-                   TellingEvent.importance == row.importance)
-            .values(escalated_at=moment,
-                    repeat_count=func.coalesce(
-                        TellingEvent.repeat_count, 1) + 1,
-                    spoken=False, updated_at=moment)
-            .execution_options(synchronize_session=False))
-        if result.rowcount:
-            row.escalated_at = moment
-            row.repeat_count = (row.repeat_count or 1) + 1
-            row.spoken = False
-            row.updated_at = moment
+        if row.id in winner_ids:
+            _set_committed(
+                row, escalated_at=moment,
+                repeat_count=(row.repeat_count or 1) + 1,
+                spoken=False, updated_at=moment)
             won.append(row)
     if won:
         await db.flush()

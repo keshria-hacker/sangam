@@ -26,7 +26,9 @@ Honesty rules:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -57,22 +59,14 @@ def _hunk_id(path: str, old_segment: list[str], new_segment: list[str],
     return f"{digest.hexdigest()[:16]}-{occurrence}"
 
 
-def compute_hunks(old_text: str, new_text: str, path: str) -> list[dict]:
-    """Unified-diff hunks (3 context lines) between two texts.
-
-    Each hunk: ``id``, ``header`` (``@@ -a,b +c,d @@``), 1-based
-    ``old_start``/``new_start``, ``lines`` (``{type, text}`` with type
-    context/add/del, capped for display with ``lines_truncated``), and
-    the private splice fields ``_old_segment``/``_new_segment`` (the
-    exact line slices a reject swaps) — stripped before serialising.
-    """
+def _iter_hunks(old_text: str, new_text: str,
+                path: str) -> Iterator[dict]:
     old_lines = old_text.splitlines()
     new_lines = new_text.splitlines()
     # P27-PERF: difflib alone is quadratic on alternating edits
     # (40k lines inside the snapshot cap extrapolated past 100 s);
     # line_diff is exact difflib for ordinary files and patience
     # diff beyond that, so hunk ids are unchanged for small files.
-    hunks: list[dict] = []
     seen: dict[str, int] = {}
     for group in grouped_opcodes(line_opcodes(old_lines, new_lines),
                                  CONTEXT_LINES):
@@ -84,27 +78,61 @@ def compute_hunks(old_text: str, new_text: str, path: str) -> list[dict]:
         base_id = _hunk_id(path, old_segment, new_segment, 0)
         occurrence = seen.get(base_id, 0)
         seen[base_id] = occurrence + 1
+        # FIX27-B: only MAX_LINES_PER_HUNK display lines are ever
+        # shown, but a dict was materialised for every line of a
+        # huge hunk first (60k-line hunk: 120k dicts for 200 shown).
+        # Count all, keep the shown prefix — output identical.
         lines: list[dict] = []
+        total_lines = 0
         for tag, i1, i2, j1, j2 in group:
+            spans = []
             if tag == "equal":
-                lines += [{"type": "context", "text": t} for t in old_lines[i1:i2]]
+                spans.append(("context", old_lines, i1, i2))
             else:
                 if tag in ("replace", "delete"):
-                    lines += [{"type": "del", "text": t} for t in old_lines[i1:i2]]
+                    spans.append(("del", old_lines, i1, i2))
                 if tag in ("replace", "insert"):
-                    lines += [{"type": "add", "text": t} for t in new_lines[j1:j2]]
-        hunks.append({
-            "id": _hunk_id(path, old_segment, new_segment, occurrence),
+                    spans.append(("add", new_lines, j1, j2))
+            for kind, source, lo, hi in spans:
+                total_lines += hi - lo
+                room = MAX_LINES_PER_HUNK - len(lines)
+                if room > 0:
+                    lines += [{"type": kind, "text": t}
+                              for t in source[lo:min(hi, lo + room)]]
+        yield {
+            "id": (base_id if occurrence == 0 else
+                   f"{base_id.rsplit('-', 1)[0]}-{occurrence}"),
             "header": (f"@@ -{old_start + 1},{len(old_segment)} "
                        f"+{new_start + 1},{len(new_segment)} @@"),
             "old_start": old_start + 1,
             "new_start": new_start + 1,
-            "lines": lines[:MAX_LINES_PER_HUNK],
-            "lines_truncated": len(lines) > MAX_LINES_PER_HUNK,
+            "lines": lines,
+            "lines_truncated": total_lines > MAX_LINES_PER_HUNK,
             "_old_segment": old_segment,
             "_new_segment": new_segment,
             "_new_start0": new_start,
-        })
+        }
+
+
+def compute_hunks(old_text: str, new_text: str, path: str,
+                  *, max_hunks: int | None = None) -> list[dict]:
+    """Unified-diff hunks (3 context lines) between two texts.
+
+    Each hunk: ``id``, ``header`` (``@@ -a,b +c,d @@``), 1-based
+    ``old_start``/``new_start``, ``lines`` (``{type, text}`` with type
+    context/add/del, capped for display with ``lines_truncated``), and
+    the private splice fields ``_old_segment``/``_new_segment`` (the
+    exact line slices a reject swaps) — stripped before serialising.
+
+    ``max_hunks`` stops after that many hunks (FIX27-B: the list
+    surface shows 50, so it asks for 51 to learn truncation without
+    building thousands of hunks it discards).
+    """
+    hunks: list[dict] = []
+    for hunk in _iter_hunks(old_text, new_text, path):
+        hunks.append(hunk)
+        if max_hunks is not None and len(hunks) >= max_hunks:
+            break
     return hunks
 
 
@@ -129,7 +157,8 @@ def reject_hunk_text(old_text: str, current_text: str, path: str,
     computation (its content changed since review — stale), so the
     caller refuses instead of splicing the wrong lines.
     """
-    for hunk in compute_hunks(old_text, current_text, path):
+    # FIX27-B: stop at the matching hunk instead of building all.
+    for hunk in _iter_hunks(old_text, current_text, path):
         if hunk["id"] == hunk_id:
             current_lines = current_text.splitlines()
             start = hunk["_new_start0"]
@@ -193,6 +222,44 @@ _STATE_REASONS = {
 }
 
 
+def _plain_rows(rows: list) -> list[tuple]:
+    """Snapshot rows as plain tuples, safe to hand to a worker
+    thread (no ORM state crosses threads)."""
+    return [(row.path, row.too_large, row.existed, row.content)
+            for row in rows]
+
+
+class _SnapshotView:
+    __slots__ = ("path", "too_large", "existed", "content")
+
+    def __init__(self, plain: tuple) -> None:
+        (self.path, self.too_large,
+         self.existed, self.content) = plain
+
+
+def _list_run_hunks_sync(plain_rows: list[tuple], root: Path,
+                         decisions: dict) -> list[dict]:
+    files: list[dict] = []
+    for plain in plain_rows:
+        row = _SnapshotView(plain)
+        state, old_text, current_text = _file_state(row, root)
+        if state != "ok":
+            files.append({"path": row.path, "state": state,
+                          "reason": _STATE_REASONS[state], "hunks": []})
+            continue
+        hunks = compute_hunks(old_text, current_text, row.path,
+                              max_hunks=MAX_HUNKS_PER_FILE + 1)
+        files.append({
+            "path": row.path,
+            "state": "ok",
+            "reason": "",
+            "hunks": [public_hunk(h, decisions.get((row.path, h["id"])))
+                      for h in hunks[:MAX_HUNKS_PER_FILE]],
+            "hunks_truncated": len(hunks) > MAX_HUNKS_PER_FILE,
+        })
+    return files
+
+
 async def list_run_hunks(db: Any, *, run_id: str, user_id: str,
                          decisions: dict[tuple[str, str], str] | None = None,
                          workspace_root: Any = None) -> list[dict]:
@@ -205,39 +272,17 @@ async def list_run_hunks(db: Any, *, run_id: str, user_id: str,
         return []
     root = _workspace_root(workspace_root)
     decisions = decisions or {}
-    files: list[dict] = []
-    for row in await _snapshot_rows(db, run_id=run_id, user_id=user_id):
-        state, old_text, current_text = _file_state(row, root)
-        if state != "ok":
-            files.append({"path": row.path, "state": state,
-                          "reason": _STATE_REASONS[state], "hunks": []})
-            continue
-        hunks = compute_hunks(old_text, current_text, row.path)
-        files.append({
-            "path": row.path,
-            "state": "ok",
-            "reason": "",
-            "hunks": [public_hunk(h, decisions.get((row.path, h["id"])))
-                      for h in hunks[:MAX_HUNKS_PER_FILE]],
-            "hunks_truncated": len(hunks) > MAX_HUNKS_PER_FILE,
-        })
-    return files
-
-
-async def apply_hunk_reject(db: Any, *, run_id: str, user_id: str, path: str,  # noqa: PLR0913 — keyword-only identity of one hunk
-                            hunk_id: str, workspace_root: Any = None) -> dict:
-    """Revert one hunk of one snapshotted file to its pre-run lines.
-
-    Returns ``{"ok": True, ...}`` after writing, or ``{"ok": False,
-    "error": ..., "stale": bool}`` — stale means the hunk no longer
-    matches the file as it stands (changed since review).
-    """
-    root = _workspace_root(workspace_root)
     rows = await _snapshot_rows(db, run_id=run_id, user_id=user_id)
-    row = next((r for r in rows if r.path == path), None)
-    if row is None:
-        return {"ok": False, "stale": False,
-                "error": f"No snapshot for {path!r} in this run."}
+    # FIX27-B: reading every current file (up to 8 MiB each) and
+    # diffing ran on the event loop on every run-detail load,
+    # freezing chats/polls. Worker thread, same output.
+    return await asyncio.to_thread(
+        _list_run_hunks_sync, _plain_rows(rows), root, decisions)
+
+
+def _apply_hunk_reject_sync(plain: tuple, root: Path, path: str,
+                            hunk_id: str) -> dict:
+    row = _SnapshotView(plain)
     state, old_text, current_text = _file_state(row, root)
     if state != "ok":
         return {"ok": False, "stale": False,
@@ -261,3 +306,23 @@ async def apply_hunk_reject(db: Any, *, run_id: str, user_id: str, path: str,  #
     remaining = len(compute_hunks(old_text, new_text, path))
     return {"ok": True, "path": path, "hunk_id": hunk_id,
             "remaining_hunks": remaining}
+
+
+async def apply_hunk_reject(db: Any, *, run_id: str, user_id: str, path: str,  # noqa: PLR0913 — keyword-only identity of one hunk
+                            hunk_id: str, workspace_root: Any = None) -> dict:
+    """Revert one hunk of one snapshotted file to its pre-run lines.
+
+    Returns ``{"ok": True, ...}`` after writing, or ``{"ok": False,
+    "error": ..., "stale": bool}`` — stale means the hunk no longer
+    matches the file as it stands (changed since review).
+    """
+    root = _workspace_root(workspace_root)
+    rows = await _snapshot_rows(db, run_id=run_id, user_id=user_id)
+    row = next((r for r in rows if r.path == path), None)
+    if row is None:
+        return {"ok": False, "stale": False,
+                "error": f"No snapshot for {path!r} in this run."}
+    # FIX27-B: read + diff + write + recount off the event loop.
+    return await asyncio.to_thread(
+        _apply_hunk_reject_sync, _plain_rows([row])[0], root, path,
+        hunk_id)

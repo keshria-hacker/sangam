@@ -659,22 +659,28 @@ async def reconcile_background_turns(db: Any, user_id: str) -> dict:
         BackgroundTurn.status.in_(("running", "queued")))))
     interrupted = 0
     chats_to_pump: set[str] = set()
+    stale_ids = [turn.id for turn in rows
+                 if turn.status == "running" and turn.id not in _TASKS]
     for turn in rows:
-        if turn.status == "running" and turn.id not in _TASKS:
-            # P38-STRESS: conditional per row; only wins counted.
-            result = await db.execute(
-                update(BackgroundTurn)
-                .where(BackgroundTurn.id == turn.id,
-                       BackgroundTurn.status == "running")
-                .values(
-                    status="interrupted",
-                    error=("Interrupted by a restart while running. "
-                           "Send it again if you still want this reply."),
-                    finished_at=datetime.now(UTC))
-                .execution_options(synchronize_session=False))
-            interrupted += result.rowcount
-        elif turn.status == "queued":
+        if turn.status == "queued":
             chats_to_pump.add(turn.chat_id)
+    # FIX27-B: one conditional UPDATE per 200 stale turns instead
+    # of one per turn on this 3 s poll path (500 stale turns cost
+    # 501 queries). P38-STRESS guard preserved: status="running"
+    # is still in the WHERE and only wins (rowcount) are counted.
+    finished_at = datetime.now(UTC)
+    for start in range(0, len(stale_ids), 200):
+        result = await db.execute(
+            update(BackgroundTurn)
+            .where(BackgroundTurn.id.in_(stale_ids[start:start + 200]),
+                   BackgroundTurn.status == "running")
+            .values(
+                status="interrupted",
+                error=("Interrupted by a restart while running. "
+                       "Send it again if you still want this reply."),
+                finished_at=finished_at)
+            .execution_options(synchronize_session=False))
+        interrupted += result.rowcount or 0
     if interrupted:
         await db.commit()
     for chat_id in chats_to_pump:

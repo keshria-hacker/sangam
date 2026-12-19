@@ -219,22 +219,32 @@ console.log(JSON.stringify([
 def test_telling_ack_all_never_acks_unseen():
     from backend import telling
 
+    # FIX27-B: the fake predated the FIX26 conditional update (no
+    # id, no rowcount) and had been failing since; ids + a
+    # RETURNING-shaped update result restore the pin.
     events = [
-        SimpleNamespace(user_id="u", status="pending", importance="info",
-                        source="job", acknowledged_at=None, ack_via=None,
+        SimpleNamespace(id="e1", user_id="u", status="pending",
+                        importance="info", source="job",
+                        acknowledged_at=None, ack_via=None,
                         updated_at=None),
-        SimpleNamespace(user_id="u", status="pending", importance="info",
-                        source="reminder", acknowledged_at=None,
-                        ack_via=None, updated_at=None),
+        SimpleNamespace(id="e2", user_id="u", status="pending",
+                        importance="info", source="reminder",
+                        acknowledged_at=None, ack_via=None,
+                        updated_at=None),
     ]
 
     class FakeResult:
+        def __init__(self, rows):
+            self._rows = rows
+
         def scalars(self):
-            return SimpleNamespace(all=lambda: events)
+            return SimpleNamespace(all=lambda: self._rows)
 
     class FakeDB:
-        async def execute(self, _stmt):
-            return FakeResult()
+        async def execute(self, stmt):
+            if str(stmt).lstrip().upper().startswith("UPDATE"):
+                return FakeResult(["e1"])
+            return FakeResult(events)
 
         async def flush(self):
             pass
