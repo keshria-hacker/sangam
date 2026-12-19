@@ -55,7 +55,6 @@ def test_reminder_stated_times_fall_through_not_no_time():
         "remind me at 5 to call mom",
         "remind me to call mom at noon",
         "remind me to call mom tomorrow at midnight",
-        "remind me to call mom next Monday",
         "remind me to call mom this evening",
         "remind me to pay rent every day at 9 am",
         "remind me to take medicine daily",
@@ -77,6 +76,9 @@ def test_reminder_stated_times_fall_through_not_no_time():
     assert parse("remind me to call mom at 5 pm")["due"]["kind"] == "next_at"
     assert parse("remind me to call mom in 2 hours")["due"]["kind"] == (
         "in_minutes")
+    # FIX26-E2E: next-<weekday> honoured since FIX24; pin updated.
+    assert parse("remind me to call mom next Monday")["due"] == {
+        "kind": "weekday_at", "weekday": 0, "hour": 9, "minute": 0}
 
 
 def test_instant_natural_please_now_and_can_you():

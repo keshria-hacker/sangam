@@ -93,7 +93,8 @@ console.log(JSON.stringify([m.isInstantCandidate('calculate (2+3)*4'),
     # 'undo please' must hit the frontend undo intercept, not the
     # backend's honest-nothing answer while a note stays saved.
     js = _read("features/chat/instant_commands.js")
-    assert "undo( that| it)?(?:\\s+(?:please|now))*" in js
+    # FIX26-E2E: undo-last forms added FIX23; pin updated.
+    assert "undo( that| it| last| the last one| last action)?" in js
     assert "instantIntentKeys.size >= 64" in js  # bounded session map
 
 
