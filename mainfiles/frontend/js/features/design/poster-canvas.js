@@ -376,7 +376,7 @@ export async function renderPosterSection(bodyEl) {
             <button type="button" class="btn-secondary btn-sm" data-poster-zoom-in aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
             <span class="settings-hint" data-poster-zoom-label></span>
           </div>
-          <div class="poster-stage-scroll" data-poster-scroll>
+          <div class="poster-stage-scroll" data-poster-scroll tabindex="0" role="region" aria-label="Poster page — scroll to see it all">
             <div class="poster-stage-frame" data-poster-frame>
               <div class="poster-stage" data-poster-stage tabindex="0" role="application"
                    aria-label="Poster canvas. Select a layer, drag to move it, arrow keys nudge it, Delete removes it."></div>
