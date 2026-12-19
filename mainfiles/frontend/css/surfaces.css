@@ -1522,3 +1522,40 @@ details.sg-panel-collapse > summary,
   .tool-tab-body .vs-controls:not(:has(> label,> select,> input,> textarea)){
     display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:1fr;}
 }
+/* FIX46-F reference toolkit (docs/planning/fix46/): mechanism-only
+   adaptations, Sangam tokens, no upstream code/branding. Lives in
+   lazy surfaces.css: first-load pin 454,874/455,000 B gz untouched.
+   Input states: a soft focus ring (border colour alone was the only
+   cue) and a matching invalid ring; search rows that already own
+   their ring via :focus-within (FIX18-UI) and the composer opt out. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+select,textarea{transition:border-color var(--dur-fast) var(--ease),
+  box-shadow var(--dur-fast) var(--ease);}
+input:focus,select:focus,textarea:focus{
+  box-shadow:0 0 0 3px rgba(var(--accent-rgb),.22);}
+input[aria-invalid="true"]:focus,select[aria-invalid="true"]:focus,
+textarea[aria-invalid="true"]:focus{
+  box-shadow:0 0 0 3px rgba(var(--danger-rgb),.22);}
+.model-dropdown-search input:focus,.palette-input-wrap input:focus,
+.tab-picker-search input:focus,.sidebar-search input:focus,
+.skills-search-wrap input:focus,.composer textarea:focus,
+.composer input:focus{box-shadow:none;}
+input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed;}
+/* Analytics: compared numbers align (tabular), bars are quiet pills
+   that settle instead of jumping, grid header sticks + row hover. */
+.analytics-usage dd,.astat-total strong,.astat-row strong,.abar-count{
+  font-variant-numeric:tabular-nums;}
+.abar-track,.abar-fill{border-radius:var(--radius-pill);}
+.abar-fill{transition:width var(--dur-med) var(--ease);}
+.analytics-table-scroll thead th{position:sticky;top:0;
+  background:var(--bg-surface);text-align:start;}
+.analytics-table-scroll tbody tr:hover{background:var(--bg-hover);}
+/* Node editor: selected node lifts, pressed node settles. */
+.wf-node-selected{box-shadow:var(--shadow-2);}
+.wf-node:active{box-shadow:var(--shadow-1);}
+/* Press feedback: one-pixel settle, never travel. */
+.btn-primary:active,.btn-secondary:active{transform:translateY(1px);}
+@media (prefers-reduced-motion:reduce){
+  input,select,textarea,.abar-fill{transition:none;}
+  .btn-primary:active,.btn-secondary:active{transform:none;}
+}
