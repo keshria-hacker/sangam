@@ -607,17 +607,8 @@ function fixDuplicateNames(root) {
   }
 }
 
-/* FIX45-C: an invalid field said so only by a red border plus a
- * toast that fades. Measured empty-submit across tools: every
- * aria-invalid field (Design brief, New box name, Media job input,
- * Link to save from, Coding task, ...) had no aria-describedby /
- * aria-errormessage, and the mark outlived the toast — returning
- * to the tab showed a red field with no words saying why. The 44
- * local markInvalid copies all set the same attribute, so one
- * surface pass anchors a plain, persistent note to the field and
- * names it in aria-describedby + aria-errormessage. The toast
- * still carries the exact reason; the note keeps the field honest
- * after it fades, and leaves when the mark clears (first input). */
+/* FIX45-C: invalid fields get a persistent plain note named in
+ * aria-describedby + aria-errormessage (toast reason fades). */
 function fixInvalidNotes(root) {
   for (const note of root.querySelectorAll('.sg-field-error')) {
     const field = note._sgField;
