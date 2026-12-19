@@ -7,6 +7,7 @@ egress ledger. Secrets are write-only.
 """
 from __future__ import annotations
 
+import asyncio
 import html as html_lib
 from datetime import UTC, datetime
 
@@ -362,7 +363,8 @@ async def list_caldav(db: AsyncSession = Depends(get_db),
 async def create_caldav(payload: CalDavIn, db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
     try:
-        url = validate_collection_url(payload.collection_url)
+        # FIX33-D: save-time validation resolves DNS — off-loop.
+        url = await asyncio.to_thread(validate_collection_url, payload.collection_url)
     except CalDavError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if not payload.username.strip() or not payload.password:
@@ -432,7 +434,7 @@ async def put_telemetry(payload: TelemetryIn,
     endpoint = ""
     if payload.endpoint.strip():
         try:
-            endpoint = validate_endpoint(payload.endpoint)
+            endpoint = await asyncio.to_thread(validate_endpoint, payload.endpoint)
         except TelemetryError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
     if payload.enabled and not endpoint:

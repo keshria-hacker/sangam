@@ -1088,8 +1088,22 @@ def _validate_motion_payload(payload: MediaJobIn) -> None:
 
 @router.post("/media-jobs", status_code=202)
 async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTasks,
+                           request: Request,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
+    # FIX33-D: fetch_url runs the downloader subprocess against
+    # an arbitrary URL into the owner's media (the knowledge
+    # crawl precedent) — session-only for a PAT; other media
+    # kinds stay ordinary admin-lite.
+    if payload.kind == "fetch_url":
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="An API token cannot save media from a "
+                       "link — the owner does that in a signed-in "
+                       "session.")
     _validate_job_bounds(payload)
     if payload.kind not in JOB_KINDS:
         raise HTTPException(status_code=422, detail=f"Unknown media job kind: {payload.kind}")
@@ -1138,7 +1152,7 @@ async def create_media_job(payload: MediaJobIn, background_tasks: BackgroundTask
             raise HTTPException(status_code=422, detail=_fcaps()["note"])
         try:
             validate_fetch(payload.fetch_mode, payload.max_height)
-            validate_fetch_url(payload.url)
+            await asyncio.to_thread(validate_fetch_url, payload.url)
         except FetchError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     if payload.kind == "storyboard_video":

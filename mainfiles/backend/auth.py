@@ -322,16 +322,22 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sign in is required")
 
     token_hash = _hash_token(token)
-    # FIX29-B: only the User is returned — selecting the AuthSession
-    # entity too hydrated it (and dragged its columns) on every
-    # authenticated request for nothing.
-    user = await db.scalar(
-        select(User)
-        .join(AuthSession, User.id == AuthSession.user_id)
-        .where(AuthSession.token_hash == token_hash, AuthSession.expires_at > datetime.now(UTC))
-    )
-    if user is not None:
-        return user
+    # FIX33-D: a PAT-shaped bearer can only ever authenticate via
+    # the PAT branch below (a session token with that prefix was
+    # already refused there when no PAT matched), so don't pay
+    # the session join first on every PAT request.
+    is_pat_bearer = not from_cookie and token.startswith("sg_pat_")
+    if not is_pat_bearer:
+        # FIX29-B: only the User is returned — selecting the
+        # AuthSession entity too hydrated it (and dragged its
+        # columns) on every authenticated request for nothing.
+        user = await db.scalar(
+            select(User)
+            .join(AuthSession, User.id == AuthSession.user_id)
+            .where(AuthSession.token_hash == token_hash, AuthSession.expires_at > datetime.now(UTC))
+        )
+        if user is not None:
+            return user
 
     # P7-2 personal API token: Authorization header only (never the
     # cookie — a PAT in a cookie would dodge the CSRF double-submit
@@ -343,9 +349,14 @@ async def get_current_user(
     if not from_cookie and is_pat(token):
         import json as _json
 
-        pat = await db.scalar(
-            select(PersonalApiToken).where(PersonalApiToken.token_hash == token_hash)
-        )
+        # FIX33-D: PAT + owner in one outer join (was session-miss
+        # + PAT + user = 3 queries per PAT request; now 1). Outer
+        # so a deleted owner still reaches the same errors below.
+        pat, pat_user = (await db.execute(
+            select(PersonalApiToken, User)
+            .outerjoin(User, User.id == PersonalApiToken.user_id)
+            .where(PersonalApiToken.token_hash == token_hash)
+        )).first() or (None, None)
         if pat is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")
         if pat.revoked_at is not None:
@@ -373,7 +384,6 @@ async def get_current_user(
                 f"(scope: {', '.join(str(s) for s in scopes)}).",
             )
         await _touch_last_used(db, pat)
-        pat_user = await db.get(User, pat.user_id)
         if pat_user is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")
         return pat_user
@@ -387,7 +397,19 @@ async def get_current_user(
     # its state leaks nothing to a stranger.
     from .lan_pairing import PairedDevice, as_aware  # local import: avoids import cycles via routes
 
-    device = await db.scalar(select(PairedDevice).where(PairedDevice.token_hash == token_hash))
+    # FIX33-D: device + owner + settings blob in one outer join
+    # (was session-miss + device + preference + user = 4 queries
+    # per phone request; now 2). Outer joins preserve the error
+    # order below for a deleted owner / missing preference row.
+    from .models import UserPreference  # local: mirrors the PairedDevice import above
+
+    device, user, settings_json = (await db.execute(
+        select(PairedDevice, User, UserPreference.settings_json)
+        .outerjoin(User, User.id == PairedDevice.user_id)
+        .outerjoin(UserPreference,
+                   UserPreference.user_id == PairedDevice.user_id)
+        .where(PairedDevice.token_hash == token_hash)
+    )).first() or (None, None, None)
     if device is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")
     if device.revoked_at is not None:
@@ -405,13 +427,10 @@ async def get_current_user(
     # laptop — turn it on in Settings → Devices").
     import json  # local: keeps this branch self-contained
 
-    from .models import UserPreference  # local: mirrors the PairedDevice import below
-
-    pref = await db.get(UserPreference, device.user_id)
     lan_on = False
-    if pref is not None and pref.settings_json:
+    if settings_json:
         try:
-            values = json.loads(pref.settings_json)
+            values = json.loads(settings_json)
             # P6-C: valid JSON of the wrong type reads as LAN off.
             lan_on = isinstance(values, dict) and bool(values.get("LAN_ENABLED"))
         except (ValueError, TypeError, RecursionError):
@@ -419,7 +438,6 @@ async def get_current_user(
     if not lan_on:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="lan_disabled")
     await _touch_last_used(db, device)
-    user = await db.get(User, device.user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Your session has expired. Please sign in again.")
     return user

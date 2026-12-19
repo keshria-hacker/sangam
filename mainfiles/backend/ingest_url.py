@@ -35,6 +35,7 @@ stated in the endpoint response, not hidden.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import html as html_lib
 import ipaddress
@@ -92,7 +93,7 @@ async def get_capped(url: str, *, max_bytes: int,
     BodyTooLarge past the cap, and httpx errors for transport
     failures, so each caller keeps its own error mapping.
     """
-    target = resolve_url(url)
+    target = await resolve_url_async(url)
     async with pinned_stream(
             target, "GET", headers=headers or {},
             timeout=timeout if timeout is not None else http_fetch_timeout(),
@@ -269,6 +270,25 @@ def resolve_configured_url(url: str) -> PinnedTarget:
         raise IngestUrlError(
             "Server address must be https:// (http only for localhost)")
     return resolve_url(url)
+
+
+# FIX33-D: resolve_url blocks in socket.getaddrinfo — a slow or
+# dead DNS server stalled the whole event loop (every chat stream)
+# for the resolver timeout on each fetch/validate from async code.
+# Async callers use these threadpool twins; the checked addresses
+# and every rejection are identical.
+async def resolve_url_async(url: str, *,
+                            allow_private: bool = False) -> PinnedTarget:
+    return await asyncio.to_thread(
+        resolve_url, url, allow_private=allow_private)
+
+
+async def validate_url_async(url: str) -> str:
+    return (await resolve_url_async(url)).host
+
+
+async def resolve_configured_url_async(url: str) -> PinnedTarget:
+    return await asyncio.to_thread(resolve_configured_url, url)
 
 
 @asynccontextmanager

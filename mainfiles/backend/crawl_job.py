@@ -359,12 +359,12 @@ async def fetch_page_http(  # noqa: PLR0915 — one linear fetch pipeline
         return None
     target = None
     if not allow_local:
-        from .ingest_url import resolve_url  # noqa: PLC0415
+        from .ingest_url import resolve_url_async  # noqa: PLC0415
 
         try:
             # P15-STRESS: resolve once, pin robots + page fetches to
             # the validated addresses (no rebinding window).
-            target = resolve_url(url)
+            target = await resolve_url_async(url)
         except IngestUrlError:
             return None
     netloc = parsed.netloc
@@ -512,7 +512,7 @@ async def run_crawl(
     (a schema dict, see ``research.pipeline_upgrade.extract_schema``)
     adds typed JSON extraction per page as ``page["extracted"]``,
     alongside the Markdown/text output mode."""
-    from .ingest_url import IngestUrlError, validate_url
+    from .ingest_url import IngestUrlError, validate_url_async
 
     keywords = keywords or []
     seed_host = (urlparse(seed_url).hostname or "").lower()
@@ -607,7 +607,7 @@ async def run_crawl(
                         # which owns its validation.
                         if validate_discovered:
                             try:
-                                validate_url(link)
+                                await validate_url_async(link)
                             except IngestUrlError:
                                 continue
                     candidates.append((score_url(link, keywords, depth + 1), link, url, depth + 1))

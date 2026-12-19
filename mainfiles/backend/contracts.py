@@ -462,6 +462,19 @@ _SECRET_PATTERNS = [
     # must end the label, so token_count=/secretary= survive.
     # A *_salt label is the same shape (encryption_salt=).
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?[a-z0-9][a-z0-9_-]{0,40}?[_-](?:password|passwd|passphrase|secret|token|credential|salt)[\"']?\s*[:=]\s*[\"']?)[^\s,'\";\\]{4,}([\"']?)"),
+    # FIX33-D: shapes that still rode through both lists — a
+    # license/activation/product/serial/recovery/security/
+    # consumer/app/client/server/service/account key in space
+    # or "is" form (only colon/equals were known, and the
+    # secret/private/access space form did not cover these
+    # labels), and base/id/value/hex-suffixed secret labels
+    # (secret_key_base=, api_key_id=, token_value= — the
+    # version/hash suffix precedent). Digit-bearing values
+    # only for the space form, so "license key is required"
+    # and "product key features" survive; public_key= is not
+    # a secret and stays.
+    re.compile(r"(?i)(\b(?:licen[cs]e|activation|product|serial|recovery|security|consumer|app|client|server|service|account) key\s+(?:is\s+)?)(?=[^\s]*\d)[^\s]{4,}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:[a-z][a-z0-9_-]{0,40}?)?(?:(?:secret|api|access|private|signing|encryption|master)[_-]?key|password|passwd|passphrase|secret|token|credential)[_-](?:base|id|value|hex)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{4,}([\"']?)"),
 ]
 
 

@@ -149,10 +149,10 @@ async def export_now(db, cfg: TelemetryConfig, *, transport=None) -> dict:
         else:
             # P15-STRESS: re-validate + pin at use time — the endpoint
             # was only checked when saved, and DNS may have moved.
-            from .ingest_url import pinned_request, resolve_configured_url  # noqa: PLC0415
+            from .ingest_url import pinned_request, resolve_configured_url_async  # noqa: PLC0415
 
             resp = await pinned_request(
-                resolve_configured_url(cfg.endpoint), "POST",
+                await resolve_configured_url_async(cfg.endpoint), "POST",
                 json=payload, headers=headers, timeout=30.0,
                 max_bytes=1_000_000)
         if resp.status_code not in (200, 201, 202, 207):

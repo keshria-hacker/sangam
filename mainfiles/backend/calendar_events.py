@@ -1243,13 +1243,13 @@ async def sync_subscription(db, sub: CalendarSubscription, *,
     ``fetch`` is injectable for tests. Never raises: the outcome is
     recorded on the row (``last_error``) and returned honestly.
     """
-    from .ingest_url import IngestUrlError, validate_url  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
+    from .ingest_url import IngestUrlError, validate_url_async  # noqa: PLC0415 — lazy: avoids import cycle / startup weight
 
     url = sub.url()
     if url.lower().startswith("webcal://"):
         url = "https://" + url[len("webcal://"):]
     try:
-        validate_url(url)  # SSRF guard: public hosts only, no credentials
+        await validate_url_async(url)  # SSRF guard: public hosts only, no credentials
         if fetch is not None:
             text = await fetch(url)
         else:
@@ -1304,11 +1304,11 @@ async def _fetch_ics(url: str) -> str:
         BodyTooLarge,
         pinned_stream,
         read_capped,
-        resolve_url,
+        resolve_url_async,
     )
     # P15-STRESS: pinned to the validated addresses, not re-resolved.
     async with pinned_stream(
-            resolve_url(url), "GET",
+            await resolve_url_async(url), "GET",
             headers={"Accept": "text/calendar"},
             timeout=15.0) as response:
         if response.status_code != 200:

@@ -181,7 +181,7 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
         BodyTooLarge,
         IngestUrlError,
         pinned_request,
-        resolve_configured_url,
+        resolve_configured_url_async,
     )
 
     # FIX10-SEC: the token exchange POSTs the client secret, so
@@ -190,7 +190,7 @@ async def connector_callback(name: str, code: str, state: str, request: Request,
     # a capped body — a manifest token_url must never aim the
     # secret at a LAN/metadata address or stream unboundedly.
     try:
-        target = resolve_configured_url(definition.token_url)
+        target = await resolve_configured_url_async(definition.token_url)
         if name == "notion":
             # Notion: HTTP Basic client auth + JSON body.
             import base64

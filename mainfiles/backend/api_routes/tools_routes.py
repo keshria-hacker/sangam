@@ -16,6 +16,7 @@ session-only for PATs (see account_security blocked patterns).
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from typing import Any
@@ -206,8 +207,10 @@ async def import_server(payload: OpenAPIImportIn,
             spec = parse_spec_text(payload.spec_text)
         parsed = parse_spec(spec, spec_url=payload.spec_url.strip(),
                             base_url_override=payload.base_url.strip())
-        validate_tool_url(parsed["base_url"],
-                          allow_private=payload.allow_private_host)
+        # FIX33-D: base-url validation resolves DNS — off-loop.
+        await asyncio.to_thread(
+            validate_tool_url, parsed["base_url"],
+            allow_private=payload.allow_private_host)
     except OpenAPIError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     server = OpenAPIToolServer(

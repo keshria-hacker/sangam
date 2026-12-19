@@ -552,8 +552,13 @@ def validate_graph(graph: dict) -> None:
 # ------------------------------------------------------------------ fingerprint
 def _file_fingerprint(path: Path) -> list:
     st = path.stat()
-    h = hashlib.sha256(path.read_bytes()).hexdigest()
-    return [st.st_size, st.st_mtime_ns, h]
+    # FIX33-D: stream the hash — a huge generated/minified source
+    # file was loaded whole per fingerprint probe. Digest identical.
+    hasher = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return [st.st_size, st.st_mtime_ns, hasher.hexdigest()]
 
 
 def fingerprint_for(root: Path, files: list[Path] | None = None) -> dict:

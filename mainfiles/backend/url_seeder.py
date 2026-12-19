@@ -61,10 +61,10 @@ def robots_sitemaps(robots_text: str) -> list[str]:
 
 async def _fetch(url: str, fetcher=None) -> bytes | None:
     """SSRF-guarded fetch; None on HTTP failure, SeederError on guard."""
-    from .ingest_url import IngestUrlError, validate_url
+    from .ingest_url import IngestUrlError, validate_url_async
 
     try:
-        validate_url(url)
+        await validate_url_async(url)
     except IngestUrlError as exc:
         raise SeederError(str(exc)) from None
     if fetcher is not None:

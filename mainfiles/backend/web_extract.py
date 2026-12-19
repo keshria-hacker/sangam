@@ -63,7 +63,7 @@ from .ingest_url import (
     decode_body,
     pinned_stream,
     read_capped,
-    resolve_url,
+    resolve_url_async,
 )
 
 MAX_REDIRECTS = 3
@@ -7612,7 +7612,7 @@ async def _fetch_once(url: str, max_bytes: int):
     patch; production always runs the real pinned fetch.
     """
     try:
-        target = resolve_url(url)
+        target = await resolve_url_async(url)
     except IngestUrlError as exc:
         kind = "private" if "private or local" in str(exc) else "invalid_url"
         raise ExtractError(kind, str(exc)) from exc
