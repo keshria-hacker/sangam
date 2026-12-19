@@ -656,7 +656,10 @@ if (location.protocol === 'file:') {
 
 
 <!-- ============ TOAST CONTAINER ============ -->
-<div class="toast-container" id="toastContainer" role="status" aria-live="polite" aria-atomic="false"></div>
+<!-- FIX37-C: no live role on the container — each toast carries
+     its own (status/alert), so an error is not announced twice
+     (polite container + assertive toast). -->
+<div class="toast-container" id="toastContainer"></div>
 
 <!-- ============ AUTHENTICATION ============ -->
 <div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authLoadingText">

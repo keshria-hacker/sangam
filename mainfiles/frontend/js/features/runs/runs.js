@@ -178,8 +178,13 @@ async function loadOpsStrip(bodyEl) {
     const cpu = d.cpu || {}; const mem = d.memory || {}; const disk = d.disk || {};
     // P14-UI7: plain first — load average and core count are
     // developer depth, kept in the tooltip one hover deeper.
+    // FIX37-C: health itself was tooltip-only too, so a sick
+    // computer looked the same as a healthy one without hover.
+    // It now reads in the line, in plain words.
+    const healthWord = { ok: 'good', healthy: 'good' }[d.health?.status]
+      || d.health?.status || 'unknown';
     const html = `<p class="settings-hint" data-ops-strip title="Health ${escapeHtml(d.health?.status || 'unknown')}${cpu.load_1m != null ? ` · load ${escapeHtml(String(cpu.load_1m))}${cpu.cores ? ` / ${escapeHtml(String(cpu.cores))} cores` : ''}` : ''}">
-      This computer · processor ${escapeHtml(pct(cpu.used_percent))} busy
+      This computer · health ${escapeHtml(healthWord)} · processor ${escapeHtml(pct(cpu.used_percent))} busy
       · memory ${escapeHtml(pct(mem.used_percent))} used (${escapeHtml(gb(mem.available_bytes))} free)
       · storage ${escapeHtml(pct(disk.used_percent))} used (${escapeHtml(gb(disk.free_bytes))} free)</p>`;
     if (strip.dataset.opsHtml !== html) {

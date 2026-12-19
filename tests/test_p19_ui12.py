@@ -89,8 +89,11 @@ def test_touch_reveals_hover_only_controls():
     assert "@media (hover:none){.msg-actions,.chat-item-menu-btn{opacity:1;}" in css
     assert ".chat-item-menu-btn{width:40px;height:40px;}" in css
     # Invisible settings Reset must not be a tap target at default.
-    assert ".sp-reset-btn{opacity:0;pointer-events:none;}" in css
-    assert ".sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn{opacity:1;pointer-events:auto;}" in css
+    # (FIX37-C: rule lives in surfaces.css; visibility:hidden also
+    # removes it from tab order / screen-reader list at default.)
+    surfaces = _read("css/surfaces.css")
+    assert ".sp-reset-btn{opacity:0;visibility:hidden;pointer-events:none;}" in surfaces
+    assert ".sp-setting-row:has(.sp-changed-dot:not(.hidden)) .sp-reset-btn{opacity:1;visibility:visible;pointer-events:auto;}" in surfaces
 
 
 def test_silent_caps_say_showing():
