@@ -362,6 +362,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }
   }
 
+  // FIX34 seam: council/agent runs already isolate late results
+  // across a switch (verified behaviour); only a plain chat reply
+  // is lost by leaving, so only that is refused.
+  function plainReplyInFlight() {
+    return getIsGenerating() && !getAgentModeEnabled()
+      && !(isPinned && getMode() === 'council');
+  }
+
   async function openConversation(chatId, load, { preserveModel = false } = {}) {
     // FIX34-A: leaving mid-reply aborted the generation silently
     // and the turn was never saved (the chat row is only created
@@ -369,7 +377,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // vanished. Refuse plainly, like Temporary/Regenerate do;
     // Stop first if leaving is really wanted. The history load
     // begins only after this check: beginning it aborts the reply.
-    if (getIsGenerating() && chatId !== getActiveChatId()) {
+    if (plainReplyInFlight() && chatId !== getActiveChatId()) {
       showToast({ type: 'info', title: 'Wait for this reply to finish',
         message: 'Opening another chat now would lose this reply. Press Stop first if you want to leave.' });
       return false;
@@ -5569,7 +5577,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     // was never saved — no sidebar row, no reply, the sent prompt
     // resurfaced as a draft in the new chat. Refuse plainly (the
     // Temporary toggle already does); Stop first to leave.
-    if (getIsGenerating()) {
+    if (plainReplyInFlight()) {
       showToast({ type: 'info', title: 'Wait for this reply to finish',
         message: 'Starting a new chat now would lose this reply. Press Stop first if you want to leave.' });
       return false;
@@ -6336,7 +6344,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     renderFileChips, switchComposerDraft, discardComposerDraft, handleFileSelection,
     handleSend, regenerate, runGeneration, scrollToBottom,
     autoResizeTextarea, stopGeneration, startNewChatWithText, startNewChat,
-    initChatEvents, openConversation, dispose, toggleWebSearch, recoverWorkspaceDrafts, recoverInterruptedReply,
+    initChatEvents, openConversation, plainReplyInFlight, dispose, toggleWebSearch, recoverWorkspaceDrafts, recoverInterruptedReply,
     attachStudioImage,
     focusMessage,
   };
@@ -6347,7 +6355,7 @@ export const {
   renderFileChips, switchComposerDraft, discardComposerDraft, handleFileSelection,
   handleSend, regenerate, runGeneration, scrollToBottom,
   autoResizeTextarea, stopGeneration, startNewChatWithText, startNewChat,
-  initChatEvents, openConversation,
+  initChatEvents, openConversation, plainReplyInFlight,
   attachStudioImage,
   focusMessage,
 } = createChatWorkspace(pinnedChatWorkspaceState, () => document.getElementById('chatView') || document);

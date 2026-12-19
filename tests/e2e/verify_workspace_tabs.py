@@ -10850,11 +10850,10 @@ def verify_routing_rule_edits(page, url):
     # exercised against the same stub.
     expect(routes.locator('#routePresets')).to_contain_text('No presets available.')
     expect(routes.locator('#routePerformance')).to_contain_text('No recorded Chat runs yet')
-    # REF-5 (D-REF-5-A4): eval tasks moved out of the Routes tab — the tab
-    # keeps a labelled link to their new Settings home, and the section
-    # itself renders its empty states there.
+    # REF-5/FIX34-C: eval tasks live in Settings (Model score
+    # checks); the duplicate link card on Routes was removed.
     expect(routes.locator('#routeEvalTasks')).to_have_count(0)
-    expect(routes).to_contain_text('Evaluation tasks now live in Settings')
+    expect(routes).not_to_contain_text('Evaluation tasks now live in Settings')
     page.evaluate('''() => {
         document.querySelector('#route-test').insertAdjacentHTML('beforeend', '<div id="eval-test"></div>');
         routing.renderEvalTasksSection(document.querySelector('#eval-test'));

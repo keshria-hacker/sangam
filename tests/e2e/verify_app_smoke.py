@@ -897,6 +897,10 @@ def verify_hosted_media_replies(page):
     }''')
     expect(reply_format).to_be_enabled()
     expect(reply_format.locator('option[value="audio"]')).to_have_attribute('disabled', '')
+    # FIX34 seam: selecting the model can close More; a user
+    # reopens it and focuses Format before arrowing.
+    _open_composer_more(page)
+    reply_format.focus()
     reply_format.press('ArrowDown')
     expect(reply_format).to_have_value('image')
     expect(page.locator('#chatProviderNotice')).to_contain_text('Media charges may apply')

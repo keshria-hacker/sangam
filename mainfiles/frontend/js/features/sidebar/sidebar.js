@@ -1069,12 +1069,9 @@ function buildChatItem(chat, isPinned) {
 export async function openChat(chatId) {
   closeProfilePopup();
   if ((getActiveTabId() !== 'main' || getActiveChatId() !== chatId) && focusChatWorkspace(chatId)) return;
-  // FIX34-A: beginChatHistoryLoad aborts a streaming reply, and
-  // the turn is only saved when the reply lands — opening another
-  // chat mid-reply silently lost the conversation. Refuse before
-  // anything aborts; Stop first to leave. (A workspace tab for
-  // the target returns above: switching view loses nothing.)
-  if (getIsGenerating() && chatId !== getActiveChatId()) {
+  const chatModule = await getChatModule();
+  // FIX34 seam: mode-aware guard before anything aborts/switches.
+  if (chatModule.plainReplyInFlight() && chatId !== getActiveChatId()) {
     showToast({ type: 'info', title: 'Wait for this reply to finish',
       message: 'Opening another chat now would lose this reply. Press Stop first if you want to leave.' });
     return false;
@@ -1082,7 +1079,6 @@ export async function openChat(chatId) {
   const load = beginChatHistoryLoad();
   switchTab('main');
   document.dispatchEvent(new CustomEvent('sangam:chat-switched'));
-  const chatModule = await getChatModule();
   return chatModule.openConversation(chatId, load);
 }
 
@@ -1135,18 +1131,13 @@ export function initSidebar() {
   // FIX34-A: New chat mid-reply would lose the unsaved turn
   // (startNewChat refuses too, as the backstop for shortcuts);
   // saying so here keeps the phone drawer open on the reply.
-  var newChatGuarded = function() {
+  var newChatGuarded = async function() {
     closeProfilePopup();
-    if (getIsGenerating()) {
-      showToast({ type: 'info', title: 'Wait for this reply to finish',
-        message: 'Starting a new chat now would lose this reply. Press Stop first if you want to leave.' });
-      return false;
-    }
-    callChatModule('startNewChat');
-    return true;
+    const started = await callChatModule('startNewChat');
+    return started !== false;
   };
-  elements.newChatBtn?.addEventListener('click', function() { newChatGuarded(); });
-  elements.mobileNewChat?.addEventListener('click', function() { if (newChatGuarded()) closeMobileSidebar(); });
+  elements.newChatBtn?.addEventListener('click', function() { void newChatGuarded(); });
+  elements.mobileNewChat?.addEventListener('click', async function() { if (await newChatGuarded()) closeMobileSidebar(); });
   initSidebarLayout();
   elements.sidebarToggle?.addEventListener('click', () => setSidebarOpen(!sidebarOpen));
   elements.mobileSidebarToggle?.addEventListener('click', () => {

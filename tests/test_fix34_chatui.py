@@ -27,10 +27,20 @@ CHAT = (FE / "js/features/chat/chat.js").read_text(encoding="utf-8")
 SIDEBAR = (FE / "js/features/sidebar/sidebar.js").read_text(encoding="utf-8")
 
 
+def test_plain_reply_guard_exempts_council_agent():
+    # Council/agent late results are isolated across a switch by
+    # design (tabs verifier); only plain replies are refused.
+    helper = CHAT[CHAT.index("function plainReplyInFlight()"):]
+    block = helper[:helper.index("async function openConversation")]
+    assert "getIsGenerating()" in block
+    assert "!getAgentModeEnabled()" in block
+    assert "getMode() === 'council'" in block
+
+
 def test_new_chat_refused_while_generating():
     start = CHAT[CHAT.index("async function startNewChat("):]
     block = start[:start.index("releaseInlineChatAudio")]
-    assert "if (getIsGenerating())" in block
+    assert "if (plainReplyInFlight())" in block
     assert "Starting a new chat now would lose this reply" in block
     assert "return false;" in block
     # Prefill path honours the refusal instead of overwriting.
@@ -42,8 +52,8 @@ def test_open_chat_refused_before_abort():
     # Sidebar: guard sits before beginChatHistoryLoad (which aborts).
     opening = SIDEBAR[SIDEBAR.index("export async function openChat"):]
     block = opening[:opening.index("switchTab('main')")]
-    assert "getIsGenerating() && chatId !== getActiveChatId()" in block
-    assert block.index("getIsGenerating()") < block.index("beginChatHistoryLoad()")
+    assert "plainReplyInFlight() && chatId !== getActiveChatId()" in block
+    assert block.index("plainReplyInFlight()") < block.index("beginChatHistoryLoad()")
     assert "return false;" in block
     # Refusal keeps the search filter and focus where they were.
     assert "if (opened === false) return;" in SIDEBAR
@@ -51,13 +61,13 @@ def test_open_chat_refused_before_abort():
     # (covers branch-dialog rows and other direct callers).
     conv = CHAT[CHAT.index("async function openConversation"):]
     head = conv[:conv.index("ensureKnownWorkspaceFiles")]
-    assert "getIsGenerating() && chatId !== getActiveChatId()" in head
-    assert head.index("getIsGenerating()") < head.index("beginChatHistoryLoad()")
+    assert "plainReplyInFlight() && chatId !== getActiveChatId()" in head
+    assert head.index("plainReplyInFlight()") < head.index("beginChatHistoryLoad()")
     # Deleting the streaming chat is refused before the confirm.
     delete = SIDEBAR[SIDEBAR.index("export async function deleteChat"):]
     assert delete.index("getIsGenerating()") < delete.index("showConfirmDialog")
     # Phone New chat keeps the drawer open on the reply.
-    assert "if (newChatGuarded()) closeMobileSidebar();" in SIDEBAR
+    assert "if (await newChatGuarded()) closeMobileSidebar();" in SIDEBAR
 
 
 def test_stop_returns_queue_instead_of_sending_it():
