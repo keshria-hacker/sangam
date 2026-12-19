@@ -271,6 +271,26 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:capitalise|capitalize|title case)[:\\s]+.{1,300}'
   + '|how many (?:months?|years?|days?|weeks?) (?:in|are in) '
   + '[0-9]+(?:\\.[0-9]+)? (?:months?|years?|days?|weeks?)'
+  // FIX37-E2E: median/mode/range, interest, prime-between,
+  // sort, simplify, consonants, first/last letter, remove
+  // spaces, fraction-of, date-days, BMI weight-first.
+  + '|(?:median|mode|range) of .+'
+  + '|(?:simple|compound) interest .+'
+  + '|prime numbers between [0-9]{1,5} and [0-9]{1,5}'
+  + '|sort (?:numbers )?.+'
+  + '|simplify (?:fraction|ratio) -?[0-9]{1,9}[/:]-?[0-9]{1,9}'
+  + '|(?:count consonants in|how many consonants in|'
+  + 'consonants in)[:\\s]+.+'
+  + '|(?:first|last) letter of .+'
+  + '|remove spaces from[:\\s]+.{1,300}'
+  + '|(?:one|two|three|four) (?:half|halves|third|thirds|'
+  + 'quarter|quarters|fourth|fourths|fifth|fifths|tenth|'
+  + 'tenths) of [0-9,]+(?:\\.[0-9]+)?'
+  + '|(?:add|subtract) [0-9]{1,4} days? (?:to|from) '
+  + '[0-9]{4}-[0-9]{2}-[0-9]{2}'
+  + '|[0-9]{1,4} days? (?:after|before) '
+  + '[0-9]{4}-[0-9]{2}-[0-9]{2}'
+  + '|bmi weight [0-9]+(?:\\.[0-9]+)?\\s*kg(?: and)? height .+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface
