@@ -3528,6 +3528,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         if (instant.isInstantCandidate(text)
             && elements.messageInput?.value === draft) {
           const done = await instant.tryInstantCommand(text);
+          if (done?.rateLimited) {
+            // FIX48-E: too many quick commands in a minute —
+            // say that, keep the draft, send nothing anywhere.
+            // (Before: fell through to "Connect a model first"
+            // for a no-model user, or to the model otherwise.)
+            const wait = done.retryAfterSeconds
+              ? ` Wait about ${done.retryAfterSeconds} seconds, then send again.`
+              : ' Wait a few seconds, then send again.';
+            showToast({ type: 'info',
+              title: 'Too many quick commands',
+              message: `Sangam is catching its breath.${wait} Your words are kept.` });
+            return;
+          }
           if (done) {
             // FIX5: it already ran — show the exchange even if the
             // user typed more meanwhile; only clear untouched words.

@@ -191,6 +191,16 @@ class RateLimitMiddleware:
                 if k not in all_headers or int(v) < int(all_headers[k]):
                     all_headers[k] = v
             if not allowed:
+                # FIX48-E: name the wait in the standard header
+                # too (only X-RateLimit-Reset rode before, and
+                # CORS did not expose it, so the composer could
+                # not tell the user how long to wait).
+                import time as _time
+
+                _reset = all_headers.get("X-RateLimit-Reset")
+                if _reset:
+                    all_headers["Retry-After"] = str(max(
+                        1, int(_reset) - int(_time.time())))
                 # SG-0590 (D-CQ-3): the 429 carries the pinned error
                 # envelope alongside the legacy "detail" key, like every
                 # other HTTP error. The request id is not set yet at this
