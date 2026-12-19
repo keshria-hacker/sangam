@@ -144,7 +144,15 @@ export async function renderEvalSuites(container) {
     ${suites.length ? `<ul>${suites.map((s) => `<li><strong>${escapeHtml(String(s.name))}</strong> · v${Number(s.version) || 0} · ${plural(Number(s.case_count) || 0, 'case')} · ${s.approved ? 'approved for runs' : 'not approved'} · improvement ${escapeHtml(({off:'off',lite:'lite (drafts only)',full:'full',ultra:'ultra (strictest)'}[s.improvement_mode]) || String(s.improvement_mode))} <button type="button" class="btn-secondary" data-eval-open="${escapeHtml(s.id)}" aria-label="Open test suite ${escapeHtml(String(s.name))}">Open</button></li>`).join('')}</ul>`
       : '<p class="settings-hint">No suites yet. Import a preset above or create your own.</p>'}
     <div data-eval-detail role="region" aria-label="Suite detail"></div>
-    <div data-eval-depth role="region" aria-label="Calibration, imports, templates and trained models"></div>`;
+    <!-- FIX33-C: measured 6,253px of developer-depth tools (image
+         template previews, import forms, trained models) dumped open
+         inside Activity on an empty account, pushing the footer
+         links ~7,700px down and out of keyboard focus view. Plain
+         first, developer depth one click deeper. -->
+    <details class="advanced-section">
+      <summary>More test-suite tools: calibration, imports, templates and trained models</summary>
+      <div data-eval-depth role="region" aria-label="Calibration, imports, templates and trained models"></div>
+    </details>`;
 
   const rerender = () => renderEvalSuites(container);
   container.querySelector('[data-eval-create]')?.addEventListener('submit', async (event) => {

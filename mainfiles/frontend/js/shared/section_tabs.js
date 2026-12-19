@@ -141,6 +141,12 @@ export function wireMoreGroup(tabList, moreBtn, getId) {
     moreBtn.setAttribute('aria-controls', secondary.map((t) => t.id).join(' '));
   }
   const label = moreBtn.querySelector('[data-more-label]') || moreBtn;
+  // FIX33-C: label-in-name (WCAG 2.5.3) — when a grouped section is
+  // active the button reads "More · Diagrams" but its aria-label
+  // stayed "More Create sections", so saying the visible words did
+  // not activate it. Keep the owner's base name and prefix the
+  // visible text when it changes.
+  const baseName = moreBtn.getAttribute('aria-label') || 'More sections';
   const setExpanded = (open) => {
     tabList.dataset.expanded = String(open);
     moreBtn.setAttribute('aria-expanded', String(open));
@@ -167,6 +173,8 @@ export function wireMoreGroup(tabList, moreBtn, getId) {
       const active = secondary.find((tab) => getId(tab) === activeId);
       moreBtn.classList.toggle('active', Boolean(active));
       label.textContent = active ? `More · ${active.textContent.trim()}` : 'More';
+      moreBtn.setAttribute('aria-label',
+        active ? `${label.textContent} (${baseName})` : baseName);
       if (active) requestAnimationFrame(() => revealInStrip(tabList, moreBtn));
     },
   };

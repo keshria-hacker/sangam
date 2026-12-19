@@ -607,7 +607,7 @@ export function renderGatewaySection(container) {
     const endpoint = endpointInput.value.trim();
     const apiKey = keyInput.value.trim();
     if (!endpoint && !apiKey) {
-      showToast({ type: 'info', message: 'Enter an endpoint or API key first.' });
+      showToast({ type: 'info', message: 'Enter a server address or an access key first.' });
       markInvalid(endpointInput);
       return;
     }
