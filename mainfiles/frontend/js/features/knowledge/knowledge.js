@@ -1788,7 +1788,10 @@ async function doSearch(bodyEl) {
     const results = data.results || [];
     if (!results.length) {
       // REF-8: one empty-state wording across the overlapping searches.
-      box.innerHTML = `<div class="kn-search-empty" role="status">${searchNoResults(q)}</div>`;
+      // FIX23-SEC: the query is typed text landing in innerHTML —
+      // escape it here (the other searches use textContent, so the
+      // shared wording itself stays plain).
+      box.innerHTML = `<div class="kn-search-empty" role="status">${escapeHtml(searchNoResults(q))}</div>`;
     } else {
       const byType = Object.create(null);
       for (const r of results) {

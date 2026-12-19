@@ -70,6 +70,7 @@ class BackgroundTurnIn(BaseModel):
 
 @router.post("/chats/{chat_id}/background-turns", status_code=202)
 async def create_background_turn(chat_id: str, payload: BackgroundTurnIn,
+                                 request: Request,
                                  db: AsyncSession = Depends(get_db),
                                  current_user=Depends(get_current_user)):
     """Start (or queue behind the running turn) a detached reply.
@@ -77,6 +78,18 @@ async def create_background_turn(chat_id: str, payload: BackgroundTurnIn,
     The reply runs server-side even if the browser closes; it lands
     in the chat and a notification announces it. Queueing a second
     turn while one runs is the queued-follow-up path."""
+    # FIX23-SEC: a detached turn with tools on is tool-using agent
+    # execution with nobody watching — session-only for a PAT, like
+    # every other execution start. An ordinary detached chat turn
+    # (no tools) stays an admin-lite write.
+    if payload.use_tools:
+        from ..account_security import request_is_pat
+
+        if request_is_pat(request):
+            raise HTTPException(
+                status_code=403,
+                detail="This API token cannot start a background "
+                       "turn with tools. Sign in to do that.")
     chat = await _visible_chat(db, chat_id, current_user.id)
     if not payload.content.strip():
         raise HTTPException(status_code=422, detail="Message is empty.")

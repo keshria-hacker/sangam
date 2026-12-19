@@ -294,6 +294,19 @@ _SECRET_PATTERNS = [
     re.compile(r"(?i)(\bbearer\s*[:=]\s*)[^\s]{4,}"),
     re.compile(r"(?i)(?<![A-Za-z0-9_])((?:pgpassword|dbpass|pass)\s*=\s*['\"]?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
     re.compile(r"(?i)(\b(?:cvv|cvc|2fa code|auth code|login code|one[- ]time pin)\s*(?:is\s*)?[:=]?\s*)\d{3,8}\b"),
+    # FIX23-SEC: shapes that still rode through both lists — a
+    # space-spelled key label in colon form ("private key: 0x…",
+    # the FIX21 "private key is X" pattern cannot cross the
+    # colon and the generic label wants private_key/private-key),
+    # a seed/mnemonic phrase in "is" or "mnemonic phrase:" form
+    # (only "seed phrase:"/"mnemonic:" were known), and framework
+    # session cookies whose names carry no bare "session=" for
+    # the cookie patterns to anchor on (Laravel/Flask/WordPress/
+    # express:sess — only their digit runs were eaten, by the
+    # phone pattern, leaving the cookie value usable).
+    re.compile(r"(?i)(\b(?:secret|private|access|master|encryption|signing) key\s*[:=]\s*['\"]?)(?=[^\s]*\d)[^\s,'\";\\]{4,}"),
+    re.compile(r"(?i)(?<![A-Za-z0-9_])((?:seed|mnemonic)(?:[_\- ]?phrase)?\s*(?:is\s+|[:=]\s*))[a-z]+(?: [a-z]+){11,23}"),
+    re.compile(r"(?i)((?:laravel_session|flask_session|wordpress_logged_in_[A-Za-z0-9]+|express:sess)\s*=)[^\s;,]+"),
 ]
 
 
