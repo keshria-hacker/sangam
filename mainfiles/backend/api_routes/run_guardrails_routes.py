@@ -61,7 +61,7 @@ class BudgetIn(KeyedIn):
     token_cap: int = Field(default=0, ge=0, le=10**12)
     cost_cap_usd: float = Field(default=0.0, ge=0.0, le=10**9)
     warn_fraction: float = Field(default=0.8, ge=0.0, le=1.0)
-    hard_stop: bool = True
+    hard_stop: StrictBool = True  # FIX48-B
 
 
 def _budget_out(row: RunBudget) -> dict:

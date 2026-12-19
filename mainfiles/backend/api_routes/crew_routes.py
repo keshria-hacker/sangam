@@ -64,7 +64,7 @@ from backend.run_guardrails import (
 from backend.tools.builtin import _get_workspace_root
 from backend.worktrees import ReviewComment, WorktreeError, annotate_diff, list_worktrees
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 from sqlalchemy import desc, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -115,7 +115,7 @@ class ReviewNoteIn(BaseModel):
 class ReviewNotesIn(BaseModel):
     worker_id: str = Field(min_length=1, max_length=100)
     notes: list[ReviewNoteIn] = Field(min_length=1, max_length=20)
-    rerun: bool = False
+    rerun: StrictBool = False  # FIX48-B
     # P33-AUTO-AGENT: one key per user intent; a replay returns
     # the original notes/rerun outcome instead of appending the
     # notes (and re-running the worker) a second time.

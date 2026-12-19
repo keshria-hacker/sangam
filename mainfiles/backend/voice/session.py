@@ -219,6 +219,10 @@ _SENSITIVE_TOKENS = frozenset({
     "expel", "encrypt",
     # FIX44-B: bare hire (hire_candidate/hire_employee twins).
     "hire",
+    # FIX48-B: tweet (publish/send twin), whitelist
+    # (blacklist/grant twin), unmount (mount twin), eject,
+    # mine (mining twin) were voice-approvable.
+    "tweet", "whitelist", "unmount", "eject", "mine",
 })
 
 # FIX13-CHAT: inflected forms (deletes, deleting, deletion,
@@ -272,7 +276,10 @@ def _token_is_sensitive(token: str) -> bool:
                                # mistake must not read as ship/
                                # mount/stake.
                                "ship", "mount", "stake", "leak",
-                               "dump", "swap", "lend"))
+                               "dump", "swap", "lend",
+                               # FIX48-B: examine must not read
+                               # as mine.
+                               "mine"))
 
 
 def is_sensitive_tool(tool: str | None) -> bool:

@@ -1009,6 +1009,10 @@ _SECRET_PATTERNS = [
     # scrubbers knew pan_number/driving_licence/
     # iris_scan/idempotency_key. Mirrored exactly.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:pan|licence|upi[_-]?id|retina|idempotency[_-]?key|cin|dna|health[_-]?record|diagnosis|prescription)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX48-B: license (US spelling), bare upi/iris, Indian
+    # tan/uan/esic/pf ids and blood_group leaked in text
+    # while licence/upi_id/iris_scan/pan were scrubbed.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:license|upi(?:[_-]?id)?|iris|tan|uan|esic|pf[_-]?number|blood[_-]?group)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 
@@ -1234,7 +1238,11 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  "generation_stopped", "terminated", "halted",
                  # FIX47-B: user_cancel / bare cancel twins.
                  "user_cancel", "cancel", "cancel_by_user",
-                 "stop_by_user", "client_cancelled"}:
+                 "stop_by_user", "client_cancelled",
+                 # FIX48-B: user_stop/manual_stop/interrupt/
+                 # client_disconnect read UNKNOWN.
+                 "user_stop", "manual_stop", "interrupt",
+                 "client_disconnect", "killed"}:
         return FinishReason.CANCELLED
     if value in {"content_filter", "safety", "blocked", "recitation",
                  "safety_filter", "refusal", "content_filtered",
@@ -1249,7 +1257,12 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  "sensitive_content", "no_image",
                  # FIX47-B: bare policy twin of content_policy.
                  "policy", "policy_block", "guardrail",
-                 "guardrail_block", "jailbreak"}:
+                 "guardrail_block", "jailbreak",
+                 # FIX48-B: harm/self_harm and Gemini image
+                 # safety spellings read UNKNOWN.
+                 "harm", "self_harm", "image_prohibited_content",
+                 "image_recitation", "image_other",
+                 "hate", "violence", "sexual", "harassment"}:
         return FinishReason.CONTENT_FILTER
     if value in {"error", "failed", "error_occurred",
                  "failed_to_generate", "failure", "exception",
@@ -1264,7 +1277,15 @@ def normalize_finish_reason(reason: Any) -> FinishReason:  # noqa: PLR0911
                  "bad_gateway", "connection_error",
                  "network_error", "stream_error",
                  "premature_close", "deadline_exceeded",
-                 "eof"}:
+                 "eof",
+                 # FIX48-B: provider/api/auth/gateway error
+                 # spellings and Gemini malformed/too-many-
+                 # tool-calls read UNKNOWN.
+                 "provider_error", "api_error", "auth_error",
+                 "gateway_timeout", "malformed_response",
+                 "too_many_tool_calls",
+                 "missing_thought_signature",
+                 "invalid_request", "bad_request"}:
         return FinishReason.ERROR
     return FinishReason.UNKNOWN if value else FinishReason.STOP
 
@@ -1313,18 +1334,31 @@ def normalize_usage(raw: Any) -> UsageInfo | None:
 
     prompt_details = raw.get("prompt_tokens_details") or raw.get("input_tokens_details") or {}
     completion_details = raw.get("completion_tokens_details") or raw.get("output_tokens_details") or {}
+    # FIX48-B: Gemini camelCase usage (promptTokenCount /
+    # candidatesTokenCount / totalTokenCount /
+    # cachedContentTokenCount / thoughtsTokenCount) read as
+    # no usage at all; flat cached_tokens/reasoning_tokens
+    # are the detail shapes under their own names.
     usage = UsageInfo(
-        input_tokens=first("input_tokens", "prompt_tokens"),
-        output_tokens=first("output_tokens", "completion_tokens"),
-        total_tokens=first("total_tokens"),
+        input_tokens=first("input_tokens", "prompt_tokens",
+                           "promptTokenCount", "inputTokens",
+                           "input_token_count"),
+        output_tokens=first("output_tokens", "completion_tokens",
+                            "candidatesTokenCount",
+                            "outputTokens", "output_token_count"),
+        total_tokens=first("total_tokens", "totalTokenCount"),
         # FIX46-B: Anthropic cache_read_input_tokens is the
         # cached count under its own name.
         cached_input_tokens=_detail(prompt_details, "cached_tokens")
         if _detail(prompt_details, "cached_tokens") is not None
         else first("cache_read_input_tokens",
-                   "cached_input_tokens"),
+                   "cached_input_tokens", "cached_tokens",
+                   "cachedContentTokenCount"),
         reasoning_tokens=_detail(completion_details,
-                                 "reasoning_tokens"),
+                                 "reasoning_tokens")
+        if _detail(completion_details, "reasoning_tokens")
+        is not None
+        else first("reasoning_tokens", "thoughtsTokenCount"),
     )
     # FIX47-B: a total smaller than input+output is wrong
     # shape (stale/partial provider math) — the parts are the

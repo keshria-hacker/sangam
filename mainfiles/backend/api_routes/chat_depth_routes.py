@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -67,7 +67,7 @@ async def _chat_messages(db: AsyncSession, chat_id: str) -> list[Message]:
 class BackgroundTurnIn(BaseModel):
     content: str = Field(min_length=1, max_length=100_000)
     model: str = Field(min_length=1, max_length=200)
-    use_tools: bool = False
+    use_tools: StrictBool = False  # FIX48-B
 
 
 @router.post("/chats/{chat_id}/background-turns", status_code=202)

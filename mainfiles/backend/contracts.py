@@ -802,6 +802,10 @@ _SECRET_PATTERNS = [
     # scrubbers knew pan_number/driving_licence/
     # iris_scan/idempotency_key. Mirrored exactly.
     re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:pan|licence|upi[_-]?id|retina|idempotency[_-]?key|cin|dna|health[_-]?record|diagnosis|prescription)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
+    # FIX48-B: license (US spelling), bare upi/iris, Indian
+    # tan/uan/esic/pf ids and blood_group leaked in text
+    # while licence/upi_id/iris_scan/pan were scrubbed.
+    re.compile(r"(?i)(?<![A-Za-z0-9_])([\"']?(?:license|upi(?:[_-]?id)?|iris|tan|uan|esic|pf[_-]?number|blood[_-]?group)[\"']?\s*[:=]\s*[\"']?)[^\s,'\"\\]{3,}([\"']?)"),
 ]
 
 

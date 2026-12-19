@@ -244,13 +244,34 @@ def clean_followups(chips: list[str], last_user: str,
              # Hinglish plain next steps, same standing.
              "example do", "aur batao", "hindi me batao",
              "short me batao", "detail me batao",
-             "samjhao phir se"}
+             "samjhao phir se",
+             # FIX48-B: plain_followup_chip accepted these
+             # Hinglish next steps but the relevance gate
+             # dropped them (no topic word overlaps), while
+             # English twins passed.
+             "summary do", "table banao", "notes banao",
+             "english me batao", "step by step batao",
+             "dobara batao", "phir se samjhao",
+             "simple me samjhao", "aur example do",
+             "quiz lo", "quiz me", "samajh nahi aaya",
+             "pros and cons", "diagram banao",
+             "practice questions do", "difference batao",
+             "advantages batao", "real life example do",
+             "aur detail chahiye", "continue karo",
+             "aage batao", "code chalao", "galti fix karo",
+             "error fix karo", "run karke dikhao",
+             "iska code do", "code samjhao"}
     # FIX47-B: code chips only after a code reply — a model
     # chip "Explain this code simply" after a gravity answer
     # passed the plain gate and confused.
     code_plain = {"explain this code simply",
                   "how do i run this code",
-                  "give a small example to test it"}
+                  "give a small example to test it",
+                  # FIX48-B: Hinglish code chips likewise only
+                  # after a code reply.
+                  "code chalao", "galti fix karo",
+                  "error fix karo", "run karke dikhao",
+                  "iska code do", "code samjhao"}
     has_code = "```" in (last_assistant or "") \
         or "code" in _chip_words(last_user)
     asked = " ".join((last_user or "").lower().split()).strip(" ?.")
@@ -315,7 +336,13 @@ def plain_followup_chip(chip: str) -> bool:
     # recognised by its closing verb as well as its opener.
     if words[-1].lower() in {
             "batao", "samjhao", "karo", "chalao", "likho",
-            "banao", "do", "dikhao", "bhejo"}:
+            "banao", "do", "dikhao", "bhejo", "lo"}:
+        return True
+    # FIX48-B: "Quiz me" / "Pros and cons" / "Samajh nahi
+    # aaya" are plain next steps a person would send.
+    if text.lower().strip(" ?.").replace("'", "") in {
+            "quiz me", "pros and cons", "samajh nahi aaya",
+            "more detail please", "please tell me more"}:
         return True
     return words[0].lower() in {
         "give", "explain", "tell", "show", "what", "how", "why",

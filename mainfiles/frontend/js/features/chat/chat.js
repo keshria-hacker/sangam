@@ -197,6 +197,23 @@ export function joinContinuation(prefix, continuation) {
     if (punct && prefix.endsWith(punct[1])) {
       return punct[2] + text.slice(punct[0].length);
     }
+    // FIX48-B mirror: dash/sentence-mark repeats, space
+    // before the comma, single-letter restart.
+    if (prefix && '?!.;:—–'.includes(prefix.at(-1))
+        && text.startsWith(prefix.at(-1))
+        && text[1] && /[\sA-Za-z0-9]/.test(text[1])) {
+      return text.slice(1);
+    }
+    const spacePunct = /^\s+([,.;:!?])(\s|$)/.exec(text);
+    if (spacePunct && prefix
+        && /[A-Za-z0-9"']/.test(prefix.at(-1))) {
+      return spacePunct[1]
+        + text.slice(spacePunct[0].length - spacePunct[2].length);
+    }
+    const single = /(?:^|\s)([A-Za-z])$/.exec(prefix);
+    if (single && new RegExp(`^${single[1]}\\s`).test(text)) {
+      return ` ${text.slice(2)}`;
+    }
     // FIX45-B mirror: partial-line restart overlap.
     // FIX47-B: 3-char space/apostrophe overlap too.
     for (let size = Math.min(limit, 120); size > 1; size -= 1) {
