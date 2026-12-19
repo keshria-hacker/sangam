@@ -4,19 +4,29 @@ Sangam documents are immutable whole-content version snapshots (no live
 suggestion markup in the editor), so review is a diff between two saved
 versions: each line-level change can be kept or undone individually, and
 applying the decisions produces a draft the user saves as a new version.
-History is never rewritten. Pure stdlib (difflib), no AI, weak-laptop
+History is never rewritten. Pure stdlib, no AI, weak-laptop
 friendly; bounds mirror the existing revision-diff endpoint.
 """
 from __future__ import annotations
 
 import re
-from difflib import SequenceMatcher
+
+from .line_diff import line_opcodes
 
 MAX_CHARS = 128_000
 MAX_LINES = 1_500
 # Word-level segments are for readability; a huge changed block falls
 # back to whole-block removed/added instead of an O(n^2) token diff.
 _MAX_SEGMENT_TOKENS = 4_000
+# FIX27-B: raw difflib here was super-quadratic on a fully-rewritten
+# document inside the caps above (measured on the throttled VM:
+# 200 all-changed lines 0.5 s, 400 lines 4.9 s, 1,500 lines minutes)
+# and ran on the event loop, freezing every chat. line_diff is exact
+# difflib for ordinary documents and patience-bounded beyond this
+# product (the artifact-diff / hunk-review precedent); opcodes still
+# partition both texts, so keep-all/undo-all stay byte-exact and
+# review/apply recompute the same change ids.
+_EXACT_PRODUCT = 250_000
 _TOKEN = re.compile(r"\w+|[^\w\s]|\s+", re.UNICODE)
 
 
@@ -42,8 +52,8 @@ def _lines(old: str, new: str) -> tuple[list[str], list[str]]:
 
 def change_opcodes(old: str, new: str):
     old_lines, new_lines = _lines(old, new)
-    matcher = SequenceMatcher(a=old_lines, b=new_lines, autojunk=False)
-    return old_lines, new_lines, matcher.get_opcodes()
+    return old_lines, new_lines, line_opcodes(
+        old_lines, new_lines, exact_product=_EXACT_PRODUCT)
 
 
 def word_segments(old_text: str, new_text: str) -> list[dict]:
@@ -67,8 +77,8 @@ def word_segments(old_text: str, new_text: str) -> list[dict]:
         else:
             segments.append({"kind": kind, "text": text})
 
-    matcher = SequenceMatcher(a=old_tokens, b=new_tokens, autojunk=False)
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+    for tag, i1, i2, j1, j2 in line_opcodes(
+            old_tokens, new_tokens, exact_product=_EXACT_PRODUCT):
         if tag in ("delete", "replace"):
             push("removed", "".join(old_tokens[i1:i2]))
         if tag in ("insert", "replace"):

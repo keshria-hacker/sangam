@@ -142,6 +142,12 @@ web_search_tool = ToolDefinition(
 # -----------------------------------------------------------------------------
 async def read_file_handler(path: str) -> dict[str, Any]:
     """Read a file from the local filesystem."""
+    # FIX27-B: resolve/stat/read ran on the event loop (the sibling
+    # list/write/edit tools already run off-loop).
+    return await asyncio.to_thread(_read_file_sync, path)
+
+
+def _read_file_sync(path: str) -> dict[str, Any]:
     workspace_root = _get_workspace_root()
 
     # Resolve path relative to workspace root if not absolute
@@ -820,11 +826,13 @@ async def code_map_handler(query: str, target: str = "") -> dict[str, Any]:
     graph, warning = await ensure_fresh_graph_async()
     if graph is None:
         return {"error": warning or "code graph unavailable"}
+    # FIX27-B: explain/find_path scan the whole edge list; that
+    # CPU work belongs off the event loop too, not just the build.
     if query == "explain":
-        return explain(target, graph)
+        return await asyncio.to_thread(explain, target, graph)
     if query == "path" and "->" in target:
         a, b = [s.strip() for s in target.split("->", 1)]
-        return find_path(a, b, graph)
+        return await asyncio.to_thread(find_path, a, b, graph)
     return {"error": "query must be 'explain' or 'path'; for path use target='A -> B'"}
 
 
