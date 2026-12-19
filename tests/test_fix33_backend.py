@@ -211,3 +211,33 @@ def test_fix33_destructive_bash_auto_deny_gaps():
     for command in allowed:
         decision = destructive_bash_hook("run_bash", {"command": command})
         assert decision is None or not decision.block, command
+
+
+def test_fix33_instant_reminder_question_about_after():
+    from backend.instant_commands import parse_instant_command as parse
+
+    # A question is for the model, not a due-less reminder.
+    for text in ("remind me why the sky is blue",
+                 "remind me what time the meeting is",
+                 "remind me how to cook rice",
+                 "remind me when the train leaves",
+                 "remind me where I kept my keys",
+                 "remind me who won the match"):
+        assert parse(text) is None, text
+    # A stated task is untouched.
+    assert parse("remind me to check what time it is") == {
+        "command": "reminder", "title": "check what time it is",
+        "due": {"kind": "none"}}
+    # "about" is grammar, not part of the title.
+    assert parse("remind me about the meeting tomorrow") == {
+        "command": "reminder", "title": "the meeting",
+        "due": {"kind": "day_at", "day": "tomorrow",
+                "hour": 9, "minute": 0}}
+    assert parse("remind me about tomorrow") is None
+    # "after N minutes/hours" is honoured like "in N".
+    assert parse("remind me after 5 minutes to call home") == {
+        "command": "reminder", "title": "call home",
+        "due": {"kind": "in_minutes", "minutes": 5}}
+    assert parse("remind me to call home after 2 hours") == {
+        "command": "reminder", "title": "call home",
+        "due": {"kind": "in_minutes", "minutes": 120}}
