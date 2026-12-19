@@ -1108,17 +1108,25 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                             "seconds": seconds},
                     "timer_seconds": seconds}
         return None
+    # FIX30-E2E: "turn on voice replies" / "enable voice replies"
+    # fell through — the toggle only knew the word "spoken", but a
+    # customer says "voice replies" for the same switch.
     if re.fullmatch(
             r"(speak|read) (replies|responses|answers) aloud"
             r"( by default)?", low) or low in (
             "speak replies", "read replies aloud by default",
-            "turn on spoken replies", "spoken replies on"):
+            "turn on spoken replies", "spoken replies on",
+            "turn on voice replies", "voice replies on",
+            "enable voice replies", "enable spoken replies",
+            "speak your replies"):
         return {"command": "spoken_replies", "value": True}
     if re.fullmatch(
             r"(stop|don't|do not) (speak|speaking|read|reading)"
             r" (replies|responses|answers)( aloud)?", low) or low in (
             "turn off spoken replies", "spoken replies off",
-            "mute replies"):
+            "mute replies", "turn off voice replies",
+            "voice replies off", "disable voice replies",
+            "disable spoken replies"):
         return {"command": "spoken_replies", "value": False}
     if re.fullmatch(
             r"(what('s| is) the )?(time|current time)"
@@ -1285,7 +1293,13 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                # FIX22-E2E: "give me briefing" (no "my") and
                # "aaj ka briefing" fell through to the model.
                "give me briefing", "give me a briefing",
-               "aaj ka briefing", "aaj ki briefing"):
+               "aaj ka briefing", "aaj ki briefing",
+               # FIX30-E2E: "brief me" / "today's briefing" /
+               # "daily briefing" / "anything for me" fell through
+               # — the shortest spoken briefing asks there are.
+               "brief me", "brief me please", "today's briefing",
+               "today briefing", "daily briefing", "daily brief",
+               "anything for me"):
         return {"command": "what_needs_me"}
     if re.fullmatch(
             r"(turn (the )?volume (up|down)|volume (up|down)|"
@@ -1418,8 +1432,11 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
     # FIX25-E2E: "show my tasks" / "list my reminders" fell
     # through — Sangam telling the customer their own work back
     # is the two-way floor, no model needed.
+    # FIX30-E2E: bare "my tasks" / "my reminders" fell through
+    # while "show my tasks" worked — the possessive alone is the
+    # whole ask. "my tasks are hard" still falls through.
     match = re.fullmatch(
-        r"(?:show|list|tell me|what are)(?: me)?(?: my)?\s+"
+        r"(?:(?:show|list|tell me|what are)(?: me)?(?: my)?|my)\s+"
         r"(tasks|reminders|goals|notes)", low)
     if match:
         return {"command": "list_mine", "kind": match.group(1)}
@@ -1487,6 +1504,13 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     # FIX10-CHAT: 'remind me tomorrow' has a time but no task; it
     # saved a no-time reminder titled 'tomorrow'.
     if rest.strip(" .").lower() in ("tomorrow", "today"):
+        return None
+    # FIX30-E2E: "remind me in -5 minutes to call" saved a due-less
+    # reminder titled "in -5 minutes to call" — a negative span is
+    # not a time; refuse whole like the zero span already does.
+    if re.search(r"\bin\s+-\d+\s*(?:seconds?|secs?|minutes?|mins?|"
+                 r"hours?|hrs?|days?|weeks?)\b", rest,
+                 flags=re.IGNORECASE):
         return None
     title = rest.rstrip(".").strip()
     # FIX7-JARVIS: "…in 30 minutes please" kept "please" in the
