@@ -775,6 +775,10 @@ function updateProviderLabels() {
  * Open model dropdown.
  */
 export function openModelDropdown() {
+  // FIX23-UI: one composer surface at a time — announce so chat.js
+  // closes More + Sources instead of stacking under this menu.
+  window.dispatchEvent(new CustomEvent('sangam:composer-surface-open',
+    { detail: { surface: 'model' } }));
   // FIX6-SPEED: opening the picker is a strong "about to chat"
   // signal — re-warm the selected local model (expiry-gated in
   // warmLocalModel, single-flighted on the backend).

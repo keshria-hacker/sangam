@@ -29,7 +29,7 @@ import {
 import { readModelToolSelection, wireModelToolSelection } from '../composer/model_tool_selection.js';
 import { getProviderInfo as getProviderDisplayInfo, getModelReasoningEfforts, getModelCatalogState,
   getProviderReachabilityState,
-  modelSupportsChatTools, selectModel as chooseChatModel, warmLocalModel, wireWorkspaceModelPicker } from '../models/models.js';
+  closeModelDropdown, modelSupportsChatTools, selectModel as chooseChatModel, warmLocalModel, wireWorkspaceModelPicker } from '../models/models.js';
 import { getActiveTabId, openToolTab, switchTab } from '../tabs/tabs.js';
 import {
   createMessageRenderer,
@@ -233,6 +233,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   // *state* lives at module scope (see above) so it survives chat
   // creation/switching.
   let chatNotebookPickerPanel = null;
+  let notebookPickerSeq = 0;
   let offlineBoundarySeq = 0;
   // FIX7-SCREENS: providers-ready and models-ready both refresh the
   // boundary at boot, each fetching /settings/providers. Share one
@@ -1519,8 +1520,20 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
   }
 
   function closeNotebookSourcePicker() {
+    notebookPickerSeq += 1;
     if (chatNotebookPickerPanel) chatNotebookPickerPanel.hidden = true;
     updateSourcesButton();
+  }
+
+  // FIX23-UI: one composer surface at a time. Sources, More and the
+  // model menu each floated independently, so all three could stack
+  // over the chat (measured 1440px: sources 462,483 786x300 under
+  // More 736,389 320x393 under model 474,342 360x440) and Escape
+  // closed only Sources, stealing focus under the remaining menus.
+  function closeComposerMore() {
+    composerMoreOpen = false;
+    if (elements.composerMore) elements.composerMore.hidden = true;
+    elements.composerMoreBtn?.setAttribute('aria-expanded', 'false');
   }
 
   async function renderNotebookPickerSources(panel, notebookId) {
@@ -1765,24 +1778,46 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       }, true);
     }
     const panel = chatNotebookPickerPanel;
-    const wasHidden = panel.hidden;
-    if (wasHidden) {
+    if (!panel.hidden) { closeNotebookSourcePicker(); return; }
+    // FIX23-UI: show the panel on the click, not after three
+    // sequential fetches (measured 141ms-3.2s of nothing, aria-
+    // expanded still false, Escape lost, then the panel popped
+    // open over whatever the user had moved on to). Loading hints
+    // hold each lane; the fetches fill them in parallel. Closing
+    // during the load bumps the sequence, so a late answer can
+    // never reopen the panel.
+    closeComposerMore();
+    closeModelDropdown();
+    const seq = ++notebookPickerSeq;
+    panel.hidden = false;
+    updateSourcesButton();
+    for (const lane of ['[data-nb-picker-sources]',
+      '[data-watched-picker-sources]', '[data-note-picker-notes]']) {
+      const box = panel.querySelector(lane);
+      if (box && !box.innerHTML.trim()) {
+        box.innerHTML = '<p class="settings-hint" role="status">Loading sources…</p>';
+      }
+    }
+    const notebooksLoad = (async () => {
       try {
         const data = await (await apiFetch('/notebooks')).json();
+        if (seq !== notebookPickerSeq) return;
         const notebooks = data.notebooks || [];
         const select = panel.querySelector('#nbPickerSelect');
         const current = chatNotebookPicker.notebookId || '';
         select.innerHTML = '<option value="">No notebook — use attached files only</option>'
           + notebooks.map((nb) => `<option value="${escapeHtml(nb.id)}" ${nb.id === current ? 'selected' : ''}>${escapeHtml(nb.name)}</option>`).join('');
         if (current) await renderNotebookPickerSources(panel, current);
+        else panel.querySelector('[data-nb-picker-sources]').innerHTML = '';
       } catch {
-        panel.querySelector('[data-nb-picker-sources]').innerHTML = '<p class="settings-hint">Could not load notebooks.</p>';
+        if (seq === notebookPickerSeq) {
+          panel.querySelector('[data-nb-picker-sources]').innerHTML = '<p class="settings-hint">Could not load notebooks.</p>';
+        }
       }
-      await renderWatchedPickerSources(panel);
-      await renderNotePickerNotes(panel);
-    }
-    panel.hidden = !wasHidden;
-    updateSourcesButton();
+    })();
+    await Promise.all([notebooksLoad,
+      renderWatchedPickerSources(panel), renderNotePickerNotes(panel)]);
+    if (seq === notebookPickerSeq) updateSourcesButton();
   }
 
   function rememberComposerDraft() {
@@ -5451,6 +5486,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           ? 'More message options (some are on)' : 'More message options');
       };
       const setMoreOpen = (open) => {
+        if (open) { closeNotebookSourcePicker(); closeModelDropdown(); }
         composerMoreOpen = open;
         more.hidden = !open;
         moreBtn.setAttribute('aria-expanded', String(open));
@@ -5499,6 +5535,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         syncMoreDot();
       };
       moreBtn.addEventListener('click', () => setMoreOpen(more.hidden), { signal });
+      // FIX23-UI: the model menu opening closes More + Sources
+      // (models.js cannot import chat.js; it announces instead).
+      window.addEventListener('sangam:composer-surface-open', (event) => {
+        if (event.detail?.surface === 'model') {
+          setMoreOpen(false);
+          closeNotebookSourcePicker();
+        }
+      }, { signal });
       // P51-FIX: the More menu closes like a menu — outside click or
       // Escape — instead of staying open over the conversation.
       document.addEventListener('click', (event) => {
