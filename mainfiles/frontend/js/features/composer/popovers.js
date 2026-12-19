@@ -1089,6 +1089,22 @@ export function initPopovers() {
       closeAllPopovers();
     }
   });
+  // FIX29-A: Mode/Tools/Tune are drill-in rows inside More, but
+  // ArrowRight (the submenu key) was dead — only Enter opened them,
+  for (const [btn, pop] of [[modeBtn, modePop], [toolsBtn, toolsPop], [tuneBtn, tunePop]]) {
+    btn?.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      if (pop.classList.contains('hidden')) btn.click();
+      else focusFirstControl(pop);
+    });
+    pop?.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' || e.target.tagName !== 'BUTTON') return;
+      e.preventDefault();
+      closeAllPopovers();
+      btn.focus();
+    });
+  }
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     const restoreTuneFocus = tunePop?.contains(document.activeElement);

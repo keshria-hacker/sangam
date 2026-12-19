@@ -1760,7 +1760,12 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
         });
         updateSourcesButton();
       });
-      panel.querySelector('#nbPickerDone').addEventListener('click', closeNotebookSourcePicker);
+      // FIX29-A: Done hid the panel under its own focus (focus fell
+      // to <body>); close like Escape — focus returns to Sources.
+      panel.querySelector('#nbPickerDone').addEventListener('click', () => {
+        closeNotebookSourcePicker();
+        elements.sourcesBtn?.focus();
+      });
       // FIX13-CHATBOX: the Sources panel closes like every other
       // composer menu — Escape closes it and focus returns to the
       // Sources button, instead of staying open over the chat (and
@@ -2986,6 +2991,19 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       if (!box.dataset.ff) {
         box.dataset.ff = '1';
         box.addEventListener('scroll', syncFollowFade, { passive: true });
+        // FIX29-A: arrows/Home/End walk the chip strip.
+        box.addEventListener('keydown', (event) => {
+          if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+          const chips = [...box.querySelectorAll('button:not([disabled])')];
+          if (!chips.length) return;
+          event.preventDefault();
+          const at = chips.indexOf(document.activeElement);
+          const next = event.key === 'Home' ? 0
+            : event.key === 'End' ? chips.length - 1
+            : (at + (event.key === 'ArrowRight' ? 1 : -1) + chips.length) % chips.length;
+          chips[next].focus();
+          chips[next].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        });
       }
       box.scrollLeft = 0; syncFollowFade();
     } catch { chipsFor = null; /* chips optional; retry on reopen */ }
@@ -5732,6 +5750,23 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     elements.findBtn?.addEventListener('click', (event) => openChatFind(event.currentTarget), { signal });
     // P3-28 (#31 open-notebook, ADAPT): notebook source picker.
     elements.sourcesBtn?.addEventListener('click', () => void openNotebookSourcePicker(), { signal });
+    // FIX29-A: Sources arrows were dead and forward Tab never
+    // reached the panel (it precedes the textarea in the DOM).
+    elements.sourcesBtn?.addEventListener('keydown', (event) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      event.preventDefault();
+      if (!chatNotebookPickerPanel || chatNotebookPickerPanel.hidden) {
+        // The panel shows synchronously; its lanes load async.
+        // Enter now, not after the fetches, or focus sits on
+        // Sources while the panel is already open.
+        void openNotebookSourcePicker();
+      }
+      const panel = chatNotebookPickerPanel;
+      if (!panel || panel.hidden) return;
+      (event.key === 'ArrowDown'
+        ? panel.querySelector('#nbPickerSelect')
+        : panel.querySelector('#nbPickerDone'))?.focus();
+    }, { signal });
     updateSourcesButton();
     // P4-G1 (G-17): offline boundary line — follow the real
     // reachability probe; re-probe when the browser's connectivity
