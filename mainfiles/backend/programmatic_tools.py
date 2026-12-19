@@ -87,6 +87,14 @@ ALLOWED_IMPORTS = frozenset({
     # object the program itself made).
     "functools", "operator", "copy", "pprint", "hashlib",
     "base64", "csv", "html", "array", "contextlib",
+    # FIX46-B: pure-computation stdlib a small model reaches
+    # for next — uuid/queue/StringIO/unicodedata/difflib/
+    # shlex/numbers/cmath/secrets were refused, so
+    # ordinary correct code would not Run. The child audit
+    # hook still blocks open/socket/os.* escapes (io.open
+    # hits the open audit event).
+    "uuid", "queue", "io", "unicodedata", "difflib",
+    "shlex", "numbers", "cmath", "secrets",
 })
 
 # Libraries whose whole job needs a window, files, network or the
@@ -95,7 +103,7 @@ ALLOWED_IMPORTS = frozenset({
 _SYSTEM_IMPORTS = frozenset({
     "os", "sys", "pathlib", "subprocess", "shutil", "socket",
     "urllib", "http", "requests", "pygame", "tkinter", "turtle",
-    "ctypes", "threading", "multiprocessing", "io", "tempfile",
+    "ctypes", "threading", "multiprocessing", "tempfile",
 })
 
 _BANNED_NAMES = frozenset({
@@ -163,6 +171,10 @@ _ALLOWED_NODES = (
     ast.Lambda, ast.Starred, ast.keyword, ast.JoinedStr,
     ast.FormattedValue, ast.Assert, ast.Pass, ast.Raise,
     ast.arguments, ast.arg, ast.alias,
+    # FIX46-B: "type Vector = list[float]" and generic
+    # "class Box[T]" are ordinary modern Python.
+    *([ast.TypeAlias] if hasattr(ast, "TypeAlias") else []),
+    *([ast.type_param] if hasattr(ast, "type_param") else []),
     # operators / contexts
     ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod,
     ast.Pow, ast.BitAnd, ast.BitOr, ast.BitXor, ast.LShift,
@@ -309,7 +321,9 @@ def validate_code(code: str) -> None:  # noqa: PLR0912 — one linear validation
                     # FIX44-B: __slots__/__all__ are plain data
                     # a normal class/module defines.
                     and node.id not in ("__name__", "__slots__",
-                                        "__all__"))):
+                                        "__all__",
+                                        # FIX46-B: match class pattern
+                                        "__match_args__"))):
             # FIX41-F: plain words for the common beginner cases.
             if node.id == "input":
                 raise ProgrammaticError(
@@ -510,7 +524,10 @@ _ALLOWED = {"math", "json", "re", "statistics", "itertools",
             "calendar", "time", "typing", "dataclasses", "enum",
             "abc", "functools", "operator", "copy", "pprint",
             "hashlib", "base64", "csv", "html", "array",
-            "contextlib"}
+            "contextlib",
+            # FIX46-B: keep in step with ALLOWED_IMPORTS.
+            "uuid", "queue", "io", "unicodedata", "difflib",
+            "shlex", "numbers", "cmath", "secrets"}
 _modules = {}
 for _name in _ALLOWED:
     try:

@@ -45,7 +45,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -297,7 +297,7 @@ class BenchmarkIn(KeyedIn):
     prompt: str = Field(default="Say hello in one short sentence.",
                         max_length=8000)
     max_tokens: int | None = Field(default=64, ge=1, le=8192)
-    allow_remote: bool = False
+    allow_remote: StrictBool = False
 
 
 @router.post("/models/benchmark")
@@ -759,9 +759,9 @@ class HfInspectIn(BaseModel):
 class HfDownloadIn(BaseModel):
     repo: str = Field(max_length=300)
     filename: str = Field(default="", max_length=300)
-    confirm_download: bool = False
-    acknowledge_offload: bool = False
-    force: bool = False
+    confirm_download: StrictBool = False
+    acknowledge_offload: StrictBool = False
+    force: StrictBool = False
 
 
 _HF_DOWNLOADS: dict[str, dict] = {}
@@ -1076,7 +1076,7 @@ class BatchInferenceIn(KeyedIn):
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     max_tokens: int = Field(default=256, ge=1, le=8192)
     seed: int | None = None
-    allow_remote: bool = False
+    allow_remote: StrictBool = False
 
 
 @router.post("/models/batch-inference")
@@ -1218,7 +1218,7 @@ async def subscription_clis(user=Depends(get_current_user)):
 
 class SubscriptionAskIn(KeyedIn):
     prompt: str = Field(min_length=1, max_length=32000)
-    confirm: bool = False
+    confirm: StrictBool = False
     timeout_s: int = Field(default=300, ge=5, le=900)
 
 

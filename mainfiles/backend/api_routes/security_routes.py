@@ -68,7 +68,7 @@ from backend.browser_replay import (
 )
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -157,15 +157,15 @@ class AllowlistIn(BaseModel):
 
 
 class CatalogEnableIn(BaseModel):
-    enabled: bool
+    enabled: StrictBool
 
 
 class RunIn(BaseModel):
     target: str = Field(min_length=1, max_length=512)
     scope: str = ""
     tool_class: str = "recon"
-    browser_automation_approved: bool = False
-    browser_security_approved: bool = False
+    browser_automation_approved: StrictBool = False
+    browser_security_approved: StrictBool = False
 
 
 class ApproveIn(BaseModel):

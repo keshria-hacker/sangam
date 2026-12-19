@@ -505,6 +505,26 @@ const CANDIDATE_RE = new RegExp(
   + '|(?:celsius|fahrenheit|kelvin) to (?:celsius|fahrenheit|kelvin) .+'
   + '|analysis of[:\\s]+[0-9].+'
   + '|[a-z][a-z -]{1,60} in numbers'
+  // FIX46-B: numbers-first analyze, trailing root/cube,
+  // 2^10, 5!, amount-with-gst, kal-ki-date, trailing
+  // average, percentage fraction, bill split, salary word
+  // order, bare profit/cp-sp, attendance percentage,
+  // unit conversion, feet+inches height.
+  + '|[0-9][0-9, ]* (?:ka )?(?:analysis|analyze|analyse)(?: karo)?'
+  + '|[0-9,]+(?:\\.[0-9]+)? (?:square|cube) root'
+  + '|[0-9,]+(?:\\.[0-9]+)? (?:cube|cubed)'
+  + '|-?[0-9,]+(?:\\.[0-9]+)?\\s*\\^\\s*-?[0-9]{1,3}'
+  + '|[0-9]{1,2}!'
+  + '|[0-9,]+(?:\\.[0-9]+)? (?:with|plus|including) .+\\s*(?:%|percent) gst'
+  + '|kal ki (?:date|tareekh|tarikh)|kal date'
+  + '|[0-9][0-9, ]* (?:average|mean|total|sum)'
+  + '|(?:percentage|percent) [0-9,]+\\s*/\\s*[0-9,]+'
+  + '|(?:bill split|split bill) .+'
+  + '|(?:monthly to (?:yearly|annual)|(?:yearly|annual) to monthly) salary .+'
+  + '|(?:profit|loss)(?: percent| percentage)? [0-9].+'
+  + '|attendance (?:percentage|percent) [0-9,]+ [0-9,]+'
+  + '|(?:unit conversion|convert units?)[:\\s]+.+'
+  + '|(?:height )?[0-9.]+ (?:feet|ft) [0-9.]+ (?:inches|inch|in) (?:in|to) .+'
   + ')(?:\\s+(?:please|now))*[.!?]?\\s*$', 'i');
 
 /** True when the text could be an instant command (open-surface

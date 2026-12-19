@@ -109,6 +109,24 @@ def _drop_repeated_tail(prefix: str, continuation: str) -> str:
                 not ch.isalnum() for ch in overlap) and \
                 overlap.strip():
             return continuation[size:]
+    # FIX46-B: partial-word restart ("Hello wor" cut, then
+    # "world again" / "ret" then "return 1" / "pri" then
+    # "print(…)") duplicated the fragment ("worworld",
+    # "retreturn"). A >=3-letter overlap that is a proper
+    # prefix of the continuation's first word, starting at a
+    # word boundary in the prefix, is the model re-emitting
+    # the cut word. A whole shared word ("very" + "very
+    # good") and a bare number ("42" + "42…") are never eaten.
+    for size in range(min(limit, 60), 2, -1):
+        overlap = continuation[:size]
+        if not overlap.isalpha() or not prefix.endswith(overlap):
+            continue
+        before = prefix[:len(prefix) - size]
+        if before and (before[-1].isalnum() or before[-1] == "_"):
+            continue
+        after = continuation[size:size + 1]
+        if after.isalpha():
+            return continuation[size:]
     return continuation
 
 

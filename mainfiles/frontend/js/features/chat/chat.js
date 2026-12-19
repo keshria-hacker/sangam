@@ -159,6 +159,18 @@ export function joinContinuation(prefix, continuation) {
         return text.slice(size);
       }
     }
+    // FIX46-B mirror: partial-word restart ("wor" + "world",
+    // "ret" + "return") — display must equal saved.
+    for (let size = Math.min(limit, 60); size > 2; size -= 1) {
+      const overlap = text.slice(0, size);
+      if (!/^[A-Za-z]+$/.test(overlap)
+          || !prefix.endsWith(overlap)) continue;
+      const before = prefix.slice(0, prefix.length - size);
+      if (before && /[A-Za-z0-9_]$/.test(before)) continue;
+      if (/[A-Za-z]/.test(text[size] || '')) {
+        return text.slice(size);
+      }
+    }
     return text;
   };
   if (openLang !== null) {

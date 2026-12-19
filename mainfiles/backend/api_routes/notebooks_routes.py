@@ -54,7 +54,7 @@ from typing import Literal
 
 from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import delete as sa_delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1440,7 +1440,7 @@ class NoteRewriteIn(KeyedIn):
     instruction: str = Field(default="", max_length=500)
     # Exact substring of the note to rewrite; empty = whole note.
     selection: str = Field(default="", max_length=50_000)
-    apply: bool = False
+    apply: StrictBool = False
     # The exact previewed rewrite to apply (no second model call, so
     # what the user previewed is what lands). Editing one's own note
     # is already allowed, so accepting the text is not a new power.

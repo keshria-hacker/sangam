@@ -259,7 +259,16 @@ _CODE_ASK_RE = re.compile(
     r"stopwatch|quiz|timer|clock|chatbot)\s+"
     r"(?:please|banao|bana\s+do|likho|chahiye|do|de)\b"
     r"|\b(?:game|app|website|code|program)\s+kaise\s+"
-    r"(?:banaye|banayein|banau|banta)\b",
+    r"(?:banaye|banayein|banau|banta)\b"
+    # FIX46-B: "webpage design karo" / "fix this bug" kept
+    # the 512 cap while "website banao" / "debug this code"
+    # got room — same code reply, other words.
+    r"|\b(?:webpage|website|web\s+page|landing\s+page|"
+    r"login\s+page|portfolio|dashboard)\s+design\s+"
+    r"(?:karo|kar\s+do|banao)\b"
+    r"|\b(?:fix|solve|correct)\b[^.?!]{0,20}"
+    r"\b(?:bug|error|code|program)\b"
+    r"|\b(?:bug|error)\s+(?:fix|theek)\s+(?:karo|kar\s+do)\b",
     re.IGNORECASE)
 # Long-form asks (analyze/research/essay/report/…) also die at
 # 512 on a tiny model, then auto-continue stitches prose legs
@@ -307,7 +316,21 @@ _LONG_FORM_RE = re.compile(
     r"(?:banao|bana\s+do|likho|banaye|banayein)\b"
     r"|\b(?:make|create|write)\b[^.?!]{0,30}"
     r"\b(?:study|diet|workout|business)\s+plan\b"
-    r"|\b\w+\s+samjhao\b",
+    r"|\b\w+\s+samjhao\b"
+    # FIX46-B: "presentation/ppt/slides banao", "letter to
+    # principal", "dialogue likho", "interview questions",
+    # "exam notes" and bare "explain X" died at 512 while
+    # essay/samjhao twins got room. A short-form qualifier
+    # ("explain in one line") keeps the small cap.
+    r"|\b(?:presentation|ppt|slides?|dialogue|samvad)\s+"
+    r"(?:likho|likh\s+do|banao|bana\s+do|banaye)\b"
+    r"|\b(?:make|create|write|prepare)\b[^.?!]{0,30}"
+    r"\b(?:presentation|ppt|slides?|dialogue)\b"
+    r"|\bletter\s+(?:to|for)\s+\w+"
+    r"|\binterview\s+(?:ki\s+)?(?:questions?|taiyari|preparation|prep)\b"
+    r"|\b(?:exam|revision|study)\s+notes\b"
+    r"|\bexplain\s+(?!(?:in\s+)?(?:one|1|two|2|short|brief|"
+    r"simple)\b)\w+",
     re.IGNORECASE)
 
 
