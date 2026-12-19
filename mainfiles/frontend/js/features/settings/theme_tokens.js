@@ -51,6 +51,7 @@ import {
 } from '../../shared/theme_tokens_catalogue.js';
 import {
   ACCENT_PRESETS,
+  LOOK_KEYS,
   MAX_THEME_IMPORT_BYTES,
   SAVED_THEMES_VERSION,
   checkThemeContrastPairs,
@@ -79,8 +80,8 @@ function markInvalid(field) {
   field.focus();
 }
 
-const THEME_MODE_LABELS = { dark: 'Dark', light: 'Light', system: 'System', contrast: 'High contrast' };
-const ACCENT_PRESET_LABELS = { amber: 'Amber', blue: 'Blue', teal: 'Teal' };
+const THEME_MODE_LABELS = { dark: 'Ink (dark)', light: 'Paper (light)', system: 'System', contrast: 'High contrast', oled: 'OLED black' };
+const ACCENT_PRESET_LABELS = { amber: 'Marigold', blue: 'Blue', teal: 'Teal', leaf: 'Leaf', plum: 'Plum', clay: 'Clay' };
 const GROUP_LABELS = new Map(THEME_TOKEN_GROUPS.map((g) => [g.id, g.label]));
 
 function readStoredMap() {
@@ -111,47 +112,41 @@ function slugify(name) {
 // pure #000 surfaces, not a new theme mode, so saved themes, import/
 // export and the contrast guard all keep working unchanged.
 const THEME_PRESETS = [
-  { id: 'sangam-dark', description: 'Warm dark ink paper, for evenings.', label: 'Sangam Dark', theme: 'dark', accent: 'amber',
-    tokens: {}, swatches: ['#171512', '#221E19', '#D99A62', '#F2EAD9'] },
-  { id: 'paper-light', description: 'Warm paper — the default, matching the chalk artwork.', label: 'Paper Light', theme: 'light', accent: 'amber',
-    tokens: {}, swatches: ['#F4F1EA', '#FFFFFF', '#96501A', '#2B2118'] },
-  { id: 'oled-black', description: 'True black surfaces, easy on OLED screens.', label: 'OLED true black', theme: 'dark', accent: 'teal',
-    tokens: { '--bg-base': '#000000', '--bg-surface': '#000000',
-      '--bg-elevated': '#0A0A0A', '--bg-elevated-2': '#111111',
-      '--bg-elevated-3': '#161616', '--bg-hover': '#1A1A1A',
-      '--bg-active': '#222222', '--code-block-bg': '#000000',
-      '--border-soft': '#262626', '--border': '#333333' },
-    swatches: ['#000000', '#0A0A0A', '#72DEC8', '#FFFFFF'] },
-  { id: 'midnight', description: 'Deep blue dark for late work.', label: 'Midnight', theme: 'dark', accent: 'blue',
-    tokens: { '--bg-base': '#0B1220', '--bg-surface': '#101A2E',
-      '--bg-elevated': '#16233C', '--bg-elevated-2': '#1C2C4A' },
-    swatches: ['#0B1220', '#16233C', '#8EC0FF', '#E8EEF7'] },
-  { id: 'warm-sepia', description: 'Soft cream light, gentle on the eyes.', label: 'Warm Sepia', theme: 'light', accent: 'amber',
-    tokens: { '--bg-base': '#F7EFE3', '--bg-surface': '#FDF8EF',
-      '--bg-elevated': '#FFFFFF', '--bg-elevated-2': '#F1E4D0' },
-    swatches: ['#F7EFE3', '#FFFFFF', '#96501A', '#3A2A1A'] },
+  { id: 'paper-light', description: 'Warm paper — the Sangam default, matching the chalk artwork.', label: 'Paper (default)', theme: 'light', accent: 'amber',
+    tokens: {}, swatches: ['#F4F1EA', '#FFFFFF', '#96501A', '#2B2118'],
+    look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable', composerSize: 'compact', composerRadius: 'soft', reduceMotion: false } },
+  { id: 'sangam-dark', description: 'Warm ink paper, for evenings.', label: 'Ink evening', theme: 'dark', accent: 'amber',
+    tokens: {}, swatches: ['#171512', '#221E19', '#D99A62', '#F2EAD9'],
+    look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable' } },
+  { id: 'reading-room', description: 'Serif text, roomier lines, larger type — for long reading.', label: 'Reading room', theme: 'light', accent: 'leaf',
+    tokens: { '--bg-base': '#F7EFE3', '--bg-surface': '#FDF8EF', '--bg-elevated': '#FFFFFF', '--bg-elevated-2': '#F1E4D0' },
+    swatches: ['#F7EFE3', '#FFFFFF', '#2F5D3A', '#3A2A1A'],
+    look: { density: 'roomy', cornerStyle: 'soft', fontFamily: 'serif', fontSize: 16, lineHeight: 'roomy', messageSpacing: 'roomy' } },
+  { id: 'focus-compact', description: 'Tighter spacing, smaller text — more on screen, still calm.', label: 'Focus compact', theme: 'light', accent: 'blue',
+    tokens: {}, swatches: ['#F4F1EA', '#FFFFFF', '#255C9E', '#2B2118'],
+    look: { density: 'compact', cornerStyle: 'sharp', fontFamily: 'system', fontSize: 13, lineHeight: 'compact', composerDensity: 'compact', messageSpacing: 'compact' } },
+  { id: 'oled-black', description: 'True black surfaces, easy on OLED screens.', label: 'OLED true black', theme: 'oled', accent: 'teal',
+    tokens: {}, swatches: ['#000000', '#0A0A0A', '#72DEC8', '#FFFFFF'],
+    look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable' } },
   { id: 'high-contrast', description: 'Strongest contrast for readability.', label: 'High contrast', theme: 'contrast', accent: 'blue',
-    tokens: {}, swatches: ['#000000', '#1A1A1A', '#8EC0FF', '#FFFFFF'] },
-];
-const QUICK_CORNERS = [
-  { id: 'sharp', label: 'Sharp', tokens: { '--radius-md': '4px', '--radius-lg': '6px', '--radius-xl': '8px' } },
-  { id: 'default', label: 'Default', tokens: {} },
-  { id: 'round', label: 'Round', tokens: { '--radius-md': '20px', '--radius-lg': '26px', '--radius-xl': '32px' } },
+    tokens: {}, swatches: ['#000000', '#1A1A1A', '#8EC0FF', '#FFFFFF'],
+    look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'system', fontSize: 15, lineHeight: 'roomy', reduceMotion: true } },
 ];
 
 export function renderThemeTokensSection(container) {
   const wrap = document.createElement('div');
   wrap.className = 'sp-custom-section';
   wrap.innerHTML = `
-    <h3 class="sp-section-title"><i class="fa-solid fa-palette" aria-hidden="true"></i> Colours and corners</h3>
+    <h3 class="sp-section-title"><i class="fa-solid fa-palette" aria-hidden="true"></i> Design your Sangam</h3>
+    <p class="settings-hint">One place for how Sangam looks: pick a ready look, or change each part yourself. Everything applies at once, is saved for you, and can be reset to the Sangam default below. Background artwork has its own pictures just below this section.</p>
+    <div data-design-groups></div>
     <div data-preset-gallery></div>
-    <div data-quick-mix></div>
     ${disclosureHtml({ summary: 'accepted colour formats',
       bodyHtml: '<p class="settings-hint">Colours: #rgb, #rrggbb, rgb(), hsl(). Corner roundness: px or rem. Clearing a value restores the preset.</p>' })}
     <div class="studio-preview" data-studio-preview role="group" aria-label="Theme preview">
-      <span class="btn-primary studio-preview-btn" aria-hidden="true">Accent button</span>
-      <div class="studio-preview-card">Card <span class="studio-preview-muted">muted text</span></div>
-      <div class="studio-preview-bubble">Chat bubble</div>
+      <div class="studio-preview-user">Your message</div>
+      <div class="studio-preview-reply">Sangam replies directly on the background — no white box, no black box.</div>
+      <div class="studio-preview-composer"><span>Message Sangam…</span><span class="btn-primary studio-preview-btn" aria-hidden="true">Send</span></div>
       <pre class="studio-preview-code">code block</pre>
       <span class="studio-preview-badge">Badge</span>
     </div>
@@ -220,7 +215,7 @@ export function renderThemeTokensSection(container) {
     <p class="settings-hint" data-tokens-error role="status" hidden></p>
     <div class="studio-row">
       <button type="button" class="btn-secondary btn-sm" data-tokens-reset-all>Reset colours to preset defaults</button>
-      <button type="button" class="btn-secondary btn-sm" data-appearance-reset-all>Reset everything to defaults</button>
+      <button type="button" class="btn-secondary btn-sm" data-appearance-reset-all>Reset design to Sangam default</button>
     </div>`;
   container.appendChild(wrap);
   const body = wrap.querySelector('[data-tokens-body]');
@@ -456,7 +451,7 @@ export function renderThemeTokensSection(container) {
     }).join('');
     savedEl.innerHTML = `
       <h4 class="sp-section-subtitle">Saved themes</h4>
-      <p class="settings-hint">Applying a saved theme restores colours, radii, mode, accent and the tab bar look.</p>
+      <p class="settings-hint">Applying a saved theme restores colours, mode, accent, tab bar, text, spacing, message box and panels — the whole look you saved.</p>
       ${store.themes.length ? rows : '<p class="settings-hint" data-saved-empty>No saved themes yet — design one above and save it here.</p>'}
       <div class="studio-row">
         <input type="text" data-saved-name placeholder="Name for the current theme" aria-label="Name for the current theme"
@@ -489,6 +484,7 @@ export function renderThemeTokensSection(container) {
         tabBar: { style: getSetting('tabBarStyle') || 'transparent',
           opacity: Number.isFinite(Number(getSetting('tabBarOpacity')))
             ? Math.min(1, Math.max(0, Number(getSetting('tabBarOpacity')))) : 1 },
+        look: Object.fromEntries(LOOK_KEYS.map((k) => [k, getSetting(k)])),
       }] };
       const err = writeThemes(next);
       if (!err) {
@@ -519,6 +515,9 @@ export function renderThemeTokensSection(container) {
           setSetting('tabBarStyle', theme.tabBar.style);
           setSetting('tabBarOpacity', theme.tabBar.opacity);
         }
+        if (theme.look !== undefined) {
+          for (const [k, v] of Object.entries(theme.look)) setSetting(k, v);
+        }
         setSetting('customThemeTokens', JSON.stringify(theme.tokens));
         showToast({ type: 'success', title: `Theme "${theme.name}" applied` });
         render();
@@ -541,6 +540,7 @@ export function renderThemeTokensSection(container) {
           // D-FIN-3-4: a duplicate carries the accent preset too.
           ...(theme.accent !== undefined ? { accent: theme.accent } : {}),
           ...(theme.tabBar !== undefined ? { tabBar: { ...theme.tabBar } } : {}),
+          ...(theme.look !== undefined ? { look: { ...theme.look } } : {}),
         }] };
         const err = writeThemes(next);
         if (!err) {
@@ -804,9 +804,11 @@ export function renderThemeTokensSection(container) {
   function presetIsCurrent(preset) {
     const stored = readStoredMap();
     const keys = Object.keys(preset.tokens);
-    return (getSetting('theme') || 'dark') === preset.theme
+    return (getSetting('theme') || 'light') === preset.theme
+      && (getSetting('accentColor') || 'amber') === preset.accent
       && Object.keys(stored).length === keys.length
-      && keys.every((k) => stored[k] === preset.tokens[k]);
+      && keys.every((k) => stored[k] === preset.tokens[k])
+      && Object.entries(preset.look || {}).every(([k, v]) => getSetting(k) === v);
   }
 
   function renderPresetGallery() {
@@ -828,54 +830,107 @@ export function renderThemeTokensSection(container) {
             ${presetIsCurrent(preset) ? '<span class="kn-chip">Current</span>' : ''}
           </button>`).join('')}
       </div>
-      <p class="settings-hint">Applying a preset replaces custom token overrides — save your theme first to keep it.</p>`;
+      <p class="settings-hint">A ready look sets mode, accent, text and spacing together. If you made your own colours, Sangam asks before replacing them — save your theme first to keep it.</p>`;
     host.querySelectorAll('[data-theme-preset]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const preset = THEME_PRESETS.find((x) => x.id === btn.dataset.themePreset);
         if (!preset) return;
+        const stored = readStoredMap();
+        const replaces = Object.keys(stored).length
+          && !(Object.keys(stored).length === Object.keys(preset.tokens).length
+            && Object.entries(preset.tokens).every(([k, v]) => stored[k] === v));
+        if (replaces) {
+          const ok = await showConfirmDialog({
+            title: `Use the ${preset.label} look?`,
+            message: 'This replaces the colours you set yourself. Save your current theme first if you want to keep them.',
+            confirmLabel: 'Use this look', danger: false,
+          });
+          if (!ok) return;
+        }
         setSetting('theme', preset.theme);
         setSetting('accentColor', preset.accent);
+        for (const [k, v] of Object.entries(preset.look || {})) setSetting(k, v);
         writeTokens({ ...preset.tokens });
-        showToast({ type: 'success', title: `Theme: ${preset.label}` });
+        showToast({ type: 'success', title: `Look: ${preset.label}` });
         render();
       });
     });
-    const mix = wrap.querySelector('[data-quick-mix]');
-    const density = getSetting('density') || 'comfortable';
-    const storedTokens = readStoredMap();
-    const currentCorners = QUICK_CORNERS.find((c) =>
-      ['--radius-md', '--radius-lg', '--radius-xl']
-        .every((name) => (storedTokens[name] || '') === (c.tokens[name] || '')))?.id;
-    mix.innerHTML = `
-      <div class="sg-quick-mix">
-        <span class="sg-quick-mix-label">Quick mix</span>
-        <span class="sg-segmented" role="group" aria-label="Density">
-          ${['compact', 'comfortable', 'roomy'].map((d) => `
-            <button type="button" class="sg-segment" data-quick-density="${d}"
-              aria-pressed="${density === d}">${d[0].toUpperCase() + d.slice(1)}</button>`).join('')}
-        </span>
-        <span class="sg-segmented" role="group" aria-label="Corners">
-          ${QUICK_CORNERS.map((c) => `
-            <button type="button" class="sg-segment" data-quick-corners="${c.id}"
-              aria-pressed="${currentCorners === c.id}">${c.label}</button>`).join('')}
-        </span>
-      </div>`;
-    mix.querySelectorAll('[data-quick-density]').forEach((btn) => {
-      btn.addEventListener('click', () => { setSetting('density', btn.dataset.quickDensity); render(); });
-    });
-    mix.querySelectorAll('[data-quick-corners]').forEach((btn) => {
+
+  }
+
+
+  // FIX46-L: the plain grouped controls — every part of the interface
+  // in one deliberate place, beginner words first. Each control writes
+  // the same persisted setting the detailed rows below write, live.
+  const DESIGN_GROUPS = [
+    ['Mode', [['theme', 'Look', [['light', 'Paper'], ['dark', 'Ink'], ['system', 'System'], ['contrast', 'High contrast'], ['oled', 'OLED']]]]],
+    ['Text', [
+      ['fontFamily', 'Font', [['default', 'Sangam'], ['system', 'System'], ['serif', 'Serif']]],
+      ['lineHeight', 'Line spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy'], ['extra', 'Extra']]],
+      ['letterSpacing', 'Letter spacing', [['normal', 'Normal'], ['wide', 'Wide'], ['wider', 'Wider']]],
+    ]],
+    ['Space & corners', [
+      ['density', 'Spacing', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]],
+      ['cornerStyle', 'Corners', [['sharp', 'Sharp'], ['soft', 'Soft'], ['round', 'Round']]],
+      ['messageSpacing', 'Between messages', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]],
+    ]],
+    ['Message box', [
+      ['composerSize', 'Size', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['roomy', 'Roomy']]],
+      ['composerRadius', 'Corners', [['square', 'Squarer'], ['soft', 'Soft'], ['round', 'Round']]],
+      ['composerTransparency', 'See-through', [['solid', 'Solid'], ['soft', 'Soft'], ['clear', 'Clearer']]],
+    ]],
+    ['Bars & panels', [
+      ['sidebarBorder', 'Sidebar edge', [['hidden', 'Hidden'], ['soft', 'Soft'], ['clear', 'Clear']]],
+      ['panelSide', 'Side panel', [['left', 'Left'], ['right', 'Right']]],
+      ['artifactOpenMode', 'Files open', [['beside', 'Beside chat'], ['tab', 'Full tab']]],
+    ]],
+    ['Motion & comfort', [
+      ['reduceMotion', 'Reduce motion', [[true, 'Calm'], [false, 'Normal']]],
+      ['accessibilityMode', 'Larger touch areas', [[true, 'On'], [false, 'Off']]],
+    ]],
+  ];
+  function renderDesignGroups() {
+    const host = wrap.querySelector('[data-design-groups]');
+    if (!host) return;
+    const fontSize = Number(getSetting('fontSize')) || 14;
+    const bgPct = Math.round((Number(getSetting('chatBackgroundOpacity')) || 0) * 100);
+    host.innerHTML = `<div class="design-groups">${DESIGN_GROUPS.map(([label, controls]) => `
+      <div class="design-group"><span class="design-group-label">${escapeHtml(label)}</span>
+      ${controls.map(([key, name, options]) => `
+        <span class="design-control"><span class="design-control-name" id="design-${key}">${escapeHtml(name)}</span>
+        <span class="sg-segmented" role="group" aria-labelledby="design-${key}">
+          ${options.map(([v, l]) => `<button type="button" class="sg-segment" data-design-key="${key}" data-design-value="${escapeHtml(String(v))}" aria-pressed="${getSetting(key) === v}">${escapeHtml(l)}</button>`).join('')}
+        </span></span>`).join('')}
+      ${label === 'Text' ? `<span class="design-control"><label class="design-control-name" for="design-font-size">Text size</label>
+        <input type="range" id="design-font-size" data-design-font-size min="11" max="20" step="1" value="${fontSize}" class="studio-range" aria-label="Text size in pixels">
+        <span class="settings-hint" data-design-font-size-value>${fontSize}px</span></span>` : ''}
+      ${label === 'Motion & comfort' ? `<span class="design-control"><label class="design-control-name" for="design-bg-strength">Background strength</label>
+        <input type="range" id="design-bg-strength" data-design-bg-strength min="0" max="100" step="5" value="${bgPct}" class="studio-range" aria-label="Background artwork strength">
+        <span class="settings-hint" data-design-bg-value>${bgPct}%</span></span>` : ''}
+      </div>`).join('')}</div>`;
+    host.querySelectorAll('[data-design-key]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const corner = QUICK_CORNERS.find((c) => c.id === btn.dataset.quickCorners);
-        const next = readStoredMap();
-        for (const name of ['--radius-md', '--radius-lg', '--radius-xl']) delete next[name];
-        Object.assign(next, corner.tokens);
-        writeTokens(next);
+        const raw = btn.dataset.designValue;
+        setSetting(btn.dataset.designKey, raw === 'true' ? true : raw === 'false' ? false : raw);
         render();
       });
+    });
+    const size = host.querySelector('[data-design-font-size]');
+    size?.addEventListener('input', () => {
+      host.querySelector('[data-design-font-size-value]').textContent = `${size.value}px`;
+      suppressRenderOnce = true;
+      setSetting('fontSize', Number(size.value));
+    });
+    const bg = host.querySelector('[data-design-bg-strength]');
+    bg?.addEventListener('input', () => {
+      host.querySelector('[data-design-bg-value]').textContent = `${bg.value}%`;
+      suppressRenderOnce = true;
+      setSetting('chatBackgroundOpacity', Number(bg.value) / 100);
     });
   }
 
   function render() {
+    renderDesignGroups();
     renderPresetGallery();
     renderSavedThemes();
     renderTokens();
@@ -888,6 +943,8 @@ export function renderThemeTokensSection(container) {
     const exported = themeExportObject({
       name: 'My theme', theme: getSetting('theme') || 'dark', tokens: readStoredMap(),
       accent: getSetting('accentColor') || 'amber',
+      tabBar: { style: getSetting('tabBarStyle') || 'transparent', opacity: Number(getSetting('tabBarOpacity')) || 0 },
+      look: Object.fromEntries(LOOK_KEYS.map((k) => [k, getSetting(k)])),
     });
     downloadText(JSON.stringify(exported, null, 2), 'sangam-theme-my-theme.json', 'application/json');
     showToast({ type: 'success', title: 'Current theme downloaded' });
@@ -896,6 +953,8 @@ export function renderThemeTokensSection(container) {
     const exported = themeExportObject({
       name: 'My theme', theme: getSetting('theme') || 'dark', tokens: readStoredMap(),
       accent: getSetting('accentColor') || 'amber',
+      tabBar: { style: getSetting('tabBarStyle') || 'transparent', opacity: Number(getSetting('tabBarOpacity')) || 0 },
+      look: Object.fromEntries(LOOK_KEYS.map((k) => [k, getSetting(k)])),
     });
     try {
       await navigator.clipboard.writeText(JSON.stringify(exported, null, 2));
@@ -960,17 +1019,29 @@ export function renderThemeTokensSection(container) {
   });
   wrap.querySelector('[data-appearance-reset-all]').addEventListener('click', async () => {
     const ok = await showConfirmDialog({
-      title: 'Reset everything to defaults?',
-      message: 'Resets the theme mode, density, accent colour, tab bar look, font family, font size, code theme, reduce motion and all theme token overrides to their defaults. Your saved themes are kept.',
-      confirmLabel: 'Reset everything',
+      title: 'Reset design to the Sangam default?',
+      message: 'Resets mode, accent and your own colours, text, spacing and corners, tab bar, sidebar and panels, background artwork, message box, motion and comfort choices to the Sangam default. Your saved themes and chats are kept.',
+      confirmLabel: 'Reset design',
       danger: false,
     });
     if (!ok) return;
-    for (const key of ['theme', 'density', 'accentColor', 'tabBarStyle', 'tabBarOpacity', 'fontFamily', 'fontSize', 'codeTheme', 'reduceMotion', 'customThemeTokens']) {
+    for (const key of ['theme', 'density', 'accentColor', 'tabBarStyle', 'tabBarOpacity',
+      'sidebarBorder', 'sidebarWidth', 'sidebarStartsOpen', 'fontFamily', 'customFontFamily',
+      'displayFontFamily', 'monoFontFamily', 'fontSize', 'uiScale', 'lineHeight', 'letterSpacing',
+      'cornerStyle', 'codeTheme', 'reduceMotion', 'accessibilityMode', 'hapticFeedback',
+      'chatBackground', 'chatBackgroundImage', 'chatBackgroundOpacity', 'chatBackgroundBlur',
+      'backgroundScope', 'welcomeGreeting', 'welcomeArt', 'welcomeShloka',
+      'artifactOpenMode', 'panelSide', 'panelWidth', 'inspectorWidth',
+      'composerSize', 'composerPlaceholder', 'composerTransparency', 'composerTint',
+      'composerDensity', 'composerRadius', 'composerShowAttach', 'composerShowSources',
+      'composerShowMode', 'composerShowTools', 'composerShowTune', 'composerShowBackground',
+      'composerShowTemporary', 'composerShowActivity', 'composerShowTokenCounter',
+      'messageSpacing', 'widescreenMode', 'chatColumnWidth', 'chatBubble',
+      'customCssEnabled', 'customThemeTokens']) {
       setSetting(key, getDefault(key));
     }
     showError('');
-    showToast({ type: 'success', title: 'Appearance reset to defaults' });
+    showToast({ type: 'success', title: 'Design reset to the Sangam default' });
     render();
   });
 
@@ -981,7 +1052,7 @@ export function renderThemeTokensSection(container) {
       return;
     }
     const key = e.detail?.key;
-    if (['customThemeTokens', 'savedThemes', 'theme', 'accentColor', 'density', 'tabBarStyle', 'tabBarOpacity', '*'].includes(key)) render();
+    if (['customThemeTokens', 'savedThemes', 'theme', 'accentColor', 'density', 'tabBarStyle', 'tabBarOpacity', 'fontFamily', 'lineHeight', 'letterSpacing', 'cornerStyle', 'messageSpacing', 'composerSize', 'composerRadius', 'composerTransparency', 'sidebarBorder', 'panelSide', 'artifactOpenMode', 'reduceMotion', 'accessibilityMode', '*'].includes(key)) render();
   });
 
   render();

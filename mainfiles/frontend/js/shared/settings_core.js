@@ -17,7 +17,7 @@ export const SETTINGS_CORE = [
   ["tabBarStyle","select","transparent",["transparent","solid","tint"]],
   ["tabBarOpacity","number",1,[]],
   ["sidebarBorder","select","soft",["soft","hidden","clear"]],
-  ["accentColor","select","amber",["amber","blue","teal"]],
+  ["accentColor","select","amber",["amber","blue","teal","leaf","plum","clay"]],
   ["fontFamily","select","default",["default","system","serif"]],
   ["fontSize","number",14,[]],
   ["codeTheme","select","auto",["auto","github","github-dark"]],

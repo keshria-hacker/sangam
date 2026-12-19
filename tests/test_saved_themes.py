@@ -247,7 +247,7 @@ class TestSavedThemesJs(unittest.TestCase):
         """)
         assert out["withAccent"]["ok"] is True
         assert out["withAccent"]["store"]["themes"][0]["accent"] == "blue"
-        assert out["badAccent"]["error"] == 'Saved theme "accent" must be one of amber, blue, teal.'
+        assert out["badAccent"]["error"] == 'Saved theme "accent" must be one of amber, blue, teal, leaf, plum, clay.'
         # A FIN-2 theme (no accent) normalises without the field.
         assert out["legacy"]["ok"] is True
         assert "accent" not in out["legacy"]["store"]["themes"][0]
@@ -255,7 +255,7 @@ class TestSavedThemesJs(unittest.TestCase):
         assert "accent" not in out["exportedLegacy"]
         assert out["roundTripWith"] is True
         assert out["imported"]["accent"] == "amber"
-        assert out["importedBad"]["error"] == 'Saved theme "accent" must be one of amber, blue, teal.'
+        assert out["importedBad"]["error"] == 'Saved theme "accent" must be one of amber, blue, teal, leaf, plum, clay.'
         assert "accent" not in out["importedLegacy"]
 
     def test_picker_hex_conversion(self):

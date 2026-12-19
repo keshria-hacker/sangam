@@ -402,6 +402,23 @@ a{color:var(--accent);}
 :root[data-theme="dark"] [data-accent-swatch="blue"]{--swatch-color:#8EC0FF;}
 :root [data-accent-swatch="teal"]{--swatch-color:#006B62;}
 :root[data-theme="dark"] [data-accent-swatch="teal"]{--swatch-color:#72DEC8;}
+:root [data-accent-swatch="leaf"]{--swatch-color:#2F5D3A;}
+:root[data-theme="dark"] [data-accent-swatch="leaf"]{--swatch-color:#8FC49A;}
+:root [data-accent-swatch="plum"]{--swatch-color:#5B3A6E;}
+:root[data-theme="dark"] [data-accent-swatch="plum"]{--swatch-color:#C9A8E0;}
+:root [data-accent-swatch="clay"]{--swatch-color:#9A3B26;}
+:root[data-theme="dark"] [data-accent-swatch="clay"]{--swatch-color:#E8A58C;}
+/* FIX46-L Design your Sangam: plain grouped controls + honest preview
+   (assistant reply transparent on the ground, never a card). */
+.design-groups{display:grid;gap:var(--space-2);margin-top:var(--space-4)}
+.design-group{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3) var(--space-5);padding:var(--space-3) 0;border-top:1px solid var(--border-soft)}
+.design-group-label{flex:0 0 9.5em;font-weight:600;color:var(--text-primary)}
+.design-control{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
+.design-control-name{color:var(--text-secondary);font-size:var(--text-sm)}
+.studio-preview-reply{background:transparent;color:var(--text-primary);padding:var(--space-2) 0;max-width:34em}
+.studio-preview-user{align-self:flex-end;background:var(--user-bubble,var(--bg-elevated-2));color:var(--text-primary);border-radius:var(--radius-lg);padding:var(--space-3) var(--space-5)}
+.studio-preview-composer{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);background:var(--composer-bg,var(--bg-elevated));border:1px solid var(--border);border-radius:var(--radius-lg);padding:var(--space-4) var(--space-5);color:var(--text-tertiary)}
+@media(max-width:640px){.design-group-label{flex-basis:100%}}
 :root [data-accent-swatch][aria-pressed="true"]{box-shadow:0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent); border-color:var(--accent);}
 /* P38-TABBAR: Theme Studio tab-bar section — the preview reuses the
    real .tab-strip/.tab classes on the page ground, so what it shows
@@ -2005,6 +2022,27 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 :root[data-theme="dark"]:not([data-high-contrast])[data-accent="teal"],
 :root[data-theme="oled"]:not([data-high-contrast])[data-accent="teal"]{
   --accent:#72DEC8; --accent-rgb:114,222,200; --accent-soft:#A2EEDC; --on-accent:#122520;
+}
+:root:not([data-high-contrast])[data-accent="leaf"]{
+  --accent:#2F5D3A; --accent-rgb:47,93,58; --accent-soft:#274E30; --on-accent:#FFFFFF;
+}
+:root[data-theme="dark"]:not([data-high-contrast])[data-accent="leaf"],
+:root[data-theme="oled"]:not([data-high-contrast])[data-accent="leaf"]{
+  --accent:#8FC49A; --accent-rgb:143,196,154; --accent-soft:#B2D8BA; --on-accent:#14231A;
+}
+:root:not([data-high-contrast])[data-accent="plum"]{
+  --accent:#5B3A6E; --accent-rgb:91,58,110; --accent-soft:#4C2F5C; --on-accent:#FFFFFF;
+}
+:root[data-theme="dark"]:not([data-high-contrast])[data-accent="plum"],
+:root[data-theme="oled"]:not([data-high-contrast])[data-accent="plum"]{
+  --accent:#C9A8E0; --accent-rgb:201,168,224; --accent-soft:#DCC2EE; --on-accent:#241631;
+}
+:root:not([data-high-contrast])[data-accent="clay"]{
+  --accent:#9A3B26; --accent-rgb:154,59,38; --accent-soft:#83311F; --on-accent:#FFFFFF;
+}
+:root[data-theme="dark"]:not([data-high-contrast])[data-accent="clay"],
+:root[data-theme="oled"]:not([data-high-contrast])[data-accent="clay"]{
+  --accent:#E8A58C; --accent-rgb:232,165,140; --accent-soft:#F2C2AC; --on-accent:#2B1710;
 }
 :root[data-font-family="system"]{
   --font-body:ui-sans-serif, system-ui, sans-serif; --font-display:var(--font-body);

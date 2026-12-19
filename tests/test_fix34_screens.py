@@ -21,7 +21,7 @@ Measured before -> after:
 - Duplicate headings on Settings pages: Doctor h3 (wrapper) + h2
   (inner, also wrong order) — embedded render omits its own title;
   Appearance category title + "Appearance" section — section is now
-  "Colours and corners"; Routing's Evaluation-tasks link card
+  "Design your Sangam"; Routing's Evaluation-tasks link card
   duplicated the Model score checks heading on the same stacked
   page and pointed at itself — card removed, section stays.
 - "Review diagnostics" aria-controls pointed at #docDiagDialog
@@ -81,7 +81,7 @@ def test_duplicate_headings_gone():
     sec = _read("js/features/settings/sections.js")
     assert "m.renderDoctor(body, { embedded: true })" in sec
     tt = _read("js/features/settings/theme_tokens.js")
-    assert "> Colours and corners</h3>" in tt
+    assert "> Design your Sangam</h3>" in tt
     routes = _read("js/features/routing/routes.js")
     assert "evalTasksOpen" not in routes
     assert "<h4>Evaluation tasks</h4>" not in routes
