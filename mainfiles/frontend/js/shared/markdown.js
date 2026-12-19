@@ -1024,6 +1024,7 @@ export function enhanceCodeBlocks(container) {
       copyBtn.className = 'copy-code-btn';
       copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
       copyBtn.setAttribute('aria-label', 'Copy code');
+      copyBtn.title = 'Copy code';
 
       copyBtn.addEventListener('click', async () => {
         try {
@@ -1127,6 +1128,13 @@ export function enhanceCodeBlocks(container) {
         js: 'js', ts: 'ts', py: 'py', sh: 'sh', json: 'json', css: 'css', sql: 'sql', yaml: 'yaml' })[language] || 'txt';
       moreMenu.append(wrap, numbers, makeButton('Download code', () => { void import('./downloads.js').then(({ downloadText }) => downloadText(source, `code.${extension}`)); }));
       controls.append(expand, moreWrap);
+      // FIX42-A: the block never said what language it was — a
+      // right-aligned icon row over anonymous code. One slim
+      // header: language on the left, actions on the right.
+      const langLabel = document.createElement('span');
+      langLabel.className = 'code-lang';
+      langLabel.textContent = language || 'Code';
+      controls.prepend(langLabel);
       codeBlock.prepend(controls);
     }
   });

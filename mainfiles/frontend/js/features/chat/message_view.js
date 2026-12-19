@@ -464,6 +464,23 @@ export function setThinkingPhase(node, phase, elapsedSec = null, opts = {}) {
       section.dataset.programmaticOpen = 'false';
       details.open = false;
     }
+    // FIX42-A: a settled "Done — 0.1s" line above every plain
+    // reply confused the owner, and a reloaded reply has no such
+    // line at all. When there was no reasoning and nothing
+    // happened beyond preparing the message, the panel leaves;
+    // real thinking, a fallback/cache/routing step, a long wait
+    // note, or the user's own toggle keeps it, reopenable.
+    if (phase === 'done' && !section.dataset.userToggled
+        && section.dataset.thinkingDisplay !== 'expand') {
+      const hasReasoning = Boolean(section.pendingReasoning
+        || section.querySelector('.msg-reasoning-content:not([hidden])')?.textContent?.trim());
+      const steps = [...section.querySelectorAll('.msg-thinking-steps li')]
+        .map((li) => li.textContent.trim()).filter(Boolean);
+      const onlyPreparing = steps.every((step) =>
+        step.startsWith('Preparing your message')
+        || step.startsWith('Asking '));
+      if (!hasReasoning && onlyPreparing) section.hidden = true;
+    }
   }
 }
 
@@ -2009,11 +2026,11 @@ function buildMessageNode(msg, {
         <div class="msg-content">${getSetting('renderUserMarkdown') === true ? renderMarkdown(msg.content) : escapeHtml(msg.content)}</div>
         ${mediaHtml(msg, { chatId, messageId: msg.id })}
         <div class="msg-actions always-visible" role="group" aria-label="Message actions">
-          <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> <span class="msg-action-label">Edit</span></button>
-          <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
+          <button type="button" class="msg-action-btn msg-edit-btn" aria-label="Edit message" title="Edit message"><i class="fa-regular fa-pen-to-square" aria-hidden="true"></i> <span class="msg-action-label">Edit</span></button>
+          <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message" title="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
           <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
           ${hasMoreActions ? `
-          <button type="button" class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> <span class="msg-action-label">More</span></button>
+          <button type="button" class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" aria-label="More message actions" title="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> <span class="msg-action-label">More</span></button>
           <div class="msg-more-menu hidden" data-test-id="msg-more-menu" role="group" aria-label="More message actions">
             ${branchMessage ? `<button type="button" class="msg-action-btn branch-msg-btn${msg.id ? '' : ' hidden'}"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branch from here</button>` : ''}
             ${quoteMessage ? '<button type="button" class="msg-action-btn quote-msg-btn">Quote in draft</button>' : ''}
@@ -2269,8 +2286,11 @@ function buildMessageNode(msg, {
   const sizeMatch = /:(\d+(?:\.\d+)?)([bm])\b/i.exec(msg.model || '');
   const smallModel = sizeMatch
     && (sizeMatch[2].toLowerCase() === 'm' || Number(sizeMatch[1]) <= 2);
+  // FIX42-A: this warning sat inside the actions row and wrapped
+  // it to 68px desktop / 139px phone. It is its own plain line
+  // above the actions, like the length-limit notice.
   const truncatedHtml = (!msg.interrupted && msg.generation?.truncated !== true && codeIncomplete
-      ? `<span class="msg-stopped" data-test-id="msg-code-incomplete">This code looks incomplete — it may not run. Ask the model to rewrite the whole file${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>`
+      ? `<div class="msg-code-incomplete-notice" role="status"><span class="msg-stopped" data-test-id="msg-code-incomplete"><strong>This code looks incomplete</strong> — it may not run. Ask the model to rewrite the whole file${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span></div>`
       : '');
 
   node.innerHTML = `
@@ -2293,13 +2313,13 @@ function buildMessageNode(msg, {
         <span class="msg-stopped" data-test-id="msg-truncated"><strong>Stopped at the length limit.</strong> This reply is incomplete${codeIncomplete ? ' and the code may not run' : ''}. Continue reply carries on from here${smallModel ? '; a small local model may still make mistakes — a bigger model writes code more reliably' : ''}.</span>
         ${msg.content.length <= 100_000 ? '<button type="button" class="continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
       </div>` : ''}
+      ${truncatedHtml}
       <div class="msg-actions always-visible" role="group" aria-label="Message actions">
-        <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
+        <button type="button" class="msg-action-btn copy-msg-btn" data-test-id="copy-msg-btn" aria-label="Copy message" title="Copy message"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="msg-action-label">Copy</span></button>
         <button type="button" class="msg-action-btn copy-selection-btn" hidden>Copy selection</button>
         ${msg.interrupted ? `<span class="msg-stopped" data-test-id="msg-stopped">${msg.incompleteStream ? 'Response interrupted' : 'Stopped'}</span>` : ''}
-        ${truncatedHtml}
         ${msg.interrupted && msg.content.length <= 100_000 ? '<button type="button" class="msg-action-btn continue-reply-btn" data-test-id="continue-reply-btn">Continue reply</button>' : ''}
-        <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> <span class="msg-action-label">Regenerate</span></button>
+        <button class="msg-action-btn regenerate-btn" data-test-id="regenerate-btn" aria-label="Regenerate response" title="Regenerate response"><i class="fa-solid fa-arrow-rotate-right" aria-hidden="true"></i> <span class="msg-action-label">Regenerate</span></button>
         ${Array.isArray(msg.generation?.versions) && msg.generation.versions.length ? `<span class="msg-version-pager" data-test-id="msg-version-pager" role="group" aria-label="Earlier versions of this reply">
           <button type="button" class="msg-action-btn version-prev-btn" aria-label="View earlier version">‹</button>
           <span class="msg-version-label">Version ${msg.generation.versions.length + 1} of ${msg.generation.versions.length + 1}</span>
@@ -2307,9 +2327,9 @@ function buildMessageNode(msg, {
           <button type="button" class="msg-action-btn version-restore-btn" hidden>Use this version</button>
         </span>` : ''}
         ${msg.generation?.edited_at ? '<span class="msg-edited" data-test-id="msg-edited">Edited</span>' : ''}
-        <button class="msg-action-btn save-msg-btn" aria-label="Save as Markdown file"><i class="fa-regular fa-bookmark" aria-hidden="true"></i> <span class="msg-action-label">Save</span></button>
-        <button class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" type="button" aria-label="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> <span class="msg-action-label">More</span></button>
+        <button class="msg-action-btn msg-more-btn" data-test-id="msg-more-btn" type="button" aria-label="More message actions" title="More message actions" aria-expanded="false"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> <span class="msg-action-label">More</span></button>
         <div class="msg-more-menu hidden" data-test-id="msg-more-menu" role="group" aria-label="More message actions">
+        <button class="msg-action-btn save-msg-btn" aria-label="Save as Markdown file"><i class="fa-regular fa-bookmark" aria-hidden="true"></i> Save as Markdown file</button>
         <button type="button" class="msg-action-btn save-artifact-btn">Save as document</button>
         ${getProjectId?.() && msg.content?.trim() ? `<button type="button" class="msg-action-btn save-project-reply-btn${msg.id ? '' : ' hidden'}">Save reply to project</button>` : ''}
         ${branchMessage ? `<button type="button" class="msg-action-btn branch-msg-btn${msg.id ? '' : ' hidden'}"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branch from here</button>` : ''}

@@ -3080,7 +3080,14 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       const vague = new Set(['give me a concrete example',
         'what are the trade-offs?', 'summarise this in 3 bullet points',
         'summarize this in 3 bullet points', 'what should i do next?',
-        'tell me more', 'go deeper', 'explain more']);
+        'tell me more', 'go deeper', 'explain more',
+        // FIX42-A: cached heading chips naming the document, not
+        // a topic ("Tell me more about Conclusion").
+        'tell me more about conclusion', 'tell me more about summary',
+        'tell me more about introduction', 'tell me more about overview',
+        'tell me more about details', 'tell me more about answer',
+        'tell me more about results', 'tell me more about notes',
+        'tell me more about key points']);
       const seen = new Set();
       const texts = (Array.isArray(data.suggestions) ? data.suggestions : [])
         .map((text) => (typeof text === 'string' ? text.trim() : ''))
