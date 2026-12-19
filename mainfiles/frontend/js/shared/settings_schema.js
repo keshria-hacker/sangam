@@ -74,7 +74,7 @@ export const SETTINGS_SCHEMA = [
     options: [{ v: 'soft', l: 'Soft (faint)' }, { v: 'hidden', l: 'Hidden' }, { v: 'clear', l: 'Clear' }],
     default: 'soft', category: 'appearance' },
   { key: 'accentColor', label: 'Accent color', description: 'Choose the accent used for controls and links.', type: 'select',
-    options: [{ v: 'amber', l: 'Amber' }, { v: 'blue', l: 'Blue' }, { v: 'teal', l: 'Teal' }],
+    options: [{ v: 'amber', l: 'Marigold' }, { v: 'blue', l: 'Blue' }, { v: 'teal', l: 'Teal' }, { v: 'leaf', l: 'Leaf' }, { v: 'plum', l: 'Plum' }, { v: 'clay', l: 'Clay' }],
     default: 'amber', category: 'appearance' },
   { key: 'fontFamily', label: 'Font family', description: 'Choose the interface font family.', type: 'select',
     options: [{ v: 'default', l: 'Sangam' }, { v: 'system', l: 'System' }, { v: 'serif', l: 'Serif' }],

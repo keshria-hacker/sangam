@@ -69,7 +69,7 @@ SETTINGS_TABLE: dict[str, dict] = {
     "sidebarBorder": {"type": "select", "default": "soft",
                       "options": ["soft", "hidden", "clear"]},
     "accentColor": {"type": "select", "default": "amber",
-                    "options": ["amber", "blue", "teal"]},
+                    "options": ["amber", "blue", "teal", "leaf", "plum", "clay"]},
     "fontFamily": {"type": "select", "default": "default",
                    "options": ["default", "system", "serif"]},
     "fontSize": {"type": "number", "default": 14, "min": 11, "max": 20},
@@ -488,9 +488,9 @@ def validate_custom_theme_tokens(value) -> bool:
 
 
 _SAVED_THEME_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-_SAVED_THEME_MODES = ("dark", "light", "system", "contrast")
+_SAVED_THEME_MODES = ("dark", "light", "system", "contrast", "oled")
 # FIN-3 (D-FIN-3-4): the optional accent preset captured in a saved theme.
-_SAVED_THEME_ACCENTS = ("amber", "blue", "teal")
+_SAVED_THEME_ACCENTS = ("amber", "blue", "teal", "leaf", "plum", "clay")
 # P39-UI32-CUSTOM: the optional tab-bar look captured in a saved theme
 # (P38-TABBAR leftover), mirroring shared/saved_themes.js.
 _SAVED_THEME_TAB_BAR_STYLES = ("transparent", "solid", "tint")
@@ -506,6 +506,50 @@ def _is_valid_tab_bar(value) -> bool:
         and _is_number(value["opacity"])
         and 0 <= value["opacity"] <= 1
     )
+
+
+# FIX46-L: optional whole-look capture in a saved theme — mirrors
+# shared/saved_themes.js::checkLook (allowlisted design choices only).
+_LOOK_OPTIONS = {
+    "density": ("compact", "comfortable", "roomy"),
+    "cornerStyle": ("sharp", "soft", "round"),
+    "fontFamily": ("default", "system", "serif"),
+    "lineHeight": ("compact", "comfortable", "roomy", "extra"),
+    "letterSpacing": ("normal", "wide", "wider"),
+    "composerSize": ("compact", "comfortable", "roomy"),
+    "composerRadius": ("soft", "round", "square"),
+    "composerTransparency": ("solid", "soft", "clear"),
+    "composerDensity": ("compact", "comfortable", "roomy"),
+    "sidebarBorder": ("soft", "hidden", "clear"),
+    "panelSide": ("right", "left"),
+    "artifactOpenMode": ("beside", "tab"),
+    "messageSpacing": ("compact", "comfortable", "roomy"),
+    "widescreenMode": ("narrow", "default", "wide", "full"),
+}
+_LOOK_NUMBER_RANGES = {
+    "fontSize": (11, 20), "uiScale": (0.9, 1.5), "sidebarWidth": (220, 420),
+    "panelWidth": (30, 70), "chatBackgroundOpacity": (0, 1),
+}
+_LOOK_BOOLEAN_KEYS = ("reduceMotion", "chatBubble")
+
+
+def _is_valid_look(value) -> bool:
+    if not isinstance(value, dict):
+        return False
+    for key, v in value.items():
+        if key in _LOOK_OPTIONS:
+            if v not in _LOOK_OPTIONS[key]:
+                return False
+        elif key in _LOOK_NUMBER_RANGES:
+            lo, hi = _LOOK_NUMBER_RANGES[key]
+            if not _is_number(v) or not lo <= v <= hi:
+                return False
+        elif key in _LOOK_BOOLEAN_KEYS:
+            if not isinstance(v, bool):
+                return False
+        else:
+            return False
+    return True
 
 
 # P39-UI32-CUSTOM: "+" menu lists are JSON arrays of feature ids
@@ -565,7 +609,7 @@ def _is_valid_saved_theme(theme, seen_names: set, seen_ids: set) -> bool:
     duplicate name or id fails here."""
     if not isinstance(theme, dict):
         return False
-    if set(theme) - {"id", "name", "theme", "tokens", "accent", "tabBar"}:
+    if set(theme) - {"id", "name", "theme", "tokens", "accent", "tabBar", "look"}:
         return False
     theme_id = theme.get("id")
     name = theme.get("name")
@@ -587,6 +631,7 @@ def _is_valid_saved_theme(theme, seen_names: set, seen_ids: set) -> bool:
         and ("accent" not in theme or theme["accent"] in _SAVED_THEME_ACCENTS)
         # P39-UI32-CUSTOM: same presence rule for the tab-bar look.
         and ("tabBar" not in theme or _is_valid_tab_bar(theme["tabBar"]))
+        and ("look" not in theme or _is_valid_look(theme["look"]))
         and isinstance(tokens, dict)
         and _theme_tokens_map_valid(tokens)
     )

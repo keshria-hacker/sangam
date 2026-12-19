@@ -48,8 +48,55 @@ export const SAVED_THEMES_DEFAULT = '{"version":1,"themes":[]}';
 export const SAVED_THEMES_VERSION = 1;
 export const MAX_SAVED_THEMES = 50;
 export const MAX_THEME_NAME_LENGTH = 64;
-export const THEME_MODES = ['dark', 'light', 'system', 'contrast'];
-export const ACCENT_PRESETS = ['amber', 'blue', 'teal'];
+export const THEME_MODES = ['dark', 'light', 'system', 'contrast', 'oled'];
+export const ACCENT_PRESETS = ['amber', 'blue', 'teal', 'leaf', 'plum', 'clay'];
+// FIX46-L: a saved theme may carry the whole look, not only colours —
+// the plain design choices from "Design your Sangam" (text, spacing,
+// message box, panels, motion, background strength). Same presence
+// rule as accent/tabBar: absent = applying leaves those choices alone.
+// Allowlisted keys/values only, mirroring settings_schema.js; the
+// server mirrors this in schema_migration.py::_is_valid_look.
+export const LOOK_OPTIONS = {
+  density: ['compact', 'comfortable', 'roomy'],
+  cornerStyle: ['sharp', 'soft', 'round'],
+  fontFamily: ['default', 'system', 'serif'],
+  lineHeight: ['compact', 'comfortable', 'roomy', 'extra'],
+  letterSpacing: ['normal', 'wide', 'wider'],
+  composerSize: ['compact', 'comfortable', 'roomy'],
+  composerRadius: ['soft', 'round', 'square'],
+  composerTransparency: ['solid', 'soft', 'clear'],
+  composerDensity: ['compact', 'comfortable', 'roomy'],
+  sidebarBorder: ['soft', 'hidden', 'clear'],
+  panelSide: ['right', 'left'],
+  artifactOpenMode: ['beside', 'tab'],
+  messageSpacing: ['compact', 'comfortable', 'roomy'],
+  widescreenMode: ['narrow', 'default', 'wide', 'full'],
+};
+export const LOOK_NUMBER_RANGES = {
+  fontSize: [11, 20], uiScale: [0.9, 1.5], sidebarWidth: [220, 420],
+  panelWidth: [30, 70], chatBackgroundOpacity: [0, 1],
+};
+export const LOOK_BOOLEAN_KEYS = ['reduceMotion', 'chatBubble'];
+export const LOOK_KEYS = [...Object.keys(LOOK_OPTIONS),
+  ...Object.keys(LOOK_NUMBER_RANGES), ...LOOK_BOOLEAN_KEYS];
+function checkLook(value) {
+  if (!isPlainObject(value)) return { ok: false, error: 'Saved theme "look" must be an object of design choices.' };
+  const look = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (LOOK_OPTIONS[key]) {
+      if (!LOOK_OPTIONS[key].includes(v)) return { ok: false, error: `Saved theme look "${key}" is not a known choice.` };
+    } else if (LOOK_NUMBER_RANGES[key]) {
+      const [lo, hi] = LOOK_NUMBER_RANGES[key];
+      if (typeof v !== 'number' || !(v >= lo && v <= hi)) return { ok: false, error: `Saved theme look "${key}" must be ${lo} to ${hi}.` };
+    } else if (LOOK_BOOLEAN_KEYS.includes(key)) {
+      if (typeof v !== 'boolean') return { ok: false, error: `Saved theme look "${key}" must be true or false.` };
+    } else {
+      return { ok: false, error: `Unknown saved-theme look field: ${key}.` };
+    }
+    look[key] = v;
+  }
+  return { ok: true, look };
+}
 // P39-UI32-CUSTOM: the optional tab-bar look captured in a saved theme
 // (the P38-TABBAR leftover), same presence rule as `accent`: a theme
 // without `tabBar` says nothing and applying it leaves the current
@@ -117,7 +164,7 @@ function checkNoExtraFields(obj, allowed, what) {
  */
 export function validateSavedThemeObject(value, existingNames = new Set()) {
   if (!isPlainObject(value)) return { ok: false, error: 'Saved theme must be an object.' };
-  const extra = checkNoExtraFields(value, new Set(['id', 'name', 'theme', 'tokens', 'accent', 'tabBar']), 'saved-theme');
+  const extra = checkNoExtraFields(value, new Set(['id', 'name', 'theme', 'tokens', 'accent', 'tabBar', 'look']), 'saved-theme');
   if (!extra.ok) return extra;
   if (typeof value.id !== 'string' || !ID_RE.test(value.id)) {
     return { ok: false, error: 'Saved theme id must be 1-64 letters, digits, "-" or "_".' };
@@ -131,13 +178,13 @@ export function validateSavedThemeObject(value, existingNames = new Set()) {
     return { ok: false, error: `Duplicate saved theme name: ${name}.` };
   }
   if (!THEME_MODES.includes(value.theme)) {
-    return { ok: false, error: 'Saved theme "theme" must be one of dark, light, system, contrast.' };
+    return { ok: false, error: 'Saved theme "theme" must be one of dark, light, system, contrast, oled.' };
   }
   // D-FIN-3-4: the optional accent preset, captured at save time. A
   // missing field is not an error — every FIN-2 theme lacks it, and
   // applying such a theme leaves the current preset untouched.
   if (value.accent !== undefined && !ACCENT_PRESETS.includes(value.accent)) {
-    return { ok: false, error: 'Saved theme "accent" must be one of amber, blue, teal.' };
+    return { ok: false, error: 'Saved theme "accent" must be one of amber, blue, teal, leaf, plum, clay.' };
   }
   let tabBar;
   if (value.tabBar !== undefined) {
@@ -145,11 +192,18 @@ export function validateSavedThemeObject(value, existingNames = new Set()) {
     if (!checkedBar.ok) return checkedBar;
     tabBar = checkedBar.tabBar;
   }
+  let look;
+  if (value.look !== undefined) {
+    const checkedLook = checkLook(value.look);
+    if (!checkedLook.ok) return checkedLook;
+    look = checkedLook.look;
+  }
   const tokens = validateThemeTokens(value.tokens);
   if (!tokens.ok) return tokens;
   const theme = { id: value.id, name, theme: value.theme, tokens: tokens.map };
   if (value.accent !== undefined) theme.accent = value.accent;
   if (tabBar !== undefined) theme.tabBar = tabBar;
+  if (look !== undefined) theme.look = look;
   return { ok: true, theme };
 }
 
@@ -216,6 +270,7 @@ export function themeExportObject(theme) {
   // and imports back without it.
   if (theme.accent !== undefined) exported.accent = theme.accent;
   if (theme.tabBar !== undefined) exported.tabBar = { ...theme.tabBar };
+  if (theme.look !== undefined) exported.look = { ...theme.look };
   return exported;
 }
 
@@ -226,7 +281,7 @@ export function themeExportObject(theme) {
  */
 export function validateThemeImport(value) {
   if (!isPlainObject(value)) return { ok: false, error: 'Theme import must be an object.' };
-  const extra = checkNoExtraFields(value, new Set(['kind', 'version', 'name', 'theme', 'tokens', 'accent', 'tabBar']), 'theme');
+  const extra = checkNoExtraFields(value, new Set(['kind', 'version', 'name', 'theme', 'tokens', 'accent', 'tabBar', 'look']), 'theme');
   if (!extra.ok) return extra;
   if (value.kind !== THEME_IMPORT_KIND) {
     return { ok: false, error: `Theme import kind must be "${THEME_IMPORT_KIND}".` };
@@ -241,6 +296,7 @@ export function validateThemeImport(value) {
     tokens: value.tokens,
     ...(value.accent !== undefined ? { accent: value.accent } : {}),
     ...(value.tabBar !== undefined ? { tabBar: value.tabBar } : {}),
+    ...(value.look !== undefined ? { look: value.look } : {}),
   });
   if (!checked.ok) return checked;
   return { ok: true, theme: checked.theme };
