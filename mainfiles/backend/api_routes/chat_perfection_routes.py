@@ -92,7 +92,14 @@ def _plain_model_error(exc: Exception) -> str:
     """Provider error text, secret-scrubbed (FIX15-BACKEND: the
     side/multi/draft/rewrite paths returned raw provider text,
     credentialed URLs included; compare already sanitised)."""
-    return llm.sanitize_error(str(exc))[:500]
+    raw = llm.sanitize_error(str(exc))[:500]
+    # FIX20-BACKEND: circuit-breaker jargon reached the person
+    # verbatim on side/multi/draft/rewrite failures.
+    if "circuit breaker" in raw.lower():
+        return ("That model kept failing, so Sangam is pausing "
+                "it for a short while. Wait a moment, or pick "
+                "another model and try again.")
+    return raw
 
 
 async def _write_message(db: AsyncSession, chat: Chat, message: Message,
@@ -163,6 +170,11 @@ async def edit_assistant_message(chat_id: str, message_id: str,
         if new_content is None:
             raise HTTPException(status_code=422, detail="That code block no longer exists. Reload the chat.")
     elif payload.content is not None:
+        # FIX20-BACKEND: whitespace-only edit blanked the reply.
+        if not payload.content.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="The edited reply cannot be blank.")
         new_content = payload.content
     else:
         raise HTTPException(status_code=422, detail="Provide content, or code_block_index + code.")
@@ -243,6 +255,11 @@ async def side_ask(chat_id: str, payload: SideAskIn,
                    current_user=Depends(get_current_user)):
     """Ask a side question about this chat. The exchange is NOT saved;
     keep it explicitly via append-exchange."""
+    # FIX20-BACKEND: a blank side question spent a model call
+    # answering nothing.
+    if not payload.question.strip():
+        raise HTTPException(status_code=422,
+                            detail="Type a question first.")
     chat = await _visible_chat(db, chat_id, current_user.id)
     model_id = _resolve(payload.model, chat)
     context = await _recent_context(db, chat, payload.message_id)
@@ -277,6 +294,9 @@ async def multi_ask(chat_id: str, payload: MultiAskIn,
     """Ask the same prompt of 2-4 models in parallel; tabbed answers,
     none saved until one is kept. A failing model is reported in its
     tab, never sinks the others."""
+    if not payload.content.strip():
+        raise HTTPException(status_code=422,
+                            detail="Type a question first.")
     chat = await _visible_chat(db, chat_id, current_user.id)
     model_ids = list(dict.fromkeys(m.strip() for m in payload.models if m.strip()))
     if len(model_ids) < 2:
@@ -313,6 +333,13 @@ async def append_exchange(chat_id: str, payload: AppendExchangeIn,
                           current_user=Depends(get_current_user)):
     """Keep a side/multi exchange in the chat as a normal user+assistant
     pair, marked in generation_json as kept from a side panel."""
+    # FIX20-BACKEND: blank pairs were saved into history, where
+    # they later ride into model context as empty turns.
+    if not payload.question.strip() or not payload.answer.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Both the question and the answer need text "
+                   "to keep them in this chat.")
     chat = await _visible_chat(db, chat_id, current_user.id)
     _require_unlocked(chat)
     now = datetime.now(UTC)
@@ -681,9 +708,14 @@ async def message_drafts(chat_id: str, message_id: str, payload: DraftsIn,
     chat = await _visible_chat(db, chat_id, current_user.id)
     message = await _assistant_message(db, chat, message_id)
     model_id = _resolve(payload.model, chat)
+    # FIX20-BACKEND: only the newest 13 rows can matter (12 of
+    # context + the target); loading the whole chat made drafts
+    # slower and heavier the longer the chat grew.
     messages = list(await db.scalars(
         select(Message).where(Message.chat_id == chat.id)
-        .order_by(Message.created_at, Message.id)))
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(13)))
+    messages.reverse()
     prior = [m for m in messages if m.id != message.id]
     context = [{"role": m.role, "content": (m.content or "")[:4000]}
                for m in prior[-12:] if m.role in ("user", "assistant")]
@@ -719,6 +751,11 @@ async def add_message_pair(chat_id: str, payload: MessagePairIn,
                            current_user=Depends(get_current_user)):
     """Generate message pair: a manual placeholder exchange, labelled
     model="manual" so it never masquerades as a model reply."""
+    if not payload.user_content.strip() \
+            or not payload.assistant_content.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Both messages need text.")
     chat = await _visible_chat(db, chat_id, current_user.id)
     _require_unlocked(chat)
     now = datetime.now(UTC)

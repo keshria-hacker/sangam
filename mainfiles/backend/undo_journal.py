@@ -1623,7 +1623,14 @@ async def undo_entry(db: AsyncSession, user_id: str,
                         "so nothing changed.")
     await db.commit()
     try:
-        payload = json.loads(payload_json or "{}")
+        try:
+            payload = json.loads(payload_json or "{}")
+        except (ValueError, RecursionError):
+            # FIX20-BACKEND: a damaged journal row surfaced the
+            # raw JSON parser message to the person.
+            raise UndoError(
+                "That undo entry is damaged, so Sangam cannot "
+                "undo it. Nothing changed.") from None
         if not isinstance(payload, dict):
             payload = {}
         restorer = _RESTORERS.get(inverse_kind)
@@ -1658,11 +1665,16 @@ async def undo_entry(db: AsyncSession, user_id: str,
             fresh.updated_at = _now()
             from .agent_runtime.approval import _scrub_preview_text
 
+            # FIX20-BACKEND: raw exception text (paths, SQL,
+            # provider detail) reached the person and the stored
+            # error. Keep the scrubbed detail out of both; the
+            # entry stays pending for a retry either way.
             fresh.error = _scrub_preview_text(
-                f"Undo failed: {exc}")[:500]
+                "Undo failed inside Sangam.")[:500]
             await db.commit()
-        raise UndoError(f"Undo failed: {exc}. Nothing was marked "
-                        "undone; you can try again.") from exc
+        raise UndoError(
+            "Undo failed inside Sangam. Nothing was marked "
+            "undone; you can try again.") from exc
     result = {"ok": True, "id": entry_id, "label": label,
               "action": action, "message": message}
     if inverse_kind == "setting_restore":

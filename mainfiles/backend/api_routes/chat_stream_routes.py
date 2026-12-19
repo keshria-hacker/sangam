@@ -3095,6 +3095,12 @@ async def temporary_chat_stream(
                 plain = "The model took too long to respond. Try again, or pick a smaller model."
             elif "not found" in low or "does not exist" in low:
                 plain = "That model is not available. Pick another model and send again."
+            elif "circuit breaker" in low:
+                # FIX20-BACKEND: breaker jargon is not plain words.
+                plain = ("That model kept failing, so Sangam is "
+                         "pausing it for a short while. Wait a "
+                         "moment, or pick another model and "
+                         "send again.")
             elif "rate limit" in low or "429" in low:
                 plain = "The model provider is limiting requests. Wait a moment and send again."
             else:

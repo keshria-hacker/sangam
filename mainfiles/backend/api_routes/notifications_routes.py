@@ -90,6 +90,7 @@ async def reconcile_notifications(db: AsyncSession = Depends(get_db),
 # ---------------------------------------------------------------------------
 
 from pydantic import BaseModel as _BaseModel  # noqa: E402
+from pydantic import Field as _Field  # noqa: E402
 
 
 class _TellingSettingsIn(_BaseModel):
@@ -101,7 +102,9 @@ class _TellingAckAllIn(_BaseModel):
 
 
 class _TellingSpokenIn(_BaseModel):
-    event_ids: list[str]
+    # FIX20-BACKEND: bounded like every other list input; the
+    # digest's own speak batch fits far inside this.
+    event_ids: list[str] = _Field(max_length=1000)
 
 
 @router.get("/telling")
@@ -350,6 +353,23 @@ async def night_queue_cancel(item_id: str,
     if item is None:
         raise HTTPException(status_code=404, detail="Night task not found")
     await db.commit()
+    # FIX20-BACKEND: a task that had just started (or already
+    # finished) answered ok, and the screen toasted "Cancelled —
+    # it will not run tonight" for work that still ran/spent.
+    # The Jarvis cancel tool already says this plainly; the
+    # route now matches. Already-cancelled stays idempotent.
+    if item.status == "running":
+        raise HTTPException(
+            status_code=409,
+            detail="That night task is already running, so it "
+                   "cannot be cancelled from here. It will "
+                   "finish inside its cap and the morning "
+                   "report will say what happened.")
+    if item.status != "cancelled":
+        raise HTTPException(
+            status_code=409,
+            detail="That night task already finished, so there "
+                   "is nothing to cancel.")
     return {"ok": True, "item": item_out(item)}
 
 
