@@ -423,10 +423,23 @@ function fixLongCardText(root) {
     btn.textContent = 'Show more';
     btn.setAttribute('aria-expanded', 'false');
     btn.setAttribute('aria-controls', el.id);
+    // FIX33-C: measured 5 identical "Show more" buttons on Library
+    // Extensions (2 on Skills) — a screen-reader button list could
+    // not tell them apart. Name the card the text belongs to; the
+    // visible words stay first (label-in-name).
+    // (el itself often carries a *card* class, so start at its parent)
+    const card = el.parentElement?.closest('article, [class*="card"], li, section');
+    const heading = card?.querySelector('h2, h3, h4, strong');
+    const context = (heading?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const name = (open) => (context
+      ? `${open ? 'Show less' : 'Show more'}: ${context}`
+      : (open ? 'Show less' : 'Show more'));
+    btn.setAttribute('aria-label', name(false));
     btn.addEventListener('click', () => {
       const open = el.classList.toggle('sg-open');
       btn.setAttribute('aria-expanded', String(open));
       btn.textContent = open ? 'Show less' : 'Show more';
+      btn.setAttribute('aria-label', name(open));
     });
     el.after(btn);
   }

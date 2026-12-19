@@ -66,8 +66,10 @@ def test_card_text_not_clamped():
 
 
 def test_reference_segments_plain_and_match_chips():
-    assert 'data-ref-kind="mcp_server" aria-pressed="false">Tool servers<' in LIB
-    assert 'data-ref-kind="llm_pattern" aria-pressed="false">AI patterns<' in LIB
+    # FIX33-C: segments gained "Catalogue kind:" aria-labels so the
+    # Tool servers filter no longer shares the Library tab's name.
+    assert 'data-ref-kind="mcp_server" aria-pressed="false" aria-label="Catalogue kind: Tool servers">Tool servers<' in LIB
+    assert 'data-ref-kind="llm_pattern" aria-pressed="false" aria-label="Catalogue kind: AI patterns">AI patterns<' in LIB
     assert ">MCP servers</button>" not in LIB
     assert "Reference entries for tool servers and AI patterns." in FEAT
 

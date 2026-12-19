@@ -1829,7 +1829,7 @@ async function openRunPanel(bodyEl, target) {
 // ---------------------------------------------------------------------------
 
 const AGENT_SUBVIEWS = [
-  { id: 'agents',    label: 'Agents',    icon: 'fa-robot' },
+  { id: 'agents',    label: 'Your agents', icon: 'fa-robot' },
   { id: 'tasks',     label: 'Tasks',     icon: 'fa-list-check' },
   { id: 'teams',     label: 'Teams',     icon: 'fa-users' },
   { id: 'compare',   label: 'Compare',   icon: 'fa-scale-balanced' },

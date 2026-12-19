@@ -858,6 +858,11 @@ export function renderSettingsPage(bodyEl) {
           chip.className = 'sp-subnav-chip' + (g.id === group.id ? ' active' : '');
           chip.dataset.settingsGroup = g.id;
           chip.textContent = g.label;
+          // FIX33-C: on phones the General > Notifications chip shared
+          // its exact name with the top-bar notifications bell — two
+          // different destinations, one name. Name the category too;
+          // the visible words stay inside the name.
+          chip.setAttribute('aria-label', `${catLabel(activeCategory)}: ${g.label}`);
           if (g.id === group.id) chip.setAttribute('aria-current', 'page');
           chip.addEventListener('click', () => {
             activeGroup[activeCategory] = g.id;

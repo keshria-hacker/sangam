@@ -605,7 +605,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       // Documents view and its heading use.
       showToast({ type: 'success', title: `${TYPE_META[type].label} created` });
       if (request === navigationRequest && startedRevision === revision && root.isConnected) {
-        await openEditor(data.id, request);
+        await openEditor(data.id, request, { focusTitle: true });
       }
     } catch (err) {
       showToast({ type: 'error', title: 'Create failed', message: `${err?.message || String(err)} Nothing was created.` });
@@ -615,7 +615,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
 
   // ---------------------------------------------------------------- editor ---
 
-  async function openEditor(id, request = ++navigationRequest, { restoreDraft = true } = {}) {
+  async function openEditor(id, request = ++navigationRequest, { restoreDraft = true, focusTitle = false } = {}) {
     const startedRevision = revision;
     try {
       // A reopened artifact must be read after its submitted save settles.
@@ -637,6 +637,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       }
       viewVersion = null;
       renderEditor();
+      // FIX33-C: creating/importing a document opened the editor but
+      // left keyboard focus on the Create tab, far from the work.
+      // Land on the title (the first field); deep-link opens keep
+      // focus where the page put it.
+      if (focusTitle) root.querySelector('#ceTitle')?.focus();
     } catch (err) {
       if (request !== navigationRequest || !root.isConnected) return;
       showToast({ type: 'error', title: 'Could not open document', message: err?.message || String(err) });
@@ -668,7 +673,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     wrap.innerHTML = `
       <div class="create-editor">
         <div class="create-ed-bar">
-          <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
+          <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back to list"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
           <input class="provider-key-input create-ed-title" id="ceTitle" value="${escapeHtml(a.title || '')}" placeholder="${m.placeholder}" aria-label="Title">
           <span class="settings-hint create-ed-version">Version ${a.version}</span>
           <button type="button" class="btn-secondary btn-sm hub-danger create-ed-delete" id="ceDelete" aria-label="Delete ${escapeHtml(a.title || 'document')}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
@@ -1071,7 +1076,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             const data = await res.json();
             showToast({ type: 'success', title: `Imported ${data.title}` });
             discardDocumentDraft(workspace, editing.id);
-            await openEditor(data.id);
+            await openEditor(data.id, undefined, { focusTitle: true });
           } catch (err) {
             showToast({ type: 'error', title: 'Import failed', message: err?.message || String(err) });
           }

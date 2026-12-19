@@ -1879,10 +1879,10 @@ function renderReference(wrap, state) {
       <input type="search" class="provider-key-input flex-1" data-ref-q
         placeholder="Search the catalogue…" aria-label="Catalogue search">
       <span class="sg-segmented" role="group" aria-label="Catalogue kind">
-        <button type="button" class="sg-segment" data-ref-kind="all" aria-pressed="true">All</button>
-        <button type="button" class="sg-segment" data-ref-kind="mcp_server" aria-pressed="false">Tool servers</button>
-        <button type="button" class="sg-segment" data-ref-kind="llm_pattern" aria-pressed="false">AI patterns</button>
-        <button type="button" class="sg-segment" data-ref-kind="reference_note" aria-pressed="false">Notes</button>
+        <button type="button" class="sg-segment" data-ref-kind="all" aria-pressed="true" aria-label="Catalogue kind: All">All</button>
+        <button type="button" class="sg-segment" data-ref-kind="mcp_server" aria-pressed="false" aria-label="Catalogue kind: Tool servers">Tool servers</button>
+        <button type="button" class="sg-segment" data-ref-kind="llm_pattern" aria-pressed="false" aria-label="Catalogue kind: AI patterns">AI patterns</button>
+        <button type="button" class="sg-segment" data-ref-kind="reference_note" aria-pressed="false" aria-label="Catalogue kind: Notes">Notes</button>
       </span>
     </div>
     <div class="sg-card-grid" data-ref-list></div>`;

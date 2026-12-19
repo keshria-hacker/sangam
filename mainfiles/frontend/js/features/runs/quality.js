@@ -19,7 +19,7 @@
  */
 import { apiFetch, apiPost, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
-import { escapeHtml } from '../../shared/utils.js';
+import { escapeHtml, plural } from '../../shared/utils.js';
 
 
 // P29-UI22: success is only toasted after a checked reply;
@@ -50,7 +50,7 @@ function checkRows(checks) {
   if (!Array.isArray(checks) || !checks.length) return '<p class="settings-hint">No checks recorded.</p>';
   return `<ul>${checks.map((check) => {
     const criterion = check?.criterion || {};
-    const label = `${escapeHtml(String(criterion.type || 'check'))}`
+    const label = `${escapeHtml(criterionLabel(criterion.type))}`
       + (criterion.value !== undefined ? ` (${escapeHtml(String(criterion.value).slice(0, 80))})` : '');
     const state = check?.no_evidence
       ? 'no evidence'
@@ -112,6 +112,19 @@ const CRITERION_TYPES = [
   'expected_content', 'max_steps', 'min_steps', 'max_tokens',
   'max_cost_usd', 'required_outcome', 'forbidden_tool', 'required_tool',
 ];
+// FIX33-C: the picker showed raw stored names (expected_content,
+// max_steps...). Plain words first; stored values unchanged.
+const CRITERION_LABELS = {
+  expected_content: 'Reply contains',
+  max_steps: 'Most steps allowed',
+  min_steps: 'Fewest steps required',
+  max_tokens: 'Most tokens allowed',
+  max_cost_usd: 'Highest cost allowed (US dollars)',
+  required_outcome: 'Required outcome',
+  forbidden_tool: 'Tool that must not be used',
+  required_tool: 'Tool that must be used',
+};
+const criterionLabel = (t) => CRITERION_LABELS[t] || String(t || 'check');
 const INT_CRITERION_TYPES = new Set(['max_steps', 'min_steps', 'max_tokens']);
 const NUMBER_CRITERION_TYPES = new Set(['max_steps', 'min_steps', 'max_tokens', 'max_cost_usd']);
 
@@ -121,7 +134,7 @@ function criterionRowHtml(criterion) {
   const type = criterion?.type || 'expected_content';
   const value = criterion?.value ?? '';
   return `<div data-criterion-row>
-    <select name="type" class="provider-key-input" aria-label="Criterion type">${CRITERION_TYPES.map((t) => `<option value="${t}"${t === type ? ' selected' : ''}>${t}</option>`).join('')}</select>
+    <select name="type" class="provider-key-input" aria-label="Criterion type">${CRITERION_TYPES.map((t) => `<option value="${t}"${t === type ? ' selected' : ''}>${criterionLabel(t)}</option>`).join('')}</select>
     <input type="text" name="value" class="provider-key-input" maxlength="200" required placeholder="value" aria-label="Criterion value" value="${escapeHtml(String(value))}">
     <button type="button" class="btn-secondary" data-quality-remove-criterion aria-label="Remove criterion">Remove</button>
   </div>`;
@@ -135,14 +148,14 @@ function readCriteriaRows(groupEl) {
     const valueInput = row.querySelector('input[name="value"]');
     const raw = (valueInput?.value || '').trim();
     if (!raw) {
-      const err = new Error(`Criterion ${type || '(no type)'} needs a value.`);
+      const err = new Error(`The "${criterionLabel(type)}" check needs a value.`);
       err.field = valueInput;
       throw err;
     }
     if (NUMBER_CRITERION_TYPES.has(type)) {
       const num = INT_CRITERION_TYPES.has(type) ? Number.parseInt(raw, 10) : Number(raw);
       if (!Number.isFinite(num) || num < 0 || (INT_CRITERION_TYPES.has(type) && !Number.isInteger(num))) {
-        const err = new Error(`Criterion ${type} needs a non-negative ${INT_CRITERION_TYPES.has(type) ? 'integer' : 'number'} value.`);
+        const err = new Error(`The "${criterionLabel(type)}" check needs a non-negative ${INT_CRITERION_TYPES.has(type) ? 'whole number' : 'number'} value.`);
         err.field = valueInput;
         throw err;
       }
@@ -268,7 +281,7 @@ export async function renderQualityPanel(container) {
         + ` · delta ${delta >= 0 ? '+' : ''}${Math.round(delta * 100)}%</li>`;
     }).join('')}</ul>` : '<p class="settings-hint">No before/after measurements yet. A measurement re-scores one pinned dataset version with the old and the new criteria and records the delta with the version.</p>'}
     <h4>Tool costs</h4>
-    ${tools.length ? `<details class="advanced-section"><summary>${tools.filter((t) => t.cost_tier && t.cost_tier !== 'free').length} tool(s) declare a non-free cost tier; ${tools.filter((t) => t.safety_level === 'destructive').length} declare destructive — full list (${tools.length} tools)</summary><ul>${tools.map((t) => `<li><strong>${escapeHtml(String(t.name))}</strong> · ${escapeHtml(String(t.cost_tier))} / ${escapeHtml(String(t.safety_level))}</li>`).join('')}</ul></details>` : '<p class="settings-hint">No tools registered.</p>'}`;
+    ${tools.length ? `<details class="advanced-section"><summary>${plural(tools.filter((t) => t.cost_tier && t.cost_tier !== 'free').length, 'tool')} declare a non-free cost tier; ${tools.filter((t) => t.safety_level === 'destructive').length} declare destructive — full list (${plural(tools.length, 'tool')})</summary><ul>${tools.map((t) => `<li><strong>${escapeHtml(String(t.name))}</strong> · ${escapeHtml(String(t.cost_tier))} / ${escapeHtml(String(t.safety_level))}</li>`).join('')}</ul></details>` : '<p class="settings-hint">No tools registered.</p>'}`;
   const collectForm = container.querySelector('[data-quality-collect]');
   collectForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
