@@ -335,6 +335,27 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # decision and reading calibration stay ordinary.
     re.compile(r"^/decisions/[^/]+/confirm$"),
     re.compile(r"^/ledgers/abstention/[^/]+/verdict$"),
+    # FIX26-SEC: still-open doors of the same kinds. An admin-lite
+    # PAT could silence/rewrite the telling rules (the night
+    # settings precedent — quiet hours, per-source toggles,
+    # spoken-urgent), acknowledge tellings unseen (single, bulk,
+    # or mark them spoken), approve a quarantined memory into
+    # recall, reject or roll back a proposal the owner approved
+    # (apply already needed that approval; veto/undo did not),
+    # trigger a calendar/watched-folder sync (server fetch /
+    # local ingest plus stale-mirror deletion — creating the
+    # source was already session-only, syncing it was not), and
+    # mint the browser form-review id a consequential submit
+    # needs (executing it was already session-only). Reads,
+    # telling collect, and ordinary admin-lite writes unchanged.
+    re.compile(r"^/telling/(settings|ack-all|spoken)$"),
+    re.compile(r"^/telling/[^/]+/ack$"),
+    re.compile(r"^/memory/[^/]+/review$"),
+    re.compile(r"^/(ledgers/improvement|eval-suites/[^/]+)"
+               r"/proposals/[^/]+/(reject|rollback)$"),
+    re.compile(r"^/calendar/subscriptions/[^/]+/sync$"),
+    re.compile(r"^/knowledge/watched-folders/[^/]+/(sync|check)$"),
+    re.compile(r"^/security/runs/[^/]+/browser/review$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

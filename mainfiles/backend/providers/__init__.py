@@ -745,16 +745,33 @@ async def _chat_approval(tool_call, *, db, user_id) -> bool:
         timeout = 120.0
     timeout = min(timeout, 3600.0)
     waited = 0.0
-    while waited < timeout:
-        current = CHANNEL.get(item.id)
-        if current is None or current.status != "pending":
-            return bool(current and current.status == "approved")
-        await asyncio.sleep(0.25)
-        waited += 0.25
-    CHANNEL.decide(item.id, False, source="chat",
-                   reason="approval timed out", owner_id=user_id,
-                   filter_owner=True)
-    return False
+    try:
+        while waited < timeout:
+            current = CHANNEL.get(item.id)
+            if current is None or current.status != "pending":
+                return bool(current and current.status == "approved")
+            await asyncio.sleep(0.25)
+            waited += 0.25
+    except asyncio.CancelledError:
+        # FIX26-SEC: a cancelled chat turn left its approval pending
+        # in the tray/telling — the owner could later Allow a call
+        # nobody was waiting for, and the record said approved for
+        # work that never ran. Close it as denied, then propagate.
+        CHANNEL.decide(item.id, False, source="chat",
+                       reason="approval cancelled", owner_id=user_id,
+                       filter_owner=True)
+        raise
+    # FIX26-SEC: an Allow landing after the last poll but before
+    # this timeout claim was reported as a denial (the code-agent
+    # gate learned this in P22; the chat tray had not). The decide
+    # is exactly-once: if it loses, the recorded decision stands.
+    result = CHANNEL.decide(item.id, False, source="chat",
+                            reason="approval timed out",
+                            owner_id=user_id, filter_owner=True)
+    if result.get("ok"):
+        return False
+    current = CHANNEL.get(item.id)
+    return bool(current and current.status == "approved")
 
 DEFAULT_TOOL_TIMEOUT = 30.0
 
