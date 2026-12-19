@@ -3,7 +3,7 @@
  * Main entry point - bootstraps all feature modules.
  */
 
-import { initAppState, getModels, getActiveChatId, getAttachedFiles, getChatHistoryLoad, getMessages, getIsGenerating, getLastUserText } from './core/state.js';
+import { initAppState, getModels, getChats, getActiveChatId, getAttachedFiles, getChatHistoryLoad, getMessages, getIsGenerating, getLastUserText } from './core/state.js';
 import { initElements as initChatElements, initChatEvents, handleSend, regenerate, stopGeneration, autoResizeTextarea, scrollToBottom, focusMessage, openConversation as openDefaultChatConversation, startNewChat as chatStartNewChat } from './features/chat/chat.js';
 import { initElements as initModelsElements, loadProvidersAndModels, renderModelList, renderProviderFilters, renderConnPulse, selectModel, openModelDropdown, closeModelDropdown, initModelSelector } from './features/models/models.js';
 import { openSettings } from './features/settings/open.js';
@@ -29,6 +29,7 @@ import { initPopovers } from './features/composer/popovers.js';
 // own shouldShowHttpBanner() check, which still decides exactly.
 import { initElements as initSidebarElements, initSidebar, openMobileSidebar, closeMobileSidebar, loadChatList as sidebarLoadChatList, renderChatHistory as sidebarRenderChatHistory, openChat as sidebarOpenChat, deleteChat as sidebarDeleteChat } from './features/sidebar/sidebar.js';
 import { showToast, initToasts } from './shared/toast.js';
+import { readRecoverableDraftChatId } from './features/chat/draft_recovery.js';
 import { getApiBaseUrl } from './shared/http.js';
 import { injectMarkdownCSP } from './shared/markdown.js';
 import { $, prefersReducedMotion } from './shared/utils.js';
@@ -515,7 +516,17 @@ export async function startApplication() {
       }
     }
     if (canInitializeChat()) {
-      if (rememberedChat) await openDefaultChatConversation(rememberedChat);
+      // FIX50-E: draft recovery is on by default, but a draft typed
+      // in a saved chat stayed invisible after reload (boot landed
+      // on a new chat; the words returned only on manual reopen).
+      // Reopen the chat holding the newest recoverable draft so
+      // the prompt is back in the composer, in its conversation.
+      const draftChat = rememberedChat ? null
+        : readRecoverableDraftChatId();
+      const reopenChat = rememberedChat
+        || (draftChat && getChats().some((c) => c.id === draftChat)
+          ? draftChat : null);
+      if (reopenChat) await openDefaultChatConversation(reopenChat);
       else await chatStartNewChat({ preserveDraft: true });
     }
     // P8-CHAT-1 URL params: ?chat=<id> opens a chat, ?model=<id>

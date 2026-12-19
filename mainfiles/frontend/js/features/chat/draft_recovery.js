@@ -213,6 +213,26 @@ export function readRecoverableDrafts() {
   return readSnapshot()?.drafts || [];
 }
 
+// FIX50-E: a draft typed in a saved chat was stored on reload but
+// never shown — boot landed on a new chat and the words only
+// reappeared if the customer happened to reopen that chat by hand,
+// breaking the "Recover Chat drafts on reload" promise. Boot uses
+// this to reopen the chat holding the newest recoverable draft.
+export function readRecoverableDraftChatId() {
+  if (!enabled || !storageKey) return null;
+  const saved = readSnapshot();
+  if (!saved) return null;
+  const versions = metaFor(saved.draftVersions, 'main');
+  let best = null;
+  let bestT = -1;
+  for (const [id] of saved.drafts) {
+    if (typeof id !== 'string' || !CHAT_ID.test(id)) continue;
+    const t = versions.get(id)?.t || 0;
+    if (t >= bestT) { best = id; bestT = t; }
+  }
+  return best;
+}
+
 export function getDraftRecoveryPreference() {
   return { available: Boolean(storageKey), enabled };
 }
