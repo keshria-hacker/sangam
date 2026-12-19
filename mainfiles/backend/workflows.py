@@ -5499,6 +5499,26 @@ _SECRET_KEY_RE = re.compile(
     r"sort[_-]?code|(?<![A-Za-z])iban(?![A-Za-z])|"
     r"card[_-]?(?:number|no)|(?<![A-Za-z])(?:cvv|cvc)(?![A-Za-z])|"
     r"(?:database|redis|mongodb|postgres|mysql|amqp)[_-]?url|"
+    # FIX33-BACKEND: credential-link names the approval tray
+    # already knew (signed_url/magic_link/seed/service_account_
+    # key) rode through the bundle/history key check, plus
+    # db_pass, vendor/merchant/salt/root keys, keypair/passkey/
+    # kubeconfig/pepper, puk and smtp/ftp URLs. sort_key,
+    # cache_key, primary_key and identifiers stay readable.
+    r"(?:signed|presigned|share|download|reset|verify|invite|"
+    r"login|auth|magic|private|secret|temporary|temp)"
+    r"[_-]?(?:url|link|uri)|ssh[_-]?url|"
+    r"(?:service|storage)[_-]?account[_-]?key|"
+    r"(?:auth|merchant|salt|checksum|root|biometric|fingerprint|"
+    r"hardware|fido|stripe|sendgrid|cosmos|gcp|azure)[_-]?key|"
+    r"key[_-]?pair|passkey|kubeconfig|pepper|pattern[_-]?lock|"
+    r"yubikey|webauthn[_-]?key|authenticator[_-]?key|"
+    r"(?<![A-Za-z])puk(?![A-Za-z])|connection[_-]?uri|"
+    r"mongodb[_-]?uri|(?:smtp|ftp)[_-]?url|"
+    r"access[_-]?key[_-]?id|"
+    r"[a-z][a-z0-9]*[_-]pass\d*(?![A-Za-z_-])|"
+    r"(?:recovery|backup|master|wallet)[_-]?seed|"
+    r"(?<![A-Za-z])seed(?![A-Za-z])|"
     r"(?<![A-Za-z])(?:pin|otp)(?![A-Za-z]))",
     re.IGNORECASE)
 # P24-AUTO-AGENT: a numeric value under a secret name is still a

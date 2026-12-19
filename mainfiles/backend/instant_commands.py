@@ -1641,6 +1641,46 @@ def _parse_reminder(rest: str) -> dict[str, Any] | None:
     # guards below also see spelled-out times ("every five
     # minutes" must still refuse as recurring).
     rest = _normalise_reminder_word_numbers(rest)
+    # FIX33-BACKEND: "remind me why the sky is blue" / "what time
+    # the meeting is" / "how to cook rice" is a question for the
+    # model, not a reminder to create — it saved a due-less
+    # reminder titled with the question. A stated task starting
+    # with a verb ("check what time…") is untouched.
+    if re.match(r"(?:why|what|when|where|who|whom|whose|how|which)\b",
+                rest.strip(), flags=re.IGNORECASE):
+        return None
+    # FIX33-BACKEND: "remind me about the meeting tomorrow" kept
+    # "about" in the title, and "about tomorrow" saved a
+    # reminder titled "about". The about is grammar, not task.
+    about = re.match(r"about\s+(.+)$", rest.strip(),
+                     flags=re.IGNORECASE)
+    if about:
+        rest = about.group(1).strip()
+    # FIX33-BACKEND: "after 5 minutes to call" / "call after 2
+    # hours" saved a due-less reminder with the time buried in
+    # the title — the "in N minutes" twin, honoured the same.
+    after = re.match(
+        r"after\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)\s+to\s+(.+)$",
+        rest.strip(), flags=re.IGNORECASE) or re.match(
+        r"(.+?)\s+after\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)$",
+        rest.strip().rstrip("."), flags=re.IGNORECASE)
+    if after:
+        if after.re.pattern.startswith("after"):
+            amount, unit, task = (int(after.group(1)),
+                                  after.group(2).lower(),
+                                  after.group(3).strip())
+        else:
+            task, amount, unit = (after.group(1).strip(),
+                                  int(after.group(2)),
+                                  after.group(3).lower())
+        if not task or amount <= 0:
+            return None
+        if _SECOND_TIME_RE.search(task):
+            return None
+        minutes = amount * 60 if unit.startswith(("hour", "hr")) \
+            else amount
+        return {"command": "reminder", "title": task[:200],
+                "due": {"kind": "in_minutes", "minutes": minutes}}
     # FIX8-CHAT: a recurring reminder ('every day at 9 am',
     # 'take medicine daily') cannot be honoured by a one-shot
     # entry; saving one silently loses the recurrence.

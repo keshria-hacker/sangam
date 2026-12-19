@@ -140,6 +140,9 @@ def _clean_for_tts(text: str) -> str:
     text = re.sub(r"^\s*(?:>\s?)+", "", text, flags=re.M)
     text = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+", "",
                   text, flags=re.M)
+    # FIX33-BACKEND: a bare checkbox line ("[ ] todo", "[x] done"
+    # with no list marker) was spoken bracket-and-all.
+    text = re.sub(r"^\s*\[[ xX]\]\s+", "", text, flags=re.M)
     text = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", text, flags=re.M)
     text = re.sub(r"^\s*(?:-{3,}|\*{3,}|_{3,}|=+)\s*$", " ",
                   text, flags=re.M)

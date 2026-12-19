@@ -98,6 +98,9 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # FIX29-SEC: psk/tpin are credential segments with no other
     # secret word in the name.
     "psk", "tpin",
+    # FIX33-BACKEND: keypair/passkey/kubeconfig/pepper carry
+    # credentials under no recognised secret segment.
+    "keypair", "passkey", "kubeconfig", "pepper", "yubikey",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -158,7 +161,27 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "codeverifier", "clientassertion",
                       "samlresponse", "devicecode", "usercode",
                       "activationcode", "licensecode",
-                      "licencecode")
+                      "licencecode",
+                      # FIX33-BACKEND: db/user pass, credential-link
+                      # and vendor/merchant/salt/root key compounds
+                      # whose text labels FIX33 scrub — the tray
+                      # key list had not learned them. Ordinary
+                      # sort_key/cache_key/primary_key and
+                      # identifiers (account_id) stay readable.
+                      "dbpass", "userpass", "loginpass", "adminpass",
+                      "patternlock", "merchantkey", "saltkey",
+                      "checksumkey", "rootkey", "authkey",
+                      "storageaccountkey", "biometrickey",
+                      "fingerprintkey", "hardwarekey", "fidokey",
+                      "stripekey", "sendgridkey", "cosmoskey",
+                      "gcpkey", "azurekey",
+                      "downloadurl", "reseturl", "verifyurl",
+                      "inviteurl", "loginlink", "authlink",
+                      "authurl", "verifylink", "downloadlink",
+                      "temporaryurl", "tempurl",
+                      "smtpurl", "ftpurl", "amqpurl",
+                      "keypair", "webauthnkey", "authenticatorkey",
+                      "idkey")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.

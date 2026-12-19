@@ -167,9 +167,30 @@ def scrub_payload(value: Any, _key: str = "") -> Any:
             name = str(key)
             # Segment check (approval-preview precedent) catches
             # pinCode/myPin without touching pinned/shipping.
-            from .agent_runtime.approval import _is_secret_key
+            from .agent_runtime.approval import (
+                _is_secret_key,
+                _scrub_preview_text,
+            )
 
-            if ((_SECRET_KEY_RE.search(name) or _is_secret_key(name))
+            # FIX33-BACKEND: a secret used as a dict KEY was
+            # journaled verbatim (the approval tray and workflow
+            # history learned this in P23/P24; the journal had
+            # not). Scrub the key text like any other string.
+            clean_name = _scrub_preview_text(name)
+            if clean_name != name:
+                name = clean_name
+            # FIX33-BACKEND: a numeric count that merely mentions
+            # tokens (token_count, max_tokens) is bookkeeping,
+            # not a credential (workflows precedent) — redacting
+            # it made undo restore a marker over a plain number.
+            if isinstance(item, (int, float)) \
+                    and not isinstance(item, bool) \
+                    and re.search(
+                        r"(?i)(?:^|[_-])(?:count|counts|limit|limits|"
+                        r"usage|max|min|length|size|ttl|tokens|budget|"
+                        r"total)$", name):
+                out[name] = item
+            elif ((_SECRET_KEY_RE.search(name) or _is_secret_key(name))
                     and name not in _CONTENT_KEYS):
                 out[name] = "[redacted — never journaled]"
             elif _BARE_SECRET_KEY_RE.match(name) and (

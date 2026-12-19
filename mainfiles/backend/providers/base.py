@@ -187,14 +187,20 @@ async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
         # FIX9-CHAT: a BOM before the first frame (some proxies)
         # made the whole first frame invisible.
         line = raw_line.lstrip("\ufeff")
-        if line.startswith("data:"):
-            payload = line[5:].lstrip(" ")
+        # FIX33-BACKEND: a whitespace-only separator line (some
+        # proxies pad the blank line) never flushed the frame, so
+        # two frames merged into one malformed-JSON error at the
+        # end of a good reply; an indented data: line was dropped
+        # the same way. Both are the same frame boundary/field.
+        stripped = line.strip()
+        if stripped.startswith("data:"):
+            payload = stripped[5:].lstrip(" ")
             size += len(payload) + 1
             if size > SSE_FRAME_MAX_BYTES:
                 raise RuntimeError(
                     "The provider stream frame exceeded the size limit")
             data.append(payload)
-        elif not line and data:
+        elif not stripped and data:
             size = 0
             if "\n".join(data).strip() == "[DONE]":
                 return
