@@ -1172,3 +1172,42 @@
   .sp-subnav::-webkit-scrollbar{display:none;}
 }
 }
+
+/* FIX25-SCREENS: measured non-chat screen defects (probe_fix25_screens,
+   real backend + Chromium 1440/390; docs/planning/fix25/).
+   1. Voice: #vsVoice{flex:1 1 14rem} sat inside a column label, so
+      14rem became its HEIGHT (122x222px select); on phones the
+      10rem phone basis did the same. The label takes the flex
+      width, the select fills it at control height.
+   2. Checkbox/radio labels inside column-label forms (.hub-form,
+      .lib-form, .vs-controls) stacked box-over-words, centred
+      (Night "Night work on", Voice "Save as a voice note") — the
+      column rule outranked the checkbox-row rule. Box beside words.
+   3. Code: #caHumanCode had no width rule at all — a ~192px code
+      box under a full-width filename row. Full width, mono.
+   4. Email: account select fixed at 11rem clipped its own words
+      ("No account connecte"). 13rem shows the empty state whole.
+   5. Poster (>=641px): the actions row wrapped "Download SVG"
+      alone onto a second row and the Download-size label floated
+      centred over its select. One nowrap actions row, labels left. */
+.vs-controls label:has(> #vsVoice){flex:1 1 14rem;min-width:0;}
+.tool-tab-body .vs-controls label > select.provider-key-input,
+.vs-controls #vsVoice{flex:none;width:100%;}
+.tool-tab-body :is(.hub-form,.lib-form,.vs-controls)
+  label:has(> input[type="checkbox"]),
+.tool-tab-body :is(.hub-form,.lib-form,.vs-controls)
+  label:has(> input[type="radio"]){
+  flex-direction:row;align-items:center;gap:var(--space-4);}
+#caHumanCode{width:100%;box-sizing:border-box;margin-top:var(--space-5);
+  background:var(--input-bg);border:1px solid var(--border-soft);
+  border-radius:var(--radius-sm);padding:var(--space-5) var(--space-6);
+  font-family:var(--font-mono);font-size:var(--text-sm);
+  color:var(--text-primary);resize:vertical;}
+#caHumanCode:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;}
+.email-nav select{width:min(13rem,100%);}
+@media (min-width:641px){
+  .poster-top-actions{flex-wrap:nowrap;}
+  .poster-top-actions .btn-sm{white-space:nowrap;}
+  .poster-top-actions .poster-field{text-align:left;}
+  .poster-top-actions [data-poster-png-scale]{width:9.5rem;}
+}

@@ -107,7 +107,7 @@ export async function renderNightWork(bodyEl) {
   function noteScheduler(enabled) {
     schedulerLine.textContent = enabled
       ? 'The background scheduler is on, so queued tasks start at their time while Sangam is open.'
-      : 'The background scheduler is off (SANGAM_RUN_TRIGGERS is not 1), so queued tasks only run when you press “Run due tasks now” while Sangam is open.';
+      : 'Queued tasks only run when you press “Run due tasks now” while Sangam is open — nothing runs by itself in the background.';
   }
 
   async function queueTask({ title, task, capInput, button, dedupeKey }) {
