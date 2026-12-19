@@ -375,6 +375,22 @@ const CANDIDATE_RE = new RegExp(
   + '|mera (?:percentage|percent) [0-9,]+(?:\\.[0-9]+)?\\s*/\\s*.+'
   + '|[0-9,]+(?:\\.[0-9]+)?(?: rupees)? par '
   + '[0-9]+(?:\\.[0-9]+)?\\s*(?:%|percent) discount.*'
+  // FIX47-E2E: perimeter rectangle by, bare square side,
+  // bare CGPA<->percentage, percent increase/decrease from
+  // X to Y, born-date age, amount divided by N people.
+  + '|(?:area|perimeter) of (?:a )?rectangle [0-9,]+'
+  + '(?:\\.[0-9]+)?\\s*(?:by|x) .+'
+  + '|(?:area|perimeter) of (?:a )?square [0-9,]+'
+  + '(?:\\.[0-9]+)?'
+  + '|[0-9]+(?:\\.[0-9]+)? cgpa (?:percentage|percent)'
+  + '|cgpa [0-9]+(?:\\.[0-9]+)? (?:percentage|percent)'
+  + '|[0-9]+(?:\\.[0-9]+)? (?:percentage|percent) cgpa'
+  + '|(?:percentage|percent) [0-9]+(?:\\.[0-9]+)? cgpa'
+  + '|(?:what )?(?:percent|percentage) '
+  + '(?:increase|decrease|change) from .+'
+  + '|born (?:on )?[0-9]{4}-[0-9]{2}-[0-9]{2} age.*'
+  + '|[0-9,]+(?:\\.[0-9]+)?(?: rupees)? divided '
+  + '(?:by|among|between) [0-9]{1,3}.*'
   + '|(?:simple|compound) interest .+'
   + '|prime numbers between [0-9]{1,5} and [0-9]{1,5}'
   + '|sort (?:numbers )?.+'

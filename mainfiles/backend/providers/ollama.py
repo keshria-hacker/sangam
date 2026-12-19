@@ -205,6 +205,18 @@ def tiny_local_plain_chat(model_name: str, prompt: str) -> bool:
     if size is None or size > 2.0:
         return False
     text = (prompt or "").strip()
+    # FIX47-E2E: a code ask on a tiny model died fresh-chat with
+    # context_length — tool schemas + code guidance + the 2048
+    # reply reserve exceed the 8192 tiny cap, so "write a snake
+    # game" got "conversation too long, start a new chat" in a
+    # brand-new chat (allow_tools=False answered fine). A code
+    # reply needs no tool loop; explicit tool actions keep it.
+    if len(text) <= 600 and is_code_ask(text) and not (
+            _intent_words(text) & {
+                "search", "open", "save", "file", "download",
+                "send", "email", "calendar", "remind", "delete",
+                "book", "schedule"}):
+        return True
     if len(text) > 80:
         return False
     return not (_intent_words(text) & _TOOL_INTENT_WORDS)

@@ -2762,6 +2762,72 @@ def parse_instant_command(  # noqa: PLR0911, PLR0912 — one branch per command,
                                   f"(({rate46:g}/100)*"
                                   f"({amount46:g}))"}
         return None
+    # FIX47-E2E: next customer forms fell through although
+    # deterministic — perimeter rectangle "5 by 4" (area twin
+    # existed), bare square side, bare CGPA<->percentage
+    # ("8.5 cgpa percentage"), percent increase/decrease from
+    # X to Y, "born <date> age", amount divided by N people.
+    # Strict whole-message grammar; look-alikes fall through.
+    rect47 = re.fullmatch(
+        r"(area|perimeter) of (?:a )?rectangle " + _amt45
+        + r"\s*(?:by|x|×|\*)\s*" + _amt45, low)
+    if rect47:
+        _g = [float(x.replace(",", ""))
+              for x in rect47.groups()[1:]]
+        if all(0 < v <= 10**6 for v in _g):
+            return {"command": "geometry",
+                    "kind": rect47.group(1) + "_rectangle",
+                    "a": _g[0], "b": _g[1]}
+        return None
+    sq47 = re.fullmatch(
+        r"(area|perimeter) of (?:a )?square " + _amt45, low)
+    if sq47:
+        _v = float(sq47.group(2).replace(",", ""))
+        if 0 < _v <= 10**6:
+            return {"command": "geometry",
+                    "kind": sq47.group(1) + "_square",
+                    "a": _v, "b": None}
+        return None
+    cgpa47 = re.fullmatch(
+        r"(?:" + _num + r" cgpa (?:percentage|percent)"
+        r"|cgpa " + _num + r" (?:percentage|percent)"
+        r"|" + _num + r" (?:percentage|percent) cgpa"
+        r"|(?:percentage|percent) " + _num + r" cgpa)", low)
+    if cgpa47:
+        _g = [x for x in cgpa47.groups() if x is not None]
+        _v = float(_g[0])
+        _to_pct = cgpa47.group(1) is not None \
+            or cgpa47.group(2) is not None
+        if 0 < _v <= (10 if _to_pct else 100):
+            return {"command": "cgpa_calc", "value": _v,
+                    "to_percent": _to_pct}
+        return None
+    pctchg47 = re.fullmatch(
+        r"(?:what )?(?:percent|percentage) (increase|decrease|"
+        r"change) from " + _amt45 + r" to " + _amt45, low)
+    if pctchg47:
+        _from = float(pctchg47.group(2).replace(",", ""))
+        _to = float(pctchg47.group(3).replace(",", ""))
+        if _from != 0 and abs(_from) <= 10**9 \
+                and abs(_to) <= 10**9:
+            return {"command": "pct_change", "start": _from,
+                    "end": _to}
+        return None
+    born47 = re.fullmatch(
+        r"born (?:on )?(\d{4}-\d{2}-\d{2}) age"
+        r"(?: kitni(?: hai)?)?", low)
+    if born47:
+        return {"command": "age_born", "date": born47.group(1)}
+    div47 = re.fullmatch(
+        _amt45 + r"(?: rupees)? divided (?:by|among|between) "
+        r"(\d{1,3})(?: people| persons| friends)?", low)
+    if div47:
+        _amt = float(div47.group(1).replace(",", ""))
+        _n = int(div47.group(2))
+        if 0 < _amt <= 10**9 and _n > 0:
+            return {"command": "calculate",
+                    "expression": f"({_amt:g})/({_n})"}
+        return None
     # FIX44-B: bare "interest" is simple interest (school form).
     interest_calc = re.fullmatch(
         r"(?:(simple|compound) )?interest (?:on )?(?:principal )?"
