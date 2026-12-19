@@ -20,7 +20,7 @@ import time
 import uuid
 from typing import Annotated, Any
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import delete as sa_delete, desc, func, select, update
@@ -741,8 +741,24 @@ async def case_from_feedback(suite_id: str, payload: FeedbackCaseIn,
 
 # ------------------------------------------------------------------------ runs
 
+def _pat_egress_guard(request, what: str) -> None:
+    """FIX24-SEC: judge/model-draft egress rides a self-supplied
+    confirm flag (the email-send precedent) — a PAT could send
+    every prompt, reply and rubric to a judge model it chose, or
+    override a failed regression gate with its own reason. The
+    egress/override decision is the owner's, in a session;
+    ordinary suite runs on an approved suite stay admin-lite."""
+    from ..account_security import request_is_pat
+
+    if request_is_pat(request):
+        raise HTTPException(
+            status_code=403,
+            detail=f"An API token cannot {what} — the owner must "
+                   "confirm that in a signed-in session.")
+
+
 @router.post("/eval-suites/{suite_id}/run", status_code=201)
-async def run_suite(suite_id: str, payload: RunIn,
+async def run_suite(suite_id: str, payload: RunIn, request: Request,
                     db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     suite = await _owned_suite(db, suite_id, user.id)
@@ -754,6 +770,8 @@ async def run_suite(suite_id: str, payload: RunIn,
     if any(not m for m in models) or len(set(models)) != len(models):
         raise HTTPException(status_code=422, detail="Choose distinct model IDs.")
     judge_model = payload.judge_model.strip()
+    if judge_model:
+        _pat_egress_guard(request, "send eval material to a judge model")
     if judge_model and not payload.confirm_judge_egress:
         raise HTTPException(
             status_code=422,
@@ -1044,6 +1062,7 @@ async def create_proposal(suite_id: str, payload: ProposalIn,
 @router.post("/eval-suites/{suite_id}/proposals/draft-from-failures",
              status_code=201)
 async def draft_proposal(suite_id: str, payload: DraftIn,
+                         request: Request,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     suite = await _owned_suite(db, suite_id, user.id)
@@ -1062,6 +1081,7 @@ async def draft_proposal(suite_id: str, payload: DraftIn,
     model = payload.model.strip()
     notes = ""
     if model:
+        _pat_egress_guard(request, "send eval material to a drafting model")
         if not payload.confirm_egress:
             raise HTTPException(
                 status_code=422,
@@ -1140,7 +1160,7 @@ async def draft_proposal(suite_id: str, payload: DraftIn,
 
 @router.post("/eval-suites/{suite_id}/proposals/{proposal_id}/evaluate")
 async def evaluate_proposal(suite_id: str, proposal_id: str,  # noqa: PLR0915 — claim + mutex + A/B in one route
-                            payload: EvaluateIn,
+                            payload: EvaluateIn, request: Request,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
     """A/B oracle: current prompt vs candidate as system prompt, same
@@ -1157,6 +1177,8 @@ async def evaluate_proposal(suite_id: str, proposal_id: str,  # noqa: PLR0915 �
         raise HTTPException(status_code=409,
                             detail="Approve this suite before model calls.")
     judge_model = payload.judge_model.strip()
+    if judge_model:
+        _pat_egress_guard(request, "send eval material to a judge model")
     if judge_model and not payload.confirm_judge_egress:
         raise HTTPException(status_code=422,
                             detail="Confirm judge egress to use a judge model.")
@@ -1344,6 +1366,7 @@ async def reject_proposal(suite_id: str, proposal_id: str,
 
 @router.post("/eval-suites/{suite_id}/proposals/{proposal_id}/apply")
 async def apply_proposal(suite_id: str, proposal_id: str, payload: ApplyIn,
+                         request: Request,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     suite = await _owned_suite(db, suite_id, user.id)
@@ -1357,6 +1380,7 @@ async def apply_proposal(suite_id: str, proposal_id: str, payload: ApplyIn,
             raise HTTPException(status_code=409,
                                 detail="Mode is ultra: the gate must pass; "
                                        "no override is allowed.")
+        _pat_egress_guard(request, "override a failed regression gate")
         if not payload.override_reason.strip():
             raise HTTPException(
                 status_code=409,

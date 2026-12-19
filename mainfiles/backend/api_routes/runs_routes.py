@@ -134,7 +134,12 @@ async def list_runs(db: AsyncSession = Depends(get_db),
     if kind:
         base = base.where(AgentRun.kind == kind)
     if q:
-        base = base.where(AgentRun.title.ilike(f"%{q}%"))
+        # FIX24-SEC: escape LIKE wildcards — a search for "%" or
+        # "_" matched every run instead of the literal text.
+        needle = q.replace("\\", "\\\\").replace("%", "\\%") \
+            .replace("_", "\\_")
+        base = base.where(
+            AgentRun.title.ilike(f"%{needle}%", escape="\\"))
     total = (await db.execute(
         select(func.count()).select_from(base.subquery()))).scalar() or 0
     stmt = base.order_by(desc(AgentRun.created_at)).limit(params.limit).offset(params.offset)

@@ -143,6 +143,29 @@ _PAT_SENSITIVE_SETTINGS = frozenset({
     # ask) or lower the typed-decision auto-approve threshold,
     # weakening the human gate its own agent runs then pass.
     "requireApproval", "decisionConfidenceThreshold",
+    # FIX24-SEC: the settings blob was a side door around
+    # session-only surfaces — gatewayAliases repoints the model
+    # aliases /gateway/aliases refuses a PAT, routingRules +
+    # routingCostCapUsd rewrite spend routing the budgets routes
+    # refuse, modelAliases/modelCombos repoint model choice, and
+    # the prompt-shaped keys (ragTemplate, followUpPrompt,
+    # autocompletePrompt, titleTagsPrompt) are persistent
+    # instruction injection like accountSystemPrompt. The
+    # capability manifest's sensitive list (privacy/approval/
+    # spend/indexing) is mirrored for the same reason: a PAT
+    # must not silently turn on geolocation/analytics/memory
+    # extraction, weaken memory review, enable web search or
+    # mail/file indexing, or raise agentMaxSteps/defaultMaxTokens.
+    "gatewayAliases", "modelAliases", "modelCombos",
+    "routingRules", "routingCostCapUsd",
+    "ragTemplate", "followUpPrompt", "autocompletePrompt",
+    "titleTagsPrompt",
+    "geolocationEnabled", "analyticsOptIn", "homeLocation",
+    "memoryAutoExtract", "memoryReviewBeforeUse",
+    "newChatUsesSavedMemory", "webSearchEnabled",
+    "webSearchProvider", "browserVoiceInput",
+    "agentMaxSteps", "defaultMaxTokens",
+    "filesFastSearch", "emailFastSearch",
 })
 
 
