@@ -413,14 +413,14 @@ export async function renderImageTab(bodyEl) {
             <option value="subtle">Vary subtle</option>
             <option value="strong">Vary strong</option>
           </select>
-          <select id="opsUpscaleFactor" class="provider-key-input" aria-label="Upscale factor">
-            <option value="1.5">Upscale 1.5×</option>
-            <option value="2">Upscale 2×</option>
+          <select id="opsUpscaleFactor" class="provider-key-input" aria-label="Make bigger size">
+            <option value="1.5">Make bigger 1.5×</option>
+            <option value="2">Make bigger 2×</option>
           </select>
         </div>
         <div class="image-gen-row">
           <button class="btn-secondary btn-sm" type="button" id="opsVary" aria-label="Vary — make a similar version of this photo">Vary</button>
-          <button class="btn-secondary btn-sm" type="button" id="opsUpscale" aria-label="Upscale — make this photo bigger">Upscale</button>
+          <button class="btn-secondary btn-sm" type="button" id="opsUpscale" aria-label="Make this photo bigger" title="Uses your image engine when it can sharpen as it enlarges; otherwise a plain resize on this device — Sangam says which in the result.">Make bigger</button>
           <button class="btn-secondary btn-sm" type="button" id="opsInpaint" aria-label="Inpaint — repaint the masked area">Inpaint</button>
           <button class="btn-secondary btn-sm" type="button" id="opsOutpaint" aria-label="Outpaint — extend the photo edges">Outpaint</button>
           <button class="btn-secondary btn-sm" type="button" id="opsImagePrompt" aria-label="Image prompt — write a prompt from this photo">Image prompt</button>

@@ -25,6 +25,7 @@ import { showToast } from '../../shared/toast.js';
 import { escapeHtml, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { ARTWORK, artworkUrl } from '../../shared/artwork.js';
+import { contrastRatio, parseColorToRgb } from '../../shared/theme_tokens.js';
 
 
 const PRESETS = [
@@ -84,6 +85,28 @@ function safePosterColour(value, fallback) {
 function safePosterNumber(value, fallback) {
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
+}
+
+// FIX46-H (colour-readability reference mechanism): plain verdict
+// for word colour on the page colour, WCAG ratios. A shape/photo
+// under the words is not measured — the words say "page colour".
+function posterTextReadability(colour, background) {
+  if (!background) {
+    return 'Page has no background, so how readable these words are '
+      + 'depends on where you place the poster.';
+  }
+  const fg = parseColorToRgb(safePosterColour(colour, ''));
+  const bg = parseColorToRgb(safePosterColour(background, ''));
+  if (!fg || !bg) return '';
+  const ratio = contrastRatio(fg.slice(0, 3), bg.slice(0, 3));
+  const shown = `${ratio.toFixed(1)}:1`;
+  if (ratio >= 4.5) return `Readable on the page colour (${shown}).`;
+  if (ratio >= 3) {
+    return `Only readable as large words on the page colour (${shown}) `
+      + '— small words will be hard to read.';
+  }
+  return `Too faint on the page colour (${shown}) — pick a darker or `
+    + 'lighter word colour.';
 }
 
 function tokenColour(name, fallback) {
@@ -264,6 +287,7 @@ export async function renderPosterSection(bodyEl) {
   let history = [];
   let future = [];
   let zoom = null; // null = fit width
+  let showGrid = false; // view-only guide, never saved or downloaded
   // P35-UI28: one file operation at a time. Save/Open/New/Delete/
   // Download/upload each guarded only themselves, so Open during a
   // save let the late save re-point the editor at the old poster
@@ -374,6 +398,7 @@ export async function renderPosterSection(bodyEl) {
             <button type="button" class="btn-secondary btn-sm" data-poster-zoom-out aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
             <button type="button" class="btn-secondary btn-sm" data-poster-zoom-fit>Fit</button>
             <button type="button" class="btn-secondary btn-sm" data-poster-zoom-in aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+            <button type="button" class="btn-secondary btn-sm" data-poster-grid aria-pressed="false" title="Show a guide grid on the page. The grid is only a guide — it never downloads.">Grid</button>
             <span class="settings-hint" data-poster-zoom-label></span>
           </div>
           <div class="poster-stage-scroll" data-poster-scroll tabindex="0" role="region" aria-label="Poster page — scroll to see it all">
@@ -586,7 +611,10 @@ export async function renderPosterSection(bodyEl) {
     stage.style.background = safePosterColour(design.background, '');
     $('[data-poster-zoom-label]').textContent =
       `${design.width} × ${design.height} · ${Math.round(scale * 100)}%`;
-    stage.innerHTML = (design.layers.filter((l) => !l.hidden).map((layer) => `
+    const gridStep = Math.max(20, Math.round(Math.min(design.width, design.height) / 12));
+    stage.innerHTML = (showGrid
+      ? `<span class="poster-grid-overlay" data-poster-grid-overlay aria-hidden="true" style="background-size:${gridStep}px ${gridStep}px"></span>` : '')
+      + (design.layers.filter((l) => !l.hidden).map((layer) => `
       <div class="poster-layer${layer.id === selectedId ? ' is-selected' : ''}"
            data-poster-layer="${escapeHtml(layer.id)}"
            style="${layerStyle(layer)}" title="${escapeHtml(layer.name)}">
@@ -741,7 +769,8 @@ export async function renderPosterSection(bodyEl) {
         </div>
         <label class="poster-field">Own colour
           <input type="color" data-prop-colour-custom value="${layer[colourField] || '#8A4B12'}">
-        </label>` : ''}
+        </label>
+        ${layer.type === 'text' ? `<p class="settings-hint" data-poster-readability role="status">${escapeHtml(posterTextReadability(layer.color, design.background))}</p>` : ''}` : ''}
       ${layer.type === 'shape' ? `
         <label class="poster-field">Outline width
           <input type="number" class="provider-key-input" data-prop="stroke_width" min="0" max="60" value="${layer.stroke_width}">
@@ -1241,6 +1270,12 @@ export async function renderPosterSection(bodyEl) {
   });
   $('[data-poster-zoom-out]').addEventListener('click', () => {
     zoom = Math.max(0.05, (zoom ?? fitScale()) / 1.25);
+    renderStage();
+  });
+  $('[data-poster-grid]').addEventListener('click', (event) => {
+    showGrid = !showGrid;
+    event.currentTarget.setAttribute('aria-pressed', String(showGrid));
+    event.currentTarget.classList.toggle('is-on', showGrid);
     renderStage();
   });
   $('[data-poster-zoom-fit]').addEventListener('click', () => {
