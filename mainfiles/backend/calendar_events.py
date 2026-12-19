@@ -684,7 +684,17 @@ async def fire_due_reminders(db, *, user_id: str | None = None,
     # and is filtered by _safe_reminders/expand_event as before, so
     # firing behaviour is identical; checked_events now counts the
     # candidate rows actually checked, not the whole table.
-    query = select(CalendarEvent).where(
+    # FIX30-C: light columns — the tick hauled every candidate's
+    # description (1,000 x 20 KB in the bench) although firing reads
+    # title/location/times/zone/rule only; expand_event's occurrence
+    # dicts are internal here (start/end), so a namespace with a
+    # blank description is exact.
+    query = select(
+        CalendarEvent.id, CalendarEvent.user_id, CalendarEvent.title,
+        CalendarEvent.location, CalendarEvent.starts_at,
+        CalendarEvent.ends_at, CalendarEvent.timezone,
+        CalendarEvent.all_day, CalendarEvent.recurrence_json,
+        CalendarEvent.reminder_minutes_json).where(
         CalendarEvent.reminder_minutes_json.is_not(None),
         CalendarEvent.reminder_minutes_json != "",
         CalendarEvent.reminder_minutes_json != "[]",
@@ -695,7 +705,13 @@ async def fire_due_reminders(db, *, user_id: str | None = None,
         ))
     if user_id:
         query = query.where(CalendarEvent.user_id == user_id)
-    rows = (await db.execute(query)).scalars().all()
+    from types import SimpleNamespace  # noqa: PLC0415 — light-row stand-in
+
+    rows = [SimpleNamespace(
+        **row._mapping, description="", color="", source="",
+        external_uid=None, subscription_id=None, created_at=None,
+        updated_at=None)
+        for row in (await db.execute(query)).all()]
     # P46-PERF: a due reminder stays due until its event ends, so a
     # "1 day before" reminder was re-checked every minute for 24 h:
     # two SELECTs per due reminder per tick (its own existence check

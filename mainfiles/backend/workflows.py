@@ -4289,51 +4289,99 @@ async def poll_event_triggers(db: Any) -> int:  # noqa: PLR0912 — per-flow gua
     State lives in definition.settings._trigger_state (internal;
     version is not bumped for a state write). Returns flows fired.
     """
-    from sqlalchemy import select
+    from sqlalchemy import literal_column, select
 
     from .models import Workflow
 
+    # FIX30-C: light scan — every 30 s tick hauled and JSON-parsed
+    # every event workflow's whole definition (100 x 60 KB in the
+    # bench) to read the trigger config + stored fingerprint. SQL
+    # extracts those two subtrees; the full row is fetched only
+    # when the fingerprint moved (write/fire). Corrupt/non-object/
+    # nodes-not-a-list rows are skipped untouched, as before
+    # (P27-AUTO-AGENT: never overwrite a corrupt definition).
+    _def = "workflows.definition_json"
+    _valid = f"json_valid({_def}) = 1"
     rows = (await db.execute(
-        select(Workflow).where(
+        select(
+            Workflow.id, Workflow.user_id, Workflow.trigger,
+            literal_column(f"CASE WHEN {_valid} THEN CASE WHEN "
+                 f"json_type({_def}) = 'object' AND "
+                 f"json_type({_def}, '$.nodes') = 'array' "
+                 "THEN 1 ELSE 0 END ELSE 0 END").label("shape_ok"),
+            literal_column(f"CASE WHEN {_valid} THEN "
+                 f"json_type({_def}, '$.settings._trigger_state') END"
+                 ).label("prev_type"),
+            literal_column(f"CASE WHEN {_valid} THEN "
+                 f"json_extract({_def}, '$.settings._trigger_state') END"
+                 ).label("prev_value"),
+            literal_column(
+                 "(SELECT CASE WHEN "
+                 "json_type(node.value, '$.config') = 'object' "
+                 "THEN json_extract(node.value, '$.config') END FROM "
+                 f"json_each(CASE WHEN {_valid} THEN CASE WHEN "
+                 f"json_type({_def}, '$.nodes') = 'array' "
+                 f"THEN {_def} ELSE '{{\"nodes\":[]}}' END "
+                 "ELSE '{\"nodes\":[]}' END, '$.nodes') AS node "
+                 "WHERE CASE WHEN node.type = 'object' THEN "
+                 "json_extract(node.value, '$.type') END = 'trigger' "
+                 "ORDER BY node.key LIMIT 1)").label("config_value"),
+        ).where(
             Workflow.enabled.is_(True),
-            Workflow.trigger.like("event:%")))).scalars().all()
+            Workflow.trigger.like("event:%")))).all()
     fired = 0
-    for wf in rows:
+    fingerprint_cache: dict = {}
+    for row in rows:
         # P16-AUTO-AGENT: the whole per-flow body is guarded — corrupt
         # stored state in one flow (e.g. settings that is not an
         # object) used to crash the poll and starve every later flow.
-        wf_id = wf.id
+        wf_id = row.id
         try:
-            kind = wf.trigger[len("event:"):]
+            if not row.shape_ok:
+                continue
+            kind = row.trigger[len("event:"):]
+            config = {}
+            if row.config_value:
+                parsed_config = loads_or(row.config_value, None)
+                if isinstance(parsed_config, dict):
+                    config = parsed_config
+            # FIX30-C: fingerprint once per (kind, owner, file path)
+            # per tick — 100 email flows for one owner ran the same
+            # two mailbox queries 100 times. Email/chat/calendar
+            # fingerprints ignore config; file keys on its path.
+            cache_key = (kind, row.user_id,
+                         str(config.get("path") or "")
+                         if kind == "file" else "")
+            try:
+                if cache_key not in fingerprint_cache:
+                    fingerprint_cache[cache_key] = \
+                        await event_trigger_fingerprint(
+                            kind, config, db, row.user_id)
+                fingerprint, payload = fingerprint_cache[cache_key]
+                payload = dict(payload)
+            except Exception:  # noqa: BLE001 — one bad flow never stops others
+                continue
+            if row.prev_type in ("object", "array"):
+                previous = loads_or(row.prev_value, None)
+            elif row.prev_type in ("true", "false"):
+                previous = row.prev_type == "true"
+            elif row.prev_type in (None, "null"):
+                previous = None
+            else:
+                previous = row.prev_value
+            if previous == fingerprint:
+                continue
+            wf = await db.get(Workflow, wf_id)
+            if wf is None:
+                continue
             definition = loads_or(wf.definition_json, None)
             if not isinstance(definition, dict) \
                     or not isinstance(definition.get("nodes"), list):
-                # P27-AUTO-AGENT: a corrupt stored definition was
-                # loaded as {} and the baseline write below then
-                # OVERWROTE it with {"settings": ...}, destroying
-                # whatever the owner might have recovered. Leave
-                # corrupt rows exactly as they are.
-                continue
-            nodes = definition.get("nodes")
-            trigger_node = next(
-                (n for n in nodes if isinstance(n, dict)
-                 and n.get("type") == "trigger"), {}) \
-                if isinstance(nodes, list) else {}
-            config = trigger_node.get("config")
-            if not isinstance(config, dict):
-                config = {}
-            try:
-                fingerprint, payload = await event_trigger_fingerprint(
-                    kind, config, db, wf.user_id)
-            except Exception:  # noqa: BLE001 — one bad flow never stops others
                 continue
             settings_block = definition.get("settings")
             if not isinstance(settings_block, dict):
                 settings_block = {}
                 definition["settings"] = settings_block
-            previous = settings_block.get("_trigger_state")
-            if previous == fingerprint:
-                continue
             settings_block["_trigger_state"] = fingerprint
             wf.definition_json = json.dumps(definition)
             await db.commit()

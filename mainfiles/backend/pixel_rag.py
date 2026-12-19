@@ -180,17 +180,29 @@ def slice_tiles(png_bytes: bytes, *, tile_height: int = TILE_HEIGHT,
             "truncated": truncated}
 
 
-def tiles_for_response(tiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _encode_tiles(tiles: list[dict[str, Any]]) -> list[str]:
+    """Base64 for every tile, in order (sync; callers hop threads
+    for large sets — FIX30-C)."""
+    return [base64.b64encode(t["png_bytes"]).decode() for t in tiles]
+
+
+def tiles_for_response(tiles: list[dict[str, Any]],
+                       encoded: list[str] | None = None,
+                       ) -> list[dict[str, Any]]:
     """The tile shape an HTTP response carries: metadata + base64 PNG,
-    no raw bytes."""
+    no raw bytes. ``encoded`` reuses a prior encode (the vision
+    message and the response carried the same tiles encoded twice
+    on the event loop)."""
+    if encoded is None:
+        encoded = _encode_tiles(tiles)
     return [{
         "index": t["index"],
         "y_offset": t["y_offset"],
         "width": t["width"],
         "height": t["height"],
         "sha256": t["sha256"],
-        "image_b64": base64.b64encode(t["png_bytes"]).decode(),
-    } for t in tiles]
+        "image_b64": encoded[i],
+    } for i, t in enumerate(tiles)]
 
 
 # ---------------------------------------------------------------------------
@@ -322,16 +334,18 @@ def _mime_for(image_bytes: bytes) -> str:
     return "image/png"
 
 
-def vision_messages(tiles: list[dict[str, Any]], question: str) -> list[dict]:
+def vision_messages(tiles: list[dict[str, Any]], question: str,
+                    encoded: list[str] | None = None) -> list[dict]:
     """One user message: the read prompt + every tile as an image_url
     part, so a single model call reads the whole page."""
+    if encoded is None:
+        encoded = _encode_tiles(tiles)
     parts: list[dict] = [{
         "type": "text",
         "text": tile_read_prompt(question, 0, max(1, len(tiles))),
     }]
-    for tile in tiles:
+    for tile, b64 in zip(tiles, encoded, strict=True):
         mime = _mime_for(tile["png_bytes"])
-        b64 = base64.b64encode(tile["png_bytes"]).decode()
         parts.append({"type": "image_url",
                       "image_url": {"url": f"data:{mime};base64,{b64}"}})
     return [{"role": "user", "content": parts}]
@@ -412,11 +426,18 @@ async def pixel_read_page(  # noqa: PLR0913 — keyword-only seams: db/user_id f
                 "page_height": None, "vision_model": None,
                 "vision_text": None, "error": str(exc)}
     tiles = sliced.get("tiles") or []
+    # FIX30-C: encode the tile set once, off the loop when large —
+    # the vision message and the response each base64-encoded every
+    # tile inline before (8 x 1 MB measured ~28-60 ms of loop time).
+    if sum(len(t.get("png_bytes") or b"") for t in tiles) > 262_144:
+        encoded = await asyncio.to_thread(_encode_tiles, tiles)
+    else:
+        encoded = _encode_tiles(tiles)
     if vision_fn is None and db is not None:
         model_id, vision_fn = await vision_reader(db, user_id)
     if vision_fn is None:
         return {"status": "no_vision_model", "url": url,
-                "tiles": tiles_for_response(tiles),
+                "tiles": tiles_for_response(tiles, encoded),
                 "tile_count": len(tiles),
                 "truncated": bool(sliced.get("truncated")),
                 "page_width": sliced.get("page_width"),
@@ -425,10 +446,10 @@ async def pixel_read_page(  # noqa: PLR0913 — keyword-only seams: db/user_id f
                 "vision_text": None,
                 "error": "No chat model is configured for screenshot reading."}
     try:
-        vision_text = await vision_fn(vision_messages(tiles, question))
+        vision_text = await vision_fn(vision_messages(tiles, question, encoded))
     except Exception as exc:  # noqa: BLE001 — any vision failure is a status
         return {"status": "vision_failed", "url": url,
-                "tiles": tiles_for_response(tiles),
+                "tiles": tiles_for_response(tiles, encoded),
                 "tile_count": len(tiles),
                 "truncated": bool(sliced.get("truncated")),
                 "page_width": sliced.get("page_width"),
@@ -438,7 +459,7 @@ async def pixel_read_page(  # noqa: PLR0913 — keyword-only seams: db/user_id f
     vision_text = (vision_text or "").strip()
     if not vision_text:
         return {"status": "vision_failed", "url": url,
-                "tiles": tiles_for_response(tiles),
+                "tiles": tiles_for_response(tiles, encoded),
                 "tile_count": len(tiles),
                 "truncated": bool(sliced.get("truncated")),
                 "page_width": sliced.get("page_width"),
@@ -447,7 +468,7 @@ async def pixel_read_page(  # noqa: PLR0913 — keyword-only seams: db/user_id f
                 "vision_text": None,
                 "error": "Vision model returned no text for the tiles."}
     return {"status": "ok", "url": url,
-            "tiles": tiles_for_response(tiles),
+            "tiles": tiles_for_response(tiles, encoded),
             "tile_count": len(tiles),
             "truncated": bool(sliced.get("truncated")),
             "page_width": sliced.get("page_width"),
@@ -488,7 +509,11 @@ async def caption_image_node(node: dict[str, Any], image_bytes: bytes, *,
     if not image_bytes or vision_fn is None:
         return dict(node)
     mime = _mime_for(image_bytes)
-    b64 = base64.b64encode(image_bytes).decode()
+    if len(image_bytes) > 262_144:
+        b64 = await asyncio.to_thread(
+            lambda: base64.b64encode(image_bytes).decode())
+    else:
+        b64 = base64.b64encode(image_bytes).decode()
     messages = [{"role": "user", "content": [
         {"type": "text", "text": prompt or _CAPTION_PROMPT},
         {"type": "image_url",

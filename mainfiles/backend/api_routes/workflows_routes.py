@@ -1042,10 +1042,20 @@ async def list_recent_workflow_runs(db: AsyncSession = Depends(get_db),
     params = PaginationParams(limit=limit)
     if status is not None and status not in RUN_STATUSES:
         raise HTTPException(status_code=422, detail=f"Unknown run status: {status}")
+    # FIX30-C: summaries need node ids + per-node status/prompt
+    # only. The old query hauled every run's node_results_json
+    # (outputs included) plus its workflow's whole definition —
+    # duplicated per run — and JSON-parsed both on the loop
+    # (50 runs x 300 KB definition + 200 KB results in the bench),
+    # for a response that carries neither. SQL extracts the small
+    # pieces; subgraph definitions (rare) fall back to the full
+    # definition + expansion, and corrupt shapes degrade to an
+    # empty summary instead of crashing the Activity feed.
+    from sqlalchemy import text as _text  # noqa: PLC0415
+
     query = (
-        select(WorkflowRun.id, Workflow.name, WorkflowRun.status,
-               WorkflowRun.started_at, WorkflowRun.node_results_json,
-               Workflow.definition_json)
+        select(WorkflowRun.id, WorkflowRun.workflow_id, Workflow.name,
+               WorkflowRun.status, WorkflowRun.started_at)
         .join(Workflow, Workflow.id == WorkflowRun.workflow_id)
         .where(WorkflowRun.user_id == user.id, Workflow.user_id == user.id)
         .order_by(WorkflowRun.started_at.desc().nulls_last(), WorkflowRun.id.desc())
@@ -1053,13 +1063,109 @@ async def list_recent_workflow_runs(db: AsyncSession = Depends(get_db),
     )
     if status is not None:
         query = query.where(WorkflowRun.status == status)
-    rows = await db.execute(query)
+    rows = (await db.execute(query)).all()
+    if not rows:
+        return {"runs": []}
+    run_ids = [r[0] for r in rows]
+    workflow_ids = list(dict.fromkeys(r[1] for r in rows))
+
+    def _placeholders(prefix, values):
+        return ", ".join(f":{prefix}{i}" for i in range(len(values)))
+
+    def _params(prefix, values):
+        return {f"{prefix}{i}": v for i, v in enumerate(values)}
+
+    # Node ids/types per workflow, in definition order.
+    node_ids: dict[str, list[str]] = {wid: [] for wid in workflow_ids}
+    subgraph_workflows: set[str] = set()
+    node_rows = (await db.execute(_text(
+        "SELECT w.id, node.key, "
+        "CASE WHEN node.type = 'object' THEN "
+        "json_extract(node.value, '$.id', '$.type') END "
+        "FROM workflows AS w, json_each("
+        "CASE WHEN json_valid(w.definition_json) = 1 THEN "
+        "CASE WHEN json_type(w.definition_json, '$.nodes') = 'array' "
+        "THEN w.definition_json ELSE '{\"nodes\":[]}' END "
+        "ELSE '{\"nodes\":[]}' END, '$.nodes') AS node "
+        f"WHERE w.id IN ({_placeholders('w', workflow_ids)}) "
+        "ORDER BY w.id, node.key"),
+        _params("w", workflow_ids))).all()
+    for wid, _key, raw in node_rows:
+        if not raw:
+            continue
+        nid, ntype = loads_or(raw, [None, None])
+        if ntype == "subgraph":
+            subgraph_workflows.add(wid)
+        if isinstance(nid, str):
+            node_ids[wid].append(nid)
+    if subgraph_workflows:
+        full = (await db.execute(select(
+            Workflow.id, Workflow.definition_json).where(
+            Workflow.id.in_(list(subgraph_workflows))))).all()
+        for wid, definition_json in full:
+            definition = loads_or(definition_json, {})
+            if not isinstance(definition, dict):
+                node_ids[wid] = []
+                continue
+            try:
+                expanded = _expanded(definition)
+            except WorkflowError:
+                expanded = definition
+            node_ids[wid] = [
+                n["id"] for n in (expanded or {}).get("nodes") or []
+                if isinstance(n, dict) and isinstance(n.get("id"), str)]
+
+    # Per-node status (+ prompt for the blocked node) per run.
+    statuses: dict[str, dict[str, tuple]] = {rid: {} for rid in run_ids}
+    status_rows = (await db.execute(_text(
+        "SELECT r.id, entry.key, "
+        "CASE WHEN entry.type = 'object' THEN "
+        "json_extract(entry.value, '$.status', '$.prompt') END "
+        "FROM workflow_runs AS r, json_each("
+        "CASE WHEN json_valid(r.node_results_json) = 1 THEN "
+        "CASE WHEN json_type(r.node_results_json) = 'object' "
+        "THEN r.node_results_json ELSE '{}' END "
+        "ELSE '{}' END) AS entry "
+        f"WHERE r.id IN ({_placeholders('r', run_ids)})"),
+        _params("r", run_ids))).all()
+    for rid, nid, raw in status_rows:
+        if not raw:
+            statuses[rid][nid] = (None, "")
+            continue
+        node_status, prompt = loads_or(raw, [None, ""])
+        if not isinstance(node_status, str):
+            node_status = None
+        if prompt is None:
+            prompt = ""
+        statuses[rid][nid] = (node_status, prompt)
+
+    def _summary(wid, rid):
+        counts = {"completed": 0, "failed": 0, "skipped": 0,
+                  "awaiting_input": 0, "pending": 0}
+        blocked = None
+        ids = node_ids.get(wid, [])
+        for nid in ids:
+            node_status, prompt = statuses.get(rid, {}).get(
+                nid, (None, ""))
+            if node_status == "succeeded":
+                counts["completed"] += 1
+            elif node_status in ("failed", "failed_continued",
+                                 "failed_branched"):
+                counts["failed"] += 1
+            elif node_status == "skipped":
+                counts["skipped"] += 1
+            elif node_status == "awaiting_input":
+                counts["awaiting_input"] += 1
+                blocked = {"node_id": nid, "prompt": prompt}
+            else:
+                counts["pending"] += 1
+        return {"total": len(ids), **counts, "blocked": blocked}
+
     return {"runs": [
         {"id": run_id, "workflow_name": name, "status": run_status,
          "started_at": started_at.isoformat() if started_at else None,
-         "summary": run_summary(loads_or(definition_json, {}),
-                                loads_or(node_results_json, {}))}
-        for run_id, name, run_status, started_at, node_results_json, definition_json in rows
+         "summary": _summary(workflow_id, run_id)}
+        for run_id, workflow_id, name, run_status, started_at in rows
     ]}
 
 
@@ -1640,11 +1746,18 @@ async def _snapshot_version(db: AsyncSession, wf: Workflow) -> None:
     db.add(WorkflowVersion(
         workflow_id=wf.id, user_id=wf.user_id, version=wf.version or 1,
         name=wf.name, definition_json=wf.definition_json))
-    rows = (await db.execute(select(WorkflowVersion).where(
+    # FIX30-C: prune by id only — every save hauled all 50 stored
+    # definitions whole to delete the tail one by one.
+    stale_ids = (await db.execute(select(WorkflowVersion.id).where(
         WorkflowVersion.workflow_id == wf.id)
-        .order_by(desc(WorkflowVersion.created_at)))).scalars().all()
-    for old in rows[49:]:
-        await db.delete(old)
+        .order_by(desc(WorkflowVersion.created_at))
+        .offset(49))).scalars().all()
+    if stale_ids:
+        from sqlalchemy import delete as _sa_delete  # noqa: PLC0415
+
+        await db.execute(_sa_delete(WorkflowVersion).where(
+            WorkflowVersion.id.in_(stale_ids))
+            .execution_options(synchronize_session=False))
 
 
 @router.get("/workflows/{workflow_id}/versions")

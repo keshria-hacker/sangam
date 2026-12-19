@@ -569,10 +569,15 @@ async def acknowledge_all(
     # the digest, but ack-all still dismissed them unseen.
     if not prefs["enabled"]:
         return 0
-    rows = (await db.execute(select(TellingEvent).where(
+    # FIX30-C: id/source/importance only — ack-all hauled every
+    # pending telling's title/body (2,000 x 5 KB in the bench) to
+    # decide eligibility from those three fields.
+    rows = (await db.execute(select(
+        TellingEvent.id, TellingEvent.source,
+        TellingEvent.importance).where(
         TellingEvent.user_id == user_id,
         TellingEvent.status == "pending",
-    ))).scalars().all()
+    ))).all()
     # FIX23-SPEED: deliverability depends only on urgent-or-not-quiet,
     # so the timezone window is computed once, not per row (the old
     # per-event quiet_window cost ~17 us x every pending row).
@@ -605,11 +610,6 @@ async def acknowledge_all(
                 .returning(TellingEvent.id)
                 .execution_options(synchronize_session=False))
             winners.update(result.scalars().all())
-    for event in eligible:
-        if event.id in winners:
-            _set_committed(event, status="acknowledged",
-                           acknowledged_at=moment, ack_via=via[:32],
-                           updated_at=moment)
     await db.flush()
     return len(winners)
 
@@ -624,15 +624,21 @@ async def mark_spoken(db: Any, *, user_id: str, event_ids: list[str]) -> int:
     # bounded IN chunks.
     ids = list(dict.fromkeys(str(event_id) for event_id in event_ids))
     count = 0
+    # FIX30-C: one conditional UPDATE per chunk (RETURNING counts
+    # the newly spoken exactly, NULL spoken included as before) —
+    # the old path hydrated every telling whole, body included,
+    # then ORM-flushed one UPDATE per row.
     for start in range(0, len(ids), 200):
-        rows = (await db.execute(select(TellingEvent).where(
-            TellingEvent.id.in_(ids[start:start + 200]),
-            TellingEvent.user_id == user_id,
-        ))).scalars().all()
-        for event in rows:
-            if not event.spoken:
-                event.spoken = True
-                count += 1
+        result = await db.execute(
+            update(TellingEvent)
+            .where(TellingEvent.id.in_(ids[start:start + 200]),
+                   TellingEvent.user_id == user_id,
+                   or_(TellingEvent.spoken.is_(False),
+                       TellingEvent.spoken.is_(None)))
+            .values(spoken=True, updated_at=_naive_utc(None))
+            .returning(TellingEvent.id)
+            .execution_options(synchronize_session=False))
+        count += len(result.scalars().all())
     await db.flush()
     return count
 
@@ -647,18 +653,23 @@ async def escalate_due(
     moment = _naive_utc(now)
     if in_quiet_hours(prefs, moment):
         return []
-    rows = (await db.execute(select(TellingEvent).where(
+    # FIX30-C: light scan (id/importance/stamps) — every pending
+    # needs-you/urgent body was hauled on each digest poll to find
+    # the few due; full rows are fetched for winners only below.
+    rows = (await db.execute(select(
+        TellingEvent.id, TellingEvent.importance,
+        TellingEvent.created_at, TellingEvent.deliver_after).where(
         TellingEvent.user_id == user_id,
         TellingEvent.status == "pending",
         TellingEvent.escalated_at.is_(None),
         TellingEvent.importance.in_(tuple(ESCALATE_AFTER)),
-    ))).scalars().all()
+    ))).all()
     # The wait counts from when he could first see it: a telling held
     # by quiet hours must not escalate the moment quiet ends. A
     # deliver_after still in the future (quiet window since
     # shortened) counts from now, never from the stale stamp;
     # corrupt/None stamps degrade to the creation time.
-    def _base(row: TellingEvent) -> datetime:
+    def _base(row: Any) -> datetime:
         created = row.created_at or moment
         deliver = row.deliver_after or created
         return max(created, min(deliver, moment))
@@ -692,14 +703,20 @@ async def escalate_due(
                 .returning(TellingEvent.id)
                 .execution_options(synchronize_session=False))
             winner_ids.update(result.scalars().all())
-    won = []
-    for row in due:
-        if row.id in winner_ids:
-            _set_committed(
-                row, escalated_at=moment,
-                repeat_count=(row.repeat_count or 1) + 1,
-                spoken=False, updated_at=moment)
-            won.append(row)
+    if not winner_ids:
+        return []
+    # Full rows for the winners only, in due order, refreshed past
+    # any stale identity-map copy (the claim UPDATE bypassed it).
+    full = {}
+    winner_list = [row.id for row in due if row.id in winner_ids]
+    for start in range(0, len(winner_list), 200):
+        for event in (await db.execute(
+                select(TellingEvent).where(
+                    TellingEvent.id.in_(winner_list[start:start + 200]))
+                .execution_options(populate_existing=True))
+        ).scalars().all():
+            full[event.id] = event
+    won = [full[row_id] for row_id in winner_list if row_id in full]
     if won:
         await db.flush()
     return won

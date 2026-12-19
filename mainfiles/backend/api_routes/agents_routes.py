@@ -1385,26 +1385,62 @@ async def export_agent(agent_id: str, db: AsyncSession = Depends(get_db),
 async def list_agent_versions(agent_id: str, limit: int = 100,
                               db: AsyncSession = Depends(get_db),
                               current_user=Depends(get_current_user)):
-    agent = await _get_owned(agent_id, current_user.id, db)
-    rows = (await db.scalars(select(CustomAgentVersion).where(
-        CustomAgentVersion.agent_id == agent.id,
+    # FIX30-C: config_version only for the agent, and the three
+    # shown snapshot fields extracted in SQL — the list hauled and
+    # JSON-parsed every snapshot whole (system prompt included,
+    # 200 x 60 KB in the bench) for name/policy/skills. Corrupt or
+    # non-object snapshots degrade exactly as the parse did.
+    config_version = await db.scalar(select(
+        CustomAgent.config_version).where(
+        CustomAgent.id == agent_id,
+        CustomAgent.user_id == current_user.id))
+    if config_version is None and await db.scalar(select(
+            CustomAgent.id).where(
+            CustomAgent.id == agent_id,
+            CustomAgent.user_id == current_user.id)) is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    snap = CustomAgentVersion.snapshot_json
+    # One multi-path extract (types preserved in the JSON array)
+    # plus the skill_names type, which alone distinguishes a
+    # missing key (default []) from an explicit null.
+    fields = case(
+        (func.json_valid(snap) == 1,
+         case((func.json_type(snap) == "object",
+               func.json_extract(snap, "$.name", "$.approval_policy",
+                                 "$.skill_names")), else_=None)),
+        else_=None)
+    skills_type = case(
+        (func.json_valid(snap) == 1,
+         case((func.json_type(snap) == "object",
+               func.json_type(snap, "$.skill_names")), else_=None)),
+        else_=None)
+    rows = (await db.execute(select(
+        CustomAgentVersion.version, CustomAgentVersion.created_at,
+        fields, skills_type).where(
+        CustomAgentVersion.agent_id == agent_id,
         CustomAgentVersion.user_id == current_user.id)
         .order_by(CustomAgentVersion.version.desc())
         .limit(max(1, min(limit, 500))))).all()
+    current = int(config_version or 1)
     out = []
-    for r in rows:
-        try:
-            snap = json.loads(r.snapshot_json)
-        except (ValueError, TypeError, RecursionError):
-            snap = {}
-        if not isinstance(snap, dict):
-            snap = {}
-        out.append({"version": r.version, "name": snap.get("name"),
-                    "approval_policy": snap.get("approval_policy"),
-                    "skill_names": snap.get("skill_names", []),
-                    "created_at": r.created_at.isoformat() if r.created_at else None,
-                    "current": r.version == int(agent.config_version or 1)})
-    return {"versions": out, "current_version": int(agent.config_version or 1)}
+    for version, created_at, raw_fields, raw_skills_type in rows:
+        name = policy = None
+        skills = []
+        if raw_fields:
+            try:
+                name, policy, skills = json.loads(raw_fields)
+            except (ValueError, TypeError):
+                name = policy = None
+                skills = []
+            if raw_skills_type is None:
+                skills = []
+        out.append({
+            "version": version, "name": name,
+            "approval_policy": policy, "skill_names": skills,
+            "created_at": created_at.isoformat() if created_at else None,
+            "current": version == current,
+        })
+    return {"versions": out, "current_version": current}
 
 
 @router.post("/agents/{agent_id}/versions/{version}/restore")
